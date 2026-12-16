@@ -308,7 +308,7 @@ def release_pin(deps, *, frame_ref: FrameRef, component_id: str) -> None:
     copy stays available for other references or inventory sweeps. A v2 version ends the
     component's `hold` row instead (`keeping.release`), with `DFO_V2_KEEPING` on or off. A v1
     pair the pinned map has ends the component's `hold` row on the version it maps to as well
-    as the v1 reference (`_release_migrated`). That hold ends before the ref
+    as the v1 reference (`_release_migrated`). That `hold` row ends before the ref
     is resolved, so it ends even when the old `cv_` is revoked or no store records it, and the
     release then refuses as the ref's resolution does.
     """
@@ -343,7 +343,7 @@ def release_pin(deps, *, frame_ref: FrameRef, component_id: str) -> None:
 def _release_migrated(deps, frame_ref: FrameRef, *, component_id: str) -> None:
     """End the component's `hold` row on the version the pinned map maps the ref's pair
     (`spec_id`, `content_version`) to, the version `admin migrate-pins` kept for the v1 pin.
-    Another v1 dataset's pin of the same rows keeps its hold. A ref with no such row, and a store with no keeping deps, change nothing. A store
+    Another v1 dataset's pin of the same rows keeps its `hold` row. A ref with no such row, and a store with no keeping deps, change nothing. A store
     that cannot answer refuses `io` while a v2 setting is on
     (`frame_record.v2_serving_enabled`), and with both off the release goes on as a v1 release,
     with a warning, as it did before any pin was migrated."""

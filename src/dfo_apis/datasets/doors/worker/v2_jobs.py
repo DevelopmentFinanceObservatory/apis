@@ -311,7 +311,7 @@ def _run_build(
         if recorded is None or recorded.dataset_id != job.dataset:
             job_store.fail(job.id, attempt=job.attempt_count, problem=VERSION_GONE)
             return
-        # Publication repairs the files of an unexpired row only; an expired one is refreshed.
+        # Publication repairs the files of an unexpired row only. An expired one is refreshed.
         repairable = recorded.expires_at is None or recorded.expires_at > read_at
     progress = JobProgress(job=job, job_store=job_store)
     try:

@@ -419,7 +419,7 @@ def _replace_lost(
     `expires_at` or its `files` are still `lost`, compared and set in one statement
     (`v2_versions.replace_build`). Its source rows go, since no release built the proven
     files, and its live file jobs, which read the replaced CSV, fail with
-    `jobs.FILES_REPLACED`. A kept row's objects its new `files` no longer name are logged at
+    `jobs.FILES_REPLACED`. A kept row's objects that its new `files` omit are logged at
     ERROR. Return whether it did."""
     now = v2_versions.database_now(tx)
     expired = row.expires_at is not None and row.expires_at <= now
