@@ -183,11 +183,13 @@ A rollback to the floor runs in this order:
 
 1. Turn the v2 switches off, so no image writes a version, a job or a purge row.
 1. Let every queued or running v2 job end. The floor treats a v2 job as a v1 operation, so `verify-rollback` refuses `1003`, `1005`, `1008` and `1009` while one is live.
-1. Empty `datasets.pinned_version_map`, which `1011` and `1016` guard.
+1. Empty `datasets.pinned_version_map`, which `1011` and `1016` guard. No admin command does it, so run `DELETE FROM datasets.pinned_version_map` as the migrator role; `scripts/seed_landing_rows.py release-rollback` runs the same statement. Migration `1016` moved the `pinned_cv` rows out of `id_map` into this table, so after a rollback to the floor every kept-frame redirect is gone until `admin migrate-pins` runs again after the roll forward.
 1. Give every withdrawal its `datasets.withdrawal_purge` row, which `1017` guards. `admin takedown` writes the row once the tombstones stand, and `recover` writes it for a withdrawal whose names are all tombstones.
 1. Dispatch **Deploy dev** or **Deploy prod** with **rollback** selected. `verify-rollback` accepts every crossed migration.
 
-The `landing` job in `.github/workflows/migrations.yml` proves this for each pull request, against the floor and against the pull request's base. After `scripts/seed_landing_rows.py release-rollback` empties the pinned map and completes the purge rows, the older image's `verify-rollback` accepts the head's schema and its `age-operations` exits 0 against it under the runtime role. The floor has no `recover`, and `recover` needs a Cloud Tasks queue and both buckets, so the job does not run it.
+The `landing` job in `.github/workflows/migrations.yml` proves this for each pull request, against the floor and against the pull request's base. After `scripts/seed_landing_rows.py release-rollback` empties the pinned map and completes the purge rows, the older image's `verify-rollback` accepts the head's schema and its `age-operations` exits 0 against it under the runtime role. The floor leg does not run `recover`: the floor image has no `recover` task, and the task needs a Cloud Tasks queue and both buckets, which the job does not have. `age-operations` is the only scheduled task that runs on the database alone.
+
+A migration the floor does not approve, anything after `1017`, fails the floor leg by design. Such a migration needs a new floor: an image that has been deployed and approves it, named here and in the `landing` job's matrix.
 
 These operator commands run on the current image only, and never during the migrate step: `admin migrate-pins`, `admin takedown`, `reconcile-slot-holds`, `admin load-id-map` and `admin prove-ops`. The floor image does not contain them.
 
