@@ -175,6 +175,33 @@ Both migration jobs run a read-only check for that execution. Each image file mu
 
 The check leaves the schema in place. It cannot infer runtime compatibility from SQL or detect unrelated manual schema edits. Other deployment steps such as maintenance still run.
 
+### Rollback floor for the datasets v2 tables
+
+The datasets v2 changes deploy as one train, with the merge of #830 (`088ef3576741a3dee67f9a0a72af031bc49f63e3`) first. That image is the rollback floor. It has no migration after `1001_reference_gate_registry.sql` and approves `1002` through `1017` in `_ROLLBACK_SAFE`. A rollback below it is not supported.
+
+A rollback to the floor is possible only before the first run of `admin migrate-pins` or `admin backfill-cited-frames` without `--dry-run`. `migrate-pins` writes kept `v2_version` rows with a NULL `release`, which the floor's approval of `1007` refuses, and `datasets.pinned_version_map` rows, which `1011` refuses (`1016` shares its precondition). `backfill-cited-frames` writes `pinned_version_map` rows, and kept versions through the same planner. The map cannot be emptied without losing every kept-frame redirect, so that first run is the point of no return. After it, only a roll forward is supported. A `--dry-run` writes nothing and does not close the window.
+
+Before that point a rollback to the floor runs in this order:
+
+1. Turn the v2 switches off, so no route writes a version or a job. `recover` still restarts failed file jobs, inserts missing ones and writes purge rows, whatever the switches say.
+1. Let every queued or running v2 job end, with the `recover` schedule still running: `recover` settles the jobs whose lease lapsed. The floor treats a v2 job as a v1 operation, so `verify-rollback` refuses `1003` while any v2 job is queued or running, and `1005`, `1008` and `1009` for the file jobs, pass jobs and deferred jobs among them.
+1. Pause the Cloud Scheduler jobs for `age-operations`, `recover` and `reconcile-slot-holds`, so no scheduled task changes the rows the checks below read.
+1. Give every withdrawal its `datasets.withdrawal_purge` row, which `1017` guards. A purge row comes only from `admin takedown`, once the tombstones stand, or from `recover`, for a withdrawal whose names are all tombstones; run `recover` by hand on the current image while its schedule is paused. Never write a purge row by SQL.
+1. Immediately before the dispatch, count the live v2 jobs: `SELECT count(*) FROM datasets.operation WHERE kind IS NOT NULL AND state IN ('pending', 'running')` must return 0. If it does not, run `recover` by hand and check again until it does, since `recover` can add a job after the drain and after the purge step.
+1. Dispatch **Deploy dev** or **Deploy prod** with **rollback** selected. `verify-rollback` accepts every crossed migration. It stops at the first refusal, so a refusal naming `1007` or `1011` means a pin command has run and the rollback is closed.
+
+After the roll forward, resume the three schedules.
+
+The `landing` job in `.github/workflows/migrations.yml` proves this for each pull request, against the floor and against the pull request's base. The seed writes a row in every table, so `scripts/seed_landing_rows.py release-rollback` empties the pinned map again and writes the missing purge rows, which restores the state before the point of no return; it is CI only because it writes fabricated purge rows. The seed writes no version with a NULL `release`, so `1007` has nothing to refuse. The older image's `verify-rollback` then accepts the head's schema, and its `age-operations`, `settle`, `rewrite-warnings` and `backfill-warnings` exit 0 against it under the runtime role, each without an `ERROR` line in its output. The seed holds one pin under a well-formed `user:` key, and the job fails if the floor's `settle` rewrites its principal. The leg does not run `recover`, since the floor image has no `recover` task and the task needs a Cloud Tasks queue and both buckets, which the job does not have. It does not run `backfill-descriptions`, which needs a graph release.
+
+A migration the floor does not approve, anything after `1017`, fails the floor leg by design. Such a migration needs a new floor: an image that has been deployed and approves it, named here and in the `landing` job's matrix.
+
+These operator commands run on the current image only, and never during the migrate step: `admin migrate-pins`, `admin takedown`, `admin load-id-map` and `admin prove-ops`. The floor image does not contain them. `reconcile-slot-holds` is a scheduled task, paused with the others above.
+
+Before the image that registers write grants (migration `1017`) takes traffic, let every queued or running v2 job end. A writer older than the grants registers no object names, so a takedown finds its objects only by listing, and `recover` reports them on a `datasets_withdrawn_objects_found` line.
+
+A charged `hold` row (migration `1013`) that the floor ends leaves its units spent. The account's allowance for that UTC day is lost, and nothing refunds it after the roll forward.
+
 ### Keeping a manual rollback
 
 Every push deploys its commit while the environment's caller workflow is enabled, whatever traffic someone set by hand. The caller is `deploy-prod.yml` for `production` and `deploy-dev.yml` for `dev`. Disabling a workflow stops new runs from being triggered, but it does not cancel a run that has not completed (`pending` in the concurrency queue, `waiting` for approval, `queued` or `in_progress`), and such a run replaces the rollback when it moves traffic. To keep a rollback in `production`, disable the caller, then cancel or wait for every run the listing below prints, then roll back:
@@ -411,17 +438,28 @@ With `DFO_GRAPH_GENERATION_FOLLOWS_RELEASE=true` and `DFO_V2_ANSWER_MEMO=true`, 
 
 ### Takedown
 
-`admin takedown cv_... --reason TEXT` runs under an operator identity with `storage.objectAdmin` on both datasets buckets. It withdraws the version and every version derived from it, tombstones every registered and listed name in both buckets, and writes each version's purge row in the same run, exiting 0 with `state` `purged`. Exit 3 means a check after the tombstones found a live object, and exit 1 a listing or write that failed; a second run retries both. The `datasets_version_taken_down` line counts `tombstoned_objects` and `failed_writes`, and lists in `soft_deleted_pinned` the pinned objects a tombstone replaced, whose old generations stay in soft delete until the operator removes them. A run cut short leaves the versions it reached withdrawn, and `recover` withdraws the rest of the tree.
+`admin takedown cv_... --reason TEXT` runs under an operator identity with `storage.objectAdmin` on both datasets buckets. It withdraws the version and every version derived from it, tombstones every registered and listed name in both buckets, and writes each version's purge row in the same run, exiting 0 with `state` `purged`. Exit 3 means a check after the tombstones found a live object, and exit 1 a listing or write that failed; a second run retries both. The `datasets_version_taken_down` line counts `tombstoned_objects` and `failed_writes`, and lists in `soft_deleted_pinned` the pinned objects a tombstone replaced, whose old generations stay in soft delete until the bucket's hard-delete time, and no operator action removes them sooner. A tombstone does not destroy bytes. Soft delete keeps a replaced generation, and a withdrawn version's bytes can be restored for 90 days; this is accepted.
+
+A run cut short leaves the versions it reached withdrawn, and `recover` withdraws the rest of the tree.
 
 ### Identity map
 
-`admin prove-ops SNAPSHOT` runs before `admin load-id-map`, with identity version 2 on. It proves each stored recipe of an `ops_` reference against the version 2 datasets its roots map to and writes one `datasets.ops_proof` row per normal form, building nothing. `--dry-run` counts the recipes and writes nothing.
+`admin prove-ops SNAPSHOT` proves each stored recipe of an `ops_` reference against the version 2 datasets its roots map to, and needs each root's `spec_` mapping and a head built under the serving release. It writes one `datasets.ops_proof` row per normal form, building nothing. `--dry-run` counts the recipes and writes nothing.
 
-`admin load-id-map REPORT SNAPSHOT` maps only an old id whose every reference the rehearsal report marks `publishable` with one target. It refuses a report whose `snapshot_sha256` differs from the snapshot's SHA-256. A `spec_` id maps once its version 1 definition imports to the target. An `ops_` id maps only from a `datasets.ops_proof` row, and one with no proof counts as `unproven` on the `datasets_id_map_loaded` line, which exits 1.
+`admin load-id-map REPORT SNAPSHOT` maps only an old id whose every reference the rehearsal report marks `publishable` with one target. It refuses a report whose `snapshot_sha256` differs from the snapshot's SHA-256. A `spec_` id maps once its version 1 definition imports to the target. An `ops_` id maps only from a `datasets.ops_proof` row, and one with no proof counts as `unproven` on the `datasets_id_map_loaded` line, which exits 1. An `ops_` id whose stored recipes changed after `admin prove-ops` ran maps nothing: the line names it in `skipped_recipes_changed` and exits 1, and a fresh `admin prove-ops` run and rehearsal settle it. Before the database opens, the load refuses a report that maps an `ops_` id and was proved on another graph release than the one the job serves (`proof_release_stale`) or under other proof checks (`proof_checks_stale`), with one `datasets_maintenance_failed` line and exit 1; run `admin prove-ops` again on the served release.
+
+Both commands run with identity version 2 on, and each needs the other's output, so the load runs twice:
+
+1. `admin load-id-map` maps the `spec_` ids. Every `ops_` id counts as `unproven` and the run exits 1; that is expected on this pass.
+1. Build the root heads of the `ops_` recipes under the serving release.
+1. `admin prove-ops` proves the recipes and writes the `ops_proof` rows.
+1. `admin load-id-map` again maps the `ops_` ids from those rows. It writes nothing for an id already mapped, and exits 0 once none is `unproven`.
 
 ### Cited frames
 
 `admin cited-frames-gate --ai-bucket BUCKET --conversation-export NAME --sha256 HEX` writes nothing and classes every pair of live pins, live references and `ai`'s conversation export. It refuses an export whose bytes do not hash to `HEX`, whose pair count differs from its lines, or that is more than 24 hours old. A pair passes as `kept`, `imported` or `v2_version`. It is excluded by rule as `derived_frame`, `revoked`, `dataset_unmapped` or `holder_gone`, or, when no pin with a live holder and no live reference names it, as `requested_only` (only a card's write requested it), `never_served` or `aged_out` (no v1 location is servable today). Any other class fails. The gate writes one `datasets_cited_frame_failing` line per failing pair and exits 0 only when every pair passes or is excluded.
+
+At the cutover, run these in order: set the `ai` buckets read-only, so no pin or reference appears after the export; export the conversations and note the file's SHA-256; run the gate with that export inside its 24-hour limit. The buckets stay read-only until the gate exits 0.
 
 `admin backfill-cited-frames` takes the same arguments and runs after `admin migrate-pins`. It classes each pair as the gate does, acts on the pairs it can repair, and classes them again, so each pair ends in the class the gate gives it. A pair a live holder's pin cites is kept from the copy `ai` keeps (`backfilled`), unless `migrate-pins` can keep it from apis' own pinned copy (`pinned_in_apis`). Any other pair with no servable version is `imported`: its Parquet and CSV go to the working bucket, with an unkept version row expiring in 30 days, its file jobs and a `pinned_version_map` row, so a later chart write keeps it. An expired import is imported again, and an unexpired import that lost an object has it `placed_again`. A pair a live reference names takes none of the export's exclusions. Each pair is reported with its action and its final class on the `datasets_cited_frame_skipped` line when the class fails or the action was refused, and the `datasets_cited_frames_backfilled` line counts both. The command exits 1 when any final class fails the gate or any action raised. A refused `keep_in_flight` clears on a rerun once the keep copying that version ends. `kept_expired` is a kept version whose last `hold` ended more than 30 days ago, which the daily delete removes, and the pair fails until a component keeps that version again. `withdrawn` is a version taken down while the pair's v1 record is not revoked, a state takedown does not leave, so it is read by hand. `--dry-run` names the action each pair would take beside the class it has now, and writes nothing.
 

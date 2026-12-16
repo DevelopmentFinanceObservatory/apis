@@ -154,12 +154,30 @@ class FileRefused(Exception):
 def too_many_rows(version: Version, *, rows: int) -> Mapping[str, object]:
     """The problem of `version`'s xlsx, refused for its `rows`, with the request for its
     Parquet file as `next`."""
+    return _xlsx_ceiling(
+        version,
+        f"The version has {rows} rows and an xlsx sheet holds at most "
+        f"{XLSX_MAX_ROWS}. Download the CSV or the Parquet file.",
+    )
+
+
+def too_many_bytes(version: Version) -> Mapping[str, object]:
+    """The problem of `version`'s xlsx, refused because holding its files costs more memory
+    than a build may reserve, with the request for its Parquet file as `next`. Its row count
+    is within the sheet's limit."""
+    return _xlsx_ceiling(
+        version,
+        "The version's files are too large to build an xlsx within the memory a build may "
+        "hold. Download the CSV or the Parquet file.",
+    )
+
+
+def _xlsx_ceiling(version: Version, detail: str) -> Mapping[str, object]:
     return {
         "status": 422,
         "code": "too_many_rows",
         "action": "fix",
-        "detail": f"The version has {rows} rows and an xlsx sheet holds at most "
-        f"{XLSX_MAX_ROWS}. Download the CSV or the Parquet file.",
+        "detail": detail,
         "next": [
             {
                 "tool": "get_data",
@@ -681,6 +699,7 @@ __all__ = [
     "parquet_rows",
     "record_later_file",
     "reproducing_request",
+    "too_many_bytes",
     "too_many_rows",
     "workbook_chunks",
     "write_bundle",
