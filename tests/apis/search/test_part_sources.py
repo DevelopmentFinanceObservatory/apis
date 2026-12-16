@@ -63,7 +63,8 @@ from dfo_apis.search.models.spec.options import (
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.spec.spec_id import collecting_definitions, identity_spec_id
+from dfo_apis.search.models.terms.dataset_ref import dataset_refs, offered_refs
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingSet,
@@ -147,10 +148,31 @@ _DAC2B = "provenance/OECDDAC2B"
 _TO_UGANDA = ExtractedEntity(text="Uganda", span="Uganda", role="recipient", cue="to")
 
 
-def _respond(request: DatasetResubmitInput) -> list[Part]:
-    """The parts the resolve entry point answers for `request`, offline."""
+class _Rows:
+    """A definition-row writer that knows the ids it is given to know and the ids it writes."""
+
+    def __init__(self, *known: str) -> None:
+        self.known = set(known)
+
+    async def write(self, rows: Any) -> None:
+        self.known |= set(rows)
+
+    async def confirm(self, dataset_ids: Any) -> set[str]:
+        return self.known & set(dataset_ids)
+
+
+def _posted_json(request: DatasetResubmitInput) -> DatasetResubmitInput:
+    """`request` as a client posts it: through JSON, which carries nothing a model holds beside
+    its fields."""
+    return DatasetResubmitInput.model_validate_json(request.model_dump_json(exclude_none=True))
+
+
+def _respond(request: DatasetResubmitInput, rows: _Rows | None = None) -> list[Part]:
+    """The parts the resolve entry point answers for `request`, offline, storing definition
+    rows through `rows` when given."""
     response = offline_resolve(
-        ResolveRequest(input=request, response_options=ResolveOptions()),
+        ResolveRequest(input=_posted_json(request), response_options=ResolveOptions()),
+        definition_rows=rows,
         graph=minted_graph("ODA"),
         llm=DefaultSeatLLM("ODA", date=IN_2024, entities=(TO_KENYA,)),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -1722,6 +1744,199 @@ def test_a_place_edit_of_a_latest_answer_is_served_the_latest_year_of_the_new_pl
         start_year=2023, end_year=2023
     )
     assert edited.asked is not None and edited.asked.window == "latest"
+
+
+def test_every_offer_id_a_switch_posts_is_minted_and_carried_as_an_offered_ref():
+    """The spec_ids the origin of a source row lists are `OfferedRef`s the first run minted
+    with their definitions."""
+    with collecting_definitions() as minted:
+        first = asked_part("ODA", IN_2024, (TO_KENYA,), DAC2A_NET_ODA, IATI_DISBURSEMENTS)
+    switch = _row(first, IATI).request
+    assert switch is not None
+    (entry,) = switch.entries
+    assert isinstance(entry, ResubmitIdentityEntry) and entry.origin is not None
+    offers = set(entry.origin.offers)
+    assert offers
+    assert offers <= offered_refs(first)
+    assert offers <= minted.keys()
+
+
+def _switch_of_a_first_answer() -> tuple[DatasetResubmitInput, ResubmitIdentityEntry, _Rows]:
+    """The request of a click on IATI, its identity entry, and a definition-row writer that
+    holds the rows of every id the first answer minted."""
+    with collecting_definitions() as minted:
+        first = asked_part("ODA", IN_2024, (TO_KENYA,), DAC2A_NET_ODA, IATI_DISBURSEMENTS)
+    switch = _row(first, IATI).request
+    assert switch is not None
+    (entry,) = switch.entries
+    assert isinstance(entry, ResubmitIdentityEntry) and entry.origin is not None
+    assert entry.origin.offers
+    return switch, entry, _Rows(*minted)
+
+
+@pytest.mark.parametrize("failure", [None, "greyed", "row_fails", "raises", "timeout"])
+def test_with_definition_rows_on_a_click_keeps_every_offer_that_has_a_row(
+    failure: str | None, monkeypatch: pytest.MonkeyPatch
+):
+    """With a writer, a posted origin's offers that have rows stay on the part and its rows
+    however the listing fares: a plain click mints the origin's rows once, a row that greys
+    or fails to mint, a mint that raises and a listing past its deadline leave the origin as
+    posted, so the door still finds the answer among its offers."""
+    switch, entry, rows = _switch_of_a_first_answer()
+    assert entry.origin is not None
+    minted: list[PartOrigin] = []
+    mint = wire_module.mint_sources
+
+    def at_click(origin: PartOrigin, **kwargs: Any) -> tuple[MintedSource, ...]:
+        minted.append(origin)
+        if failure == "raises":
+            raise RuntimeError("injected")
+        menu = mint(origin, **kwargs)
+        if failure not in ("greyed", "row_fails"):
+            return menu
+        reason = "no_data" if failure == "greyed" else "mint_failed"
+        return tuple(
+            GreyedSource(
+                dataset=row.dataset,
+                reason=reason,
+                caveats=(),
+                spec_id=row.spec_id if reason == "no_data" else None,
+            )
+            if isinstance(row, SourceOffer) and row.dataset == IATI
+            else row
+            for row in menu
+        )
+
+    async def past_the_deadline(*args: Any, **kwargs: Any) -> Any:
+        raise TimeoutError
+
+    monkeypatch.setattr(wire_module, "mint_sources", at_click)
+    if failure == "timeout":
+        monkeypatch.setattr(wire_module, "await_bounded", past_the_deadline)
+
+    (switched,) = _definite(_respond(switch, rows))
+
+    assert switched.origin == entry.origin
+    if failure is None:
+        assert minted == [switched.origin]
+
+
+class _Written(_Rows):
+    """A writer that starts knowing nothing and keeps every id written to it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.written: set[str] = set()
+
+    async def write(self, rows: Any) -> None:
+        self.written |= set(rows)
+        await super().write(rows)
+
+
+def test_with_definition_rows_on_the_offers_a_listing_puts_on_the_wire_are_written():
+    """Each offer the listing adds to a click's origin is named by the answer, so its row is
+    written in the run; dropping the offered ids from the writer's naming fails this."""
+    switch, entry, _ = _switch_of_a_first_answer()
+    assert entry.origin is not None
+    recorder = _Written()
+
+    (switched,) = _definite(_respond(switch, recorder))
+
+    listed = set(entry.origin.offers) - {switched.spec.spec_id}
+    assert listed
+    assert listed <= recorder.written
+
+
+def test_with_definition_rows_on_a_posted_identitys_own_id_in_offers_is_not_written():
+    """A client posts the spec_id of the origin's identity among its offers. The run hashes
+    that identity (`keeps_origin`) but its listing does not offer it, so the answer names it
+    nowhere and the writer is never asked to write or renew it."""
+    _, entry, _ = _switch_of_a_first_answer()
+    assert entry.origin is not None
+    own = identity_spec_id(entry.origin.identity)
+    posted = entry.origin.model_copy(update={"offers": [*entry.origin.offers, own]})
+    request = DatasetResubmitInput(entries=[entry.model_copy(update={"origin": posted})])
+    recorder = _Written()
+
+    (switched,) = _definite(_respond(request, recorder))
+
+    assert switched.origin is not None and own in switched.origin.offers
+    assert own not in recorder.written
+    assert own not in recorder.known
+
+
+def test_with_definition_rows_on_a_posted_offer_this_run_did_not_mint_is_carried_as_posted():
+    """A posted id no row defines is carried back as posted and not named by the answer, so
+    the answer is not refused; every id the answer names has a row, and the posted offers
+    still decide the next click."""
+    _, entry, rows = _switch_of_a_first_answer()
+    assert entry.origin is not None
+    stray = "spec_" + "9" * 32
+    posted = entry.origin.model_copy(update={"offers": [*entry.origin.offers, stray]})
+    request = DatasetResubmitInput(entries=[entry.model_copy(update={"origin": posted})])
+
+    (switched,) = _definite(_respond(request, rows))
+
+    assert switched.origin is not None
+    assert switched.origin.offers == posted.offers
+    assert stray not in dataset_refs(switched)
+    assert dataset_refs(switched) <= rows.known
+    assert (offered_refs(switched) - {stray}) <= rows.known
+
+
+def test_with_no_writer_a_posted_offer_is_published_as_posted():
+    _, entry, _ = _switch_of_a_first_answer()
+    assert entry.origin is not None
+    stray = "spec_" + "9" * 32
+    posted = entry.origin.model_copy(update={"offers": [*entry.origin.offers, stray]})
+    request = DatasetResubmitInput(entries=[entry.model_copy(update={"origin": posted})])
+
+    (switched,) = _definite(_respond(request))
+
+    assert switched.origin is not None and stray in switched.origin.offers
+
+
+def test_a_part_keeps_its_origin_on_every_post_that_round_trips_through_json():
+    """The first of two parts is switched to IATI. A click on the second part's IATI row, then
+    one on its CRS row, post the first part's entry verbatim through JSON; the first part
+    keeps its origin each time, with the offers it was posted."""
+    llm = DefaultSeatLLM("ODA", "basic nutrition aid", date=IN_2024, entities=(TO_KENYA,))
+    graph = minted_graph(
+        "ODA",
+        DAC2A_NET_ODA,
+        IATI_DISBURSEMENTS,
+        also={"basic nutrition aid": (CRS_DISBURSEMENTS, IATI_DISBURSEMENTS)},
+    )
+
+    def answer(
+        request: DatasetResubmitInput | None, rows: _Rows | None = None
+    ) -> list[DefinitePart]:
+        assert request is not None
+        response = offline_resolve(
+            ResolveRequest(input=_posted_json(request), response_options=ResolveOptions()),
+            definition_rows=rows,
+            graph=graph,
+            llm=llm,
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+        )
+        return _definite(response.parts)
+
+    first = _definite(
+        resolve("ODA to Kenya and basic nutrition aid to Kenya in 2024", llm, graph).parts
+    )
+    after_first = answer(_row(first[0], IATI).request)
+    assert after_first[0].origin is not None
+    posted = after_first[0].origin.offers
+    rows = _Rows()
+
+    on_iati = answer(_row(after_first[1], IATI).request, rows)
+    on_crs = answer(_row(on_iati[1], CRS).request, _Rows(*rows.known))
+    replayed = answer(DatasetResubmitInput(entries=[part.entry for part in on_crs]))  # ty: ignore[invalid-argument-type]
+
+    for parts in (on_iati, on_crs, replayed):
+        assert parts[0].origin is not None
+        assert parts[0].origin.offers == posted
+        assert [row.key for row in parts[0].sources if row.current] == [IATI]
 
 
 def test_a_click_mints_its_origin_once(monkeypatch: pytest.MonkeyPatch):

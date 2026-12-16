@@ -59,6 +59,7 @@ from dfo_data_tools.materialise.run.generation import (
     plan_collection_chunks,
     plan_conversion,
     planning_graph,
+    require_pinned_period,
     servable_rows,
 )
 from dfo_data_tools.materialise.run.served_rows import (
@@ -564,7 +565,11 @@ class GroupRowStreamer:
                 table = columnar.family_rows(
                     table, year=family_year, pinned=request.window.pinned_period
                 )
-            if self._served_period is not None and latest:
+            if latest and request.window.pinned_period is not None:
+                table = columnar.elected_rows(
+                    table, year=family_year, pinned=request.window.pinned_period
+                )
+            elif self._served_period is not None and latest:
                 table = table.filter(
                     pc.equal(table["TIME_PERIOD"], pa.scalar(self._served_period, pa.string()))
                 )
@@ -692,13 +697,14 @@ class GroupRowStreamer:
         this fills has them in that order whichever chunk served them."""
         request = self._dcid_requests[index][1]
         table = member.table
+        plan = self._dcid_plans[index]
+        require_pinned_period(request, table)
         self.observation_counts[request.stat_var] = table.num_rows
         self.conversion_records[request.stat_var] = member.conversion_record
         self.conversion_recipe_ids[request.stat_var] = member.recipe_id
         self.series_conversions.update(member.series_conversions)
         for pair, totals in member.year_totals.items():
             self.year_totals.setdefault(pair, YearTotals()).add(totals)
-        plan = self._dcid_plans[index]
         read = read_series(plan.dispatch_ids, plan.continuing_ids, member.omitted)
         self.read_series[request.stat_var] = read
         if request.window.kind == "latest":

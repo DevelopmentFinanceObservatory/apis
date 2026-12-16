@@ -22,9 +22,9 @@ one submission may have a task on each, and the worker's claim admits one of the
 
 `exists` asks the queue whether a submission's first-delivery task is still there: queued,
 or delivered and awaiting a retry. Cloud Tasks deletes a task once a delivery answers 2xx, so
-a task found gone never comes back. With `DATASETS_JOB_QUEUE_LOOKUP` on, the `recover` task
-re-dispatches a job left unclaimed only once its task is gone (`dispatch.recover_jobs`). The
-lookup needs `cloudtasks.tasks.get` on the queue.
+a task found gone never comes back. The `recover` task re-dispatches a job left unclaimed only
+once its task is gone (`dispatch.recover_jobs`). The lookup needs `cloudtasks.tasks.get` on the
+queue, and a lookup the queue refuses for want of it raises `TaskLookupDenied`.
 """
 
 from __future__ import annotations
@@ -80,6 +80,15 @@ class TaskClientSettings(BaseSettings):
             raise DatasetsConfigError(str(exc)) from exc
 
 
+class TaskLookupDenied(Exception):
+    """Raised by `TaskClient.exists` when the queue refuses the lookup to the caller's
+    identity, as when it lacks `cloudtasks.tasks.get` on that queue. `queue` names the queue."""
+
+    def __init__(self, *, queue: str) -> None:
+        super().__init__(f"the task lookup on queue {queue!r} was denied")
+        self.queue = queue
+
+
 @runtime_checkable
 class TaskClient(Protocol):
     def enqueue(
@@ -108,7 +117,8 @@ class TaskClient(Protocol):
         """Whether the task `enqueue` names for this submission is still on `queue`.
 
         Raises:
-            Whatever the lookup raises when the queue cannot answer.
+            TaskLookupDenied: the queue refused the lookup to the caller's identity.
+            Whatever else the lookup raises when the queue cannot answer.
         """
         ...
 
@@ -257,13 +267,15 @@ class LiveTaskClient:
         queue: TaskQueue = "default",
         timeout: float = ENQUEUE_TIMEOUT_SECONDS,
     ) -> bool:
-        from google.api_core.exceptions import NotFound
+        from google.api_core.exceptions import NotFound, PermissionDenied, Unauthenticated
 
         name = f"{self._queues[queue]}/tasks/{operation_id}-{submission_count}"
         try:
             self._client.get_task(request={"name": name}, timeout=timeout)
         except NotFound:
             return False
+        except (PermissionDenied, Unauthenticated) as exc:
+            raise TaskLookupDenied(queue=self._queues[queue]) from exc
         return True
 
     def enqueue_retry(
@@ -363,6 +375,7 @@ __all__ = [
     "RetryTaskClient",
     "TaskClient",
     "TaskClientSettings",
+    "TaskLookupDenied",
     "TaskQueue",
     "build_live_task_client",
 ]
