@@ -4,12 +4,14 @@ recover nothing."""
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from types import SimpleNamespace
 
 import pytest
 
 from dfo_apis.v2 import jobs
+from tests.apis.v2.test_versions_live import inline_builds_left
 
 
 def _job(status: str) -> SimpleNamespace:
@@ -97,3 +99,19 @@ def test_a_read_still_running_at_the_deadline_leaves_the_job_as_last_read(
     assert len(started) == 1
     # The wait answers at the deadline, not when the read ends.
     assert overrun < 0.15
+
+
+def test_the_inline_build_check_names_a_build_still_running():
+    """The live rigs' teardown check (`inline_builds_left`) names a `build-` thread that has not
+    ended, and nothing once it has."""
+    release = threading.Event()
+    thread = threading.Thread(target=release.wait, name="build-leak", daemon=True)
+    thread.start()
+    try:
+        running = inline_builds_left(timeout=0.1)
+    finally:
+        release.set()
+    thread.join()
+
+    assert running == ["build-leak"]
+    assert inline_builds_left(timeout=0.1) == []

@@ -183,12 +183,12 @@ class _Rig:
 _INLINE_BUILD_JOIN_SECONDS = 10.0
 
 
-def inline_builds_left() -> list[str]:
+def inline_builds_left(timeout: float = _INLINE_BUILD_JOIN_SECONDS) -> list[str]:
     """Join the inline build threads route 8 started (`builds._start_inline`, named
-    `build-<job id>`) for up to `_INLINE_BUILD_JOIN_SECONDS`, and return the names of those
+    `build-<job id>`) for up to `timeout` seconds in all, and return the names of those
     still running, so a test that leaves one is named at its own teardown, before the thread
     reads the database of the next test."""
-    deadline = time.monotonic() + _INLINE_BUILD_JOIN_SECONDS
+    deadline = time.monotonic() + timeout
     for thread in threading.enumerate():
         if thread.name.startswith("build-"):
             thread.join(max(0.0, deadline - time.monotonic()))
