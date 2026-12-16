@@ -25,6 +25,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests.apis.search.test_v2_dataset_options import (
     ANY_DONOR_TO_GUATEMALA,
     OPEN_DONOR_TO_GUATEMALA,
@@ -49,7 +50,14 @@ class _Admitted:
 
 def _app(rig: Rig, store: StoredDatasets) -> Any:
     """Routes 4, 5 and 7 over `store` and the rig's engine."""
-    runtime = SimpleNamespace(store=store, admission=_Admitted(), request_scope=nullcontext)
+    # Route 5 checks role members and facet values against the graph the engine reads.
+    deps = SimpleNamespace(graph=rig.graph, code_index=get_index())
+    runtime = SimpleNamespace(
+        store=store,
+        admission=_Admitted(),
+        request_scope=nullcontext,
+        definition_deps=lambda: deps,
+    )
     return build_v2_app(
         [RouteGroup.SEARCH, RouteGroup.DATASETS],
         datasets=runtime,  # type: ignore[arg-type]

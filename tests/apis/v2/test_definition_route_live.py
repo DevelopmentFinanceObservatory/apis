@@ -996,6 +996,42 @@ def test_a_role_member_the_role_rule_refuses_answers_422_at_the_member(
     assert problem["action"] == "fix"
 
 
+@pytest.mark.parametrize(
+    ("facets", "axis"),
+    [
+        ({"unit": "USD/constant/2024/donor"}, "unit"),
+        ({"measurement_method": {"set": ["GrantEquivalent", "Commitments"]}}, "measurement_method"),
+        ({"unit": "USD", "measurement_method": "GrantEquivalent"}, None),
+    ],
+    ids=["unit-label-no-node", "one-of-a-set-no-node", "held-unit-and-method"],
+)
+@pytest.mark.parametrize("form", ["edit", "definition"])
+def test_a_facet_value_that_is_no_node_answers_422_at_its_axis(
+    client: TestClient, form: str, facets: dict, axis: str | None
+):
+    """A facet value the graph holds no node for, such as a frame's unit label, is refused at
+    its axis with no alternatives, in an edit's set and in a posted definition, and stores
+    nothing; facet values that are nodes store."""
+    base = {**_FLOW, "family": "test-flow", "roles": {"recipient": ["country/KEN"]}}
+    if form == "edit":
+        body = {"base": _stored(client, base), "set": {"facets": facets}}
+        pointer = f"/set/facets/{axis}"
+    else:
+        body = {"definition": {**base, "facets": facets}}
+        pointer = f"/definition/facets/{axis}"
+
+    response = client.post("/v2/datasets", json=body)
+
+    if axis is None:
+        assert response.status_code == 201, response.text
+        assert response.json()["definition"]["facets"] == facets
+        return
+    problem = _problem(response, 422, "requested_option_unavailable")
+    assert problem["pointer"] == pointer
+    assert problem["action"] == "fix"
+    assert "alternatives" not in problem
+
+
 def test_an_edit_keeps_the_measure_and_may_change_slots(client: TestClient):
     base_id = _stored(client, {**_FLOW, "family": "test-flow"})
     measure = _FLOW["shape"]

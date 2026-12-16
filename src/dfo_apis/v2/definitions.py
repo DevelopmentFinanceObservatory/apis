@@ -31,11 +31,13 @@ its daily count, or answering `429` with `Retry-After`. Three forms store:
   refuses answers `422` with its reason as the code, such as `no_family`, `pinned_variable`
   or `placement_error`.
 
-A new or restored definition, and an edit's `set` roles, have their role members checked
-against the bound release's graph before anything is stored (`check_role_members`, the role
-rule the Datasets mint and route 4 refuse by): a member the graph holds no node for, such as a
-spoken name, under any role, or a node of a kind its flow role does not take answers
-`422 invalid_role_ref` at the member, such as `/set/roles/recipient/0`.
+A new or restored definition, and an edit's `set`, have their role members and facet values
+checked against the bound release's graph before anything is stored (`check_graph_refs`, with
+the role rule the Datasets mint and route 4 refuse by): a member the graph holds no node for,
+such as a spoken name, under any role, or a node of a kind its flow role does not take answers
+`422 invalid_role_ref` at the member, such as `/set/roles/recipient/0`, and a facet value the
+graph holds no node for answers `422 requested_option_unavailable` at its axis, such as
+`/set/facets/unit`.
 
 Each form stores through `builds.store_definition`, the store and registry problems route 8's
 promotion shares, over `registry.store_v2_definition`, the path the id-map loader also takes. A
@@ -170,7 +172,7 @@ def _post(runtime: DatasetsRuntime, body: object) -> Response:
     """Store the definition `body` posts and answer route 6's body for it."""
     canonical: bytes | None
     whole: dict[str, Any] | None = None
-    stated_roles: object = None
+    stated: Mapping[str, Any] | None = None
     if isinstance(body, dict) and "whole" in body:
         dataset_id, canonical, whole = _whole_edited(runtime, body)
     elif isinstance(body, dict) and "base" in body:
@@ -186,7 +188,7 @@ def _post(runtime: DatasetsRuntime, body: object) -> Response:
             definition, supplied_id = _imported(runtime, body["import"])
         else:
             definition, supplied_id = _stored_form(body)
-            stated_roles = definition.get("roles")
+            stated = definition
             if supplied_id is not None:
                 supplied_id = _current_id(runtime, supplied_id)
                 if "inputs" in definition or "steps" in definition:
@@ -197,8 +199,13 @@ def _post(runtime: DatasetsRuntime, body: object) -> Response:
             dataset_id, canonical = supplied_id, None
         else:
             dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
-        if stated_roles is not None:
-            check_role_members(runtime, stated_roles, pointer="/definition/roles")
+        if stated is not None:
+            check_graph_refs(
+                runtime,
+                roles=stated.get("roles"),
+                facets=stated.get("facets"),
+                pointer="/definition",
+            )
     stored = (
         V2Stored.EXISTING
         if canonical is None
@@ -389,35 +396,48 @@ def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> tuple[str, byt
     if "set" not in body and "clear" not in body:
         return _canonical(base, supplied_id=None, pointer="/options")
     edited = edited_definition(base, body, base_id=dataset_id, rules=enabled_rules())
-    if "roles" in body.get("set", {}):
-        check_role_members(runtime, body["set"]["roles"], pointer="/set/roles")
+    changes = body.get("set", {})
+    check_graph_refs(
+        runtime, roles=changes.get("roles"), facets=changes.get("facets"), pointer="/set"
+    )
     return edited
 
 
-def check_role_members(runtime: DatasetsRuntime, roles: object, *, pointer: str) -> None:
-    """Refuse the first member of `roles`, the role bindings a request states at `pointer`,
-    that is no node or that the role rule refuses (`role_kinds.check_role_kinds`, the rule the
+def check_graph_refs(
+    runtime: DatasetsRuntime, *, roles: object, facets: object, pointer: str
+) -> None:
+    """Refuse the first role member or facet value of `roles` and `facets`, the bindings a
+    request states under `pointer` (`/definition` or `/set`), that is no graph node, and the
+    first role member the role rule refuses (`role_kinds.check_role_kinds`, the rule the
     Datasets mint and route 4 refuse by). A member of any role, `place` included, that the graph
     holds no node for, such as a spoken name, is refused, and so is a node of a kind its flow
-    role does not take. Members are read under their node aliases, as the canonicaliser stores
-    them, in one `typeOf` read of the bound release's graph. A party the code index lists and
-    a group the membership policy knows are known entities and are not read, as
-    `check_role_kinds` reads neither.
+    role does not take. A facet value, each of a `set` included, that the graph holds no node
+    for, such as a frame's unit label `USD/constant/2024/donor`, is refused: no observation is
+    published under it, so the engine cannot describe the dataset. Refs are read under their
+    node aliases, as the canonicaliser stores them, in one `typeOf` read of the bound release's
+    graph. A party the code index lists and a group the membership policy knows are known
+    entities and are not read, as `check_role_kinds` reads neither.
 
     Raises:
-        ProblemError: `422 invalid_role_ref` at `{pointer}/<role>/<index>` for a refused
-            member, and a retryable `503 service_unavailable` when the graph does not answer.
+        ProblemError: `422 invalid_role_ref` at `{pointer}/roles/<role>/<index>` for a
+            refused member, `422 requested_option_unavailable` at `{pointer}/facets/<axis>`
+            for a facet value that is no node, and a retryable `503 service_unavailable` when
+            the graph does not answer.
     """
-    if not isinstance(roles, dict):
-        return
     aliases = enabled_rules().aliases
     members = {
         role: [aliases.get(ref, ref) for ref in refs]
-        for role, refs in roles.items()
+        for role, refs in (roles.items() if isinstance(roles, dict) else ())
         if isinstance(refs, list) and all(isinstance(ref, str) for ref in refs)
     }
+    values = {
+        axis: [aliases.get(ref, ref) for ref in refs]
+        for axis, binding in (facets.items() if isinstance(facets, dict) else ())
+        if (refs := _facet_refs(binding))
+    }
     dcids = list(dict.fromkeys(dcid for refs in members.values() for dcid in refs))
-    if not dcids:
+    facet_dcids = [dcid for refs in values.values() for dcid in refs]
+    if not dcids and not facet_dcids:
         return
     # Imported where used, as `role_kinds` imports it, so importing the route loads no resolvekit.
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
@@ -430,8 +450,9 @@ def check_role_members(runtime: DatasetsRuntime, roles: object, *, pointer: str)
             for dcid in dcids
             if dcid not in deps.code_index.parties and policy.kind_of(dcid) is None
         ]
+        read = list(dict.fromkeys([*unknown, *facet_dcids]))
         try:
-            types = graph_types(deps.graph)(unknown) if unknown else {}
+            types = graph_types(deps.graph)(read) if read else {}
             check_role_kinds(
                 members,
                 read_types=lambda read: {dcid: types[dcid] for dcid in read},
@@ -443,7 +464,7 @@ def check_role_members(runtime: DatasetsRuntime, roles: object, *, pointer: str)
             raise ProblemError(
                 "invalid_role_ref",
                 detail=str(refused),
-                pointer=f"{pointer}/{refused.role}/{index}",
+                pointer=f"{pointer}/roles/{refused.role}/{index}",
             ) from None
         except GraphReadError:
             raise ProblemError(
@@ -453,12 +474,33 @@ def check_role_members(runtime: DatasetsRuntime, roles: object, *, pointer: str)
             ) from None
     for role, refs in members.items():
         for index, dcid in enumerate(refs):
-            if dcid in types and types[dcid] is None:
+            if dcid in unknown and types[dcid] is None:
                 raise ProblemError(
                     "invalid_role_ref",
                     detail=f"{dcid} is not in the graph.",
-                    pointer=f"{pointer}/{role}/{index}",
+                    pointer=f"{pointer}/roles/{role}/{index}",
                 )
+    for axis, refs in values.items():
+        for dcid in refs:
+            if types[dcid] is None:
+                raise ProblemError(
+                    "requested_option_unavailable",
+                    detail=(
+                        f"{dcid} is not in the graph, so no {axis} facet holds it. "
+                        f"GET /v2/datasets/{{id}}/options lists the {axis} facets a dataset holds."
+                    ),
+                    pointer=f"{pointer}/facets/{axis}",
+                )
+
+
+def _facet_refs(binding: object) -> list[str]:
+    """The node refs of the public facet binding `binding`: its value, or each of its `set`.
+    `null` and a national currency name no node."""
+    if isinstance(binding, str):
+        return [binding]
+    if isinstance(binding, dict) and isinstance(refs := binding.get("set"), list):
+        return [ref for ref in refs if isinstance(ref, str)]
+    return []
 
 
 def _whole_edited(
