@@ -80,7 +80,7 @@ from dfo_apis.datasets.doors.computed.export_files import resolve_endpoint
 from dfo_apis.datasets.doors.surface import classify_datasets_exception
 from dfo_apis.datasets.render.retention import RetentionUnreadable
 from dfo_apis.datasets.serving.builds.frame_record import V2RecordUnreadable
-from dfo_apis.datasets.serving.builds.share_holds import slot_pass_keeps
+from dfo_apis.datasets.serving.builds.share_holds import live_slot_pass_enabled, slot_pass_keeps
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from dfo_apis.presentation.doors.components import classify_components_exception
 from dfo_apis.presentation.reads import retention as frame_retentions
@@ -423,6 +423,7 @@ def serve_on_slot_frame[T](
         card=card,
         frame=frame,
         rendering=record.frame_rendering,
+        follow_check=share.mode == "live" and live_slot_pass_enabled(),
     )
     return SlotServed(drawn=drawn, frame=frame, freshness=freshness, checked_at=checked_at)
 

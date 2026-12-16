@@ -1639,3 +1639,46 @@ def test_a_read_naming_a_frame_whose_retention_cannot_be_read_answers_its_cause_
         code,
         retryable,
     )
+
+
+@pytest.mark.parametrize(
+    ("slot_pass_on", "newest"),
+    [(True, MOVED), (False, STORED)],
+    ids=["setting-on", "setting-off"],
+)
+def test_a_read_drawing_an_older_frame_after_the_slot_moved_leaves_the_history_on_the_newer(
+    door: Door, monkeypatch, slot_pass_on, newest
+):
+    """While the slot pass runs, a live slot read that drew its check's frame, STORED, while
+    another writer moved the check to MOVED and recorded it, records nothing, so the history's
+    newest entry is the frame the slot's check names. With the setting off the read records
+    its frame, as it always has."""
+    if slot_pass_on:
+        monkeypatch.setenv("DFO_V2_KEEPING", "1")
+        monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+    share = door.share(door.card(), latest=True)
+    assert door.data(share["id"]).status_code == 200
+    store = getattr(door.client.app.state, SHARES_DEPS_SLOT.name).share_store
+    real = store.record_served
+    record = store.read_share(share_id=share["id"])
+    card = record.slots[0].card
+
+    def moved_first(**kwargs):
+        now = datetime.now(UTC)
+        store.set_slot_check(
+            share_id=share["id"],
+            slot=1,
+            card=card,
+            check=SlotCheck(frame=MOVED, freshness="current", checked_at=now, next_check_at=now),
+            read=STORED,
+        )
+        real(**{**kwargs, "frame": MOVED})
+        monkeypatch.setattr(store, "record_served", real)
+        return real(**kwargs)
+
+    monkeypatch.setattr(store, "record_served", moved_first)
+
+    assert door.data(share["id"]).status_code == 200
+
+    served = door.client.get(f"/api/presentation/shares/{share['id']}/history").json()["served"]
+    assert served[0]["frame"]["content_version"] == newest.content_version

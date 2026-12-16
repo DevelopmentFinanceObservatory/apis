@@ -525,10 +525,15 @@ class ShareStore(Protocol):
         card: ShareCard,
         frame: FrameRef,
         rendering: Mapping[str, object] | None,
+        follow_check: bool = False,
     ) -> None:
         """Record that `slot` of the share at `revision` shows `frame` for `card` from now,
         unless the slot's newest entry already shows it or `revision` differs from the share's
-        latest.
+        latest. With `follow_check`, which the caller sets while the slot pass may move a
+        check, it also records nothing when the share is live and the slot's stored check for
+        `card` names another frame. That check is read under the share row lock `switch_slot_check`
+        takes, so a read that drew a frame the slot pass or another read has since moved the
+        check off records nothing.
 
         Raises:
             PresentationStoreUnavailable: The store failed.
@@ -912,6 +917,7 @@ class LiveShareStore:
         card: ShareCard,
         frame: FrameRef,
         rendering: Mapping[str, object] | None,
+        follow_check: bool = False,
     ) -> None:
         shown = (card.component_id, card.revision, frame.spec_id, frame.content_version)
 
@@ -924,9 +930,18 @@ class LiveShareStore:
             )
             if newest is not None and tuple(newest[name] for name in _SHOWN_COLUMNS) == shown:
                 return
-            tx.execute(
-                "SELECT 1 FROM presentation.share WHERE id = %s FOR NO KEY UPDATE", (share_id,)
-            )
+            if follow_check:
+                locked = tx.fetch_one(
+                    "SELECT mode, deleted_at FROM presentation.share WHERE id = %s "
+                    "FOR NO KEY UPDATE",
+                    (share_id,),
+                )
+            else:
+                tx.execute(
+                    "SELECT 1 FROM presentation.share WHERE id = %s FOR NO KEY UPDATE",
+                    (share_id,),
+                )
+                locked = None
             latest = tx.fetch_one(
                 "SELECT revision, created_at FROM presentation.share_revision "
                 "WHERE share_id = %s ORDER BY revision DESC LIMIT 1",
@@ -934,6 +949,10 @@ class LiveShareStore:
             )
             if latest is None or latest["revision"] != revision:
                 return
+            if locked is not None and locked["mode"] == "live":
+                held = _slot_check(tx, share_id=share_id, slot=slot, card=card)
+                if held is not None and held.frame != frame:
+                    return
             _record_shown(
                 tx, share_id=share_id, slot=slot, shown=shown, rendering=rendering, at=None
             )
