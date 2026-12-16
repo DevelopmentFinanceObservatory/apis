@@ -15145,7 +15145,7 @@
           "provenance"
         ],
         "title": "Entry",
-        "description": "One explicit or carried scope entry: an option the user asked for on one axis. An\nexplicit entry states its origin. A carried entry may omit it, since compile weighs a\ncarried entry by its axis, option and concept alone."
+        "description": "One explicit or inherited scope entry: an option the user asked for on one axis. An\nexplicit entry states its origin. An inherited entry may omit it, since compile weighs a\ninherited entry by its axis, option and concept alone."
       },
       "Exclusion": {
         "properties": {
