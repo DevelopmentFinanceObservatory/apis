@@ -304,8 +304,8 @@ def test_a_kept_version_whose_prepared_file_has_gone_fails_the_gate_naming_it(
 def test_a_pair_no_live_citer_names_is_excluded_before_any_version_row_is_read(
     store, tmp_path: Path, citer
 ):
-    """The exclusion reads the v1 record's revocation and no version row: a store that
-    refuses every transaction still classes the pair."""
+    """The exclusion reads the v1 record's revocation and no version row, so the pair is
+    classed over a store that refuses every transaction."""
 
     class NoVersionReads:
         def transaction(self):
