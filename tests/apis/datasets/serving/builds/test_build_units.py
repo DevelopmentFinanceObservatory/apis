@@ -527,10 +527,11 @@ def test_a_rebuild_reads_an_open_range_to_the_recorded_end(window, recorded, end
 
 @dataclass(frozen=True)
 class _StatVarRequest:
-    """The two fields of a `MaterialisationRequest` `under_recorded_periods` reads."""
+    """The three fields of a `MaterialisationRequest` `under_recorded_periods` reads."""
 
     stat_var: str
     window: RequestedWindow
+    component: str | None = None
 
 
 @pytest.mark.parametrize(
@@ -613,7 +614,39 @@ def test_a_statvar_that_served_nothing_reads_its_siblings_periods(periods, unser
         {"latest_years": recorded},
     )
 
-    assert rebuilt[2].window.recorded == unserved
+    assert [r.window.recorded for r in rebuilt] == [
+        RecordedRead(2017, (periods[0],) if periods[0] is not None else ()),
+        RecordedRead(2017, (periods[1],) if periods[1] is not None else ()),
+        unserved,
+    ]
+
+
+def test_an_unserved_member_reads_its_own_components_year_and_periods() -> None:
+    """A composite's components materialise as separate groups, each electing its own year.
+    Component X served A at 2016-12 and B nothing; component Y served C at 2017-03. B
+    reads X's year and period, so a row of B at Y's period, which X never read, is not
+    read again."""
+    window = RequestedWindow("latest")
+    recorded = [
+        {"stat_var": "dcid:A", "elected": 2016, "served": 2016, "served_period": "2016-12"},
+        {"stat_var": "dcid:B", "elected": 2016, "served": None},
+        {"stat_var": "dcid:C", "elected": 2017, "served": 2017, "served_period": "2017-03"},
+    ]
+
+    rebuilt = under_recorded_periods(
+        [
+            _StatVarRequest("dcid:A", window, "bilateral"),
+            _StatVarRequest("dcid:B", window, "bilateral"),
+            _StatVarRequest("dcid:C", window, "imputed"),
+        ],  # ty: ignore[invalid-argument-type]
+        {"latest_years": recorded},
+    )
+
+    assert [r.window.recorded for r in rebuilt] == [
+        RecordedRead(2016, ("2016-12",)),
+        RecordedRead(2016, ("2016-12",), served=False),
+        RecordedRead(2017, ("2017-03",)),
+    ]
 
 
 @pytest.mark.parametrize(

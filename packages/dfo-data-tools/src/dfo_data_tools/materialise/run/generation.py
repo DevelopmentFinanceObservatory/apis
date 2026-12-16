@@ -759,8 +759,9 @@ def require_pinned_period(request: MaterialisationRequest, served: pa.Table) -> 
     `StatVar` the version served needs rows at its recorded period alone, a member the probe
     or the election leaves with nothing to read included. A `StatVar` the version served
     nothing of needs zero rows. Either way a later period, or rows the version lacked, would
-    make a different version. A record holding no period checks nothing: its version
-    predates recorded periods and the rebuild reads the whole recorded year.
+    make a different version. A served `StatVar` whose record holds no period is not checked:
+    its version predates recorded periods and the rebuild reads the whole recorded year. An
+    unserved one of such a record still needs zero rows over that year.
     Raises `PinnedPeriodGoneError`."""
     window = request.window
     recorded = window.recorded if window.kind == "latest" else None

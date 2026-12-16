@@ -593,9 +593,9 @@ def under_recorded_periods(
     A `StatVar` the version served reads the year its rows had and the one period they had
     in it (`served_period`), and expects rows at that period alone, so a newer month of the
     same year does not displace it. A `StatVar` the version served nothing of sat out of its
-    group: it reads the year and the periods its siblings served and expects no row, so a
-    rebuild that now finds a row for it there refuses, and a row at another period is not
-    read. With no sibling serving a year it reads the year the index elected, and none when
+    group, its component's members in a composite: it reads the year and the periods its
+    siblings in that group served and expects no row, so a rebuild that now finds a row for
+    it there refuses, and a row at another period is not read. With no sibling serving a year it reads the year the index elected, and none when
     it elected none either.
 
     A version recorded before reads recorded their period carries a year and no period: its
@@ -622,17 +622,24 @@ def under_recorded_periods(
         stat_var: RecordedRead(year=year, periods=(period,) if period is not None else ())
         for stat_var, (year, period) in served.items()
     }
-    # A group serves one year, and a `StatVar` that served nothing reads the periods its
+    # Each component of a composite materialises as its own group, and a group serves one
+    # year: a `StatVar` that served nothing reads the year and the periods its own group's
     # siblings served in it. A sibling recorded with no period makes the record one that
     # predates periods, read by the year alone.
-    group_year = max((year for year, _ in served.values()), default=None)
-    group_periods = [period for year, period in served.values() if year == group_year]
-    sibling_periods = (
-        tuple(sorted({p for p in group_periods if p is not None}))
-        if None not in group_periods
-        else ()
-    )
+    component = {request.stat_var: request.component for request in requests}
     for stat_var, elected_year in elected.items():
+        group = [
+            (year, period)
+            for sibling, (year, period) in served.items()
+            if component.get(sibling) == component.get(stat_var)
+        ]
+        group_year = max((year for year, _ in group), default=None)
+        group_periods = [period for year, period in group if year == group_year]
+        sibling_periods = (
+            tuple(sorted({p for p in group_periods if p is not None}))
+            if None not in group_periods
+            else ()
+        )
         reads[stat_var] = (
             RecordedRead(year=group_year, periods=sibling_periods, served=False)
             if group_year is not None

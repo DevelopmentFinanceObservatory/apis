@@ -18,6 +18,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import FacetBinding
+from dfo_data_tools.materialise.frames import observation_rows
 from dfo_data_tools.materialise.run import group_generation
 from dfo_data_tools.materialise.run.generation import (
     ShapeChunk,
@@ -1250,15 +1251,30 @@ _CHANGES = {
     "a_at_a_later_period": ({"2017-01", "2017-02"}, set()),
     "recorded_period_removed": ({"2017-02"}, set()),
 }
-_REFUSED = {"b_at_the_recorded_period", "recorded_period_removed"}
+# The member each refused change refuses for.
+_REFUSED = {"b_at_the_recorded_period": "B", "recorded_period_removed": "A"}
 
 
 def _rebuild_group(
-    source: str, change: str, windows: tuple[RequestedWindow, RequestedWindow]
-) -> tuple[MaterialisationResult, list[str | None]]:
+    source: str,
+    change: str,
+    windows: tuple[RequestedWindow, RequestedWindow],
+    filters: list[str | None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> MaterialisationResult:
     """A group of A and B over `_PLACES` under `windows`, read from `source` (`sdmx` or `un`)
     holding each member at 2016-12 and the periods `_CHANGES[change]` adds. Returns the
-    result with its frame chunks drawn, and each SDMX read's `TIME_PERIOD` filter."""
+    result with its frame chunks drawn. Adds to `filters` each read's period filter, whether
+    or not the read refuses: SDMX's `TIME_PERIOD`, or the UN read's exact periods joined
+    by commas, `LATEST`, or None."""
+    un_read = observation_rows.un_observation_batches
+
+    def recorded_un_read(*args, **kwargs):
+        periods, latest = kwargs["periods"], kwargs["latest"]
+        filters.append(",".join(sorted(periods)) if periods else "LATEST" if latest else None)
+        return un_read(*args, **kwargs)
+
+    monkeypatch.setattr(observation_rows, "un_observation_batches", recorded_un_read)
     added_a, added_b = _CHANGES[change]
     periods = {
         "a": tuple(sorted({"2016-12", *added_a})),
@@ -1288,66 +1304,74 @@ def _rebuild_group(
                 )
             },
         )
-    result = materialise_group(
-        [
-            MaterialisationRequest(
-                stat_var=f"dcid:{bares[key]}",
-                role_bindings={roles[0]: list(_PLACES)},
-                declared_roles=roles,
-                facet_bindings=_BOUND_FACETS if source == "sdmx" else {},
-                window=window,
-            )
-            for key, window in zip("ab", windows, strict=True)
-        ],
-        sdmx=sdmx,
-        graph=graph,
-        parties={},
-        materialiser_build="build-123",
-        capability_version="cap-v1",
-        coverage=coverage,
-        member_concurrency=1,
-    )
-    list(result.frame_chunks())
-    return result, [period for _variables, period in reads]
+    try:
+        result = materialise_group(
+            [
+                MaterialisationRequest(
+                    stat_var=f"dcid:{bares[key]}",
+                    role_bindings={roles[0]: list(_PLACES)},
+                    declared_roles=roles,
+                    facet_bindings=_BOUND_FACETS if source == "sdmx" else {},
+                    window=window,
+                )
+                for key, window in zip("ab", windows, strict=True)
+            ],
+            sdmx=sdmx,
+            graph=graph,
+            parties={},
+            materialiser_build="build-123",
+            capability_version="cap-v1",
+            coverage=coverage,
+            member_concurrency=1,
+        )
+        list(result.frame_chunks())
+    finally:
+        filters.extend(period for _variables, period in reads)
+    return result
 
 
 @pytest.mark.parametrize("change", list(_CHANGES))
 @pytest.mark.parametrize("source", ["sdmx", "un"])
-def test_rebuild_period_matrix(source: str, change: str):
+def test_rebuild_period_matrix(source: str, change: str, monkeypatch: pytest.MonkeyPatch):
     """A rebuild of a group whose version served A at January 2017 and B nothing. Both
     members read January alone, B at the period its sibling served. A row of B there, or A
-    losing January, refuses the rebuild (`version_replaced`); a row of either at February
-    is never read, so the rebuild returns the recorded rows."""
+    losing January, refuses the rebuild (`version_replaced`) for that member; a row of
+    either at February is never read, so the rebuild returns the recorded rows."""
     windows = (
         RequestedWindow(kind="latest", recorded=_RECORDED_A),
         RequestedWindow(kind="latest", recorded=_UNSERVED_B),
     )
+    bares = {"A": _UN_A, "B": _UN_B} if source == "un" else {"A": _BARE_A, "B": _BARE_B}
+    filters: list[str | None] = []
 
     if change in _REFUSED:
-        with pytest.raises(PinnedPeriodGoneError):
-            _rebuild_group(source, change, windows)
+        with pytest.raises(PinnedPeriodGoneError, match=f"dcid:{bares[_REFUSED[change]]} "):
+            _rebuild_group(source, change, windows, filters, monkeypatch)
+        assert filters and set(filters) == {"2017-01"}
         return
-    result, filters = _rebuild_group(source, change, windows)
+    result = _rebuild_group(source, change, windows, filters, monkeypatch)
 
-    assert set(filters) <= {"2017-01"}
-    assert (source == "un") == (not filters)
+    assert filters and set(filters) == {"2017-01"}
     served = result.latest_years
     assert {name: (y.served, y.served_period) for name, y in served.items()} == {
-        f"dcid:{_UN_A if source == 'un' else _BARE_A}": (2017, "2017-01"),
-        f"dcid:{_UN_B if source == 'un' else _BARE_B}": (None, None),
+        f"dcid:{bares['A']}": (2017, "2017-01"),
+        f"dcid:{bares['B']}": (None, None),
     }
 
 
 @pytest.mark.parametrize("source", ["sdmx", "un"])
-def test_a_year_read_with_no_recorded_window_serves_the_newest_period(source: str):
+def test_a_year_read_with_no_recorded_window_serves_the_newest_period(
+    source: str, monkeypatch: pytest.MonkeyPatch
+):
     """With no recorded read, the group reads its elected year, finds no row of it at the
     year's four digits, and serves the newest period, February, from A; B holds 2016 alone
     and serves nothing."""
     windows = (RequestedWindow(kind="latest"), RequestedWindow(kind="latest"))
+    filters: list[str | None] = []
 
-    result, filters = _rebuild_group(source, "a_at_a_later_period", windows)
+    result = _rebuild_group(source, "a_at_a_later_period", windows, filters, monkeypatch)
 
-    assert filters == ([] if source == "un" else ["2017", "LATEST", "2017-02"])
+    assert filters == (["LATEST", None] if source == "un" else ["2017", "LATEST", "2017-02"])
     assert result.coverage.rows == 2
     assert [(y.served, y.served_period) for y in result.latest_years.values()] == [
         (2017, "2017-02"),
