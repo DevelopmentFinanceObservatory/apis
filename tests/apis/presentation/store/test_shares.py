@@ -522,6 +522,42 @@ def test_a_read_of_a_revision_a_later_write_has_moved_past_records_nothing(
     assert _timeline(store, share.id) == [(1, "cmp_a", _FRAME), written]
 
 
+@pytest.mark.parametrize(
+    ("follow_check", "newest"), [(True, _NEWER), (False, _FRAME)], ids=["follows", "does-not"]
+)
+def test_a_read_following_the_check_records_nothing_once_the_check_moved_off_its_frame(
+    follow_check: bool, newest: FrameRef
+):
+    store = LiveShareStore(store=FakePresentationStore())
+    card = _card("a")
+    share = _create(store, card)
+    for frame in (_FRAME, _NEWER):
+        store.record_served(
+            share_id=share.id, revision=1, slot=1, card=card, frame=frame, rendering=None
+        )
+    assert store.set_slot_check(
+        share_id=share.id,
+        slot=1,
+        card=card,
+        check=SlotCheck(frame=_NEWER, freshness="current", checked_at=_AT, next_check_at=_AT),
+        read=None,
+    )
+
+    # A read that drew the frame the check has moved off records after the move.
+    store.record_served(
+        share_id=share.id,
+        revision=1,
+        slot=1,
+        card=card,
+        frame=_FRAME,
+        rendering=None,
+        follow_check=follow_check,
+    )
+
+    [first, *_] = store.served_frames(share_id=share.id, limit=10).entries
+    assert first.frame == newest
+
+
 def test_a_slot_read_locks_the_share_only_when_what_the_slot_shows_changes():
     fake = FakePresentationStore()
     store = LiveShareStore(store=fake)

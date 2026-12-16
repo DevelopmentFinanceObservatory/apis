@@ -48,9 +48,30 @@ def test_a_reference_not_stated_publishable_drops_its_old_id_and_leaves_the_othe
     )
 
     assert reduction.mapped == {_OTHER_OLD: MappedId(new_id=_OTHER_NEW, support="single")}
-    # Only a `held` outcome carries a reason to set the old id aside with.
-    assert reduction.held == ({_OLD: "no_family"} if outcome is _HELD else {})
+    # Only a `held` outcome carries a reason to set the old id aside with; any other outcome
+    # lists the old id as unpublishable, so no dropped id goes unrecorded.
+    held = outcome is _HELD
+    assert reduction.held == ({_OLD: "no_family"} if held else {})
+    assert reduction.unpublishable == (frozenset() if held else frozenset({_OLD}))
     assert reduction.ambiguous == frozenset()
+
+
+def test_an_ops_id_held_with_a_proof_reason_is_unpublishable():
+    ops = "ops_" + "1" * 32
+    reduction = reduce_outcomes(
+        [_ref("a", ops)],
+        {"a": {"status": "held", "reason": "population"}},
+    )
+
+    assert (reduction.held, reduction.unpublishable) == ({}, frozenset({ops}))
+
+
+def test_an_old_id_both_held_and_unpublishable_is_held():
+    reduction = reduce_outcomes(
+        [_ref("a"), _ref("b")], {"a": _HELD, "b": {"status": "pending", "candidate": _NEW}}
+    )
+
+    assert (reduction.held, reduction.unpublishable) == ({_OLD: "no_family"}, frozenset())
 
 
 def test_an_old_id_held_for_several_reasons_keeps_the_first_in_alphabetical_order():
