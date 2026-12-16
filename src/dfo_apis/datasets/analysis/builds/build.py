@@ -18,7 +18,7 @@ against the cap of the caller's class first, so a read past it is refused
 priced and held separately, before the tree is priced: a tree past the cap whose `growth`
 input fits reads that input first. The start's reservation ends before the tree's begins. The
 tree's reservation lasts until the version's files are written and its facts stated, so the
-frame is freed before its bytes go back; publication runs after.
+frame is freed before its bytes go back. Publication runs after.
 
 The relative periods of the tree count from one latest period over every input, by the rule
 `half1`. The version records that period, the rule, each `growth` start it chose and the lines
@@ -367,9 +367,9 @@ def read_version_frame(version: Version, *, reads: Mapping[Tier, NamedReads]) ->
 
 def half_start(frame: Frame, keys: Sequence[str]) -> str | None:
     """The oldest period at which at least half the lines of `frame` have a value, a line
-    being the rows that share every column of `keys`, or `None` when no period has, a frame
-    with no rows included.
-    Counted with Arrow group-bys over the frame's columns, so it makes no Python row."""
+    being the rows that share every column of `keys`, or `None` when no period has, which
+    includes a frame with zero rows.
+    Counted with Arrow group-bys over the frame's columns, so it builds zero Python rows."""
     table = frame.table.select([*keys, TIME_PERIOD_COLUMN])
     if table.num_rows == 0:
         return None
