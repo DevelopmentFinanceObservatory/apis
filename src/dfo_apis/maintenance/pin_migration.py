@@ -303,7 +303,8 @@ def migrate_pins(
     `snapshots` reads the v1 records, `pinned` and `pinned_writes` read and write the pinned
     bucket's objects, `copies` copies a built version's objects for `keep`, and
     `missing_components` names the component ids Presentation has no row of. With `dry_run`
-    nothing is written."""
+    nothing is written. A pin whose version a takedown withdrew after its keep finished is
+    counted `withdrawn`: the takedown revoked the pair through its map row."""
     pins = live_pins(store)
     gone = frozenset(missing_components(component_ids(pins)))
     migration = PinMigration()
@@ -337,11 +338,29 @@ def migrate_pins(
                 )
             )
             continue
-        migration.outcomes[outcome] += 1
         migration.holds_placed += placed
+        if outcome is Outcome.MIGRATED and _withdrawn_since(store, planned.version.version_id):
+            # A takedown committed after the keep and revoked the pair through its map row.
+            migration.outcomes[Outcome.WITHDRAWN] += 1
+            migration.skipped.append(
+                Skipped(
+                    pin.subject_id,
+                    pin.content_version,
+                    Outcome.WITHDRAWN,
+                    f"{planned.version.version_id} was withdrawn during its keep",
+                )
+            )
+            continue
+        migration.outcomes[outcome] += 1
         if outcome is Outcome.MIGRATED:
             migration.holders_gone += planned.holders_gone
     return migration
+
+
+def _withdrawn_since(store: DatasetStore, version_id: str) -> bool:
+    """Whether `version_id` has a withdrawal, read after its keep finished."""
+    with store.transaction() as tx:
+        return v2_versions.get_withdrawal(tx, version_id) is not None
 
 
 def _plan(

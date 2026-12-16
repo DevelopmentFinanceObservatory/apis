@@ -618,32 +618,24 @@ def forget_file(
 _RETENTION_KEY = "hashtextextended('datasets.retention', 0)"
 
 
-def lock_retention(
-    tx: Transaction, *, exclusive: bool = False, timeout: timedelta | None = None
-) -> None:
+def lock_retention(tx: Transaction, *, exclusive: bool = False) -> None:
     """Take the retention lock until the transaction ends: shared by every transaction that
     commits a fact which assumes a version is available (a publication, a name registration,
     a pinned map row), exclusive by takedown, which writes the withdrawal of a version and of
     every version derived from it in one transaction. A transaction takes it before every
-    other lock but a share slot's, and runs no object call while it holds it. `timeout` bounds
-    the wait for this lock alone: the transaction's `lock_timeout` is set back once it is
-    held.
-
-    Raises:
-        DatabaseError: `timeout` passed before the lock was free (`lock_not_available`).
-    """
+    other lock but a share slot's, and runs no object call while it holds it."""
     function = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
-    if timeout is None:
-        tx.execute(f"SELECT {function}({_RETENTION_KEY})")
-        return
-    row = tx.fetch_one(
-        "SELECT current_setting('lock_timeout') AS before, "
-        "set_config('lock_timeout', %s, true) AS now",
+    tx.execute(f"SELECT {function}({_RETENTION_KEY})")
+
+
+def limit_lock_waits(tx: Transaction, timeout: timedelta) -> None:
+    """Bound every lock wait of the rest of the transaction by `timeout`
+    (`lock_timeout`): a statement that waits longer fails with `lock_not_available`, and the
+    transaction rolls back."""
+    tx.execute(
+        "SELECT set_config('lock_timeout', %s, true)",
         (f"{int(timeout.total_seconds() * 1000)}ms",),
     )
-    assert row is not None
-    tx.execute(f"SELECT {function}({_RETENTION_KEY})")
-    tx.execute("SELECT set_config('lock_timeout', %s, true)", (row["before"],))
 
 
 def lock_input_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
@@ -688,15 +680,25 @@ def lock_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
     return [cast(str, row["id"]) for row in rows]
 
 
-def mark_stale_where_latest(tx: Transaction, version_id: str) -> list[str]:
-    """Mark stale now, keeping an earlier mark, every dataset whose `latest_version` is
-    `version_id`, and return their ids, sorted."""
+def mark_stale_where_latest(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
+    """Mark stale now, keeping an earlier mark, every dataset whose `latest_version` is one of
+    `version_ids`, its row locked in `dataset_id` order first, the order route 5's input locks
+    and the daily delete take dataset rows, and return their ids, sorted."""
+    if not version_ids:
+        return []
     rows = tx.fetch_all(
-        "UPDATE datasets.v2_dataset SET stale_at = COALESCE(stale_at, now()) "
-        "WHERE latest_version = %s RETURNING dataset_id",
-        (version_id,),
+        "SELECT dataset_id FROM datasets.v2_dataset WHERE latest_version = ANY(%s) "
+        "ORDER BY dataset_id FOR NO KEY UPDATE",
+        (sorted(set(version_ids)),),
     )
-    return sorted(cast(str, row["dataset_id"]) for row in rows)
+    dataset_ids = [cast(str, row["dataset_id"]) for row in rows]
+    if dataset_ids:
+        tx.execute(
+            "UPDATE datasets.v2_dataset SET stale_at = COALESCE(stale_at, now()) "
+            "WHERE dataset_id = ANY(%s)",
+            (dataset_ids,),
+        )
+    return dataset_ids
 
 
 def withdrawn_version_ids(tx: Transaction) -> list[str]:
