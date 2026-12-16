@@ -48,7 +48,8 @@ the share and for `reconcile-slot-holds`. The slot's version is its check's fram
 card's frame, and none for a share taken down or a snapshot, an empty slot, a note and a v1
 frame, and none for every slot while the setting is off. It keeps that version and ends the
 slot's other `hold` rows. When the version is the dataset's head and the slot has no check it
-writes one `current`. When it is not the head it inserts a pass job to the head
+writes one `current`, inside a dataset store transaction fenced by `unservable`, so a takedown
+commits before the fence, which then writes no check, or after the check. When it is not the head it inserts a pass job to the head
 (`jobs.insert_pass_job`) that visits the slot's `hold` row again, and returns it for the caller
 to dispatch.
 
@@ -540,6 +541,8 @@ def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
         return None
     _end_other_holds(holder, kept=version, deps=deps)
     with store.transaction() as tx:
+        # The fence: a takedown commits before this read or after the check below.
+        refused = bool(unservable(tx, {holder.id: version}))
         dataset = v2_versions.get_dataset(tx, read.frame.spec_id)
         if dataset is None or dataset.latest_version is None:
             return None
@@ -551,7 +554,16 @@ def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
                 version_id=dataset.latest_version,
                 rewind_to=kept - 1,
             )
-    if read.check is None:
+        if read.check is not None:
+            return None
+        if refused:
+            logger.warning(
+                "Share %s slot %s: %s was withdrawn or is no longer held; no check is written",
+                share_id,
+                slot,
+                version,
+            )
+            return None
         now = deps.now()
         deps.share_store.set_slot_check(
             share_id=share_id,
