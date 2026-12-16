@@ -1,0 +1,511 @@
+# Plan: step 5 review response
+
+Goal: make step 5 correct by construction at the seams the review found (consult.md), keep every setting off, and hand the owner a rebuilt approved list under the stop rule. Design of record: consult.md; this plan overrides it where the owner decided otherwise.
+
+## Owner decisions
+
+- D6 (15 Dec): every served five-tuple gets a family, fixed in step 5 before describe: builder reads the whole release, empty family included; CRS/DAC chosen by which family's variables the old definition admits in the graph, held only when several. (15 Dec)
+
+- D1 Edit journey: step 5 builds `describe` for identity version 2; each consumer's search switch follows identity version 2 (consult decision 1a).
+- D2 Jev and shadow: a flat Jev price row now, from measured p99.9 cost per call (calibration set, memory dfo-apis-jev-calibration-set); shadow and control calls pay that row as first-party through the spend scope, or do not run (consult 2b plus Q4.3).
+- D3 Token split: `tokens` is the sentence, `names` the typed references, `exact` required on code rows (consult 3a). Decision 96 (asked source) moves into `names`.
+- D4 Switch scope: ai and website move every reader before their switch; the SDK keeps v1 fallbacks for narrowing arguments and multi-dataset fetch with a deprecation note (consult 4a/4b).
+- D5 Route 4 base takes no `text`; text_edit.py and the edit_read model stage go (consult "Route 4 without text").
+
+## Slices (one heavy agent at a time; light disjoint slices may run beside it)
+
+- [x] S1 apis contract + projection: delete the text edit (code, schema, codes, decisions 58/64/81, price row, replay resubmit use); `tokens`/`names` split with `segment` required and typed, `exact` required, decision 96's asked/excluded/served rows (fold the uncommitted `_source_tokens` work in step5-int); `AnswerStep` keys required; `route.probability` optional with the engine's mode carried; `Part.edit` removed from route 4's part. Contract text 05/07/appendix C on the design branch after. Regenerate fixtures for contract + three consumers.
+- [x] S2 apis judge: relation-only loader (no `*`, no empty check; `no_home` check), candidate recursion for line 51, mutation test over every comparing register row, `may_differ` keys in equality.json, delete `offered_sets`/DIGEST_NOT_LISTED/ai_digest model; report compared/blocked/not-evidenced counts. Rebuild the list: decisions 87/88 as relations, 89's wider exemption and 90 go.
+- [x] S3 apis route: request-scoped `Named` + emit walking the final payload; read-only `known_definition` for routes 6/7 (id map, quarantine, registry, hashed row; ops_ 308 before spelling); check before cache; one absolute deadline from `answer_events`; early `interpretation` via one engine callback; map before count.
+- [x] S3c apis routes 8 to 11 read the id map before the spelling check through known_definition (05 line 191: routes 6 to 11 answer 308 for a mapped id); route 8 keeps promotion.
+- [x] S4 apis spend gate: no default scope (RequestSpend or explicit UNMETERED, client raises without one); price rows flat-per-call or per-token-with-sent-cap; Jev flat row measured from the calibration set; shadow/control via `scope.for_service()`; count with first reservation; shielded reserve, release on unsent cancel; one `admit(request, class)` for every search-group route (route 7 origin limits, base-only daily count).
+- [ ] S5 apis two-route replay over recorded deps (v1 body to v1, mapping to /v2/search/resolve, caches off, doubles for ledger and definitions); resubmits with a change listed blocked on route 5; read the offline gate.
+- [x] S6a sdk (light, can run now): move the provider/recipient open-role mapping from 94 into 93.
+- [x] S6b ai (light, can run now): import-linter, wiring at the app boundary (vouched.py, public middleware).
+- [x] S6c sdk: fixtures, `names`, `exact` confirmation, part-state `replace_part` for choose, real-surface equality incl. the confirmations surface, v1 fallback + deprecation note for narrowing/multi-dataset fetch, remove any words path in `follow`.
+- [ ] S6d website: fixtures, PartSentence reads `tokens`, Why panel reads `names`, real-surface keys (whyRows, alsoAvailable, measureMenu, noDataCallout), part-state reducer, gateway v2 problem shape, session vouching in forward.ts, interpretation arms the move, constraint pickers by property id, catalogue link kept, edit-kind labels without words.
+- [ ] S6e ai: fixtures, digest reads `names`, strict equality via may_differ (supersedes ai-strict-equality.patch), answer switch requires the data-path switch, version path serves place-type columns, Studio and resolve_definition on v2, conversation context home, refine without words.
+- [x] S7m merge origin/feat/step-4-d6 (step 4 top, holds route 5 #871 stack) into cc/step-5-int; one admission for every /v2 route; route 6 one lookup path. Delivery recut bases feat/step-5-eval-view on feat/step-4-d6.
+- [x] S7f1 taxonomy builder: families for every five-tuple the graph release serves (mixer series included, read from the graph), the empty family for shapes with no breakdown properties; package stores/specs/taxonomy (cutover, working, aliases) built from a named release; contract sentence at delivery. (D6)
+- [x] S7f2 importer and mint: a definition with several candidate families takes the one whose variables it admits in the graph, held only when it admits several; every mint states its family and writes absent slots from it, so no open slot is dropped. Re-run the S7a probe counts. (D6)
+- [x] S7a probe (step5-probe worktree): v1 describe id drift by cause; family-less counts; v2 promote-end mismatches by cause -> scratchpad/s7a/probe.md. Then ask the user: family-less meaning; refuse on query mismatch.
+- [ ] S7b engine: describe entry (internal type outside ResolveInput, no words, no served rewrites, mints posted id); legacy_read_identity at resubmit and options doors in place of require_legacy_member_query; v2 test dir + CI step + just target with DFO_V2_IDENTITY=true failing on zero collected or skip.
+- [ ] S7c routes: described/identity_entry/options/base on the entry; party_totals describable (contract 381, 461, openapi.json, options.py, NotDescribedKind, base.py); no_family kind per decision; own-id closest_match rule deleted; question = base id.
+- [ ] S7d journey test options -> route 5 edit -> describe, fresh and mapped, both versions, one imported as kept.
+- [ ] (superseded) S7 redesign pending consult-s7 (engine v2 read path; family-less; party_totals describable; describe entry without words). Original: S7 (also: describe posts the definition with no words; closest_match runs only on asked words; then remove the own-id rule in search/engine/closest_match.py spec_closest_match_fact added for the spec-id words, and ai resolve_definition stops posting spec-id words) apis describe for identity version 2. Probe (scratchpad/probe-project-v1.md): project_v1 is the import's first stage, not an inverse; legacy_member_document+project_v1 drops unbound slots on 727 of 980 bank definitions, changing the spec id. So describe reads the version 2 definition directly, an absent slot meaning unbound; first check on recorded engine runs whether the engine already treats an omitted slot as unbound (identity_entry.py:35,85 refuse v2 today; reader.py filters spec1) and the options -> edit -> describe journey test on fresh and mapped ids, both versions (route 5 from step 4 permitting).
+- [x] S8 website version-backed chart, download, share, permalink, Studio turn (D4: before the website switch). Size after S6d.
+- [ ] Review: /code-review high per repo diff + rev-code-reviewing against this plan; one fix cycle.
+- [ ] Polish: writing-editor on touched files.
+- [ ] Deliver: recut apis slices (feat/step-5-*), push consumer stacks, update PR bodies (kind, setting), gate record and 05/07/appendix C on the design branch, rebuilt list for the owner.
+
+## Verification recipe
+
+apis: touched test files plus tests/scripts, tests/apis/v2 (nice -n 10, -n 4); ruff, ty, lint-imports; replay exit 0 with the rebuilt list, and the review's probes (experiments/step-5-review.md) each fail as they should; check_slices.sh after recut; CI on the PRs. sdk: python tests/search + TS answer tests; website: v2 node tests + tsc + eslint; ai: services/data-mcp tests + lint-imports. CI on every PR.
+
+## Design-branch text to change at delivery
+
+- 05/07/appendix C: route 4 base takes no text; Part.edit gone; refine row; decisions 58/64/81 withdrawn.
+- 05: tokens are the sentence, names the references (roles, exact on codes); segment enum heading, byline, coverage, departure, assumption.
+- 05: interpretation names each part in the engine's words at the offer; the final parts are authoritative.
+- 05: AnswerStep phrase max 200; open_roles max 2.
+- experiments/step-5-review.md probe: _readings_pair returns re-asks; judge takes reasks.
+
+## Turn-on items found during the build
+
+- Measure Jev per call from binder_part log lines (dev or rig) and replace the per-request p99.9 flat row.
+- Gemini decision row bills no output (agent claim; verify against the API billing before turn-on).
+- 05 line 191: routes 6, 8 and 9 answer 308 for a mapped old id; routes 10 and 11 serve a version under the id it was built under (a pinned cv_ answers 308; anything else 404 with next naming the new dataset), as step 4 built them.
+
+## Follow-ups from the step 4 merge
+- Routes 5 and 8 success responses carry X-RateLimit-* headers (05: on no-store replies); today only their 429s do.
+- Rerun at low load: test_every_read_is_admitted_as_read_heavy..., test_the_twenty_first_anonymous_write... (real-clock rate tests failed at load 21).
+
+- Decided (coordinator): describe mints the posted id; an engine query differing from the stored definition is a 500 naming the dataset (S7a: 0 of 980 rewrites; 15 of 353 id drifts all from the party_totals stamp).
+- Re-freeze stores/specs/taxonomy/cutover.json from the cutover release and catalogue: scripts/identity_taxonomy.py <code index> --manifest <manifest> --catalogue <uri> --write src/dfo_apis/stores/specs/taxonomy
+
+## Parallel phase (owner asked for more parallelism)
+
+- Running together: S7f2 (step5-int), S7b (step5-describe, cc/step-5-describe), bank top-up + xdr entry (step5-bank, cc/step-5-bank), S6c sdk (sdk step5-int), S6d1 website render (step5-w7), S6d2 website state (step5-state, cc/step-5-website-state), S6e1 ai digest (step5-ai-int), S6e2 ai Studio (step5-ai-studio, cc/step-5-ai-studio).
+- Merge order after: S7f2 commit in int; merge cc/step-5-describe and cc/step-5-bank into int; then S7c, S7d; website state merges into the website stack top; ai studio merges into ai int.
+
+- Decided (coordinator, after a second round of family findings): families split by property set only across declared DFO datasets (the dataset declarations: CRS, DAC, IDS tables). Base Data Commons and UN variables form one family per five-tuple whose properties are the union across their provenances. The importer writes absent for every unbound family property, so the v1 meaning holds; no source is needed to elect, related measures and unpublished-family cases resolve. -> S7f3.
+- [x] S7f3 family rule per the decision above; re-run s7f2 counts (held should be composite pins plus genuine empties only); std-denom-01 related measure mints.
+
+- D7 (15 Dec): route 4 parts body gains `context` (the user's message and the carried scope entries); the engine reads it as v1 does. -> S9.
+- D8 (15 Dec): ai reads place-type columns (type, kind, class, whole) from the version's stored CSV; apis makes the CSV carry them. -> S9, then ai.
+- [x] S9 apis (worktree step5-context, cc/step-5-context): context member on route 4 parts body; version CSV carries type, kind, class, whole for every place role.
+- [ ] S6e2 ai Studio migration, after S7b/S7c and S9, split by consumer: (1) resolver + discovery reads route 4; (2) planner reads; (3) pins, cards, fetch hold v2 definitions; (4) resolve_definition = route 5 Edit then route 4 base; (5) get_data version path reads the CSV's place-type columns; context member sent in place of drop_context. Answer switch needs the data-path switch: already on cc/step-5-ai-int (c82f0dc6a).
+
+## Handback items
+- Website rate limiter counts a signed-in browser as a visitor while the API counts it by account; whether the site counts it against the account quota is a product call.
+- S6d2 committed on cc/step-5-website-state; merge into cc/step-5-website-equality after S6d1 (expect conflicts in PartView.tsx, DataSearchV2.tsx, view.ts).
+- Delivery: regenerate every consumer's fixtures from the final apis tip (tokens fix changes scenarios), then rerun each consumer's equality tests.
+- SDK: no runtime deprecation warning (needs a contract warning code); docs and CHANGELOG carry the note.
+- Decided (coordinator): each part's departure and assumption clauses live in that part's own sentence plan; v1 composes its joined sentence from them byte-identically; v2 part sentence = join of its tokens; answer sentence = join of part sentences (05). Replay relations stated exactly (spec sentence = heading+byline+coverage tokens; envelope clauses per part_index). -> tokens slice (cc/step-5-tokens).
+- [ ] S10 apis route 5 import arm: `{"import": <identity version 1 definition>}` runs the importer (contract line 452: a late v1 definition gets the id it would have got at cutover); answers the v2 dataset, or the held reason as a refusal. Website: an old ?s= permalink with edits posts its v1 definition there, then opens the dataset. (Coordinator decision: closes the contract's promise; without it old edited links lose their edits.)
+- Follow-up (later step): snapshot keep moves from the v1 pin route to /v2/components (route not built in apis yet).
+- Website follow-ups: OpenedLinkView reuses PartView's PreviewGrid (at merge); /s/<id>/download v2 branch route-level test.
+- Decided (coordinator): each v2 part lists the guide ids that apply to its dataset (`part.guides`, ids into the answer's `guides`), as v1's ResolvedSpec.skills does; ai shows a part's guides. Additive contract member.
+- [ ] S11 apis (after the tokens slice, in step5-tokens): part.guides; structured coverage.held_back items (years, partial, served, source) as v1's HeldBack; member names carry member_of (the group node) so a group is told from a set; approved relation for v1 parts with no confidence (field absent) vs any v2 confidence; approved-list relations for the ai digest surface: v1 stat_vars sums/splices flag true <-> v2 warning sums_components/splices_components; v2-only served years licensed only when v1 coverage has no window; served_is_asked for a range open at one end when served years fall inside it. Then ai digest reads part.guides and regenerates fixtures.
+- Decided (coordinator): the version CSV keeps the frame's graph names (financingProvider, stat_var, provenance, time_period), per the standing rule that the wire keeps Data Commons nouns; 05's sample header and the trial mock and test are corrected to them.
+- Decided (coordinator): families record opt_in from the code index; unpinned admission skips opt-in families, as v1 reads them only when named.
+- ai digest work uncommitted in step5-ai-int (133 strict failures, all apis-side) until S11 lands and fixtures regenerate.
+- Website stack top cc/step-5-website-equality holds render + state + versions (merge d8c4df31).
+- 05 lines 132-133 (CSV sample) become the writer's header and row (stat_var,financingProvider,financingRecipient,time_period,value,unit,measurementMethod,provenance,status, then per role _label,_code,_party_kind,_type,_party_class,_party_whole); lines 136 and 500 say the CSV keeps the frame's graph names and list the per-role columns; party_class official|private|residual, party_whole true|false.
+- [x] S10 route 5 import arm (cc/step-5-import)
+- [ ] S10b held records: the id map loader stores held records (old id, reason) beside the mappings (new table, migration with rollback approval); routes 6-11 answer 410 stop with cause the reason (05 line 869); route 5 import answers a held v1 id's recorded reason before importing. Fix test_startup_names_a_missing_taxonomy regex for cutover.json.gz.
+- Decided (coordinator): the answer sentence stays v1's composition over the parts (joined heading, count line); 05's "joins the parts' sentences into one" is rewritten to say so.
+- [x] tokens slice (cc/step-5-tokens 1 plan per part)
+- S11 split: S11a wire additions in step5-tokens (part.guides, structured held_back, member_of, fixture generator keeps sentence_plan for website); S11b relations in step5-digest (cc/step-5-digest-rel).
+- [x] Bank top-up: final-bank-r4 at scratchpad (11,968 keys; 1,087 live requests, 21 model calls; old keys unchanged). cc/step-5-bank 07a359e0f (top-up mode, problem_code check). Full replay to r4-report.json runs once on the merged int tip (coordinator).
+- [x] opt-in families (int aada3d26d): held 106 (104 composite pins + 2 empties), mints raising 2.
+- [x] Merged into int 7908ec1c1: describe, bank, context, tokens, import (approved-list conflict kept both rows; contract regenerated).
+- [ ] Full replay on int tip -> scratchpad/int-r4-report.json; targeted checks -> review-int-checks.md.
+- [x] S11b relations (cc/step-5-digest-rel): ai strict 91->44 pairs, offered 41->0. Left: skills (part.guides, S11a), held_back (S11a), confidence, flagged entities (member_of, S11a), 1 served_is_asked latest pair.
+- ai follow-up (after S11a lands): read served:/asked: keys for spec.served and served_is_asked; _years_asked treats kind latest as v1 does (check v1 digest derivation); read part.guides, structured held_back, member_of; regenerate fixtures from int tip.
+- Merge note: equality.json conflicts between digest-rel and tokens; regenerate after merge.
+- Replay int 7908ec1c1 with --recorded-options on final-bank-r4: identical 30, approved 463, unapproved 152, not_evidenced 0.
+  - A (~123): v1 leg had no observations, route 4 always reads them -> observation-only warnings and departures. Fix: compare like for like (v1 asked for observations, no --recorded-options); rerunning.
+  - B (21): DatasetResubmitInput.raw_query v1 parsed restatement vs v2 measure text; diagnosing.
+  - C (2): member_count extreme-poverty-global 61/60, unemployment-rate 30/33; diagnosing.
+  - D (1): spec-std-01 base closest_match departure on v1 only; S7c removes the own-id rule; recheck after S7c merges.
+  - B diagnosed: DatasetResubmitInput.raw_query is the echo of each side's posted question copied into source requests (wire.py 561-629); no engine reader. Fix: exact relation "resubmit raw_query equals that side's question echo".
+  - C: member_digest equal on both sides; counts are confirmed floors (member_count_exact false); v2 side had un_system_unavailable reads. Recheck on the observations-on-both-sides rerun, then per-case leg logging if it persists.
+- [x] S11a (cc/step-5-tokens): part.guides, coverage.held_back_runs, Name.member_of.
+- [ ] S11c register/approved list (after merging tokens + digest-rel + evalfix into int, after the obs replay): ResolvedSpec.skills v2_path -> parts[].guides; HeldBack rows -> parts[].coverage.held_back_runs; v1 confidence None on a same-shape merged Spec (same_shape._merge_group passes no confidence) related exactly to v2 part confidence; DatasetResubmitInput.raw_query relation (each side's question echo).
+- [ ] Website fixtures: restore specs' sentence_plan (lone-definite from the envelope plan, composer-equal 117/117; multi-part unitAidLoans, servedMulti recaptured from apis scenario/bank pairs).
+- Decided (coordinator): routes 6-11 answer the held-record 410 only once /api/v1 is removed (contract condition); step 5 stores held records (datasets.held_id, migration 1007) and route 5 import honours them; the route 410 is built by the v1-removal step. Follow-up for handback.
+- [x] S7c (cc/step-5-describe 46dfe1b0f); [ ] S7c2 wordless source rows mint (option a).
+- [x] Studio slice 1 (ai cc/step-5-ai-studio 0c1d34bc7). [ ] slice 2 planner (running), [ ] slice 3 pins/cards/fetch + resolve_definition + delete spec_block_view.
+- [ ] S11c add: route 4 context accepts what the v1 door accepts (provenance explicit as well as carried; origin and other lengths equal to v1 SearchContext limits), contract + schema + test.
+- [x] Held records narrowed (cc/step-5-import 1d4e3429d; migration 1007_held_id).
+- [ ] Website fixtures: 15/17 spec plans restored; unitAidLoans live capture + populationAt clone fix running; then regenerate website v2 fixtures.
+- Follow-up: website scripts/check-search-fixtures.mts imports search.models.response, which apis no longer has (stale script).
+- Replay with observations both sides (int 7908ec1c1): identical 30, approved 582, unapproved 33 (21 raw_query echo, 7 sentence_plan, 2 SentenceToken.text, 2 Warning.spec_id, 1 spec-std-01). member_count resolved by like-for-like.
+- [x] Merged describe(S7c), tokens(S11a), digest-rel(S11b), evalfix, import(held) into int e83d1bd86.
+- [ ] S11c running in int (items 1-6 incl. context limits); then full replay.
+- Owner: Studio planner gaps (scope option ids vs context, named-measure signal, requested window, separate) go to a Fable consult on the end-state design: consult-studio.md -> consult-studio-answers.md.
+- [x] Website: unitAidLoans replaced by recorded unitAidFolded; website v2 fixtures regenerated from int (generator exit 0); dev reads "loans" the same way (no step 5 regression). [ ] contract copy + types.ts sync running.
+- [ ] Studio slice 2b: harness route 6 reader + definition-only readers (running).
+- Owner decisions (Studio consult, consult-studio-answers.md): route 5 Edit `options` for rule options (A1); build in step 5 before Studio slices 3-4; measure role fidelity (A2); size and build wholes now (A3).
+- Decided (coordinator): CarriedEntry.origin optional for carried entries (v1 Entry model relaxes too: required -> optional on carried, validator keeps it required on explicit); described options keep the held option (5b980f8d3).
+- [x] S11c (int 6d3cb1c29): replay 30 identical / 613 approved / 2 unapproved. [x] describe scope + cache merged (int 56d6eeb9e).
+- [ ] A1 step5-edit: Edit options, AlternativeScope id/settled_by/concept/params, rule-axis truncation, origin optional.
+- [ ] A2 step5-role: measure Name role asked only when words settle against every measure alternative; bank replay vs v1 measure_named_by_query, zero disagreements.
+- [ ] A3 step5-whole: size DerivedWhole on v2 (design note), then build after A1.
+- [ ] F1 step5-fix: test_detect_two_resolves regression (passes on dev); same_series source row lost on described parts (cur-ids-tza..., spec-std-01); spec-std-01 closest_match relation on base cases.
+- [ ] ai Studio slice 3/4 after A1-A3: one reader of alternatives replacing part_scope; switch/alignment/wholes as Edit then describe; window from route 6; separate from the request; delete spec_block_view.
+- Owner: wholes are route 5 Edit `whole: {axis, option?}` with pair facts on the response (consult-wholes.md); build after A1 lands.
+- Owner: measure role from the engine's named_measure_values (not v1's slot-filter rule); replay relates the improvement exactly; ai reads the role.
+- [x] F1 (cc/step-5-fix c35a7af25): regression was a fixture missing dataset declarations after the family rule; described same_series rows; closest_match relation on base cases. [ ] F1b: basis alternatives relation (6 base cases), fixture declaration sweep.
+- [x] A2 v1-rule version (cc/step-5-role f3dc0d9e7). [ ] A2b engine named values.
+- [x] A1 options (cc/step-5-edit, duplicate set/clear arm; step 4 has its own on feat/step-4-edit).
+- Decided (coordinator): step 5 integrates on step 4's tip (feat/step-4-derive-waits 6a04f00e7), not d6: one route 5 edit arm (step 4's), options applied before its set/clear; step 5 migrations renumber after step 4's (1006_daily_count -> 1010, 1007_held_id -> 1011; never applied anywhere). Re-merge step 4's tip again at delivery.
+- [ ] INT4: merge step 4 tip into int, renumber, resolve 10 conflicts, then merge cc/step-5-edit keeping one arm.
+- [x] A2b (cc/step-5-role): role from named measure values; 18 agree, 6 approved by relation, 0 failing on the 43 cases. ai: replace families.measure_named_by_query with the measure name role (Studio slice).
+- Decided (coordinator): a row with no provenance means "not recorded" and joins the @ family (base provenances for 784 catalogue variables are not available offline; 141 five-tuples would lose families otherwise). Two tests: check selection prefers a family with series before changing expectations.
+- [x] INT4: int b007b7916 on step 4 tip 6a04f00e7; migrations 1010/1011; one edit arm.
+- [ ] U1 (step5-edit): one set/clear implementation (delete identities/edit.py), spec1 base imported then edited, route 4 offered edits all accepted by route 5.
+- [ ] W1 (step5-whole): Edit.whole per consult-wholes.md.
+- Flake noted: test_every_read_is_admitted_as_read_heavy... fails under -n 4 load, passes serially.
+- [x] F1 done (ef464f77d): family selection defers to the graph where unrecorded rows tie a published family; 0 real five-tuples affected.
+- [x] int 6dcacf522 = step 4 tip + edit + fix + role; 838 targeted + 9 v2-identity passed.
+- [ ] ai S6e1 digest equality on int tip (step5-ai-int).
+- [ ] ai Studio 3a: route 5 client, typed alternatives reader, switch/alignment via edits, measure role read (step5-ai-studio). 3b after wholes: window Q4, separate Q5, resolve_definition, get_data CSV place types, DiscoveryLog, wholes readers, delete spec_block_view.
+- [x] v1_invalid: answer-nested-specs-unchecked strips identity on purpose (lenient-client test, capture_client_contract.py _nested_specs_unchecked); projector records it not_projected. No fix.
+- [ ] Full replay after U1 and W1 merge.
+- [x] W1 (cc/step-5-whole): Edit.whole, parity 37/37. Follow-ups at merge: fold the whole loader into the options loader after U1; check test_definition_route_live under DFO_V2_IDENTITY=true (IdentityError: exact graph role conflicts with a public axis) on int. Studio: a whole of a latest-window part is release-tied, do not cache past the release.
+- [x] test_definition_route_live under DFO_V2_IDENTITY=true: fixture register_definition hand-builds a v1 scope; file toggles the flag per test; CI never sets it. Not a defect.
+- [x] ai S6e1 (cc/step-5-ai-int): strict 0, offered 0. [ ] apis: remove unused open_range_is_asked licence (approved CSV row, _open_range_keys, register/generator key).
+- [x] U1 (2bc79388f) and W1 merged: int 2e7b54b81; 692 + 21 v2-identity passed, ty clean.
+- [x] Studio 3a (ai cc/step-5-ai-studio 80819392a). 3b: alignment readers bases.py/derivations.py/model.py, stated_compile/alone, mark_searched_axes, wholes readers (chain _whole_shares etc., source_reads read_scope/compile_whole, bases.bound_parties), window Q4, separate Q5, resolve_definition, get_data CSV place types, DiscoveryLog, delete spec_block_view; regenerate data-mcp fixtures-v2 first.
+- [ ] H1 (step5-edit): held cutover imports + options edits route 5 refuses; measure then root-fix.
+- [ ] C1 (step5-whole): source switch actionability, fold base loader, remove open_range_is_asked.
+- [x] C1 (cc/step-5-whole): AlternativeScope.dataset for family-changing sources (37 recorded, all stored); stored_base loader; open_range licence removed. Website must read AlternativeScope.dataset -> route 4 {base}. Note: test_part_sources described-part test asserts v1 row identity equality, fails under DFO_V2_IDENTITY (outside v2 dir, pre-existing).
+- [x] Website (2b9? see log) re-sync to 88b0fbf95: dataset pick, settled_by lines ("Asked for", "Carried from earlier", "Assumed", "Kept from the dataset"; add to design interpretation wording). Regenerate fixtures again after H1.
+- [~] Studio 3b-i (step5-ai-studio, uncommitted): readers moved; 27 whole tests blocked on /v2 pins holding only a digest. Decided: /v2 pins hold route 6 definition (PinSource), compile/discovery read it; window copies via route 5 set window; eval recorder records route 5/4; re-record g7 if local recipe allows. Stop if a v1 sum fact has no v2 wire member.
+- [~] H1b: run-level release fact for option_refused_on_another_release (fixture projector asserts stamp in hand in no recording; bank asserts equal).
+- [x] H1 merged: int 95021b288 (importer composite anchor; options checked; compile decides availability; release-scoped relation).
+- [ ] Full replay on 95021b288 running: scratchpad/full-95021.json.
+- [x] Replay on 95021b288: 645 = 30 identical + 615 approved, 0 unapproved (but int lacked 797ff9301/88b0fbf95: stale origin after failed push).
+- [x] int 115420f69 = + edit tip (C1 dataset, release relation); 686 + 22 passed; regen clean. [ ] replay rerun full-115.
+- [ ] apis review: fidelity (rev-code-reviewing opus) + plan-blind bug (opus) on 21 review-cycle commits -> scratchpad review-fidelity.md, review-bugs.md.
+- [~] design text agent; [~] data-mcp 3b-ii (resolve_definition via route 5, CSV place types, fixtures regen).
+- [x] Design text b66e6d867 pushed. Review-fix pass: openapi DatasetOrOldId x-ruling lists route 7 (308). Delivery: gates/step-5.md lines 9, 31 still say text edits; rewrite with results.
+- [x] Replay on 115420f69: 30 identical + 615 approved, 0 unapproved; measure_named failing 0.
+- [x] Review (fidelity NEEDS_CHANGES, bugs 6 important): review-fidelity.md, review-bugs.md copied here. Seam: stored scope reaches compile with no entries (keep_held flag) -> held-origin entries (fixes conflict and whole-of-stored-base).
+- [ ] FixA (step5-edit): held entries, route 5 error codes, options check shared build off-loop + narrow exceptions, held-id rows keyed by taxonomy digest.
+- [ ] FixB (step5-whole): exact release relation, unit edits checked, source dataset condition, words_named nit, measure_as_basis by id, mutation coverage, positive graph-walk test, mapped-id base test.
+- Owner read at handback: the six measure-role cases approved by the named-values relation (climate-germany-*), listed in role-report3.json.
+- [x] data-mcp 3b-ii (ai-int): resolve_definition via route 5+4 (args spec_id, scope_options, set, clear), get_data CSV place types. Pending: resubmit_scope_switch sector:2 axis_absent (sent to FixA). Harness: update resolve_definition callers (resolution.py resolve_definition_at, test_mechanical, test_discovery), SEARCH_ANSWER_META_KEY, capabilities.py schema hash 60d4b411..., RESUBMIT_CALL_BUDGET_S comment.
+- [x] Studio 3b-i (ai-studio): v2 pins hold route 6 definition; window copies via route 5 set window; recorder records apis. 16 failing: 10 need wire facts (served count, open_axes summable, per-role member count -> FixB item 9); 6 need g7 re-record against local apis v2 (after wire final).
+- [ ] Studio 3b-ii harness: resolve_definition callers, SEARCH_ANSWER_META_KEY, capabilities hash; remaining v1 readers list (scope_choices, block-source); delete spec_block_view; DiscoveryLog; window Q4; separate Q5.
+- [x] v2 rig: scratchpad/v2rig start.sh <wt> / check.sh / stop.sh (89 s start, port 8083). Live finding: provider whole on DAC1 Kenya total ODA answers axis_absent (sent to FixA with sector:2 case).
+- [x] Studio 3b-ii partial (1c0e79347): resolve_definition wired (6 of 12 callers), Q4 window, Q5 separate, DiscoveryLog v2. Remaining split (coordinator: no new apis design; callers post route 5 edits):
+  - [ ] ai-calls: 6 v1-identity call sites -> route 5 edits; graph switch _resubmit removed.
+  - [ ] ai-double: testkit double serves v2 routes 4/5/6; seed handoff v2; rewrite seed/routes/discovery v1 tests.
+  - [ ] ai-readers: remaining v1 readers -> typed reader/PinSource; delete spec_block_view and Derived*.
+  Then merge the three into cc/step-5-ai-studio, g7 re-record on the rig, full harness targeted run.
+- [x] FixB (8c35ddc00) merged: int 276de20aa; members.served, open_axes[].summable, entity_axes[] on the wire (sent to ai-readers for the 10 whole rows). FixA asked for edit_or_refusal in edits.py; wire projection _refusal to it after FixA merges.
+- [x] ai-calls (pushed): 6 call sites on route 5; ty clean. [ ] Test rewrite slice after ai-double: orchestrator_tools (84), plan_prices (~74), graph/nodes/test_switch (58), studio/edit/test_apply_unit (~170 Postgres), test_seed_resolution, test_part_unit onto the v2 double; card role keys from v2 definitions (scope_needs_years reads v1 origin/destination); unused scope_choices.switch_entries/moved_choices; _count_reading v1 compile in switch.py.
+- [x] FixA (6eb1ccf54) merged: int c1f648724; 751 + 23 passed, ty, imports clean.
+- [ ] apis last slice (step5-whole): projection refusals via edit_to; projector refuses test-rule captures; contract text route 7 308 and route 5 codes.
+- [x] ai-double (pushed). Follow-ups: website handoff seeds are v1-shaped (SeedSpec) -> website slice posts v2 seeds (dataset ids); harness/wire/seed.py SpecBlock/check_resolved_bounds unused by seed node (delete with test_wire rows); route5_wholes.stored_definition KeyError on open-ended range; test_agent.py ~3822 and route5_wholes use v1 double API.
+- [x] ai-studio ed0963164 = 3b-ii + calls + double; ty clean. [ ] ai test rewrite (studio worktree). [~] ai-readers. Then merge readers, g7 re-record on rig, targeted harness run.
+- Website follow-up: Studio seed describes by spec_id only; handoff SeedSpec definition unused -> seeds carry dataset ids (website + harness wire/seed.py).
+- [x] apis last slice 655b23492 merged: int 060fa63bd. resubmit_scope_switch fixture deleted on ai side (test rewrite agent), no projector special case.
+- [x] ai-readers 1f9e7ae9f pushed (HeldScope dual seam kept for stored v1 readings, removed at v1 removal). Merge into ai-studio after the test rewrite lands (both touch test_orchestrator_tools.py). [ ] Final ai slice: delete spec_block_view and move its callers; Postgres runs for readers paths.
+- [~] full replay on 060fa63bd; [~] fix-pass re-review (review-fixpass.md).
+- [x] fix-pass re-review: PASS (review-fixpass.md); all important findings closed. [ ] minors N1-N7 + 10c (agent, step5-whole). N1 decision: held-only compile elects no year (describe-to-itself); election only when the edit switches onto a composite.
+- [x] full replay 060fa63bd: identical 30, approved 615, unapproved 0; measure_named agree 18, approved 6, failing 0; resubmits 10, blocked 0.
+- [ ] seed wire = dataset ids (ai step5-ai-seed + website step5-w7).
+- [ ] fixture regen ai/website/sdk from final apis tip (after N1-N7).
+- [x] ai-studio af77d8331 = + rewrite partial + readers (conflicts resolved; duplicate open-side test dropped). [ ] r1: orchestrator/prices/part_unit/discovery. [ ] r2: switch/apply_unit/routes + _count_reading, role keys. [ ] then spec_block_view deletion, fixture regen (deletes resubmit_scope_switch).
+- [x] seed wire {dataset_id, operations}: ai 1d79a0ff4 (cc/step-5-ai-seed), website bf533c6e; v2 search page now hands seeds over; body cap 180,736. Merge ai-seed into ai-studio after r1/r2.
+- [x] apis follow-up f44c6c577 merged: int 1a3d56136 (stored flag on StoredScope.compile accepted; one active source row; full cause list; cache audit clean).
+- [~] step 4 tip fa8846e75 merge: design conflict on known.py lookup seam -> agent in step5-s4merge (cc/step-5-int-s4). Then final replay on the merged tip.
+- [x] step 4 tip merged (docs only): int 0a03fb724.
+- [~] apis: price-basis unit alternatives on route 4 + register rows (price_bases, unit_conversion ai, years_with_data, slot_options, scope, role_axis_facts) + register completeness by model introspection. Then final replay.
+- [~] r2 also moves price cards onto unit_alternatives(part).
+- [ ] ai guard: no v1 resolved reads outside the stored-reading seam (with spec_block_view deletion slice).
+- [x] r1 7f43c4e43: _window_pins via route 5 (kept; root of the settle loop); price gate reads stored series v2. plan_prices 74->27.
+- [~] r1: in-process search onto v2 (reverses ef822c627, readers all v2 now) + 155 planner tests onto v2 doubles. [~] r3: last 27 plan_prices rows.
+- [x] apis 46dc1ed6b: unit alternatives from price bases (41 scenario files), register rows + model-introspection completeness. Final replay: identical 30, approved 613, unapproved 2 (crs-commitments-kenya, crs-oda-commitments-health-kenya: Part.sources after N2 collapse) -> agent; measure 18/6/0; resubmits 10/0.
+- [~] replay 2 unapproved: N2 collapse hid IATI because import maps the IATI-slot identity onto CRS. Root fix in import (family by distinguishing slot/origin, else refuse); drop own_definition_source if unused; full replay after.
+- [~] r3 owns price_gate.py + readings.py (typed definition accessor; held series keyed by exact edit).
+- [x] r2 54b9e938c: switch/apply_unit/routes 135->13; gaps a,b,c closed; price cards on unit alternatives. [~] r2 continues: groups from v2 names, _switched_count describe, _bound_refs, provider-switch recordings, params.unit, base-year range from route 7.
+- [~] apis item 4: unit rows carry params.unit (with import fix agent).
+- [x] r3 c7ad2b96e: price gate + readings via plan_slots definition accessors; held series by exact edit; plan_prices 1 left (discovery v2 series pin -> r1). At merge: replace price_gate._resolved_edit with Served.edit (r2 adding).
+- [x] r1 e07eca0ca: in-process search via data-mcp search (v2 when SEARCH_READS_V2_ANSWER on); v1 envelope readers kept behind the setting as the rollback path (decision); windowed_pin removed. [~] r1b: discovery re-pin to answered id + v1 compile doubles (66 tests). r2 has the 3 planner-side switch tests.
+- [x] apis 5th: import places by family-unique slots (IATI), params.unit on unit rows; own_definition_source removed. Full replay: identical 30, approved 615, unapproved 0. test_validate_client_contract: 13 failures identical on int and whole, inherited from step 4 048858010 (served capture digest) -> handback note for step 4 owner.
+- [~] apis polish: 6 writing-editor batches over step 5 diff vs step 4 tip (polish-brief.md); YAML/MD as pairs. Then regen, checks, website+SDK+ai fixture regen.
+- Follow-ups (handback): record thoughts_token_count in the bank to confirm the 16,384 cap; per-call Jev measurement from binder_part log lines; Gemini 3.5 Flash-Lite list price check.
+- [x] apis polish 077c92731 (47 py prose-only by AST, 12 YAML pairs, prices comment facts only); 2490 passed + 23 v2_identity; regen 0; ty, imports clean.
+- [~] website + SDK fixture regen from 077c92731 (Sonnet).
+- [~] step 4 moved to ceebf5982 (rollback approvals for 1010-1017 on feat/step-4-write-grants). Step 5 migrations renumber to 1018_daily_count, 1019_held_id; merge + renumber agent in step5-int. Then recut onto feat/step-4-derive-waits (#882): update #853-#859 in place (merge parent + slice files), retarget #853 base.
+- [x] r2 2nd: groups from member_of, _switched_count describe, params.unit read, Served.edit. Open: provider:inclusive unavailable in all 19 v2 scenarios vs available/partial in 22 v1 (approved by release relation) -> live rig probe; base-year range has no v2 home (register maps to route 7 data-year coverage: wrong) -> apis: constant unit rows carry base_years range; group-total token (DACCountriesTotal) not linked to its group -> apis names link.
+- [x] int 62b57ef49: merged step 4 ceebf5982; migrations 1018_daily_count, 1019_held_id; taxonomy files on .dockerignore allowlist (step 5 bug, deploy test green).
+- [~] provider:inclusive same-release probe (Sonnet, rig).
+- [~] apis slice: base-year range home + group-total link (Opus, step5-int).
+- Landing order: step 4 migrations 1010-1017 must land before step 5 (check_migration_numbers refuses otherwise).
+- [x] Studio integrated: cc/step-5-ai-studio ee64a3496 = r1 0ebf41c69 + r3 + r2 888a33785 + seed; ruff, ty, imports clean.
+- [~] Studio switch (aligned_switch 48, aligned_turns 4) in step5-ai-switch; Studio rest (agent 4, plan_prices, orchestrator_tools, routes, adapter, tool, stated_provider_scope, decision_replay, part_unit, discovery; Served.edit in price_gate; move_stored_copies coverage) in step5-ai-rest. Then: spec_block_view deletion, v1-read guard test, provider switch tests after probe.
+- [x] website 8f3a2616, sdk 658adfe: fixtures from apis 077c92731 (--check 0; web 2867 node tests, sdk py 721 + ts 2917). Rerun regen after the base-year/group-total apis slice. SDK has no v2 openapi copy (v1 contract/served only): note for handback.
+- [x] provider probe: live v1 and v2 both offer provider:inclusive (imputed coverage). Fixture projector compiles over the offline suite release -> 24 provider + 10 coverage options wrongly refused in every consumer fixture; replay approves as option_refused_on_release.
+- [~] apis cc/step-5-coverage (step5-coverage): project fixtures over a recorded coverage snapshot from a real release; shrink/delete option_refused_on_release. Then merge into int, regen all consumer fixtures, unblock Studio provider-switch tests.
+- [x] Studio studio 9cb13b0d8 = + rest c068548ef (agent 0, measure check after mint, Served.edit in price gate) + switch (aligned_switch 53/53, v2 basis line).
+- [~] Studio keys (part_key by measure, step5-ai-keys); switch2 (route5_wholes one double, restatement naming by v2 names, test_switch TypeError; step5-ai-switch); doubles (4 files scope_options, Sonnet; step5-ai-doubles).
+- [x] int 91e484b6b: Name.total_of (group published total); replay 615/0.
+- DECISION (owner): conversion offer lives on route 7: each currency with noun, years, base-year range, ready edits; per-currency base years each with a ready route 5 edit.
+- [~] apis route 7 currency offer (step5-int). Then consumers: website unitChoice/unitPicker, ai cards/units/offer.py fetch route 7; regen fixtures.
+- [x] apis cc/step-5-coverage 70e1b9c85: fixtures project over committed coverage snapshot of f11c1f2d (bound_coverage seam); option_refused_on_release deleted; 28 contract options now available; replay 615/0. Merge into int after route 7 agent; rerun regen; regen ai/website/sdk fixtures from int (use step5 worktrees, not main checkouts).
+- [x] ai keys 55954507c: part_key reads /v2 definitions (3 targets green).
+- [~] ai keys-2: one measure key normal form for v1 identity and v2 definition; record route 6 definitions on the read path; orchestrate_ask 6 + test_combined 2.
+- [x] ai switch2 78082fe4f: route5_wholes the one double, patch fixture deleted, with_sets_of (copy names origin sets), entry-switch test routing.
+- [~] ai total_of read in answer_groups/_entities (Sonnet, step5-ai-switch).
+- Pending ai: spec_block_view deletion (drops members.served); v1-read guard test; provider-switch tests after fixture regen.
+- [x] ai total_of read (answer_groups total, _entities skips).
+- [x] apis int c9fe6c084: route 7 role=currency / role=base_year (bc6faebac) + coverage merge; 752 targeted green; regen 0.
+- [x] ai doubles 7437e0e25 (partial migration + switch2 merged).
+- [~] ai doubles-2 (route5_wholes _whole v2 + _windowed id; test_tool restate; evals first_year_gaps spec ids); website pickers -> route 7 + fixtures; ai offer.py -> route 7 + ai fixtures + provider-switch tests (step5-ai-route7); keys-2 running.
+- Pending: Malawi planner recording re-record (v1 calls); prices_decision_replay 5 after keys-2; sdk fixture regen from c9fe6c084; spec_block_view deletion; v1 guard test.
+- [x] sdk 50d868d: fixtures from apis c9fe6c084 (py 243, ts 2917 green).
+- [!] ai route7 blocked: apis generator refuses (EntityGroup.total g7-africa: check vs projection disagree) -> apis fix agent in int. DECISION: Studio reads route 7 role=currency when the answer is read (like route 6 definitions), page held typed beside the definition on PinSource; unit_offer stays sync; role=base_year read on demand. Redispatch ai route7 after apis fix.
+- [x] ai keys 0032c93b1 (measure_of v1-translating: superseded).
+- DECISION: every key is the measure of a v2 definition; v1 ids get their v2 definition from dfo-apis (route 6 308 / route 5 import), read once per session and recorded; answer reads record route 6 definition + route 7 role=currency beside it (typed).
+- [~] ai keys-3 (step5-ai-keys) and stored-key migration job (step5-ai-migrate).
+- Pending ai: test_combined (data-mcp direct server: wrap validation errors in refusal envelope); test_minimal_planner 64 failing at HEAD (diagnose); ai route7 offer + fixtures + provider tests after apis total fix and keys-3.
+- [x] website 2b: v2 /data unit token reads route 7 currency/base_year, posts edits verbatim; fixtures from c9fe6c084 (regen again after apis total fix). unitPicker.ts is v1 page only; Studio unitChoice.ts fed by dfo-ai frames.
+- [ ] apis: route 7 currency and base_year items carry active (the unit the dataset states now), like route 4 alternatives. After the total_of fix agent in int.
+- [ ] website: a part with no unit scope axis keeps its unit token as plain words (no empty currency menu).
+- [x] ai migrate job (cc/step-5-ai-migrate): price_key_rewrite; needs part_key_of_record(spec_id, Recorded(spec_id, blocks, definitions)) from keys-3.
+- [x] ai keys-3 committed: keys by v2 definition; v1 via route 5 import; answer read holds route 6 def + route 7 currencies; part_key(spec_id, block=, source=, definition_of=). 7/664 imports refused.
+- [~] ai keys-4 (persist v1 import link per conversation; currency reads at remaining answer_digest sites; orchestrate_ask; DB-backed status).
+- [ ] apis generator: emit ai import pairs (v1 identities in ai fixtures/evals -> route 5 import answer) as a consumer fixture (--consumer ai) after the total fix agent. Then ai tests move to an autouse import double (test_part_key rewrite, planner v1 identities).
+- [ ] wire price_key_rewrite to part_key + import (adapter at wired_new_key).
+
+## Away run (owner away, deliver ready-to-merge PRs)
+- Owner: take to completion; smart e2e; consult Fable for hard calls, grouped; else decide and log for handback; never stop to ask.
+- DECISIONS LOG (for handback):
+  - D-A1 conversion offer on route 7 role=currency / role=base_year (owner chose).
+  - D-A2 fixtures project over committed coverage snapshot of f11c1f2d; option_refused_on_release removed.
+  - D-A3 Studio keys every part by the measure of a v2 definition; v1 datasets converted by dfo-apis route 5 import; stored keys migrated by price_key_rewrite.
+  - D-A4 ai import pairs come from apis project_consumer_fixtures (one regen path), not a hand-kept file.
+  - D-A5 Studio reads route 6 definition + route 7 currencies at answer time, held typed on PinSource; unit_offer stays sync.
+  - D-A6 with_sets_of: a route 5 window copy names its origin sets (window edit keeps parties).
+- [x] website plain unit words (offersUnitScope).
+  - D-A7 no per-turn memo of route 5 edits: route 5 is idempotent; a repeated switch posts again (one admission token).
+- [x] ai doubles-2: route5_wholes v2-only; first_year_reads spec ids. Open: test_tool 17 (held v1 pin searched after describe), test_compile_whole 2, evals recordings need re-record (no resolve_definition window all answers), Malawi recording.
+- [x] apis int: group_totals one rule for projection and check (fresh replay 30/615/0).
+- [~] apis: route 7 active flags + ai import-pairs fixture in --consumer ai (int).
+- [~] ai minimal (step5-ai-minimal): test_minimal_planner 64 + test_combined 2, both step-5 regressions from 1c0e79347.
+- [~] ai base full-suite baseline at 201f52910 (checking agent, no lock, -n 2): ai-base4-failures.txt. Run the same on the final integrated tip and diff = step 5 regressions.
+- [x] ai keys-4: import link per conversation (turn_imported), recorded_answer_digest at all v2 sites. Next on keys: store only importer refusal codes (not 404); offer.py reads PinSource.currencies; tests to import fixture.
+- [x] apis int 39c6d87ee: route 7 active (ConversionPrices.active, base_year item active); imports.json (660 imported, 6 refused, 1 invalid) in --consumer ai.
+- [~] apis: rate tests on a frozen clock (fails every run now: bucket refills on wall clock).
+- [x] ai minimal: planner test support installs route 5 (minimal_planner 107/107, combined 226/226, Malawi 14 fixed).
+  - D-A8 data-mcp direct server keeps fastmcp bare validation text (documented by test_arguments_that_fail_the_input_schema_refuse_in_the_envelope); combined server envelopes.
+- [ ] e2e: re-record planner_entry eval cases with dfo-apis exchanges (record.py) on the rig, incl g7.
+- [x] ai base 201f52910 full suite: 19738 harness + 2236 data-mcp + 535 evals, 0 failures. Target: step 5 tip 0 failures.
+- [x] ai doubles 687c4ae97: test_tool 17 + compile_whole 2 green; 3 production faults (recorded sets/rows on described pins, copies read from base records).
+- [~] Fable consult (consult-away-questions.md): Q1 registry groups vanish from v2 names (Studio recovery heuristics), Q2 memo, Q3 per-read calls, Q4 committed fixtures.
+- [x] apis rate tests frozen clock (test-only).
+- Fable consult (consult-away.md): Q1 (a) apis names registry groups by registry id (member_of/total_of), whole-population totals total_of own node; Studio deletes _with_recorded_sets same-dataset branch and _same_parties, keeps with_sets_of only if a test needs it. Q2 accept + test that a 429 on repeated switch reaches planner retryable. Q3 accept + reads concurrent, currencies held by dataset id (+release), refused route 7 read drops the offer and says so. Q4 accept + .gitattributes parquet binary, imports.json drift test, scan imports.json.
+  - Owner follow-ups (logged): where whole_of, side_classes, holds_multilaterals live in v2 (routes 13-15 step); pipelines minting graph nodes for registry groups.
+- [~] apis registry groups (int).
+- [ ] apis fix pass after registry agent (review-apis-round2-criteria.md): #1 ai import globs add data-mcp/tests and packages/common/tests (run projector over wider globs, v1-id collisions); #2 total check requires every group_totals total named (fold into registry change); #3 route 7 unit_in_force and route 4 active unit: one rule; #4 route_7_outcome per-row verdicts; #5 constant unit with no base_year: confirm canonicaliser fills it; #6 ConversionPrices.coverage None bound; #7 restore "never both" (upkeep.py) and "never placed in a default family" (import_v1.py) facts. Step 4 content merged (1005/1009 preconditions, expected_rollback_refusal.py) is step 4 scope, reviewed there.
+- [ ] apis fix pass 2: apis-fix2.md (both round-2 reviews). Step 4 tip moved to 428d39ce2 (workflow only); merge at recut.
+- [x] ai keys 293ba19a4: unit offer from route 7 currencies; importer-only refusals stored (incl merge_unverified).
+- [x] ai studio 117787a7c: doubles, minimal, keys, migrate merged; ruff/ty/lint-imports clean.
+- [~] ai studio: currencies held once per dataset (not on blocks), out of model context; concurrent reads; refused route 7 drops offer; import-time route 7; price_gate base year; 429 retryable.
+- [x] website 2b?: route 7 active in picker (188 node tests). Constant-case activePrices test after fixture regen.
+- [x] apis int: registry groups named (group_node, name_totals), replay member_of check, .gitattributes binaries; bank 615/0. imports.json scan clean.
+- [ ] ai: drift test (every v1 definition under the import globs has an imports entry; manifest sources match the globs).
+- [x] ai studio c5dc70cb7: currencies held once per dataset (turn_currencies), not on blocks, out of model context (test), concurrent reads, failed route 7 drops offer, import-time route 7, price_gate base year via route 7.
+- [~] ai studio: held map at digest call sites; gate re-read test; 429 retryable.
+- [x] ai studio 48b812611: held map at digest sites, gate re-read test, 429 retryable (data-mcp bare 429).
+- [~] ai full suite on 48b812611 in scratch ai-tip1 (pg 55490) -> ai-tip1-failures.txt; baseline 0.
+- [x] ai full suite on 48b812611: 445 failures (293 test_part_key). Split: import group (test_agent 23, plan_prices 4, orchestrator_tools 2, orchestrate_ask 5, test_state 1, test_routes 6, prices_decision_replay 13) waits on apis fix2 fixture; recordings group (98, ai-recordings-failures.txt) running in step5-ai-recordings.
+- [x] apis int: fix pass 2 (apis-fix2.md 1-10); route 4 role-currency unit in force fixed; replay 615/0; projections exit 0.
+- [x] fixtures regenerated from e7a979eef: website dca04e38 (165 v2 pass), sdk 1df343a (5878 py pass), ai 860f47ef3 (imports.json).
+- [~] ai import group (347) + import double + drift test + price_key_rewrite + spec_block_view guard in step5-ai-studio.
+- [x] apis int da128baff: merged step 4 tip 428d39ce2; pushed.
+- [~] apis recut into step5-recut (local recut/* branches, no push): slices.md in scratchpad/recut.
+- [x] ai recordings 451546cf8: digest_v2 (withheld options relation), answer_reads, switch_by_edit fixed.
+- [~] ai recordings: minimal_entry dfo-apis client (shared helper), test_switch 2, decision_pick 1.
+- [ ] e2e LIVE: re-record every planner_entry case (evals.planner_entry.record with live apis on the v2 rig) after Studio merges; 90 tests wait on it (test_draft 55, test_minimal 14, evals 21).
+- [x] ai recordings e044a5050: apis_installed in both entries; test_switch provider double on v2.
+- [ ] test_decision_pick prices-row switch: part_key of v1 window copies (check after import group).
+- [~] evals house_policy pin read to v2 + CI-exact ty/ruff/lint-imports.
+- follow-up: evals reference.py planner_surface has no live_apis (dev serves no v2 routes yet).
+- [x] evals house_policy on v2 (c?); CI static checks clean on recordings branch.
+- [x] ai studio: import double from recorded answers, drift test (256), price_key_rewrite imports, test_part_key 293->0, test_routes 6->0, v1 resolved-read ratchet guard (21 modules); recordings merged (3b6abbffa).
+- D-A9: tests of live behaviour restate on v2 parts (route 4 part + route 6 definition, window/basis via route 5 doubles); only stored-v1-conversation tests keep v1 blocks, as JSON fixtures with recorded imports. No hand-written import answers.
+- [~] ai studio: 53 v1-built tests restated (test_agent, prices_decision_replay, plan_prices, orchestrate_ask, orchestrator_tools, test_state, decision_pick); _UnitSearch onto shared doubles; edited_spec_id on v2 paths.
+- follow-up: route 7 currencies of imported datasets are not in imports.json (doubles supply them).
+- [x] ai studio 48d4f2ea8: Route5Edits (window/unit), import_shown/show_edit; decision_pick + 4 test_agent restated. edited_spec_id: v1-only paths.
+- D-A10: a basis change in tests is a route 5 options edit ({base, options:[measure_basis:net]}), per contract; Route5Edits answers options faithfully.
+- [~] studio: test_agent 19 + decision_replay 13 (studio tree); _UnitSearch + plan_prices 8 + orchestrator_tools 2 + orchestrate_ask 5 + test_state fixture (unitsearch tree).
+- [x] apis recut: 8 slices (01 eval-view, 02 identity NEW, 03 engine, 04 spend, 05 contract, 06 projection, 07 routes, 08 equality); top == da128baff; each slice imports and its tests pass. Engine before spend (NoSpendScope). 02-04 production-changing; 05-08 dark-additive.
+- [~] recut follow-ups: .dockerignore split per slice; 14 contract/tools tests fail at top (served/SOURCE.json digest) — root fix in int if step-5 caused.
+- [x] ai studio ea91e1627: Route5Edits options (count_on; dfo-apis refusals 400/422), 7 test_agent restated.
+- [~] ai studio: production gaps A (prices.Parts reads v2 route 4 alternatives) and B (call.prices_answers keys via part_key); test_agent 11 + decision_replay 13.
+- [x] unitsearch: test_state fixed (fixture + regenerated imports.json). _UnitSearch rework blocked: Python-built v1 blocks + discovery describes v1 pin while only imported id held (25 discovery_unavailable). Draft in scratchpad unitsearch-*.draft.
+- [~] Fable consult: v1->v2 seam (convert at load boundary vs per-path lookups) consult-seam-questions.md.
+- [x] apis int 38b1646a7: served client capture refreshed. Recut rebuilt (top == int), pushed: #853 (base step-4-derive-waits), #919 NEW identity, #854 (base identity), #855-#859 force-pushed.
+- [ ] apis PR titles/bodies for #853-#859 refreshed to recut content (06 adds route 5 edits; 07 adds route 7); check CI per PR.
+- Fable consult 2 (consult-seam.md): RETHINK -> durable v1->v2 conversion at load (turn/conversation/convert.py from StudioStore.load; folded into price_key_rewrite._one; open paused v1 turns abandoned; aliases read only by canonical_id at id ingress; refused readings become history stubs). Lazy import machinery deleted.
+- D-A11: abandon paused turns at cutover; refused readings -> history stub (v1 block only in backup table); runtime conversion at load + sweep job (runtime call deletable when sweep reports zero unstamped). All three per Fable recommendation.
+- [~] convert slice 1 (step5-ai-convert): convert.py, load hook, price_key_rewrite fold, abandon, canonical_id ingress, refusal stub.
+- [ ] convert slice 2: delete lazy import machinery, move tests to v2 parts, generate discovery fixtures by running the conversion, guard.
+- [x] apis PR titles/bodies refreshed (#853-#859, #919).
+- [x] ai studio: Parts.offers v2-only (prices). 16 regressions + remaining listed in convert2-tests.md for convert slice 2.
+- D-A12: a unit change on a v2 part is its route 5 unit edit; a shown constant copy of the same definition is the same dataset id by construction, so sibling claims restate as the posted unit edit landing on that id (no v1 unit-sibling read restored).
+- [x] unitsearch 1: _UnitSearch on v2 datasets; test_part_unit 5/5.
+- [~] unitsearch 2: test_orchestrator_tools 10 + test_plan_prices (unitsearch tree); orchestrate_ask UnitSearch + test_orchestrate_ask + test_switch (askdouble tree).
+- [x] convert slice 1 (cc/step-5-ai-convert): store/convert.py converted(), load + price_key_rewrite fold, abandon, history stubs, canonical_id at client-request ingress.
+- D-A13: a transient conversion at load refuses the request 503 retryable (no unconverted serving once lazy machinery goes); a permanent describe refusal is a refusal (history stub), not transient; backup tables come from a migration, no runtime DDL or migration advisory lock on the request path.
+- [~] convert slice 2a (convert tree): D-A13, tool-argument ingress via graph slot, refused-dataset ids in plan sources/candidates, canonical_request route test.
+- [ ] convert slice 2b (after test agents merge): delete lazy import machinery, recorded-v1 tests (decision_replay 13) via conversion output, guard.
+- [ ] public MCP door: a bare v1 spec id imports through route 5 (no conversation alias).
+- [x] askdouble efcc345c3: orchestrate_ask UnitSearch on v2; test_orchestrate_ask 5 fixed, 3 fail on production v1 read (turn/slots/searches.offers). test_switch on stopgap orchestrate_ask_v1.py (delete when restated). Two options-form prices tests are v1-only claims.
+- [ ] PRODUCTION SWEEP (root): 29 src modules read v1 resolved (12 alternative_measures). With load conversion, live code reads v2 parts only: one seam for part alternatives/units/served; delete v1 reads; guard allows only convert. Split by consumer: (a) cards/units offer,prices,series + turn/price_gate; (b) turn/slots searches,units + graph/nodes/switch + orchestrate; (c) plan/terms/workflow, plan/search groups,families, pipeline contracts,prices + rest. Run after test agents merge into convert tree.
+- [x] ai studio 3639ca3ec: prices compiled-count fix; test_agent/decision_pick 26 restated; askdouble + convert merged.
+- [~] sweep A (studio tree): seam + cards/units offer,prices,series, turn/price_gate, turn/slots units,searches, orchestrate; delete v1-import arms; shrink guard.
+- [ ] sweep B: graph/nodes/switch, plan/terms/workflow, plan/search groups,families, pipeline/contracts,prices, remaining guard modules.
+- [x] unitsearch: test_orchestrator_tools 534/534, test_plan_prices 75/78 on v2.
+- sweep B adds: discovery v2 sources carry no identity (discover_source reads route 6 for each definite source of a v2 answer before licensing; evidence/check.py:138; route 6 read of empty id seen) -> 3 plan_prices tests; contracts.settled_window reads v1 window fields only (read the v2 part coverage window) ; test_a_series_of_a_resolve_route_part_sets_the_unit_on_its_dataset still v1.
+- [x] convert hardening (cc/step-5-ai-convert): 503 conversation_converting, permanent describe refusal -> stub, migration 0007 backup tables, LOAD row lock, refused ids dropped everywhere, CONVERSATION_IDS_SLOT for pins/fetch, route tests.
+- [ ] cleanup list: docs/studio-contract-v1.md codes (conversation_converting, conversation_unconvertible, dataset_history_only); GET /state and peek on an unconverted conversation (convert or 503, not v1 records); plan_revision of rewritten stored plans; --drop-backup only after sweep reports zero; full propose_plan test through admit with an aliased pin.
+- [~] apis CI on recut: 02/04/05 live taxonomy test placement; 06 DatasetsRuntime buckets + lint; 02 landing seed. Recut agent fixing the cut with per-slice live, landing and lint runs.
+- [x] sweep A 8526bcea1: part_reads seam; v1 reads + import arms deleted in cards/units, price_gate, slots, orchestrate, state; 101 tests built on v1 blocks now fail.
+- D-A14: the options prices form and sibling route are dead on v2 (dfo-apis puts other price bases on the unit axis as edits): delete them. Question-bound prices on v2 = unit-axis alternative settled_by asked.
+- [~] W1 studio tree: delete options/sibling plumbing + test_orchestrate_ask 7, test_offer 5, test_turn_records 15, full_history 1. W2 sweep-apply: apply_unit support + 45. W3 sweep-switch: test_switch 21 (delete orchestrate_ask_v1), test_agent 6, orchestrator_tools 1.
+- [x] convert cleanup ae15acd57: public door imports via route 5 (v1 register route deleted); peek converts; cursor plan JSON pinning v1 -> abandoned; propose_plan alias/history tests; studio-contract docs.
+- [ ] website: dataset_history_only in changeRefusalCodes.ts; conversation_converting/unconvertible in studioClient.ts (turn, state, places).
+- [ ] e2e: public door child tools (aggregate, describe_frame, write_component, export_data, compare) on an imported v2 id.
+- [ ] merge convert into studio after W1 reports.
+- D-A15: the public MCP door refuses a bare v1 id whose import dfo-apis cannot answer (service_unavailable, retry), and never runs the call on the v1 id; conversion stays one way.
+- D-A16: an open turn whose cursor plan pins a v1 id closes abandoned (D-A11); no pending-plan conversion.
+- [x] website codes committed on cc/step-5-website-equality.
+- [x] W3 sweep-switch 3c83de053: test_switch 81/81 on v2, orchestrate_ask_v1 deleted, test_agent 6 restated.
+- D-A17: a refused unit switch may still hold the definition and currencies of the dataset route 5 stored; held maps are per-dataset facts, so the test checks they keep every prior entry.
+- [ ] after W1: delete test_search_names_the_count_it_chose...[counts_and_prices] (D-A14); check test_a_unit_answer_on_a_part_whose_served_unit_is_unread_decides_nothing.
+- [x] W2 sweep-apply 429e0c585: 44/45 apply_unit on v2 Answers().
+- [ ] src gap: answer_digest._part_summary never calls measure_choice -> v2 digest has no counted_as/alternatives -> no count chip (sent to W1, which owns contracts.measure_choice).
+- [ ] W4 after merge: move every remaining ENVELOPE/BASE_IDENTITY v1 user (test_apply_unit year/place ~100, test_full_history, test_part_unit, cannot-apply refusal test) to Answers(); delete the v1 fixture loaders there. Tests on a shape live code never sees prove nothing.
+- [x] apis recut rebuilt on int 7c459760c (seed fix), all 8 slices pass lint, unit, migrations, landing locally; pushed with lease. 01 carries rollback approvals; 06 carries a trimmed live test file.
+- [ ] watch apis CI on #853 #919 #854-#859.
+- [x] W1 83ff58dce: options form + sibling route deleted; v2 digest carries count choice; cards tests restated. Studio 95f92a5d8 = W1 + sweep-switch + convert.
+- D-A18: the active unit-axis option carries settled_by (asked when the question fixed the price basis, request_basis prices bound). apis agent in step5-int; Studio wires it through part_reads afterwards; then recut again.
+- [~] W5 studio: orchestrator_tools rows, planner _priced_answers/PricesChoice.of_candidate deleted, bases_not_listed, prompt text other_prices, count fetch block, test_offer v1 test.
+- [~] W4 sweep-apply: remaining v1 ENVELOPE users.
+- [x] W4 267a71701: apply_unit/part_unit first turns on v2; BASE_IDENTITY deleted; ENVELOPE kept for test_full_history.
+- [~] C1 sweep-apply: card editing reads v2 (card._scope_over, changes.effective_identity, titles, reads, digest bound refs, gap years); guard extended to block definition.identity reads.
+- [ ] C2 after W5: remaining block identity / v1 resolve readers: agents/planner draft/model, reads/source_reads, submit/chain; pipeline contracts (settled_window), prices; plan/search envelope, families, groups, scope_choices; plan/state/plan_slots; tools/fetch; turn/price_gate; plan/terms/workflow; graph/nodes/switch; discovery v2 sources carry no identity (discover_source).
+- [ ] test_full_history: move to Answers(); delete ENVELOPE.
+- [x] D-A18 apis 5ac954271: active unit option settled_by (asked when price basis bound; carried bound basis reads asked). Replay on final-bank-r4 running.
+- [ ] after W5/C1: regen consumer fixtures (ai imports.json + fixtures, website, sdk) from int 5ac954271; Studio wires settled_by asked through part_reads (price_default prices_bound). Recut again on 5ac954271.
+- [x] W5 d6fb5d88b: planner marked candidates deleted; bases_not_listed gone; count fetch describes via route 4 (dataset_edit.described_count); orchestrator_tools rows cleaned.
+- [~] C2a studio tree: planner draft/reads/submit, pipeline contracts settled_window + prices, discovery route 6 per source, D-A18 prices_bound wiring, plan_prices + prices_decision_replay.
+- [~] C2b sweep-plan tree: plan/search envelope,families,groups,scope_choices; plan_slots; workflow; switch node; fetch; price_gate; data-mcp CHOICE_AXIS_LEADS.
+- [x] D-A18 replay on final-bank-r4: 30 identical, 615 approved, 0 unapproved (unchanged).
+- [x] C1 (card editing v2), C2a (discovery route 6, settled_window coverage, prices_bound D-A18), C2b (plan/search v2-first readers) merged: studio 43edfe308; ruff/ty/lint-imports clean.
+- gap years: no v2 field; claim deleted (follow-up: apis coverage could state years with data).
+- [~] consult 3 (Fable): Studio v1 search ingress vs durable conversion (consult-switch-questions.md).
+- open: test_orchestrator_tools count-fetch test expects current prices on an unscoped trend; settled_window now defaults it to constant (correct) -> restate. test_prices_decision_replay 15 need v2 parts+definitions. draft/model._reading, chain, source_reads, prices.measure_key, plan_slots.definition_window v1 reads; patch at scratchpad/studio/studio-v1-read-deletions.patch.
+- [x] consult 3 (consult-switch.md): (a) delete SEARCH_READS_V2_ANSWER; ai v2 merges into dev only at release 11 (owner decision, handback item 1); conditions 1-8 and PR statements.
+- [x] ai fixtures regenerated (settled_by) studio 3b801e440. test_digest_v2(_offered) 258 fail: v2_only scope:unit (D-A14 + settled_by) -> S1 item 4.
+- [~] S1 ingress (step5-ai-ingress): delete SEARCH_READS_V2_ANSWER + SEARCH_ENVELOPE_META_KEY readers, GET_DATA_READS_V2_VERSIONS, route 1 startup check, digest equality frozen v1 fixtures.
+- [~] S3 restore (step5-ai-restore): backup restore job + tests + docs; v2->dev merge guard workflow + script.
+- [ ] S2 after S1: one v1 reader module for convert/old_part_key with import-linter contract; plan/search v2-only; test_part_key under conversion tests.
+- [ ] S4 after S2: restate remaining v1-block tests (test_agent, test_sources, test_minimal_planner(+program), test_compile, test_period_reduction, test_orchestrator_tools, test_prices_decision_replay, draft) and land the v1-read deletions patch; then live re-record.
+- [ ] design branch text changes per consult-switch.md at delivery.
+- [~] apis stack CI full-suite failures (64: first_answer snapshots cap version 60, answer_version, detect_two_resolves, test_facts csv, identity_runtime cutover.json.gz): fix agent on int, one authorised full run; then recut on new int tip (includes D-A18).
+- [x] S3 restore 1bd80126c: conversion_restore (whole image, restore/close/reopen, dry run default), drop-backup needs stamp + --rollback-window-closed, release-checklist CI job.
+- D-A19: closing a v2-born conversation for the previous image prefixes its principal with closed-for-v1: (the old image reads no new column); --reopen undoes it. Conversions before the whole-image change close rather than restore (v2 env test data only).
+- [ ] S4 also: studio/routes/test_routes 10 failing (chip and unit-question tests).
+- [x] S1 ingress ff016d7b2: route 4 only; settings deleted; 404 -> route_group_absent named error (route 1 lists no groups); digest equality frozen v1 fixtures + unit_axis_offered licence. Fallout ~2000 tests (21 modules fail import; get_data ~140).
+- [~] S2 (ingress tree): conversion v1 reader module + import contract; plan/search v2-only; delete dead v1 digest (contracts.resolver_digest, data-mcp digest.collect/render_digest/render_answer, source_reads compile path) and their v1-only tests.
+- [~] G (getdata tree): get_data tests on version routes; test_combined 12; raw client.
+- [~] T (support tree): shared test support on v2 (discovery_stub, search_results, basis_alignment, route5_wholes, three_recipients, translation conftest) + tests/pipeline/translation.
+- [x] disk full incident: removed 12 merged worktrees, my scratch banks/archives, 185 throwaway pg volumes; Docker Desktop relaunched; dfo-ai-pg restarted; --rm rule in parallel-rules + memory.
+- [~] S2 (ingress), G (getdata), T (support) launched at ff016d7b2.
+- [x] G 67f988594: get_data tests pass (560); mint path stays live for scoped calls (version path serves unscoped only).
+- [~] version path: moves/Next + digest from facts; scope={} as none (getdata tree).
+- [x] T 074353a41: support modules on v2; tests/pipeline/translation 307 pass + 5 strict xfail.
+- [ ] src after S2 (plan/search/answer.py): (1) outcome_from_answer ignores refusal.alternatives relation edit -> no ambiguous_entities/sources -> ambiguity referrals lost (5 xfails); (2) definition_open_axes reads public roles (provider/recipient) as columns; member counts keyed by origin/destination -> None on real definitions; (3) fetch_definitions cannot run on v2 (no StatVar pin): delete or restate; (4) stated-drop causes collapse to stated_choice_not_applied (route 4 states no narrower cause) - note.
+- [x] S2 (bde599e99 incl. support merge): harness/db/version_1.py + contract; live readers v2-only; harness v1 digest deleted; patch landed; guards shrunk. Accepted: pin_block_held_back reads v2 coverage.held_back_runs; pins open axes from block_source.
+- [~] F1 fixtk: testkit CannedSearch v2, evals scripted/entry, data-mcp v1 digest deletion, test_part_key move.
+- [~] F2 fixsrc: ambiguity alternatives, open roles columns, fetch_definitions.
+- [ ] F3 fan-out after F1/F2: test_agent, test_compile, test_evidence, test_apply_unit, test_executor, test_sources, test_adapter, test_stated_provider_scope, test_minimal(+planner), translate/test_tool, test_family_reading, test_contracts, prices_decision_replay, recovery_actions, answer_reads, aligned_switch, test_replay, compile_whole, scope_choices, turn_records 24, state 11, graph_totals 6, display 5, plan 3, shapes 2, card 2, misc.
+- [x] version path (getdata, merged into ingress): moves/Next via frame_moves_meta, digest from facts, scope={} reads stored version.
+- FOLLOW-UP (owner, cross-step): step 4 version facts write no next, move facts, held_back_runs, structured unit, warning params.members, per-series facets; so a stored version read offers filter/write_component only and prints units as labels. ai v2 is held until release 11, so no production effect now; the step that writes them must land before release 11.
+- [x] apis int 5d2ceb018: ANSWER_VERSION 2 (Entry.origin optional), place scenarios re-recorded, T07/T08 fixtures + tasks.md T08 row; full suite clean bar pre-existing test_answer_version order dependence (after test_app) and a pool_election timing flake.
+- [~] recut on 5d2ceb018 with #919's test updates moved into 02.
+- note: my disk cleanup deleted the apis agent's s5fix basetemp mid-run; it reran the affected files.
+- [x] F2 fixsrc merged: ambiguity alternatives read, open roles->columns, fetch_definitions deleted.
+- [ ] fan-out adds: alignment/bases.py:501 reads roles under destination (real: recipient); SelectedSource.definition dead field (stored extra=forbid; drop in the conversion); described_variable_text dead.
+- [~] fan-out at 408224c89 (fanout-brief.md): FA1 test_agent+prices_replay; FA2 planner submit/minimal/translate + bases.py roles; FB pipeline compile/evidence/contracts/sources/discovery v1 tests; FC studio/host/cards/turn tests. F1 (fixtk) still running.
+- [x] FA2 87770d129: bases.py roles via role_column; compile_whole, recovery_actions restated (2 found cases open).
+- [~] FA2a (fa2): aligned_switch, aligned_identity/turns, recovery found trace. FA2b (fa2b): translate/test_tool. [ ] after F1: stated_provider_scope, minimal_planner(+program), test_minimal.
+- [x] F1 merged (ingress 92e03e475): testkit/evals on v2; data-mcp v1 digest+answer.py deleted; v1 part-key tests under tests/db.
+- [~] G1 (fixtk): part_key old-key regression in conversion (decisions unmapped!), v2 digest open_entity_axes (across), testkit scripted_manifest v2, pai_runs, contract sha.
+- [ ] live re-record: all 97 planner-entry recordings hold v1 envelopes (131 searches) -> re-record on rig after fan-out; test_draft 288 + planner_entry_stages 17 wait on it.
+- [ ] after G1: FA2c stated_provider_scope, minimal_planner(+program), test_minimal.
+- [x] FA1 aef021020: bases roles (dup of FA2 fix: reconcile role_column at merge), provider_reported account; test_agent 324->130 fail.
+- [~] FA1b (fa1): test_agent remainder + dead multilateral branch. FA1c (fa1c): prices_decision_replay.
+- [x] apis recut on 5d2ceb018: 01-08 pushed (0eb9495c0 0da31bfb0 9c5256e2f e9039a590 89b3b73d2 7a17045a6 aa56ca989 a082e89db); per-slice stack tests, migrations live, landing all pass. [~] watching CI.
+- [x] FB d7fc72d1b (merged with ingress): name_column via about axis, definition slots, dataset_of drops window; pipeline tests 1290 pass. 57 v1-reading tests deleted from test_sources (readers live in db/version_1: check version_1 has tests).
+- [~] G2 (fb): asked_rows from tokens span; measure_label set; test_replay.
+- [ ] check: imports.json spec_b606479e, spec_8f939bda carry no open_roles (apis import output?) at regen.
+- [ ] route5_wholes.described silently empty open axes for v1 blocks: delete or move to converted_blocks at final sweep.
+- [x] FA2b: translate/test_tool 151 pass, 16 xfail _SEARCH_ROWS_UNREAD (same seam as G2 item 1 + source_of_answer bound_refs unset). G2 amended.
+- [x] FC 6ddee64ff (merged ingress): cards/turn/state/executor/orchestrator_tools mostly restated. Defects routed: source_mentions alias + concept_label -> G2; reading_facts roles/open axes/held_back -> G1.
+- [~] FC2 (fc): orchestrator_tools 8 + executor_integration version double. FC3 (fc3): apply_unit, part_unit, routes, switch, adapter, planner_node, translator.
+- [x] FA2a f26841028: aligned switch/identity/turns + recovery (test identity bug: FlowDataset.part rebuilt per access).
+- [ ] SMELL sweep (after G1/G2 land, answer.py): source_of_answer/_block_of entry-vs-part told apart by 'entry is part' identity; an equal but distinct dict loses the part's fields. Split into one function for the answered part and one for a candidate/alternative entry. Also: route5_wholes.described silently drops open axes for v1 blocks (2 xfails in test_aligned_turns) -> move callers to converted_blocks and delete the v1 path; _show_blocks importers test_decision_pick, test_headline_compiles; basis_alignment.ProviderCompiles unused.
+- [x] FA2c: stated_provider_scope 93 pass/10 xfail, minimal planner(+program), test_minimal: green with RERECORD xfails.
+- [~] G3 (fa2c): stated compile fail-open with no dfo-apis client; card switch through amendment; row-switch posts no scope option.
+- [ ] SMELL sweep add: route5_wholes.described/minted/_set_label v1 paths (xfails in stated_provider_scope x4, aligned_turns x2).
+- [x] FA1c 77a340b95: prices replay 33 pass/6 xfail; found sources hold part+definition (standing.py, discover_source found_blocks).
+- [~] G4 (fa1c): source_unit reads the part's unit in force (reject route 6 GET per scope read). G3 (fa2c) running.
+- [x] G1 4b2e37e9e: imported_part_key in conversion (292 pass), reading_facts roles/open axes/held_back, scripted identity v2, pai_runs, contract-v2 copy (NOTE regen: generator does not write services/data-mcp/tests/contract-v2/openapi.json: copy it in regen).
+- [x] ingress bbf64c3a8: merged fixtk fa2 fa2b fa1 fa1c fa2c fb fc (role_column dup resolved). ruff: 1 F821 (orchestrator_tools 7835, FC2 owns); ty clean; 23 contracts kept. 6 collect errors: adapter, apply_unit (FC3), plan_prices, rank_roles, test_contracts, planner_entry_eval (FD).
+- [~] FD (fd).
+- [x] G3: no src defect (fail-closed confirmed); 3 tests restated, merged into ingress.
+- [ ] SMELL sweep add: held_part drops SETTLED_AXES_BLOCK_KEY; tests/support/agents/planner_tools.call_planner_tool always installs a dfo-apis client when a surface is given (any 'no client' test through it tests nothing): grep such tests.
+- [x] website d05dae36->new: fixtures regenerated from apis 5d2ceb018; Why panel now lists the unit option's settled_by (view.test updated); 56 remaining local failures are DB ECONNREFUSED (no Postgres), CI runs them.
+- [x] SDK f3bc53a: fixtures regenerated; py 5878 pass, ts 2917 pass. [~] SDK settled_by on alternatives (sonnet).
+- [x] G2 67335b9b4 bound_rows pairs asked names with sent rows; measure_label/concept_label; G4 e39bb9e5e unit_in_force from part (definition half open); FC2 6c4899fa8 executor tests on version double + fetch/digest fixes. All merged: ingress e1497f3c7 (ruff, ty, 23 contracts clean). SDK 4a952aa settled_by.
+- [~] Fable consult 4 (consult-exec-questions.md): executor on version results; candidate definitions; families v1 reads.
+- [~] S1 sweep (sweep tree).
+- [x] FC3 merged (ingress 840bb8860, fetch conflict combined): apply_unit, part_unit, routes, planner_node, translator green; described_count_block src fix.
+- [~] FC4 (fc3 tree): apply_unit drawn rows x2 after bound_rows; provider switch revision -> discovery_unavailable; adapter 19 v1 fixtures; _scoped_plan callers.
+- [x] FD merged (ingress ef402080a): rank_roles, plan_prices, contracts, planner_entry_eval; whole repo collects (27,865). FD's adapter/apply_unit edits dropped (FC3/FC4 own; patch at scratchpad fd-overlap.patch).
+- [ ] re-record slice must fix evals refresh.engine_builds/readings reading call['envelope'].
+- [x] Fable consult 4 (consult-exec.md): Q1 RETHINK: ai's step 4 data path is half built: executor flow/summed/breakdown retrievals go to /api/datasets with /v2 ids (refused), analysis runner cannot read /v2 pairs. Build slices 1 (typed Retrieved reader, Manifest out of harness under import contract), 2 (evidence from the hashed frame), 3 (party totals from the definition; delete without_party_totals), 5 (card lineage manifests converted at load). Slice 4 (sums, breakdowns, analysis via route 5 derive + route 8) = ai's unbuilt step 4 half.
+- D-A20: slice 4 is not built in this run. Until it lands, ai v2 get_data refuses a summed, broken-down or scoped call by name and makes no /api/datasets call. Owner decision #2 in handback (recommend: named step before release 11; release 10 deletes the v1 datasets group). Reason: it is step 4 scope and the largest piece; step 5 ships complete within its contract with a loud refusal.
+- D-A21: candidate definitions read at the describe seam (one route 6 GET per dataset); Parts.measure None = unread, asks for the read.
+- D-A22: families read the /v2 definition only (shape.variable, slots, family property list; omitted slot = every code).
+- [~] step 0 probes on rig (sonnet). Q2 (cand), Q3 (fam) running.
+- [x] step 0 (step0-probes.md): /api/datasets on a /v2 id -> 409 spec_not_exportable ('Version 2 requires the v2 data path'); /api/datasets/analysis on a /v2 pair -> 404 snapshot_not_found. Consult's expectation confirmed.
+- [~] E1 (exec): slice 1 typed Retrieved reader. E4r (dpath): data-mcp refuses summed/broken-down/scoped get_data on ai v2 by name, no /api/datasets call; analysis-mcp likewise for /v2 pairs.
+- apis stack CI: only timing failures (test_pool_election x2 under load; v2/answer/test_route deadline test 4.7s vs 1.5s on #859). Reran failed jobs; if the route deadline test fails again, investigate as a defect.
+- [x] apis stack CI green on all 8 PRs after rerun (only timing flakes; the residual 'test-shard: cancel' entry is the superseded matrix run, also on PRs that never failed).
+- [x] Q3 fam merged (ingress fc8b6170b): families NESTED/DISJOINT/UNDECIDED from /v2 definitions; slot_codes wire-in sent to S1. search_requests.py (G2 support) was left untracked by my patch-split commit; now committed on fb.
+- follow-up: two families on one five-tuple stay UNDECIDED until the taxonomy states one family per variable.
+- [x] FC4 merged: adapter/switch/apply_unit green (RERECORD marked); _scoped_plan deleted. Switch failure root cause: route5_wholes.described drops entity_axes for v1 blocks (S1 item 6 covers it).
+- [x] Q2 cand merged: described_answer returns part+definition; unread measure -> read, else operation_unsupported. FOLLOW (sweep): prices-case refusal wording in bases.py/source_reads.py reads as a calculation ('user_prices_X would mix figures').
+- [x] FA1b merged (ingress d0328a137): test_agent 832 pass alone; resolved_at stamped at first edit, chain open roles by column, block_source keeps _bound_refs, _refs_on counts group totals; multilateral dead branch deleted. After merge with G2: 23 test_agent + 1 replay failures (rows crossed).
+- [~] G5 (int2): integration rows + alignment defects (claim before compile, sectors unread, refs_on roles, multilateral marker contract check).
+- [x] S1 merged (ingress, planner_agent conflict resolved): source_of_answer/source_of_offered_entry split, slot_codes wired, confirmed sources, ambiguous_entities in digest, route5_wholes.described whole, dead readers deleted. NEW: total_party_unbound (11 strict xfails): a provider side named only by a total_of name binds no provider -> bases_unaligned; converted conversations likely hit it. Sent to G5.
+- [x] E4r dpath: data-mcp derived_dataset_unavailable before any request; foreground mint tail deleted (123 tests). NOT merged yet: needs classify/outcomes/sentence_tables entries (E1 owns) and breaks 35 test_next_line + 5 version_description tests (restate on version path).
+- D-A23: analysis-mcp unchanged in this run. A /v2 pair has the v1 pair's shape, so a refusal trigger is either a store heuristic or "every spec_ root", which turns 271 passing runner tests into refusals for code slice 4 rewrites anyway. On ai v2 analysis answers upstream 404 snapshot_not_found until slice 4 moves analysis to route 5 derive + route 8. Owner handback item with D-A20.
+- [ ] E6: background get_data (early_mint) and mint_recorded_root (studio/refresh.py, cards/rolling/recipe_replay.py, cards/rolling/cards.py) post /v2 ids to /api/datasets (409): move to the version path; orchestrator fetch tool default (family sum) refuses on v2: default to the stored read; restate test_next_line (35) and version_description (5).
+- [x] E3 merged (ingress 67e0c2bee): without_party_totals gone from compiler; kept+rank/aggregate -> route 5 copy party_totals left_out. Card frames + execution tests sent to E1; get_data param removal sent to E6.
+- D-A24: a refused party-totals copy refuses the plan (fail closed); a rank or sum must never read group totals. [~] E3b (ptot2).
+- [x] E3b merged: party_totals_kept refuses the plan when the left_out copy is refused (D-A24).
+- [~] R1 (evref): evals planner_entry readers on v2 + live re-record on rig + RERECORD xfails.
+- [~] A1 (apis step5-axis): pin dimensions[].axis in contract/v2; coordinator places the commit on the stack (feat/step-5-contract) and cascades.
+- [x] A1 axis pinned: dimensions[].axis enum origin|destination, name required, count/noun stay provisional. On feat/step-5-equality 77593fec2 (#859) and cc/step-5-int bfe24ba4f. contract_sha256 01ef8880... -> 34a3b1c8.... Consumers (ai contract-v2 copy, website, sdk) re-pin at final regen.
+- [x] G5 merged (ingress 3712fceae): held_part rows as sent; sectors via definition_slot_codes in bases._Flows; _refs_on reads definition roles; store_search KeyError was a test gap. Contract gap 2(d): Name carries no holds_multilaterals (only route 14 NodeDetail): 5 strict xfails stay; owner follow-up.
+- D-A25: total_party_unbound and claim-before-compile have one root in the doubles: apis dataset ids are content-addressed (stores/specs/v2.py mint_spec_id(canonicalize(definition))), so a route 5 compile onto an equal definition returns the existing id; the route 5 doubles minted fresh ids. Fix: doubles mint content-addressed ids, compiled parts name their measure as shown parts do, stored definitions carry slots. [~] G6 (int2 worktree, branch cc/step-5-ai-dbl).
+- [x] E1 merged (ingress 99ce34086): typed Retrieved reader (surface/retrieved.py), v1 manifest readers deleted, import contract (24 kept), card frames send no party cut, derived_dataset_unavailable in classify/outcomes/sentence_tables. Concerns: frame_series_statistics raises (slice 2 needed: every live v2 retrieval with rows stops STEP_RESULT_UNUSABLE); stat_var_membership_drift WARNING on every retrieval; live v1 readers remain (executor served_facts/period_note, scope_choices.served_facts, budgets held_entry/held_note, manifest_with_stat_vars, summed_stat_var_count, continues_estimates, graph answer_notes held_back). Stored v1 manifests read empty until slice 5.
+- [~] E5 (lineage): slice 5, stored card lineage converted at load.
+- [ ] E2 after E6: slice 2 frame statistics + drift gap + remaining live v1 readers.
+- [x] E6 merged (ingress 2aa37487e): mint path deleted; background get_data Prefer wait=0 -> queued/minted; refresh/rolling replay read latest stored version; without_party_totals gone; fetch defaults to the stored read. Merged-tree run on touched areas: 32 failed / 9513 passed: step_endings 20, refresh_integration 6, recipe_replay_integration 5 (canned apis answers v1 mint door), test_combined pinned_registry 1.
+- [~] R1 partial (evref 208607a9b, merged with ingress): readers on v2, all 83 task pins re-pinned to /v2, 27/97 re-recorded, 79 RERECORD ids unmarked. Blocked by rig: answer allowance per minute, no graph resolve door (DFO_GRAPH_SURFACE), no skills (DFO_SKILLS_SURFACE). Suspected defect: Malawi replay discover_source finds a party_totals left_out sibling and refuses pinned_source_not_found. [~] R2 continues.
+- [~] E2 (stats): slice 2 frame statistics; drift gap; step_endings digests. [~] E7 (v1rd): remaining live v1 readers; refresh/recipe-replay integration doubles; test_combined pinned registry.
+- [x] #859 CI green after rerun of the SSE bundle replay flake (shard 3).
+- [x] G6 merged (ingress 954c43770): route 5 doubles content-addressed; alignment asks for compiles before refusing a two-calculation claim (derivations._conflicts_uncompiled); 13 xfails cleared. stated_provider test now expects one compile (no zero-call path exists).
+- [~] G7 (int2, cc/step-5-ai-gtot): draft/model.py _source_parties states a party for a group held as a total with no entity of its role (6 total_party_unbound xfails).
+- [x] G7 merged: draft/model._source_parties binds a group total as party; 6 total_party_unbound xfails cleared. Pre-existing: test_draft 288 (test_every_legacy_plan_projects_to_a_program), test_replay 26, test_display 1: triage after current agents.
+- [x] E7 + E2 merged (ingress 21e199ae4): executor get_data on Retrieved; period notes, held lines, served scopes, continuations deleted (no /v2 source); refresh/recipe-replay integration on /v2 routes (11/11); frame statistics computed from the registered frame (data_mcp.frames.frame_statistics); drift = version dataset != approved dataset; step_endings re-pinned. One baseline at 71ab42375 over 101 files: 378 fail; after merge 348 fail, 31 fixed, 1 new (apply_unit headline window) -> C1. Baseline ids: scratchpad/baseline-ids.txt; agents diff against it.
+- [~] T1 (triage): classify remaining failures vs origin/v2 merge-base be2532203f49, fix step-5-caused clusters (test_draft 288 legacy plans, period_reduction 36, ...).
+- [~] C1 (clean): apply_unit regression + dead v1 paths + model-facing period_note text.
+- [~] A2 (apis step5-reg): spec-kit registry entry for derived_dataset_unavailable; ai pin bump at final regen.
+- [x] E5 merged (8c88d602b): stored lineage v1 manifests -> version results at load; unconvertible lineage backed up and deleted (editing withheld provenance_unavailable); readers refuse non-version bodies.
+- [x] R2 merged (ingress b9a82118d): rig gains graph + skills surfaces, spend ceilings, minute-limit scale (launcher only); 91/97 recordings v2 with live skills; targeted 916 pass 0 fail. Recorder defect: evals RecordingResolver/RecordedSearch digest without route 6/7 reads (Studio uses recorded_answer_digest) -> pins without definitions -> 6 unrecordable cases, Malawi window copy unmoved, ~79 xfails. Malawi: both datasets left_out; difference is window.
+- [x] A2: registry entry derived_dataset_unavailable on feat/step-5-equality 903f27f39 (#859) and cc/step-5-int bdd2ffb6f; ai pin bump at final regen.
+- [~] R3 (evref2): evals recorder reads definitions via recorded_answer_digest; re-record; clear MALAWI_PIN_UNMOVED/_V1_RECORDINGS/DONOR_DROPPED where they pass; restate test_rank_roles.

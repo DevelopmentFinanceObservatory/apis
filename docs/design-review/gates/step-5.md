@@ -1,6 +1,6 @@
 # Step 5 · The answer projection and the five-event stream
 
-Jorge Rivera claimed implementation with Claude Code on 14 December 2026 and the step 5 review with Codex on 15 December 2026. **Stopped for owner review.** The [implementation review](../reviews/step-5.md) covers each of the 17 open pull requests and the four repositories together. The step 5 gate has yet to run on the v2 environment and follows the step 4 gate.
+Jorge Rivera claimed implementation with Claude Code on 14 December 2026 and the step 5 review with Codex on 15 December 2026. The [implementation review](../reviews/step-5.md) covers each of the 17 open pull requests and the four repositories together. The fixes it led to are in progress; [the review handoff](../run/step-5-review/HANDOFF.md) gives the state of each repository and what is left. The step 5 gate has yet to run on the v2 environment and follows the step 4 gate.
 
 The first two offline comparisons found 43 and then 16 differences outside the list. The zero below comes from the revised list. The review found that a wrong candidate ID still passed. It also reproduced a 404 when applying an edit and loss of sibling parts when choosing an option. The owner needs to review the changed approvals and agree the remaining work before implementation resumes. Keep the switches off and the v1 routes in service.
 
