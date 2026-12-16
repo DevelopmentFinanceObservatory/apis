@@ -239,8 +239,9 @@ _V2 = "kind IS NOT NULL"
 _LEASE_END = "claimed_at + make_interval(secs => lease_seconds)"
 _LAPSED = f"(state = 'running' AND {_LEASE_END} < {_NOW})"
 # The rows whose task `dispatch.job_queue` sends to the background queue: builds at
-# `background` priority. Every other row's task goes to the default queue.
-_ON_BACKGROUND_QUEUE = "(kind = 'build' AND priority = 'background')"
+# `background` priority. Every other row's task goes to the default queue, a build with no
+# priority included.
+_ON_BACKGROUND_QUEUE = "(kind = 'build' AND priority IS NOT DISTINCT FROM 'background')"
 
 # A dispatch more than `QUEUED_REDISPATCH_AFTER` ago that no delivery claimed, on a queued row.
 _UNCLAIMED = (

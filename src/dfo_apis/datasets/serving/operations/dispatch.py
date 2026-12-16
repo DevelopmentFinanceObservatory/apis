@@ -217,8 +217,8 @@ class CallBudget:
     """The time a caller allows its Cloud Tasks calls, read on `monotonic`. `call_timeout`
     grants each call at most `ENQUEUE_TIMEOUT_SECONDS` of what is left beyond `reserved`
     seconds, and nothing once less than the floor is left: `RECOVER_CALL_FLOOR_SECONDS`, or the
-    budget less the reserve when that is shorter, so a short budget still makes its first
-    call.
+    budget less the reserve when that is shorter. A usable budget under one second therefore
+    makes its first call, with all of itself as the timeout, and none after it.
     `release` hands the reserved seconds to the calls after it. `spent` says a call was
     refused."""
 
@@ -639,7 +639,16 @@ def recover_jobs(
         open_queues = [queue for queue in queues if queue not in denied]
         if not relist or calls.spent or lookups >= limit or not open_queues:
             break
-        listing = job_store.unclaimed_jobs(limit=limit, queue=open_queues[0])
+        try:
+            listing = job_store.unclaimed_jobs(limit=limit, queue=open_queues[0])
+        except DatasetsStoreUnavailable:
+            logger.warning(
+                "Listing the unclaimed v2 jobs of the %s queue failed; they are asked about at "
+                "the next recover run",
+                open_queues[0],
+                exc_info=True,
+            )
+            break
 
     calls.release()
     if calls.call_timeout() is None:

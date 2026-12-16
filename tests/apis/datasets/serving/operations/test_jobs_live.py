@@ -22,6 +22,7 @@ from dfo_apis.datasets.serving.operations.dispatch import (
     RecoveredJobs,
     claim_and_dispatch_job,
     dispatch_job_if_due,
+    job_queue,
     recover_jobs,
 )
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -46,6 +47,7 @@ from dfo_apis.datasets.serving.operations.store import (
     fail_abandoned_operations,
 )
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient, LiveTaskClient
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance import upkeep
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
@@ -1275,3 +1277,97 @@ def test_a_denied_queues_backlog_leaves_the_other_queue_its_lookups(store, jobs,
     redispatched = jobs.get(build.id)
     assert redispatched is not None
     assert (redispatched.submission_count, redispatched.dispatched_at) == (1, clock.at)
+
+
+def test_the_queue_listing_follows_job_queue_for_every_kind(store, clock):
+    """`unclaimed_jobs(queue=...)` lists exactly the jobs `job_queue` sends to that queue, for
+    a foreground, background, raised and unprioritised build, both file kinds and a pass job,
+    so the SQL rule and the Python rule cannot drift apart unseen."""
+    jobs = LiveJobStore(
+        store=store,
+        now=clock,
+        backlog_max=20,
+        deadline_seconds=_DEADLINE_SECONDS,
+        background_queue=True,
+    )
+    tasks = FakeTaskClient()
+    foreground, _ = _create(jobs, inline=False)
+    background = _background_build(jobs, mode=rebuild_mode("cv_" + "1" * 32))
+    _background_build(jobs, mode=rebuild_mode("cv_" + "2" * 32))
+    raised, _ = _create(jobs, inline=False, mode=rebuild_mode("cv_" + "2" * 32))
+    unprioritised, _ = _create(jobs, inline=False, mode=rebuild_mode("cv_" + "3" * 32))
+    with store.transaction() as tx:
+        xlsx = insert_file_job(
+            tx, dataset=_DATASET, version_id="cv_" + "4" * 32, kind="xlsx", at=clock()
+        )
+        bundle = insert_file_job(
+            tx, dataset=_DATASET, version_id="cv_" + "4" * 32, kind="bundle", at=clock()
+        )
+        passing = insert_pass_job(tx, dataset=_DATASET, version_id="cv_" + "5" * 32, at=clock())
+        tx.execute(
+            "UPDATE datasets.operation SET priority = NULL WHERE id = %s", (unprioritised.id,)
+        )
+    assert xlsx is not None and bundle is not None
+    ids = [foreground.id, background.id, raised.id, unprioritised.id, xlsx.id, bundle.id]
+    ids.append(passing.id)
+    for job_id in ids:
+        current = jobs.get(job_id)
+        assert current is not None
+        dispatch_job_if_due(current, job_store=jobs, task_client=tasks)
+    clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() + 1)
+
+    listed = jobs.unclaimed_jobs(limit=100)
+
+    assert sorted(job.id for job in listed) == sorted(ids)
+    by_queue = {job.id: job_queue(job) for job in listed}
+    assert by_queue[raised.id] == by_queue[unprioritised.id] == "default"
+    assert by_queue[background.id] == "background"
+    for queue in ("default", "background"):
+        assert sorted(job.id for job in jobs.unclaimed_jobs(limit=100, queue=queue)) == sorted(
+            job_id for job_id, named in by_queue.items() if named == queue
+        )
+
+
+def test_a_failed_relist_keeps_the_runs_counts_and_its_file_jobs(store, jobs, clock, monkeypatch):
+    """A listing of the open queue that fails after a denial is logged, and the run still
+    reports the lapsed lease it re-dispatched and goes on to the file jobs."""
+    cloud_tasks = _DeniedDefault()
+    tasks = _two_queue_client(cloud_tasks, background=_BACKGROUND_QUEUE)
+    _dispatched_file_jobs(store, jobs, clock, tasks, count=1)
+    clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() + 1)
+    build, _ = _create(jobs, inline=True)
+    _lapse(clock, build)
+    listing = jobs.unclaimed_jobs
+    file_reads: list[str] = []
+
+    def unclaimed_jobs(*, limit: int, queue=None) -> list[Job]:
+        if queue is not None:
+            raise DatasetsStoreUnavailable("the store is down")
+        return listing(limit=limit)
+
+    monkeypatch.setattr(jobs, "unclaimed_jobs", unclaimed_jobs)
+    monkeypatch.setattr(
+        jobs, "retry_failed_file_jobs", lambda *, limit: file_reads.append("retry") or []
+    )
+    monkeypatch.setattr(
+        jobs, "insert_missing_file_jobs", lambda *, limit: file_reads.append("insert") or []
+    )
+
+    run = recover_jobs(job_store=jobs, task_client=tasks)
+
+    assert (run.dispatched, run.lookups, run.denied_queues) == (1, 1, ("default",))
+    assert file_reads == ["retry", "insert"]
+
+
+def test_a_budget_under_the_floor_makes_its_first_call_and_no_other():
+    """A usable budget under `RECOVER_CALL_FLOOR_SECONDS` grants its first call all of itself,
+    a reserve included, and nothing after any time has passed."""
+    ticks = _Ticks(per_create=0)
+    short = CallBudget(0.5, monotonic=ticks)
+    reserved = CallBudget(1.2, reserved=0.4, monotonic=ticks)
+
+    assert short.call_timeout() == pytest.approx(0.5)
+    assert reserved.call_timeout() == pytest.approx(0.8)
+    ticks.at += 0.1
+    assert (short.call_timeout(), short.spent) == (None, True)
+    assert (reserved.call_timeout(), reserved.spent) == (None, True)
