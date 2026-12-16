@@ -43,7 +43,7 @@ OFFERED_REF = OfferedRefMarker()
 OfferedRef = Annotated[str, OFFERED_REF]
 """A dataset's `spec_` id in a field a client posts and the answer carries back as posted, such
 as `PartOrigin.offers`. It names a dataset for the answer only where the run's source listing put it on the wire
-(`offered_refs`); an id this run did not mint passes through unchecked."""
+(`offered_refs`); any other id passes through unchecked."""
 
 
 def _marked(annotation: object, marker: object = DATASET_REF) -> bool:
