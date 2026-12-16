@@ -1440,7 +1440,10 @@ def _unit_alternatives(
     Each row whose label is built from a unit (`_unit_label`) states that unit and its noun
     as `params.unit` (`_with_unit`), the served one included; a row of another definition,
     labelled by it, and a served unit whose price basis is unknown, labelled by its name,
-    state none. A part with no other unit does not list its served one."""
+    state none. A part with no other unit does not list its served one.
+
+    The served row states `settled_by` (`_unit_settled_by`): `asked` where the question's
+    words fixed the price basis, else the default a rule axis's active option states."""
     unit = (res.get("facets") or {}).get("unit") or {}
     conversion = res.get("unit_conversion") or {}
     currencies = {c["code"]: c for c in conversion.get("currencies") or [] if c.get("code")}
@@ -1503,9 +1506,18 @@ def _unit_alternatives(
     label = _unit_label(served, noun) if known else unit.get("label")
     if label:
         active = {"relation": "scope", "axis": "unit", "label": label}
-        state = {"active": True, "available": True}
+        state = {"active": True, "settled_by": _unit_settled_by(unit), "available": True}
         rows.insert(0, active | (_with_unit(state, served, noun) if known else state))
     return rows
+
+
+def _unit_settled_by(facet: Mapping[str, Any]) -> str:
+    """What settled the served unit, as the `settled_by` of the unit axis's active option:
+    `asked` where the unit facet's `request_basis` records the price basis as named by the
+    question (`bound`), else the default a rule axis states (`_settled_by`). A currency the
+    question names leaves the price basis open, so "in euros" alone is not `asked`."""
+    bound = (facet.get("request_basis") or {}).get("prices") == "bound"
+    return _settled_by("explicit" if bound else "default")
 
 
 def unit_in_force(
@@ -1600,9 +1612,7 @@ def _edit_base(
 def _settled(choice: Mapping[str, Any], entries: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """What settled `choice`'s active option, as `settled_by`, and the concept of the entry
     that settled it. A described dataset's default is the option the dataset has (`held`)."""
-    settled_by = _SETTLED_BY.get(choice.get("provenance") or "default", "assumed")
-    if settled_by == "assumed" and _DESCRIBED.get():
-        settled_by = "held"
+    settled_by = _settled_by(choice.get("provenance") or "default")
     concept = next(
         (
             entry.get("concept")
@@ -1613,6 +1623,13 @@ def _settled(choice: Mapping[str, Any], entries: Sequence[Mapping[str, Any]]) ->
         None,
     )
     return {"settled_by": settled_by, "concept": concept}
+
+
+def _settled_by(provenance: str) -> str:
+    """A scope provenance as `settled_by` (`_SETTLED_BY`). A described dataset's default is
+    the option the dataset has (`held`)."""
+    settled_by = _SETTLED_BY.get(provenance, "assumed")
+    return "held" if settled_by == "assumed" and _DESCRIBED.get() else settled_by
 
 
 def _scope_option(

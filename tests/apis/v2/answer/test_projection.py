@@ -29,6 +29,11 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.spec.scope import Entry
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import DeclinedReason, NoDataGate, NoDataReason
+from dfo_apis.search.reading.words.unit_text import (
+    BoundUnitRequest,
+    UnitDefaultPolicy,
+    bind_unit_text,
+)
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.identity import recompute_identity
@@ -1748,6 +1753,53 @@ def test_the_active_unit_row_is_the_unit_in_force(
     rows = projection._unit_alternatives(res, "spec_x", base, base)
     assert [(row["label"], row["active"]) for row in rows] == expected
     assert rows[0]["params"]["unit"]["currency"] == ("KES" if unit else "USD")
+
+
+@pytest.mark.parametrize("described", [False, True], ids=["answered", "described"])
+@pytest.mark.parametrize(
+    ("phrase", "asked"),
+    [
+        ("in constant 2015 dollars", True),
+        ("in current prices", True),
+        ("in euros", False),
+        (None, False),
+    ],
+    ids=["constant-dollars", "current-prices", "currency-only", "no-unit"],
+)
+@pytest.mark.usefixtures("fixture_rules")
+def test_the_active_unit_row_is_asked_where_the_question_fixed_the_price_basis(
+    phrase: str | None, asked: bool, described: bool
+) -> None:
+    """The served unit row states `settled_by: asked` where the question's unit words bound
+    the price basis, and otherwise the default a rule axis states, `held` on a described
+    dataset; a currency alone leaves the price basis open. Only the active row states it."""
+    facet: dict[str, Any] = {"ref": "CurrencyUSD", "label": "US Dollar", "currency": "USD"}
+    if phrase is not None:
+        outcome = bind_unit_text(
+            phrase, policy=UnitDefaultPolicy(currency="USD", base_year=lambda: 2023)
+        )
+        assert isinstance(outcome, BoundUnitRequest)
+        facet["request_basis"] = outcome.request_basis
+    res = {
+        "facets": {"unit": facet},
+        "price_bases": [
+            {"prices": "current", "via": "served"},
+            {"prices": "constant", "via": "unit_request"},
+        ],
+        "unit_conversion": {
+            "currencies": [_USD | {"current_years": _WINDOW, "constant_years": _WINDOW}],
+            "default_base_year": 2024,
+        },
+        "download": {"window": _WINDOW},
+    }
+    token = projection._DESCRIBED.set(described)
+    try:
+        active, other = projection._unit_alternatives(res, "spec_x", _FLOW_BASE, _FLOW_BASE)
+    finally:
+        projection._DESCRIBED.reset(token)
+    expected = "asked" if asked else "held" if described else "assumed"
+    assert (active["active"], active["settled_by"]) == (True, expected)
+    assert "settled_by" not in other
 
 
 def _clause_texts(part: dict[str, Any], segment: str) -> str:

@@ -5786,7 +5786,7 @@
        "assumed",
        "held"
       ],
-      "description": "On the active option of a rule axis, what settled it. asked is the question's words or a switch, carried an entry carried from an earlier turn, assumed the axis's default rule, and held the option a described dataset has."
+      "description": "On the active option of a rule axis or of the unit axis, what settled it. asked is the question's words or a switch, carried an entry carried from an earlier turn, assumed the axis's default rule, and held the option a described dataset has. On the unit axis, asked means the question's words fixed the price basis, as \"in current dollars\" or \"in constant 2015 dollars\" do; a currency alone, as in \"in euros\", leaves the price basis open, so the unit is assumed, or held on a described dataset."
      },
      "concept": {
       "type": "string",
