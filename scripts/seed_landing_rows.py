@@ -113,8 +113,8 @@ def _live_jobs(tx: Transaction) -> list[dict[str, object]]:
 
 def _release_rollback(tx: Transaction) -> tuple[int, int]:
     """Remove the pinned map row `seed` wrote to cover the table and give every withdrawal a
-    purge row, so the rollback preconditions that read those tables hold. Return the pins removed and the purge rows
-    written. A head without a table has nothing to release there."""
+    purge row, so the rollback preconditions that read those tables hold. Return the pins
+    removed and the purge rows written. A head without a table has nothing to release there."""
     tables = set(_tables(tx))
     pins = purges = 0
     if "pinned_version_map" in tables:
