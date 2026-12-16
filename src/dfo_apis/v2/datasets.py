@@ -197,8 +197,8 @@ def _version_response(
     requested: Version | None,
     headers: dict[str, str],
 ) -> Response:
-    """The `200` or `201` with the live facts, or the `303` to the data link with `format`.
-    The version is read again through `available_version` in the transaction that reads its
+    """The `200` or `201` with the live facts, or the `303` to the data link with `format`,
+    each with `headers`, the request's rate count among them. The version is read again through `available_version` in the transaction that reads its
     facts, so a version withdrawn since the caller read it answers its `410`."""
     location = version_href(version.dataset_id, version.version_id)
     with runtime.store.transaction() as tx:
@@ -209,6 +209,7 @@ def _version_response(
             return Response(
                 status_code=303,
                 headers={
+                    **headers,
                     "Location": data_href(version.dataset_id, version.version_id, file_format),
                     "Cache-Control": CacheClass.NO_STORE.cache_control,
                 },

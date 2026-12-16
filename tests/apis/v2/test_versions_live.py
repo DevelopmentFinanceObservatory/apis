@@ -453,6 +453,10 @@ def test_format_answers_303_to_the_data_link(store, tmp_path):
     assert response.headers["location"] == (
         f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=parquet"
     )
+    # The redirect is the request's second counted build request.
+    assert tuple(
+        response.headers.get(f"x-ratelimit-{name}") for name in ("limit", "remaining", "reset")
+    ) == ("10", "8", "12")
 
 
 @pytest.mark.parametrize(
