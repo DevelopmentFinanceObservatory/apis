@@ -320,8 +320,7 @@ jobs:
           done
 
           # datasets.version_write (1017): the runtime role registers, reads and
-          # removes a version's write registrations and renews one by deleting
-          # and inserting it, so it may not update a row.
+          # removes a version's write registrations and may not update one.
           VERSION_WRITE_PRIVS=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
             -c "SELECT has_table_privilege('runtime-placeholder@ci.dev', 'datasets.version_write', 'SELECT')
                   AND has_table_privilege('runtime-placeholder@ci.dev', 'datasets.version_write', 'INSERT')
