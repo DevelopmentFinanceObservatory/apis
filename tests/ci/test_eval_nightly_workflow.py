@@ -6,8 +6,9 @@ code. The upload step's shell runs here under bash, with ``uv`` stubbed; the upl
 is ``search.eval.record_upload``, tested in ``tests/eval/test_record_upload.py``.
 
 A scheduled run skips the eval when its fingerprint matches the last judged run's. The
-decide step runs here under bash in a scratch git repository, with ``uv`` stubbed to print
-the fingerprint readings.
+release and catalogue it compares and saves are the ones the service serves.
+The decide step runs here under bash in a scratch git repository, with ``uv`` stubbed to
+print the fingerprint readings.
 """
 
 import json
@@ -141,6 +142,8 @@ def test_the_nightly_and_the_corpus_sync_never_run_at_once():
 _DAY = 86400
 _RELEASE = "release-1"
 _CATALOGUE = "build-1"
+# A served reading equal to its pointer's.
+_AS_NAMED = object()
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -181,16 +184,25 @@ def _decide(
     event: str = "schedule",
     deployed: str | None = None,
     release: str = _RELEASE,
+    catalogue: str = _CATALOGUE,
+    served_release: object = _AS_NAMED,
+    served_catalogue: object = _AS_NAMED,
     saved_days_ago: float = 1,
     previous: bool = True,
+    prev_text: str | None = None,
 ) -> tuple[subprocess.CompletedProcess, dict[str, str]]:
     """Run the decide step at ``repo``'s HEAD against a fingerprint the last judged run
-    saved at its first commit; return the result and the step's outputs."""
+    saved at its first commit; return the result and the step's outputs. A served
+    reading is the list of ids the service answered with, or None when it could not be
+    read; left at ``_AS_NAMED`` it is the pointer's id alone. ``prev_text``, when given,
+    is the saved fingerprint's text instead."""
     first = _git(repo, "rev-list", "--max-parents=0", "HEAD")
     head = _git(repo, "rev-parse", "HEAD")
     runner_temp = tmp_path / "runner"
     runner_temp.mkdir()
-    if previous:
+    if prev_text is not None:
+        (runner_temp / "nightly-fingerprint.json").write_text(prev_text)
+    elif previous:
         (runner_temp / "nightly-fingerprint.json").write_text(
             json.dumps(
                 {
@@ -203,7 +215,13 @@ def _decide(
                 }
             )
         )
-    readings = {"deployed": deployed or head, "release": release, "catalogue": _CATALOGUE}
+    readings = {
+        "deployed": deployed or head,
+        "release": release,
+        "catalogue": catalogue,
+        "served_release": [release] if served_release is _AS_NAMED else served_release,
+        "served_catalogue": [catalogue] if served_catalogue is _AS_NAMED else served_catalogue,
+    }
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "uv").write_text(f"#!/bin/sh\necho '{json.dumps(readings)}'\n")
@@ -277,8 +295,165 @@ def test_the_nightly_runs_when_anything_it_reads_may_have_changed(tmp_path, repo
     assert not (tmp_path / "summary.md").exists()
 
 
+def _saved(tmp_path: Path) -> dict | None:
+    """The fingerprint the decide step left for the save step, or None."""
+    path = tmp_path / "runner" / "nightly-fingerprint.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"release": "release-2", "served_release": [_RELEASE]},
+        {"catalogue": "build-2", "served_catalogue": [_CATALOGUE]},
+    ],
+    ids=["release", "catalogue"],
+)
+def test_a_pointer_dev_does_not_serve_yet_changes_nothing(tmp_path, repo, kwargs):
+    _commit(repo, "docs/notes.md")
+
+    done, outputs = _decide(tmp_path, repo, **kwargs)
+
+    assert outputs == {"written": "true", "skip": "true"}, done.stdout
+    assert "The change counts once dev serves it." in done.stdout
+    saved = _saved(tmp_path)
+    assert (saved["release"], saved["catalogue"]) == (_RELEASE, _CATALOGUE)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"release": "release-2"}, {"catalogue": "build-2"}],
+    ids=["release", "catalogue"],
+)
+def test_a_new_build_is_judged_once_dev_serves_it(tmp_path, repo, kwargs):
+    done, outputs = _decide(tmp_path, repo, **kwargs)
+
+    assert outputs == {"written": "true", "skip": "false"}, done.stdout
+    assert "::warning::" not in done.stdout
+
+
+@pytest.mark.parametrize(
+    ("served_release", "warning"),
+    [
+        (None, "Could not read the release the service serves."),
+        (
+            ["release-2", _RELEASE],
+            f"Instances disagree on the release they serve: release-2,{_RELEASE}.",
+        ),
+    ],
+    ids=["unreadable", "instances disagree"],
+)
+def test_a_served_build_it_cannot_pin_carries_the_last_judged_one(
+    tmp_path, repo, served_release, warning
+):
+    _commit(repo, "docs/notes.md")
+
+    done, outputs = _decide(tmp_path, repo, release="release-2", served_release=served_release)
+
+    # Nothing it can show the service serves has changed, so the run skips.
+    assert outputs == {"written": "true", "skip": "true"}, done.stdout
+    assert f"::warning::{warning}" in done.stdout
+    assert _saved(tmp_path)["release"] == _RELEASE
+
+
+def test_with_nothing_saved_an_unpinned_served_build_falls_back_to_the_pointer(tmp_path, repo):
+    done, outputs = _decide(tmp_path, repo, served_release=None, previous=False)
+
+    assert outputs == {"written": "true", "skip": "false"}, done.stdout
+    assert _saved(tmp_path)["release"] == _RELEASE
+
+
+def test_a_dispatch_saves_the_build_dev_serves_as_the_one_judged(tmp_path, repo):
+    done, outputs = _decide(
+        tmp_path, repo, event="workflow_dispatch", release="release-2", served_release=[_RELEASE]
+    )
+
+    assert outputs == {"written": "true", "skip": "false"}, done.stdout
+    assert _saved(tmp_path)["release"] == _RELEASE
+
+
+def test_the_7_day_ceiling_judges_what_dev_serves_past_a_refused_release(tmp_path, repo):
+    # A release the service refuses stays named by the pointer and never served.
+    done, outputs = _decide(
+        tmp_path, repo, release="release-2", served_release=[_RELEASE], saved_days_ago=7
+    )
+
+    assert outputs == {"written": "true", "skip": "false"}, done.stdout
+    assert _saved(tmp_path)["release"] == _RELEASE
+
+
+def test_a_saved_fingerprint_that_is_not_an_object_counts_as_none(tmp_path, repo):
+    done, outputs = _decide(tmp_path, repo, prev_text="[]")
+
+    assert outputs == {"written": "true", "skip": "false"}, done.stdout
+    assert "no fingerprint from an earlier judged run" in done.stdout
+
+
+def _days(tmp_path: Path, repo: Path, days: list[tuple[str, list[str] | None]]) -> list[str]:
+    """Run the decide step once per day over ``days`` of (pointer, what dev serves); return
+    each day's ``skip``. As in the workflow, only a day whose eval ran saves its
+    fingerprint, and the cache keeps the last judged one through skipped days."""
+    head = _git(repo, "rev-parse", "HEAD")
+    now = int(time.time())
+    saved = {
+        "deployed": head,
+        "release": _RELEASE,
+        "catalogue": _CATALOGUE,
+        "eval": head,
+        "saved_at": now,
+        "run": "https://github.com/o/r/actions/runs/1",
+    }
+    saved_day = 0
+    skips = []
+    for day, (pointer, served) in enumerate(days, start=1):
+        root = tmp_path / f"day{day}"
+        root.mkdir()
+        prev = {**saved, "saved_at": now - (day - saved_day) * _DAY}
+        done, outputs = _decide(
+            root, repo, release=pointer, served_release=served, prev_text=json.dumps(prev)
+        )
+        skips.append(outputs["skip"])
+        if outputs["skip"] == "false":
+            assert outputs["written"] == "true", done.stdout
+            saved, saved_day = _saved(root), day
+    return skips
+
+
+def test_a_release_is_judged_once_across_the_days_dev_takes_to_serve_it(tmp_path, repo):
+    skips = _days(
+        tmp_path,
+        repo,
+        [
+            ("release-2", [_RELEASE]),
+            ("release-2", None),
+            ("release-2", ["release-2", _RELEASE]),
+            ("release-2", ["release-2"]),
+            ("release-2", ["release-2"]),
+        ],
+    )
+
+    assert skips == ["true", "true", "true", "false", "true"]
+
+
+def test_a_release_dev_never_serves_is_judged_on_what_dev_serves_each_week(tmp_path, repo):
+    skips = _days(tmp_path, repo, [("release-2", [_RELEASE])] * 15)
+
+    # The 7-day ceiling runs on day 7 and day 14, each judging what dev serves.
+    assert [day for day, skip in enumerate(skips, start=1) if skip == "false"] == [7, 14]
+
+
+def test_a_dispatch_carries_the_last_judged_build_when_it_cannot_pin_the_served_one(tmp_path, repo):
+    done, outputs = _decide(
+        tmp_path, repo, event="workflow_dispatch", release="release-2", served_release=None
+    )
+
+    assert outputs == {"written": "true", "skip": "false"}, done.stdout
+    assert _saved(tmp_path)["release"] == _RELEASE
+
+
 def test_a_reading_the_script_cannot_take_runs_the_eval_and_saves_nothing(tmp_path, repo):
-    _, outputs = _decide(tmp_path, repo, release="")
+    # Neither the pointer nor the service names a release, and none was saved.
+    _, outputs = _decide(tmp_path, repo, release="", served_release=None, previous=False)
 
     assert outputs == {"written": "true", "skip": "false"}
 
@@ -317,8 +492,9 @@ def test_every_eval_step_waits_on_the_decision_and_the_trend_keeps_first_attempt
     assert decide["id"] == "decide" and decide["continue-on-error"] is True
     assert names.index(restore["name"]) + 1 == names.index(decide["name"])
     assert names.index(decide["name"]) < names.index("Run the nightly eval")
-    assert restore["if"] == "${{ github.event_name == 'schedule' }}"
-    assert restore["with"]["restore-keys"] == "nightly-fingerprint-v1-"
+    # Every event restores it: a dispatch carries the last judged ids forward.
+    assert "if" not in restore
+    assert restore["with"]["restore-keys"] == "nightly-fingerprint-v2-"
     assert _step("Run the nightly eval")["if"] == f"${{{{ {_NOT_SKIPPED} }}}}"
     later = _STEPS[names.index("Run the nightly eval") + 1 :]
     for step in later:
@@ -342,7 +518,7 @@ def test_only_a_judged_run_on_dev_saves_its_fingerprint():
     )
     assert save["uses"].startswith("actions/cache/save@")
     assert save["with"]["path"] == _step("Restore the last judged fingerprint")["with"]["path"]
-    assert save["with"]["key"].startswith("nightly-fingerprint-v1-${{ github.run_id }}")
+    assert save["with"]["key"].startswith("nightly-fingerprint-v2-${{ github.run_id }}")
 
 
 def test_the_skip_counts_every_path_the_gate_counts():
