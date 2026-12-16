@@ -41,7 +41,7 @@ A frame whose backfill raises anything else is logged with its traceback and cou
 The run then reconciles its pins with the inventory of live references
 (`references.reference_pairs`: card heads and live share slots). A pair the inventory names
 that is no pin, or whose pin was skipped as `holder_gone` or `dataset_unmapped`
-(`REJUDGED`), is judged by its own record, read in strict mode (`frame_record.resolve_frame`):
+(`REJUDGED`), is judged by its record, read in strict mode (`frame_record.resolve_frame`):
 an `ops_` pair is `derived_frame`, a pair whose map row points to a kept version is
 `already_kept`, a version `datasets.v2_version` records under the pair's dataset is
 `v2_version`, and any other is `unreached`. A keyed read that fails stops the run, naming the
@@ -50,12 +50,12 @@ pair (`InventoryUnreadable`).
 The run then takes each pair of `ai`'s conversation export (`conversation_export`) that no
 kept pin covers. A conversation alone names such a pair, so it has no holder and cannot be kept;
 the run imports it instead, so a later chart write can keep it. A pair whose pinned map row
-names an unkept version not yet past its expiry is `imported` already, and one the inventory
+lists an unkept version not yet past its expiry is `imported` already, and one the inventory
 judgement passes (`already_kept`, `v2_version`, `derived_frame`) ends there. A pair only a card's
 write named, with the platform serving another, is `requested_only`; one with no v1 record is
 `never_served`; one whose v1 record no location can serve today (pinned, or a working location
 inside `WORKING_TIER_RETENTION`) is `aged_out`. The record's checks are the pin migration's
-(`pin_migration.record_basis`). The rows are `ai`'s copy, else apis' own servable canonical
+(`pin_migration.record_basis`). The rows are `ai`'s copy, else apis' servable canonical
 frame with the bytes of its digest (`objects_missing` when neither is there), and must mint the
 old `cv_`. They are imported as an unkept v2 version (`keeping.store_in_place`): the canonical
 Parquet and the CSV are written create-only to the working bucket under `{cv}/kept/`, under a
@@ -649,7 +649,7 @@ def backfill_cited_frames_command(
     dry_run: bool,
     inventory: Callable[[DatasetStore], Iterable[FramePair]],
 ) -> int:
-    """Run `backfill_cited_frames` over the runtime store, the two artifact buckets, `ai`'s
+    """Run `backfill_cited_frames` over the runtime store, the two artefact buckets, `ai`'s
     frame bucket `ai_bucket`, the conversation export `conversation_export` in that bucket,
     verified against `sha256` (`conversation_export.read_conversation_export`), and
     Presentation's components. Writes one `datasets_cited_frame_skipped` `WARNING` line per
