@@ -1,0 +1,1837 @@
+"""Project one engine answer onto the v2 answer (the contract's `Answer` schema).
+
+`project` reads one `ResolveResponse`, buffered with its observations, or an `Expanded`
+answer that also holds the readings of its ambiguous names (`expand.expand_candidates`), and
+returns the v2 answer as its wire form. The `ProjectionContext` gives what the engine answer
+does not state: the release id, the UTC day relative dates were read against, and the Studio
+route thresholds.
+
+A member with no value is omitted, as the contract rules. Each relation of alternatives is
+capped as the contract caps it, and `alternatives_truncated` is true on a part where a cap
+cut the list. Dataset ids come from `named_dataset`, a source row's from the id its identity
+mints (`_source_dataset`), and edits from `edits`.
+
+`project_named` returns the answer with the request's `naming.Named` map (`Projected`), into
+which the projection puts every id it mints with the identity document it minted the id from.
+Route 4 writes the row of each id an event names from that map before it sends the event.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable, Mapping, Sequence
+from contextvars import ContextVar
+from dataclasses import dataclass
+from datetime import date
+from typing import Any
+from urllib.parse import quote
+
+from dfo_spec_kit.identity import IdentityError
+
+import dfo_apis.search.runtime.config as config
+from dfo_apis.search.models.doors.request import ParsedEntity, ParsedInput, SourceMention
+from dfo_apis.search.models.doors.response import (
+    RESOLVE_RESPONSE_ADAPTER,
+    ROW_IDENTITY_CONTEXT,
+    ResolveResponse,
+)
+from dfo_apis.search.models.terms.grammar import SentenceToken
+from dfo_apis.search.models.terms.vocab import SCOPE_AXES
+from dfo_apis.search.render.parts.envelope import part_sentence_plan
+from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
+from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.v2 import contract
+from dfo_apis.v2.answer import edits, request_map
+from dfo_apis.v2.answer.candidates import (
+    Expanded,
+    Mark,
+    PartReadings,
+    Reading,
+    distinct_sentences,
+)
+from dfo_apis.v2.answer.named import dataset_ref, named_dataset
+from dfo_apis.v2.naming import Named
+
+MAX_CANDIDATES = 6
+"""Candidates of a part in an answer of several parts."""
+MAX_CANDIDATES_ALONE = 10
+"""Candidates of the part of a one-part answer."""
+NAME_AMBIGUOUS = "name_ambiguous"
+"""The `reason` of a candidate that is one reading of an ambiguous name."""
+ALTERNATIVE_CAPS = {"measure": 3, "related": 5, "nearest": 3, "alternate": 1, "scope": 6}
+"""The most alternatives of each relation a part or a refusal lists. `scope` counts per axis, on
+the unit and source axes. A scope rule's axis (`SCOPE_AXES`) lists every option, so a caller
+that decides or aligns on an axis reads all of them."""
+_SETTLED_BY = {"explicit": "asked", "carried": "carried", "default": "assumed"}
+"""Each scope choice provenance as the `settled_by` of the axis's active option."""
+OPEN_AXIS_VALUES = 10
+
+_AXIS_KIND = {
+    "where": "place",
+    "what": "measure",
+    "when": "period",
+    "how": "slot",
+    "source": "source",
+    "unit": "unit",
+    "method": "method",
+}
+_ROLE_KIND = {"origin": "provider", "destination": "recipient"}
+_GROUP_WARNINGS = ("members_left_out", "group_total_differs")
+_FACET_AXES = {"source": "provenance", "unit": "unit", "method": "measurementMethod"}
+"""Each facet token's kind and the engine's facet axis that holds its node."""
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectionContext:
+    """What the v2 answer states that the engine answer does not.
+
+    `release` is the release id (64 hex), `as_of` the UTC day a relative date was read
+    against, `question` the question of the request (the engine's echo when `None`), and
+    `route_auto` and `route_offer` the probabilities at which the Studio route is `auto` and
+    `offer`. `described` is true for the answer that describes a stored dataset, whose scope
+    options are the ones the dataset has (`settled_by: held`).
+    """
+
+    release: str
+    as_of: date
+    route_auto: float
+    route_offer: float
+    question: str | None = None
+    described: bool = False
+
+
+def projection_context(
+    *, release: str, as_of: date, question: str | None = None, described: bool = False
+) -> ProjectionContext:
+    """A context with the Studio route thresholds of the search settings."""
+    settings = config.settings()
+    return ProjectionContext(
+        release=release,
+        as_of=as_of,
+        route_auto=settings.studio_router_auto,
+        route_offer=settings.studio_router_offer,
+        question=question,
+        described=described,
+    )
+
+
+def project(response: ResolveResponse | Expanded, *, context: ProjectionContext) -> dict[str, Any]:
+    """The v2 answer for `response`, as the wire form of the contract's `Answer`. A part of
+    an `Expanded` answer with a definite reading of its ambiguous names is `candidates`, one
+    candidate per reading."""
+    readings: Mapping[int, PartReadings] = {}
+    if isinstance(response, Expanded):
+        response, readings = response.response, response.readings
+    token = _DESCRIBED.set(context.described)
+    try:
+        return _project(response, readings, context)
+    finally:
+        _DESCRIBED.reset(token)
+
+
+def _project(
+    response: ResolveResponse, readings: Mapping[int, PartReadings], context: ProjectionContext
+) -> dict[str, Any]:
+    wire = RESOLVE_RESPONSE_ADAPTER.dump_python(
+        response, mode="json", exclude_none=True, context=ROW_IDENTITY_CONTEXT
+    )
+    echo = wire.get("query_echo") or {}
+    parts_v1 = wire.get("parts") or []
+    question = (
+        context.question
+        or echo.get("raw_query")
+        or " ".join(p.get("variable_text") or "" for p in parts_v1).strip()
+    )
+    answer: dict[str, Any] = {"release": context.release, "question": question}
+    answer["as_of"] = context.as_of.isoformat()
+    _put(answer, "route", project_route(wire.get("route"), context))
+    _put(answer, "warnings", _warnings((wire.get("diagnostics") or {}).get("warnings"), None))
+    match wire.get("kind"):
+        case "declined":
+            answer.update(status="declined", parts=[], refusal=_declined(wire))
+        case "catalogue":
+            answer.update(status="declined", parts=[], refusal=_catalogue(wire))
+        case _:
+            _resolution(answer, wire, readings)
+    return answer
+
+
+_NAMED: ContextVar[Named | None] = ContextVar("v2_named", default=None)
+_DESCRIBED: ContextVar[bool] = ContextVar("v2_described", default=False)
+
+
+@dataclass(frozen=True, slots=True)
+class Projected:
+    """A projected answer and the request's map of the definitions it can name, every id
+    the projection minted among them."""
+
+    answer: dict[str, Any]
+    named: Named
+
+
+def project_named(
+    response: ResolveResponse | Expanded,
+    *,
+    context: ProjectionContext,
+    named: Named | None = None,
+) -> Projected:
+    """`project`, putting every id it mints into `named`, a new map when omitted."""
+    named = Named() if named is None else named
+    token = _NAMED.set(named)
+    try:
+        answer = project(response, context=context)
+    finally:
+        _NAMED.reset(token)
+    return Projected(answer=answer, named=named)
+
+
+def _named(spec: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """`named_dataset`, putting the id and its document into the projection's map."""
+    dataset_id, document = named_dataset(spec)
+    if (named := _NAMED.get()) is not None:
+        named.put(dataset_id, document)
+    return dataset_id, document
+
+
+def _named_definition(definition: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """`_named` for a dumped `SpecDefinition`, `{spec_id, identity}`, such as an alternative
+    measure's or a related measure's."""
+    return _named({"spec_id": definition["spec_id"], "definition": definition})
+
+
+# ---------------------------------------------------------------- answer level
+
+
+def project_route(route: Mapping[str, Any] | None, context: ProjectionContext) -> dict | None:
+    """The Studio offer, its mode set from the probability by the context's thresholds. A
+    route with no probability, which the first parse sets when it reads the question as
+    requiring analysis, keeps the engine's mode."""
+    if route is None:
+        return None
+    probability = route.get("probability")
+    if probability is None:
+        return {"mode": route["mode"]}
+    if probability >= context.route_auto:
+        return {"mode": "auto", "probability": probability}
+    if probability >= context.route_offer:
+        return {"mode": "offer", "probability": probability}
+    return None
+
+
+DECLINED_DETAIL = {
+    "out_of_scope": (
+        "The question asks for no published statistic about a place, a population or a "
+        "financial flow."
+    ),
+    "requires_analysis": "The question asks for an argument and names no data to show.",
+}
+"""The `detail` of a declined answer by its code, where the engine states no sentence."""
+
+
+def _declined(wire: Mapping[str, Any]) -> dict[str, Any]:
+    reason = wire.get("reason")
+    detail = wire.get("rendered_sentence") or DECLINED_DETAIL.get(reason or "")
+    if reason == "requires_analysis":
+        nxt = [{"tool": "run_steps", "method": "POST", "href": "/v2/datasets"}]
+        return _compact({"code": reason, "action": "fix", "detail": detail}) | {"next": nxt}
+    return _compact({"code": reason, "action": "stop", "detail": detail})
+
+
+def _catalogue(wire: Mapping[str, Any]) -> dict[str, Any]:
+    """A catalogue question, with the read that answers it: the members of the place it
+    named, else the release's counts and examples."""
+    place = ((wire.get("scope") or {}).get("place") or {}).get("ref")
+    if place:
+        href = f"/v2/graph/node/members?id={quote(place, safe='')}&relation=variable"
+    else:
+        href = "/v2"
+    return {
+        "code": "catalogue_question",
+        "action": "fix",
+        "next": [{"method": "GET", "href": href}],
+    }
+
+
+def _resolution(
+    answer: dict[str, Any], wire: Mapping[str, Any], readings: Mapping[int, PartReadings]
+) -> None:
+    parts_v1 = wire.get("parts") or []
+    timed_out = bool((wire.get("diagnostics") or {}).get("timed_out"))
+    alone = len(parts_v1) == 1
+    parts = [
+        _part(
+            i,
+            p,
+            wire.get("sentence_plan"),
+            alone=alone,
+            partial=timed_out,
+            readings=readings.get(i),
+        )
+        for i, p in enumerate(parts_v1)
+    ]
+    statuses = {p["status"] for p in parts}
+    answer["status"] = statuses.pop() if len(statuses) == 1 else "mixed"
+    _put(answer, "sentence", wire.get("rendered_sentence"))
+    answer["parts"] = parts
+    _put(answer, "guides", sorted(wire.get("skills") or {}))
+    if any(p.get("steps") and p.get("dataset") for p in parts):
+        answer["next"] = [{"tool": "run_steps", "method": "POST", "href": "/v2/datasets"}]
+
+
+# ---------------------------------------------------------------- part
+
+
+def _part(
+    index: int,
+    p: Mapping[str, Any],
+    top_plan: Sequence[Mapping[str, Any]] | None,
+    *,
+    alone: bool,
+    partial: bool,
+    readings: PartReadings | None = None,
+) -> dict[str, Any]:
+    status = "candidates" if readings and readings.definite else p["status"]
+    partial = partial or bool(readings and readings.partial)
+    nd = p.get("no_data") or {}
+    # The Spec the part reads: a definite part's, else a no_data part's elected reading.
+    spec = p.get("spec") or nd.get("flagged_match") or {}
+    res = spec.get("resolved") or {}
+    base_id = spec.get("spec_id")
+    document = _named(spec)[1] if base_id else None
+    base = edits.public_of(document) if document is not None else None
+    # A no_data part that flagged its elected reading states that reading, and its
+    # refusal states why the reading serves nothing.
+    flagged = status == "no_data" and bool(nd.get("flagged_match"))
+    own_plan, own_sentence = p.get("sentence_plan"), p.get("rendered_sentence")
+    if flagged:
+        own_plan, own_sentence = None, None
+    plan = own_plan or _spec_plan(p, res, definite=p["status"] == "definite")
+    out: dict[str, Any] = {"index": index, "status": status}
+    _put(out, "question", p.get("variable_text"))
+    if (status == "definite" or flagged) and base_id:
+        out["dataset"] = dataset_ref(base_id)
+        # The answer's guides that apply to this part's dataset, most specific first.
+        _put(out, "guides", res.get("skills"))
+    assumed = {a["binding_ref"] for a in p.get("assumptions") or []}
+    measure_asked = words_named_measure(res, (p.get("asked") or {}).get("measure"))
+    tokens = _tokens(plan, assumed, res, measure_asked=measure_asked)
+    # The tokens are the sentence. A part with no sentence plan has no tokens, and its
+    # sentence is the engine's rendered words.
+    joined = "".join(t["text"] for t in tokens)
+    _put(out, "sentence", joined or own_sentence or res.get("rendered_sentence"))
+    names = _sentence_names(plan, tokens, res, measure_asked=measure_asked)
+    if status == "candidates":
+        names += _asked_measure(index, top_plan, assumed, res, names, measure_asked=measure_asked)
+    if flagged:
+        names += _replaced_measure(index, top_plan, names)
+    if status == "no_data" and not flagged:
+        names += _parsed_names(p, names)
+    if status == "no_data":
+        names += _asked_unit(p, nd, names)
+    names += _source_names(p)
+    names += [
+        {"kind": "code", "text": code["code"], "exact": bool(code.get("exact"))}
+        for code in (res.get("stat_vars") or {}).get("source_codes") or []
+    ]
+    if tokens or status == "no_data":
+        out["tokens"] = tokens
+    if names or status == "no_data":
+        out["names"] = _distinct(names)
+    _put(out, "steps", [_step(o) for o in p.get("operations") or []])
+    assumptions = [_assumption(a, base_id, base) for a in p.get("assumptions") or []]
+    assumptions += _expansions(res, base_id, base)
+    _put(out, "assumptions", assumptions)
+    departures = [_departure(d, base_id, base) for d in p.get("departures") or []]
+    departures += _unbound_departures(nd)
+    departures += _dropped_departures(res)
+    coverage = _coverage(res) if status == "definite" else None
+    if coverage is not None:
+        departures += _window_departure(spec, coverage, departures, base_id, base)
+    _put(out, "departures", departures)
+    _put(out, "coverage", coverage)
+    _put(out, "members", _members(res))
+    if readings and readings.definite:
+        _name_candidates(out, readings, alone=alone)
+    elif status == "candidates":
+        _candidates(out, p, alone=alone)
+    if status == "definite":
+        _put(out, "open_axes", _open_axes(res))
+        _put(out, "entity_axes", _entity_axes(res))
+        _put(out, "licence", _licence(p, res))
+        _put(out, "preview", _preview(res))
+    alternatives, truncated = _alternatives(index, p, res, base_id, base, document)
+    if status == "no_data":
+        out["refusal"] = _no_data_refusal(nd, alternatives, base)
+    elif status == "unsupported":
+        u = p.get("unsupported") or {}
+        out["refusal"] = _compact(
+            {"code": u.get("code"), "action": "stop", "detail": u.get("detail")}
+            | {"pointer": u.get("pointer")}
+        )
+    _put(out, "alternatives", alternatives)
+    if alternatives or truncated:
+        out["alternatives_truncated"] = truncated
+    warnings = _warnings(p.get("warnings"), base_id)
+    if status == "definite":
+        warnings += _member_warnings(res)
+        warnings += _loose_match(res)
+    elif flagged:
+        warnings += _component_warnings(res)
+    _put(out, "warnings", warnings)
+    if partial:
+        out["partial"] = True
+    return out
+
+
+def _spec_plan(
+    p: Mapping[str, Any], res: Mapping[str, Any], *, definite: bool
+) -> list[dict[str, Any]] | None:
+    """The sentence plan of the reading a part states: a definite part's own sentence, its
+    Spec's heading and byline closed by the part's departures and assumptions
+    (`part_sentence_plan`), else the reading's Spec plan as it stands. None when the Spec
+    states no plan."""
+    plan = res.get("sentence_plan")
+    if plan is None or not definite:
+        return plan
+    tokens = part_sentence_plan(
+        [SentenceToken.model_validate(t) for t in plan],
+        [d["text"] for d in p.get("departures") or []],
+        [a["text"] for a in p.get("assumptions") or []],
+    )
+    return [t.model_dump(mode="json", exclude_none=True) for t in tokens]
+
+
+def _tokens(
+    plan: Sequence[Mapping[str, Any]] | None,
+    assumed: set[str],
+    res: Mapping[str, Any],
+    *,
+    measure_asked: bool,
+) -> list[dict[str, Any]]:
+    """The sentence's tokens, in order, each in its segment. Their texts concatenate to the
+    part's sentence. A group's token reads the group's published total, the source token
+    of a report by the provider has the origin `provider_reported`, and the measure token
+    is `assumed` unless `measure_asked` (`words_named_measure`)."""
+    totals = _totals(res)
+    by_axis = res.get("facets") or {}
+    reported = _reported(res)
+    out: list[dict[str, Any]] = []
+    for tok in plan or []:
+        segment = tok.get("segment") or "heading"
+        text = tok.get("text") or ""
+        if tok.get("kind") == "text" or not (tok.get("axis") or tok.get("role")):
+            if out and out[-1]["kind"] == "text" and out[-1].get("segment") == segment:
+                out[-1]["text"] += text
+            elif text:
+                out.append({"kind": "text", "text": text, "segment": segment})
+            continue
+        if not text:
+            continue
+        refs = tok.get("entity_refs") or []
+        ref = tok.get("binding_ref")
+        axis = tok.get("axis") or ""
+        kind = _ROLE_KIND.get(tok.get("role") or "", _AXIS_KIND.get(axis, axis))
+        origin = "assumed" if ref and ref in assumed else "asked"
+        if kind == "measure" and not measure_asked:
+            origin = "assumed"
+        if kind == "source" and reported:
+            origin = "provider_reported"
+        node = _entity_node(refs, totals, (res.get("entity_groups") or {}).get(tok.get("role")))
+        if node is None and kind in _FACET_AXES:
+            node = (by_axis.get(_FACET_AXES[kind]) or {}).get("ref")
+        if node is None and kind == "measure":
+            node = _ref((res.get("shape") or {}).get("measured_property"))
+        if node is None and kind == "slot":
+            node = _slot_node(res, ref)
+        out.append(
+            _compact({"kind": kind, "text": text, "node": node, "origin": origin})
+            | _compact({"about": ref, "segment": segment})
+        )
+    return out
+
+
+def words_named_measure(res: Mapping[str, Any], asked: Sequence[Mapping[str, Any]] | None) -> bool:
+    """Whether the request named what sets the measure a reading `res` elected apart from
+    every other count of the flow it offers, each `alternative_measures` entry of axis
+    `what`. `asked` is the part's `asked.measure`, each measure-axis value the reading has,
+    `named` where the question's words name it ("commitments" names FinancialObligation and
+    Commitment, "gross" names Gross), a measure-basis entry binds it or a posted identity
+    binds it, else `elected`.
+
+    It did when, for each such count, the reading's value on some axis where the count's
+    `measure_axis_values` differ is named. "germany adaptation disbursements" names
+    Disbursement, which sets it apart from commitments, though the engine elected the
+    population type; a reading whose every value the engine elected (gross disbursements
+    for "DAC2b other official flows", with net offered) is not, and nor is one beside a
+    count with no `measure_axis_values`, whose values no word can be shown to differ from.
+    A reading with no other count is named by its words."""
+    others = [
+        m
+        for m in res.get("alternative_measures") or []
+        if m.get("axis") == "what"
+        and m.get("label")
+        and ((m.get("definition") or {}).get("spec_id"))
+    ]
+    if not others:
+        return True
+    named = {(a.get("axis"), a.get("value")) for a in asked or [] if a.get("kind") == "named"}
+    ours = _axis_values(res.get("measure_axis_values"))
+    for other in others:
+        theirs = _axis_values(other.get("measure_axis_values"))
+        if not theirs or not any(
+            (axis, value) in named
+            for axis, value in ours.items()
+            if value is not None and theirs.get(axis) != value
+        ):
+            return False
+    return True
+
+
+def _axis_values(values: Sequence[Mapping[str, Any]] | None) -> dict[str, str | None]:
+    """A `measure_axis_values` list as the value node on each axis property."""
+    return {
+        v["axis"]: (v.get("value") or {}).get("ref") or None for v in values or [] if v.get("axis")
+    }
+
+
+def group_node(group: Mapping[str, Any]) -> str | None:
+    """The node that names a resolved entity group: its graph node (`ref`), else its
+    membership registry id (`group_id`), which DFO's graph surface opens as a node of its
+    own. `EntityGroup` holds at most one of the two. A whole population with neither has
+    no node."""
+    return group.get("ref") or group.get("group_id")
+
+
+def _totals(res: Mapping[str, Any]) -> dict[str, str]:
+    """The published total of each group the part resolved that has one, by the group's
+    node (`group_node`)."""
+    return {node: g["total"] for g in _groups(res) if (node := group_node(g)) and g.get("total")}
+
+
+def _reported(res: Mapping[str, Any]) -> bool:
+    """Whether the part reads a table that is the provider's own report of its flows."""
+    return any(f.get("account") == "provider" for f in (res.get("facets") or {}).values())
+
+
+def _served_role(reported: bool) -> str:
+    """The role of the source the part serves: `provider_reported` for a table that is the
+    provider's own report of its flows, else `served`."""
+    return "provider_reported" if reported else "served"
+
+
+def _sentence_names(
+    plan: Sequence[Mapping[str, Any]] | None,
+    tokens: Sequence[Mapping[str, Any]],
+    res: Mapping[str, Any],
+    *,
+    measure_asked: bool,
+) -> list[dict[str, Any]]:
+    """A name for each token of the sentence other than its text, its label the token's words
+    and its role the token's origin, except that the served source has the role `served`
+    (`provider_reported` for a report by the provider). The names `_unstated` gives follow.
+    The name of a group's published total states the group as `total_of` (`_total_of`)."""
+    reported = _reported(res)
+    out = []
+    for token in tokens:
+        if token["kind"] == "text":
+            continue
+        role = token["origin"]
+        if token["kind"] == "source" and token.get("node"):
+            role = _served_role(reported)
+        out.append(
+            _compact({"kind": token["kind"], "node": token.get("node"), "label": token["text"]})
+            | _compact({"role": role, "about": token.get("about")})
+        )
+    # A group's published total stands for every member its token names.
+    totals = _totals(res)
+    named = {t["node"] for t in tokens if t.get("node")} | {
+        ref
+        for tok in plan or []
+        if (refs := tok.get("entity_refs") or []) and refs[0] in totals
+        for ref in refs
+    }
+    return _total_of(out + _unstated(res, named, reported, measure_asked=measure_asked), res)
+
+
+def _total_of(names: list[dict[str, Any]], res: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """`names`, each entity name whose node is a total (`name_totals`) with the group it
+    stands for as `total_of`. The code index lists a total apart from its group's members
+    (`PartyRow.totals`), so a total is not a member and does not have `member_of`."""
+    totals = name_totals(res)
+    entity_kinds = {*_ROLE_KIND.values(), "place"}
+    return [
+        n | {"total_of": totals[n["node"]]}
+        if n["kind"] in entity_kinds and n.get("node") in totals
+        else n
+        for n in names
+    ]
+
+
+def group_totals(res: Mapping[str, Any]) -> dict[str, str]:
+    """The group each published total stands for, by the total's node: each group the
+    resolved Spec `res` holds (`entity_groups`) with a total and a node (`group_node`). A
+    group the parse named and resolution did not keep has no entry, nor has a whole
+    population with no group ("official donors (DAC)")."""
+    return {g["total"]: node for g in _groups(res) if (node := group_node(g)) and g.get("total")}
+
+
+def name_totals(res: Mapping[str, Any]) -> dict[str, str]:
+    """The group each total the resolved Spec `res` names stands for, by the total's node:
+    the group's node for a group's published total ("DAC countries, total" for DAC
+    countries, `group_totals`), the group's own node where the dataset publishes the total
+    under it (the Group of Seven), and the total's own node for a resolved entity that is a
+    total no group names, the whole population of its side ("Official Donors, Total")."""
+    own = {
+        e["ref"]: e["ref"]
+        for e in res.get("entities") or []
+        if e.get("ref") and e.get("party_kind") == "total"
+    }
+    return own | group_totals(res)
+
+
+def _source_names(p: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """A name for each source the part's parse names: role `asked` for a source it includes,
+    `excluded` for one it excludes, its node the reference the words name and its label the
+    words, else the reference. Each provenance a declared composite reads as a component
+    table that the exclusions remove, and that no excluded source name holds, is an
+    `excluded` name of its own. The served source's name comes from `_sentence_names`,
+    beside these, so a source the question asks and the source the part serves are two
+    names even where they are one node."""
+    parse = p.get("restatement") or (p.get("entry") or {}).get("form") or {}
+    out: list[dict[str, Any]] = []
+    for data in parse.get("sources") or []:
+        mention = SourceMention.model_validate(data)
+        role = "excluded" if mention.polarity == "exclude" else "asked"
+        label = mention.text or mention.ref
+        out.append(_compact({"kind": "source", "node": mention.ref, "label": label, "role": role}))
+    excluded = {n.get("node") for n in out if n["role"] == "excluded"}
+    out += [
+        {"kind": "source", "node": ref, "label": ref, "role": "excluded"}
+        for ref in p.get("excluded_sources") or []
+        if ref not in excluded
+    ]
+    return out
+
+
+def _entity_node(
+    refs: Sequence[str], totals: Mapping[str, str], group: Mapping[str, Any] | None
+) -> str | None:
+    """The node of a token whose words name the entities `refs`: the entity's node, or the
+    published total of the group it is. Words that name a group's members ("the 7 Group of
+    Seven members") name the group, so their token has the group's total, else the group's
+    node (`group_node`), else none for a group with no node. Each member then has a name
+    (`_unstated`). `group` is the group of the token's role."""
+    if not refs:
+        return None
+    if refs[0] in totals:
+        return totals[refs[0]]
+    if len(refs) > 1 and isinstance(group, Mapping):
+        return group.get("total") or group_node(group)
+    return refs[0]
+
+
+def _unstated(
+    res: Mapping[str, Any], named: set[str], reported: bool, *, measure_asked: bool
+) -> list[dict[str, Any]]:
+    """A name for each entity, group, facet and the measure the part resolved whose node no
+    sentence token holds: a token names one node, so the members of a group and the second
+    and later members of a set its words name each have one here. Its label is the node's
+    label. A unit or method the question bound is asked, one DFO chose is assumed. The
+    measure is asked when the question's words settle it (`words_named_measure`). The
+    source is the one the part serves."""
+    out: list[dict[str, Any]] = []
+    groups = {
+        role: g for role, g in (res.get("entity_groups") or {}).items() if isinstance(g, dict)
+    }
+    entities = [
+        g | {"role": role, "ref": node} for role, g in groups.items() if (node := group_node(g))
+    ]
+    entities += [
+        e | {"member_of": _expanded(groups.get(e.get("role")), e)}
+        for e in res.get("entities") or []
+    ]
+    for entity in entities:
+        ref = entity.get("ref")
+        if not ref or ref in named:
+            continue
+        kind = _ROLE_KIND.get(entity.get("role") or "", "place")
+        label = entity.get("label") or ref
+        out.append(
+            {"kind": kind, "node": ref, "label": label, "role": "asked"}
+            | _compact({"member_of": entity.get("member_of")})
+        )
+        named.add(ref)
+    by_axis = res.get("facets") or {}
+    for kind, axis in _FACET_AXES.items():
+        facet = by_axis.get(axis) or {}
+        ref = facet.get("ref")
+        if not ref or ref in named:
+            continue
+        role = "asked" if facet.get("basis") == "bound" else "assumed"
+        if kind == "source":
+            role = _served_role(reported)
+        out.append({"kind": kind, "node": ref, "label": facet.get("label") or ref, "role": role})
+    shape = res.get("shape") or {}
+    measure = _ref(shape.get("measured_property"))
+    if measure and measure not in named:
+        label = shape.get("label") or measure
+        role = "asked" if measure_asked else "assumed"
+        out.append({"kind": "measure", "node": measure, "label": label, "role": role})
+    return out
+
+
+def _expanded(group: Mapping[str, Any] | None, entity: Mapping[str, Any]) -> str | None:
+    """The node of the group `entity` is a member of, where its role's entities are the
+    members of a named group the answer expanded ("the 7 Group of Seven members"), else
+    None. A role that binds the total a dataset publishes for the group reads the total,
+    and its one entity is no member."""
+    node = group_node(group) if group else None
+    if not group or not node or entity.get("ref") in (node, group.get("total")):
+        return None
+    return node
+
+
+def _parsed_names(p: Mapping[str, Any], names: Sequence[Mapping[str, Any]]) -> list[dict]:
+    """A name for each entity the question named, on a part that elected no reading: the
+    resolved names beside the ones DFO could not resolve, which have no node. An entity a
+    name of `names` already holds, by its node or by its kind and words, has its name
+    already. `_source_names` gives each source its name."""
+    form = (p.get("entry") or {}).get("form") or {}
+    named = {n["node"] for n in names if n.get("node")}
+    worded = {(n["kind"], n.get("label")) for n in names}
+    out: list[dict[str, Any]] = []
+    for data in form.get("entities") or []:
+        entity = ParsedEntity.model_validate(data)
+        row = request_map._v2_entity(entity.model_copy(update={"role_text": None}))
+        if row.get("node") in named:
+            continue
+        try:
+            kind = request_map._v2_role(entity.role_text) if entity.role_text else "place"
+        except request_map.NotAskable:
+            kind = "place"
+        if (kind, row["text"]) in worded:
+            continue
+        node = row.get("node")
+        out.append(_compact({"kind": kind, "node": node, "label": row["text"], "role": "asked"}))
+    return out
+
+
+def _asked_measure(
+    index: int,
+    top_plan: Sequence[Mapping[str, Any]] | None,
+    assumed: set[str],
+    res: Mapping[str, Any],
+    names: Sequence[Mapping[str, Any]],
+    *,
+    measure_asked: bool,
+) -> list[dict]:
+    """The measure the answer's sentence heads a candidates part with ("Mortality has 2
+    readings."), where the part's own sentence starts at its readings: the answer's heading
+    measure token for the part, named as `_sentence_names` names a sentence token. A part
+    whose names include a measure has its name already."""
+    if any(n["kind"] == "measure" for n in names):
+        return []
+    heading = [
+        t
+        for t in top_plan or []
+        if t.get("part_index") == index
+        and (t.get("segment") or "heading") == "heading"
+        and t.get("axis") == "what"
+        and t.get("text")
+    ]
+    return [
+        _compact({"kind": t["kind"], "node": t.get("node"), "label": t["text"]})
+        | {"role": t["origin"]}
+        for t in _tokens(heading[:1], assumed, res, measure_asked=measure_asked)
+    ]
+
+
+def _replaced_measure(
+    index: int,
+    top_plan: Sequence[Mapping[str, Any]] | None,
+    names: Sequence[Mapping[str, Any]],
+) -> list[dict]:
+    """A measure name with no node, holding the measure words the question asked, on a
+    no_data part that elected a reading in their place: the answer's heading measure slot
+    for the part ("No series for aid per person is in the form it asks for. The closest
+    series is ..."). The part's tokens state the elected reading, whose measure is a
+    different fact. Words a measure name of `names` already holds have their name."""
+    worded = {n.get("label") for n in names if n["kind"] == "measure"}
+    return [
+        {"kind": "measure", "label": text, "role": "asked"}
+        for t in top_plan or []
+        if t.get("part_index") == index
+        and (t.get("segment") or "heading") == "heading"
+        and t.get("kind") == "slot"
+        and t.get("axis") == "what"
+        and (text := t.get("text"))
+        and text not in worded
+    ][:1]
+
+
+def _asked_unit(
+    p: Mapping[str, Any], nd: Mapping[str, Any], names: Sequence[Mapping[str, Any]]
+) -> list[dict]:
+    """A unit name with no node, holding the unit words the question asked, on a part refused
+    because DFO could not resolve them. An elected reading's unit names the reading's unit,
+    which is a different fact. Words a unit name of `names` already holds have their name."""
+    text = ((p.get("entry") or {}).get("form") or {}).get("unit_text")
+    if nd.get("reason") != "unit_not_resolved" or not text:
+        return []
+    if any(n["kind"] == "unit" and n.get("label") == text for n in names):
+        return []
+    return [{"kind": "unit", "label": text, "role": "asked"}]
+
+
+def _distinct(names: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`names` without repeats, in first-seen order."""
+    seen: set[str] = set()
+    out = []
+    for name in names:
+        key = json.dumps(name, sort_keys=True)
+        if key not in seen:
+            seen.add(key)
+            out.append(name)
+    return out
+
+
+def _component_warnings(res: Mapping[str, Any]) -> list[dict]:
+    """`sums_components` and `splices_components` for a reading whose series sums or splices
+    components. The engine does not say which components."""
+    stat_vars = res.get("stat_vars") or {}
+    return [
+        {"code": code, "severity": _severity(code)}
+        for code in ("sums_components", "splices_components")
+        if stat_vars.get(code)
+    ]
+
+
+def _ref(value: object) -> str | None:
+    """The node id of a dumped `GraphRef`."""
+    return value.get("ref") if isinstance(value, Mapping) else None
+
+
+def _slot_key(slot: Mapping[str, Any]) -> str:
+    """The slot's `SlotKey.as_ref()`, `axis:property`, from its dumped key."""
+    key = slot.get("key") or {}
+    return f"{key.get('axis')}:{_ref(key.get('property')) or ''}"
+
+
+def _slot_node(res: Mapping[str, Any], binding_ref: str | None) -> str | None:
+    """The node a slot binds: its one value's node, else the group its set was drawn from.
+    None for a literal, a time window, an unbound slot or a set with no group."""
+    for slot in res.get("slots") or []:
+        if binding_ref is None or _slot_key(slot) != binding_ref:
+            continue
+        binding = slot.get("binding") or {}
+        return _ref((binding.get("value") or {}).get("ref")) or _ref(binding.get("set_ref"))
+    return None
+
+
+def _step(o: Mapping[str, Any]) -> dict[str, Any]:
+    return _compact(
+        {"verb": o.get("verb"), "phrase": o.get("phrase"), "over": o.get("over")}
+        | {"period": o.get("target_year")}
+    )
+
+
+def _assumption(a: Mapping[str, Any], base_id: str | None, base: dict | None) -> dict:
+    refs = a.get("refs") or []
+    return _compact(
+        {"code": a.get("kind"), "about": a.get("binding_ref"), "value": refs[0] if refs else None}
+        | {"detail": a.get("text"), "edit": _clear(base_id, base, a.get("binding_ref"))}
+    )
+
+
+def _expansions(res: Mapping[str, Any], base_id: str | None, base: dict | None) -> list[dict]:
+    """`expanded_to_children` for every slot the engine widened to its children."""
+    out = []
+    for slot in res.get("slots") or []:
+        added = (slot.get("expansion") or {}).get("added") or []
+        if not added:
+            continue
+        prop = _ref((slot.get("key") or {}).get("property"))
+        out.append(
+            _compact(
+                {
+                    "code": "expanded_to_children",
+                    "about": f"how:{prop}" if prop else None,
+                    "value": [{"id": g["ref"], "label": g.get("label") or g["ref"]} for g in added],
+                    "edit": _clear(base_id, base, f"how:{prop}"),
+                }
+            )
+        )
+    return out
+
+
+def _departure(d: Mapping[str, Any], base_id: str | None, base: dict | None) -> dict:
+    return _compact(
+        {"code": d.get("code"), "about": d.get("binding_ref"), "asked": d.get("asked")}
+        | {"served": d.get("shown"), "detail": d.get("text")}
+        | {"edit": _clear(base_id, base, d.get("binding_ref"))}
+    )
+
+
+QUALIFIER_DEPARTURES = {"unbound": "measure_not_applied", "no_vocabulary": "measure_not_recognised"}
+"""The departure code of a narrowing term a part left unapplied, by its v1 disposition: a
+term naming a code row or measure value the answer does not carry, and a term naming no
+code at all."""
+
+
+def _unbound_departures(nd: Mapping[str, Any]) -> list[dict]:
+    """A departure per narrowing term a no_data part could not bind (`qualifier_not_bound`):
+    asked in its words, served by nothing."""
+    out = []
+    for q in nd.get("unbound_qualifiers") or []:
+        code = QUALIFIER_DEPARTURES.get(q.get("disposition") or "")
+        if code is None or not q.get("text"):
+            continue
+        slot = q.get("slot")
+        out.append(
+            _compact({"code": code, "about": f"how:{slot}" if slot else None})
+            | {"asked": q["text"]}
+        )
+    return out
+
+
+def _dropped_departures(res: Mapping[str, Any]) -> list[dict]:
+    """A departure per scope entry the part left out (`scope_choices.dropped_entries`), coded
+    as v1 codes it: `stated_choice_not_applied` for an option the request's words stated,
+    `carried_choice_not_applied` for one an earlier part carried. `asked` is the option
+    left out and `served` the option the axis holds instead, each `{id, label}`, the label
+    absent where the axis's choice lists no such option."""
+    scope = res.get("scope_choices") or {}
+    choices = {c.get("axis"): c for c in scope.get("choices") or []}
+    out = []
+    for item in scope.get("dropped_entries") or []:
+        entry = item.get("entry") or {}
+        axis, option_id = entry.get("axis"), entry.get("option_id")
+        if not axis or not option_id:
+            continue
+        choice = choices.get(axis) or {}
+        labels = {o.get("option_id"): o.get("label") for o in choice.get("options") or []}
+
+        def option(option_id: str, labels: Mapping[str, Any] = labels) -> dict[str, Any]:
+            return _compact({"id": option_id, "label": labels.get(option_id)})
+
+        active = choice.get("active")
+        out.append(
+            _compact(
+                {"code": item.get("code") or "carried_choice_not_applied", "about": f"{axis}:"}
+                | {"asked": option(option_id), "served": option(active) if active else None}
+            )
+        )
+    return out
+
+
+def _window_departure(
+    spec: Mapping[str, Any],
+    coverage: Mapping[str, Any],
+    departures: Sequence[Mapping[str, Any]],
+    base_id: str | None,
+    base: dict | None,
+) -> list[dict]:
+    """`year_unavailable` for a part whose served years differ from a year the request's
+    range states, where the part states no such departure already. An open bound of the
+    range is not a departure."""
+    if any(d.get("code") == "year_unavailable" for d in departures):
+        return []
+    asked = ((spec.get("definition") or {}).get("identity") or {}).get("requested_window")
+    if not isinstance(asked, Mapping) or asked.get("kind") != "range":
+        return []
+    start, end = _year(asked.get("start_year")), _year(asked.get("end_year"))
+    served_from, served_to = coverage.get("from"), coverage.get("to")
+    if served_from is None or served_to is None:
+        return []
+    if (start is None or start == served_from) and (end is None or end == served_to):
+        return []
+    return [
+        _compact(
+            {"code": "year_unavailable", "about": "when:"}
+            | {"asked": _span(start, end), "served": _span(served_from, served_to)}
+            | {"edit": _clear(base_id, base, "when:")}
+        )
+    ]
+
+
+def _span(start: int | None, end: int | None) -> str:
+    """Years as v1 departures word them: "2015", "2015 to 2024", "from 2015", "to 2024"."""
+    if start is not None and end is not None:
+        return str(start) if start == end else f"{start} to {end}"
+    return f"from {start}" if start is not None else f"to {end}"
+
+
+def _clear(base_id: str | None, base: dict | None, ref: str | None) -> dict | None:
+    return edits.clearing_edit(base_id, base, ref) if base_id else None
+
+
+def _members(res: Mapping[str, Any]) -> dict | None:
+    """The part's members: how many carry observations at its places (`count`, a floor
+    unless `exact`), how many variables a build of its dataset serves (`served`, absent
+    where Search could not settle the membership) and the members' digest."""
+    stat_vars = res.get("stat_vars") or {}
+    if stat_vars.get("member_count") is None:
+        return None
+    return _compact(
+        {"count": stat_vars["member_count"], "exact": stat_vars.get("member_count_exact")}
+        | {"served": stat_vars.get("served_count")}
+        | {"digest": (res.get("shape") or {}).get("member_digest")}
+    )
+
+
+_FLOW_ROLES = frozenset({"origin", "destination"})
+
+
+def _entity_axes(res: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Each role the part names no entity on, with how many entities the dataset holds on
+    it (`members`, null where Search could not count them), sorted by role. A flow side's
+    count is its `role_axis_facts` entry, which leaves out the group totals. The place
+    axis, and a flow side with no count, count the members the defaulted `scope` lists,
+    null where it lists none and 0 where its list is empty."""
+    counts: dict[str, int | None] = {
+        fact["role"]: fact.get("member_count") for fact in res.get("role_axis_facts") or []
+    }
+    scope = res.get("scope") or {}
+    if (axis := scope.get("axis")) and (axis not in _FLOW_ROLES or counts.get(axis) is None):
+        members = scope.get("members")
+        counts[axis] = None if members is None else len(members)
+    bound = {entity.get("role") for entity in res.get("entities") or []}
+    axes = [
+        {"role": ROLES.get(axis, axis), "members": count}
+        for axis, count in counts.items()
+        if axis not in bound
+    ]
+    return sorted(axes, key=lambda entry: entry["role"])
+
+
+def _year(value: object) -> int | None:
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value[:4].isdigit():
+        return int(value[:4])
+    return None
+
+
+def _coverage(res: Mapping[str, Any]) -> dict | None:
+    cov = res.get("coverage") or {}
+    dl = res.get("download") or {}
+    head = res.get("headline") or {}
+    sv = res.get("stat_vars") or {}
+    window = dl.get("window") or cov.get("window") or {}
+    dates = sv.get("data_date_range") or {}
+    roles = head.get("role_counts") or {}
+    runs = cov.get("held_back") or []
+    held = [
+        f"{_span(h['start_year'], h['end_year'])} ({h['kind']}{', served' if h.get('served') else ''})"
+        for h in runs
+    ]
+    if missing := head.get("missing_year"):
+        span = _span(missing["start_year"], missing["end_year"])
+        held.append(f"{span} (latest year of {missing['series']} series)")
+    gaps = (res.get("years_with_data") or {}).get("gaps_known")
+    return _compact(
+        {
+            "kind": cov.get("kind"),
+            "places": max(roles.values()) if roles else None,
+            "from": _year(window.get("start_year") or dates.get("start")),
+            "to": _year(window.get("end_year") or dates.get("end")),
+            "series": dl.get("series") or sv.get("served_count") or head.get("series"),
+            "rows": dl.get("rows") or cov.get("observation_count"),
+            # An exact coverage's observation_count is an exact row count.
+            "rows_exact": dl.get("rows_exact")
+            if dl.get("rows")
+            else (cov.get("kind") == "exact" and "observation_count" in cov) or None,
+            "held_back": held,
+            "held_back_runs": [
+                {
+                    "start_year": h["start_year"],
+                    "end_year": h["end_year"],
+                    "partial": h["kind"] == "partial",
+                    "served": h["served"],
+                    "source": h["source"],
+                }
+                for h in runs
+            ],
+            "gaps_known": gaps,
+        }
+    )
+
+
+def _preview(res: Mapping[str, Any]) -> dict | None:
+    """The latest reading of the first series in the embedded observations."""
+    for series in (res.get("observations") or {}).get("series") or []:
+        points = series.get("points") or []
+        if not points:
+            continue
+        last = points[-1]
+        unit = (res.get("facets") or {}).get("unit") or {}
+        label = res.get("measure_label") or (series.get("stat_var") or {}).get("label")
+        return _compact(
+            {"label": label, "period": str(last.get("date")), "unit": unit.get("label")}
+        ) | {"value": last.get("value")}
+    return None
+
+
+def _open_axes(res: Mapping[str, Any]) -> list[dict]:
+    """Each constraint axis that varies across the part's members, with its values, and
+    whether a build sums its members over the axis into one complete series: the
+    `summable` of the slot on the axis's property."""
+    summable = {
+        ((slot.get("key") or {}).get("property") or {}).get("ref"): bool(slot.get("summable"))
+        for slot in res.get("slots") or []
+    }
+    out = []
+    for fact in res.get("open_axis_facts") or []:
+        if not fact.get("varies"):
+            continue
+        values = [
+            {"value": (v.get("value") or {}).get("ref"), "count": v.get("count") or 0}
+            for v in fact.get("values") or []
+            if (v.get("value") or {}).get("ref")
+        ][:OPEN_AXIS_VALUES]
+        out.append(
+            {
+                "axis": fact.get("property"),
+                "values": values,
+                "distinct": fact.get("distinct_count") or len(values),
+                "unstated": fact.get("undeclared_count") or 0,
+                "summable": summable.get(fact.get("property"), False),
+            }
+        )
+    return out
+
+
+def _licence(p: Mapping[str, Any], res: Mapping[str, Any]) -> dict | None:
+    """The licence of the source the part serves, with the terms page the catalogue gives
+    its provenance, else the first upstream source the trace names (a DFO table derived from
+    an upstream source carries the upstream's licence). A licence without a terms page is
+    omitted, since the contract requires both."""
+    label = ((res.get("download") or {}).get("licence") or {}).get("label")
+    if not label:
+        return None
+    provenance = (res.get("facets") or {}).get("provenance") or {}
+    upstream = ((res.get("trace") or {}).get("resolved_sources")) or []
+    refs = [provenance.get("ref"), *(s.get("ref") for s in upstream)]
+    url = next((u for ref in refs if ref and (u := _licence_url(ref))), None)
+    return {"label": label, "url": url} if url else None
+
+
+def _licence_url(provenance: str) -> str | None:
+    from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+    from dfo_data_tools.indexes.source_facts.member_folds import row_licence
+
+    try:
+        licence = row_licence(provenance, catalogue=current_catalogue())
+    except (KeyError, LookupError, ValueError):
+        return None
+    return licence.url if licence is not None else None
+
+
+# ---------------------------------------------------------------- candidates
+
+
+def _candidates(out: dict[str, Any], p: Mapping[str, Any], *, alone: bool) -> None:
+    specs = (p.get("candidates") or {}).get("specs") or []
+    reading_assumptions = p.get("reading_assumptions") or {}
+    readings = []
+    for spec in specs:
+        dataset_id, document = _named(spec)
+        res = spec.get("resolved") or {}
+        base = edits.public_of(document)
+        candidate = {"dataset": dataset_ref(dataset_id)}
+        _put(candidate, "sentence", res.get("rendered_sentence"))
+        _put(candidate, "reason", res.get("basis"))
+        _put(
+            candidate,
+            "assumptions",
+            [_assumption(a, dataset_id, base) for a in reading_assumptions.get(dataset_id) or []],
+        )
+        warnings = [_warning(w) for w in p.get("warnings") or [] if w.get("spec_id") == dataset_id]
+        _put(candidate, "warnings", warnings + _loose_match(res))
+        readings.append(Reading(candidate=candidate, marks=_marks(res)))
+    _put_candidates(out, readings, alone=alone, total=None)
+
+
+def _name_candidates(out: dict[str, Any], readings: PartReadings, *, alone: bool) -> None:
+    """One candidate per definite reading of a part's ambiguous names, stated as the
+    definite part answering that reading states its dataset, sentence, assumptions and
+    warnings."""
+    out_readings = []
+    for part in readings.definite:
+        d = part.model_dump(mode="json", exclude_none=True)
+        spec = d["spec"]
+        dataset_id, document = _named(spec)
+        res = spec.get("resolved") or {}
+        base = edits.public_of(document)
+        candidate = {"dataset": dataset_ref(dataset_id)}
+        _put(candidate, "sentence", d.get("rendered_sentence") or res.get("rendered_sentence"))
+        candidate["reason"] = NAME_AMBIGUOUS
+        _put(
+            candidate,
+            "assumptions",
+            [_assumption(a, dataset_id, base) for a in d.get("assumptions") or []],
+        )
+        _put(candidate, "warnings", _warnings(d.get("warnings"), dataset_id) + _loose_match(res))
+        out_readings.append(Reading(candidate=candidate, marks=_marks(res)))
+    _put_candidates(out, out_readings, alone=alone, total=readings.total)
+
+
+def _put_candidates(
+    out: dict[str, Any], readings: Sequence[Reading], *, alone: bool, total: int | None
+) -> None:
+    """The part's candidates, distinct and capped, and `candidates_total`, which is `total`
+    when given, else the number of distinct candidates."""
+    distinct = distinct_sentences(readings)
+    cap = MAX_CANDIDATES_ALONE if alone else MAX_CANDIDATES
+    out["candidates"] = distinct[:cap]
+    out["candidates_total"] = len(distinct) if total is None else total
+
+
+def _marks(res: Mapping[str, Any]) -> tuple[Mark, ...]:
+    """What tells one reading's sentence apart from another's: its entities, qualified by
+    their kind, then the values that define its measure, qualified by their label."""
+    marks = [
+        Mark(text=e.get("label") or "", node=e["ref"], qualifier=_kind(e.get("entity_type")))
+        for e in res.get("entities") or []
+        if e.get("ref")
+    ]
+    measure = res.get("measure_label") or ""
+    for value in res.get("measure_axis_values") or []:
+        ref = (value.get("value") or {}).get("ref")
+        if ref:
+            label = (value.get("value") or {}).get("label")
+            marks.append(Mark(text=measure, node=ref, qualifier=label))
+    for slot in res.get("slots") or []:
+        ref = ((slot.get("binding") or {}).get("value") or {}).get("ref")
+        if isinstance(ref, str):
+            label = (slot.get("key") or {}).get("label")
+            marks.append(Mark(text=measure, node=ref, qualifier=label))
+    return tuple(marks)
+
+
+def _kind(entity_type: str | None) -> str | None:
+    """A reader's word for an entity type, such as "country" for `Country`."""
+    if not entity_type:
+        return None
+    words = "".join(f" {c.lower()}" if c.isupper() else c for c in entity_type).strip()
+    return words
+
+
+# ---------------------------------------------------------------- warnings
+
+
+def _warning(w: Mapping[str, Any]) -> dict[str, Any]:
+    """A warning, naming the dataset it is about where the engine names one."""
+    spec_id = w.get("spec_id")
+    return _compact(
+        {"code": w.get("code"), "severity": w.get("severity") or "info"}
+        | {"detail": w.get("message"), "params": w.get("params")}
+        | {"dataset": dataset_ref(spec_id) if spec_id else None}
+    )
+
+
+def _warnings(items: Iterable[Mapping[str, Any]] | None, spec_id: str | None) -> list[dict]:
+    """The warnings of a part or answer. One about another candidate belongs to it."""
+    return [
+        _warning(w)
+        for w in items or []
+        if not (w.get("spec_id") and spec_id and w["spec_id"] != spec_id)
+    ]
+
+
+def _severity(code: str) -> str:
+    return contract.document()["x-warning-codes"][code]["severity"]
+
+
+def _loose_match(res: Mapping[str, Any]) -> list[dict]:
+    """`loose_match` for a reading matched on a weak or missing retrieval score: the engine
+    grades it `medium`, or `low` beside a rival. The only admissible reading with data and a
+    posted dataset grade `high`, and a reading with no data at the place is not definite."""
+    if res.get("confidence") not in ("medium", "low") or res.get("available_at_place") is False:
+        return []
+    label = res.get("measure_label") or (res.get("shape") or {}).get("label")
+    params = {"label": label} if label else None
+    return [
+        _compact({"code": "loose_match", "severity": _severity("loose_match")} | {"params": params})
+    ]
+
+
+def _groups(res: Mapping[str, Any]) -> list[dict]:
+    groups = res.get("entity_groups") or {}
+    return [g for g in groups.values() if isinstance(g, dict)]
+
+
+def _residual_ids(group: str | None) -> dict[str, str]:
+    """The dcid of each residual the published total of `group` counts beside its members,
+    keyed by the label the engine states it under (`EntityGroup.left_out`), from the bound
+    release's code index. Empty when no release is bound or the group has no total."""
+    from dfo_data_tools.indexes.binding.release import ReleaseNotBound
+    from dfo_data_tools.indexes.code_index.model.shared import get_index
+
+    try:
+        index = get_index()
+    except ReleaseNotBound:
+        return {}
+    total = index.totals_by_group.get(group) if group else None
+    if total is None:
+        return {}
+    return {
+        row.label or dcid: dcid
+        for dcid in total.residuals
+        if (row := index.parties.get(dcid)) is not None
+    }
+
+
+def _member_warnings(res: Mapping[str, Any]) -> list[dict]:
+    """The warnings that name members: a group's members left out or summing to other than
+    its published total, series that sum or splice components, and a unit per series."""
+    labels = {
+        e["ref"]: e.get("label") or e["ref"] for e in res.get("entities") or [] if e.get("ref")
+    }
+
+    def nodes(refs: Iterable[str]) -> list[dict[str, str]]:
+        return [{"id": ref, "label": labels.get(ref, ref)} for ref in refs]
+
+    out = []
+    for role, group in (res.get("entity_groups") or {}).items():
+        if not isinstance(group, dict):
+            continue
+        if left := group.get("left_out"):
+            # `left_out` holds the residuals' labels; their ids come from the code index.
+            ids = _residual_ids(group_node(group))
+            residuals = [{"id": ids.get(label, label), "label": label} for label in left]
+            out.append(_member_warning("members_left_out", residuals))
+        # A group read as its members binds them on its role, beside any residuals.
+        members = [
+            e["ref"]
+            for e in res.get("entities") or []
+            if e.get("role") == role and e.get("party_kind") != "residual"
+        ]
+        if group.get("sum_differs") and members:
+            out.append(_member_warning("group_total_differs", nodes(members)))
+    out += _component_warnings(res)
+    facets = (res.get("facets") or {}).values()
+    if any(f.get("selection") == "per_series" for f in facets):
+        series = [
+            s["stat_var"]
+            for s in (res.get("observations") or {}).get("series") or []
+            if (s.get("stat_var") or {}).get("ref")
+        ]
+        if series:
+            out.append(
+                _member_warning(
+                    "unit_per_series",
+                    [{"id": s["ref"], "label": s.get("label") or s["ref"]} for s in series],
+                )
+            )
+    return out
+
+
+def _member_warning(code: str, members: list[dict[str, str]]) -> dict[str, Any]:
+    return {"code": code, "severity": _severity(code), "params": {"members": members}}
+
+
+# ---------------------------------------------------------------- alternatives
+
+
+def _alternatives(
+    index: int,
+    p: Mapping[str, Any],
+    res: Mapping[str, Any],
+    base_id: str | None,
+    base: dict | None,
+    base_document: Mapping[str, Any] | None,
+) -> tuple[list[dict], bool]:
+    """Every alternative of a part, each relation capped and the active option of every
+    scope axis listed first. `base_document` is the engine identity of the dataset `base_id`,
+    whose public definition is `base`, `None` where route 5 refuses every edit of it."""
+    edit_base = _edit_base(base, base_document)
+    by_relation: dict[str, list[dict]] = {k: [] for k in ALTERNATIVE_CAPS if k != "scope"}
+    scope: dict[str, list[dict]] = {}
+    if units := _unit_alternatives(res, base_id, base, edit_base):
+        scope["unit"] = units
+    for m in res.get("alternative_measures") or []:
+        if m.get("axis") == "unit":
+            continue
+        dataset_id = _named_definition(m["definition"])[0]
+        about = ", ".join(
+            label
+            for v in m.get("measure_axis_values") or []
+            if (label := (v.get("value") or {}).get("label"))
+        )
+        by_relation["measure"].append(
+            _compact(
+                {"relation": "measure", "label": m.get("label"), "axis": m.get("axis")}
+                | {"about": about, "dataset": dataset_ref(dataset_id)}
+                | {"rows": m.get("served_rows"), "rows_exact": m.get("served_rows_exact")}
+            )
+        )
+    group = (res.get("related_group") or {}).get("label")
+    for m in res.get("related_measures") or []:
+        stat_var = m.get("stat_var") or {}
+        by_relation["related"].append(
+            _compact(
+                {"relation": "related", "label": stat_var.get("label") or stat_var.get("ref")}
+                | {"reason": group, "dataset": dataset_ref(_named_definition(m["definition"])[0])}
+            )
+        )
+    nd = p.get("no_data") or {}
+    for n in nd.get("nearest_real") or []:
+        by_relation["nearest"].append(
+            _reading_alternative("nearest", n, {"axis": (n.get("relaxation") or {}).get("axis")})
+        )
+    if alternate := nd.get("alternate_match"):
+        reason = (alternate.get("resolved") or {}).get("basis")
+        by_relation["alternate"].append(
+            _reading_alternative("alternate", alternate, {"reason": reason})
+        )
+    record = res.get("scope_choices") or {}
+    for choice in record.get("choices") or []:
+        settled = _settled(choice, record.get("entries") or [])
+        for option in choice.get("options") or []:
+            active = option.get("option_id") == choice.get("active")
+            scope.setdefault(choice["axis"], []).append(
+                _compact(
+                    {"relation": "scope", "axis": choice["axis"], "label": option.get("label")}
+                    | {"id": option.get("option_id"), "active": active}
+                    | (settled if active else {})
+                    | _scope_option(option, active, base_id, base, base_document)
+                )
+            )
+    sources = p.get("sources") or []
+    active_listed = any(source.get("current") for source in sources)
+    for source in sources:
+        alternative = _source_alternative(source, base_id, edit_base, active_listed=active_listed)
+        if alternative is not None:
+            active_listed |= alternative["active"]
+            scope.setdefault("source", []).append(alternative)
+    out: list[dict] = []
+    truncated = False
+    for relation, items in by_relation.items():
+        truncated |= len(items) > ALTERNATIVE_CAPS[relation]
+        out += items[: ALTERNATIVE_CAPS[relation]]
+    for axis, items in scope.items():
+        cap = None if axis in SCOPE_AXES else ALTERNATIVE_CAPS["scope"]
+        truncated |= cap is not None and len(items) > cap
+        items.sort(key=lambda a: not a.get("active"))
+        out += items[:cap]
+    return out, truncated
+
+
+def _unit_alternatives(
+    res: Mapping[str, Any],
+    base_id: str | None,
+    base: Mapping[str, Any] | None,
+    edit_base: Mapping[str, Any] | edits.EditRefused,
+) -> list[dict[str, Any]]:
+    """The part's options on the unit axis, each a `scope` alternative: the unit it serves,
+    active, and each other unit its binding can serve, in this order:
+
+    - each price basis of `price_bases` a unit request reaches, in the served currency;
+    - each `unit` entry of `alternative_measures`, a definition counted in another unit;
+    - each currency of `unit_conversion.role_currencies`, the national currency of an
+      entity the part binds, at each price basis that currency converts.
+
+    A price or currency row states the definition's `unit` member: `currency`, `prices`,
+    and at constant prices the conversion's `default_base_year` clamped to the currency's
+    base years. Each row is available with the edit route 5 stores, else unavailable with
+    the code and cause route 5 refuses it with (`_unit_choice`, `_switch`). A row covers
+    the years its conversion states (`years`) where they are fewer than the part serves.
+    Each row whose label is built from a unit (`_unit_label`) states that unit and its noun
+    as `params.unit` (`_with_unit`), the served one included; a row of another definition,
+    labelled by it, and a served unit whose price basis is unknown, labelled by its name,
+    state none. A part with no other unit does not list its served one.
+
+    The served row states `settled_by` (`_unit_settled_by`): `asked` where the question's
+    words fixed the price basis, else the default a rule axis's active option states."""
+    unit = (res.get("facets") or {}).get("unit") or {}
+    conversion = res.get("unit_conversion") or {}
+    currencies = {c["code"]: c for c in conversion.get("currencies") or [] if c.get("code")}
+    served = unit_in_force(
+        (base or {}).get("unit"),
+        role_currencies=conversion.get("role_currencies") or {},
+        facet_currency=unit.get("currency"),
+        served_prices=next(
+            (r["prices"] for r in res.get("price_bases") or [] if r.get("via") == "served"),
+            None,
+        ),
+    )
+    served_code, served_prices = served.get("currency"), served.get("prices")
+    window = (res.get("download") or {}).get("window") or (res.get("coverage") or {}).get("window")
+    rows: list[dict[str, Any]] = []
+
+    def price_row(code: str, prices: str) -> None:
+        currency = currencies.get(code) or {}
+        years = currency.get(f"{prices}_years")
+        target: dict[str, Any] = {"currency": code, "prices": prices}
+        if prices == "constant":
+            low, high = currency.get("base_year_min"), currency.get("base_year_max")
+            default = conversion.get("default_base_year")
+            if low is None or high is None or default is None:
+                return
+            target["base_year"] = min(max(default, low), high)
+        if years is None or (code, prices) == (served_code, served_prices):
+            return
+        noun = currency.get("noun") or code
+        rows.append(
+            _compact(
+                {"relation": "scope", "axis": "unit"}
+                | {"label": _unit_label(target, noun), "active": False}
+                | _with_unit(_unit_choice(base_id, edit_base, target), target, noun)
+                | {"years": _fewer_years(years, window)}
+            )
+        )
+
+    for route in res.get("price_bases") or []:
+        if route.get("via") == "unit_request" and isinstance(served_code, str):
+            price_row(served_code, route["prices"])
+    for m in res.get("alternative_measures") or []:
+        if m.get("axis") == "unit":
+            document = _named_definition(m["definition"])[1]
+            rows.append(
+                _compact(
+                    {"relation": "scope", "axis": "unit", "label": m.get("label")}
+                    | {"active": False}
+                    | _switch(base_id, edit_base, document)
+                )
+            )
+    for code in dict.fromkeys((conversion.get("role_currencies") or {}).values()):
+        if code != served_code:
+            for prices in ("current", "constant"):
+                price_row(code, prices)
+    if not rows:
+        return []
+    noun = (currencies.get(served_code) or {}).get("noun") if served_code else None
+    known = noun and served_prices and (served_prices == "current" or "base_year" in served)
+    label = _unit_label(served, noun) if known else unit.get("label")
+    if label:
+        active = {"relation": "scope", "axis": "unit", "label": label}
+        state = {"active": True, "settled_by": _unit_settled_by(unit), "available": True}
+        rows.insert(0, active | (_with_unit(state, served, noun) if known else state))
+    return rows
+
+
+def _unit_settled_by(facet: Mapping[str, Any]) -> str:
+    """What settled the served unit, as the `settled_by` of the unit axis's active option:
+    `asked` where the unit facet's `request_basis` records the price basis as named by the
+    question (`bound`), else the default a rule axis states (`_settled_by`). A currency the
+    question names leaves the price basis open, so "in euros" alone is not `asked`."""
+    bound = (facet.get("request_basis") or {}).get("prices") == "bound"
+    return _settled_by("explicit" if bound else "default")
+
+
+def unit_in_force(
+    stated: Mapping[str, Any] | None,
+    *,
+    role_currencies: Mapping[Any, str],
+    facet_currency: str | None,
+    served_prices: str | None,
+) -> dict[str, Any]:
+    """The unit a part serves, as route 4's active unit option and route 7's `active` state
+    it: `currency` an ISO 4217 code, `prices` and, at constant prices, `base_year`.
+
+    A definition that states its unit (`stated`, its `unit` member, which states `prices`
+    and, at constant prices, `base_year`) serves that unit. A currency it states as a role's
+    national currency is the code the conversion gives that role (`role_currencies`, keyed
+    by engine role); a role the conversion gives no currency leaves `currency` absent. A
+    definition that states no unit serves the unit facet's currency (`facet_currency`) at
+    the price basis the part serves (`served_prices`). A member neither states is absent."""
+    if stated:
+        unit = {key: stated[key] for key in ("prices", "base_year") if key in stated}
+        code = stated.get("currency")
+        if isinstance(code, Mapping):
+            engine = ENGINE_ROLES.get(code.get("role"))
+            code = role_currencies.get(engine) if engine else None
+        return unit | ({"currency": code} if isinstance(code, str) else {})
+    unit = {"currency": facet_currency, "prices": served_prices}
+    return {key: value for key, value in unit.items() if value is not None}
+
+
+def _with_unit(option: dict[str, Any], unit: Mapping[str, Any], noun: str) -> dict[str, Any]:
+    """`option` with `params.unit`: the definition's `unit` member `unit` (`currency`,
+    `prices` and, at constant prices, `base_year`) and the `noun` its label is built from
+    (`_unit_label`), beside any refusal's `cause`."""
+    stated = {key: unit[key] for key in ("currency", "prices", "base_year") if key in unit}
+    return option | {"params": (option.get("params") or {}) | {"unit": stated | {"noun": noun}}}
+
+
+def _unit_label(unit: Mapping[str, Any], noun: str) -> str:
+    """A unit as a reader names it: "Current US dollars", "Constant 2022 US dollars"."""
+    if unit["prices"] == "constant":
+        return f"Constant {unit['base_year']} {noun}"
+    return f"Current {noun}"
+
+
+def _fewer_years(years: Mapping[str, Any], window: Mapping[str, Any] | None) -> list | None:
+    """The span `years` as the `years` of an option, `None` where it covers the part's
+    `window` or no window is known."""
+    span = [years["start_year"], years["end_year"]]
+    if not window or span == [window.get("start_year"), window.get("end_year")]:
+        return None
+    return [span]
+
+
+def _unit_choice(
+    base_id: str | None,
+    base: Mapping[str, Any] | edits.EditRefused,
+    unit: Mapping[str, Any],
+) -> dict[str, Any]:
+    """An option that states `unit` on dataset `base_id`, whose public definition is `base`
+    (or the refusal route 5 answers every edit of it with, `_edit_base`). The option is
+    available with the edit route 5 stores, else unavailable with the code route 5 refuses
+    it with and, where the refusal gives one, its cause in `params` (`edits.unit_edit`)."""
+    if not base_id:
+        return {"available": False, "reason": "dataset_unknown"}
+    return _checked(edits.unit_edit(base_id, base, unit))
+
+
+def _checked(edit: dict[str, Any] | edits.EditRefused) -> dict[str, Any]:
+    """An option with `edit`: available with it, else unavailable with the refusal's
+    code and, where it gives one, its cause in `params`."""
+    if not isinstance(edit, edits.EditRefused):
+        return {"available": True, "edit": edit}
+    refused: dict[str, Any] = {"available": False, "reason": edit.code}
+    if edit.cause is not None:
+        refused["params"] = {"cause": edit.cause}
+    return refused
+
+
+def _edit_base(
+    base: Mapping[str, Any] | None, document: Mapping[str, Any] | None
+) -> Mapping[str, Any] | edits.EditRefused:
+    """What an edit of the part's dataset applies to: its public definition `base`, else the
+    refusal route 5 answers every edit of the engine identity `document` with
+    (`edits.public_or_refusal`), `dataset_unknown` where the part names no identity."""
+    if base is not None:
+        return base
+    if document is None:
+        return edits.EditRefused("dataset_unknown")
+    return edits.public_or_refusal(document)
+
+
+def _settled(choice: Mapping[str, Any], entries: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """What settled `choice`'s active option, as `settled_by`, and the concept of the entry
+    that settled it. A described dataset's default is the option the dataset has (`held`)."""
+    settled_by = _settled_by(choice.get("provenance") or "default")
+    concept = next(
+        (
+            entry.get("concept")
+            for entry in entries
+            if entry.get("axis") == choice.get("axis")
+            and entry.get("option_id") == choice.get("active")
+        ),
+        None,
+    )
+    return {"settled_by": settled_by, "concept": concept}
+
+
+def _settled_by(provenance: str) -> str:
+    """A scope provenance as `settled_by` (`_SETTLED_BY`). A described dataset's default is
+    the option the dataset has (`held`)."""
+    settled_by = _SETTLED_BY.get(provenance, "assumed")
+    return "held" if settled_by == "assumed" and _DESCRIBED.get() else settled_by
+
+
+def _scope_option(
+    option: Mapping[str, Any],
+    active: bool,
+    base_id: str | None,
+    base: dict | None,
+    document: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Whether a scope option serves, why not, and its ready edit when it is not active: the
+    `set` and `clear` of a binding the definition states (`edits.option_edit`), else, for an
+    option the answer calls available, the edit that switches it on by its id where route 5
+    compiles and stores it (`edits.options_edit`). An option route 5 refuses is unavailable
+    with the compile's reason, so every available option that is not active has its edit."""
+    availability = option.get("availability") or {}
+    out: dict[str, Any] = {
+        "available": availability.get("status") != "unavailable",
+        "reason": availability.get("code"),
+        "params": availability.get("detail"),
+        "years": [list(span) for span in availability.get("years") or ()],
+    }
+    if active or not base_id:
+        return out
+    if edit := edits.option_edit(base_id, base, option["binding"]):
+        return out | {"edit": edit}
+    if not out["available"] or document is None:
+        return out
+    checked = edits.options_edit(base_id, document, option["option_id"])
+    if isinstance(checked, str):
+        return {"available": False, "reason": checked}
+    return out | {"edit": checked}
+
+
+def _reading_alternative(relation: str, spec: Mapping[str, Any], extra: dict) -> dict:
+    res = spec.get("resolved") or {}
+    sentence = res.get("rendered_sentence")
+    label = res.get("measure_label") or (res.get("shape") or {}).get("label") or sentence
+    return _compact(
+        {"relation": relation, "label": label, "sentence": sentence}
+        | extra
+        | {"dataset": dataset_ref(_named(spec)[0])}
+    )
+
+
+def _source_alternative(
+    source: Mapping[str, Any],
+    base_id: str | None,
+    base: Mapping[str, Any] | edits.EditRefused,
+    *,
+    active_listed: bool,
+) -> dict | None:
+    """A source of the part as a `scope` alternative on the `source` axis, `base` the part's
+    public definition or the refusal route 5 answers every edit of it with (`_edit_base`).
+    The current row is the one active option. An offered row that is not current carries
+    the identity the part reads from it (`PartSource.identity`), and its alternative carries
+    one action: where reading from it keeps the family and the measure, the edit that turns
+    the part's definition into that identity (`_switch`), and where it changes them
+    (`_NEW_QUESTION`), the dataset the identity mints (`_source_dataset`). An offered row
+    route 5 or the identity rules refuse is unavailable with the refusal's code and cause
+    (`_switch`). A row whose identity is the part's definition reads the same dataset as
+    the active row: it is `None` once an active row is listed (`active_listed`), and the
+    active row otherwise."""
+    current = bool(source.get("current"))
+    identity = source.get("identity") if not current else None
+    action: dict[str, Any] = {"available": current or source.get("status") == "offered"}
+    if base_id and identity:
+        target = edits.public_of(identity)
+        if target is not None and target == base:
+            if active_listed:
+                return None
+            current = True
+            action = {"available": True}
+        elif (
+            not isinstance(base, edits.EditRefused)
+            and target is not None
+            and any(base.get(member) != target.get(member) for member in _NEW_QUESTION)
+        ):
+            action |= _source_dataset(identity)
+        else:
+            switched = _switch(base_id, base, identity)
+            action |= switched if action["available"] else {"edit": switched.get("edit")}
+    key = source.get("key")
+    return _compact(
+        {"relation": "scope", "axis": "source", "label": source.get("label")}
+        | {"node": key if key and key != "default" else None, "active": current}
+        | {"reason": source.get("reason")}
+        | {"about": source.get("measure_label") if source.get("measure_differs") else None}
+        | {"caveats": source.get("caveats")}
+        | action
+    )
+
+
+_NEW_QUESTION = ("family", "shape")
+"""The public definition members whose change makes a source switch another dataset, the
+family and the shape."""
+
+
+def _switch(
+    base_id: str | None,
+    base: Mapping[str, Any] | edits.EditRefused,
+    document: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """An option that turns dataset `base_id`, whose public definition is `base` (or the
+    refusal route 5 answers every edit of it with, `_edit_base`), into the engine identity
+    `document`. The option is available with the edit route 5 stores, else unavailable with
+    the code route 5 refuses it with and, where the refusal gives one, its cause in `params`
+    (`edits.edit_to`)."""
+    if not base_id or document is None:
+        return {"available": False, "reason": "dataset_unknown"}
+    return _checked(edits.edit_to(base_id, base, document))
+
+
+def _source_dataset(identity: Mapping[str, Any]) -> dict[str, Any]:
+    """The `dataset` member naming the id that `identity`, a source row's identity document,
+    mints. The id and document go into the projection's map so route 4 stores its row. A
+    document the identity rules refuse is unavailable with the rules' category."""
+    try:
+        recomputed = recompute_identity(identity)
+    except IdentityError as refused:
+        return {"available": False, "reason": refused.category}
+    if (named := _NAMED.get()) is not None:
+        named.put(recomputed.spec_id, identity)
+    return {"dataset": dataset_ref(recomputed.spec_id)}
+
+
+# ---------------------------------------------------------------- refusals
+
+
+def _no_data_refusal(
+    nd: Mapping[str, Any], part_alternatives: list[dict], base: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    """A no_data refusal: its alternatives are the edits and new questions that change the
+    reading, its detail and `params.elected_count` state the readings DFO elected, and its
+    `next` names a dataset that serves when one does. Its code is the reason, except that a
+    gate refines `no_observations`: there the code is the gate the elected reading failed
+    (`refusal_code`). The readings with data are the part's `nearest` and `alternate`
+    alternatives (`part_alternatives`). A refusal with readings or edits is fixed by
+    choosing one. A unit alternative's edit replaces the currency of `base`'s unit, the
+    elected reading's public definition, and leaves the rest. It is offered where route 5
+    stores it (`_unit_choice`)."""
+    readings = [a for a in part_alternatives if a["relation"] in ("nearest", "alternate")]
+    flagged = nd.get("flagged_match") or {}
+    base_id = flagged.get("spec_id")
+    alternatives = [a for o in nd.get("options") or [] if (a := _option(o)) is not None]
+    for unit in nd.get("unit_alternatives") or []:
+        if base is not None and isinstance(unit.get("currency"), str):
+            stated = dict(base.get("unit") or {}) | {"currency": unit["currency"]}
+            if edit := _unit_choice(base_id, base, stated).get("edit"):
+                alternatives.append({"relation": "edit", "label": unit["label"], "edit": edit})
+    serving = [a["dataset"]["id"] for a in readings if a.get("dataset")]
+    sentences = []
+    if (count := nd.get("elected_count")) is not None:
+        noun = "reading" if count == 1 else "readings"
+        sentences.append(f"DFO elected {count} {noun}.")
+    if message := nd.get("message"):
+        sentences.append(message)
+    if not serving:
+        sentences.append("No other dataset serves this.")
+    refusal: dict[str, Any] = {
+        "code": refusal_code(nd),
+        "action": "fix" if readings or alternatives else "stop",
+        "detail": " ".join(sentences),
+    }
+    if count is not None:
+        refusal["params"] = {"elected_count": count}
+    _put(refusal, "alternatives", alternatives)
+    if serving:
+        href = f"/v2/datasets/{serving[0]}"
+        refusal["next"] = [{"tool": "get_data", "method": "GET", "href": href}]
+    return refusal
+
+
+def refusal_code(nd: Mapping[str, Any]) -> str:
+    """The refusal code of a v1 `no_data` member: its gate where the gate refines
+    `no_observations`, else its reason. A gate beside another reason, such as
+    `no_matching_slice`, leaves that reason the code."""
+    reason = nd["reason"]
+    if reason == "no_observations" and (gate := nd.get("gate")):
+        return gate
+    return reason
+
+
+def _option(option: Mapping[str, Any]) -> dict[str, Any] | None:
+    """A re-ask of a no_data part as an `edit` alternative whose `ask` is the v2 request, or
+    `None` for a re-ask no route 4 body states."""
+    data_query = ParsedInput.model_validate(option["data_query"])
+    try:
+        ask = request_map.ask_body(data_query)
+    except request_map.NotAskable:
+        return None
+    return {"relation": "edit", "label": option["label"], "ask": ask}
+
+
+# ---------------------------------------------------------------- helpers
+
+
+def _compact(mapping: Mapping[str, Any]) -> dict[str, Any]:
+    """`mapping` without members that have no value: `None`, an empty string or an empty
+    list or object. `False` and zero are values."""
+    return {k: v for k, v in mapping.items() if v is not None and v != "" and v != [] and v != {}}
+
+
+def _put(target: dict[str, Any], key: str, value: Any) -> None:
+    if value is not None and value != "" and value != [] and value != {}:
+        target[key] = value

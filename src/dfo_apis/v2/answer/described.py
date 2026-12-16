@@ -1,0 +1,254 @@
+"""The described part of a stored dataset, shared by the routes that read one.
+
+`described_part` looks the dataset up (`known.known_definition`, which reads the registry and
+then a definition row an answer stored, and writes nothing), and runs `describe_resolution`
+over its definition, the engine's describe entry, which reads the stored identity as stored at
+either identity version and calls no model. With `coverage` it asks the engine for option
+coverage (`include_option_coverage`), the probes that give each constraint-slot option its
+rows and parent and each entity option its coverage. With `answer` it asks for the reads a
+route 4 answer shows, observations and skills.
+
+Parts are cached per instance in `DescribedParts`, keyed by the generation stamp the request
+binds, the content key of the release it binds (`served_content_key`), whose code index and
+coverage decide each option's availability, the dataset id, its definition's digest and the
+coverage and answer flags, so a visitor who opens several pickers on one dataset costs one
+describe. An entry built with coverage or answer reads also serves an ask without them. A
+part built from a cut read (`DescribedPart.cut`) is returned uncached. The lookup runs before
+the cache, so a moved or quarantined id is refused before the cache is read.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from cachetools import TLRUCache
+from dfo_spec_kit.identity import IdentityError
+
+from dfo_apis.search.models.doors.response import Part, Resolution
+from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_apis.v2.answer.describe import describe_resolution
+from dfo_apis.v2.answer.identity_entry import NotDescribable, base_definition, is_derived
+from dfo_apis.v2.known import (
+    DefinitionQuarantined,
+    KnownDefinition,
+    dataset_unknown,
+    known_definition,
+)
+from dfo_apis.v2.naming import Named
+from dfo_apis.v2.problems import ProblemError
+from dfo_data_tools.indexes.binding.release import served_content_key
+from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
+from search.engine.core import RequestBudget
+from search.engine.deps import SearchDeps
+from search.engine.response_cache_keys import is_storable
+
+CACHE_ENTRIES = 256
+"""Entries one instance keeps. A described part with option coverage is tens of kilobytes of
+models, so 256 entries hold a few megabytes: every dataset a busy minute of picker opens
+touches, well under an instance's memory."""
+
+
+@dataclass(frozen=True, slots=True)
+class DescribedPart:
+    """One dataset's described part, with the one-part `resolution` it came from, which an
+    answer projects, and the public `definition` it describes. `coverage` is true when the
+    engine ran the option coverage probes for it, `answer` when it read the observations and
+    skills a route 4 answer shows, and `cut` when a read behind it was cut or failed, so the
+    part may lack options or counts a complete read would give. `definition` is the identity
+    version 2 public definition an edit of the dataset applies to, `None` for a spec1
+    definition the importer holds (`identity_entry.base_definition`)."""
+
+    dataset_id: str
+    resolution: Resolution
+    coverage: bool
+    answer: bool
+    cut: bool
+    definition: Mapping[str, Any] | None
+
+    @property
+    def part(self) -> Part:
+        (part,) = self.resolution.parts
+        return part
+
+
+class DefinitionWithheld(ProblemError):
+    """`not_found` for a quarantined definition, one of two definitions that hash to the
+    same id."""
+
+    def __init__(self, dataset_id: str) -> None:
+        super().__init__("not_found", detail=f"The definition of {dataset_id} is withheld.")
+        self.dataset_id = dataset_id
+
+
+type NotDescribedKind = Literal["derived", "engine"]
+
+
+class NotDescribed(Exception):
+    """A stored dataset `describe` cannot state, with the `kind` that stops it: a derived
+    definition, or one the engine refuses outright (`engine`, `cause` the `IdentityError`
+    or `EngineInputError`)."""
+
+    def __init__(self, dataset_id: str, kind: NotDescribedKind, cause: Exception) -> None:
+        super().__init__(f"{dataset_id} cannot be described ({kind})")
+        self.dataset_id = dataset_id
+        self.kind: NotDescribedKind = kind
+        self.cause = cause
+
+
+type _Key = tuple[str, str, str, str, bool, bool]
+
+_SERVING_FLAGS = ((True, True), (True, False), (False, True), (False, False))
+"""The coverage and answer flags of the entries `DescribedParts.lookup` tries, fullest first."""
+
+
+class DescribedParts:
+    """The described parts one instance keeps, at most `maxsize`, each for the lifetime its
+    generation stamp gives (`ttu_from_stamp_key`)."""
+
+    def __init__(self, *, maxsize: int = CACHE_ENTRIES) -> None:
+        self._entries: TLRUCache[_Key, DescribedPart] = TLRUCache(
+            maxsize=maxsize, ttu=ttu_from_stamp_key
+        )
+        self._lock = threading.Lock()
+
+    def lookup(
+        self,
+        stamp: str,
+        stored: StoredDefinition,
+        *,
+        release: str,
+        coverage: bool,
+        answer: bool = False,
+    ) -> DescribedPart | None:
+        """The kept part for the ask under `stamp` and the release content key `release`, an
+        entry with coverage or answer reads serving an ask without them."""
+        key = (stamp, release, stored.spec_id, stored.identity_digest)
+        with self._lock:
+            for flags in _SERVING_FLAGS:
+                if (
+                    flags[0] >= coverage
+                    and flags[1] >= answer
+                    and (found := self._entries.get((*key, *flags)))
+                ):
+                    return found
+        return None
+
+    def keep(
+        self, stamp: str, stored: StoredDefinition, described: DescribedPart, *, release: str
+    ) -> None:
+        """Keep `described`, the part of `stored`, under `stamp` and the release content key
+        `release`, unless a read behind it was cut."""
+        if described.cut:
+            return
+        key = (
+            stamp,
+            release,
+            stored.spec_id,
+            stored.identity_digest,
+            described.coverage,
+            described.answer,
+        )
+        with self._lock:
+            self._entries[key] = described
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+
+
+PARTS = DescribedParts()
+"""This instance's described parts, which every route reading one shares."""
+
+
+async def described_part(
+    dataset_id: str,
+    *,
+    coverage: bool,
+    deps: SearchDeps,
+    store: DatasetStore,
+    answer: bool = False,
+    parts: DescribedParts = PARTS,
+    named: Named | None = None,
+    budget: RequestBudget | None = None,
+) -> DescribedPart:
+    """The described part of the stored dataset `dataset_id`, from `parts` when kept there.
+
+    Call inside `bound_search_deps`, whose generation stamp and bound release key the entry.
+    The stored definition is read in a short transaction on `store` that closes before the
+    engine runs, so the run does not take a pool connection, and before `parts`, so a moved or
+    quarantined id is refused before the cache is read. `named` keeps the stored definition,
+    which route 4 writes as the dataset's definition row before it names the id, a refusal's
+    links included. `answer` asks for the observations and skills a route 4 answer shows. A
+    describe runs under `budget`, the caller's request budget, or a new one when omitted.
+
+    Raises:
+        DatasetMoved: the id map has `dataset_id`.
+        ProblemError: `dataset_unknown` when neither the registry nor a definition row that
+            hashes to the id records the dataset, or the registry has no readable definition
+            of it, and `not_found` when its definition is quarantined (`DefinitionWithheld`).
+        NotDescribed: the definition cannot be described: a derived definition, or one the
+            engine refuses outright.
+        MintedQueryMismatch: the engine read another member query than the stored
+            definition's, an internal error naming the dataset.
+    """
+    stored = await asyncio.to_thread(_stored_definition, store, dataset_id)
+    if named is not None:
+        named.put_stored(stored)
+    stamp = deps.generation.stamp().key
+    release = served_content_key()
+    kept = parts.lookup(stamp, stored, release=release, coverage=coverage, answer=answer)
+    if kept is not None:
+        return kept
+    try:
+        definition = base_definition(stored)
+        resolution = await describe_resolution(
+            stored, context=deps, option_coverage=coverage, answer=answer, budget=budget
+        )
+    except (NotDescribable, IdentityError, EngineInputError) as exc:
+        raise NotDescribed(dataset_id, _not_described_kind(stored), exc) from exc
+    described = DescribedPart(
+        dataset_id=dataset_id,
+        resolution=resolution,
+        coverage=coverage,
+        answer=answer,
+        cut=_cut(resolution),
+        definition=definition,
+    )
+    parts.keep(stamp, stored, described, release=release)
+    return described
+
+
+def _stored_definition(store: DatasetStore, dataset_id: str) -> StoredDefinition:
+    try:
+        with store.transaction() as tx:
+            known: KnownDefinition = known_definition(tx, dataset_id)
+    except DefinitionQuarantined as exc:
+        raise DefinitionWithheld(dataset_id) from exc
+    if known.stored is None:
+        raise dataset_unknown(dataset_id)
+    return known.stored
+
+
+def _not_described_kind(stored: StoredDefinition) -> NotDescribedKind:
+    """The kind of the stored definition `describe` refused: derived, or a base definition
+    the engine refuses."""
+    return "derived" if is_derived(stored.identity) else "engine"
+
+
+def _cut(resolution: Resolution) -> bool:
+    """Whether a read behind `resolution` was cut: the run timed out, or a warning marks a
+    read that failed or ran past its deadline, by the rule the response cache applies
+    (`is_storable`). A UN refusal counts as cut whatever the catalogue build refused."""
+    return not is_storable(
+        resolution,
+        timed_out=bool(resolution.diagnostics.timed_out),
+        degraded_leg=False,
+        refused_at_build=frozenset(),
+        skills_index_incomplete=False,
+    )

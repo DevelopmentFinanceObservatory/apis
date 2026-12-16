@@ -11,8 +11,10 @@ because they have no question and name no dataset in `datasets`. The daily delet
 definitions removes expired rows (`delete_expired_definition_rows`) and the dataset rows of
 unused definitions. An answer naming a registered identity version 2 dataset whose dataset row
 that delete removed writes the row from the registry's bytes (`confirm_definitions`), so the
-id is known again. Route 8 reads a row on a registry miss and promotes it
-(`dfo_apis.v2.builds`).
+id is known again. A `/v2` read route serves a dataset from its row on a registry miss and
+writes nothing (`dfo_apis.v2.known.known_definition`); a request that needs a registry row
+promotes it (`dfo_apis.v2.builds.stored_dataset`). Route 4 writes the row of every dataset id
+an event names before it sends the event (`dfo_apis.v2.naming`).
 
 `DFO_V2_DEFINITION_ROWS` turns the write on in Search (`search.engine.definition_rows`). It
 changes production behaviour, so it is off by default.

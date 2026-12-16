@@ -31,7 +31,8 @@ DEFAULT_RETRY_AFTER_SECONDS = 1
 class ProblemError(Exception):
     """Raised inside a `/v2` request to answer with the problem for `code`.
 
-    `next_requests` is the problem's `next`, a list of ready requests. `headers` adds response
+    `next_requests` is the problem's `next`, a list of ready requests, and `alternatives` its
+    `alternatives`, the edits a 422 offers in place of the request. `headers` adds response
     headers, such as `Allow` on a 405.
     """
 
@@ -44,6 +45,7 @@ class ProblemError(Exception):
         pointer: str | None = None,
         cause: str | None = None,
         next_requests: Sequence[Mapping[str, Any]] | None = None,
+        alternatives: Sequence[Mapping[str, Any]] | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(code)
@@ -53,6 +55,7 @@ class ProblemError(Exception):
         self.pointer = pointer
         self.cause = cause
         self.next_requests = next_requests
+        self.alternatives = alternatives
         self.headers = headers
 
 
@@ -64,6 +67,7 @@ def problem_body(
     pointer: str | None = None,
     cause: str | None = None,
     next_requests: Sequence[Mapping[str, Any]] | None = None,
+    alternatives: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The problem object for `code`, with its status and action from the registry, as a
     response body or a failed job's `problem` has it. A retryable problem has `retry_after`.
@@ -87,6 +91,8 @@ def problem_body(
         body["cause"] = cause
     if pointer is not None:
         body["pointer"] = pointer
+    if alternatives:
+        body["alternatives"] = [dict(alternative) for alternative in alternatives]
     if next_requests:
         body["next"] = [dict(request) for request in next_requests]
     body["trace_id"] = get_trace_id()
@@ -101,6 +107,7 @@ def problem_response(
     pointer: str | None = None,
     cause: str | None = None,
     next_requests: Sequence[Mapping[str, Any]] | None = None,
+    alternatives: Sequence[Mapping[str, Any]] | None = None,
     headers: Mapping[str, str] | None = None,
 ) -> Response:
     """The `application/problem+json` response for `code` (`problem_body`), `no-store`, with
@@ -116,6 +123,7 @@ def problem_response(
         pointer=pointer,
         cause=cause,
         next_requests=next_requests,
+        alternatives=alternatives,
     )
     out = {"Cache-Control": CacheClass.NO_STORE.cache_control, **(headers or {})}
     if "retry_after" in body:
@@ -158,6 +166,7 @@ async def _on_problem(_request: Request, exc: Exception) -> Response:
         pointer=exc.pointer,
         cause=exc.cause,
         next_requests=exc.next_requests,
+        alternatives=exc.alternatives,
         headers=exc.headers,
     )
 

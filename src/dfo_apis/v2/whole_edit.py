@@ -1,0 +1,218 @@
+"""The whole of a stored dataset on one axis, the `whole` member of route 5's edit form.
+
+`{"base": "spec_...", "whole": {"axis": ..., "option": ...}}` asks for the base's whole,
+the same figure with every other choice of the base kept and one axis widened. The provider
+axis widens to the option that counts every stream the base counts, and a flow side (`donor`,
+`recipient`) to its published total or its members summed. The base is described as stored
+(`dataset_resubmit.read_stored_scope`), its whole derived with the records and facts that scope
+is built over (`scope.whole.derive_whole`), and the identity the whole compiles to is the
+edited dataset, in its identity version 2 public form (`scope_edit.public_v2`). No model is
+called. `option` names an option the axis offers as its whole or in its place, and its
+absence the whole the axis declares.
+
+The response states the pair once, in its `whole` member: the axis, the kind (`option`,
+`published_total` or `sum_of_members`), the whole's option with its label, and `rebind`,
+the side option a provider whole takes beside it (DAC2a's total ODA to all recipients),
+absent where no side moves. A refused whole answers 422 with the code and cause the whole
+derivation gives, and as `alternatives` a ready edit for each option whose whole derives.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from pydantic import ValidationError
+
+from dfo_apis.search.models.doors.request import WholeRequest
+from dfo_apis.search.models.spec.scope import DerivedWhole, PartScope
+from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.models.terms.vocab import ScopeAxis
+from dfo_apis.search.scope.edits import ScopeTableError
+from dfo_apis.search.scope.rules import AXIS_RULES
+from dfo_apis.search.scope.state import AxisRecord
+from dfo_apis.search.scope.tables import ScopeFacts
+from dfo_apis.search.scope.vocabulary import option_axis
+from dfo_apis.v2.answer.identity_entry import NotDescribable, describe_entry
+from dfo_apis.v2.known import KnownDefinition
+from dfo_apis.v2.problems import ProblemError
+from dfo_apis.v2.runtime import DatasetsRuntime
+from dfo_apis.v2.scope_edit import public_v2
+from dfo_data_tools.indexes.series_coverage.shared import (
+    CoverageSnapshot,
+    get_coverage_service,
+)
+from search.engine.entry.dataset_resubmit import read_stored_scope
+from search.scope.whole import SIDE_RULES, WholeRefusal, derive_whole
+
+_WHOLE_MEMBERS = frozenset({"axis", "option"})
+
+
+@dataclass(frozen=True)
+class StoredWhole:
+    """The whole of a stored dataset: its scope, which states the pair in `derived`, and the
+    route 5 response's `whole` member."""
+
+    scope: PartScope
+    member: dict[str, Any]
+
+
+def checked_whole(value: object) -> WholeRequest:
+    """The `whole` member as posted: an axis and, optionally, an option on it.
+
+    Raises:
+        ProblemError: `400 request_invalid` at `/whole`, or at the member it refuses.
+    """
+    if not isinstance(value, dict) or "axis" not in value:
+        raise ProblemError("request_invalid", detail="whole is {axis, option?}.", pointer="/whole")
+    if extra := sorted(frozenset(value) - _WHOLE_MEMBERS):
+        raise ProblemError(
+            "request_invalid", detail="whole has axis and option.", pointer=f"/whole/{extra[0]}"
+        )
+    try:
+        return WholeRequest.model_validate(
+            {"axis": value["axis"], "option_id": value.get("option")}
+        )
+    except ValidationError as exc:
+        member = "axis" if any(e["loc"][:1] == ("axis",) for e in exc.errors()) else "option"
+        raise ProblemError(
+            "request_invalid",
+            detail="axis is provider, donor or recipient, and option an option on that axis.",
+            pointer=f"/whole/{member}",
+        ) from None
+
+
+def whole_definition(
+    runtime: DatasetsRuntime, known: KnownDefinition, request: WholeRequest
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The identity version 2 public definition of the whole of the edit base `known` on
+    `request.axis`, and the response's `whole` member, compiled under the bound release's
+    coverage.
+
+    Raises:
+        ProblemError: as `stored_base` raises, the 422 of a refused whole (`refused_whole`),
+            `422 requested_option_unavailable` at `/whole` with the cause
+            `option_not_applicable` for a whole whose options the base's identity cannot
+            take, and as `scope_edit.public_v2` raises for the whole.
+    """
+    dataset_id = known.dataset.id
+    base = stored_base(known)
+    with runtime.request_scope():
+        coverage = get_coverage_service().snapshot()
+        try:
+            found = stored_whole(base, request, coverage=coverage)
+        except ScopeTableError as exc:
+            raise ProblemError(
+                "requested_option_unavailable",
+                detail=f"The whole of {dataset_id} on {request.axis} cannot apply: {exc}.",
+                pointer="/whole",
+                cause="option_not_applicable",
+            ) from None
+        if isinstance(found, WholeRefusal):
+            raise refused_whole(found, base_id=dataset_id, axis=request.axis)
+        return public_v2(found.scope.compiled.identity), found.member
+
+
+def stored_base(known: KnownDefinition) -> BaseIdentity:
+    """The identity of the edit base `known` as stored, at either identity version, which its
+    describe entry states (`identity_entry.describe_entry`).
+
+    Raises:
+        ProblemError: `400 request_invalid` at `/base` for a derived base, and for a base
+            whose definition this process does not read (`unreadable_base`), as route 5's
+            set and clear answer it.
+    """
+    if known.stored is None:
+        raise unreadable_base(known.dataset.id)
+    try:
+        return describe_entry(known.stored).identity
+    except NotDescribable:
+        raise ProblemError(
+            "request_invalid",
+            detail="A derived dataset has no scope, roles, window, unit or facets to edit.",
+            pointer="/base",
+        ) from None
+    except ValidationError:
+        raise unreadable_base(known.dataset.id) from None
+
+
+def unreadable_base(dataset_id: str) -> ProblemError:
+    """The `400 request_invalid` at `/base` for the base `dataset_id`, a dataset whose
+    definition this process does not read, so it has no definition to edit."""
+    return ProblemError(
+        "request_invalid",
+        detail=f"{dataset_id} has no identity version 2 base definition to edit.",
+        pointer="/base",
+    )
+
+
+def stored_whole(
+    base: BaseIdentity, request: WholeRequest, *, coverage: CoverageSnapshot
+) -> StoredWhole | WholeRefusal:
+    """The whole of the stored definition `base` on `request.axis`, or its refusal. The part
+    is `base` described as stored (`dataset_resubmit.StoredScope.compile`), and the whole
+    derives over the records, facts and held options that scope is built over. Call it with
+    the release bound."""
+    stored = read_stored_scope(base, coverage=coverage)
+    part = stored.compile()
+    assert isinstance(part, PartScope), "a stored scope posts no entry to refuse"
+    records, facts = stored.records, stored.facts
+    whole = derive_whole(part, request, records=records, facts=facts, held=stored.tables.held)
+    if isinstance(whole, WholeRefusal):
+        return whole
+    assert whole.derived is not None
+    return StoredWhole(scope=whole, member=_member(part, whole.derived, records, facts))
+
+
+def refused_whole(refusal: WholeRefusal, *, base_id: str, axis: str) -> ProblemError:
+    """The 422 of `refusal`, the whole of `base_id` on `axis`: its code, its cause, and a
+    ready edit asking for each option whose whole derives."""
+    alternatives = [
+        {
+            "relation": "edit",
+            "label": label,
+            "edit": {"base": base_id, "whole": {"axis": axis, "option": option_id}},
+        }
+        for option_id, label in refusal.alternatives
+    ]
+    return ProblemError(
+        refusal.code,
+        detail=f"The whole of {base_id} on {axis} cannot be derived: {refusal.cause}.",
+        pointer="/whole",
+        cause=refusal.cause,
+        alternatives=alternatives,
+    )
+
+
+def _member(
+    part: PartScope,
+    derived: DerivedWhole,
+    records: dict[ScopeAxis, AxisRecord],
+    facts: ScopeFacts,
+) -> dict[str, Any]:
+    """The response's `whole` member for `derived`, each option labelled as the table of the
+    part's axis gives it."""
+    member: dict[str, Any] = {
+        "axis": derived.axis,
+        "kind": derived.kind,
+        "option": _labelled(part, derived.axis, derived.whole.option_id, records, facts),
+    }
+    if derived.rebind is not None:
+        side = option_axis(derived.rebind)
+        member["rebind"] = _labelled(part, side, derived.rebind, records, facts)
+    return member
+
+
+def _labelled(
+    part: PartScope,
+    axis: ScopeAxis,
+    option_id: str,
+    records: dict[ScopeAxis, AxisRecord],
+    facts: ScopeFacts,
+) -> dict[str, str]:
+    """`{id, label}` of `option_id`, labelled as `part`'s table on `axis` gives it."""
+    rule = SIDE_RULES[axis] if axis in SIDE_RULES else AXIS_RULES[axis]
+    table = rule(part.compiled.identity, records.get(axis), facts)
+    option = None if table is None else table.option(option_id)
+    assert option is not None, f"the whole derived {option_id}, which its table offers"
+    return {"id": option_id, "label": option.label}

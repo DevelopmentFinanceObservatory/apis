@@ -42,7 +42,7 @@ is true:
 
 A withdrawn version keeps nothing: takedown deleted its objects, and its withdrawal row, which
 outlives the version row, answers for its `cv_`. The registry row stays, as registry rows
-always do. The id answers `404 dataset_unknown` (`dfo_apis.v2.known.resolve_dataset`) until its
+always do. The id answers `404 dataset_unknown` (`dfo_apis.v2.known.dataset_stands`) until its
 definition is posted again, which answers `201` with the same id, or an answer names it.
 """
 

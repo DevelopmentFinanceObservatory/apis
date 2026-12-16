@@ -21,7 +21,7 @@ from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.registry import store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
-from dfo_apis.v2.known import Registered, resolve_dataset
+from dfo_apis.v2.known import KnownDataset, known_definition
 from dfo_apis.v2.problems import ProblemError
 from tests.apis.datasets.serving.builds._support import DirectoryCopies, DirectoryObjects
 from tests.apis.datasets.serving.builds.test_keeping_live import (
@@ -386,14 +386,15 @@ def test_an_input_of_a_live_derived_definition_stays_until_the_derived_one_goes(
 def test_a_deleted_definition_answers_dataset_unknown(store):
     dataset_id = _define(store, 1)
     with store.transaction() as tx:
-        before = resolve_dataset(tx, dataset_id)
+        before = known_definition(tx, dataset_id)
 
     deleted = expiry.delete_unused_definitions(store)
 
-    assert before == Registered(id=dataset_id, identity_version="2")
+    assert before.dataset == KnownDataset(id=dataset_id, identity_version="2")
+    assert before.registered
     assert deleted == expiry.DefinitionsDeleted(definitions=1, versions=1, definition_rows=0)
     with pytest.raises(ProblemError) as raised, store.transaction() as tx:
-        resolve_dataset(tx, dataset_id)
+        known_definition(tx, dataset_id)
     assert raised.value.code == "dataset_unknown"
 
 
