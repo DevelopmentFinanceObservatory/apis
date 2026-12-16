@@ -40,6 +40,7 @@ from dfo_apis.datasets.serving.builds.share_holds import (
 )
 from dfo_apis.datasets.serving.builds.takedown import (
     RELIST_AFTER_PURGE,
+    TakedownLockTimeout,
     TakedownRefused,
     reconcile_withdrawn,
     take_down,
@@ -589,8 +590,10 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
     `withdrawing`, naming those versions, and the pinned objects a tombstone replaced, whose
     old generation sits in soft delete until the operator removes it. Exits 1 when a listing
     or a tombstone write failed, which a second run retries, `TAKEDOWN_WITHDRAWING` while a
-    version is `withdrawing`, and 0 once all are `purged`. A run the takedown refuses writes
-    one `datasets_maintenance_failed` line and exits 1."""
+    version is `withdrawing`, and 0 once all are `purged`. A run the takedown refuses, or one
+    that waited past `takedown.TAKEDOWN_LOCK_TIMEOUT` for a lock, writes one
+    `datasets_maintenance_failed` line, the latter naming the lock in `waited_on`, and exits
+    1, having written nothing."""
     try:
         settings = MaintenanceSettings()
     except ValidationError as exc:
@@ -613,6 +616,17 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
             withdrawn_by=by,
             replaced_by=replaced_by,
         )
+    except TakedownLockTimeout as exc:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="takedown",
+            version=version,
+            error=str(exc),
+            waited_on=exc.waited_on,
+            action="the run wrote nothing; run `admin takedown` again",
+        )
+        return 1
     except TakedownRefused as exc:
         emit(
             "datasets_maintenance_failed",

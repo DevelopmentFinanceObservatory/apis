@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 from google.api_core.exceptions import Forbidden
 
-from dfo_apis.datasets.serving.builds import keeping, publication
+from dfo_apis.datasets.serving.builds import keeping, publication, takedown
 from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.serving.builds.takedown import (
     Takedown,
@@ -971,6 +971,85 @@ def test_a_takedown_killed_inside_its_transaction_writes_nothing_and_a_rerun_wit
         (version, "admin takedown", True) for version in (_BASE, _DERIVED, _TWICE_DERIVED)
     ]
     assert recover(buckets) == (0, [])
+
+
+def test_a_takedown_waiting_past_its_lock_bound_writes_nothing_and_a_rerun_withdraws_the_tree(
+    store, jobs, buckets, command, monkeypatch
+):
+    """Every lock the takedown's transaction waits for is bounded, a row lock after the
+    retention lock too: a version row another transaction holds fails the run within the
+    bound, with nothing written and the lock named, and a rerun after the holder ends goes
+    on."""
+    deps = build_deps(store)
+    base_dataset = register_definition(deps)
+    derived_dataset = register_definition(deps, window={"kind": "latest"})
+    _publish(store, jobs, buckets, base_dataset, _BASE)
+    _publish(store, jobs, buckets, derived_dataset, _DERIVED, inputs={"x": _BASE})
+    monkeypatch.setattr(takedown, "TAKEDOWN_LOCK_TIMEOUT", timedelta(seconds=1))
+    holder = connect_live()
+    try:
+        holder.cursor().execute(
+            "SELECT id FROM datasets.v2_version WHERE id = %s FOR UPDATE", (_DERIVED,)
+        )
+        started = time.monotonic()
+        status, lines = command(buckets)
+        waited = time.monotonic() - started
+    finally:
+        holder.rollback()
+        holder.close()
+
+    assert status == 1
+    assert [(line["event"], line["severity"]) for line in lines] == [
+        ("datasets_maintenance_failed", "ERROR")
+    ]
+    assert str(lines[0]["waited_on"]).startswith("the version rows of ")
+    assert _DERIVED in str(lines[0]["waited_on"])
+    assert waited < 10
+    assert _withdrawals() == []
+
+    rerun = _take_down(store, buckets)
+
+    assert rerun.withdrawn == [_BASE, _DERIVED]
+
+
+def test_a_takedown_locks_the_closure_s_dataset_rows_in_id_order(store, jobs, buckets):
+    """Route 5 and the daily delete take dataset rows in `dataset_id` order, and so does the
+    takedown's stale mark: a transaction holding the lower dataset row that then takes the
+    higher one commits while the takedown waits, where the order of the closure's versions
+    would deadlock the two."""
+    deps = build_deps(store)
+    low, high = sorted(
+        [register_definition(deps), register_definition(deps, window={"kind": "latest"})]
+    )
+    # The root's head is in the higher dataset, so the closure's order takes it first.
+    _publish(store, jobs, buckets, high, _BASE)
+    _publish(store, jobs, buckets, low, _DERIVED, inputs={"x": _BASE})
+    holder = connect_live()
+    outcomes: list[object] = []
+    try:
+        cursor = holder.cursor()
+        cursor.execute(
+            "UPDATE datasets.v2_dataset SET last_used_at = now() WHERE dataset_id = %s", (low,)
+        )
+        taking_down = threading.Thread(
+            target=lambda: outcomes.append(_take_down(store, buckets)), daemon=True
+        )
+        taking_down.start()
+        deadline = time.monotonic() + 10
+        while not _sql("SELECT 1 FROM pg_locks WHERE NOT granted LIMIT 1"):
+            assert time.monotonic() < deadline, "the takedown never waited on the dataset row"
+            time.sleep(0.02)
+        cursor.execute(
+            "UPDATE datasets.v2_dataset SET last_used_at = now() WHERE dataset_id = %s", (high,)
+        )
+        holder.commit()
+    finally:
+        holder.rollback()
+        holder.close()
+    taking_down.join(30)
+
+    assert len(outcomes) == 1 and not isinstance(outcomes[0], BaseException)
+    assert sorted(outcomes[0].stale) == [low, high]
 
 
 @pytest.mark.parametrize(
