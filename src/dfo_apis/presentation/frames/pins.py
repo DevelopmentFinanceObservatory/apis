@@ -309,7 +309,7 @@ def release_pin(deps, *, frame_ref: FrameRef, component_id: str) -> None:
     copy stays available for other references or inventory sweeps. A v2 version ends the
     component's `hold` row instead (`keeping.release`), with `DFO_V2_KEEPING` on or off. An
     old `cv_` the id map has as `pinned_cv` ends the component's `hold` row on the version
-    it maps to as well as the v1 reference (`_release_migrated`). That hold ends before the ref
+    it maps to as well as the v1 reference (`_release_migrated`). That `hold` ends before the ref
     is resolved, so it ends even when the old `cv_` is revoked or no store records it, and the
     release then refuses as the ref's resolution does.
     """

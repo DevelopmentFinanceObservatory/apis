@@ -9,7 +9,7 @@ Every response to a counted request, a 429 included, has `X-RateLimit-Limit`, th
 rate, `X-RateLimit-Remaining`, the whole tokens left, and `X-RateLimit-Reset`, the whole seconds
 until the bucket is full again (`RateCount`). `CallerRates.meter` records them on the request,
 where the problem handlers (`problems.install_problem_handlers`) read them, and the route sets
-them on its own response.
+them on its response.
 
 The bucket counts in integer nanoseconds of a monotonic clock, scaled by the rate, so a refill
 interval of a minute over the rate is exact and the boundary of a full bucket does not depend on
