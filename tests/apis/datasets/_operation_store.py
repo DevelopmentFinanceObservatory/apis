@@ -110,6 +110,8 @@ def _to_sqlite_paramstyle(sql: str) -> str:
     sql = _NOW_MINUS.sub(r"seconds_before(clock.t, \1)", sql)
     # The store lock serialises transactions, so SQLite needs no row lock.
     sql = sql.replace(" FOR SHARE", "")
+    # SQLite has no arrays: `_sqlite_param` passes a list as a JSON array.
+    sql = sql.replace("= ANY(%s)", "IN (SELECT value FROM json_each(%s))")
     return _QUOTED_LITERAL_OR_PERCENT.sub(_sub, sql)
 
 
@@ -121,7 +123,7 @@ def _lease_end(claimed_at: str | None, lease_seconds: int | None) -> str | None:
 
 
 def _sqlite_param(value: object) -> object:
-    if isinstance(value, dict):
+    if isinstance(value, dict | list):
         return json.dumps(value)
     if isinstance(value, datetime):
         return value.isoformat()

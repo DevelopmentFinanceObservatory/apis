@@ -22,6 +22,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from enum import StrEnum
 
 from fastapi import FastAPI
+from fastapi.routing import APIRoute
 from starlette.middleware import Middleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -104,6 +105,16 @@ def build_v2_app(
         include_routes(app, jobs_router(cell))
     app.state.route_groups = frozenset(groups)
     return app
+
+
+def public_read_paths(app: FastAPI) -> tuple[str, ...]:
+    """The path of every `GET` route of `app`, the `/v2` app: the reads any origin may make,
+    which the composed app's CORS layer answers with `Access-Control-Allow-Origin: *`."""
+    return tuple(
+        route.path
+        for route in app.state.offered_routes
+        if isinstance(route, APIRoute) and "GET" in route.methods
+    )
 
 
 def _check_identity_rules() -> None:

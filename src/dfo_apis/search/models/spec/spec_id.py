@@ -46,8 +46,10 @@ The id hashes the whole ``BaseIdentity`` document, dumped with null members omit
 
 ``identity_spec_id`` is the one function that hashes a definition into the id an answer
 names, and ``mint_identity`` hashes through it. Inside ``collecting_definitions`` it records
-each id with the definition it hashed, so a caller has the definition of every id its run
-minted, in whichever thread or task of the run's context it was minted.
+each id with the canonical bytes it hashed (``Minted``), so a caller has the definition of every
+id its run minted, in whichever thread or task of the run's context it was minted. At identity
+version 2 those bytes are the public form ``engine_bytes`` writes, which ``/v2`` reads; at
+version 1 they are the identity package's canonical JSON.
 """
 
 from __future__ import annotations
@@ -55,6 +57,8 @@ from __future__ import annotations
 import contextlib
 from collections.abc import Collection, Generator, Mapping
 from contextvars import ContextVar
+from dataclasses import dataclass
+from typing import Literal
 
 from dfo_spec_kit import identity
 
@@ -329,14 +333,23 @@ def mint_identity(projection: Mapping[str, object]) -> tuple[str, BaseIdentity]:
     return identity_spec_id(definition), definition
 
 
-_MINTED: ContextVar[dict[str, BaseIdentity] | None] = ContextVar("minted_definitions", default=None)
+@dataclass(frozen=True, slots=True)
+class Minted:
+    """A definition as ``identity_spec_id`` hashed it: its identity version and the canonical
+    bytes whose hash is the id."""
+
+    identity_version: Literal["spec1", 2]
+    canonical: bytes
+
+
+_MINTED: ContextVar[dict[str, Minted] | None] = ContextVar("minted_definitions", default=None)
 
 
 @contextlib.contextmanager
-def collecting_definitions() -> Generator[dict[str, BaseIdentity]]:
+def collecting_definitions() -> Generator[dict[str, Minted]]:
     """Collect every id ``identity_spec_id`` mints in this context, and in the tasks and
-    threads that copy it, with the definition it hashed, until the block ends."""
-    minted: dict[str, BaseIdentity] = {}
+    threads that copy it, with the canonical bytes it hashed, until the block ends."""
+    minted: dict[str, Minted] = {}
     token = _MINTED.set(minted)
     try:
         yield minted
@@ -348,15 +361,16 @@ def collecting_definitions() -> Generator[dict[str, BaseIdentity]]:
 
 
 def identity_spec_id(definition: BaseIdentity) -> str:
-    """The spec id of `definition`, hashed whole, recorded with `definition` while a
+    """The spec id of `definition`, hashed whole, recorded with the bytes it hashed while a
     ``collecting_definitions`` block is open."""
     document = definition.model_dump(exclude_none=True)
     if definition.identity_version == 2:
-        spec_id = identity.mint_spec_id(engine_bytes(document))
+        canonical = engine_bytes(document)
     else:
-        spec_id = identity.spec_id_from_value(document)
+        canonical = identity.canonicalize(identity.build_projection(document))
+    spec_id = identity.mint_spec_id(canonical)
     if (minted := _MINTED.get()) is not None:
-        minted[spec_id] = definition
+        minted[spec_id] = Minted(identity_version=definition.identity_version, canonical=canonical)
     return spec_id
 
 

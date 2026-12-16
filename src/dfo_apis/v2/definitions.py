@@ -6,7 +6,8 @@ The route runs the body checks of `checks.json_body` without the `Content-Type` 
 checks, which the contract names for routes 4 and 8 and `/v2/mcp` only: a body over 64 KiB
 answers `413 payload_too_large`, and a compressed body or JSON nested deeper than 32 levels
 `400 request_invalid`. Past the body checks it takes a token of the caller's per-minute `write`
-rate (`rates.CallerRates`) or answers `429 rate_limited` with `Retry-After`. Two forms store:
+rate (`rates.CallerRates.meter`) or answers `429 rate_limited` with `Retry-After`, and every
+response from there on has the count's `X-RateLimit-*` headers. Two forms store:
 
 - `{"definition": {...}}` canonicalises the definition (`v2.prepare_definition`) and stores it
   under the id its bytes hash to. A definition that omits `party_totals` and has an open party
@@ -26,7 +27,8 @@ a definition the daily delete removed is stored again with `201`, and one alread
 `200`, each with route 6's body for the stored dataset (`known.resolve_dataset`,
 `datasets.dataset_body`) and `no-store`. A quarantined id, or one the registry has other bytes
 under, answers `409 identity_quarantined` and quarantines the collision. A registry or store
-that does not answer gives a retryable `503 service_unavailable`.
+that does not answer, a connection borrow that times out included, gives a retryable `503
+service_unavailable`.
 
 The edit form, `{"base": "spec_...", "set": {...}, "clear": [...]}`, applies `set` and `clear`
 to the base's canonical definition (`edits.apply_edit`), then stores the result as a new
@@ -38,17 +40,23 @@ identity_quarantined`. A base with no identity version 2 base definition, a vers
 derived dataset, answers `400 request_invalid` at `/base`. A set shape whose measure differs
 from the base's answers `422 edit_changes_shape` (`edits.changes_shape`). An edited definition
 the canonicaliser refuses answers `400 request_invalid` at `/set`, or at `/clear` for an edit
-with no `set`.
+with no `set`. An edit whose result is the base itself answers the base with `200`. A base
+stored without a `family` (a restore needs none) whose edited definition the taxonomy has
+families for answers `422 edit_changes_shape` at `/base` naming them, since an edit does not set a
+family: post the edited definition with one.
 
 The derive form, `{"derive": {"inputs": {...}, "steps": [...]}}`, runs the derive checks
 (`derive.derive_definition`): bounds, input existence with each old input id replaced by the
 id the resolver gives, depth, the canonicaliser and the roll-up rule. It then stores the result
 as a new definition is stored. A restore of a derived definition runs the same checks on the
-definition as written (`derive.check_restored`).
+definition as written (`derive.check_restored`). The store locks each input's row, so an input
+the daily delete removes after those checks answers `404 dataset_unknown` at the input
+(`registry.InputMissing`).
 """
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -57,7 +65,8 @@ from dfo_spec_kit.identity import IdentityError, mint_spec_id
 from fastapi import APIRouter, Depends, Request, Response
 
 from dfo_apis.stores.database import v2_versions
-from dfo_apis.stores.specs.registry import V2Stored
+from dfo_apis.stores.specs.definition import engine_definition
+from dfo_apis.stores.specs.registry import InputMissing, V2Stored
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
 from dfo_apis.v2.builds import serving_release, store_definition
@@ -92,10 +101,12 @@ def definitions_router(cell: RuntimeCell) -> APIRouter:
         body: object = Depends(checked_body),
     ) -> Response:
         runtime = cell.get()
-        runtime.rates.admit(
+        count = runtime.rates.meter(
+            request,
             v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller),
             RateClass.WRITE,
         )
+        inputs_at = "/derive" if isinstance(body, dict) and "derive" in body else "/definition"
         if isinstance(body, dict) and "base" in body:
             dataset_id, canonical = _edited(runtime, body)
         elif isinstance(body, dict) and "derive" in body:
@@ -113,15 +124,20 @@ def definitions_router(cell: RuntimeCell) -> APIRouter:
                 if "inputs" in definition or "steps" in definition:
                     check_restored(runtime, definition)
             dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
-        stored = store_definition(runtime, dataset_id=dataset_id, canonical=canonical)
+        try:
+            stored = store_definition(runtime, dataset_id=dataset_id, canonical=canonical)
+        except InputMissing as missing:
+            raise _input_missing(missing, canonical=canonical, at=inputs_at) from None
         serving = serving_release(runtime)
         with runtime.store.transaction() as tx:
             content = dataset_body(tx, resolve_dataset(tx, dataset_id), serving=serving)
         if stored is V2Stored.NEW:
             return json_response(
-                content, status_code=201, headers={"Location": f"/v2/datasets/{dataset_id}"}
+                content,
+                status_code=201,
+                headers={**count.headers, "Location": f"/v2/datasets/{dataset_id}"},
             )
-        return json_response(content)
+        return json_response(content, headers=count.headers)
 
     return router
 
@@ -163,12 +179,15 @@ def _stored_form(body: object) -> tuple[Mapping[str, Any], str | None]:
 
 
 def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> tuple[str, bytes]:
-    """The id and canonical bytes of the edit `body` applied to its base's definition.
+    """The id and canonical bytes of the edit `body` applied to its base's definition: the
+    base's definition unchanged when the edit changes nothing.
 
     Raises:
-        ProblemError: `400 request_invalid` for an edit of the wrong form or a base with no
-            identity version 2 base definition, `422 edit_changes_shape` for a set shape of
-            another measure, and as `_base_definition` and `_canonical` raise.
+        ProblemError: `400 request_invalid` for an edit of the wrong form, a base with no
+            identity version 2 base definition or an edited definition the canonicaliser
+            refuses, `422 edit_changes_shape` for a set shape of another measure or a changed
+            edit of a familyless base the taxonomy has families for, and as `_base_definition`
+            raises.
     """
     if extra := sorted(frozenset(body) - _EDIT):
         raise ProblemError(
@@ -182,14 +201,34 @@ def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> tuple[str, byt
     dataset_id, base = _base_definition(runtime, base_id)
     edited = apply_edit(base, body)
     changes = body.get("set", {})
-    if "shape" in changes and changes_shape(base, changes["shape"], rules=enabled_rules()):
+    rules = enabled_rules()
+    if "shape" in changes and changes_shape(base, changes["shape"], rules=rules):
         raise ProblemError(
             "edit_changes_shape",
             detail=f"An edit keeps the measure of {dataset_id}. Post a definition to ask for "
             "another measure.",
             pointer="/set/shape",
         )
-    return _canonical(edited, supplied_id=None, pointer="/set" if "set" in body else "/clear")
+    try:
+        canonical = canonicalize(edited, rules=rules)
+    except IdentityError as exc:
+        pointer = "/set" if "set" in body else "/clear"
+        raise ProblemError("request_invalid", detail=str(exc), pointer=pointer) from None
+    edited_id = mint_spec_id(canonical)
+    if edited_id == dataset_id:
+        return dataset_id, canonical
+    if "family" not in edited:
+        document = engine_definition(json.loads(canonical))
+        if families := sorted(
+            family.id for family in rules.working.families_for(document["shape"])
+        ):
+            raise ProblemError(
+                "edit_changes_shape",
+                detail=f"{dataset_id} has no family, and an edit sets none. Post the edited "
+                f"definition with a family: {', '.join(families)}.",
+                pointer="/base",
+            )
+    return edited_id, canonical
 
 
 def _base_definition(runtime: DatasetsRuntime, base_id: str) -> tuple[str, dict[str, Any]]:
@@ -217,6 +256,18 @@ def _base_definition(runtime: DatasetsRuntime, base_id: str) -> tuple[str, dict[
             pointer="/base",
         )
     return known.id, definition
+
+
+def _input_missing(missing: InputMissing, *, canonical: bytes, at: str) -> ProblemError:
+    """The `404 dataset_unknown` of an input the store found missing, at the input, or at its
+    `dataset` or `version` for a fixed input, under `at`, the derive or the definition."""
+    pointer = f"{at}/inputs/{missing.name}"
+    value = json.loads(canonical)["inputs"][missing.name]
+    if isinstance(value, dict):
+        pointer += "/version" if value["version"] == missing.input_id else "/dataset"
+    return ProblemError(
+        "dataset_unknown", detail=f"{missing.input_id} is not stored.", pointer=pointer
+    )
 
 
 def _current_id(runtime: DatasetsRuntime, dataset_id: str) -> str:

@@ -133,7 +133,7 @@ from search.engine.resolve_trace import (
     part_specs,
     queue_resolve_trace,
 )
-from search.engine.response_cache_flow import CacheScope, PartMemoScope
+from search.engine.response_cache_flow import CacheScope, PartMemoScope, mixer_verified
 from search.engine.response_cache_memo import PartMemo
 from search.engine.sources.wire import with_entry
 
@@ -875,6 +875,7 @@ async def _resolve_pipeline_events(
 
     # The request's binder: the caller's when it injects one, else the one the request
     # routes to. The cache key reads it and every part binds with it (`EntryParams.binder`).
+    injected_binder = binder is not None
     binder = binder if binder is not None else configured_binder(_routing_text(inp))
 
     # A raw_text request that asked for Studio routing, while the router is on. Its routing
@@ -940,8 +941,17 @@ async def _resolve_pipeline_events(
     # The cache key includes the resolved candidate cap and PAC setting. A transport that
     # streams trailing events stores the events from `response` to `done`, since the
     # response event lacks the trailing ones.
+    if (
+        extract_llm is not None
+        and response_cache is not None
+        and response_cache.durable is not None
+    ):
+        # A parser override is outside the serving client's pinned scope.
+        response_cache = None
     scope = CacheScope(
         response_cache,
+        injected_binder=injected_binder,
+        llm=llm,
         request=request,
         start_ms=start_ms,
         deadline=deadline,
@@ -960,6 +970,13 @@ async def _resolve_pipeline_events(
             include_skills and skills_index is not None and skills_index.may_omit_published_skills
         ),
         studio_routing=studio_routing.key_document() if studio_routing is not None else None,
+        # Only a durable memo reads the check, which may await a mixer poll.
+        mixer_verified=(
+            response_cache is not None
+            and response_cache.durable is not None
+            and inp.kind == "raw_text"
+            and await mixer_verified(generation)
+        ),
     )
 
     if inp.kind not in ("raw_text", "parsed"):

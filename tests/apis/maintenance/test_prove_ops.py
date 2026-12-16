@@ -1,0 +1,49 @@
+"""`datasets-maintenance admin prove-ops` (`dfo_apis.maintenance.prove_ops.prove_ops_command`):
+a failure of the run, past reading the snapshot, exits 1 with one `datasets_maintenance_failed`
+line and no report."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from dfo_apis.datasets.identities.import_v1 import Reference
+from dfo_apis.maintenance import prove_ops
+
+
+def test_a_run_that_raises_exits_1_with_one_failure_line_and_no_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    snapshot = tmp_path / "snapshot.json"
+    snapshot.write_bytes(b"{}")
+    reference = Reference(key="r", spec_id="ops_" + "1" * 32, definition=None)
+    monkeypatch.setattr(prove_ops, "ops_references", lambda data: ("rel", [reference]))
+    monkeypatch.setattr(
+        prove_ops,
+        "MaintenanceSettings",
+        lambda: SimpleNamespace(artifact_bucket_working="w", artifact_bucket_pinned="p"),
+    )
+    monkeypatch.setattr(prove_ops, "mint_version", lambda: 2)
+    monkeypatch.setattr(prove_ops, "shared_pool", object)
+    closed: list[bool] = []
+    monkeypatch.setattr(prove_ops, "close_shared_pool", lambda: closed.append(True))
+    monkeypatch.setattr(prove_ops, "LiveDatasetStore", lambda **_: object())
+    monkeypatch.setattr(prove_ops, "LiveArtifactInventory", lambda **_: object())
+
+    def unreachable(**_):
+        raise RuntimeError("storage answered 503")
+
+    monkeypatch.setattr(prove_ops, "LiveArtifactStore", unreachable)
+    lines: list[tuple[str, dict]] = []
+    monkeypatch.setattr(prove_ops, "emit", lambda event, **fields: lines.append((event, fields)))
+
+    assert prove_ops.prove_ops_command(snapshot=snapshot, dry_run=False) == 1
+
+    assert [(event, fields["task"]) for event, fields in lines] == [
+        ("datasets_maintenance_failed", "prove-ops")
+    ]
+    assert lines[0][1]["error"].startswith("RuntimeError")
+    assert capsys.readouterr().out == ""
+    assert closed == [True]

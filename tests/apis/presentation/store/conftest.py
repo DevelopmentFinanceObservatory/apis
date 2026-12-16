@@ -557,16 +557,48 @@ class FakeTransaction:
             ) = params
             if share_id not in s.shares:
                 raise _foreign_key_violation("share_slot_check_share_id_fkey")
-            s.slot_checks[
-                cast("tuple[str, int, str, int]", (share_id, slot, component_id, revision))
-            ] = {
+            key = cast("tuple[str, int, str, int]", (share_id, slot, component_id, revision))
+            # `ON CONFLICT ... DO NOTHING RETURNING slot`.
+            if key in s.slot_checks:
+                return []
+            s.slot_checks[key] = {
                 "frame_spec_id": spec_id,
                 "frame_content_version": cv,
                 "freshness": freshness,
                 "checked_at": checked_at,
                 "next_check_at": next_at,
             }
-            return []
+            return [{"slot": slot}]
+
+        if sql.startswith("UPDATE presentation.share_slot_check SET frame_spec_id = %s, "):
+            (
+                spec_id,
+                cv,
+                freshness,
+                checked_at,
+                next_at,
+                share_id,
+                slot,
+                component_id,
+                revision,
+                read_spec_id,
+                read_cv,
+            ) = params
+            key = cast("tuple[str, int, str, int]", (share_id, slot, component_id, revision))
+            row = s.slot_checks.get(key)
+            if row is None or (row["frame_spec_id"], row["frame_content_version"]) != (
+                read_spec_id,
+                read_cv,
+            ):
+                return []
+            row.update(
+                frame_spec_id=spec_id,
+                frame_content_version=cv,
+                freshness=freshness,
+                checked_at=checked_at,
+                next_check_at=next_at,
+            )
+            return [{"slot": slot}]
 
         if sql.startswith(
             "SELECT component_id, component_revision, frame_spec_id, frame_content_version "

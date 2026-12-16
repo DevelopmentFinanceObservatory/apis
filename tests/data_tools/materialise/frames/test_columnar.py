@@ -333,6 +333,28 @@ def test_latest_rows_keep_the_elected_year_beside_the_latest_period(
     assert columnar.elected_rows(beside, year=year)["TIME_PERIOD"].to_pylist() == served
 
 
+@pytest.mark.parametrize(
+    ("pinned", "served"), [(None, ["2020-02"]), ("2020-01", ["2020-01"])], ids=["newest", "pinned"]
+)
+def test_each_latest_reducer_serves_a_pinned_period_of_its_year(
+    pinned: str | None, served: list[str]
+):
+    rows = tuple(
+        _row(role_values={"recipient": "country/TGO"}, time_period=period, value="1")
+        for period in ("2019-12", "2020-01", "2020-02")
+    )
+
+    beside = columnar.latest_rows(_table(rows), year=2020, pinned=pinned)
+
+    assert (
+        columnar.elected_rows(beside, year=2020, pinned=pinned)["TIME_PERIOD"].to_pylist() == served
+    )
+    assert (
+        columnar.family_rows(_table(rows), year=2020, pinned=pinned)["TIME_PERIOD"].to_pylist()
+        == served
+    )
+
+
 def test_year_mask_keeps_the_rows_of_one_year():
     rows = tuple(
         _row(role_values={"recipient": "country/TGO"}, time_period=period, value="1")

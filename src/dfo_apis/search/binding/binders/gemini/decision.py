@@ -20,7 +20,6 @@ from typing import Any
 
 import httpx
 
-from dfo_apis.search.runtime import durable_memo
 from dfo_apis.search.runtime.budgets.deadline import call_ceiling
 from dfo_apis.search.runtime.clients import spend
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
@@ -175,10 +174,6 @@ async def decide(
             await asyncio.shield(spend.release(scope, hold))
     if scope is not None and hold is not None and input_tokens is not None:
         await scope.settle(hold, input_tokens=input_tokens, output_tokens=0, calls=1)
-    if (memo := durable_memo.current()) is not None:
-        version = reply.get("modelVersion") or reply.get("model_version")
-        if isinstance(version, str) and version:
-            memo.note_model(settings.move_decision_model, version)
     return DecisionAnswers(
         nouls=nouls,
         input_tokens=input_tokens,

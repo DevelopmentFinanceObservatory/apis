@@ -415,12 +415,13 @@ containers = dfo_apis.maintenance
 exhaustive = True
 layers =
     cli
-    render_ahead | references | recipes | frame_facts_backfills | cited_frames | slot_holds
+    render_ahead | references | recipes | frame_facts_backfills | cited_frames | slot_holds | definition_repair | prove_ops
+    cited_gate
     pin_migration
     descriptions
     frame1_backfill
     upkeep
-    warning_backfill | reconciliation
+    warning_backfill | reconciliation | conversation_export
 
 [importlinter:contract:maintenance-recipes-layers]
 name = Maintenance recipe tasks: restore above upgrades above the golden and replay checks
@@ -701,7 +702,7 @@ layers =
     coverage | resolved_facts | scope | spec_id | trace
 
 [importlinter:contract:search-models-terms-layers]
-name = Search models.terms: definition, entity on top, base, role_kinds, vocab at the bottom
+name = Search models.terms: definition, entity on top, base, dataset_ref, role_kinds, vocab at the bottom
 type = layers
 containers = dfo_apis.search.models.terms
 exhaustive = True
@@ -709,7 +710,7 @@ layers =
     definition | entity
     identity | scope_window | statvar
     grammar
-    base | role_kinds | vocab
+    base | dataset_ref | role_kinds | vocab
 
 [importlinter:contract:search-reading-layers]
 name = Search reading: frame on top, interpretation, words at the bottom

@@ -98,16 +98,29 @@ def test_one_row_per_dataset_keeps_its_definition_and_renews_daily(store):
     with store.transaction() as tx:
         assert read_definition_row(tx, _FIRST) == rows[_FIRST]
         assert read_definition_row(tx, "spec_" + "c" * 32) is None
-        # A row a day or more from renewal moves to 12 months on, and keeps its payload.
+        # A row a day or more from renewal moves to 12 months on.
         tx.execute(
             "UPDATE datasets.memo SET expires_at = now() + interval '30 days' WHERE key_hash = %s",
             (_FIRST,),
         )
-        write_definition_rows(
-            tx, {_FIRST: DefinitionRow(identity_version=2, definition={"other": True})}
-        )
+        write_definition_rows(tx, {_FIRST: rows[_FIRST]})
         assert read_definition_row(tx, _FIRST) == rows[_FIRST]
         assert _lasts_a_year(tx, _FIRST)
+
+
+def test_a_write_replaces_a_payload_in_another_form(store):
+    """A row stored in another form, such as Search's engine form of the definition, takes the
+    written payload on the next write, renewed or not."""
+    engine_form = DefinitionRow(identity_version=2, definition={"shape": {"kind": "stat_var"}})
+    public = DefinitionRow(identity_version=2, definition=_DEFINITION)
+    with store.transaction() as tx:
+        write_definition_rows(tx, {_FIRST: engine_form, _SECOND: engine_form})
+        _age(tx, _SECOND, "2 days")
+        write_definition_rows(tx, {_FIRST: public, _SECOND: public})
+
+        assert read_definition_row(tx, _FIRST) == public
+        assert read_definition_row(tx, _SECOND) == public
+        assert _lasts_a_year(tx, _SECOND)
 
 
 def test_two_answers_hours_apart_keep_the_row_12_months_past_the_second(store):

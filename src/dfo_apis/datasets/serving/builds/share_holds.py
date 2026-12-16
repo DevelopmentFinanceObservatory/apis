@@ -30,7 +30,6 @@ from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.serving.builds.keeping import Holder, is_v2_version, keeping_enabled
-from dfo_apis.stores.database import v2_state
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.platform.runtime.flags import lenient_bool
 
@@ -68,13 +67,11 @@ def live_slot_pass_enabled() -> bool:
 
 def slot_pass_keeps(store: DatasetStore, *, dataset_id: str, version_id: str) -> bool:
     """Whether the slot pass keeps a live slot over the frame `version_id` of `dataset_id`:
-    the setting is on (`live_slot_pass_enabled`), a v2 version exists
-    (`v2_state.v2_state_exists`), and the frame is a v2 version of the dataset. With the
-    setting off this reads nothing, and with it on a v1 frame costs one read."""
-    return (
-        live_slot_pass_enabled()
-        and v2_state.v2_state_exists(store)
-        and is_v2_version(store, dataset_id=dataset_id, version_id=version_id)
+    the setting is on (`live_slot_pass_enabled`) and the frame is a v2 version of the dataset,
+    read by key. With the setting off this reads nothing, and with it on a v1 frame costs one
+    read."""
+    return live_slot_pass_enabled() and is_v2_version(
+        store, dataset_id=dataset_id, version_id=version_id
     )
 
 

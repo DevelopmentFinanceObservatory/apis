@@ -7,6 +7,8 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -21,14 +23,16 @@ import dfo_apis.presentation.shares.slot_pass as slot_pass
 from dfo_apis.app import DatasetsLink
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
 from dfo_apis.datasets.doors.deps import Deps, DepsCell
-from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
+from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
 from dfo_apis.datasets.serving.builds.publication import Published, publish_version
 from dfo_apis.datasets.serving.builds.share_holds import slot_holder
 from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore, insert_pass_job
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
-from dfo_apis.maintenance import upkeep
+from dfo_apis.maintenance import slot_holds, upkeep
 from dfo_apis.maintenance.slot_holds import Reconciled, run_reconcile_slot_holds
+from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.presentation.shares.door import SHARES_DEPS_SLOT
 from dfo_apis.presentation.shares.slot_pass import (
     PassDeps,
@@ -62,7 +66,13 @@ from dfo_data_tools.assembler.testing.fakes import (
     FakeReleaseRegistry,
     FakeRevisionStore,
 )
-from tests.apis.datasets.serving.builds._support import DirectoryCopies, DirectoryObjects
+from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
+from tests.apis.datasets.serving.builds._support import (
+    DirectoryCopies,
+    DirectoryObjects,
+    NoV1Artifacts,
+    grant_for,
+)
 from tests.apis.datasets.serving.builds.test_build_live import _built, _claimed
 from tests.apis.presentation.shares.test_share_data_door import (
     MOVED,
@@ -146,7 +156,9 @@ class World:
         data = version_id.encode()
         name = f"{version_id}/job.1/data.csv"
         if not (self.working.root / name).exists():
-            with self.working.create(name, content_type="text/csv") as sink:
+            with self.working.create(
+                name, grant=grant_for(self.working, name), content_type="text/csv"
+            ) as sink:
                 sink.write(data)
         read_at = _T0 + timedelta(minutes=minutes)
         outcome = publish_version(
@@ -216,6 +228,13 @@ class World:
             if (holder := cast(str, row["holder_id"])) in found:
                 found[holder].append(cast(str, row["version_id"]))
         return found
+
+    def component(self, holder: str) -> str:
+        """The component of the card the slot `holder` shows."""
+        share_id, _, slot = holder.rpartition(":")
+        card = self.shares.read_share(share_id=share_id).slots[int(slot) - 1].card
+        assert card is not None
+        return card.component_id
 
     def check(self, holder: str) -> SlotCheck | None:
         share_id, _, slot = holder.rpartition(":")
@@ -380,6 +399,138 @@ def test_a_late_b_writes_no_pass_and_a_pass_to_it_by_hand_moves_no_slot(world):
     _all_on(world, _A)
 
 
+@pytest.mark.parametrize("pause", ["after-head-read", "after-keep"])
+def test_a_b_switch_paused_while_the_head_returns_to_a_leaves_the_slot_on_a(
+    world, monkeypatch, pause
+):
+    """A switch to B paused while the head returns to A ends with the slot on A and one hold:
+    paused after its head read, A's pass finds no slot off A and completes first; paused after
+    its keep, A's pass waits on the slot's lock."""
+    [holder] = world.live_slots(1)
+    pass_a = world.publish(_A, minutes=1).pass_job
+    assert pass_a is not None and world.run(pass_a).completed
+    pass_b = world.publish(_B, minutes=2).pass_job
+    assert pass_b is not None
+    paused, go = threading.Event(), threading.Event()
+    runs: list[PassRun] = []
+    switching = threading.Thread(target=lambda: runs.append(world.run(pass_b)))
+
+    def pause_here() -> None:
+        if threading.current_thread() is switching:
+            paused.set()
+            assert go.wait(timeout=10)
+
+    if pause == "after-head-read":
+        real_read = slot_pass._read_slot
+        reads = 0
+
+        def read_slot(*args, **kwargs):
+            nonlocal reads
+            if threading.current_thread() is switching:
+                # The switch's second read follows its head read under the slot's lock.
+                reads += 1
+                if reads == 2:
+                    pause_here()
+            return real_read(*args, **kwargs)
+
+        monkeypatch.setattr(slot_pass, "_read_slot", read_slot)
+    else:
+        real_keep = slot_pass.keeping.keep
+
+        def keep(*args, **kwargs):
+            kept = real_keep(*args, **kwargs)
+            pause_here()
+            return kept
+
+        monkeypatch.setattr(slot_pass.keeping, "keep", keep)
+
+    switching.start()
+    assert paused.wait(timeout=10)
+    pass_a_again = world.publish(_A, minutes=3).pass_job
+    assert pass_a_again is not None
+    if pause == "after-head-read":
+        assert world.run(pass_a_again).completed
+        go.set()
+    else:
+        passing = threading.Thread(target=lambda: runs.append(world.run(pass_a_again)))
+        passing.start()
+        _waits_on_a_row_lock(passing)
+        go.set()
+        passing.join(timeout=10)
+    switching.join(timeout=10)
+
+    assert not switching.is_alive()
+    assert runs[0].completed and runs[0].outcomes[Switch.MOVED] == 1
+    assert world.holds() == {holder: [_A]}
+    assert world.checks() == {holder: (_A, "current")}
+
+
+def _waits_on_a_row_lock(settling: threading.Thread) -> None:
+    """Returns once `settling` has ended or a session of the test's database waits on a lock,
+    and fails the test when neither happens within ten seconds."""
+    connection = connect_live()
+    # A transaction reads one snapshot of `pg_stat_activity`, so each read takes its own.
+    connection.autocommit = True
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if not settling.is_alive():
+                return
+            cursor = connection.cursor()
+            cursor.execute(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+            )
+            (waiting,) = cursor.fetchone()
+            if waiting:
+                return
+            time.sleep(0.02)
+    finally:
+        connection.close()
+    pytest.fail("the settle neither ended nor waited on a lock")
+
+
+def test_a_slot_settled_as_the_pass_finishes_reaches_the_target(world, monkeypatch):
+    """A slot settled after the pass read its last, empty batch and before the job completed is
+    not left behind: its settle waits for the completion and inserts a new pass job."""
+    world.live_slots(1)
+    pass_a = world.publish(_A, minutes=1).pass_job
+    assert pass_a is not None
+    card = world.card("Malaria grants, settled late")
+    late = world.shares.create_share(
+        kind="card",
+        mode="live",
+        title=None,
+        write_token_sha256=None,
+        cards=[card],
+        renderings={(card.component_id, 1): _frame(STORED).rendering},
+    )
+    world.holders.append(slot_holder(late.id, 1).id)
+    settled: list[Job | None] = []
+    settling = threading.Thread(
+        target=lambda: settled.append(settle_slot(late.id, 1, world.deps.slots))
+    )
+    real = slot_pass.pass_batch
+
+    def pausing(*args, **kwargs):
+        batch = real(*args, **kwargs)
+        if not batch and settling.ident is None:
+            settling.start()
+            _waits_on_a_row_lock(settling)
+        return batch
+
+    monkeypatch.setattr(slot_pass, "pass_batch", pausing)
+
+    assert world.run(pass_a).completed
+    settling.join(timeout=10)
+
+    [new_pass] = settled
+    assert new_pass is not None and new_pass.id != pass_a.id
+    assert world.jobs.get(pass_a.id).status == "succeeded"
+    assert world.run(new_pass).completed
+    _all_on(world, _A)
+
+
 def test_a_card_that_cannot_draw_on_c_stays_stale_on_its_frame_and_the_job_succeeds(
     world, monkeypatch
 ):
@@ -468,7 +619,7 @@ _RECORDED = ("claim_slot_check", "record_slot_check", "record_served", "slot_che
 @pytest.fixture
 def reads(release_registry: FakeReleaseRegistry, monkeypatch) -> Iterator[Door]:
     """The shares door with the slot pass's deps over the dataset store clone, and a v2
-    version of another dataset, so `v2_state` finds one."""
+    version of another dataset in it."""
     datasets = ConnectionPool(connect=connect_live, size=2)
     try:
         store = LiveDatasetStore(connections=datasets)
@@ -655,12 +806,15 @@ def test_reconcile_settles_every_slot_and_builds_a_stale_dataset_only_shares_rea
         cards=[card],
         renderings={},
     )
-    world.holders.append(slot_holder(unsettled.id, 1).id)
+    unsettled_holder = slot_holder(unsettled.id, 1).id
+    world.holders.append(unsettled_holder)
     with world.store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", (_DATASET,)
         )
     tasks = FakeTaskClient()
+
+    pins = _KeepingPins(world)
 
     def reconcile() -> Reconciled:
         return run_reconcile_slot_holds(
@@ -668,6 +822,7 @@ def test_reconcile_settles_every_slot_and_builds_a_stale_dataset_only_shares_rea
             copies=world.copies,
             task_client=tasks,
             presentation=world.presentation,
+            pins=lambda: pins,
             job_store=world.jobs,
         )
 
@@ -690,8 +845,185 @@ def test_reconcile_settles_every_slot_and_builds_a_stale_dataset_only_shares_rea
     monkeypatch.delenv("DFO_V2_LIVE_SLOT_PASS")
     off = reconcile()
 
-    assert off.builds == 0
+    assert (off.builds, off.failed) == (0, 0)
     assert world.holds() == {holder: [] for holder in world.holders}
+    # Each live slot's frame stays held by its card's component.
+    # Presentation's database outlives the test, so other tests' shares are left out.
+    live = sorted((world.component(holder), _O) for holder in (settled, unsettled_holder))
+    mine = {component for component, _ in live}
+    assert sorted(pin for pin in pins.pinned if pin[0] in mine) == live
+    assert [hold for hold in _component_holds(world) if hold[0] in mine] == live
+
+
+def test_reconcile_with_the_setting_off_leaves_a_slots_holds_whose_pin_fails(world, monkeypatch):
+    [holder] = world.live_slots(1)
+    pins = _KeepingPins(world, fails=True)
+    monkeypatch.delenv("DFO_V2_LIVE_SLOT_PASS")
+
+    done = run_reconcile_slot_holds(
+        store=world.store,
+        copies=world.copies,
+        task_client=FakeTaskClient(),
+        presentation=world.presentation,
+        pins=lambda: pins,
+        job_store=world.jobs,
+    )
+
+    assert done.failed == 1
+    assert world.holds() == {holder: [_O]}
+
+
+def test_the_reconcile_command_builds_the_frame_store_only_for_a_slot_with_a_version_to_pin(
+    world, monkeypatch
+):
+    [holder] = world.live_slots(1)
+    monkeypatch.delenv("DFO_V2_LIVE_SLOT_PASS")
+    built: list[_KeepingPins] = []
+    emitted: list[tuple[str, dict]] = []
+
+    def build_live_frame_store(*, settings, allowances):
+        built.append(_KeepingPins(world))
+        return SimpleNamespace(
+            unmetered_frame_store=built[-1], graph=SimpleNamespace(close=lambda: None)
+        )
+
+    class _Artifacts:
+        def named_copies(self, *, source, target):
+            return world.copies
+
+    def run_over_artifacts(task, run):
+        return run(store=world.store, artifact_store=_Artifacts())
+
+    settings = SimpleNamespace(
+        tasks_queue="q",
+        tasks_background_queue="b",
+        worker_url="u",
+        worker_invoker_service_account="a",
+    )
+    monkeypatch.setattr(slot_holds.TaskClientSettings, "from_env", staticmethod(lambda: settings))
+    tasks = FakeTaskClient()
+    monkeypatch.setattr(tasks, "close", lambda: None, raising=False)
+    monkeypatch.setattr(slot_holds, "build_live_task_client", lambda **_: tasks)
+    monkeypatch.setattr(slot_holds, "presentation_shared_pool", lambda: None)
+    monkeypatch.setattr(slot_holds, "LiveDatasetStore", lambda connections: world.presentation)
+    monkeypatch.setattr(slot_holds, "close_presentation_pool", lambda: None)
+    monkeypatch.setattr(slot_holds, "close_dataset_pool", lambda: None)
+    monkeypatch.setattr(slot_holds, "LiveArtifactStore", _Artifacts)
+    monkeypatch.setattr(slot_holds, "run_over_artifacts", run_over_artifacts)
+    monkeypatch.setattr(slot_holds, "build_live_frame_store", build_live_frame_store)
+    monkeypatch.setattr(slot_holds.PresentationSettings, "from_env", staticmethod(object))
+    monkeypatch.setattr(slot_holds, "emit", lambda event, **fields: emitted.append((event, fields)))
+    # Presentation's database outlives the test, so other tests' slots are left out.
+    slots = slot_holds._slots
+    monkeypatch.setattr(
+        slot_holds,
+        "_slots",
+        lambda store, presentation: [
+            slot for slot in slots(store, presentation) if slot_holder(*slot).id == holder
+        ],
+    )
+
+    first = slot_holds.reconcile_slot_holds_command()
+    # The first run pinned the held frame and ended the slot's holds, so the next finds none.
+    pinned_by_first = [pin for pins in built for pin in pins.pinned]
+    second = slot_holds.reconcile_slot_holds_command()
+
+    assert (first, second) == (0, 0)
+    assert pinned_by_first == [(world.component(holder), _O)]
+    assert len(built) == 1
+    assert world.holds() == {holder: []}
+
+
+class _KeepingPins:
+    """A frame store's pin of a v2 version (`pins.pin_frame` with `DFO_V2_KEEPING` on): a keep
+    for the holder it is given."""
+
+    def __init__(self, world: World, *, fails: bool = False) -> None:
+        self.world = world
+        self.fails = fails
+        self.pinned: list[tuple[str, str]] = []
+
+    def pin(self, *, frame_ref, component_id, holder=None) -> bool:
+        if self.fails:
+            raise RuntimeError("the keep failed")
+        assert holder == Holder(kind="component", id=component_id)
+        keeping.keep(
+            self.world.store,
+            self.world.copies,
+            version_id=frame_ref.content_version,
+            holder=holder,
+        )
+        self.pinned.append((component_id, frame_ref.content_version))
+        return True
+
+
+def _component_holds(world: World) -> list[tuple[str, str]]:
+    with world.store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT holder_id, version_id FROM datasets.hold WHERE holder_kind = 'component' "
+            "AND released_at IS NULL ORDER BY holder_id"
+        )
+    return [(row["holder_id"], row["version_id"]) for row in rows]
+
+
+def _stale_share_only_datasets(world: World, heads: dict[str, int]) -> None:
+    """A stale dataset per id in `heads`, whose head a live `share` hold keeps, observed the
+    given number of minutes after `_T0`."""
+    for index, (dataset_id, minutes) in enumerate(heads.items()):
+        version_id = f"cv_{index:032x}"
+        _insert_version(world.store, dataset_id=dataset_id, version_id=version_id)
+        with world.store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.v2_dataset SET latest_version = %s, head_read_at = %s, "
+                "head_release_read_at = %s, stale_at = now() WHERE dataset_id = %s",
+                (version_id, _T0 + timedelta(minutes=minutes), _T0, dataset_id),
+            )
+            tx.execute(
+                "INSERT INTO datasets.hold (version_id, holder_kind, holder_id) "
+                "VALUES (%s, 'share', %s)",
+                (version_id, f"shr_{index}:1"),
+            )
+
+
+@pytest.mark.parametrize("capacity", [3, 1], ids=["room-for-all", "room-for-one"])
+def test_reconcile_builds_the_oldest_stale_heads_first_and_dispatches_each_as_it_inserts_it(
+    world, monkeypatch, capacity
+):
+    # Datasets in id order have the newest heads, so an id-order visit starves the oldest.
+    heads = {"spec_a": 30, "spec_b": 20, "spec_c": 10}
+    _stale_share_only_datasets(world, heads)
+    # The slots settle elsewhere; these holds have no share behind them.
+    monkeypatch.setattr(slot_holds, "_slots", lambda store, presentation: [])
+    with world.store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT count(*) AS n FROM datasets.operation "
+            "WHERE state IN ('pending', 'running') AND (kind IS NULL OR kind = 'build')"
+        )
+    assert row is not None
+    jobs = LiveJobStore(store=world.store, backlog_max=row["n"] + capacity, deadline_seconds=3_600)
+    built_at_dispatch: list[list[str]] = []
+
+    def on_enqueue(operation_id: str, submission_count: int) -> None:
+        with world.store.transaction() as tx:
+            rows = tx.fetch_all(
+                "SELECT dataset FROM datasets.operation WHERE kind = 'build' AND dataset <> %s "
+                "ORDER BY created_at, id",
+                (_DATASET,),
+            )
+        built_at_dispatch.append([row["dataset"] for row in rows])
+
+    done = run_reconcile_slot_holds(
+        store=world.store,
+        copies=world.copies,
+        task_client=FakeTaskClient(on_enqueue=on_enqueue),
+        presentation=world.presentation,
+        pins=None,
+        job_store=jobs,
+    )
+
+    oldest_first = ["spec_c", "spec_b", "spec_a"][:capacity]
+    assert built_at_dispatch == [oldest_first[: index + 1] for index in range(capacity)]
+    assert (done.builds, done.failed) == (capacity, 0 if capacity == len(heads) else 1)
 
 
 def test_a_share_write_settles_its_slots_holds_while_the_setting_is_on(reads, monkeypatch):
@@ -747,7 +1079,12 @@ def test_a_share_on_a_card_older_than_the_head_has_its_pass_job_dispatched_by_th
     tasks = FakeTaskClient()
     datasets = SimpleNamespace(
         keeping=deps.slot_pass.keeping,
-        settings=SimpleNamespace(operation_backlog_max=10, operation_deadline_seconds=600),
+        settings=SimpleNamespace(
+            operation_backlog_max=10,
+            operation_deadline_seconds=600,
+            tasks_background_queue=None,
+            job_queue_lookup=False,
+        ),
         task_client=tasks,
     )
     link = DatasetsLink(cell=DepsCell(cast("Deps", datasets)), running_analyses=RunningAnalyses())
@@ -777,3 +1114,138 @@ def test_a_share_on_a_card_older_than_the_head_has_its_pass_job_dispatched_by_th
         assert tasks.enqueued == [(row["id"], row["submission_count"])]
         assert tasks.queues == ["default"]
         assert row["dispatched_at"] is not None
+
+
+def _all_holds(store: LiveDatasetStore) -> list[tuple[str, str, str]]:
+    """Every live `hold` row: its holder kind, holder id and version, in id order."""
+    with store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT holder_kind, holder_id, version_id FROM datasets.hold "
+            "WHERE released_at IS NULL ORDER BY id"
+        )
+    return [(row["holder_kind"], row["holder_id"], row["version_id"]) for row in rows]
+
+
+@pytest.fixture
+def slot_pins(reads: Door, monkeypatch) -> LiveFrameStore:
+    """`reads` with `STORED` the head v2 version of its dataset, `DFO_V2_KEEPING` on, and the
+    door's slot pins a live frame store over the clone that records no v1 version, so a slot
+    the pass keeps is kept for its holder there."""
+    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    store = deps.slot_pass.keeping.store
+    _insert_version(store, dataset_id=_DATASET, version_id=_O)
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+            (_O, _DATASET),
+        )
+    no_v1 = NoV1Artifacts()
+    deps.slot_pins = LiveFrameStore(
+        snapshots=FakeSnapshotReader(),
+        artifacts=no_v1,  # ty: ignore[invalid-argument-type]
+        graph=None,
+        reference_writer=no_v1,  # ty: ignore[invalid-argument-type]
+        allowances=None,
+        keeping=deps.slot_pass.keeping,
+    )
+    monkeypatch.setenv("DFO_V2_KEEPING", "1")
+    return deps.slot_pins
+
+
+def test_a_live_share_keeps_its_slot_for_the_slot_alone_so_a_component_release_leaves_it_held(
+    reads, slot_pins, monkeypatch
+):
+    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    store = deps.slot_pass.keeping.store
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+    card = reads.card()
+
+    share = reads.share(card, latest=True)
+    created = _all_holds(store)
+    slot_pins.release_pin(frame_ref=STORED, component_id=card)
+    after_release = _all_holds(store)
+    deleted = reads.client.delete(
+        f"/api/presentation/shares/{share['id']}",
+        headers={"x-dfo-write-token": share["write_token"]},
+    )
+
+    assert created == after_release == [("share", f"{share['id']}:1", _O)]
+    assert reads.frame_store.pins == ()
+    assert deleted.status_code == 204
+    assert _all_holds(store) == []
+
+
+@pytest.mark.parametrize(
+    ("slot_pass_on", "latest"), [(False, True), (True, False)], ids=["setting-off", "snapshot"]
+)
+def test_a_share_the_pass_does_not_keep_pins_each_card_for_its_component(
+    reads, slot_pins, monkeypatch, slot_pass_on, latest
+):
+    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    if slot_pass_on:
+        monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+    else:
+        monkeypatch.delenv("DFO_V2_LIVE_SLOT_PASS", raising=False)
+    card = reads.card()
+
+    reads.share(card, latest=latest)
+
+    assert reads.frame_store.pins == ((STORED, card),)
+    assert _all_holds(deps.slot_pass.keeping.store) == []
+
+
+def test_a_create_that_does_not_commit_ends_the_holds_it_kept(reads, slot_pins, monkeypatch):
+    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+    card = reads.card()
+
+    def fails(**kwargs):
+        raise RuntimeError("the share write failed")
+
+    monkeypatch.setattr(deps.share_store, "create_share", fails)
+    resp = reads.client.post(
+        "/api/presentation/shares",
+        json={"cards": [{"component_id": card, "revision": 1}], "latest": True, "kind": "card"},
+    )
+
+    assert resp.status_code == 500
+    assert _all_holds(deps.slot_pass.keeping.store) == []
+
+
+def test_a_minted_id_already_taken_is_minted_again_and_the_taken_share_keeps_its_hold(
+    reads, slot_pins, monkeypatch
+):
+    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+    card = reads.card()
+    taken = reads.share(card, latest=True)["id"]
+    minted = iter([taken, "Fresh123"])
+    monkeypatch.setattr(deps.share_store, "mint_share_id", lambda: next(minted))
+
+    share = reads.share(card, latest=True)
+
+    assert share["id"] == "Fresh123"
+    assert _all_holds(deps.slot_pass.keeping.store) == [
+        ("share", f"{taken}:1", _O),
+        ("share", "Fresh123:1", _O),
+    ]
+
+
+def test_a_replace_keeps_a_new_slot_for_the_slot_alone(reads, slot_pins, monkeypatch):
+    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+    first, second = reads.card(), reads.card()
+    share = reads.share(first, latest=True)
+
+    resp = reads.client.put(
+        f"/api/presentation/shares/{share['id']}",
+        json={"cards": [{"component_id": c, "revision": 1} for c in (first, second)]},
+        headers={"x-dfo-write-token": share["write_token"]},
+    )
+
+    assert resp.status_code == 200, resp.json()
+    assert reads.frame_store.pins == ()
+    assert _all_holds(deps.slot_pass.keeping.store) == [
+        ("share", f"{share['id']}:1", _O),
+        ("share", f"{share['id']}:2", _O),
+    ]
