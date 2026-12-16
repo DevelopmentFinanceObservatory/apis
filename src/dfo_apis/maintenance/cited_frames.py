@@ -1,5 +1,6 @@
 """`datasets-maintenance admin backfill-cited-frames`: every frame pair a pin, a live reference
-or a conversation cites is brought to a class the cutover gate passes, where apis can.
+or a conversation cites is brought to `kept`, the one class the cutover gate passes, where apis
+can.
 
 The run takes the gate's inventory (`cited_gate.cited_sources`): the live pins `admin
 migrate-pins` reads (`pin_migration.live_pins`), the pairs live references name
@@ -17,12 +18,20 @@ when its rows mint that `cv_`. Its object has `ai`'s Parquet layout and `ai`'s t
 key-value metadata. The bucket has no derived frame: apis' analysis runner computes and stores
 those, with their recipes. Nothing is ever written to it.
 
-A pair a pin with a live holder cites is kept, as `migrate-pins` keeps it, unless its class is
-excluded, `v2_version`, `pinned_in_apis` (left to `migrate-pins`, which keeps it with no byte
-moved), `mapping_conflict`, `withdrawn` or `error`. A pin is stronger than the gate's pass: an
-`imported` pair, or a `kept` one missing a holder's `hold` row, is kept too. A pin whose pair's
-`pinned_version_map` row points to a kept version with a `hold` row for each of its holders
-is left alone before any object is read. A pin `migrate-pins` skips before it reads bytes (an
+Every pair a live citer names is kept for the holders its citers need
+(`cited_gate.Sources.required_holders`): a pin's live holders, else `CITED_FRAMES_HOLDER`. A pair
+whose class is one of `cited_gate.RECOVERABLE` has a servable version already (an import, an
+unkept v2 version of its own dataset, or a kept version a needed holder does not hold), and is
+kept from that version's stored objects through `keeping.keep` for each needed holder, which
+copies a working object to the pinned bucket and reads nothing of `ai`'s bucket. The action is
+`kept`. A keep that finds an object gone ends its `hold` rows (`objects_missing`), and a rerun
+takes the pair by the class it then has.
+
+A pair a pin with a live holder cites and whose class is `unresolved`, `objects_missing`,
+`expired` or `kept_expired` is kept from `ai`'s copy, as `migrate-pins` keeps it. One whose
+class is `pinned_in_apis` is left to `migrate-pins`, which keeps it with no byte moved. A pin
+whose pair's `pinned_version_map` row points to a kept version with a `hold` row for each of its
+holders is left alone before any object is read. A pin `migrate-pins` skips before it reads bytes (an
 `ops_` subject, a rendering, no manifest facts, a revoked version, an unmapped dataset, or
 holders all gone) is refused the same way (`pin_migration.pin_basis`). A pin whose canonical
 frame is in apis' pinned bucket with the bytes of its digest is refused as `pinned_in_apis`.
@@ -45,8 +54,10 @@ from `ai`'s copy, unless the build is past its expiry or its objects have gone: 
 proven copy replaces its build (`pin_migration.keep_planned`). The action is `backfilled`.
 
 Any other pair (one only the export, a live reference or a pin with no live holder cites) whose
-class is `unresolved`, `pinned_in_apis`, `expired` or `objects_missing` is imported, so a later
-chart write can keep it. The export's exclusions reach every pair no live pin or live reference names,
+class is `kept_expired` is kept from `ai`'s copy the same way, for `CITED_FRAMES_HOLDER`. One whose
+class is `unresolved`, `pinned_in_apis`, `expired` or `objects_missing` is imported, then kept
+from the imported objects for `CITED_FRAMES_HOLDER` as a `RECOVERABLE` pair is; the action is the
+import's, or the keep's refusal. The export's exclusions reach every pair no live pin or live reference names,
 so a pair a live reference names is imported whatever the export says of it, its rows from
 `ai`'s copy alone when no v1 location is servable. A pair whose map row points to a kept version
 is left alone: a kept version is never stored again unkept, so only a holder's keep restores
@@ -69,6 +80,8 @@ finished or ended. An unexpired imported version missing an object, a tombstone 
 missing, has its files placed again the same way and keeps its `expires_at`, which the names'
 registrations already bound. The action is `placed_again`.
 
+A pair the run cannot keep ends in a failing class, so the gate fails the cutover on it.
+
 An action that raises anything else is logged with its traceback and reported as `error`, and
 the run goes on to the next pair. A rerun takes it again.
 
@@ -82,7 +95,7 @@ import hashlib
 import logging
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import ExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
@@ -98,15 +111,20 @@ from dfo_apis.datasets.serving.builds.publication import fenced_withdrawal
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.maintenance import pin_migration
 from dfo_apis.maintenance.cited_gate import (
+    AI_FRAME_PREFIX,
+    CITED_FRAMES_HOLDER,
     EXCLUDED,
     FAILING,
     PASSING,
+    RECOVERABLE,
     FramePair,
     GateClass,
     Judged,
     cited_sources,
     classify,
+    missing_objects,
 )
+from dfo_apis.maintenance.cited_gate import ai_frame_object_name as _ai_frame_name
 from dfo_apis.maintenance.conversation_export import (
     ConversationExport,
     ExportRefused,
@@ -157,9 +175,6 @@ from dfo_data_tools.platform.publication.jobs import emit
 
 logger = logging.getLogger(__name__)
 
-AI_FRAME_PREFIX = "frames/v5"
-"""The prefix under which `ai`'s frame bucket keeps a frame, as `{spec_id}/{content_version}.parquet`."""
-
 
 class Action(StrEnum):
     """What the backfill did, or would do, for one pair: nothing, a write, or the refusal that
@@ -167,6 +182,7 @@ class Action(StrEnum):
 
     NONE = "none"
     BACKFILLED = "backfilled"
+    KEPT = "kept"
     IMPORTED = "imported"
     PLACED_AGAIN = "placed_again"
     PINNED_IN_APIS = "pinned_in_apis"
@@ -187,23 +203,22 @@ class Action(StrEnum):
     ERROR = "error"
 
 
-WRITES = frozenset({Action.BACKFILLED, Action.IMPORTED, Action.PLACED_AGAIN})
-"""The actions that write: a keep from `ai`'s copy, an import, and a placement again."""
+WRITES = frozenset({Action.BACKFILLED, Action.KEPT, Action.IMPORTED, Action.PLACED_AGAIN})
+"""The actions that write: a keep from `ai`'s copy, a keep of a stored version, an import, and
+a placement again."""
 
 REFUSALS = frozenset(Action) - WRITES - {Action.NONE}
 """The actions that stopped before their write, with nothing or part of it written."""
 
 _KEPT_FOR_PINS = frozenset(
     {
-        GateClass.KEPT,
-        GateClass.IMPORTED,
         GateClass.UNRESOLVED,
         GateClass.OBJECTS_MISSING,
         GateClass.KEPT_EXPIRED,
         GateClass.EXPIRED,
     }
 )
-"""The classes of a pair a live holder's pin cites that the backfill keeps."""
+"""The classes of a pair a live holder's pin cites that the backfill keeps from `ai`'s copy."""
 
 _IMPORTED = frozenset(
     {
@@ -270,7 +285,7 @@ class _Refused(Exception):
 
 def ai_frame_object_name(pin: Pin) -> str:
     """The name under which `ai`'s frame bucket keeps the frame `pin` names."""
-    return f"{AI_FRAME_PREFIX}/{pin.subject_id}/{pin.content_version}.parquet"
+    return _ai_frame_name(pin.subject_id, pin.content_version)
 
 
 def backfill_cited_frames(
@@ -304,13 +319,24 @@ def backfill_cited_frames(
         references=inventory,
         exported=() if export is None else export.pairs,
     )
-    classify_pair = partial(classify, store, snapshots=snapshots, pinned=pinned, working=working)
+    classify_pair = partial(
+        classify,
+        store,
+        snapshots=snapshots,
+        pinned=pinned,
+        working=working,
+        ai_frames=ai_frames,
+    )
+    keep_stored = partial(_keep_stored, store, copies=copies, dry_run=dry_run)
     backfill = CitedFrameBackfill()
     for pair, named in sources.items():
         judged = classify_pair(pair, named)
         action, detail = Action.NONE, ""
         try:
-            if named.held_pin and judged.gate_class in _KEPT_FOR_PINS:
+            if judged.gate_class in RECOVERABLE:
+                action, detail, placed = keep_stored(pair, named.required_holders)
+                backfill.holds_placed += placed
+            elif named.held_pin and judged.gate_class in _KEPT_FOR_PINS:
                 basis = pin_basis(store, held[pair], snapshots=snapshots, gone=gone)
                 action, placed = _backfill(
                     store,
@@ -327,6 +353,28 @@ def backfill_cited_frames(
                 if action is Action.BACKFILLED:
                     backfill.holders_gone += basis.holders_gone
                     detail = f"kept from gs://{ai_frames.bucket}/{ai_frame_object_name(held[pair])}"
+            elif not named.held_pin and judged.gate_class is GateClass.KEPT_EXPIRED:
+                spec_id, old_id = pair
+                basis = replace(
+                    record_basis(
+                        store, subject_id=spec_id, content_version=old_id, snapshots=snapshots
+                    ),
+                    holders=(CITED_FRAMES_HOLDER,),
+                )
+                action, placed = _backfill(
+                    store,
+                    Pin(subject_id=spec_id, content_version=old_id, references=()),
+                    basis,
+                    snapshots=snapshots,
+                    pinned=pinned,
+                    pinned_writes=pinned_writes,
+                    ai_frames=ai_frames,
+                    copies=copies,
+                    dry_run=dry_run,
+                )
+                backfill.holds_placed += placed
+                if action is Action.BACKFILLED:
+                    detail = f"kept from gs://{ai_frames.bucket}/{_ai_frame_name(*pair)}"
             elif not named.held_pin and judged.gate_class in _IMPORTED:
                 action, detail = _import(
                     store,
@@ -338,6 +386,10 @@ def backfill_cited_frames(
                     ai_frames=ai_frames,
                     dry_run=dry_run,
                 )
+                if action in WRITES and not dry_run:
+                    _, kept, placed = keep_stored(pair, named.required_holders)
+                    backfill.holds_placed += placed
+                    detail = f"{detail}; {kept}"
         except PinSkipped as skip:
             action, detail = _action(skip.outcome), skip.detail
         except _Refused as refused:
@@ -349,6 +401,44 @@ def backfill_cited_frames(
             judged = classify_pair(pair, named)
         backfill.pairs.append(BackfilledPair(judged, action, detail))
     return backfill
+
+
+def _keep_stored(
+    store: DatasetStore,
+    pair: FramePair,
+    holders: Collection[Holder],
+    *,
+    copies: NamedCopies,
+    dry_run: bool,
+) -> tuple[Action, str, int]:
+    """Keep the version that serves `pair` (its pinned map row's target, else the pair's own
+    version) from its stored objects for each of `holders` (`keeping.keep`), or with `dry_run`
+    only name it. Return the action, its evidence and how many `hold` rows it placed.
+
+    Raises:
+        _Refused: `withdrawn`, `objects_missing` when the keep found an object gone or the
+            version past its expiry (its `hold` rows end, and a rerun takes the pair by its
+            class then), and `keep_failed` for any other unfinished keep.
+    """
+    spec_id, old_id = pair
+    with store.transaction() as tx:
+        mapped = pinned_map.get_pinned_mapping(tx, spec_id, old_id)
+    version_id = old_id if mapped is None else mapped.new_version
+    named = ", ".join(f"{holder.kind}:{holder.id}" for holder in sorted(holders))
+    if dry_run:
+        return Action.KEPT, f"{version_id} is kept for {named}", 0
+    placed = 0
+    try:
+        for holder in sorted(holders):
+            placed += keeping.keep(store, copies, version_id=version_id, holder=holder).placed
+    except keeping.VersionWithdrawn:
+        raise _Refused(Action.WITHDRAWN, f"{version_id} is withdrawn") from None
+    except keeping.VersionExpired as exc:
+        raise _Refused(Action.OBJECTS_MISSING, str(exc)) from None
+    except (keeping.KeepUnfinished, keeping.VersionUnknown) as exc:
+        logger.warning("keeping %s failed", version_id, exc_info=True)
+        raise _Refused(Action.KEEP_FAILED, f"{type(exc).__name__}: {exc}") from None
+    return Action.KEPT, f"{version_id} is kept for {named}", placed
 
 
 def _import(
@@ -488,13 +578,9 @@ def _register_fresh(
 
 
 def _missing(working: NamedReads, row: v2_versions.Version) -> list[str]:
-    """The names `row.files` records that the working bucket has no object under, a
-    tombstone reading as none, as the gate reads them."""
-    return sorted(
-        recorded.object_name
-        for recorded in row.files.values()
-        if not working.exists(recorded.object_name)
-    )
+    """The names of the files a read of `row` needs that the working bucket has no object
+    under, as the gate reads them (`cited_gate.missing_objects`)."""
+    return missing_objects(row, working)
 
 
 def _servable_frame(

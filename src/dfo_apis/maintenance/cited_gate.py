@@ -10,15 +10,30 @@ the stores alone (`classify`). `admin backfill-cited-frames` (`cited_frames`) cl
 the same function before and after it acts, so a pair the backfill never took fails like one it
 could not keep, and the two commands end every pair in the same class.
 
-A pair passes as:
+A pair is judged by its version: the version its pinned map row names, else the pair itself
+when it is a `datasets.v2_version` row of its dataset. Every pair a live citer names must be a
+kept version its citers hold (`Sources.required_holders`): a pin with a live holder needs a
+`hold` row for each of those holders, and any other citer, a live reference or the export, the
+`hold` row of `CITED_FRAMES_HOLDER`, a `pin` holder no door releases. The objects a read needs
+are the canonical Parquet, the CSV and the codebook the row's `files` record (`READ_FORMATS`).
+A recorded xlsx or bundle whose object has gone is not one: route 11 answers it with `410
+version_expired` and the rebuild request, and the frame still reads.
 
-- `kept`: its pinned map row maps it to a version row with `kept_at` and no withdrawal, a live
-  `hold` row or no past `expires_at`, and every object the row's `files` record is in the
-  pinned bucket.
-- `imported`: its pinned map row maps it to an unkept version row with no withdrawal and not
-  past `expires_at` (`keeping.store_in_place`), and every object the row's `files` record is
-  in the working bucket.
-- `v2_version`: the pair is a `datasets.v2_version` row of its dataset with no withdrawal.
+A pair passes only as:
+
+- `kept`: its version has `kept_at`, no withdrawal (`v2_versions.get_withdrawal`, over its
+  input lineage), a live `hold` row of every holder its citers need, and every object a read
+  needs in the pinned bucket. A read of it succeeds today, and no expiry pass deletes it.
+
+A pair the backfill can still keep fails the gate as one of `RECOVERABLE`:
+
+- `imported`: its pinned map row names an unkept version with no withdrawal and not past
+  `expires_at` (`keeping.store_in_place`), with every object a read needs in the working
+  bucket.
+- `v2_version`: the pair is an unkept version of its dataset with no withdrawal, not past
+  `expires_at`, with every object a read needs in the working bucket.
+- `kept_unheld`: its version is kept and servable as for `kept`, and a holder its citers need
+  has no live `hold` row on it.
 
 A pair is excluded, by rule, as:
 
@@ -32,18 +47,19 @@ A pair is excluded, by rule, as:
   gone cites nothing), and only as the pair a card's write asked for
   while the platform served another.
 - `never_served`: of the live citers only the export lists it, and apis has no v1 record or v2 version of it.
-- `aged_out`: of the live citers only the export lists it, and no location of its v1 record is servable today
-  (pinned, or working inside `WORKING_TIER_RETENTION`). A pin with a live holder or a live
-  reference cites its pair whatever its v1 locations, so such a pair with no map row fails as `unresolved`.
+- `aged_out`: of the live citers only the export lists it, no location of its v1 record is
+  servable today (pinned, or working inside `WORKING_TIER_RETENTION`), and `ai`'s frame bucket
+  has no frame of it (`ai_frame_object_name`). A pin with a live holder or a live reference
+  cites its pair whatever its v1 locations, so such a pair with no map row fails as
+  `unresolved`.
 
-Every other pair fails: `objects_missing` (a kept or imported version whose object has gone,
-a tombstone reading as gone), `kept_expired` (a kept version with no live `hold` past its
-`expires_at`, which the expiry passes mark and delete),
-`mapping_conflict` (a map row whose target has no version row), `withdrawn` (a map row, or the
-pair's v2 version, withdrawn while the pair is not revoked), `expired` (a map row whose
-target is unkept and past its expiry), `pinned_in_apis` (no map row, while the pinned bucket
-has the frame), `unresolved` (no map row and none of the above), and `error` (judging the pair
-raised).
+Every other pair fails: `objects_missing` (its version lacks an object a read needs, a
+tombstone reading as gone), `kept_expired` (a kept version with no live `hold` past its
+`expires_at`, which the expiry passes mark and delete), `mapping_conflict` (a map row whose
+target has no version row), `withdrawn` (its version withdrawn while the pair is not revoked),
+`expired` (its version unkept and past its expiry), `pinned_in_apis` (no map row, while the
+pinned bucket has the frame), `unresolved` (no version and none of the above), and `error`
+(judging the pair raised).
 """
 
 from __future__ import annotations
@@ -58,6 +74,7 @@ from enum import StrEnum
 from google.cloud import storage
 from pydantic import ValidationError
 
+from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.maintenance import pin_migration
 from dfo_apis.maintenance.conversation_export import (
     ConversationExport,
@@ -81,7 +98,8 @@ from dfo_apis.stores.artifacts.named import GcsNamedObjects, NamedReads
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
-from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
+from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
+from dfo_apis.stores.database.v2_versions import FileFormat
 from dfo_apis.stores.dataset_records.snapshot import (
     NO_FACTS,
     LiveSnapshotReader,
@@ -94,6 +112,23 @@ logger = logging.getLogger(__name__)
 
 type FramePair = tuple[str, str]
 
+AI_FRAME_PREFIX = "frames/v5"
+"""The prefix under which `ai`'s frame bucket keeps a frame, as `{spec_id}/{content_version}.parquet`."""
+
+CITED_FRAMES_HOLDER = Holder(kind="pin", id="cited-frames")
+"""The holder that keeps a pair a live reference or the conversation export cites and no pin
+with a live holder does. A `pin` `hold` row is permanent until takedown: no door releases it,
+so the version has no `expires_at` while it stands."""
+
+READ_FORMATS: frozenset[FileFormat] = frozenset({"parquet", "csv", "codes"})
+"""The recorded files a read of a cited frame needs: the canonical Parquet, the CSV and the
+codebook. The prepared xlsx and bundle are left out."""
+
+
+def ai_frame_object_name(spec_id: str, content_version: str) -> str:
+    """The name under which `ai`'s frame bucket keeps the frame of `spec_id@content_version`."""
+    return f"{AI_FRAME_PREFIX}/{spec_id}/{content_version}.parquet"
+
 
 class GateClass(StrEnum):
     """Where one inventory pair ends, as the module docstring states."""
@@ -101,6 +136,7 @@ class GateClass(StrEnum):
     KEPT = "kept"
     IMPORTED = "imported"
     V2_VERSION = "v2_version"
+    KEPT_UNHELD = "kept_unheld"
     DERIVED_FRAME = "derived_frame"
     REVOKED = "revoked"
     DATASET_UNMAPPED = "dataset_unmapped"
@@ -118,7 +154,9 @@ class GateClass(StrEnum):
     ERROR = "error"
 
 
-PASSING = frozenset({GateClass.KEPT, GateClass.IMPORTED, GateClass.V2_VERSION})
+PASSING = frozenset({GateClass.KEPT})
+RECOVERABLE = frozenset({GateClass.IMPORTED, GateClass.V2_VERSION, GateClass.KEPT_UNHELD})
+"""The failing classes of a servable version the backfill keeps for the pair's citers."""
 EXCLUDED = frozenset(
     {
         GateClass.DERIVED_FRAME,
@@ -136,12 +174,19 @@ FAILING = frozenset(GateClass) - PASSING - EXCLUDED
 @dataclass
 class Sources:
     """Which sources name a pair: a pin with a live holder, a pin with none, a live reference,
-    and the roles the export gives it."""
+    the roles the export gives it, and the live holders of its pins."""
 
     held_pin: bool = False
     orphan_pin: bool = False
     referenced: bool = False
     roles: frozenset[Role] = frozenset()
+    pin_holders: frozenset[Holder] = frozenset()
+
+    @property
+    def required_holders(self) -> frozenset[Holder]:
+        """The holders whose live `hold` rows keep the pair for its citers: the live holders
+        of its pins, else `CITED_FRAMES_HOLDER`."""
+        return self.pin_holders if self.held_pin else frozenset({CITED_FRAMES_HOLDER})
 
     @property
     def export_only(self) -> bool:
@@ -213,6 +258,7 @@ def cited_sources(
         holders, _ = pin_holders(pin, gone=gone)
         if holders:
             named.held_pin = True
+            named.pin_holders = named.pin_holders | frozenset(holders)
         else:
             named.orphan_pin = True
     for pair in references:
@@ -231,10 +277,12 @@ def classify(
     snapshots: SnapshotReader,
     pinned: NamedReads,
     working: NamedReads,
+    ai_frames: NamedReads,
 ) -> Judged:
     """The class of `pair`, which `named` sources cite, as the module docstring states.
-    `snapshots` reads the v1 records, `pinned` the pinned bucket and `working` the working
-    bucket. A judgement that raises is logged and classed `error`."""
+    `snapshots` reads the v1 records, `pinned` the pinned bucket, `working` the working
+    bucket and `ai_frames` `ai`'s frame bucket. A judgement that raises is logged and classed
+    `error`."""
     spec_id, content_version = pair
     try:
         gate_class, detail = _judge(
@@ -245,6 +293,7 @@ def classify(
             snapshots=snapshots,
             pinned=pinned,
             working=working,
+            ai_frames=ai_frames,
         )
     except _Classed as classed:
         gate_class, detail = classed.gate_class, classed.detail
@@ -260,12 +309,14 @@ def cited_frames_gate(
     snapshots: SnapshotReader,
     pinned: NamedReads,
     working: NamedReads,
+    ai_frames: NamedReads,
     missing_components: Callable[[Sequence[str]], Collection[str]],
     references: Iterable[FramePair],
     export: ConversationExport,
 ) -> CitedGate:
     """Class every pair of the inventory (`classify`). `snapshots` reads the v1 records,
-    `pinned` the pinned bucket, `working` the working bucket, `missing_components` names the
+    `pinned` the pinned bucket, `working` the working bucket, `ai_frames` `ai`'s frame bucket,
+    `missing_components` names the
     component ids Presentation has no row of, `references` lists the pairs live references
     name, and `export` is the verified conversation export. A pair whose judgement raises is
     classed `error`, and the run goes on."""
@@ -278,7 +329,15 @@ def cited_frames_gate(
     )
     return CitedGate(
         judged=[
-            classify(store, pair, named, snapshots=snapshots, pinned=pinned, working=working)
+            classify(
+                store,
+                pair,
+                named,
+                snapshots=snapshots,
+                pinned=pinned,
+                working=working,
+                ai_frames=ai_frames,
+            )
             for pair, named in sources.items()
         ]
     )
@@ -293,6 +352,7 @@ def _judge(
     snapshots: SnapshotReader,
     pinned: NamedReads,
     working: NamedReads,
+    ai_frames: NamedReads,
 ) -> tuple[GateClass, str]:
     """The class of one pair and its evidence.
 
@@ -308,9 +368,10 @@ def _judge(
         target_withdrawal = (
             None if mapped is None else v2_versions.get_withdrawal(tx, mapped.new_version)
         )
-        target_held = mapped is not None and bool(v2_versions.live_holds(tx, mapped.new_version))
+        target_holds = frozenset() if mapped is None else _live_holders(tx, mapped.new_version)
         own = v2_versions.get_version(tx, old_id)
         own_withdrawal = None if own is None else v2_versions.get_withdrawal(tx, old_id)
+        own_holds = frozenset() if own is None else _live_holders(tx, old_id)
     if snapshots.read_revocation(spec_id, old_id) is not None:
         return GateClass.REVOKED, "the v1 version is revoked"
     if mapped is not None:
@@ -318,15 +379,24 @@ def _judge(
             mapped.new_version,
             target,
             target_withdrawal,
-            held=target_held,
+            holds=target_holds,
+            required=named.required_holders,
             pinned=pinned,
             working=working,
             now=now,
         )
     if own is not None and own.dataset_id == spec_id:
-        if own_withdrawal is not None:
-            return GateClass.WITHDRAWN, f"{old_id} is withdrawn"
-        return GateClass.V2_VERSION, f"{old_id} is a version of {spec_id}"
+        return _mapped(
+            old_id,
+            own,
+            own_withdrawal,
+            holds=own_holds,
+            required=named.required_holders,
+            pinned=pinned,
+            working=working,
+            now=now,
+            unkept=GateClass.V2_VERSION,
+        )
     if named.export_only and named.roles == {Role.REQUESTED}:
         return GateClass.REQUESTED_ONLY, "only a card's write names it"
     if snapshots.read_version(spec_id, old_id) is None:
@@ -340,11 +410,20 @@ def _judge(
     if named.orphan_pin and not (named.held_pin or named.referenced or named.roles):
         return GateClass.HOLDER_GONE, "every component that made its pins is gone"
     locations = snapshots.read_artifact_locations(spec_id, old_id)
-    if named.export_only and not any(
-        location.tier == Tier.pinned.value or not working_tier_expired(location.stored_at, now=now)
-        for location in locations
+    if (
+        named.export_only
+        and not any(
+            location.tier == Tier.pinned.value
+            or not working_tier_expired(location.stored_at, now=now)
+            for location in locations
+        )
+        and not ai_frames.exists(ai_frame_object_name(spec_id, old_id))
     ):
-        return GateClass.AGED_OUT, "no location of its v1 record is servable today"
+        return (
+            GateClass.AGED_OUT,
+            f"no location of its v1 record is servable today and gs://{ai_frames.bucket} has "
+            "no frame of it",
+        )
     try:
         location, _ = pinned_frame(locations, pinned)
     except PinSkipped:
@@ -360,40 +439,61 @@ def _mapped(
     row: v2_versions.Version | None,
     withdrawal: v2_versions.Withdrawal | None,
     *,
-    held: bool,
+    holds: frozenset[Holder],
+    required: frozenset[Holder],
     pinned: NamedReads,
     working: NamedReads,
     now: datetime,
+    unkept: GateClass = GateClass.IMPORTED,
 ) -> tuple[GateClass, str]:
-    """The class of a pair whose pinned map row names `version_id`, with its row, withdrawal
-    and whether it has a live `hold` row."""
+    """The class of a pair judged by the version `version_id`, with its row, its effective
+    withdrawal, the holders of its live `hold` rows and the holders the pair's citers need.
+    An unkept servable version is `unkept`: `imported` for a pinned map row's target,
+    `v2_version` for the pair's own version."""
     if row is None:
         return GateClass.MAPPING_CONFLICT, f"the pinned map names {version_id}, which has no row"
     if withdrawal is not None:
         return GateClass.WITHDRAWN, f"{version_id} is withdrawn"
-    if not v2_versions.serves_cited(row, withdrawn=False, held=held, now=now):
+    if not v2_versions.serves_cited(row, withdrawn=False, held=bool(holds), now=now):
         if row.kept_at is not None:
             return (
                 GateClass.KEPT_EXPIRED,
                 f"{version_id} is kept with no live hold and past its expiry",
             )
         return GateClass.EXPIRED, f"{version_id} is unkept and past its expiry"
-    if row.kept_at is not None:
-        return _objects_present(row, pinned) or (GateClass.KEPT, f"{version_id} is kept")
-    return _objects_present(row, working) or (
-        GateClass.IMPORTED,
-        f"{version_id} is stored unkept",
+    if row.kept_at is None:
+        return _objects_present(row, working) or (unkept, f"{version_id} is stored unkept")
+    if missing := _objects_present(row, pinned):
+        return missing
+    if lacking := sorted(f"{holder.kind}:{holder.id}" for holder in required - holds):
+        return (
+            GateClass.KEPT_UNHELD,
+            f"{version_id} is kept with no live hold of {', '.join(lacking)}",
+        )
+    return GateClass.KEPT, f"{version_id} is kept"
+
+
+def _live_holders(tx: Transaction, version_id: str) -> frozenset[Holder]:
+    return frozenset(
+        Holder(kind=hold.holder_kind, id=hold.holder_id)
+        for hold in v2_versions.live_holds(tx, version_id)
+    )
+
+
+def missing_objects(row: v2_versions.Version, bucket: NamedReads) -> list[str]:
+    """The names of the files of `row` a read needs (`READ_FORMATS`) that `bucket` has no
+    object under, a tombstone reading as none, sorted."""
+    return sorted(
+        recorded.object_name
+        for format_, recorded in row.files.items()
+        if format_ in READ_FORMATS and not bucket.exists(recorded.object_name)
     )
 
 
 def _objects_present(row: v2_versions.Version, bucket: NamedReads) -> tuple[GateClass, str] | None:
-    """`objects_missing` with the names when `bucket` lacks an object `row.files` records,
-    a tombstone reading as absent, else `None`."""
-    missing = sorted(
-        recorded.object_name
-        for recorded in row.files.values()
-        if not bucket.exists(recorded.object_name)
-    )
+    """`objects_missing` with the names when `bucket` lacks an object a read of `row` needs
+    (`missing_objects`), else `None`."""
+    missing = missing_objects(row, bucket)
     if not missing:
         return None
     return GateClass.OBJECTS_MISSING, f"gs://{bucket.bucket} has no object {', '.join(missing)}"
@@ -417,8 +517,9 @@ def cited_frames_gate_command(
     sha256: str,
     references: Callable[[DatasetStore], Iterable[FramePair]],
 ) -> int:
-    """Run `cited_frames_gate` over the runtime store, the pinned bucket, the conversation
-    export `conversation_export` in `ai`'s frame bucket `ai_bucket`, verified against `sha256`,
+    """Run `cited_frames_gate` over the runtime store, the two artefact buckets, `ai`'s frame
+    bucket `ai_bucket`, the conversation export `conversation_export` in that bucket, verified
+    against `sha256`,
     and Presentation's store, from which `references` reads the pairs of live references
     (`references.reference_pairs`, which the CLI passes). Writes one
     `datasets_cited_frame_failing` `WARNING` line per failing pair with its class and evidence,
@@ -469,6 +570,7 @@ def cited_frames_gate_command(
                 snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
                 pinned=artifacts.named_objects(Tier.pinned),
                 working=artifacts.named_objects(Tier.working),
+                ai_frames=GcsNamedObjects(client=client, bucket=ai_bucket),
                 missing_components=lambda ids: presentation.list_orphaned_presentation_references(
                     referenced_component_ids=ids
                 ),
@@ -515,16 +617,22 @@ def cited_frames_gate_command(
 
 
 __all__ = [
+    "AI_FRAME_PREFIX",
+    "CITED_FRAMES_HOLDER",
     "EXCLUDED",
     "FAILING",
     "PASSING",
+    "READ_FORMATS",
+    "RECOVERABLE",
     "CitedGate",
     "FramePair",
     "GateClass",
     "Judged",
     "Sources",
+    "ai_frame_object_name",
     "cited_frames_gate",
     "cited_frames_gate_command",
     "cited_sources",
     "classify",
+    "missing_objects",
 ]
