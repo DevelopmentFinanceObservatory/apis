@@ -99,6 +99,7 @@ from dfo_apis.datasets.runtime.config import (
 )
 from dfo_apis.datasets.runtime.generation import enter_shared_generation, register_place_scope_memo
 from dfo_apis.datasets.runtime.profile_breadth import open_profile_breadth
+from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.operations.jobs import (
     INTERNAL_ERROR,
     JOB_ID_PREFIX,
@@ -287,6 +288,13 @@ class RetryQueueSettings(BaseSettings):
             raise DatasetsConfigError(str(exc)) from exc
 
 
+def _live_build_services(
+    *, store: DatasetStore, artifact_store: LiveArtifactStore
+) -> BuildServices:
+    """The dataset store and the working bucket a v2 build writes to."""
+    return BuildServices(store=store, objects=artifact_store.named_objects(Tier.working))
+
+
 def _bearer_token(request: Request) -> str | None:
     header = request.headers.get("authorization", "")
     if not header.startswith("Bearer "):
@@ -341,6 +349,7 @@ def build_worker_app(
     release: ReleaseService | None = None,
     job_store: JobStore | None = None,
     job_runners: Mapping[JobKind, JobRunner] = JOB_RUNNERS,
+    build_services: BuildServices | None = None,
 ) -> FastAPI:
     """Builds the worker app, resolving omitted dependencies in its lifespan.
 
@@ -363,8 +372,10 @@ def build_worker_app(
     `datasets_memory_limit_unknown` line where the limit is unknown.
 
     A task for a `job_` id runs a v2 job: the route claims it through `job_store`
-    (`LiveJobStore.claim`) and runs the entry point `job_runners` names for its kind. `job_store`
-    defaults to a `LiveJobStore` on the lifespan's store.
+    (`LiveJobStore.claim`) and runs the entry point `job_runners` names for its kind, under the
+    catalogue and release a v1 run binds, with the run's deps and `build_services`. `job_store`
+    defaults to a `LiveJobStore` on the lifespan's store, and `build_services` to that store
+    and the working bucket of the lifespan's artefact store (`LiveArtifactStore.named_objects`).
     """
     _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
     _settings.one_holder_fold_max_rows()
@@ -382,6 +393,8 @@ def build_worker_app(
     _retry_client: RetryTaskClient | None = retry_client
     _operation_store: OperationStore | None = operation_store
     _job_store: JobStore | None = job_store
+    _build_services: BuildServices | None = build_services
+    _make_build_services: Callable[[], BuildServices] | None = None
     _deps: DefinitionDeps | None = deps
     _deps_for_index: partial[DefinitionDeps] | None = None
     _oidc_verifier: OidcVerifier = (
@@ -395,7 +408,8 @@ def build_worker_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        nonlocal _operation_store, _job_store, _deps, _deps_for_index, _worker_url
+        nonlocal _operation_store, _job_store, _deps, _deps_for_index, _worker_url, _build_services
+        nonlocal _make_build_services
         nonlocal _worker_invoker_service_account, _retry_client
         async with AsyncExitStack() as stack:
             pool_opened_here = False
@@ -513,6 +527,12 @@ def build_worker_app(
                     # Parsed now, so a missing or malformed index fails startup.
                     with bound_served_release(_release):
                         get_index()
+                    if _build_services is None:
+                        # The working bucket's handle is made at a job's first run, so
+                        # startup does not touch the artefact store.
+                        _make_build_services = partial(
+                            _live_build_services, store=store, artifact_store=artifact_store
+                        )
                     _deps_for_index = live_deps_factory(
                         store=store,
                         graph=graph,
@@ -681,8 +701,13 @@ def build_worker_app(
         finds the job terminal or moved to a later submission answers 200, so the task stops.
         One inside another attempt's lease answers 409. An entry point that raises answers
         500 and leaves its lease to lapse."""
-        if _job_store is None:
-            return JSONResponse({"detail": "no job store"}, status_code=503)
+        nonlocal _build_services
+        if _build_services is None and _make_build_services is not None:
+            with _lock:
+                if _build_services is None:
+                    _build_services = _make_build_services()
+        if _job_store is None or _build_services is None:
+            return JSONResponse({"detail": "no job store or build services"}, status_code=503)
         job = _job_store.claim(job_id, submission_count=submission_count)
         if job is None:
             current = _job_store.get(job_id)
@@ -710,7 +735,21 @@ def build_worker_app(
             job.attempt_count,
         )
         try:
-            await asyncio.to_thread(runner, job=job, job_store=_job_store)
+            # One catalogue version and one release serve the whole build. `to_thread`
+            # includes the bindings.
+            with bound_catalogue(_catalogue.snapshot()), bound_served_release(_release):
+                if _deps is not None:
+                    run_deps = _deps
+                else:
+                    assert _deps_for_index is not None
+                    run_deps = _deps_for_index(code_index=get_index())
+                await asyncio.to_thread(
+                    runner,
+                    job=job,
+                    job_store=_job_store,
+                    deps=run_deps,
+                    services=_build_services,
+                )
         except Exception:
             logger.exception("Datasets worker: job %r crashed unexpectedly", job_id)
             return JSONResponse({"detail": "unexpected worker failure"}, status_code=500)

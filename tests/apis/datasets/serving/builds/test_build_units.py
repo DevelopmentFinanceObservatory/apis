@@ -1,0 +1,259 @@
+"""The v2 `cv_` (`builds.version_id`), the files a build attempt writes (`builds.files`) through
+the GCS create-only writer (`stores.artifacts.named`), a job's progress writes
+(`builds.build.JobProgress`) and the problem a refused job stores (`v2_jobs.job_problem`)."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import time
+from collections.abc import Mapping
+from datetime import UTC, datetime
+
+import pyarrow.parquet as pq
+import pytest
+from dfo_frame_grammar import mint_content_version, stream_frame_sha256
+
+from dfo_apis.datasets.doors.worker.v2_jobs import job_problem
+from dfo_apis.datasets.serving.builds.build import JobProgress
+from dfo_apis.datasets.serving.builds.files import write_version_files
+from dfo_apis.datasets.serving.builds.version_id import base_version_id
+from dfo_apis.datasets.serving.operations.jobs import Job
+from dfo_apis.stores.artifacts.named import GcsNamedObjects, ObjectNameTaken
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
+from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
+from tests.apis.datasets._frame_chunks import frame_chunks_of
+from tests.apis.stores.artifacts.conftest import FakeGCSClient
+
+_COLUMNS = ("stat_var", "recipient", "time_period", "value", "unit", "provenance")
+_ROWS = [
+    ("dcid:SV_A", recipient, year, 1.0 + at, "USD", "p1")
+    for at, recipient in enumerate(("country/ETH", "country/KEN"))
+    for year in ("2021", "2022")
+]
+_DATASET = "spec_" + "d" * 32
+_OTHER = "spec_" + "e" * 32
+
+
+def _rows_sha256(chunks: list[list[tuple]]) -> str:
+    return stream_frame_sha256(frame_chunks_of(_COLUMNS, chunks)())
+
+
+class TestVersionId:
+    def test_the_same_rows_of_one_dataset_have_one_id_however_they_are_chunked(self):
+        whole = base_version_id(dataset_id=_DATASET, rows_sha256=_rows_sha256([_ROWS]))
+        chunked = base_version_id(
+            dataset_id=_DATASET, rows_sha256=_rows_sha256([_ROWS[:1], _ROWS[1:]])
+        )
+
+        assert whole == chunked
+        assert whole.startswith("cv_") and len(whole) == 35
+
+    def test_another_dataset_or_other_rows_have_another_id(self):
+        digest = _rows_sha256([_ROWS])
+        other_rows = _rows_sha256([[*_ROWS[:-1], (*_ROWS[-1][:3], 9.0, "USD", "p1")]])
+        ids = {
+            base_version_id(dataset_id=_DATASET, rows_sha256=digest),
+            base_version_id(dataset_id=_OTHER, rows_sha256=digest),
+            base_version_id(dataset_id=_DATASET, rows_sha256=other_rows),
+        }
+
+        assert len(ids) == 3
+
+    def test_a_v2_id_never_equals_the_v1_content_version_of_the_same_rows(self):
+        digest = _rows_sha256([_ROWS])
+
+        assert base_version_id(dataset_id=_DATASET, rows_sha256=digest) != (
+            mint_content_version(frame_sha256=digest)
+        )
+
+    def test_the_preimage_is_pinned(self):
+        """A change to the preimage moves every stored id, so the value is fixed here."""
+        preimage = (
+            b'{"dataset":"spec_'
+            + b"d" * 32
+            + b'","identity_version":"cv3","rows_sha256":"'
+            + b"0" * 64
+            + b'"}'
+        )
+
+        assert base_version_id(dataset_id=_DATASET, rows_sha256="0" * 64) == (
+            "cv_" + hashlib.sha256(preimage).hexdigest()[:32]
+        )
+
+    @pytest.mark.parametrize(
+        ("dataset", "digest"), [(_DATASET, "A" * 64), (_DATASET, "0" * 63), ("cv_x", "0" * 64)]
+    )
+    def test_a_malformed_input_is_refused(self, dataset, digest):
+        with pytest.raises(ValueError):
+            base_version_id(dataset_id=dataset, rows_sha256=digest)
+
+
+class TestFiles:
+    def test_an_attempt_writes_the_canonical_parquet_and_csv_under_its_own_names(self):
+        client = FakeGCSClient()
+        objects = GcsNamedObjects(client=client, bucket="working")  # ty: ignore[invalid-argument-type]
+
+        chunks = frame_chunks_of(_COLUMNS, [_ROWS[:2], _ROWS[2:]])
+        columns = next(chunks()).columns
+
+        files = write_version_files(
+            chunks,
+            version_id="cv_" + "a" * 32,
+            job_id="job_1",
+            attempt=2,
+            objects=objects,
+        )
+
+        stored = client.bucket("working").objects
+        prefix = "cv_" + "a" * 32 + "/job_1.2/"
+        assert {f: file.object_name for f, file in files.items()} == {
+            "parquet": prefix + "canonical.parquet",
+            "csv": prefix + "data.csv",
+        }
+        for file in files.values():
+            data = stored[file.object_name]
+            assert (file.bytes, file.sha256) == (len(data), hashlib.sha256(data).hexdigest())
+        table = pq.read_table(io.BytesIO(stored[prefix + "canonical.parquet"]))
+        # One column per axis, as the frame has them, and no label column.
+        assert tuple(table.column_names) == columns
+        assert not any(column.endswith("_name") for column in columns)
+        assert table.num_rows == len(_ROWS)
+        header, *lines = stored[prefix + "data.csv"].decode().splitlines()
+        assert header == ",".join(columns)
+        assert len(lines) == len(_ROWS)
+
+    def test_a_taken_name_raises_and_keeps_the_first_bytes(self):
+        client = FakeGCSClient()
+        objects = GcsNamedObjects(client=client, bucket="working")  # ty: ignore[invalid-argument-type]
+        with objects.create("a/b.csv", content_type="text/csv") as sink:
+            sink.write(b"first")
+
+        with (
+            pytest.raises(ObjectNameTaken),
+            objects.create("a/b.csv", content_type="text/csv") as sink,
+        ):
+            sink.write(b"second")
+
+        assert client.bucket("working").objects == {"a/b.csv": b"first"}
+
+    def test_a_block_that_raises_stores_nothing(self):
+        client = FakeGCSClient()
+        objects = GcsNamedObjects(client=client, bucket="working")  # ty: ignore[invalid-argument-type]
+
+        with (
+            pytest.raises(RuntimeError),
+            objects.create("a/b.csv", content_type="text/csv") as sink,
+        ):
+            sink.write(b"partial")
+            raise RuntimeError("the build failed mid-write")
+
+        assert client.bucket("working").objects == {}
+
+
+_T0 = datetime(2026, 12, 14, 9, tzinfo=UTC)
+
+
+def _job() -> Job:
+    return Job(
+        id="job_1",
+        kind="build",
+        dataset=_DATASET,
+        fingerprint="f" * 64,
+        mode="latest",
+        build_rule="r1",
+        state="running",
+        estimate=Estimate(rows=500, requests=1),
+        rows_written=0,
+        memory_fraction=None,
+        attempt_count=3,
+        oom_attempts=0,
+        claimed_at=_T0,
+        lease_seconds=120,
+        final_delivery=False,
+        submission_count=0,
+        dispatched_at=None,
+        submitted_at=_T0,
+        priority="foreground",
+        caller=None,
+        inputs=None,
+        problem=None,
+        result_version=None,
+        created_at=_T0,
+        updated_at=_T0,
+        read_at=_T0,
+    )
+
+
+class _ProgressStore:
+    def __init__(self, *, owns: bool) -> None:
+        self.owns = owns
+        self.writes: list[Mapping[str, object]] = []
+
+    def progress(self, id: str, **written: object) -> Job | None:
+        self.writes.append({"id": id, **written})
+        return _job() if self.owns else None
+
+
+class TestJobProgress:
+    def test_a_write_records_rows_the_estimate_and_memory_under_the_attempt(self):
+        store = _ProgressStore(owns=True)
+        progress = JobProgress(job=_job(), job_store=store, memory=lambda: 0.5)  # ty: ignore[invalid-argument-type]
+        progress.estimate(800)
+        progress.add(120)
+
+        progress.write()
+
+        assert store.writes == [
+            {
+                "id": "job_1",
+                "attempt": 3,
+                "rows_written": 120,
+                "rows_estimated": 800,
+                "memory_fraction": 0.5,
+            }
+        ]
+        assert not progress.cancelled
+
+    def test_a_write_the_fence_refuses_cancels_the_build(self):
+        progress = JobProgress(job=_job(), job_store=_ProgressStore(owns=False))  # ty: ignore[invalid-argument-type]
+
+        progress.write()
+
+        with pytest.raises(MaterialisationCancelled):
+            progress.add(1)
+
+    def test_the_writer_renews_the_lease_without_new_rows(self):
+        store = _ProgressStore(owns=True)
+        progress = JobProgress(job=_job(), job_store=store, interval=0.01, memory=lambda: 0.0)  # ty: ignore[invalid-argument-type]
+
+        with progress.writing():
+            while len(store.writes) < 3:
+                time.sleep(0.005)
+
+        assert {write["rows_written"] for write in store.writes} == {0}
+
+
+class TestJobProblem:
+    def test_a_classified_refusal_keeps_its_status_code_and_cause(self):
+        spec = ProblemSpec(
+            status=503,
+            code="upstream_version_changed",
+            retryable=True,
+            detail="The source changed.",
+            cause=Cause(code="release_moved"),
+        )
+
+        assert job_problem(spec) == {
+            "status": 503,
+            "code": "upstream_version_changed",
+            "action": "retry",
+            "detail": "The source changed.",
+            "cause": "release_moved",
+        }
+
+    def test_a_deterministic_refusal_asks_for_a_fix(self):
+        spec = ProblemSpec(status=422, code="over_ceiling", retryable=False)
+
+        assert job_problem(spec)["action"] == "fix"

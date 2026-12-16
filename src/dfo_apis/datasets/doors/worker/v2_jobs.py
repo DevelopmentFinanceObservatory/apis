@@ -1,12 +1,18 @@
 """The worker's entry points for v2 jobs, one per job kind.
 
 The worker route (`doors.worker.app`) claims a `job_` row through `LiveJobStore.claim` and runs
-the entry point `JOB_RUNNERS` names for the row's `kind` in a thread, with the claimed job and
-the store. An entry point writes the job's progress and its terminal state under the claim's
-attempt. An exception it raises leaves the lease to lapse, and the job's recovery
+the entry point `JOB_RUNNERS` names for the row's `kind` in a thread, under one bound catalogue
+and graph release, with the claimed job, the store, the run's `DefinitionDeps` and the build's
+`BuildServices`. An entry point writes the job's progress and its terminal state under the
+claim's attempt. An exception it raises leaves the lease to lapse, and the job's recovery
 (`operations.dispatch.claim_and_dispatch_job`) settles it.
 
-No v2 build runs yet: `run_build_job` fails the job with `internal_error`.
+`run_build_job` resolves the job's dataset to its served definition and requests as a
+retrieval does (`minting.definition.resolve_spec_requests`), then builds and publishes its
+version (`builds.build.build_and_publish`), writing progress every
+`build.PROGRESS_WRITE_SECONDS`. A refusal fails the job with the problem the synchronous call
+would answer (`job_problem` of `classify_definition_exception`), an unclassified failure with
+`internal_error`. An attempt that lost its job stops at its next chunk and writes nothing more.
 """
 
 from __future__ import annotations
@@ -15,22 +21,110 @@ import logging
 from collections.abc import Mapping
 from typing import Protocol
 
+from dfo_apis.datasets.doors.minting.definition import (
+    classify_definition_exception,
+    resolve_spec_requests,
+)
+from dfo_apis.datasets.serving.builds.build import BuildServices, JobProgress, build_and_publish
+from dfo_apis.datasets.serving.builds.publication import Refused, Superseded
 from dfo_apis.datasets.serving.operations.jobs import INTERNAL_ERROR, Job, JobKind, JobStore
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
+from dfo_data_tools.platform.wire.problem import ProblemSpec, log_problem
 
 logger = logging.getLogger(__name__)
 
 
 class JobRunner(Protocol):
-    def __call__(self, *, job: Job, job_store: JobStore) -> None: ...
+    def __call__(
+        self, *, job: Job, job_store: JobStore, deps: DefinitionDeps, services: BuildServices
+    ) -> None: ...
 
 
-def run_build_job(*, job: Job, job_store: JobStore) -> None:
-    """Builds the version a `build` job asks for. No v2 build exists yet, so the job fails
-    with `internal_error` under its attempt."""
-    logger.error("Datasets job %r: no v2 build is available; failing the job", job.id)
-    job_store.fail(job.id, attempt=job.attempt_count, problem=INTERNAL_ERROR)
+def job_problem(spec: ProblemSpec) -> Mapping[str, object]:
+    """The problem body a job stores for a classified refusal: its status, code and detail,
+    with action `retry` for a retryable refusal and `fix` otherwise, and the cause code where
+    the refusal has one."""
+    problem: dict[str, object] = {
+        "status": spec.status,
+        "code": spec.code,
+        "action": "retry" if spec.retryable else "fix",
+        "detail": spec.detail if spec.detail is not None else "The build was refused.",
+    }
+    if spec.cause is not None:
+        problem["cause"] = spec.cause.code
+    return problem
+
+
+def run_build_job(
+    *, job: Job, job_store: JobStore, deps: DefinitionDeps, services: BuildServices
+) -> None:
+    """Builds and publishes the version a claimed `build` job asks for, as the module
+    docstring describes."""
+    progress = JobProgress(job=job, job_store=job_store)
+    try:
+        with progress.writing():
+            stored, requests = resolve_spec_requests(spec_id=job.dataset, deps=deps)
+            outcome = build_and_publish(
+                job=job,
+                stored=stored,
+                requests=requests,
+                deps=deps,
+                services=services,
+                progress=progress,
+            )
+    except MaterialisationCancelled:
+        logger.warning(
+            "Datasets job %r: attempt %d lost the job to another attempt; it stops here",
+            job.id,
+            job.attempt_count,
+        )
+        return
+    except Exception as exc:
+        _fail(job, job_store=job_store, exc=exc)
+        return
+    if isinstance(outcome, Superseded):
+        logger.warning(
+            "Datasets job %r: attempt %d built %s after another attempt took the job; its "
+            "files are orphans",
+            job.id,
+            job.attempt_count,
+            outcome.version_id,
+        )
+    elif isinstance(outcome, Refused):
+        logger.info(
+            "Datasets job %r: the publication check refused %s (%s)",
+            job.id,
+            outcome.version_id,
+            outcome.problem["code"],
+        )
+    else:
+        logger.info(
+            "Datasets job %r: attempt %d published %s",
+            job.id,
+            job.attempt_count,
+            outcome.version_id,
+        )
+
+
+def _fail(job: Job, *, job_store: JobStore, exc: Exception) -> None:
+    """Fail the job with the problem a synchronous retrieval of its dataset would answer."""
+    try:
+        with bound_registry_endpoint("datasets.mint"):
+            spec = classify_definition_exception(exc)
+    except Exception:
+        logger.exception("Datasets job %r: classifying its failure %r raised", job.id, exc)
+        spec = None
+    if spec is None:
+        logger.error("Datasets job %r: the build failed", job.id, exc_info=exc)
+        problem = INTERNAL_ERROR
+    else:
+        log_problem(spec, exc, logger=logger, context="datasets")
+        problem = job_problem(spec)
+    job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
 
 
 JOB_RUNNERS: Mapping[JobKind, JobRunner] = {"build": run_build_job}
 
-__all__ = ["JOB_RUNNERS", "JobRunner", "run_build_job"]
+__all__ = ["JOB_RUNNERS", "JobRunner", "job_problem", "run_build_job"]

@@ -1,0 +1,162 @@
+"""Doubles for v2 build tests: the build core's deps over a fake graph and SDMX feed, with the
+registry and spec reader on a live store, a bucket kept in a directory so a killed process's
+objects outlive it, and an artefact store that refuses every call, so a build that touched v1
+storage fails."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from datetime import timedelta
+from pathlib import Path
+from typing import BinaryIO
+
+import httpx
+
+from dfo_apis.datasets.identities.adapter import build_identity_document
+from dfo_apis.datasets.identities.shape import resolve_shape
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.wire.models.mint import Scope
+from dfo_apis.stores.artifacts.named import ObjectNameTaken
+from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
+    _CSV_BODY,
+    _FACET,
+    _STAT_VAR,
+    _STAT_VAR_REF,
+    _coverage_service,
+)
+
+REFRESH_DATE = "2026-10-07"
+LABELS = {"OECD_DAC2A": "OECD DAC2a", "country/KEN": "Kenya"}
+
+
+class NoV1Artifacts:
+    """An artefact store every call of which fails the test: a v2 build writes none."""
+
+    def __getattr__(self, name: str) -> object:
+        raise AssertionError(f"the v2 build called the v1 artefact store's {name!r}")
+
+
+def sdmx() -> SdmxClient:
+    return SdmxClient(
+        base_url="https://datacommons.one.org/core/api",
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(
+                200,
+                text=_CSV_BODY,
+                headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
+            )
+        ),
+    )
+
+
+def graph(labels: Mapping[str, str] = LABELS) -> FakeMintGraphReader:
+    return FakeMintGraphReader(
+        arcs={
+            _STAT_VAR: {
+                "typeOf": ("StatisticalVariable",),
+                "observationProperties": ("recipient",),
+                "measuredProperty": ("amount",),
+            },
+            "OECD_DAC2A": {"lastDataRefreshDate": (REFRESH_DATE,)},
+        },
+        facets={(_STAT_VAR, "country/KEN"): [_FACET]},
+        labels=dict(labels),
+    )
+
+
+def build_deps(store: DatasetStore, *, labels: Mapping[str, str] = LABELS) -> DefinitionDeps:
+    """The deps a worker build reads, with the registry and spec reader on `store` and every
+    v1 writer left at its null default."""
+    reader = graph(labels)
+    return DefinitionDeps(
+        registry=LiveSpecRegistry(store=store),
+        spec_reader=LiveSpecReader(store=store),
+        graph=reader,
+        sdmx=sdmx(),
+        artifact_store=NoV1Artifacts(),  # ty: ignore[invalid-argument-type]
+        materialiser_build="test-build",
+        capability_version="dset_test",
+        ceiling=1_000_000,
+        member_concurrency=4,
+        enumerator=MemberEnumerator(),
+        enrichment=EnrichmentLookup(reader),
+        code_index=get_index(),
+        rate_cache=RateTableCache(),
+        coverage=_coverage_service(),
+        head_recheck_interval=timedelta(0),
+        head_max_age=timedelta(0),
+    )
+
+
+def register_definition(deps: DefinitionDeps) -> str:
+    """Register the definition a `statvar_set` mint of `_STAT_VAR_REF` registers, and return
+    its `spec_` id."""
+    scope = Scope.model_validate(
+        {
+            "entities": {"recipient": ["country/KEN"]},
+            "facets": {
+                "provenance": {"ref": "OECD_DAC2A"},
+                "measurementMethod": {"ref": "GrantEquivalent"},
+                "unit": {"ref": "USD"},
+            },
+        }
+    )
+    shape = resolve_shape(_STAT_VAR_REF, graph=deps.graph)
+    recomputed = recompute_identity(build_identity_document(shape, scope=scope, graph=deps.graph))
+    deps.registry.register_definition(
+        identity_definition=recomputed.identity,
+        schema_version=1,
+        supplied_spec_id=recomputed.spec_id,
+    )
+    return recomputed.spec_id
+
+
+class DirectoryObjects:
+    """`NamedObjects` kept as files under `root`: an object lands by a hard link from a
+    temporary file, which fails when the name exists, so a write is create-only and a process
+    killed mid-write leaves no object."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    @property
+    def bucket(self) -> str:
+        return "working"
+
+    @contextmanager
+    def create(self, object_name: str, *, content_type: str) -> Generator[BinaryIO]:
+        target = self.root / object_name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_name(f"{target.name}.part-{os.getpid()}")
+        try:
+            with temporary.open("wb") as sink:
+                yield sink
+            try:
+                os.link(temporary, target)
+            except FileExistsError as exc:
+                raise ObjectNameTaken(bucket=self.bucket, object_name=object_name) from exc
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def names(self) -> list[str]:
+        return sorted(
+            str(path.relative_to(self.root))
+            for path in self.root.rglob("*")
+            if path.is_file() and ".part-" not in path.name
+        )
+
+    def sha256(self, object_name: str) -> str:
+        return hashlib.sha256((self.root / object_name).read_bytes()).hexdigest()
