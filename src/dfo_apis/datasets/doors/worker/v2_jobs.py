@@ -54,7 +54,7 @@ before it computes. A `rebuild:cv_...` job reads the inputs, the latest period a
 
 `tree_estimate` is the cost route 8 admits a build by, in rows and source requests: a base
 dataset's estimate (`admission.sync_estimate`), or for a derived dataset the sum over its
-inputs, through nested derived inputs. A followed input counts its own `tree_estimate`. A fixed
+inputs, through nested derived inputs. A followed input counts its `tree_estimate`. A fixed
 input counts the rows its stored facts record (`facts["coverage"]["rows"]`) and no requests,
 or, once expired, the larger of those rows and its dataset's `tree_estimate`, with that
 estimate's requests, since the build rebuilds it. A fixed input with no row, or whose unexpired
@@ -322,7 +322,7 @@ def _run_build(
         if recorded is None or recorded.dataset_id != job.dataset:
             job_store.fail(job.id, attempt=job.attempt_count, problem=VERSION_GONE)
             return
-        # Publication repairs the files of an unexpired row only; an expired one is refreshed.
+        # Publication repairs the files of an unexpired row only. An expired one is refreshed.
         repairable = recorded.expires_at is None or recorded.expires_at > read_at
     progress = JobProgress(job=job, job_store=job_store)
     try:
@@ -519,7 +519,7 @@ def _derived_outcome(
 def _waited_job_settled(job: Job, *, job_store: JobStore, services: BuildServices) -> bool:
     """Whether the attempt of `job`, resumed while it waits on `job.waiting_on`, goes on. A
     failed waited job fails `job` with its problem and a live one defers `job` again, and
-    both answer `False`; a succeeded or absent one answers `True`."""
+    both answer `False`. A succeeded or absent one answers `True`."""
     assert job.waiting_on is not None
     waited = job_store.get(job.waiting_on)
     if waited is None or waited.status == "succeeded":
@@ -534,7 +534,7 @@ def _waited_job_settled(job: Job, *, job_store: JobStore, services: BuildService
 def _defer(job: Job, input_job: str, *, job_store: JobStore, services: BuildServices) -> None:
     """Put `job` back on the queue waiting on `input_job` (`LiveJobStore.defer`), and
     dispatch it at once when `input_job` finished before the deferral committed, since that
-    finish found no waiter."""
+    finish did not find a waiter."""
     logger.info(
         "Datasets job %r: input job %r is building; the job goes back on the queue",
         job.id,

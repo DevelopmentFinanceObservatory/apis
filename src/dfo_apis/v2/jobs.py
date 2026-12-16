@@ -155,7 +155,7 @@ def wait_deadline(seconds: float) -> float:
 async def wait_for_job(runtime: DatasetsRuntime, job: Job, *, deadline: float) -> Job:
     """`job` as it stands once it ends or the `time.monotonic` `deadline` passes, read every
     `POLL_SECONDS`. No read starts at or past the deadline, and a read with its recovery
-    still running at it leaves `job` as last read; the read finishes in its thread."""
+    still running at it leaves `job` as last read. The read finishes in its thread."""
     while job.status in ("queued", "running"):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
