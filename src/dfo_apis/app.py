@@ -309,7 +309,7 @@ def deployed_surfaces(
 
 
 def _publish_admits(settings: DatasetsBuildSettings | None) -> Callable[[Request], bool]:
-    """Whether a request carries the Datasets principal that grants `publish`, the one `ai`
+    """Whether a request has the Datasets principal that grants `publish`, the one `ai`
     sends, read from `settings` or the environment."""
     from dfo_apis.datasets.admission.principals import Grant, Principals
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings

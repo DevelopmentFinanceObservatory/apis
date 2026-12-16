@@ -33,10 +33,10 @@ its daily count, or answering `429` with `Retry-After`. Three forms store:
 
 A new or restored definition, and an edit's `set`, have their role members and facet values
 checked against the bound release's graph before anything is stored (`check_graph_refs`, with
-the role rule the Datasets mint and route 4 refuse by): a member the graph holds no node for,
+the role rule the Datasets mint and route 4 refuse by): a member the graph has no node for,
 such as a spoken name, under any role, or a node of a kind its flow role does not take answers
 `422 invalid_role_ref` at the member, such as `/set/roles/recipient/0`, and a facet value the
-graph holds no node for answers `422 requested_option_unavailable` at its axis, such as
+graph has no node for answers `422 requested_option_unavailable` at its axis, such as
 `/set/facets/unit`.
 
 Each form stores through `builds.store_definition`, the store and registry problems route 8's
@@ -420,12 +420,12 @@ def check_graph_refs(
     request states under `pointer` (`/definition` or `/set`), that is no graph node, and the
     first role member the role rule refuses (`role_kinds.check_role_kinds`, the rule the
     Datasets mint and route 4 refuse by). A member of any role, `place` included, that the graph
-    holds no node for, such as a spoken name, is refused, and so is a node of a kind its flow
-    role does not take. A facet value, each of a `set` included, that the graph holds no node
+    has no node for, such as a spoken name, is refused, and so is a node of a kind its flow
+    role does not take. A facet value, each of a `set` included, that the graph has no node
     for, such as a frame's unit label `USD/constant/2024/donor`, is refused: no observation is
     published under it, so the engine cannot describe the dataset. A provenance the code index
     declares (a dataset, a member of one or a composite, such as the DFO layer's
-    `provenance/ONEDAC2aBilateral`, which has no graph node) is held, and so is a value the
+    `provenance/ONEDAC2aBilateral`, which has no graph node) is accepted, and so is a value the
     edit base already binds on that axis, among the facets `kept`. Refs are read under their
     node aliases, as the canonicaliser stores them, in one `typeOf` read of the bound release's
     graph. A party the code index lists and a group the membership policy knows are known
