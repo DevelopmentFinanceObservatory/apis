@@ -87,6 +87,37 @@ def test_the_service_group_answers_behind_the_platform_layers_only_when_set(
     assert client.get("/codes/request_invalid").status_code == 200
 
 
+def test_any_origin_reads_the_service_and_openapi_documents_and_the_rate_headers(
+    composed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DFO_CORS_ORIGINS", raising=False)
+    monkeypatch.setenv("DFO_V2_MOUNT_SERVICE", "true")
+    client = TestClient(composed())
+    origin = {"Origin": "https://elsewhere.example"}
+    for path in ("/v2", "/v2/openapi.json"):
+        read = client.get(path, headers=origin)
+        assert read.status_code == 200
+        assert read.headers["access-control-allow-origin"] == "*"
+        exposed = {
+            name.strip().lower()
+            for name in read.headers["access-control-expose-headers"].split(",")
+        }
+        assert {"x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-reset"} <= exposed
+        again = client.get(path, headers={**origin, "If-None-Match": read.headers["etag"]})
+        assert again.status_code == 304
+        assert again.headers["access-control-allow-origin"] == "*"
+        preflight = client.options(
+            path,
+            headers={
+                **origin,
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "if-none-match",
+            },
+        )
+        assert preflight.status_code == 200
+        assert preflight.headers["access-control-allow-origin"] == "*"
+
+
 def test_another_group_alone_leaves_the_service_routes_unmounted(
     composed, monkeypatch: pytest.MonkeyPatch
 ) -> None:

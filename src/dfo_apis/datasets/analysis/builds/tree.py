@@ -13,7 +13,9 @@ The steps become these verbs, every column named in the engine's words (`engine_
 
 - `rank`: `rank` by the input's role columns, `ascending` for `order: "asc"`, with `limit`.
   `latest` and `{"latest": -k}` read one period, `{"last": n}` the n periods to the latest,
-  summed per member, and a year that year. Every member tied at the limit stays.
+  summed per member, and a year that year. Over a span (`Lines.kind`), whose lines each have
+  one row labelled with the whole span, it reads every row with no window, so each line ranks
+  by its span's value. Every member tied at the limit stays.
 - `aggregate`: `aggregate` grouped by the `by` columns and `time_period`, by `operation`. A
   role at a level groups by the `stat_var_<role>` column its rolled-up root keeps.
 - `share`: `share_of`, or `quotient_of` for `operation: "quotient"`, keyed on `by` per the
@@ -190,6 +192,8 @@ class _Builder:
             "limit": step["limit"],
         }
         period = step["period"]
+        if source.kind == "span":
+            return arguments
         if isinstance(period, dict) and "last" in period:
             arguments["window_start"] = self._bound({"latest": 1 - period["last"]})
             arguments["window_end"] = self._bound("latest")

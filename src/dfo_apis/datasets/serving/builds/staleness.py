@@ -3,24 +3,29 @@ choice between serving the latest version and building, and publication's `Publi
 all read (`stale_reason`).
 
 The rule reads only what the stores have: the dataset row's stale mark and head observation,
-the source revisions the observation that established the head read
-(`v2_versions.head_sources`), the revision the serving release gives each source, and the
-database clock. It reads no request, so a scheduled task can ask it too.
+the source revisions the observation that established the head read, both from one statement
+(`v2_versions.get_head`), the revision the serving release gives each source, and the database
+clock. It reads no request, so a scheduled task can ask it too. A caller judges the `Head` it
+read and serves the version that head names, so freshness is always judged on the sources read
+in the same snapshot as the head they belong to.
 
 A head is stale, checked in this order, when:
 
 1. The dataset has a stale mark (`stale_at`), which a takedown and a publication whose
    source the serving release moved write.
-2. It has no observation, or its observation recorded no source revisions: no build has
-   established it, or a writer that records none moved it (`Dataset.head_sources_read_at`).
-3. The serving release read the graph later than the release the head was built under
-   (`Dataset.head_release_read_at`), and a source the head read as known by the release, a DFO
+2. It has no observation, or its observation recorded no source revisions or no release
+   activation: no build has established it, or a writer that records neither moved it
+   (`Dataset.head_sources_read_at`, `Dataset.observed_activation`).
+3. The serving release was activated after the release the head was built under: the release
+   pointer named it later (`Release.activation` against `Dataset.head_activation`), so a move
+   back to an older release counts as a move. And a source the head read as known by the release, a DFO
    source, has another revision in it (`dfo_data_tools.release.serving.service.Release.source_revision`),
    the revision of the provenances that source reads. An instance serving an older release
    judges nothing by revision, since its builds cannot move the head. An import of a provenance
    with no variable in common with them leaves the head fresh. A release without per-provenance revisions gives every source its whole import's
    digest, so the comparison is valid across releases of both kinds. A caller that knows no
-   serving release passes `None`, and the rule skips this comparison.
+   serving release passes `None`, and the rule skips this comparison, as it does for a serving
+   release with no activation.
 4. The head's window has passed since its build began reading (`head_read_at`): `DFO_WINDOW`
    when every source was known by the release, else `BASE_WINDOW`, the window of a base Data
    Commons or UN System source known by its refresh date or its age, and of a head that read
@@ -45,11 +50,15 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.v2_versions import Dataset, VersionSource
+from dfo_apis.stores.database.v2_versions import Dataset, Head, VersionSource
 from dfo_apis.stores.specs.reader import read_stored_definitions
+
+if TYPE_CHECKING:
+    from dfo_data_tools.release.serving.service import Release
 
 DFO_WINDOW = timedelta(days=7)
 BASE_WINDOW = timedelta(hours=24)
@@ -68,25 +77,32 @@ class StaleReason(StrEnum):
 
 @dataclass(frozen=True)
 class ServingRelease:
-    """The release a process serves: when it read the graph (`build.release_read_time`) and the
-    revision it gives a source (`Release.source_revision`)."""
+    """The release a process serves: the activation of the pointer that named it
+    (`Release.activation`) and the revision it gives a source (`Release.source_revision`)."""
 
-    read_at: datetime
+    activation: int | None
     revision: Callable[[str], str]
+
+    @classmethod
+    def of(cls, release: Release) -> ServingRelease:
+        return cls(activation=release.activation, revision=release.source_revision)
 
 
 def release_moved(
     sources: Sequence[VersionSource],
     *,
-    head_release_read_at: datetime,
+    head_activation: int | None,
     serving: ServingRelease | None,
 ) -> bool:
-    """Whether the serving release is later than `head_release_read_at` and gives a source
+    """Whether the serving release was activated after `head_activation` and gives a source
     `sources` read as known by the release another revision. A caller that knows no serving
-    release passes `None`, and nothing has moved."""
+    release passes `None`, and nothing has moved; nor has it under a serving release or a head
+    with no activation."""
     return (
         serving is not None
-        and serving.read_at > head_release_read_at
+        and serving.activation is not None
+        and head_activation is not None
+        and serving.activation > head_activation
         and any(
             source.known_by == "release" and source.revision != serving.revision(source.source)
             for source in sources
@@ -106,16 +122,16 @@ def stale_reason(
 
     Args:
         dataset: The dataset row, with its stale mark and head observation.
-        sources: The source revisions the head's observation read
-            (`v2_versions.head_sources`), `None` when it recorded none.
+        sources: The source revisions the head's observation read (`Head.sources`), `None`
+            when it recorded none.
         serving: The serving release, or `None` when the caller knows none.
         now: The database clock.
     """
     if dataset.stale_at is not None:
         return StaleReason.MARKED
-    if dataset.head_release_read_at is None or dataset.head_read_at is None or sources is None:
+    if dataset.observed_activation is None or dataset.head_read_at is None or sources is None:
         return StaleReason.UNOBSERVED
-    if release_moved(sources, head_release_read_at=dataset.head_release_read_at, serving=serving):
+    if release_moved(sources, head_activation=dataset.head_activation, serving=serving):
         return StaleReason.RELEASE
     if sources and all(source.known_by == "release" for source in sources):
         return None if now < dataset.head_read_at + DFO_WINDOW else StaleReason.DFO_WINDOW
@@ -124,32 +140,31 @@ def stale_reason(
 
 def dataset_stale_reason(
     tx: Transaction,
-    dataset: Dataset,
+    head: Head,
     *,
     serving: ServingRelease | None,
     now: datetime,
 ) -> StaleReason | None:
-    """Why the head of `dataset` is stale, or `None` while it is fresh: `stale_reason` over the
-    source revisions its observation read (`v2_versions.head_sources`), or for a derived head
-    its mark, its observation, then `INPUT` when an input its definition names by dataset id
-    has another latest version than the head recorded, or a stale head, as the module
-    docstring describes. Reads inside `tx`."""
-    head = (
+    """Why `head` is stale, or `None` while it is fresh: `stale_reason` over the source
+    revisions its observation read (`Head.sources`), or for a derived head its mark, its
+    observation, then `INPUT` when an input its definition names by dataset id has another
+    latest version than the head recorded, or a stale head, as the module docstring describes.
+    Reads the head's version and its inputs' heads inside `tx`."""
+    dataset = head.dataset
+    version = (
         None
         if dataset.latest_version is None
         else v2_versions.get_version(tx, dataset.latest_version)
     )
-    if head is None or not head.inputs:
-        return stale_reason(
-            dataset, v2_versions.head_sources(tx, dataset), serving=serving, now=now
-        )
+    if version is None or not version.inputs:
+        return stale_reason(dataset, head.sources, serving=serving, now=now)
     if dataset.stale_at is not None:
         return StaleReason.MARKED
-    if dataset.head_release_read_at is None or dataset.head_read_at is None:
+    if dataset.observed_activation is None or dataset.head_read_at is None:
         return StaleReason.UNOBSERVED
     for name, dataset_id in _followed_inputs(tx, dataset.dataset_id).items():
-        current = v2_versions.get_dataset(tx, dataset_id)
-        if current is None or current.latest_version != head.inputs.get(name):
+        current = v2_versions.get_head(tx, dataset_id)
+        if current is None or current.dataset.latest_version != version.inputs.get(name):
             return StaleReason.INPUT
         if dataset_stale_reason(tx, current, serving=serving, now=now) is not None:
             return StaleReason.INPUT

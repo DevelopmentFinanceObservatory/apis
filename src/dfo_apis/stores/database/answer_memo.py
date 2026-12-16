@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import json
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -18,7 +17,7 @@ from typing import Literal
 
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
-from dfo_data_tools.platform.memo import memo_deadline
+from dfo_data_tools.platform.memo import MemoRow, memo_deadline
 
 # Also bound time spent waiting for a worker, a connection and the network.
 _REQUEST_SECONDS = 0.1
@@ -31,14 +30,6 @@ def _question_hash(question: str) -> str:
     return hashlib.sha256(question.encode()).hexdigest()
 
 
-def _model_key(name: str) -> str:
-    return "model:" + hashlib.sha256(name.encode()).hexdigest()
-
-
-class _StaleObservation(Exception):
-    """Abort the whole set when even one model moved during a resolve."""
-
-
 class _MemoUnavailable(Exception):
     """Roll back a local deadline or purge conflict without discarding a healthy socket."""
 
@@ -47,65 +38,6 @@ def _check_budget(deadline: float) -> None:
     cancelled = _cancelled.get()
     if monotonic() >= deadline or (cancelled is not None and cancelled.is_set()):
         raise _MemoUnavailable
-
-
-def _observe(tx: Transaction, versions: dict[str, str], expected: dict[str, str]) -> None:
-    if not versions:
-        return
-    requested = json.dumps({_model_key(k): v for k, v in versions.items()})
-    # Use a shared lock through publication when every revision can cover
-    # a new seven-day answer. Decide for the whole set before taking any
-    # locks, so a refresh never needs to upgrade a partial set of locks.
-    locked = tx.fetch_all(
-        """
-        WITH ready AS MATERIALIZED (
-            SELECT m.key_hash, m.payload, m.expires_at
-              FROM jsonb_each_text(%s::jsonb) wanted
-              JOIN datasets.memo m ON m.key_hash = wanted.key
-             WHERE m.kind = 'model' AND m.payload = convert_to(wanted.value, 'UTF8')
-               AND m.expires_at >= now() + interval '168 hours'
-        )
-        SELECT m.payload = ready.payload AND m.expires_at >= ready.expires_at AS valid
-          FROM datasets.memo m JOIN ready USING (key_hash)
-         WHERE (SELECT count(*) FROM ready) = %s
-         ORDER BY m.key_hash FOR SHARE OF m
-        """,
-        (requested, len(versions)),
-    )
-    if locked:
-        # A concurrent revision change can commit while FOR SHARE waits.
-        if len(locked) != len(versions) or not all(row["valid"] for row in locked):
-            raise _StaleObservation
-        return
-
-    # Only question-free model metadata gets a day of headroom. It needs
-    # renewal at most once a day while the provider revision stays fixed.
-    # Acquire row locks in the same order across overlapping model sets.
-    # ON CONFLICT rechecks the winner's value after waiting for its commit.
-    _check_budget(memo_deadline.get())
-    changed = tx.fetch_all(
-        """
-        INSERT INTO datasets.memo (key_hash, kind, payload, datasets, versions_hash, expires_at)
-        SELECT key, 'model', convert_to(value, 'UTF8'), '{}', '', now() + interval '192 hours'
-          FROM jsonb_each_text(%s::jsonb)
-         ORDER BY key
-        ON CONFLICT (key_hash) DO UPDATE
-           SET payload = excluded.payload,
-               created_at = greatest(memo.created_at, excluded.created_at),
-               expires_at = greatest(memo.expires_at, excluded.expires_at)
-         WHERE memo.kind = 'model' AND (
-               memo.expires_at <= now() OR memo.payload = excluded.payload OR
-               memo.payload = convert_to(%s::jsonb ->> memo.key_hash, 'UTF8')
-         )
-        RETURNING 1
-        """,
-        (
-            requested,
-            json.dumps({_model_key(k): v for k, v in expected.items()}),
-        ),
-    )
-    if len(changed) != len(versions):
-        raise _StaleObservation
 
 
 class AnswerMemo:
@@ -172,23 +104,15 @@ class AnswerMemo:
     async def get(self, keys: tuple[str, ...]) -> bytes | None:
         """Return the first unexpired value in key order in one read."""
 
-        payload, _, _ = await self.lookup(keys)
-        return payload
+        rows, _ = await self.candidates(keys)
+        return next(iter(rows), None)
 
-    async def lookup(
-        self, keys: tuple[str, ...], *, models: tuple[str, ...] = ()
-    ) -> tuple[bytes | None, int, dict[str, str]]:
-        rows, generation, versions = await self.candidates(keys, models=models)
-        return next(iter(rows), None), generation, versions
+    async def candidates(self, keys: tuple[str, ...]) -> tuple[list[bytes], int]:
+        """Read both date variants and the purge generation in one snapshot."""
 
-    async def candidates(
-        self, keys: tuple[str, ...], *, models: tuple[str, ...] = ()
-    ) -> tuple[list[bytes], int, dict[str, str]]:
-        """Read both date variants, purge generation and model versions in one snapshot."""
-
-        def read(tx: Transaction) -> tuple[list[bytes], int, dict[str, str]]:
+        def read(tx: Transaction) -> tuple[list[bytes], int]:
             # pg8000 decodes bytea arrays one character at a time. Return scalar
-            # bytes, retaining the generation and versions even on an empty lookup.
+            # bytes, retaining the generation even on an empty lookup.
             rows = tx.fetch_all(
                 f"""
                 WITH candidates AS (
@@ -197,17 +121,12 @@ class AnswerMemo:
                       JOIN datasets.memo m USING (key_hash)
                      WHERE m.kind <> 'model' AND m.expires_at > statement_timestamp()
                 )
-                SELECT {_GENERATION} AS generation, c.payload, (
-                    SELECT jsonb_object_agg(names.value, convert_from(m.payload, 'UTF8'))
-                      FROM jsonb_each_text(%s::jsonb) names
-                      JOIN datasets.memo m ON m.key_hash = names.key
-                     WHERE m.kind = 'model' AND m.expires_at > statement_timestamp()
-                ) AS versions
+                SELECT {_GENERATION} AS generation, c.payload
                   FROM datasets.memo_purges
                   LEFT JOIN candidates c ON true
                  ORDER BY c.priority
                 """,
-                (list(keys), json.dumps({_model_key(model): model for model in models})),
+                (list(keys),),
             )
             if not rows:
                 raise ValueError("missing memo generation")
@@ -221,22 +140,9 @@ class AnswerMemo:
                     if not isinstance(item, bytes):
                         raise ValueError("invalid memo row")
                     payload.append(item)
-            versions = rows[0]["versions"]
-            if versions is not None and not isinstance(versions, dict):
-                raise ValueError("invalid memo versions")
-            return payload, generation, versions or {}
+            return payload, generation
 
         return await self._run(read)
-
-    async def observe(self, versions: dict[str, str], *, expected: dict[str, str]) -> bool:
-        """Publish observed provider revisions atomically unless another writer moved one."""
-        if not versions:
-            return True
-        try:
-            await self._run(lambda tx: _observe(tx, versions, expected))
-        except _StaleObservation:
-            return False
-        return True
 
     async def put(
         self,
@@ -245,47 +151,52 @@ class AnswerMemo:
         *,
         question: str,
         datasets: tuple[str, ...],
-        versions_hash: str = "",
         generation: int | None = None,
-        versions: dict[str, str] | None = None,
         kind: Literal["answer", "extraction"] = "answer",
     ) -> None:
         """Keep the first complete result for a key. Pass the normalised question."""
 
+        await self.put_many(
+            (MemoRow(key=key, payload=payload, datasets=datasets, kind=kind),),
+            question=question,
+            generation=generation,
+        )
+
+    async def put_many(
+        self, rows: tuple[MemoRow, ...], *, question: str, generation: int | None
+    ) -> None:
+        """Publish one resolve's rows under one purge fence and commit deadline."""
+        if not rows:
+            return
+
         def write(tx: Transaction) -> None:
-            # Lock the model rows until commit. Keep them at least as long
-            # as the answer without changing any observed version.
-            if versions:
-                _observe(tx, versions, {})
-                _check_budget(memo_deadline.get())
+            # Scalar bytea parameters avoid encoding binary payloads as array text.
+            # Only the number of placeholder groups varies with the request.
+            values = ", ".join(["(%s::text, %s::text, %s::bytea, %s::text[])"] * len(rows))
+            params: list[object] = [_question_hash(question)]
+            for row in rows:
+                params.extend((row.key, row.kind, row.payload, list(row.datasets)))
+            params.extend((generation, generation))
+            # Lock overlapping keys in a stable order. The key digest already
+            # covers model pins and supplies the legacy versions_hash column.
             tx.execute(
                 f"""
                 INSERT INTO datasets.memo (key_hash, kind, payload, question_hash, datasets, versions_hash)
-                SELECT %s, %s, %s, %s, %s::text[], %s FROM datasets.memo_purges
+                SELECT r.key_hash, r.kind, r.payload, %s, r.datasets, r.key_hash
+                  FROM datasets.memo_purges
+                  CROSS JOIN (VALUES {values}) AS r(key_hash, kind, payload, datasets)
                  WHERE %s::bigint IS NULL OR {_GENERATION} = %s
+                 ORDER BY r.key_hash
                 ON CONFLICT (key_hash) DO UPDATE
                    SET versions_hash = excluded.versions_hash, kind = excluded.kind, payload = excluded.payload,
                        question_hash = excluded.question_hash, datasets = excluded.datasets,
                        created_at = excluded.created_at, expires_at = excluded.expires_at
                  WHERE memo.expires_at <= excluded.created_at
-                    OR memo.versions_hash <> excluded.versions_hash
                 """,
-                (
-                    key,
-                    kind,
-                    payload,
-                    _question_hash(question),
-                    list(datasets),
-                    versions_hash,
-                    generation,
-                    generation,
-                ),
+                params,
             )
 
-        try:
-            await self._run(write)
-        except _StaleObservation:
-            return
+        await self._run(write)
 
 
 def purge(store: DatasetStore, *, question: str | None, dataset: str | None) -> int:

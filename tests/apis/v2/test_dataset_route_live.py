@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from dfo_apis.datasets.serving.builds.build import release_read_time
+from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -171,15 +172,22 @@ def test_a_pinned_version_the_map_has_answers_308_to_its_kept_version_under_its_
     rig = _rig(store, tmp_path)
     kept = _built(rig)["id"]
     old = "cv_" + "a" * 32
-    _map(store, old, kept, kind="pinned_cv")
-
-    response = rig.client.get(f"/v2/datasets/{_MOVED_TO}/versions/{old}{suffix}")
-
-    assert response.status_code == 308, response.text
+    with store.transaction() as tx:
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(_MOVED_TO, old, rig.dataset, kept, "rows_equal")
+        )
     location = f"/v2/datasets/{rig.dataset}/versions/{kept}{suffix}"
-    assert response.headers["location"] == location
-    assert response.headers["cache-control"] == _SHORT
+
+    # The v1 pair's dataset, and the dataset it moved to, both follow the pair.
+    for path_dataset in (_MOVED_TO, rig.dataset):
+        response = rig.client.get(f"/v2/datasets/{path_dataset}/versions/{old}{suffix}")
+
+        assert response.status_code == 308, response.text
+        assert response.headers["location"] == location
+        assert response.headers["cache-control"] == _SHORT
     assert rig.client.get(location).status_code == 200
+    # Another dataset with the same old `cv_` is not redirected to this pair's version.
+    assert rig.client.get(f"/v2/datasets/{'spec_' + 'f' * 32}/versions/{old}").status_code == 404
 
 
 @pytest.mark.parametrize("kind", ["spec_v1", "ops"])
@@ -296,7 +304,9 @@ _STALE_MARK = "UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id 
 # The head's observation and the sources it recorded age together.
 _READ_DAYS_AGO = (
     "UPDATE datasets.v2_dataset SET head_read_at = now() - make_interval(days => %s), "
-    "head_sources_read_at = now() - make_interval(days => %s) WHERE dataset_id = %s"
+    "head_sources_read_at = now() - make_interval(days => %s), "
+    "head_activation_read_at = now() - make_interval(days => %s) "
+    "WHERE dataset_id = %s"
 )
 
 
@@ -360,17 +370,20 @@ def test_route_6_reports_stale_exactly_when_route_8_builds(
     assert _sql(
         "SELECT source, known_by FROM datasets.version_source WHERE version_id = %s", cv
     ) == [(_SOURCE, known_by)]
-    _sql(_READ_DAYS_AGO, days_ago, days_ago, rig.dataset)
+    _sql(_READ_DAYS_AGO, days_ago, days_ago, days_ago, rig.dataset)
     if marked:
         _sql(_STALE_MARK, rig.dataset)
-    # Every served release but the bound one read the graph a day after the build's.
+    # Every served release but the bound one read the graph a day after the build's, and a
+    # later pointer named it.
     later = (release_read_time(first) + timedelta(days=1)).isoformat()
+    assert first.activation is not None
+    activation = first.activation + 1
     if serving == "later":
-        served = _release(built, read_timestamp=later)
+        served = _release(built, read_timestamp=later, activation=activation)
     elif serving == "bound":
         served = _release(serving)
     else:
-        served = _release(serving, read_timestamp=later)
+        served = _release(serving, read_timestamp=later, activation=activation)
 
     with bound_release(served):
         dataset = rig.client.get(f"/v2/datasets/{rig.dataset}")

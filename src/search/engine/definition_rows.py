@@ -2,12 +2,14 @@
 
 `definitions_first` sits between `resolve_events` and the transport while
 `DFO_V2_DEFINITION_ROWS` is on. It opens `spec_id.collecting_definitions` for the run, so the
-function that hashes each `spec_` id (`spec_id.identity_spec_id`) hands it the definition it
-hashed: a Spec's identity, a scope's base and compiled identity, a composite's components,
-and the part of a derived whole (`PartScope.derived.part`), whose definition no event
-contains. Before it passes an event on, it lists the `spec_` ids the event names that
-the request has not settled yet and writes the definitions the run minted for them in one
-statement.
+function that hashes each `spec_` id (`spec_id.identity_spec_id`) hands it the canonical bytes
+it hashed, which become the row's definition: a Spec's identity, a scope's base and compiled
+identity, a composite's components, and the part of a derived whole (`PartScope.derived.part`),
+whose definition no event contains. At identity version 2 those bytes are the public form
+`/v2` reads. Before it passes an event on, it lists the `spec_` ids in the event's `DatasetRef`
+fields (`dataset_ref.dataset_refs`) that the request has not settled yet, and writes the
+definitions the run minted for them in one statement. Free text, such as the question the
+answer echoes, names no dataset.
 
 An id the run named without minting it, such as one a cached answer or a posted entry
 contains, passes one batched read (`DefinitionWriter.confirm`): registered, or with an
@@ -25,25 +27,23 @@ wait for the next event and go out with it, as they already do
 
 from __future__ import annotations
 
+import json
 import logging
-import re
 from collections.abc import AsyncGenerator, Collection, Iterable, Mapping
 from contextlib import aclosing
 from typing import TYPE_CHECKING, Protocol
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_apis.search.models.spec.spec_id import collecting_definitions
+from dfo_apis.search.models.spec.spec_id import Minted, collecting_definitions
+from dfo_apis.search.models.terms.dataset_ref import dataset_refs
 from dfo_apis.search.runtime.errors import EngineInfraError
 from search.engine.events import Event, SentenceEvent
 
 if TYPE_CHECKING:
-    from dfo_apis.search.models.terms.identity import BaseIdentity
     from dfo_apis.stores.database.definition_rows import DefinitionRow
 
 logger = logging.getLogger(__name__)
-
-_SPEC_ID = re.compile(r"spec_[0-9a-f]{32}")
 
 
 class _Settings(BaseSettings):
@@ -66,43 +66,24 @@ class DefinitionRowsUnavailable(EngineInfraError):
     """The definition rows of an answer could not be stored, so the answer is not sent."""
 
 
-def named_ids(value: object) -> set[str]:
-    """The `spec_` ids `value` names, at any depth."""
-    named: set[str] = set()
-
-    def visit(item: object) -> None:
-        if isinstance(item, dict):
-            for member in item.values():
-                visit(member)
-        elif isinstance(item, list):
-            for member in item:
-                visit(member)
-        elif isinstance(item, str) and _SPEC_ID.fullmatch(item):
-            named.add(item)
-
-    visit(value)
-    return named
-
-
-def _row(definition: BaseIdentity) -> DefinitionRow:
+def _row(minted: Minted) -> DefinitionRow:
     # Imported here so that Search loads the Datasets store only while the setting is on.
     from dfo_apis.stores.database.definition_rows import DefinitionRow
 
     return DefinitionRow(
-        identity_version=definition.identity_version,
-        definition=definition.model_dump(mode="json", exclude_none=True),
+        identity_version=minted.identity_version, definition=json.loads(minted.canonical)
     )
 
 
 async def _store(
     events: Iterable[Event],
     writer: DefinitionWriter,
-    minted: Mapping[str, BaseIdentity],
+    minted: Mapping[str, Minted],
     settled: set[str],
 ) -> None:
     named: set[str] = set()
     for event in events:
-        named |= named_ids(event.model_dump(mode="json", exclude_none=True))
+        named |= dataset_refs(event)
     pending = named - settled
     if not pending:
         return

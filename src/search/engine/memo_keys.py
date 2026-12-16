@@ -22,7 +22,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueS
 # Increase when answer semantics change or to invalidate every stored answer and reading.
 ANSWER_VERSION = 2
 # Checked against generated prompts and schemas by test_answer_version.py.
-ANSWER_CONTRACT_SHA256 = "b60390fc468db4090435719f4800dbc174256382458c07ba4beb33462ba2e58d"
+ANSWER_CONTRACT_SHA256 = "ebfa0e3683933921d246c5402107dca8be652a1ca77abe4bc4aa321e0797fb7c"
 
 # scope_document already includes the resolved binder and model names, thresholds,
 # effective response options and the conversion catalogue's content digest.
@@ -101,6 +101,13 @@ def memo_scope(scope: dict, *, route: bool) -> dict | None:
     engine = engine_digest()
     if release is None or release.unkeyed or not release.inputs or engine is None:
         return None
+    # A floating provider alias cannot identify a model across deployments.
+    router = ROUTER_QUESTIONS.model if scope.get("studio_routing") else None
+    models = (scope["model"], scope["engine_model"], scope["move_decision_model"], router)
+    if any(
+        model and model.rsplit("/", 1)[-1].lower().split("-")[-1] == "latest" for model in models
+    ):
+        return None
     document = {key: value for key, value in scope.items() if key not in _LOCAL_STAMPS}
     if mint_version() == 2:
         document["identity"] = {"version": 2, "rules": rules_digest()}
@@ -116,7 +123,7 @@ def memo_scope(scope: dict, *, route: bool) -> dict | None:
         "router_available": bool(
             scope.get("studio_routing") and config.settings().jev_api_key.get_secret_value()
         ),
-        "router_model": ROUTER_QUESTIONS.model if scope.get("studio_routing") else None,
+        "router_model": router,
         # View inputs exclude live observation values. Keep the serving token
         # separate from the catalogue build id (already keyed by content above).
         "graph_generation": scope["graph_generation"].partition("@")[0],

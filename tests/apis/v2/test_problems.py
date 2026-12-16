@@ -6,15 +6,17 @@ from __future__ import annotations
 import json
 
 import pytest
-from fastapi import APIRouter, FastAPI, Response
+from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.v2.problems import (
     ProblemError,
     include_routes,
     install_problem_handlers,
     problem_response,
+    record_rate_headers,
 )
 from tests.apis.v2.support import contract
 
@@ -59,6 +61,9 @@ class _Body(BaseModel):
     definition: _Definition
 
 
+_COUNT = {"X-RateLimit-Limit": "20", "X-RateLimit-Remaining": "4", "X-RateLimit-Reset": "48"}
+
+
 def _app() -> FastAPI:
     app = FastAPI()
     install_problem_handlers(app)
@@ -86,6 +91,19 @@ def _app() -> FastAPI:
 
     @router.get("/v2/fail")
     def fail() -> Response:
+        raise RuntimeError("boom")
+
+    @router.get("/v2/borrow")
+    def borrow() -> Response:
+        raise PoolTimeoutError("no connection")
+
+    @router.get("/v2/counted/{failure}")
+    def counted(request: Request, failure: str) -> Response:
+        record_rate_headers(request, _COUNT)
+        if failure == "problem":
+            raise ProblemError("request_invalid")
+        if failure == "borrow":
+            raise PoolTimeoutError("no connection")
         raise RuntimeError("boom")
 
     include_routes(app, router)
@@ -137,3 +155,22 @@ def test_a_validation_failure_points_at_the_field_the_caller_sent(
     assert response.status_code == 400
     assert response.json()["code"] == "request_invalid"
     assert response.json()["pointer"] == pointer
+
+
+def test_a_connection_borrow_that_times_out_is_a_retryable_service_unavailable() -> None:
+    response = TestClient(_app()).get("/v2/borrow")
+
+    assert (response.status_code, response.json()["code"]) == (503, "service_unavailable")
+    assert response.json()["action"] == "retry"
+    assert response.headers["retry-after"] == str(response.json()["retry_after"])
+    assert "x-ratelimit-limit" not in response.headers
+
+
+@pytest.mark.parametrize(
+    ("failure", "status"), [("problem", 400), ("borrow", 503), ("unhandled", 500)]
+)
+def test_a_problem_answering_a_counted_request_has_the_count(failure: str, status: int) -> None:
+    response = TestClient(_app(), raise_server_exceptions=False).get(f"/v2/counted/{failure}")
+
+    assert response.status_code == status
+    assert {key: response.headers[key] for key in _COUNT} == _COUNT

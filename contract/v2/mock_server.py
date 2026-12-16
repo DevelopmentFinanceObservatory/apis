@@ -761,8 +761,6 @@ def dataset_body(ctx: Ctx, sid: str) -> dict:
         "sentence": ds["sentence"],
         "definition": stored_definition(ds),
     }
-    if ds.get("members"):
-        body["members"] = ds["members"]
     newest = newest_of(ctx.world, sid)
     entry = ctx.world.version(newest) if newest else None
     body["latest_version"] = version_ref(ctx.world, newest, entry) if entry else None
@@ -945,7 +943,6 @@ def store_edit(ctx: Ctx, edit: dict) -> Response:
         ctx.world.derived[sid] = {
             "definition": definition,
             "sentence": f"Edit of {base['sentence'].rstrip('.')}: {wording}.",
-            "members": {"count": len(members), "items": members},
             "request": {"kind": "stored"},
         }
     return store(ctx, sid)

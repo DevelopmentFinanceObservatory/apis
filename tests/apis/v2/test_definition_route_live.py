@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -14,8 +16,10 @@ from dfo_spec_kit.identity import mint_spec_id, spec_id_from_value
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base, import_digest
+from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.definition_rows import confirm_definitions
+from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
@@ -25,9 +29,9 @@ from dfo_apis.stores.specs.errors import (
     SpecRegistryStoreError,
 )
 from dfo_apis.stores.specs.identity import recompute_identity
-from dfo_apis.stores.specs.registry import LiveSpecRegistry
+from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import canonicalize
-from dfo_apis.v2 import builds
+from dfo_apis.v2 import builds, definitions
 from dfo_apis.v2.contract import code_rules, document, input_bounds, minute_rates
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
@@ -55,6 +59,7 @@ pytestmark = [
 ]
 
 _RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
+_BACKFILL = Path(v2.__file__).with_name("migrations") / "1010_v2_dataset_backfill.sql"
 # Window and unit edits the `ai` data-mcp client makes locally, recorded from the dev API.
 _AI_EDITS = json.loads(
     (Path(__file__).parents[2] / "fixtures" / "ai_client_edits.json").read_text()
@@ -225,6 +230,16 @@ def test_a_restore_stores_as_written_without_the_family_requirement(client: Test
     assert "family" not in canonical
     again = client.post("/v2/datasets", json={"id": dataset_id, "definition": canonical})
     assert again.status_code == 200, again.text
+    for unchanged in ({"set": {}}, {"clear": ["roles.recipient"]}):
+        edited = client.post("/v2/datasets", json={"base": dataset_id, **unchanged})
+        assert edited.status_code == 200, edited.text
+        assert edited.json()["id"] == dataset_id
+    changed = client.post(
+        "/v2/datasets", json={"base": dataset_id, "set": {"window": {"kind": "latest"}}}
+    )
+    problem = _problem(changed, 422, "edit_changes_shape")
+    assert problem["pointer"] == "/base"
+    assert "test-flow" in problem["detail"]
 
 
 def test_a_restore_under_a_mapped_old_id_stores_its_new_id(
@@ -661,6 +676,109 @@ def test_a_derive_over_an_input_that_does_not_exist_is_refused(
     assert problem["pointer"] == pointer
 
 
+def _age(dataset_id: str) -> None:
+    """Make `dataset_id` a definition the daily delete may remove."""
+    _sql(
+        "UPDATE datasets.v2_dataset SET last_used_at = now() - interval '2 years' "
+        "WHERE dataset_id = %s",
+        dataset_id,
+    )
+
+
+def _delete_definition(store: LiveDatasetStore, dataset_id: str) -> int | None:
+    with store.transaction() as tx:
+        return v2.delete_definition(tx, dataset_id, unused_for="1 year")
+
+
+@pytest.mark.parametrize("fixed", [False, True], ids=["named", "fixed"])
+def test_an_input_the_daily_delete_removes_before_the_store_is_refused(
+    client: TestClient, store: LiveDatasetStore, monkeypatch: pytest.MonkeyPatch, fixed: bool
+):
+    base = _stored(client, _V2_DEFINITION)
+    version = "cv_" + "e" * 32
+    _version(store, base, version)
+    _age(base)
+    real_store = definitions.store_definition
+
+    def deleted_then_stored(*args, **kwargs):
+        assert _delete_definition(store, base) == 1
+        return real_store(*args, **kwargs)
+
+    monkeypatch.setattr(definitions, "store_definition", deleted_then_stored)
+    value = {"dataset": base, "version": version} if fixed else base
+
+    response = client.post("/v2/datasets", json=_derive({"a": value}))
+
+    problem = _problem(response, 404, "dataset_unknown")
+    assert problem["pointer"] == ("/derive/inputs/a/version" if fixed else "/derive/inputs/a")
+
+
+def test_the_daily_delete_waits_for_a_store_naming_its_input_and_then_keeps_it(
+    client: TestClient, store: LiveDatasetStore
+):
+    base = _stored(client, _V2_DEFINITION)
+    _age(base)
+    canonical = canonicalize(
+        {"identity_version": 2, "inputs": {"a": base}, "steps": [_rank("a")]},
+        rules=identity_runtime.enabled_rules(),
+    )
+    derived = mint_spec_id(canonical)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with store.transaction() as tx:
+            stored = store_v2_definition(
+                tx, dataset_id=derived, canonical=canonical, schema_version=builds.SCHEMA_VERSION
+            )
+            deleting = pool.submit(_delete_definition, store, base)
+            time.sleep(0.5)
+            assert not deleting.done()
+
+        assert stored is V2Stored.NEW
+        assert deleting.result(timeout=10) is None
+    assert client.get(f"/v2/datasets/{base}").status_code == 200
+
+
+def test_a_restored_derive_over_a_mapped_old_input_stores(
+    client: TestClient, store: LiveDatasetStore
+):
+    base = _stored(client, _V2_DEFINITION)
+    old_id = "spec_" + "f" * 32
+    with store.transaction() as tx:
+        assert v2.insert_id_mapping(
+            tx, v2.IdMapping(old_id=old_id, new_id=base, kind="spec_v1", support="single")
+        )
+    canonical = canonicalize(
+        {"identity_version": 2, "inputs": {"a": old_id}, "steps": [_rank("a")]},
+        rules=identity_runtime.enabled_rules(),
+    )
+    body = {"id": mint_spec_id(canonical), "definition": json.loads(canonical)}
+
+    response = client.post("/v2/datasets", json=body)
+
+    assert response.status_code == 201, response.text
+    assert response.json()["definition"]["inputs"] == {"a": old_id}
+
+
+def test_the_backfill_gives_a_registry_only_identity_version_2_id_its_dataset_row(
+    client: TestClient, store: LiveDatasetStore
+):
+    dataset_id, canonical = _canonical(_V2_DEFINITION)
+    LiveSpecRegistry(store=store).register_definition(
+        identity_definition=canonical, schema_version=1, supplied_spec_id=dataset_id
+    )
+    # The v1 sidecar path registered identity version 2 definitions without a dataset row.
+    _sql("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id)
+    _problem(client.get(f"/v2/datasets/{dataset_id}"), 404, "dataset_unknown")
+
+    _sql(_BACKFILL.read_text())
+
+    assert client.get(f"/v2/datasets/{dataset_id}").status_code == 200
+    _sql(_BACKFILL.read_text())
+    assert _sql("SELECT count(*) FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id) == [
+        (1,)
+    ]
+
+
 def test_a_derive_replaces_an_old_input_id_by_the_id_the_resolver_gives(
     client: TestClient, store: LiveDatasetStore
 ):
@@ -669,14 +787,13 @@ def test_a_derive_replaces_an_old_input_id_by_the_id_the_resolver_gives(
     old_cv, kept_cv = "cv_" + "c" * 32, "cv_" + "d" * 32
     _version(store, base, kept_cv)
     with store.transaction() as tx:
-        for old_id, new_id, kind in (
-            (old_spec, base, "spec_v1"),
-            (old_ops, base, "ops"),
-            (old_cv, kept_cv, "pinned_cv"),
-        ):
+        for old_id, new_id, kind in ((old_spec, base, "spec_v1"), (old_ops, base, "ops")):
             assert v2.insert_id_mapping(
                 tx, v2.IdMapping(old_id=old_id, new_id=new_id, kind=kind, support="single")
             )
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(old_spec, old_cv, base, kept_cv, "rows_equal")
+        )
     inputs = {"a": old_spec, "b": old_ops, "c": {"dataset": old_spec, "version": old_cv}}
     current = {"a": base, "b": base, "c": {"dataset": base, "version": kept_cv}}
 
@@ -763,7 +880,16 @@ def _levelled(level: str) -> dict:
             "derived_input_unusable",
             "/2/input",
         ),
-        ([_growth("f"), _rank("grown")], "derived_input_unusable", "/1/input"),
+        (
+            [_growth("f"), {**_rank("grown"), "period": 2016}],
+            "derived_input_unusable",
+            "/1/period",
+        ),
+        (
+            [_growth("f"), {**_rank("grown"), "period": {"last": 2}}],
+            "derived_input_unusable",
+            "/1/period",
+        ),
         ([_growth("grown_input", name="again")], "derived_input_unusable", "/0/input"),
         (
             [
@@ -811,7 +937,8 @@ def _levelled(level: str) -> dict:
     ids=[
         "growth-of-growth",
         "growth-of-a-filtered-span",
-        "latest-over-a-span",
+        "rank-of-a-span-at-a-year",
+        "rank-of-a-span-over-the-last-periods",
         "growth-of-a-derived-span",
         "level-over-a-step",
         "share-by-a-missing-column",
@@ -1137,6 +1264,16 @@ def test_a_base_route_6_refuses_is_refused_as_route_6_refuses_it(
         assert client.get(f"/v2/datasets/{base}").json()["code"] == route_6_code
 
 
+@pytest.mark.parametrize("role", ["dc/sector-owner", "lead-agency"])
+def test_an_edit_clears_a_role_whose_name_has_a_slash_or_a_hyphen(client: TestClient, role: str):
+    base_id = _stored(client, {**_FLOW, "family": "test-flow", "roles": {role: ["country/KEN"]}})
+
+    response = client.post("/v2/datasets", json={"base": base_id, "clear": [f"roles.{role}"]})
+
+    assert response.status_code == 201, response.text
+    assert "roles" not in response.json()["definition"]
+
+
 @pytest.mark.parametrize(
     ("headers", "content", "status", "code"),
     [
@@ -1187,6 +1324,60 @@ def test_the_twenty_first_anonymous_write_in_a_minute_is_rate_limited(client: Te
     problem = _problem(refused, 429, "rate_limited")
     assert problem["action"] == "retry"
     assert refused.headers["retry-after"] == str(problem["retry_after"]) == "3"
+    assert _rate_headers(refused) == ("20", "0", "60")
+
+
+def _rate_headers(response) -> tuple[str, str, str]:
+    return tuple(
+        response.headers[f"x-ratelimit-{name}"] for name in ("limit", "remaining", "reset")
+    )
+
+
+def test_every_counted_response_has_the_rate_headers(client: TestClient):
+    created = client.post("/v2/datasets", json={"definition": _V2_DEFINITION})
+    again = client.post("/v2/datasets", json={"definition": _V2_DEFINITION})
+    invalid = client.post("/v2/datasets", json={"definition": {**_V2_DEFINITION, "shape": 5}})
+    unchecked = client.post("/v2/datasets", content="[" * 33 + "]" * 33)
+
+    assert created.status_code == 201, created.text
+    assert _rate_headers(created) == ("20", "19", "3")
+    assert _rate_headers(again) == ("20", "18", "6")
+    _problem(invalid, 400, "request_invalid")
+    assert _rate_headers(invalid) == ("20", "17", "9")
+    # The body checks run before the count, so a body they refuse is not counted.
+    _problem(unchecked, 400, "request_invalid")
+    assert "x-ratelimit-limit" not in unchecked.headers
+
+
+@pytest.mark.parametrize("borrow", ["base-read", "response-read"])
+def test_a_connection_borrow_that_times_out_answers_503(
+    client: TestClient,
+    store: LiveDatasetStore,
+    monkeypatch: pytest.MonkeyPatch,
+    borrow: str,
+):
+    base_id = _stored(client, {**_FLOW, "family": "test-flow"})
+    real_store = definitions.store_definition
+
+    def unavailable():
+        raise PoolTimeoutError("no free connection")
+
+    def stored_then_unavailable(*args, **kwargs):
+        stored = real_store(*args, **kwargs)
+        monkeypatch.setattr(store, "transaction", unavailable)
+        return stored
+
+    if borrow == "base-read":
+        monkeypatch.setattr(store, "transaction", unavailable)
+    else:
+        monkeypatch.setattr(definitions, "store_definition", stored_then_unavailable)
+
+    response = client.post(
+        "/v2/datasets", json={"base": base_id, "set": {"window": {"kind": "latest"}}}
+    )
+
+    problem = _problem(response, 503, "service_unavailable")
+    assert response.headers["retry-after"] == str(problem["retry_after"])
 
 
 def test_an_import_is_admitted_as_a_write(client: TestClient, monkeypatch: pytest.MonkeyPatch):

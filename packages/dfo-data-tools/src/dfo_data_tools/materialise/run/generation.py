@@ -646,7 +646,7 @@ def generate_member(
         ),
         elected=elected,
     )
-    served = columnar.elected_rows(table, year=year)
+    served = columnar.elected_rows(table, year=year, pinned=request.window.pinned_period)
     outcome = _finish_member_table(
         request,
         selections,
