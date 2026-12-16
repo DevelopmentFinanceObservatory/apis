@@ -24,6 +24,7 @@ from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_PROBE_FAILED
+from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.options import (
     SlotOption,
 )
@@ -811,6 +812,7 @@ def _directional_options_set(
     graph: EngineGraphClient,
     axis: RoleAxis,
     coverage_snapshot: CoverageSnapshot,
+    include_coverage: bool = False,
 ) -> OptionsSet:
     """Group coverage by `axis`, filtered by opposite-axis entities and the requested window.
 
@@ -818,21 +820,21 @@ def _directional_options_set(
     probe is needed. Sort members before labelling for deterministic output.
     omit dcids without labels. Each item includes the party kind the code index lists for it in
     the datasets of the population's statistical variables (`dfo_data_tools.materialise.reads.enrichment.read_party_kinds`), none
-    for a party whose kind differs between them. No network cap applies to this local lookup,
-    so the set is never truncated.
+    for a party whose kind differs between them. With `include_coverage` each item's coverage
+    is the first and last year of its rows within the window. No network cap applies to this
+    local lookup, so the set is never truncated.
     """
     sv_dcids = list(target.population.stat_var_dcids)
     coverage_index = coverage_snapshot.index
     first_year, last_year = _directional_window_years(target.requested_window)
-    members = sorted(
-        coverage_index.open_axis(
-            variables=sv_dcids,
-            axis=_COVERAGE_ROLE_FOR_AXIS[axis],
-            bound=_directional_bound(target, axis=axis),
-            first_year=first_year,
-            last_year=last_year,
-        )
+    years = coverage_index.axis_years(
+        variables=sv_dcids,
+        axis=_COVERAGE_ROLE_FOR_AXIS[axis],
+        bound=_directional_bound(target, axis=axis),
+        first_year=first_year,
+        last_year=last_year,
     )
+    members = sorted(years)
     if not members:
         return OptionsSet(items=[], truncated=False)
 
@@ -847,11 +849,18 @@ def _directional_options_set(
         SlotOption(
             value=SlotValue(ref=GraphRef(ref=dcid, label=label), value_kind="entity"),
             party_kind=kinds.get((axis, dcid)),
+            coverage=_years_coverage(years[dcid]) if include_coverage else None,
         )
         for dcid in members
         if (label := labels.get(dcid)) is not None
     ]
     return OptionsSet(items=items, truncated=False)
+
+
+def _years_coverage(years: tuple[int, int]) -> CoverageBare:
+    """The coverage of a party whose rows have data from the first to the last of `years`."""
+    start, end = years
+    return CoverageBare(has_data=True, window=TimeWindow(start_year=start, end_year=end))
 
 
 # ---------------------------------------------------------------------------
@@ -917,7 +926,11 @@ def compute_options(
             )
         else:
             options = _directional_options_set(
-                target, graph=graph, axis=cast(RoleAxis, req.for_.role), coverage_snapshot=coverage
+                target,
+                graph=graph,
+                axis=cast(RoleAxis, req.for_.role),
+                coverage_snapshot=coverage,
+                include_coverage=bool(req.include_coverage),
             )
             probe_warning = None
 

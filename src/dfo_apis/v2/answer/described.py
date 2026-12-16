@@ -29,11 +29,17 @@ from cachetools import TLRUCache
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.search.models.doors.response import Part, Resolution
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer.describe import describe_resolution
-from dfo_apis.v2.answer.identity_entry import NotDescribable, base_definition, is_derived
+from dfo_apis.v2.answer.identity_entry import (
+    NotDescribable,
+    base_definition,
+    describe_entry,
+    is_derived,
+)
 from dfo_apis.v2.known import (
     DefinitionQuarantined,
     KnownDefinition,
@@ -62,7 +68,8 @@ class DescribedPart:
     skills a route 4 answer shows, and `cut` when a read behind it was cut or failed, so the
     part may lack options or counts a complete read would give. `definition` is the identity
     version 2 public definition an edit of the dataset applies to, `None` for a spec1
-    definition the importer holds (`identity_entry.base_definition`)."""
+    definition the importer holds (`identity_entry.base_definition`). `identity` is the stored
+    identity as the engine reads it (`identity_entry.describe_entry`)."""
 
     dataset_id: str
     resolution: Resolution
@@ -70,6 +77,7 @@ class DescribedPart:
     answer: bool
     cut: bool
     definition: Mapping[str, Any] | None
+    identity: BaseIdentity
 
     @property
     def part(self) -> Part:
@@ -207,6 +215,7 @@ async def described_part(
         return kept
     try:
         definition = base_definition(stored)
+        identity = describe_entry(stored).identity
         resolution = await describe_resolution(
             stored, context=deps, option_coverage=coverage, answer=answer, budget=budget
         )
@@ -219,6 +228,7 @@ async def described_part(
         answer=answer,
         cut=_cut(resolution),
         definition=definition,
+        identity=identity,
     )
     parts.keep(stamp, stored, described, release=release)
     return described
