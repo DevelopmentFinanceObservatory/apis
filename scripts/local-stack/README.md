@@ -57,7 +57,7 @@ It ends with `analysis_step` in `smoke.py`, which divides the German ODA reading
 
 `smoke-v2` restarts only dfo-apis with `DFO_V2_MOUNT_DATASETS`, `DFO_V2_MOUNT_JOBS`, `DFO_V2_MOUNT_SERVICE`, `DFO_V2_KEEPING`, `DFO_V2_LIVE_SLOT_PASS` and `DFO_V2_DEFINITION_ROWS` set to `1`, runs `smoke_v2.py`, and restarts dfo-apis with the defaults. `DFO_V2_IDENTITY` stays off because it needs taxonomy files that do not ship. With any of these on, `local_app.py` mounts `/v2` over the Datasets surface and takes an `InProcessTaskClient` (`in_process_tasks.py`), which runs each enqueued file and pass job in the server's process through the worker's job runners, two seconds after the enqueue.
 
-The local stack runs no `recover` task, and a read or a join never dispatches a job that has a recorded dispatch again. `InProcessTaskClient` holds its tasks in memory, so a job whose task was waiting out its two seconds when dfo-apis stopped stays queued, and a repeat of its request joins it. A read still recovers a job whose lease lapsed or whose task create failed. To clear a lost task, run `just local-stack down` and `up`, which start from an empty database, and seed again.
+The local stack runs no `recover` task. `InProcessTaskClient` holds its tasks in memory, so a task that was waiting out its two seconds when dfo-apis stopped is gone after the restart. The first read of its job 10 minutes after the dispatch, such as `GET /v2/jobs/{id}`, finds the task gone (`InProcessTaskClient.exists`) and dispatches the job again.
 
 The script checks every `/v2` response against `contract/v2/openapi.yaml` and covers these journeys over the seeded readings:
 
