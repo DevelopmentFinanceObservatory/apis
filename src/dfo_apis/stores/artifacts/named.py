@@ -145,7 +145,7 @@ class NamedDeletes(Protocol):
 class GcsNamedObjects:
     """`NamedObjects`, `NamedReads` and `NamedDeletes` on one GCS bucket, the bucket of `tier`.
     Each object streams through a resumable upload, so no more than one chunk is buffered. With
-    no `tier` the bucket takes no create."""
+    no `tier` the bucket does not take a create."""
 
     def __init__(self, *, client: storage.Client, bucket: str, tier: str | None = None) -> None:
         self._client = client
@@ -158,7 +158,7 @@ class GcsNamedObjects:
 
     @property
     def tier(self) -> str | None:
-        """The tier whose grants this bucket takes, `None` for a bucket that takes no create."""
+        """The tier whose grants this bucket takes, `None` for a bucket that does not take a create."""
         return self._tier
 
     @contextmanager

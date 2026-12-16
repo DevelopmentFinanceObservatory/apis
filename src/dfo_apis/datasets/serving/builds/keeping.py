@@ -21,7 +21,7 @@ already, pay nothing. The charge stands once the version is kept. Every transact
 `hold` row on a version still unkept refunds the row's charge as it ends it
 (`v2_versions.release_unkept_holds`, `v2_versions.release_hold`): a copy that finds the version
 gone or withdrawn, the `recover` task, takedown and a holder's `release`. A refund so depends on
-no process staying alive between the spend and the outcome, and a hold ends once, so its units
+no process staying alive between the spend and the outcome, and a `hold` row ends once, so its units
 come back once.
 
 Each transaction reads the version's withdrawal under its row lock (`v2_versions.lock_version`),
@@ -438,7 +438,7 @@ def _replace_lost(
     `expires_at` or its `files` are still `lost`, compared and set in one statement
     (`v2_versions.replace_build`). Its source rows go, since no release built the proven
     files, and its live file jobs, which read the replaced CSV, fail with
-    `jobs.FILES_REPLACED`. A kept row's objects its new `files` no longer name are logged at
+    `jobs.FILES_REPLACED`. A kept row's objects that its new `files` omit are logged at
     ERROR. Return whether it did."""
     now = v2_versions.database_now(tx)
     expired = row.expires_at is not None and row.expires_at <= now
@@ -599,8 +599,8 @@ def _finish(store: DatasetStore, copies: NamedCopies, version: Version) -> int:
 
 
 def _withdrawn(version_id: str, withdrawal: v2_versions.Withdrawal) -> VersionWithdrawn:
-    """`VersionWithdrawn` for `version_id` under `withdrawal`, its own or an input's. Only its
-    own names a replacement."""
+    """`VersionWithdrawn` for `version_id` under `withdrawal`, the version's or an input's. Only the
+    version's names a replacement."""
     own = withdrawal.version_id == version_id
     return VersionWithdrawn(
         version_id, withdrawal.replaced_by if own else None, reason=withdrawal.reason

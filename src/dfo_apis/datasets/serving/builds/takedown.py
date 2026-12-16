@@ -5,7 +5,7 @@ takedown`), completing a takedown cut short, and proving a version's objects are
 `take_down` runs in two parts.
 
 1. The walk, one transaction per version, so each keeps that version's locks alone and none
-   can join a lock cycle with a publication, which locks its inputs in id order and then its
+   can join a lock cycle with a publication, which locks its inputs in id order and then
    its row. Each transaction takes the version's write lock (`write_grants.lock_version_writes`),
    the advisory lock every writer takes to register the names it writes, then its row lock
    (`v2_versions.lock_version`), and inserts the `withdrawal` row. A registration that
