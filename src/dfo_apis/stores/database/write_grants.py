@@ -146,7 +146,7 @@ def earliest_registration(
     """The earliest `registered_at` of `names` under `version_id` in `tier`, or `None` when
     one of them has no registration. A writer registers a name before it creates the object,
     and `renew_stale` moves the time only once the object under the name is deleted, so every
-    object under `names` was created no earlier than this."""
+    object under `names` was created at or after this."""
     wanted = sorted(set(names))
     row = tx.fetch_one(
         "SELECT count(*) AS registered, min(registered_at) AS earliest "
@@ -171,7 +171,7 @@ def renew_stale(
     registered more than `older_than` ago, and return those names in order. Registrations are
     inserted and deleted, never updated (`1017_v2_version_write.sql` revokes UPDATE from the
     runtime role), so each stale row is deleted and inserted again with its inputs. The caller
-    holds the version's advisory lock (`register`, in the same transaction) and deletes the
+    has taken the version's advisory lock (`register`, in the same transaction) and deletes the
     objects under the returned names before the transaction commits, so a later object under
     one is created after its new `registered_at`."""
     rows = tx.fetch_all(

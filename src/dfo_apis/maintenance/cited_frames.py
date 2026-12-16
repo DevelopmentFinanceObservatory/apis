@@ -4,8 +4,8 @@ or a conversation cites is brought to a class the cutover gate passes, where api
 The run takes the gate's inventory (`cited_gate.cited_sources`): the live pins `admin
 migrate-pins` reads (`pin_migration.live_pins`), the pairs live references name
 (`references.reference_pairs`: card heads and live share slots), and `ai`'s conversation export
-(`conversation_export`). Each pair is classed by the gate's own judgement (`cited_gate.classify`)
-first. A pair whose class the backfill cannot change, or that needs nothing, takes no action. A
+(`conversation_export`). Each pair is classed by the gate's judgement (`cited_gate.classify`)
+first. A pair whose class the backfill cannot change, or that needs nothing, is left alone. A
 pair it can repair takes one action, and is classed again right after, so the class the run
 reports for a pair is the class `admin cited-frames-gate` gives it. Each pair is reported with
 its `Action` and its final `GateClass`, and the command exits 1 exactly when a final class
@@ -22,7 +22,7 @@ excluded, `v2_version`, `pinned_in_apis` (left to `migrate-pins`, which keeps it
 moved), `mapping_conflict`, `withdrawn` or `error`. A pin is stronger than the gate's pass: an
 `imported` pair, or a `kept` one missing a holder's `hold` row, is kept too. A pin whose pair's
 `pinned_version_map` row points to a kept version with a `hold` row for each of its holders
-takes no action before any object is read. A pin `migrate-pins` skips before it reads bytes (an
+is left alone before any object is read. A pin `migrate-pins` skips before it reads bytes (an
 `ops_` subject, a rendering, no manifest facts, a revoked version, an unmapped dataset, or
 holders all gone) is refused the same way (`pin_migration.pin_basis`). A pin whose canonical
 frame is in apis' pinned bucket with the bytes of its digest is refused as `pinned_in_apis`.
@@ -48,11 +48,11 @@ Any other pair (one only the export, a live reference or a pin with no live hold
 class is `unresolved`, `pinned_in_apis`, `expired` or `objects_missing` is imported, so a later
 chart write can keep it. The export's exclusions reach every pair no live pin or live reference names,
 so a pair a live reference names is imported whatever the export says of it, its rows from
-`ai`'s copy alone when no v1 location is servable. A pair whose map row names a kept version
-takes no action: a kept version is never stored again unkept, so only a holder's keep restores
+`ai`'s copy alone when no v1 location is servable. A pair whose map row points to a kept version
+is left alone: a kept version is never stored again unkept, so only a holder's keep restores
 it. The record's checks are the pin migration's (`pin_migration.record_basis`), and a pair they
 refuse, one with no v1 record among them, takes that refusal. The rows are `ai`'s copy, else
-apis' own servable canonical frame with the bytes of its digest (`objects_missing` when neither
+apis' servable canonical frame with the bytes of its digest (`objects_missing` when neither
 is there), and must mint the old `cv_`. They are imported as an unkept v2 version
 (`keeping.store_in_place`): the canonical Parquet and the CSV are written create-only to the
 working bucket under `{cv}/kept/`, under a grant of those names in the working tier
@@ -67,10 +67,10 @@ version with a live `hold` row under that lock has a keep copying its objects, s
 deleted or written, and the action is refused as `keep_in_flight` until a rerun finds the keep
 finished or ended. An unexpired imported version missing an object, a tombstone reading as
 missing, has its files placed again the same way and keeps its `expires_at`, which the names'
-registrations already bound; the action is `placed_again`.
+registrations already bound. The action is `placed_again`.
 
 An action that raises anything else is logged with its traceback and reported as `error`, and
-the run goes on to the next pair; a rerun takes it again.
+the run goes on to the next pair. A rerun takes it again.
 
 `--dry-run` reads the same rows and objects, writes nothing, and names the action each pair
 would take beside the class it has now. A rerun writes nothing for a pair that passes.
@@ -619,7 +619,7 @@ def backfill_cited_frames_command(
     dry_run: bool,
     inventory: Callable[[DatasetStore], Iterable[FramePair]],
 ) -> int:
-    """Run `backfill_cited_frames` over the runtime store, the two artifact buckets, `ai`'s
+    """Run `backfill_cited_frames` over the runtime store, the two artefact buckets, `ai`'s
     frame bucket `ai_bucket`, the conversation export `conversation_export` in that bucket,
     verified against `sha256` (`conversation_export.read_conversation_export`), and
     Presentation's components. `inventory` reads the pairs live references name from

@@ -355,7 +355,7 @@ class CacheScope:
     wording for `llm_memo_ttl_s` whether or not they agreed. Cache clearing belongs to
     app wiring.
     `mixer_verified` is whether the live mixer serves the revision `generation`'s stamp names,
-    as the caller awaited it (`mixer_verified`) when it took the stamp; without it a durable
+    as the caller awaited it (`mixer_verified`) when it took the stamp. Without it a durable
     memo admits nothing.
     `studio_routing` is the routing a routed request runs under
     (`studio_router.StudioRouting.key_document`), None for any other, and joins the scope.

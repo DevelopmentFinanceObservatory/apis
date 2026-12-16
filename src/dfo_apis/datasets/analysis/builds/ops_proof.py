@@ -24,7 +24,7 @@ normal form, registering the proven definition first, since a proof names a regi
 dataset. It builds nothing and publishes nothing. An `ops_` id is proven when every stored
 recipe of its frames is proven to one dataset. A recipe the runner or the grouping refuses
 (a root rendering it does not reproduce, a missing, unsettled or frozen root recipe, a sum that
-sums nothing, or a reshape refusal) is unproven with its own reason, and the run goes on.
+sums nothing, or a reshape refusal) is unproven with its reason, and the run goes on.
 """
 
 from __future__ import annotations

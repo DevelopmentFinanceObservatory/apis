@@ -100,7 +100,7 @@ class GraphGeneration:
         self._refresh_lock = threading.Lock()
         self._in_flight: concurrent.futures.Future[bool] | None = None
         self._last_attempt_at: float | None = None
-        # The poll a mixer check last waited out; later checks answer while it runs.
+        # The poll a mixer check last waited out. Later checks answer while it runs.
         self._outwaited_poll: concurrent.futures.Future[bool] | None = None
         # `stamp()` reads or replaces this snapshot in one assignment under the GIL.
         self._snapshot: _Snapshot = _Snapshot(token=None, read_at=None)

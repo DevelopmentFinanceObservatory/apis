@@ -40,7 +40,7 @@ Every other pair fails: `objects_missing` (a kept or imported version whose obje
 a tombstone reading as gone), `kept_expired` (a kept version with no live `hold` past its
 `expires_at`, which the expiry passes mark and delete),
 `mapping_conflict` (a map row whose target has no version row), `withdrawn` (a map row, or the
-pair's own v2 version, withdrawn while the pair is not revoked), `expired` (a map row whose
+pair's v2 version, withdrawn while the pair is not revoked), `expired` (a map row whose
 target is unkept and past its expiry), `pinned_in_apis` (no map row, while the pinned bucket
 has the frame), `unresolved` (no map row and none of the above), and `error` (judging the pair
 raised).
@@ -206,7 +206,7 @@ def cited_sources(
     exported: Iterable[ExportedPair],
 ) -> dict[FramePair, Sources]:
     """The inventory: each pair `pins`, `references` or `exported` names, in that order, with
-    its `Sources`. A pin whose components are all in `gone` holds its pair for no one."""
+    its `Sources`. A pin whose components are all in `gone` keeps its pair for no one."""
     sources: dict[FramePair, Sources] = {}
     for pin in pins:
         named = sources.setdefault((pin.subject_id, pin.content_version), Sources())
