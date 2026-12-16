@@ -1338,31 +1338,107 @@ def test_a_keep_retried_during_its_copy_pays_once(store, working, copies, monkey
     assert _read(store)[0].kept_at is not None
 
 
-def test_a_second_holder_keeping_during_the_copy_joins_it_and_pays_nothing(
+def _caller_spend(
+    store: LiveDatasetStore, key: str, *, pin: int = 10
+) -> Callable[[Transaction], v2.HoldCharge | None]:
+    """The pin door's `spend` for the address caller `key`, over a limit ledger on `store`
+    that admits `pin` pins per caller."""
+    return functools.partial(
+        spend_keep_units,
+        _ledger(store, pin=pin),
+        caller=Caller(kind="address", key=key),
+        clock=lambda: datetime.now(UTC),
+    )
+
+
+def _charge(key: str) -> dict[str, str]:
+    return {"pin_budget": "all", "open_pin_budget": "all", "pin": key}
+
+
+def test_two_holders_keeping_during_one_copy_each_pay_through_their_own_allowance(
     store, working, copies, monkeypatch
 ):
     """Two holders keep one unkept version at once, as two creates with one write token do:
-    the first pays for the copy, the second joins it, and once the second releases its hold
-    the version has been paid for once."""
+    each is charged once through its own caller's allowance, a third whose caller has no pin
+    left is refused and places no `hold` row, and a release after the version is kept gives
+    nothing back."""
     _publish(store, working)
-    spend = _keep_spend(store)
-    joiner = Holder(kind="share", id="Joiner01:1")
+    second = Holder(kind="share", id="Second01:1")
     copy = copies.copy
-    joined: list[keeping.Kept] = []
+    during: list[keeping.Kept] = []
 
-    def join_then_copy(object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
+    def keep_others_then_copy(
+        object_name: str, *, grant: WriteGrant, size: int, sha256: str
+    ) -> bool:
         monkeypatch.setattr(copies, "copy", copy)
-        joined.append(keeping.keep(store, copies, version_id=_VERSION, holder=joiner, spend=spend))
+        during.append(
+            keeping.keep(
+                store,
+                copies,
+                version_id=_VERSION,
+                holder=second,
+                spend=_caller_spend(store, "ip:b"),
+            )
+        )
+        with pytest.raises(AllowanceExhausted):
+            keeping.keep(
+                store,
+                copies,
+                version_id=_VERSION,
+                holder=Holder(kind="share", id="Refused1:1"),
+                spend=_caller_spend(store, "ip:c", pin=0),
+            )
         return copy(object_name, grant=grant, size=size, sha256=sha256)
 
-    monkeypatch.setattr(copies, "copy", join_then_copy)
-    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
-    assert keeping.release(store, version_id=_VERSION, holder=joiner)
-
-    assert [kept.placed for kept in joined] == [True]
+    monkeypatch.setattr(copies, "copy", keep_others_then_copy)
+    keeping.keep(
+        store, copies, version_id=_VERSION, holder=_HOLDER, spend=_caller_spend(store, "ip:a")
+    )
     assert _read(store)[0].kept_at is not None
-    assert _charges(store) == [("live", _CHARGE), ("ended", None)]
-    assert _spent(store) == {("all", "pin_budget"): 1}
+    assert keeping.release(store, version_id=_VERSION, holder=second)
+
+    assert [kept.placed for kept in during] == [True]
+    assert _charges(store) == [("live", _charge("ip:a")), ("ended", _charge("ip:b"))]
+    assert _spent(store) == {
+        ("all", "pin_budget"): 2,
+        ("all", "open_pin_budget"): 2,
+        ("ip:a", "pin"): 1,
+        ("ip:b", "pin"): 1,
+    }
+
+
+def test_a_holder_releasing_during_anothers_copy_gets_its_own_units_back(
+    store, working, copies, monkeypatch
+):
+    """A second holder keeps and releases while the first holder's copy runs: the second
+    caller's units come back and the first caller's charge stands once the version is kept."""
+    _publish(store, working)
+    second = Holder(kind="share", id="Second01:1")
+    copy = copies.copy
+
+    def keep_release_then_copy(
+        object_name: str, *, grant: WriteGrant, size: int, sha256: str
+    ) -> bool:
+        monkeypatch.setattr(copies, "copy", copy)
+        keeping.keep(
+            store, copies, version_id=_VERSION, holder=second, spend=_caller_spend(store, "ip:b")
+        )
+        assert keeping.release(store, version_id=_VERSION, holder=second)
+        return copy(object_name, grant=grant, size=size, sha256=sha256)
+
+    monkeypatch.setattr(copies, "copy", keep_release_then_copy)
+    keeping.keep(
+        store, copies, version_id=_VERSION, holder=_HOLDER, spend=_caller_spend(store, "ip:a")
+    )
+
+    assert _read(store)[0].kept_at is not None
+    assert _charges(store) == [("live", _charge("ip:a")), ("ended", None)]
+    assert _spent(store) == {
+        ("all", "pin_budget"): 1,
+        ("all", "open_pin_budget"): 1,
+        ("ip:a", "pin"): 1,
+        ("ip:b", "pin"): 0,
+    }
 
 
 def test_a_payer_releasing_during_the_copy_beside_a_free_hold_gets_its_units_back(
@@ -1424,7 +1500,7 @@ def _component_pin_fails(store: LiveDatasetStore, copies: DirectoryCopies) -> No
 
 
 @pytest.mark.parametrize("free_keep", [_slot_keep_fails, _component_pin_fails])
-def test_a_free_keep_during_a_paid_copy_takes_no_charge_and_inherits_none(
+def test_a_free_keep_during_a_paid_copy_takes_no_charge(
     store, working, copies, monkeypatch, free_keep
 ):
     """A keep that pays nothing, placed while a paid copy runs, records no charge, and when
@@ -2002,19 +2078,20 @@ class _V1Store(_Signer):
         return self._v1.get(artifact_digest=artifact_digest, tier=tier)
 
 
-def _payer_and_joiner_unfinished(store: LiveDatasetStore, copies: DirectoryCopies) -> None:
-    """A paid keep and a keep that joined it, each with a failed copy: two live rows on the
-    unkept version, the first charged and the second the joiner's."""
+def _two_paid_keeps_unfinished(store: LiveDatasetStore, copies: DirectoryCopies) -> None:
+    """Two holders' paid keeps, each with a failed copy: two live rows on the unkept version,
+    each charged."""
     _unfinished_keep(store, copies)
     with pytest.raises(keeping.KeepUnfinished):
         keeping.keep(
             store,
             _HookedCopies(copies, _fail),
             version_id=_VERSION,
-            holder=Holder(kind="share", id="Joiner01:1"),
+            holder=Holder(kind="share", id="Second01:1"),
             spend=_keep_spend(store),
         )
-    assert _charges(store) == [("live", _CHARGE), ("live", {})]
+    assert _charges(store) == [("live", _CHARGE), ("live", _CHARGE)]
+    assert _spent(store) == {("all", "pin_budget"): 2}
 
 
 def _takedown_ends_unkept_holds(store: LiveDatasetStore, copies: DirectoryCopies) -> None:
@@ -2028,11 +2105,9 @@ def _takedown_ends_unkept_holds(store: LiveDatasetStore, copies: DirectoryCopies
 
 
 @pytest.mark.parametrize("end", [_recover_finds_the_version_gone, _takedown_ends_unkept_holds])
-def test_ending_a_payer_and_its_joiner_together_gives_the_charge_back_once(
-    store, working, copies, end
-):
+def test_ending_two_paid_holds_together_gives_each_charge_back(store, working, copies, end):
     published = _publish(store, working)
-    _payer_and_joiner_unfinished(store, copies)
+    _two_paid_keeps_unfinished(store, copies)
     (working.root / published.files["csv"].object_name).unlink()
 
     end(store, copies)

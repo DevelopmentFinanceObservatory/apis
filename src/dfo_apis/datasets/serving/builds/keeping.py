@@ -17,9 +17,7 @@ The first transaction pays for the keep through its caller's `spend` (the pin bu
 no `kept_at`, and records what it spent on that row as its charge (`v2_versions.charge_hold`).
 The `hold_live` unique index admits one live row per holder and version, so one call pays and
 the charge commits with the row: a retry by the same holder, and a keep of a version kept
-already, pay nothing. A keep of a version another holder's live `hold` row has paid for and not
-yet kept joins that copy and pays nothing, so one copy has one charge owner however many holders
-keep it at once; the version row lock orders their first transactions. The charge stands once the version is kept. Every transaction that ends a
+already, pay nothing. The charge stands once the version is kept. Every transaction that ends a
 `hold` row on a version still unkept refunds the row's charge as it ends it
 (`v2_versions.release_unkept_holds`, `v2_versions.release_hold`): a copy that finds the version
 gone or withdrawn, the `recover` task, takedown and a holder's `release`. A refund so depends on
@@ -310,8 +308,7 @@ def keep(
     whose row a build rewrote since places no `hold` row and copies nothing.
 
     `spend` pays for the keep in the first transaction, when that transaction inserts the
-    holder's `hold` row on a version with no `kept_at` that no live `hold` row has paid for,
-    and returns the charge, which the same
+    holder's `hold` row on a version with no `kept_at`, and returns the charge, which the same
     transaction records on the row. The payment commits with the `hold` row, and a refusal or
     store failure of that transaction rolls both back. The charge is refunded by whichever
     transaction ends the row while the version is unkept, and stands once the version is
@@ -347,9 +344,7 @@ def keep(
         if version.kept_at is not None:
             v2_versions.mark_kept(tx, version_id)
             return Kept(version_id=version_id, placed=placed, copied=0)
-        # A live `hold` row with a charge paid for the copy in flight, which this keep joins.
-        paid = any(hold.charge is not None for hold in v2_versions.live_holds(tx, version_id))
-        charge = spend(tx) if spend is not None and placed and not paid else None
+        charge = spend(tx) if spend is not None and placed else None
         if charge is not None:
             v2_versions.charge_hold(
                 tx,
