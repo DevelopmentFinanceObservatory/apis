@@ -166,14 +166,14 @@
     {
      "about": "where:",
      "kind": "recipient",
-     "label": "133 recipients",
+     "label": "Afghanistan",
      "node": "country/AFG",
      "role": "asked"
     },
     {
      "about": "origin:",
      "kind": "provider",
-     "label": "38 providers",
+     "label": "Australia",
      "node": "country/AUS",
      "role": "asked"
     },

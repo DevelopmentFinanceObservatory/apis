@@ -1429,6 +1429,45 @@ def test_words_naming_a_groups_members_name_the_group(case: str, group: str) -> 
     assert [m for m in members if m in token.entity_refs] == token.entity_refs
 
 
+def test_each_member_of_a_set_the_words_name_is_labelled_by_its_entity() -> None:
+    """A token naming a set ("Kenya and Nigeria") holds its first member, and that member's
+    name is labelled by the entity, as the later member's is, so no member is labelled by
+    the set's words."""
+    wire, resolved = _recorded_wire("answer-definite-fetch")
+    kenya = {"ref": "country/KEN", "label": "Kenya", "entity_type": "Country"}
+    resolved["entities"].append(kenya | {"role": "destination", "party_kind": "party"})
+    for plan in (wire["sentence_plan"], resolved["sentence_plan"]):
+        for token in plan:
+            if token.get("entity_refs") == ["country/NGA"]:
+                token |= {"text": "Kenya and Nigeria", "entity_refs": ["country/KEN", _NGA]}
+    part = _first_definite(wire)
+    assert {"text": "Kenya and Nigeria", "node": "country/KEN"}.items() <= next(
+        t for t in part["tokens"] if t["text"] == "Kenya and Nigeria"
+    ).items()
+    recipients = {n["node"]: n["label"] for n in part["names"] if n["kind"] == "recipient"}
+    assert recipients == {"country/KEN": "Kenya", _NGA: "Nigeria"}
+
+
+@pytest.mark.parametrize("named", [False, True], ids=["defaulted", "named"])
+def test_a_total_of_a_side_the_question_named_nothing_on_is_assumed(named: bool) -> None:
+    """The total DFO reads on a side the question named nothing on ("No donor was named,
+    so this shows official donors (DAC)") is an assumed token and name, and an asked one
+    where the question named the side."""
+    wire, _ = _recorded_wire("choose-beside-followed-source")
+    question = next(p for p in wire["parts"] if p["status"] == "definite")["asked"]["question"]
+    assert question["whole_sides"] == [{"axis": "origin", "entities": ["DACOfficialDonors"]}]
+    if named:
+        question["named_sides"].insert(0, question["whole_sides"].pop()["axis"])
+    part = _first_definite(wire)
+    role = "asked" if named else "assumed"
+    (token,) = [t for t in part["tokens"] if t.get("node") == "DACOfficialDonors"]
+    (name,) = [n for n in part["names"] if n.get("node") == "DACOfficialDonors"]
+    assert (token["origin"], name["role"]) == (role, role)
+    (kenya,) = [n for n in part["names"] if n.get("node") == "country/KEN"]
+    assert kenya["role"] == "asked"
+
+
+_NGA = "country/NGA"
 _CRS = "provenance/OECDCreditorReportingSystem"
 
 
