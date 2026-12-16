@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import traceback
 from collections.abc import Callable
@@ -69,7 +70,7 @@ from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
-from dfo_apis.stores.database import withdrawals
+from dfo_apis.stores.database import ops_proofs, withdrawals
 from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
@@ -676,16 +677,17 @@ class IdMapLoad(NamedTuple):
     `targets_registered` target definitions it registered. `conflicting` mappings it refused:
     the map has another target or support, the old id's definition does not import to the
     target, or the registry has other bytes under the target or quarantined it.
-    `source_missing` `spec_` ids the registry has no version 1 definition for, and `ops_` ids
-    whose target the registry does not record at identity version 2. `skipped_held` and
-    `skipped_ambiguous` old ids the reduction dropped for a `held` reference or for naming
-    more than one target."""
+    `source_missing` `spec_` ids the registry has no version 1 definition for. `unproven`
+    `ops_` ids no stored proof ties to their target (`ops_proofs.insert_proven_mapping`).
+    `skipped_held` and `skipped_ambiguous` old ids the reduction dropped for a reference that
+    is not `publishable` or for naming more than one target."""
 
     loaded: int
     already_present: int
     targets_registered: int
     conflicting: int
     source_missing: int
+    unproven: int
     skipped_held: int
     skipped_ambiguous: int
 
@@ -701,15 +703,21 @@ class Rehearsal(NamedTuple):
 def read_rehearsal(report: Path, snapshot: Path) -> Rehearsal:
     """The reduced bare-id mappings (`id_map.reduce_outcomes`) of the rehearsal report at
     `report` over the references of the snapshot at `snapshot`, with the snapshot's taxonomy
-    and aliases.
+    and aliases. The report names the snapshot it rehearsed by the SHA-256 of its bytes
+    (`snapshot_sha256`).
 
     Raises:
-        ValueError: a file is not JSON of the rehearsal's form, the two name different
-            releases, or the report lacks a reference's outcome.
+        ValueError: a file is not JSON of the rehearsal's form, the report names another
+            snapshot digest, the two name different releases, or the report lacks a
+            reference's outcome.
     """
     try:
         outcomes = json.loads(report.read_bytes())
-        source = json.loads(snapshot.read_bytes())
+        snapshot_bytes = snapshot.read_bytes()
+        digest = hashlib.sha256(snapshot_bytes).hexdigest()
+        if not isinstance(outcomes, dict) or outcomes.get("snapshot_sha256") != digest:
+            raise ValueError(f"the report rehearses no snapshot of SHA-256 {digest}")
+        source = json.loads(snapshot_bytes)
         references = _REFERENCES.validate_python(source["references"])
         taxonomy = Taxonomy.model_validate(source["taxonomy"])
         aliases = _ALIASES.validate_python(source["aliases"])
@@ -775,22 +783,23 @@ def _load_one(
 
 
 def _load_ops(tx: Transaction, old_id: str, target: MappedId) -> tuple[str, bool]:
-    """Write the `ops` mapping of the op-spec id `old_id`, inside `tx`. An op-spec recipe has no
-    version 1 definition to import, so the target must already be registered at identity
-    version 2, and the load registers nothing.
+    """Write the `ops` mapping of the op-spec id `old_id`, inside `tx`, selected from the
+    proofs that tie its recipes to the target (`ops_proofs.insert_proven_mapping`), with
+    support `rows_equal`. The report's entry names the target and proves nothing, and the load
+    registers nothing.
 
     Raises:
-        _Refused: `source_missing` when the registry does not record the target at identity
-            version 2, and `conflicting` when a read of the target refuses it as quarantined
-            (`reader.read_stored_definitions`) or the map has `old_id` elsewhere.
+        _Refused: `conflicting` when the map has `old_id` elsewhere, and `unproven` when no
+            proof ties every recipe of `old_id` to the target or the target is quarantined.
     """
-    if registered_identity_version(tx, target.new_id) != "2":
-        raise _Refused("source_missing")
-    quarantined, _ = read_stored_definitions(tx, [target.new_id])
-    if quarantined:
-        raise _Refused("conflicting")
-    mapping = IdMapping(old_id=old_id, new_id=target.new_id, kind="ops", support=target.support)
-    return _write_mapping(tx, mapping), False
+    if ops_proofs.insert_proven_mapping(tx, old_id=old_id, new_id=target.new_id):
+        return "loaded", False
+    held = get_id_mapping(tx, old_id)
+    if held is None:
+        raise _Refused("unproven")
+    if held == IdMapping(old_id=old_id, new_id=target.new_id, kind="ops", support="rows_equal"):
+        return "already_present", False
+    raise _Refused("conflicting")
 
 
 def _write_mapping(tx: Transaction, mapping: IdMapping) -> str:
@@ -807,11 +816,13 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
     (`import_v1.import_base` over the rehearsal's taxonomy and aliases), refuse it unless it
     hashes to the mapping's target, register the target (`registry.store_v2_definition`) and
     write the mapping with kind `spec_v1`; for an `ops_` id, write the mapping with kind `ops`
-    once the registry records its target at identity version 2. A refused mapping writes nothing, so a redirect
+    only from a stored proof (`_load_ops`). A refused mapping writes nothing, so a redirect
     always reaches a stored dataset. Every write inserts when absent, so a second load writes
     nothing. A target the registry has other bytes under is quarantined
     (`LiveSpecRegistry.register_definition`)."""
-    counts = dict.fromkeys(("loaded", "already_present", "conflicting", "source_missing"), 0)
+    counts = dict.fromkeys(
+        ("loaded", "already_present", "conflicting", "source_missing", "unproven"), 0
+    )
     registered = 0
     registry = LiveSpecRegistry(store=store)
     for old_id, target in sorted(rehearsal.reduction.mapped.items()):
@@ -836,6 +847,7 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
         targets_registered=registered,
         conflicting=counts["conflicting"],
         source_missing=counts["source_missing"],
+        unproven=counts["unproven"],
         skipped_held=len(rehearsal.reduction.held),
         skipped_ambiguous=len(rehearsal.reduction.ambiguous),
     )
@@ -857,7 +869,7 @@ def load_id_map_command(*, report: Path, snapshot: Path) -> int:
         outcome = load_id_map(LiveDatasetStore(connections=shared_pool()), rehearsal)
     finally:
         close_shared_pool()
-    refused = outcome.conflicting + outcome.source_missing
+    refused = outcome.conflicting + outcome.source_missing + outcome.unproven
     emit(
         "datasets_id_map_loaded",
         severity="ERROR" if refused else "INFO",

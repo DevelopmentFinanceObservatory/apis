@@ -4,6 +4,7 @@ migrated Postgres clone."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from collections.abc import Callable, Iterator
@@ -11,8 +12,15 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.datasets.analysis.builds.build import StoredVersions, input_lines
+from dfo_apis.datasets.analysis.builds.ops_proof import OpsProver
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.runner.answers import evaluation_recipe
+from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.identities.import_v1 import Reference
 from dfo_apis.maintenance import upkeep
 from dfo_apis.maintenance.cli import main
+from dfo_apis.maintenance.prove_ops import prove_ops
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -28,11 +36,13 @@ from tests.apis.stores.database.live_database import (
 )
 from tests.apis.v2.test_versions_live import (
     _CONTRACT,
+    _JSON,
     _V2_DEFINITION,
     _enable_v2_identity,
     _imported,
     _rig,
     _sql,
+    _store_definition,
 )
 
 _SOURCE = "spec_" + "a" * 32
@@ -83,7 +93,6 @@ def _rehearsal(
     taxonomy = json.loads((_CONTRACT / "taxonomy.fixture.json").read_text())
     report = tmp_path / "report.json"
     snapshot = tmp_path / "snapshot.json"
-    report.write_text(json.dumps({"release": _RELEASE, "references": outcomes}))
     snapshot.write_text(
         json.dumps(
             {
@@ -93,6 +102,10 @@ def _rehearsal(
                 "references": references,
             }
         )
+    )
+    digest = hashlib.sha256(snapshot.read_bytes()).hexdigest()
+    report.write_text(
+        json.dumps({"release": _RELEASE, "snapshot_sha256": digest, "references": outcomes})
     )
     return report, snapshot
 
@@ -109,13 +122,23 @@ def test_a_rehearsal_reduces_to_its_publishable_bare_ids(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
-    "spoil", ["not json", "release", "missing outcome", "reference shape", "no taxonomy"]
+    "spoil",
+    [
+        "not json",
+        "release",
+        "missing outcome",
+        "reference shape",
+        "no taxonomy",
+        "snapshot digest",
+    ],
 )
 def test_a_rehearsal_it_cannot_read_is_refused(tmp_path: Path, spoil: str):
     release = "0" * 64 if spoil == "release" else _RELEASE
     report, snapshot = _rehearsal(tmp_path, snapshot_release=release)
     if spoil == "not json":
         report.write_text("{")
+    elif spoil == "snapshot digest":
+        snapshot.write_text(snapshot.read_text() + " ")
     elif spoil == "missing outcome":
         document = json.loads(report.read_text())
         del document["references"]["mapped"]
@@ -127,6 +150,10 @@ def test_a_rehearsal_it_cannot_read_is_refused(tmp_path: Path, spoil: str):
         else:
             document["references"][0]["spec_id"] = 7
         snapshot.write_text(json.dumps(document))
+        # The report names the spoilt snapshot, so the snapshot itself is what is refused.
+        bound = json.loads(report.read_text())
+        bound["snapshot_sha256"] = hashlib.sha256(snapshot.read_bytes()).hexdigest()
+        report.write_text(json.dumps(bound))
 
     with pytest.raises(ValueError):
         upkeep.read_rehearsal(report, snapshot)
@@ -178,6 +205,7 @@ def test_a_load_stores_each_target_so_the_redirect_answers_200_and_reruns_write_
         targets_registered=1,
         conflicting=0,
         source_missing=0,
+        unproven=0,
         skipped_held=1,
         skipped_ambiguous=1,
     )
@@ -246,7 +274,7 @@ def test_a_source_the_registry_lacks_is_refused(
 
 @_live
 @pytest.mark.parametrize("target", ["registered", "missing", "quarantined"])
-def test_an_ops_id_maps_with_kind_ops_once_its_target_is_registered(
+def test_an_ops_id_the_report_calls_publishable_with_no_proof_is_refused(
     store,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -276,17 +304,113 @@ def test_an_ops_id_maps_with_kind_ops_once_its_target_is_registered(
 
     outcome = upkeep.load_id_map(store, rehearsal)
 
-    if target == "missing":
-        assert (outcome.source_missing, outcome.loaded) == (1, 0)
-        assert _mappings() == []
-        return
-    if target == "quarantined":
-        assert (outcome.conflicting, outcome.loaded) == (1, 0)
-        assert _mappings() == []
-        return
-    assert (outcome.loaded, outcome.targets_registered, outcome.source_missing) == (1, 0, 0)
-    assert _mappings() == [(_OPS, dataset_id, "ops", "bytes_equal")]
-    moved = rig.client.get(f"/v2/datasets/{_OPS}")
+    assert (outcome.unproven, outcome.loaded, outcome.conflicting) == (1, 0, 0)
+    assert _mappings() == []
+    assert rig.client.get(f"/v2/datasets/{_OPS}").status_code != 308
+
+
+def _ops_rehearsal(tmp_path: Path, outcomes: dict[str, dict[str, str]]) -> tuple[Path, Path]:
+    """A rehearsal of one `ops_` reference, its outcome the one `admin prove-ops` gave."""
+    report, snapshot = _rehearsal(tmp_path)
+    document = json.loads(snapshot.read_text())
+    [(key, _)] = outcomes.items()
+    document["references"] = [{"key": key, "spec_id": _OPS_OF[key], "definition": None}]
+    snapshot.write_text(json.dumps(document))
+    report.write_text(
+        json.dumps(
+            {
+                "release": _RELEASE,
+                "snapshot_sha256": hashlib.sha256(snapshot.read_bytes()).hexdigest(),
+                "references": outcomes,
+            }
+        )
+    )
+    return report, snapshot
+
+
+_OPS_OF: dict[str, str] = {}
+
+
+@_live
+def test_a_recipe_the_runner_wrote_is_proven_loaded_and_its_ops_id_answers_308(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    rig = _rig(store, tmp_path)
+    _enable_v2_identity(monkeypatch, request)
+    rules = identity_runtime.enabled_rules()
+    _, base, definition = _imported(rig)
+    _store_definition(store, base, definition)
+    built = rig.client.post(f"/v2/datasets/{base}/versions", content="{}", headers=_JSON)
+    assert built.status_code in (200, 201), built.text
+    [(head, release)] = _sql(
+        "SELECT v.id, v.release FROM datasets.v2_dataset d "
+        "JOIN datasets.v2_version v ON v.id = d.latest_version WHERE d.dataset_id = %s",
+        base,
+    )
+    # The analysis runner computes a rank over the base and records its recipe. The steps are
+    # named as the decompiler names them, so the proven dataset is this definition's.
+    derive = {
+        "identity_version": 2,
+        "inputs": {"in0": base},
+        "steps": [{"as": "step0", "op": "rank", "input": "in0", "by": "value"}],
+    }
+    derived_id, canonical = prepare_definition(derive, rules=rules)
+    derived = json.loads(canonical)
+    source = StoredVersions(
+        store=store, reads=rig.runtime.build_services.reads, groupby_index=rig.deps.code_index
+    )
+    with store.transaction() as tx:
+        lines = input_lines(tx, derived)
+    computed = compute_analysis(
+        derived_request(
+            derived,
+            versions={
+                name: InputVersion(dataset_id=dataset, version_id=head)
+                for name, dataset in derived["inputs"].items()
+            },
+            lines=lines,
+        ),
+        source=source,
+    )
+    recipe = evaluation_recipe(computed.evaluation, computed.roots)
+    frame = computed.evaluation.tree["frame"]
+    ops_id, ocv = frame["spec_id"], frame["content_version"]
+    _OPS_OF["recipe"] = ops_id
+    _sql(
+        "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
+        "schema_version, immutable_body, recorded_at, prepared_at, definition, coverage, "
+        "citation, trace, warnings) VALUES (%s, 'spec', %s, 1, '{}', now(), now(), '{}', '{}', "
+        "'{}', '{}', '[]')",
+        ops_id,
+        ocv,
+    )
+    _sql(
+        "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, "
+        "replay_key, recipe, recorded_at) VALUES (%s, %s, %s, %s, %s::jsonb, now())",
+        ops_id,
+        ocv,
+        recipe.normal_form_hash,
+        recipe.replay_key,
+        json.dumps(recipe.stored_body()),
+    )
+
+    prover = OpsProver(store=store, source=source, release=release, rules=rules)
+    reference = Reference(key="recipe", spec_id=ops_id, definition=None)
+    outcomes = prove_ops(prover, [reference])
+
+    assert outcomes == {
+        "recipe": {"status": "publishable", "support": "rows_equal", "candidate": derived_id}
+    }
+    [(proved, input_versions)] = _sql(
+        "SELECT dataset_id, input_versions FROM datasets.ops_proof WHERE normal_form_hash = %s",
+        recipe.normal_form_hash,
+    )
+    assert (proved, input_versions) == (derived_id, {"in0": head})
+
+    loaded = upkeep.load_id_map(store, upkeep.read_rehearsal(*_ops_rehearsal(tmp_path, outcomes)))
+
+    assert (loaded.loaded, loaded.unproven) == (1, 0)
+    assert _mappings() == [(ops_id, derived_id, "ops", "rows_equal")]
+    moved = rig.client.get(f"/v2/datasets/{ops_id}")
     assert moved.status_code == 308, moved.text
-    assert moved.headers["location"] == f"/v2/datasets/{dataset_id}"
-    assert rig.client.get(moved.headers["location"]).status_code == 200
+    assert moved.headers["location"] == f"/v2/datasets/{derived_id}"
