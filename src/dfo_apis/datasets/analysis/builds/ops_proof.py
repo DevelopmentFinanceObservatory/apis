@@ -349,7 +349,7 @@ class OpsProver:
 
     def _proved(self, recipe: StoredRecipe) -> OpsProof | Unproven:
         """Check 1 over `recipe` now, so a proof stored under other checks is reused only
-        when this run's checks pass and it was made on this run's graph release; then the
+        when this run's checks pass and it was made on this run's graph release, then the
         stored proof (`_reusable`), or check 2 and a proof written now."""
         at = f"{recipe.subject_id}@{recipe.content_version}"
         inputs = self.inputs(recipe.body)
