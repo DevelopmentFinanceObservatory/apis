@@ -312,6 +312,7 @@ containers = dfo_apis
 exhaustive = True
 layers =
     app
+    v2
     maintenance
     presentation
     datasets

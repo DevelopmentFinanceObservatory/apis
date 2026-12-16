@@ -18,6 +18,7 @@ import os
 import re
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import cast
@@ -143,19 +144,133 @@ def _database_ahead(history: list[_Applied], *, on_disk: set[str], missing: set[
     return max(times[v] for v in on_disk) < min(times[v] for v in missing)
 
 
-# Review the raw SQL for compatibility with the earlier image before adding a digest.
-# The memo table, index and sequence introduce no changes to existing objects.
-# The gate grant adds column reads without changing the prior image's queries.
+class RollbackPreconditionError(DatasetStoreError):
+    """The database contains rows an image without an approved migration cannot run beside."""
+
+
+@dataclass(frozen=True)
+class RollbackApproval:
+    """The reviewed SHA-256 of a migration an earlier image may run beside, and a read that
+    must return zero rows before it does. The precondition is no part of the digest."""
+
+    digest: str
+    precondition: str | None = None
+
+
+# Review the raw SQL for compatibility with the earlier image before adding a digest. An entry
+# serves the image that lacks the file, so it ships before the file does.
 _ROLLBACK_SAFE = {
-    (
-        _BOOKKEEPING_TABLE,
-        "1001_reference_gate_registry.sql",
-    ): "83d1abbf28335b2f286bd0c2593adf9eac60c8fd66f0e32b3c1ef938cc6fae79",
-    (
-        _BOOKKEEPING_TABLE,
-        "1000_memo.sql",
-    ): "f8b08ee886a4a49a277c28d59816b4cb03e58d257da9cda72d11f1be42db33c8",
+    # The memo table, index and sequence introduce no changes to existing objects.
+    (_BOOKKEEPING_TABLE, "1000_memo.sql"): RollbackApproval(
+        "f8b08ee886a4a49a277c28d59816b4cb03e58d257da9cda72d11f1be42db33c8"
+    ),
+    # The gate grant adds column reads without changing the prior image's queries.
+    (_BOOKKEEPING_TABLE, "1001_reference_gate_registry.sql"): RollbackApproval(
+        "83d1abbf28335b2f286bd0c2593adf9eac60c8fd66f0e32b3c1ef938cc6fae79"
+    ),
+    # New v2 tables and grants on them alone. Their foreign key's `spec_registry` rows stay.
+    (_BOOKKEEPING_TABLE, "1002_v2_versions.sql"): RollbackApproval(
+        "3a03abadc6a11440eefb48ab96e9c8722c6d1d2a3e754b451632fd4e328e7609"
+    ),
+    # Nullable or defaulted `operation` columns the prior image never names. That image has no
+    # `kind IS NULL` filter: it reads a v2 job by id as a v1 operation, claims one a task
+    # delivers, and yields its move facts sweep to a queued one. So it runs only once no v2 job
+    # is queued or running.
+    (_BOOKKEEPING_TABLE, "1003_v2_jobs.sql"): RollbackApproval(
+        "e619632a6bcc7fa6f4951481f91f00f93efff4f398ce3433d4b9d2bd5ec07ad5",
+        precondition="SELECT id FROM datasets.operation "
+        "WHERE kind IS NOT NULL AND state IN ('pending', 'running')",
+    ),
+    # Widened memo checks; prior lookups read by key, question and datasets, never a definition.
+    (_BOOKKEEPING_TABLE, "1004_memo_definition.sql"): RollbackApproval(
+        "408c80c7d0ff46f6a0787cb996a26a9302ed93e82ece2bc9506640dae62ebf25"
+    ),
+    # Widened `kind` check. The prior image writes `build` rows and fails a file job it claims,
+    # so it runs only once no file job is queued or running.
+    (_BOOKKEEPING_TABLE, "1005_v2_file_jobs.sql"): RollbackApproval(
+        "67937918f7572dfd56bf6f05e08b49e8c72a1c690db3ce0e8b9321d4de2e0e30",
+        precondition="SELECT id FROM datasets.operation "
+        "WHERE kind IN ('xlsx', 'bundle') AND state IN ('pending', 'running')",
+    ),
+    # A nullable `v2_dataset` column and a new table the prior image never names. A head it
+    # observes leaves `head_sources_read_at` behind, which the later image reads as unobserved.
+    (_BOOKKEEPING_TABLE, "1006_v2_head_source.sql"): RollbackApproval(
+        "7c0571eab677172f361a0037d1b2ccc26380ccd61d1292d47054a1336af92a8a"
+    ),
+    # A nullable `v2_version.release`. The prior image sends `release` as a string on every
+    # version, so it runs only once no version lacks one.
+    (_BOOKKEEPING_TABLE, "1007_v2_version_release_nullable.sql"): RollbackApproval(
+        "866fb4afb6e0dfd81b7d0cd1f4b8205f789bbe7c305cfbd32feafffbc1fc9481",
+        precondition="SELECT id FROM datasets.v2_version WHERE release IS NULL",
+    ),
+    # Widened `kind` check and a cursor column only a `pass` row has. The prior image fails a
+    # pass job it claims, so it runs only once no pass job is queued or running.
+    (_BOOKKEEPING_TABLE, "1008_v2_pass_jobs.sql"): RollbackApproval(
+        "023d851b52fbe06794f4538a94cfe8945e19ab627db5b1ce93033279c04d4d95",
+        precondition="SELECT id FROM datasets.operation "
+        "WHERE kind = 'pass' AND state IN ('pending', 'running')",
+    ),
+    # Two `operation` columns the prior image never names. Its cap counts a deferred claim as an
+    # attempt, so it runs only once no live job has deferred.
+    (_BOOKKEEPING_TABLE, "1009_v2_job_waits.sql"): RollbackApproval(
+        "a78b6c5e84744ea1b8008d460c8ff43aba4b364d6e90d140972bf01035019fc9",
+        precondition="SELECT id FROM datasets.operation "
+        "WHERE deferrals > 0 AND state IN ('pending', 'running')",
+    ),
+    # `v2_dataset` rows for registered definitions, of the shape route 5 writes.
+    (_BOOKKEEPING_TABLE, "1010_v2_dataset_backfill.sql"): RollbackApproval(
+        "b3b413137e2892b7abb8ded862d0cd19331bd37ff723e5c42dab85812127a0b7"
+    ),
+    # A new table the prior image never names. It reads pinned redirects from `id_map`, so it
+    # runs only while the new table is empty.
+    (_BOOKKEEPING_TABLE, "1011_v2_pinned_version_map.sql"): RollbackApproval(
+        "b2f4a38bbbfd644bf5e7fd7a7c618747eeb8cc6938c276053a08cddf4970b7d3",
+        precondition="SELECT old_dataset, old_version FROM datasets.pinned_version_map",
+    ),
+    # An append-only table and a unique index on `withdrawal` the prior image never names.
+    (_BOOKKEEPING_TABLE, "1012_v2_withdrawal_purge.sql"): RollbackApproval(
+        "12ec4b1f582ba7a6293c0258716b216623482c57b57d15fd0b032742a1cca9a0"
+    ),
+    # Paired nullable `hold` columns. A charged `hold` row the prior image ends leaves its units
+    # spent.
+    (_BOOKKEEPING_TABLE, "1013_v2_hold_charge.sql"): RollbackApproval(
+        "e5fd5c5f87641c45b3cc1a585637160223b694e0545648e0c34d631ca056e057"
+    ),
+    # An append-only table the prior image never names.
+    (_BOOKKEEPING_TABLE, "1014_v2_ops_proof.sql"): RollbackApproval(
+        "8918cee6dd636e57a835ec7403ccb16535d53f649b6b72fa146bbd89f72872b6"
+    ),
+    # Paired nullable `v2_dataset` columns. A head the prior image moves keeps an activation
+    # read stamp that differs from `head_read_at`, which the later image reads as unobserved.
+    (_BOOKKEEPING_TABLE, "1015_v2_head_activation.sql"): RollbackApproval(
+        "a33efa7ed9bcafd29afc5372efa14529f9c68089723a760c6a5dc52eb8332bc3"
+    ),
+    # Moves pinned redirects out of `id_map` and narrows its `kind` check. The prior image reads
+    # them from `id_map`, so it runs only while the new table is empty.
+    (_BOOKKEEPING_TABLE, "1016_v2_id_map_pinned_move.sql"): RollbackApproval(
+        "e6cff701257f8272afa82b37b52e52d7727dff7b77d9cf62fb9e312d21c51db8",
+        precondition="SELECT old_dataset, old_version FROM datasets.pinned_version_map",
+    ),
+    # The `version_write` table, which the prior image never reads, and a purge row without
+    # `writer_deadline`. The prior image's purge insert names that column, so a rollback waits
+    # until every withdrawal has its purge row.
+    (_BOOKKEEPING_TABLE, "1017_v2_version_write.sql"): RollbackApproval(
+        "49e33a9ad52342a8e893411976e1f5469a355f0b510fa6b9b3aa01193e71208d",
+        precondition=(
+            "SELECT version_id FROM datasets.withdrawal w WHERE NOT EXISTS"
+            " (SELECT 1 FROM datasets.withdrawal_purge p WHERE p.version_id = w.version_id)"
+        ),
+    ),
 }
+
+
+def _precondition_rows(conn: DBAPIConnection, sql: str) -> int:
+    cursor = conn.cursor()
+    try:
+        cursor.execute(sql)
+        return len(cursor.fetchall())
+    finally:
+        cursor.close()
 
 
 def verify_rollback(
@@ -166,34 +281,46 @@ def verify_rollback(
     bookkeeping_schema: str = _BOOKKEEPING_SCHEMA,
     bookkeeping_table: str = _BOOKKEEPING_TABLE,
 ) -> list[str]:
-    """Check a rollback image without applying SQL or backfilling legacy checksums."""
+    """Check a rollback image without applying SQL or backfilling legacy checksums.
+
+    Each migration recorded in the database and absent from the image needs an approval at its
+    recorded digest, and its precondition, when it has one, must return zero rows. A refused
+    precondition raises `RollbackPreconditionError` naming the migration and the row count."""
     _validate_bookkeeping_identifiers(
         bookkeeping_schema=bookkeeping_schema, bookkeeping_table=bookkeeping_table
     )
     conn = connect()
     try:
         history = _applied_migrations(conn, bookkeeping_table=bookkeeping_table)
+        recorded = {name: digest for name, digest, _ in history}
+        files = discover_migrations(migrations_dir)
+        on_disk = {path.name for path in files}
+        missing = recorded.keys() - on_disk
+        if missing and not _database_ahead(history, on_disk=on_disk, missing=missing):
+            raise MigrationChecksumError(
+                f"ambiguous rollback history, missing {', '.join(sorted(missing))}"
+            )
+        if not on_disk:
+            raise MigrationChecksumError("empty rollback image")
+        for path in files:
+            if recorded.get(path.name) != migration_content_hash(path):
+                raise MigrationChecksumError(f"cannot verify applied checksum for {path.name}")
+        for name in sorted(missing):
+            approval = _ROLLBACK_SAFE.get((bookkeeping_table, name))
+            if approval is None or recorded[name] != approval.digest:
+                raise MigrationChecksumError(
+                    f"unapproved rollback across {bookkeeping_table} {name}"
+                )
+            if approval.precondition is not None:
+                rows = _precondition_rows(conn, approval.precondition)
+                if rows:
+                    raise RollbackPreconditionError(
+                        f"rollback across {bookkeeping_table} {name} refused: "
+                        f"{rows} row(s) match its precondition"
+                    )
+            print(f"verified rollback across {bookkeeping_table} {name}")
     finally:
         conn.close()
-
-    recorded = {name: digest for name, digest, _ in history}
-    files = discover_migrations(migrations_dir)
-    on_disk = {path.name for path in files}
-    missing = recorded.keys() - on_disk
-    if missing and not _database_ahead(history, on_disk=on_disk, missing=missing):
-        raise MigrationChecksumError(
-            f"ambiguous rollback history, missing {', '.join(sorted(missing))}"
-        )
-    if not on_disk:
-        raise MigrationChecksumError("empty rollback image")
-    for path in files:
-        if recorded.get(path.name) != migration_content_hash(path):
-            raise MigrationChecksumError(f"cannot verify applied checksum for {path.name}")
-    for name in sorted(missing):
-        approved = _ROLLBACK_SAFE.get((bookkeeping_table, name))
-        if not approved or recorded[name] != approved:
-            raise MigrationChecksumError(f"unapproved rollback across {bookkeeping_table} {name}")
-        print(f"verified rollback across {bookkeeping_table} {name}")
     return []
 
 

@@ -31,6 +31,7 @@
 !src/**/*.sql
 !src/**/*.md
 !src/dfo_apis/datasets/doors/computed/licence_restrictions.json
+!src/dfo_apis/v2/openapi.json
 !src/dfo_apis/search/families/series/equivalent_series.json
 !src/dfo_apis/search/families/series/equivalent_series.schema.json
 !src/search/catalogue/examples.toml

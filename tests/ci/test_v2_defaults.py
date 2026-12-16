@@ -19,6 +19,26 @@ def test_v2_production_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     assert memo_enabled() is True
 
 
+_V2_MOUNTS = {
+    "DFO_V2_MOUNT_SERVICE": "service",
+    "DFO_V2_MOUNT_DATASETS": "datasets",
+    "DFO_V2_MOUNT_JOBS": "jobs",
+}
+
+
+@pytest.mark.parametrize(("setting", "group"), sorted(_V2_MOUNTS.items()))
+def test_v2_route_groups_mount_only_when_set(
+    monkeypatch: pytest.MonkeyPatch, setting: str, group: str
+) -> None:
+    from dfo_apis.app import v2_route_groups
+
+    for name in _V2_MOUNTS:
+        monkeypatch.delenv(name, raising=False)
+    assert v2_route_groups() == ()
+    monkeypatch.setenv(setting, "true")
+    assert v2_route_groups() == (group,)
+
+
 def test_migration_numbers_advance_in_separate_blocks() -> None:
     base = {"0065_existing.sql", "1001_existing.sql"}
     check(base, base | {"0066_dev.sql", "1002_v2.sql"})
