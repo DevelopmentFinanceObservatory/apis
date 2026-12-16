@@ -31,6 +31,12 @@ its daily count, or answering `429` with `Retry-After`. Three forms store:
   refuses answers `422` with its reason as the code, such as `no_family`, `pinned_variable`
   or `placement_error`.
 
+A new or restored definition, and an edit's `set` roles, have their role members checked
+against the bound release's graph before anything is stored (`check_role_members`, the role
+rule the Datasets mint and route 4 refuse by): a member the graph holds no node for, such as a
+spoken name, under any role, or a node of a kind its flow role does not take answers
+`422 invalid_role_ref` at the member, such as `/set/roles/recipient/0`.
+
 Each form stores through `builds.store_definition`, the store and registry problems route 8's
 promotion shares, over `registry.store_v2_definition`, the path the id-map loader also takes. A
 dataset this call stored, its registry row or its dataset row, answers `201` with `Location`, so
@@ -94,6 +100,11 @@ from dfo_apis.datasets.identities.import_v1 import (
     import_digest,
     import_publishable,
 )
+from dfo_apis.search.models.terms.role_kinds import (
+    RoleKindRefused,
+    check_role_kinds,
+    graph_types,
+)
 from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.stores.database.v2_versions import (
     HeldId,
@@ -106,7 +117,7 @@ from dfo_apis.stores.database.v2_versions import (
 from dfo_apis.stores.specs.registry import V2Stored
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import IdentityRules, canonicalize, prepare_definition
-from dfo_apis.v2.builds import serving_release, store_definition
+from dfo_apis.v2.builds import CAPACITY_RETRY_AFTER_SECONDS, serving_release, store_definition
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.contract import document
 from dfo_apis.v2.datasets import dataset_body, served_definition, stored_definition
@@ -124,6 +135,7 @@ from dfo_apis.v2.scope_edit import (
     public_v2,
 )
 from dfo_apis.v2.whole_edit import checked_whole, stored_base, unreadable_base, whole_definition
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from search.engine.entry.dataset_resubmit import read_stored_scope
 
@@ -158,6 +170,7 @@ def _post(runtime: DatasetsRuntime, body: object) -> Response:
     """Store the definition `body` posts and answer route 6's body for it."""
     canonical: bytes | None
     whole: dict[str, Any] | None = None
+    stated_roles: object = None
     if isinstance(body, dict) and "whole" in body:
         dataset_id, canonical, whole = _whole_edited(runtime, body)
     elif isinstance(body, dict) and "base" in body:
@@ -173,6 +186,7 @@ def _post(runtime: DatasetsRuntime, body: object) -> Response:
             definition, supplied_id = _imported(runtime, body["import"])
         else:
             definition, supplied_id = _stored_form(body)
+            stated_roles = definition.get("roles")
             if supplied_id is not None:
                 supplied_id = _current_id(runtime, supplied_id)
                 if "inputs" in definition or "steps" in definition:
@@ -183,6 +197,8 @@ def _post(runtime: DatasetsRuntime, body: object) -> Response:
             dataset_id, canonical = supplied_id, None
         else:
             dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
+        if stated_roles is not None:
+            check_role_members(runtime, stated_roles, pointer="/definition/roles")
     stored = (
         V2Stored.EXISTING
         if canonical is None
@@ -372,7 +388,77 @@ def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> tuple[str, byt
         base = _options_definition(runtime, known, options)
     if "set" not in body and "clear" not in body:
         return _canonical(base, supplied_id=None, pointer="/options")
-    return edited_definition(base, body, base_id=dataset_id, rules=enabled_rules())
+    edited = edited_definition(base, body, base_id=dataset_id, rules=enabled_rules())
+    if "roles" in body.get("set", {}):
+        check_role_members(runtime, body["set"]["roles"], pointer="/set/roles")
+    return edited
+
+
+def check_role_members(runtime: DatasetsRuntime, roles: object, *, pointer: str) -> None:
+    """Refuse the first member of `roles`, the role bindings a request states at `pointer`,
+    that is no node or that the role rule refuses (`role_kinds.check_role_kinds`, the rule the
+    Datasets mint and route 4 refuse by). A member of any role, `place` included, that the graph
+    holds no node for, such as a spoken name, is refused, and so is a node of a kind its flow
+    role does not take. Members are read under their node aliases, as the canonicaliser stores
+    them, in one `typeOf` read of the bound release's graph. A party the code index lists and
+    a group the membership policy knows are known entities and are not read, as
+    `check_role_kinds` reads neither.
+
+    Raises:
+        ProblemError: `422 invalid_role_ref` at `{pointer}/<role>/<index>` for a refused
+            member, and a retryable `503 service_unavailable` when the graph does not answer.
+    """
+    if not isinstance(roles, dict):
+        return
+    aliases = enabled_rules().aliases
+    members = {
+        role: [aliases.get(ref, ref) for ref in refs]
+        for role, refs in roles.items()
+        if isinstance(refs, list) and all(isinstance(ref, str) for ref in refs)
+    }
+    dcids = list(dict.fromkeys(dcid for refs in members.values() for dcid in refs))
+    if not dcids:
+        return
+    # Imported where used, as `role_kinds` imports it, so importing the route loads no resolvekit.
+    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+
+    with runtime.request_scope():
+        deps = runtime.definition_deps()
+        policy = shared_membership_policy()
+        unknown = [
+            dcid
+            for dcid in dcids
+            if dcid not in deps.code_index.parties and policy.kind_of(dcid) is None
+        ]
+        try:
+            types = graph_types(deps.graph)(unknown) if unknown else {}
+            check_role_kinds(
+                members,
+                read_types=lambda read: {dcid: types[dcid] for dcid in read},
+                code_index=deps.code_index,
+                family=None,
+            )
+        except RoleKindRefused as refused:
+            index = members[refused.role].index(refused.dcid)
+            raise ProblemError(
+                "invalid_role_ref",
+                detail=str(refused),
+                pointer=f"{pointer}/{refused.role}/{index}",
+            ) from None
+        except GraphReadError:
+            raise ProblemError(
+                "service_unavailable",
+                detail="The graph did not answer.",
+                retry_after=CAPACITY_RETRY_AFTER_SECONDS,
+            ) from None
+    for role, refs in members.items():
+        for index, dcid in enumerate(refs):
+            if dcid in types and types[dcid] is None:
+                raise ProblemError(
+                    "invalid_role_ref",
+                    detail=f"{dcid} is not in the graph.",
+                    pointer=f"{pointer}/{role}/{index}",
+                )
 
 
 def _whole_edited(

@@ -953,6 +953,49 @@ def test_an_edit_merges_roles_and_clears_what_it_names(client: TestClient):
     assert "party_totals" not in definition
 
 
+@pytest.mark.parametrize(
+    ("role", "members", "index"),
+    [
+        ("recipient", ["Togo"], 0),
+        ("recipient", ["country/KEN", "MalariaGrantDisbursements"], 1),
+        ("recipient", ["country/GTM"], None),
+        ("place", ["Togo"], 0),
+        ("place", ["country/KEN"], None),
+    ],
+    ids=[
+        "spoken-name",
+        "node-of-a-kind-the-role-cannot-take",
+        "country-node",
+        "spoken-place",
+        "place-node",
+    ],
+)
+@pytest.mark.parametrize("form", ["edit", "definition"])
+def test_a_role_member_the_role_rule_refuses_answers_422_at_the_member(
+    client: TestClient, form: str, role: str, members: list[str], index: int | None
+):
+    """A role member that is no node, or a node of a kind its flow role does not take, is
+    refused at the member, in an edit's set and in a posted definition, and a spoken place is no
+    node either; a country node stores under either role."""
+    base = {**_FLOW, "family": "test-flow", "roles": {"recipient": ["country/KEN"]}}
+    if form == "edit":
+        body = {"base": _stored(client, base), "set": {"roles": {role: members}}}
+        pointer = f"/set/roles/{role}"
+    else:
+        body = {"definition": {**base, "roles": {**base["roles"], role: members}}}
+        pointer = f"/definition/roles/{role}"
+
+    response = client.post("/v2/datasets", json=body)
+
+    if index is None:
+        assert response.status_code == 201, response.text
+        assert response.json()["definition"]["roles"][role] == members
+        return
+    problem = _problem(response, 422, "invalid_role_ref")
+    assert problem["pointer"] == f"{pointer}/{index}"
+    assert problem["action"] == "fix"
+
+
 def test_an_edit_keeps_the_measure_and_may_change_slots(client: TestClient):
     base_id = _stored(client, {**_FLOW, "family": "test-flow"})
     measure = _FLOW["shape"]
