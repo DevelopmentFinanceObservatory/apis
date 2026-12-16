@@ -9,7 +9,7 @@ its bundle, a `hold` row for each holder that made a pin, `pin` with the referen
 principal or `component` with the component id, and a `pinned_version_map` row with support
 `rows_equal` from the v1 pair (old dataset, old `cv_`) to the kept one, which `/v2` answers
 with a `308` (`dfo_apis.v2.known.resolve_version`). Two v1 datasets with the same rows share
-an old `cv_`, and each pair maps to a kept version of its dataset.
+an old `cv_`, and each pair maps to a kept version of that pair's dataset.
 
 The kept `cv_` is the one a v2 build of the same rows mints (`version_id.base_version_id`):
 the dataset the id map has for the old `spec_` id with kind `spec_v1`, or the old id itself
