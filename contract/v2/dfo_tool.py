@@ -1096,11 +1096,6 @@ def tool_describe(api: Api, args: dict) -> tuple[str, Any, dict | None]:
 
 def dataset_text(api: Api, ds: dict) -> str:
     lines = [LEGEND, f"Dataset {ds['id']} ({ds.get('kind', 'base')}): {fence(ds['sentence'])}"]
-    members = (ds.get("members") or {}).get("items", [])
-    if members:
-        lines.append(
-            "Members: " + ", ".join(f"{fence(m['label'])} {m['id']}" for m in members[:10])
-        )
     nv = ds.get("latest_version")
     if nv:
         state = (

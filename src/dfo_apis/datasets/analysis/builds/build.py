@@ -15,8 +15,9 @@ The relative periods of the tree count from one latest period over every input, 
 left out (`resolved_periods`), and a rebuild of a recorded version (`rebuild=cv_...`) reads its
 inputs, its period and its starts as recorded. A tree with a `growth` start the build chose and
 no relative period, such as a `growth` to a year, records the starts alone (`{"from": ...}`),
-and its facts state no `resolved_periods`. The `cv_` hashes the dataset, the rows, every
-input's `cv_` and the period, rule and starts (`version_id.derived_version_id`).
+and its facts state those starts alone as its `resolved_periods`. The `cv_` hashes the
+dataset, the rows, every input's `cv_` and the period, rule and starts
+(`version_id.derived_version_id`).
 
 The build registers the names of its files under its `cv_` with its input versions
 (`write_grants.register`), which refuses a withdrawn `cv_` or input before anything is
@@ -614,10 +615,11 @@ def derived_facts(
     inputs: Mapping[str, str],
     continuing: Sequence[ContinuedSeries] = (),
 ) -> dict[str, object]:
-    """The facts of a derived version, read from its frame: rows, each line's first, latest,
-    lowest and highest values, the span of its periods, the preview, the files, the inputs and
-    the resolved periods. A row `continuing` admits folds into the entry it continues, in the
-    entries and in their count (`facts.folded_series`)."""
+    """The facts of a derived version, read from its frame. They state the rows, the first,
+    latest, lowest and highest values of every line, and the span of its periods. They state
+    the preview, the files, the inputs and the resolved periods, with every `growth` start the
+    build chose. A row `continuing` admits folds into the `series` entry it continues and into
+    `series_total` (`facts.folded_series`)."""
     statistics = SeriesStatisticsSink(continuing=continuing)
     rows = 0
     for chunk in chunks():
@@ -643,9 +645,9 @@ def derived_facts(
         "files": files_facts(files),
         "inputs": dict(inputs),
     }
-    if resolved is not None and "period" in resolved:
+    if resolved is not None:
         facts["resolved_periods"] = {
-            key: resolved[key] for key in ("period", "rule", "left_out") if key in resolved
+            key: resolved[key] for key in ("period", "rule", "left_out", "from") if key in resolved
         }
     return facts
 
