@@ -8,6 +8,12 @@ name, create-only (`NamedCopies.copy`), so a repeat finds each copy and moves no
 transaction sets `kept_at` and, while a `hold` row is live, clears `expires_at` and `released_at`
 (`v2_versions.mark_kept`). The keep is acknowledged only when `keep` returns, after the objects
 are in the pinned bucket and `kept_at` is set. A version kept before skips the copy.
+The first transaction pays for the keep through its caller's `spend` (the pin budgets, through
+`retention_admission.spend_keep_units`) when it inserts the holder's `hold` row on a version with
+no `kept_at`. The `hold_live` unique index admits one live row per holder and version, so one
+call pays and the charge commits with the row: a retry by the same holder, and a keep of a
+version kept already, pay nothing. The paying call gives the payment back when its copy finds
+the version gone (`VersionExpired`) or withdrawn (`VersionWithdrawn`).
 
 Each transaction reads the version's withdrawal under its row lock (`v2_versions.lock_version`),
 the lock takedown takes while it writes the withdrawal. A last transaction that finds one
@@ -49,7 +55,7 @@ readable and its `hold` rows end after the setting is turned off.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import NamedTuple
@@ -67,7 +73,7 @@ from dfo_apis.stores.artifacts.named import (
 )
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
-from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import FileFormat, HolderKind, Version
 from dfo_data_tools.platform.runtime.flags import lenient_bool
 
@@ -180,15 +186,30 @@ def is_v2_version(store: DatasetStore, *, dataset_id: str, version_id: str) -> b
     return version is not None and version.dataset_id == dataset_id
 
 
-def keep(store: DatasetStore, copies: NamedCopies, *, version_id: str, holder: Holder) -> Kept:
+def keep(
+    store: DatasetStore,
+    copies: NamedCopies,
+    *,
+    version_id: str,
+    holder: Holder,
+    spend: Callable[[Transaction], Callable[[], None]] | None = None,
+) -> Kept:
     """Keep `version_id` for `holder`, by the steps the module docstring states, and return
     once the keep is acknowledged.
+
+    `spend` pays for the keep in the first transaction, when that transaction inserts the
+    holder's `hold` row on a version with no `kept_at`, and returns the function that gives the
+    payment back. The payment commits with the `hold` row, and a refusal or store failure of
+    that transaction rolls both back. The payment comes back only when the copy then finds the
+    version gone or withdrawn, and stays when the keep finishes or is left unfinished for the
+    `recover` task.
 
     Raises:
         VersionUnknown: No v2 version row has the id.
         VersionWithdrawn: The version is withdrawn or replaced, before or during the copy.
         VersionExpired: The version is past `expires_at`, or an object it names has gone.
         KeepUnfinished: A copy failed otherwise. The `hold` row stays for the `recover` task.
+        Exception: Whatever `spend` raises, nothing kept, or a store failure of the keep.
     """
     with store.transaction() as tx:
         version, withdrawal = v2_versions.lock_version(tx, version_id)
@@ -205,7 +226,13 @@ def keep(store: DatasetStore, copies: NamedCopies, *, version_id: str, holder: H
         if version.kept_at is not None:
             v2_versions.mark_kept(tx, version_id)
             return Kept(version_id=version_id, placed=placed, copied=0)
-    copied = _finish(store, copies, version)
+        refund = spend(tx) if spend is not None and placed else None
+    try:
+        copied = _finish(store, copies, version)
+    except (VersionExpired, VersionWithdrawn):
+        if refund is not None:
+            refund()
+        raise
     return Kept(version_id=version_id, placed=placed, copied=copied)
 
 

@@ -318,6 +318,27 @@ class SharedAllowanceLedger(AllowanceLedger, Protocol):
         """
         ...
 
+    def spend_units_in(self, tx: Transaction, spends: Sequence[Spend], *, clock: Clock) -> datetime:
+        """Spend one unit of each of `spends` in `tx`, a transaction of the ledger's database,
+        with no claim, for the UTC day of a read of `clock`, and return that read for
+        `refund_units`. The units commit or roll back with `tx`. A keep of a v2 version spends
+        this way, in the transaction that writes its `hold` row
+        (`retention_admission.spend_keep_units`).
+
+        Raises:
+            AllowanceExhausted: The first of `spends` whose day's limit is reached. Raised out
+                of `tx`, it rolls the units back with it.
+        """
+        ...
+
+    def refund_units(self, spends: Sequence[Spend], spent_at: datetime) -> None:
+        """Give back one unit of each of `spends` spent for the UTC day of `spent_at`.
+
+        Raises:
+            DatasetsStoreUnavailable: The units could not be written.
+        """
+        ...
+
     def close_claim(self, claim: CopyClaim, *, landed: bool = False) -> bool:
         """Delete `claim`, refunding the units of a `held` or `copying` row unless `landed` says
         its copy stands, and return whether its generation still stood.
@@ -470,12 +491,15 @@ class LiveAllowanceLedger:
             with self._transaction(doing) as tx:
                 yield tx
         except _LimitReached as reached:
-            raise AllowanceExhausted(
-                kind=reached.spend.kind,
-                limit=self._limits[reached.spend.kind],
-                now=reached.now,
-                held_for=reached.held_for,
-            ) from None
+            raise self._exhausted(reached) from None
+
+    def _exhausted(self, reached: _LimitReached) -> AllowanceExhausted:
+        return AllowanceExhausted(
+            kind=reached.spend.kind,
+            limit=self._limits[reached.spend.kind],
+            now=reached.now,
+            held_for=reached.held_for,
+        )
 
     def refund(self, caller: Caller, kind: AllowanceKind, now: datetime) -> None:
         with self._transaction(f"refunding {kind} of {caller.key!r}") as tx:
@@ -637,6 +661,18 @@ class LiveAllowanceLedger:
                 ),
             )
         return _claim(cast(Mapping[str, Any], row))
+
+    def spend_units_in(self, tx: Transaction, spends: Sequence[Spend], *, clock: Clock) -> datetime:
+        now = clock()
+        try:
+            self._spend_in(tx, spends, now)
+        except _LimitReached as reached:
+            raise self._exhausted(reached) from None
+        return now
+
+    def refund_units(self, spends: Sequence[Spend], spent_at: datetime) -> None:
+        with self._transaction("refunding pin units") as tx:
+            self._refund_in(tx, spends, spent_at)
 
     def settle_copy(
         self, claim: CopyClaim, *, landed: bool, expires_at: datetime
