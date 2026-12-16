@@ -11,8 +11,8 @@ claim's attempt. An exception it raises leaves the lease to lapse, and the job's
 (`resolve_build_requests`), then builds and publishes its version. A version 1 dataset resolves
 to its served definition as a retrieval does (`heads.served_spec`). A version 2 dataset
 resolves to its registered definition, whose members the build core reads through the
-translated query (`builds.engine_query.legacy_build_definition`) and checks against its family
-(`builds.engine_query.check_family`). It registers no served definition. A `rebuild:cv_...` job
+translated query (`builds.engine_query.legacy_build_definition`) and scopes to its family
+(`builds.engine_query.scope_to_family`). It registers no served definition. A `rebuild:cv_...` job
 reads under the window end and the `latest` years the named version recorded
 (`build.under_recorded_window`, `build.under_recorded_periods`), so unchanged upstream data
 return the same `cv_`, a newer year included; a job whose version row is gone fails with
@@ -85,8 +85,8 @@ from dfo_apis.datasets.serving.builds.build import (
 )
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
-    check_family,
     legacy_build_definition,
+    scope_to_family,
 )
 from dfo_apis.datasets.serving.builds.facts import read_entity_fields
 from dfo_apis.datasets.serving.builds.keeping import file_location
@@ -184,7 +184,7 @@ def resolve_build_requests(
 
     Raises:
         SpecNotFound: `dataset_id` is not registered.
-        DefinitionNotBuildable: as `legacy_build_definition` and `check_family`.
+        DefinitionNotBuildable: as `legacy_build_definition` and `scope_to_family`.
     """
     with phase("resolve"):
         stored = deps.spec_reader.read_definition(dataset_id)
@@ -196,8 +196,7 @@ def resolve_build_requests(
             )
             return served, rehydrate_stored(served, deps=deps)
         requests = rehydrate_stored(legacy_build_definition(stored), deps=deps)
-    check_family(stored, requests)
-    return stored, requests
+    return stored, scope_to_family(stored, requests)
 
 
 def _retry_after(headers: Mapping[str, str] | None) -> int | None:
