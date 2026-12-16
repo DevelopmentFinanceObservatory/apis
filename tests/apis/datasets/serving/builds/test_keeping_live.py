@@ -1419,6 +1419,65 @@ def test_a_payer_releasing_during_the_copy_beside_a_free_hold_gets_its_units_bac
     assert _spent(store) == {}
 
 
+def _slot_keep_fails(store: LiveDatasetStore, copies: DirectoryCopies) -> None:
+    """The slot pass's keep, which is given no `spend`, whose copy fails."""
+    with pytest.raises(keeping.KeepUnfinished):
+        keeping.keep(
+            store,
+            _HookedCopies(copies, _fail),
+            version_id=_VERSION,
+            holder=Holder(kind="share", id="FreeSlot:1"),
+        )
+
+
+def _component_pin_fails(store: LiveDatasetStore, copies: DirectoryCopies) -> None:
+    """A component pin through a frame store with no allowances, as `reconcile-slot-holds`
+    builds one, whose copy fails."""
+    frames = LiveFrameStore(
+        snapshots=FakeSnapshotReader(),
+        artifacts=NoV1Artifacts(),  # ty: ignore[invalid-argument-type]
+        graph=None,
+        reference_writer=NoV1Artifacts(),  # ty: ignore[invalid-argument-type]
+        allowances=None,
+        keeping=KeepingDeps(
+            store=store,
+            copies=_HookedCopies(copies, _fail),  # ty: ignore[invalid-argument-type]
+            objects=_keeping(store, copies).objects,
+        ),
+    )
+    with pytest.raises(FrameUnavailable):
+        frames.pin(
+            frame_ref=FrameRef(spec_id=_DATASET, content_version=_VERSION),
+            component_id="cmp_free",
+            holder=Holder(kind="component", id="cmp_free"),
+        )
+
+
+@pytest.mark.parametrize("free_keep", [_slot_keep_fails, _component_pin_fails])
+def test_a_free_keep_during_a_paid_copy_takes_no_charge_and_inherits_none(
+    store, working, copies, monkeypatch, free_keep
+):
+    """A keep that pays nothing, placed while a paid copy runs, records no charge, and when
+    the payer releases before the copy finishes the payer's units come back."""
+    _publish(store, working)
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    copy = copies.copy
+
+    def free_keep_release_then_copy(
+        object_name: str, *, grant: WriteGrant, size: int, sha256: str
+    ) -> bool:
+        monkeypatch.setattr(copies, "copy", copy)
+        free_keep(store, copies)
+        assert keeping.release(store, version_id=_VERSION, holder=_HOLDER)
+        return copy(object_name, grant=grant, size=size, sha256=sha256)
+
+    monkeypatch.setattr(copies, "copy", free_keep_release_then_copy)
+    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=_keep_spend(store))
+
+    assert _charges(store) == [("ended", None), ("live", None)]
+    assert _spent(store) == {}
+
+
 def test_a_keep_whose_copy_finds_its_version_gone_gives_its_units_back(store, working, copies):
     published = _publish(store, working)
     (working.root / published.files["csv"].object_name).unlink()
@@ -1971,3 +2030,64 @@ class _V1Store(_Signer):
 
     def get(self, *, artifact_digest: str, tier: Tier) -> bytes:
         return self._v1.get(artifact_digest=artifact_digest, tier=tier)
+
+
+def _payer_and_joiner_unfinished(store: LiveDatasetStore, copies: DirectoryCopies) -> None:
+    """A paid keep and a keep that joined it, each with a failed copy: two live rows on the
+    unkept version, the first charged and the second the joiner's."""
+    _unfinished_keep(store, copies)
+    with pytest.raises(keeping.KeepUnfinished):
+        keeping.keep(
+            store,
+            _HookedCopies(copies, _fail),
+            version_id=_VERSION,
+            holder=Holder(kind="share", id="Joiner01:1"),
+            spend=_keep_spend(store),
+        )
+    assert _charges(store) == [("live", _CHARGE), ("live", {})]
+
+
+def _takedown_ends_unkept_holds(store: LiveDatasetStore, copies: DirectoryCopies) -> None:
+    """Takedown's statements for an unkept version."""
+    with store.transaction() as tx:
+        v2.lock_version(tx, _VERSION)
+        v2.insert_withdrawal(
+            tx, version_id=_VERSION, withdrawn_by="operator", reason="bad", replaced_by=None
+        )
+        assert v2.release_unkept_holds(tx, _VERSION) == 2
+
+
+@pytest.mark.parametrize("end", [_recover_finds_the_version_gone, _takedown_ends_unkept_holds])
+def test_ending_a_payer_and_its_joiner_together_gives_the_charge_back_once(
+    store, working, copies, end
+):
+    published = _publish(store, working)
+    _payer_and_joiner_unfinished(store, copies)
+    (working.root / published.files["csv"].object_name).unlink()
+
+    end(store, copies)
+
+    assert (_charges(store), _spent(store)) == ([("ended", None), ("ended", None)], {})
+
+
+def test_a_keep_in_place_charges_none_of_its_holders(store, working, copies):
+    """`keep_in_place`, which the pin migration and cited frames run, places `hold` rows that
+    paid nothing and so carry no charge, and a later paying holder of the kept version pays
+    nothing either."""
+    published = _publish(store, working)
+    in_place = dataclasses.replace(published, version_id="cv_" + "9" * 32)
+
+    kept = keeping.keep_in_place(
+        store,
+        version=in_place,
+        holders=[Holder(kind="pin", id="migrated"), Holder(kind="component", id="cmp_cited")],
+    )
+    keeping.keep(
+        store, copies, version_id=in_place.version_id, holder=_HOLDER, spend=_keep_spend(store)
+    )
+
+    assert (kept.written, kept.placed) == (True, 2)
+    with store.transaction() as tx:
+        charges = [hold.charge for hold in v2.live_holds(tx, in_place.version_id)]
+    assert charges == [None, None, None]
+    assert _spent(store) == {}

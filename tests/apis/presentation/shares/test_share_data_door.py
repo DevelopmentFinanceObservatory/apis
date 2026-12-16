@@ -1642,18 +1642,23 @@ def test_a_read_naming_a_frame_whose_retention_cannot_be_read_answers_its_cause_
 
 
 @pytest.mark.parametrize(
-    ("slot_pass_on", "newest"),
-    [(True, MOVED), (False, STORED)],
-    ids=["setting-on", "setting-off"],
+    ("slot_pass_on", "raced", "newest"),
+    [
+        (True, True, MOVED),
+        (True, False, STORED),
+        (False, True, STORED),
+        (False, False, STORED),
+    ],
+    ids=["setting-on-lost", "setting-on-won", "setting-off-lost", "setting-off-won"],
 )
 def test_a_read_drawing_an_older_frame_after_the_slot_moved_leaves_the_history_on_the_newer(
-    door: Door, monkeypatch, slot_pass_on, newest
+    door: Door, monkeypatch, slot_pass_on, raced, newest
 ):
     """While the slot pass runs, a live slot read that drew its check's frame, STORED, while
     another writer moved the check to MOVED and recorded it, records nothing and answers on
     MOVED, so the history's newest entry, the check and the reply name one frame, and a read
-    naming that frame finds it. With the setting off the read records and answers on its
-    frame, as it always has."""
+    naming that frame finds it. A read no writer raced answers on the frame it records. With
+    the setting off a read records and answers on its frame, as it always has."""
     if slot_pass_on:
         monkeypatch.setenv("DFO_V2_KEEPING", "1")
         monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
@@ -1682,7 +1687,8 @@ def test_a_read_drawing_an_older_frame_after_the_slot_moved_leaves_the_history_o
         monkeypatch.setattr(store, "record_served", real)
         return real(**kwargs)
 
-    monkeypatch.setattr(store, "record_served", moved_first)
+    if raced:
+        monkeypatch.setattr(store, "record_served", moved_first)
     monkeypatch.setattr(
         presentation_retention,
         "frame_retention",
@@ -1697,3 +1703,6 @@ def test_a_read_drawing_an_older_frame_after_the_slot_moved_leaves_the_history_o
     assert named.status_code == 200, named.json()
     served = door.client.get(f"/api/presentation/shares/{share['id']}/history").json()["served"]
     assert served[0]["frame"]["content_version"] == newest.content_version
+    if slot_pass_on or not raced:
+        check = store.slot_check(share_id=share["id"], slot=1, card=card)
+        assert check is not None and check.frame == newest
