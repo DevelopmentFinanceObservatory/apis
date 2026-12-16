@@ -926,7 +926,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
 
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
-    assert len(later) == 32
+    assert len(later) == 33
     for step in later:
         if step.get("name") not in (
             "Follow the latest revision after a failure",
@@ -1192,3 +1192,20 @@ def test_deploy_auth_files_stay_out_of_the_docker_context(tmp_path: Path):
         check=True,
     )
     assert {str(p.relative_to(output)) for p in output.rglob("*") if p.is_file()} == required
+
+
+def test_the_serving_image_checks_the_new_migrations_before_either_migration_job_moves():
+    """The serving image is the rollback target, so it must approve every migration the pushed
+    image brings before the first migration job runs it."""
+    steps = _steps()
+    preflight = _named("Check the serving image can roll back across the new migrations")
+    first_move = _named("Point the datasets migration job at the new image")
+
+    assert steps.index(_step("pushed")) < steps.index(preflight) < steps.index(first_move)
+    assert preflight["if"] == "steps.decide.outputs.deploy == 'true'"
+    assert preflight["run"].strip() == ".github/scripts/deploy_migration_preflight.sh"
+    assert preflight["env"]["INCOMING"] == "${{ steps.image.outputs.image }}"
+    assert "continue-on-error" not in preflight
+    for caller in ("deploy-dev.yml", "deploy-prod.yml"):
+        inputs = _triggers(_workflow(caller))["workflow_dispatch"]["inputs"]
+        assert inputs["skip_migration_preflight"]["default"] is False

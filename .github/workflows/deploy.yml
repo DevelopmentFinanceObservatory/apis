@@ -318,6 +318,21 @@ jobs:
           echo "digests=$digests" >> "$GITHUB_OUTPUT"
           echo "image=${IMAGE%:*}@${digests##* }" >> "$GITHUB_OUTPUT"
 
+      # The serving image is the rollback target, and its verify-rollback
+      # refuses any recorded migration it does not approve at that digest. This
+      # step runs the serving image's verify-forward over the pushed image's
+      # migration list for both stores and refuses before either migration job
+      # moves. See .github/scripts/deploy_migration_preflight.sh.
+      - name: Check the serving image can roll back across the new migrations
+        if: steps.decide.outputs.deploy == 'true'
+        env:
+          INCOMING: ${{ steps.image.outputs.image }}
+          SERVICE: ${{ vars.SERVICE_APIS }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+          OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.skip_migration_preflight == 'true' }}
+        run: .github/scripts/deploy_migration_preflight.sh
+
       # Both migration Cloud Run Jobs carry lifecycle.ignore_changes on their
       # container image in Terraform, so the deploy pipeline is what moves
       # them onto each new image. `dfo_apis.stores.database.migrate` and

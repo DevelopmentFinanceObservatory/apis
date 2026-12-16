@@ -33,6 +33,10 @@ on:
         description: Verify both stores against reviewed rollback checksums without applying migrations
         type: boolean
         default: false
+      skip_migration_preflight:
+        description: Deploy even when the serving image cannot verify a rollback across the new migrations
+        type: boolean
+        default: false
 
 permissions:
   contents: read

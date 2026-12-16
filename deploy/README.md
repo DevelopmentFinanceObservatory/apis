@@ -136,6 +136,7 @@ Each caller has its own concurrency group (`deploy-dev`, `deploy-v2`, `deploy-pr
    the decision is to deploy.
 1. Reads the pushed image index's digest and its linux/amd64 manifest's, while the registry
    login is fresh, for the stage step's image check.
+1. Checks that the serving image could roll back across every migration the new image brings (`.github/scripts/deploy_migration_preflight.sh`). For each store, the new image prints its migration files and digests (`migrate manifest`) and the serving image checks them (`migrate verify-forward`): a file it holds must match, and a file it lacks needs its `_ROLLBACK_SAFE` approval at that digest. A refusal stops the run before either migration job moves, so an approval ships in a release before its migration. A serving image built before `verify-forward` passes only when the new image adds no migration file. Split traffic refuses. Dispatching with **skip_migration_preflight** turns refusals into warnings.
 1. Points `JOB_DATASETS_MIGRATE` at the new image and executes it with `--wait`.
 1. Points `JOB_PRESENTATION_MIGRATE` at the new image and executes it with `--wait`.
 1. On dev and production, points `JOB_DATASETS_MAINTENANCE` at the new image. On v2 this waits for the probe. Cloud Scheduler runs its `datasets-maintenance` tasks.
