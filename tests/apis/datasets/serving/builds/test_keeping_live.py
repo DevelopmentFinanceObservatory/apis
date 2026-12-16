@@ -1338,6 +1338,33 @@ def test_a_keep_retried_during_its_copy_pays_once(store, working, copies, monkey
     assert _read(store)[0].kept_at is not None
 
 
+def test_a_second_holder_keeping_during_the_copy_joins_it_and_pays_nothing(
+    store, working, copies, monkeypatch
+):
+    """Two holders keep one unkept version at once, as two creates with one write token do:
+    the first pays for the copy, the second joins it, and once the second releases its hold
+    the version has been paid for once."""
+    _publish(store, working)
+    spend = _keep_spend(store)
+    joiner = Holder(kind="share", id="Joiner01:1")
+    copy = copies.copy
+    joined: list[keeping.Kept] = []
+
+    def join_then_copy(object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
+        monkeypatch.setattr(copies, "copy", copy)
+        joined.append(keeping.keep(store, copies, version_id=_VERSION, holder=joiner, spend=spend))
+        return copy(object_name, grant=grant, size=size, sha256=sha256)
+
+    monkeypatch.setattr(copies, "copy", join_then_copy)
+    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=spend)
+    assert keeping.release(store, version_id=_VERSION, holder=joiner)
+
+    assert [kept.placed for kept in joined] == [True]
+    assert _read(store)[0].kept_at is not None
+    assert _charges(store) == [("live", _CHARGE), ("ended", None)]
+    assert _spent(store) == {("all", "pin_budget"): 1}
+
+
 def test_a_keep_whose_copy_finds_its_version_gone_gives_its_units_back(store, working, copies):
     published = _publish(store, working)
     (working.root / published.files["csv"].object_name).unlink()
