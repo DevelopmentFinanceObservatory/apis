@@ -595,8 +595,8 @@ def under_recorded_periods(
     same year does not displace it. A `StatVar` the version served nothing of sat out of its
     group, its component's members in a composite: it reads the year and the periods its
     siblings in that group served and expects no row, so a rebuild that now finds a row for
-    it there refuses, and a row at another period is not read. With no sibling serving a year it reads the year the index elected, and none when
-    it elected none either.
+    it there refuses, and a row at another period is not read. With no sibling serving a
+    year it reads the year the index elected, and none when it elected none either.
 
     A version recorded before reads recorded their period carries a year and no period: its
     rebuild reads the whole recorded year, as the version's own read did, and checks only

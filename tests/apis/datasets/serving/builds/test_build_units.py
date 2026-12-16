@@ -621,32 +621,62 @@ def test_a_statvar_that_served_nothing_reads_its_siblings_periods(periods, unser
     ]
 
 
-def test_an_unserved_member_reads_its_own_components_year_and_periods() -> None:
+_X_AT_2016 = {"dcid:A": ("bilateral", 2016, "2016-12"), "dcid:B": ("bilateral", None, None)}
+
+
+@pytest.mark.parametrize(
+    ("members", "expected"),
+    [
+        pytest.param(
+            {**_X_AT_2016, "dcid:C": ("imputed", 2017, "2017-03")},
+            {"dcid:B": RecordedRead(2016, ("2016-12",), served=False)},
+            id="components-at-different-years",
+        ),
+        pytest.param(
+            {
+                **_X_AT_2016,
+                "dcid:C": ("imputed", 2016, "2016-06"),
+                "dcid:D": ("imputed", None, None),
+            },
+            {
+                "dcid:B": RecordedRead(2016, ("2016-12",), served=False),
+                "dcid:D": RecordedRead(2016, ("2016-06",), served=False),
+            },
+            id="components-at-one-year-and-different-periods",
+        ),
+        pytest.param(
+            {**_X_AT_2016, "dcid:C": ("imputed", None, None)},
+            {
+                "dcid:B": RecordedRead(2016, ("2016-12",), served=False),
+                "dcid:C": RecordedRead(2015, served=False),
+            },
+            id="component-with-no-served-member",
+        ),
+    ],
+)
+def test_an_unserved_member_reads_its_own_components_year_and_periods(members, expected) -> None:
     """A composite's components materialise as separate groups, each electing its own year.
-    Component X served A at 2016-12 and B nothing; component Y served C at 2017-03. B
-    reads X's year and period, so a row of B at Y's period, which X never read, is not
-    read again."""
+    `members` maps each `StatVar` to its component and the year and period it served. An
+    unserved member reads the year and periods its own component served, so a row of it at
+    another component's period, which its group never read, is not read again. One in a
+    component with no served member reads the year the index elected for it, 2015. Served
+    members keep their own period."""
     window = RequestedWindow("latest")
     recorded = [
-        {"stat_var": "dcid:A", "elected": 2016, "served": 2016, "served_period": "2016-12"},
-        {"stat_var": "dcid:B", "elected": 2016, "served": None},
-        {"stat_var": "dcid:C", "elected": 2017, "served": 2017, "served_period": "2017-03"},
+        {"stat_var": sv, "elected": 2015 if year is None else year, "served": year}
+        | ({"served_period": period} if period is not None else {})
+        for sv, (_component, year, period) in members.items()
     ]
 
     rebuilt = under_recorded_periods(
-        [
-            _StatVarRequest("dcid:A", window, "bilateral"),
-            _StatVarRequest("dcid:B", window, "bilateral"),
-            _StatVarRequest("dcid:C", window, "imputed"),
-        ],  # ty: ignore[invalid-argument-type]
+        [_StatVarRequest(sv, window, component) for sv, (component, _, _) in members.items()],  # ty: ignore[invalid-argument-type]
         {"latest_years": recorded},
     )
 
-    assert [r.window.recorded for r in rebuilt] == [
-        RecordedRead(2016, ("2016-12",)),
-        RecordedRead(2016, ("2016-12",), served=False),
-        RecordedRead(2017, ("2017-03",)),
-    ]
+    assert {r.stat_var: r.window.recorded for r in rebuilt} == {
+        sv: expected.get(sv, RecordedRead(year, (period,)))
+        for sv, (_component, year, period) in members.items()
+    }
 
 
 @pytest.mark.parametrize(
