@@ -239,7 +239,7 @@ def test_an_ops_id_whose_recipes_changed_fails_the_command_and_is_named(
         source_missing=0,
         unproven=0,
         skipped_ambiguous=1,
-        skipped_unpublishable=0,
+        skipped_held=0,
         skipped_recipes_changed=changed,
     )
     monkeypatch.setattr(upkeep, "mint_version", lambda: 2)
@@ -346,7 +346,7 @@ def test_a_load_stores_each_target_so_the_redirect_answers_200_and_reruns_write_
         source_missing=0,
         unproven=0,
         skipped_ambiguous=1,
-        skipped_unpublishable=1,
+        skipped_held=1,
     )
     assert second == first._replace(
         loaded=0,

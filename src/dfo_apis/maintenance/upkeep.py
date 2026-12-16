@@ -728,9 +728,9 @@ class IdMapLoad(NamedTuple):
     for another reason under the same taxonomy. `source_missing` `spec_` ids the registry
     has no version 1 definition for. `unproven` `ops_` ids no stored proof ties to their target
     (`ops_proofs.insert_proven_mapping`). `skipped_ambiguous` old ids the reduction dropped for
-    naming more than one target, and `skipped_unpublishable` those it dropped for a reference
-    that is neither `publishable` nor `held` (`Reduction.unpublishable`), which no table
-    records. `skipped_recipes_changed` the `ops_` ids left unmapped because their recipes are
+    naming more than one target, and `skipped_held` those it set aside with no held record
+    (`Reduction.unpublishable`): a reference that is neither `publishable` nor held by the
+    importer, such as an `ops_` id `admin prove-ops` held. `skipped_recipes_changed` the `ops_` ids left unmapped because their recipes are
     not the ones `admin prove-ops` proved for the report."""
 
     loaded: int
@@ -742,7 +742,7 @@ class IdMapLoad(NamedTuple):
     source_missing: int
     unproven: int
     skipped_ambiguous: int
-    skipped_unpublishable: int
+    skipped_held: int
     skipped_recipes_changed: tuple[str, ...] = ()
 
 
@@ -1018,7 +1018,7 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
         source_missing=counts["source_missing"],
         unproven=counts["unproven"],
         skipped_ambiguous=len(rehearsal.reduction.ambiguous),
-        skipped_unpublishable=len(rehearsal.reduction.unpublishable),
+        skipped_held=len(rehearsal.reduction.unpublishable),
         skipped_recipes_changed=tuple(recipes_changed),
     )
 

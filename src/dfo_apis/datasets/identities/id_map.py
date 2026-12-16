@@ -10,7 +10,8 @@ its key: `{"status": "publishable", "support", "candidate"}` or `{"status": "hel
   its references' reasons in alphabetical order.
 - An old id with any other reference whose status is not `publishable`, or none, maps to
   nothing and is not set aside: it has no reason a held record can carry, and the reduction
-  lists it as `unpublishable`.
+  lists it as `unpublishable`. So does an `ops_` id that `admin prove-ops` holds with one of its
+  proof reasons (`ops_proof.ProofReason`, `ops_decompile.HeldReason`).
 - An old id whose publishable references name more than one target maps to nothing.
 
 Each kept mapping has its target's `support`, and each set-aside old id its reason.
@@ -75,8 +76,8 @@ def reduce_outcomes(
 
     Raises:
         KeyError: `outcomes` has no outcome for a reference without rendering options.
-        ValueError: a publishable outcome names a support outside `SUPPORTS`, or a set-aside one a
-            reason outside `HELD_REASONS`.
+        ValueError: a publishable outcome names a support outside `SUPPORTS`, or a set-aside
+            `spec_` id's outcome a reason outside `HELD_REASONS`.
     """
     targets: dict[str, set[tuple[str, Support, str | None]]] = {}
     held: dict[str, HeldReason] = {}
@@ -86,6 +87,15 @@ def reduce_outcomes(
             continue
         outcome = outcomes[reference.key]
         status = outcome.get("status")
+        if (
+            status == "held"
+            and reference.spec_id.startswith("ops_")
+            and (outcome["reason"] not in HELD_REASONS)
+        ):
+            # `admin prove-ops` holds an op-spec id with a proof reason (`ops_proof`), which
+            # no held record carries.
+            dropped.add(reference.spec_id)
+            continue
         if status == "held":
             reason = outcome["reason"]
             if reason not in HELD_REASONS:
