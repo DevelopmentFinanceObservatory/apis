@@ -90,6 +90,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     SpecRoot,
 )
 from dfo_apis.datasets.render.reshape import RenderReads, entity_roles, reshape_frame
+from dfo_apis.datasets.runtime.config import stored_render_bytes
 from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
     JobProgress,
@@ -128,7 +129,13 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions, write_grants
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Version, VersionSource
+from dfo_apis.stores.database.v2_versions import (
+    FileFormat,
+    Lineage,
+    RecordedFile,
+    Version,
+    VersionSource,
+)
 from dfo_apis.stores.specs.derived import column_name
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
@@ -316,9 +323,19 @@ class StoredVersions:
         """`root` with the rows of its version (`rows`), which price its read and the tree's
         work over it (`computing.run_price`). The resolved root carries none, so the row cap
         `computing.locate_roots` applies to recorded rows stays off, as for any root whose
-        reader records none, and `computing.read_roots` caps the rows read."""
+        reader records none, and `computing.read_roots` caps the rows read.
+
+        A root with a `groupby` is read summed (`read`, `grouped_frame`), which folds every
+        row before the first engine step, so its read is priced as a stored frame's render
+        that folds them all, one group a row (`config.stored_render_bytes`)."""
         version = self.version(str(root.source))
-        return replace(LocatedRoot.of(root), rows=self.rows(version))
+        rows = self.rows(version)
+        located = replace(LocatedRoot.of(root), rows=rows)
+        if root.rendering.get("groupby") is None:
+            return located
+        return replace(
+            located, read_bytes=stored_render_bytes(rows, folds=True, fold_max_rows=rows)
+        )
 
     def stored_frame(self, version: Version) -> Frame:
         """The canonical frame `version` stored (`read_version_frame`)."""
@@ -494,7 +511,7 @@ def build_derived(
             )
             sources = _input_sources(tx, inputs.values())
             continuing = input_continuations(
-                inputs.values(), read=lambda ids: v2_versions.get_versions(tx, ids)
+                inputs.values(), read=lambda ids: v2_versions.get_lineages(tx, ids)
             )
         if isinstance(grant, v2_versions.Withdrawal):
             return _Withdrawn(version_id=version_id, sources=sources)
@@ -701,13 +718,14 @@ def _input_sources(tx: Transaction, version_ids: Iterator[str] | Any) -> tuple[V
 
 
 def input_continuations(
-    version_ids: Iterable[str], *, read: Callable[[Sequence[str]], Mapping[str, Version]]
+    version_ids: Iterable[str], *, read: Callable[[Sequence[str]], Mapping[str, Lineage]]
 ) -> tuple[ContinuedSeries, ...]:
     """The continuations the base versions under `version_ids` recorded, each once, in input
     order: a version with a manifest by its trace (`continued_series_of_trace`), a derived one by
-    the versions it read. `read` gives the rows of a list of versions, and is called once per
-    depth with every version first met there, so a tree of derived inputs costs one read per
-    level. A version with no row adds none."""
+    the versions it read. `read` gives the lineages of a list of versions
+    (`v2_versions.get_lineages`), and is called once per depth with every version first met
+    there, so a tree of derived inputs costs one read per level and holds only lineages. A
+    version with no row adds none."""
     found: dict[ContinuedSeries, None] = {}
     level, seen = list(dict.fromkeys(version_ids)), set[str]()
     while level:
@@ -715,14 +733,13 @@ def input_continuations(
         rows = read(level)
         below: list[str] = []
         for version_id in level:
-            if (version := rows.get(version_id)) is None:
+            if (lineage := rows.get(version_id)) is None:
                 continue
-            if version.manifest is not None:
-                trace = version.manifest.get("trace")
-                if isinstance(trace, Mapping):
-                    found.update(dict.fromkeys(continued_series_of_trace(trace)))
+            if lineage.has_manifest:
+                if isinstance(lineage.trace, Mapping):
+                    found.update(dict.fromkeys(continued_series_of_trace(lineage.trace)))
             else:
-                below.extend(version.inputs[name] for name in sorted(version.inputs))
+                below.extend(lineage.inputs[name] for name in sorted(lineage.inputs))
         level = [version_id for version_id in dict.fromkeys(below) if version_id not in seen]
     return tuple(found)
 

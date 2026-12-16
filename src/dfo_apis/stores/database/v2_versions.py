@@ -728,13 +728,34 @@ def get_version(tx: Transaction, version_id: str) -> Version | None:
     return None if row is None else _version(row)
 
 
-def get_versions(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Version]:
-    """The rows of `version_ids` that exist, by id, in one read."""
+@dataclass(frozen=True)
+class Lineage:
+    """What a version row records of where its rows came from: whether it has a manifest, the
+    `trace` that manifest records (`None` where it records none), and the versions it read."""
+
+    version_id: str
+    has_manifest: bool
+    trace: object
+    inputs: Mapping[str, str]
+
+
+def get_lineages(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Lineage]:
+    """The lineage of each of `version_ids` that has a row, by id, in one read of the four
+    columns a lineage holds, so no facts, files or whole manifest are read or decoded."""
     rows = tx.fetch_all(
-        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = ANY(%s)",
+        "SELECT id, manifest IS NOT NULL AS has_manifest, manifest -> 'trace' AS trace, inputs "
+        "FROM datasets.v2_version WHERE id = ANY(%s)",
         (list(version_ids),),
     )
-    return {version.version_id: version for version in map(_version, rows)}
+    return {
+        cast(str, row["id"]): Lineage(
+            version_id=cast(str, row["id"]),
+            has_manifest=cast(bool, row["has_manifest"]),
+            trace=row["trace"],
+            inputs=cast("Mapping[str, str]", row["inputs"]),
+        )
+        for row in rows
+    }
 
 
 def readable_replacement(tx: Transaction, version_id: str) -> Version | None:

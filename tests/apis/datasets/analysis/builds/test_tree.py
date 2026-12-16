@@ -4,6 +4,7 @@ frames stated by hand."""
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
@@ -11,6 +12,8 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.builds.build import StoredVersions, grouped_frame
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
@@ -20,6 +23,10 @@ from dfo_apis.datasets.analysis.runner.requests import (
     LocatedRoot,
     ResolvedRoot,
     SpecRoot,
+)
+from dfo_apis.datasets.runtime.config import (
+    ARROW_FOLD_BYTES_PER_GROUP,
+    ARROW_FOLD_BYTES_PER_ROW,
 )
 from tests.apis.datasets._frame_chunks import frame_of_rows
 
@@ -428,3 +435,37 @@ def test_inputs_recording_more_rows_together_than_the_root_cap_still_compute(cas
     computed = compute_analysis(request, source=source)
 
     assert computed.evaluation.frame.num_rows > 0
+
+
+def test_a_grouped_root_is_priced_as_a_fold():
+    """Each root read through a groupby folds every recorded row before the first engine
+    step, so its read is priced with a fold's bytes a row and a group a row, and the run's
+    permit holds them."""
+    rows = 100_000
+    definition, frame, index = _summed_by_level_and_slot()
+    located: list[LocatedRoot] = []
+
+    class Recording(_Stored):
+        def locate(self, root: ResolvedRoot) -> LocatedRoot:
+            located.append(super().locate(root))
+            return located[-1]
+
+    source = Recording({_A.version_id: frame}, index, rows={_A.version_id: rows})
+    request = derived_request(
+        definition, versions={"a": _A, "b": _A}, lines={"a": _SLOTTED, "b": _SLOTTED}
+    )
+    held: list[Price] = []
+
+    def permit(price: Price) -> nullcontext[None]:
+        held.append(price)
+        return nullcontext()
+
+    compute_analysis(request, source=source, permit=permit)
+
+    fold = rows * (ARROW_FOLD_BYTES_PER_ROW + ARROW_FOLD_BYTES_PER_GROUP)
+    assert [root.rendering.get("groupby") is not None for root in located] == [True, True]
+    assert [root.read_bytes for root in located] == [
+        pricing.root_read_bytes(None, rows=rows) + fold
+    ] * 2
+    (price,) = held
+    assert price.bytes > sum(root.read_bytes or 0 for root in located)

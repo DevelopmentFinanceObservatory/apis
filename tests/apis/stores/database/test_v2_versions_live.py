@@ -114,6 +114,51 @@ def test_versions_round_trip_once_and_list_newest_first(store):
     assert [v.version_id for v in first + rest] == [_cv(3), _cv(2), _cv(1)]
 
 
+class _Selects:
+    """A transaction that records the statements its reads send."""
+
+    def __init__(self, tx: Transaction) -> None:
+        self.tx = tx
+        self.sent: list[str] = []
+
+    def fetch_all(self, sql: str, params: object = ()) -> list:
+        self.sent.append(sql)
+        return self.tx.fetch_all(sql, params)
+
+
+def test_a_lineage_read_selects_the_trace_and_inputs_alone(store):
+    """The continuation lookup reads each version's lineage (`get_lineages`): the columns it
+    asks for name no facts or files and only the manifest's trace, and the rows read back
+    tell a base version with a trace, one whose manifest records none and a derived one."""
+    trace = {"continuations": [{"method": "Estimated"}]}
+    with store.transaction() as tx:
+        _dataset(tx)
+        for n, fields in [
+            (1, {"manifest": {"trace": trace, "warnings": ["w"] * 50}}),
+            (2, {"manifest": {"warnings": []}}),
+            (3, {"inputs": {"a": _cv(1), "b": _cv(2)}}),
+        ]:
+            assert v2.insert_version(tx, _version(n, read_at=_T0 + timedelta(hours=n), **fields))
+        selects = _Selects(tx)
+        lineages = v2.get_lineages(selects, [_cv(1), _cv(2), _cv(3), _cv(9)])  # ty: ignore[invalid-argument-type]
+
+    (sql,) = selects.sent
+    columns = sql.split("SELECT ", 1)[1].split(" FROM ", 1)[0].split(", ")
+    assert not any("facts" in column or "files" in column for column in columns)
+    assert all(
+        column in ("id", "inputs")
+        or column.startswith(("manifest IS NOT NULL", "manifest -> 'trace'"))
+        for column in columns
+    )
+    assert lineages == {
+        _cv(1): v2.Lineage(version_id=_cv(1), has_manifest=True, trace=trace, inputs={}),
+        _cv(2): v2.Lineage(version_id=_cv(2), has_manifest=True, trace=None, inputs={}),
+        _cv(3): v2.Lineage(
+            version_id=_cv(3), has_manifest=False, trace=None, inputs={"a": _cv(1), "b": _cv(2)}
+        ),
+    }
+
+
 @pytest.mark.parametrize(
     "bad",
     [
