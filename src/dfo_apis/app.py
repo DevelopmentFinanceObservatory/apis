@@ -39,7 +39,7 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.runtime.config import parse_cors_origins
 from dfo_data_tools.platform.runtime.flags import lenient_bool
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
-from dfo_data_tools.platform.web.app import Surface
+from dfo_data_tools.platform.web.app import CORS_EXPOSE_HEADERS, Surface
 from dfo_data_tools.platform.web.app import create_app as platform_create_app
 from search.engine.app import search_surface
 
@@ -373,27 +373,38 @@ def create_app() -> FastAPI:
 
             settings = DatasetsBuildSettings.from_env()
             link = datasets_link()
+        v2: FastAPI | None = None
+        v2_reads: tuple[str, ...] = ()
+        v2_headers: tuple[str, ...] = ()
+        if groups := v2_route_groups():
+            from dfo_apis.v2.mount import RouteGroup, build_v2_app, public_read_paths
+            from dfo_apis.v2.rates import RATE_LIMIT_HEADERS
+
+            # The datasets and jobs groups read the Datasets surface's `Deps`, and route 8's
+            # `Origin` check reads the `DFO_CORS_ORIGINS` allow-list.
+            v2 = build_v2_app(
+                [RouteGroup(group) for group in groups],
+                datasets_deps=link.cell if link is not None else None,
+                allowed_origins=parse_cors_origins(),
+            )
+            # The platform's CORS layer runs outside `/v2`: every `/v2` read, the service and
+            # OpenAPI documents included, allows any origin, and browser scripts read the
+            # `/v2` rate headers.
+            v2_reads, v2_headers = public_read_paths(v2), RATE_LIMIT_HEADERS
         app = platform_create_app(
             deployed_surfaces(datasets_settings=settings, datasets=link),
             caller_settings=settings.caller if settings is not None else None,
             # One `DFO_CORS_ORIGINS` allowlist applies to every mounted surface.
             cors_origins=parse_cors_origins(),
+            cors_expose_headers=(*CORS_EXPOSE_HEADERS, *v2_headers),
+            public_paths=v2_reads,
             title="DFO APIs",
             version="1.0",
         )
-        if groups := v2_route_groups():
-            from dfo_apis.v2.mount import RouteGroup, build_v2_app, mount_v2
+        if v2 is not None:
+            from dfo_apis.v2.mount import mount_v2
 
-            # The datasets and jobs groups read the Datasets surface's `Deps`, and route 8's
-            # `Origin` check reads the `DFO_CORS_ORIGINS` allow-list.
-            mount_v2(
-                app,
-                build_v2_app(
-                    [RouteGroup(group) for group in groups],
-                    datasets_deps=link.cell if link is not None else None,
-                    allowed_origins=parse_cors_origins(),
-                ),
-            )
+            mount_v2(app, v2)
         if flags.warm_before_ready:
             _install_readiness(app)
     log_event(

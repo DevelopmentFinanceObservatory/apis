@@ -72,6 +72,8 @@ uv run python -m dfo_data_tools.release.jobs.hold retry
 
 All three act on `GRAPH_RELEASE_URI`, or on `--local-dir`, and refuse while a build holds the lease.
 
+The pointer object's storage generation is the release's activation, its epoch. Every pointer write, a hold included, is a conditional write that raises the generation, and a local pointer gives its modification time in nanoseconds. A Datasets head records the activation of the pointer its build read under (`head_activation`), and a release activated after it that gives a source the head read another revision makes the head stale (`dfo_apis.datasets.serving.builds.staleness`), so a hold back to an older release counts as a move.
+
 ## Monitoring
 
 Every tick logs `graph_release_heartbeat` last, with its `outcome`. `graph_release_stale` comes before it while the newest import of any status completed more than 1800 seconds ago and the serving release is not built from it, unless the pointer is held. A failed import never gets a release, so it raises the line until the next success.

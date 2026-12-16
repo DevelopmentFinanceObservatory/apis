@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import cast, override
@@ -1361,16 +1361,22 @@ def _job(*, state: OperationState = "pending", submission_count: int = 0) -> Job
 
 
 class _FakeJobStore:
-    """Holds one job. `claim` takes a pending one of the task's submission, and `fail` ends a
-    running one of the claimed attempt."""
+    """Holds one job and the jobs that wait on it. `claim` takes a pending one of the task's
+    submission and of the kinds it is given, and `fail` ends a running one of the claimed
+    attempt."""
 
-    def __init__(self, job: Job) -> None:
+    def __init__(self, job: Job, *, waiting: tuple[Job, ...] = ()) -> None:
         self.job = job
+        self.waiting = list(waiting)
         self.failed: list[tuple[str, int, Mapping[str, object]]] = []
 
-    def claim(self, id: str, *, submission_count: int) -> Job | None:
+    def claim(
+        self, id: str, *, submission_count: int, kinds: Collection[str] | None = None
+    ) -> Job | None:
         job = self.job
         if id != job.id or job.state != "pending" or job.submission_count != submission_count:
+            return None
+        if kinds is not None and job.kind not in kinds:
             return None
         self.job = replace(job, state="running", attempt_count=job.attempt_count + 1)
         return self.job
@@ -1385,9 +1391,22 @@ class _FakeJobStore:
     def get(self, id: str) -> Job | None:
         return self.job if id == self.job.id else None
 
+    def waiters(self, id: str) -> list[Job]:
+        return [job for job in self.waiting if job.waiting_on == id]
+
+
+class _Services:
+    """The `BuildServices` the route hands a runner, recording what it dispatches."""
+
+    def __init__(self) -> None:
+        self.dispatched: list[str] = []
+
+    def dispatch(self, job: Job) -> None:
+        self.dispatched.append(job.id)
+
 
 _DEPS = object()
-_SERVICES = object()
+_SERVICES = _Services()
 _BUILD_CALLS: list[tuple[str, int, object, object, Release]] = []
 
 
@@ -1401,6 +1420,7 @@ class TestV2Jobs:
     def _post(self, job_store: _FakeJobStore, *, submission_count: int = 0):
         ran: list[str] = []
         _BUILD_CALLS.clear()
+        _SERVICES.dispatched.clear()
         client = TestClient(
             build_worker_app(
                 operation_store=_operation_store(),
@@ -1448,7 +1468,29 @@ class TestV2Jobs:
         assert (resp.status_code, resp.json()) == (200, {"status": status})
         assert job_store.failed == []
 
+    def test_a_delivery_that_finds_its_job_failed_dispatches_the_jobs_waiting_on_it(self):
+        """A claim whose settle of a lapsed lease fails the job at its attempt cap answers the
+        failure and wakes the job's waiters, which no runner of the job will."""
+        failed = _job(state="failed")
+        waiter = replace(_job(), id="job_01JF3YYYYYYYYYYYYYYYYYYYYY", waiting_on=failed.id)
+        job_store = _FakeJobStore(failed, waiting=(waiter,))
+
+        resp = self._post(job_store)
+
+        assert (resp.status_code, resp.json()) == (200, {"status": "failed"})
+        assert _SERVICES.dispatched == [waiter.id]
+
     def test_a_job_inside_a_live_lease_is_409(self):
         job_store = _FakeJobStore(_job(state="running"))
 
         assert self._post(job_store).status_code == 409
+
+    @pytest.mark.parametrize("state", ["pending", "running"])
+    def test_a_job_of_a_kind_no_entry_point_runs_is_200_unsupported_and_left_as_it_was(self, state):
+        job = replace(_job(state=state), kind="xlsx")
+        job_store = _FakeJobStore(job)
+
+        resp = self._post(job_store)
+
+        assert (resp.status_code, resp.json()) == (200, {"status": "unsupported"})
+        assert (job_store.job, job_store.failed, _BUILD_CALLS) == (job, [], [])

@@ -15,15 +15,26 @@ from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment
 from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.render.renditions import FRAME_LAYOUT
 from dfo_apis.datasets.render.reshape import RenderReads, reshape_select_pivot_enrich
-from dfo_apis.datasets.serving.builds.facts import change_facts, series_entries
-from dfo_apis.datasets.serving.builds.files import CsvEnrichment, write_version_files
+from dfo_apis.datasets.serving.builds import files as files_module
+from dfo_apis.datasets.serving.builds.facts import change_facts, frame_refs, series_entries
+from dfo_apis.datasets.serving.builds.files import (
+    ENRICHMENT_SLICE_ROWS,
+    CsvEnrichment,
+    attempt_names,
+    write_version_files,
+)
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.stores.artifacts.named import GcsNamedObjects
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, PartyRow, WholeMarker
-from dfo_data_tools.materialise.frames.statistics import compute_series_statistics_table
+from dfo_data_tools.materialise.frames.statistics import (
+    SeriesStatisticsSink,
+    compute_series_statistics_table,
+)
 from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
+from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from tests.apis.datasets._frame_chunks import frame_chunks_of
+from tests.apis.datasets.serving.builds._support import grant_for
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
 
 _COLUMNS = ("stat_var", "provider", "recipient", "time_period", "value", "unit", "provenance")
@@ -152,17 +163,75 @@ class TestSeries:
         ]
 
 
+# The CSV of `test_a_large_frame_writes_the_pinned_csv_bytes_one_slice_at_a_time`, as each chunk enriched whole
+# wrote it.
+_LARGE_CSV_SHA256 = "574d250c8be13e8182463dcd5e46d7c53b5cfb0e4fd8f543607b55061356dd11"
+_METHOD_COLUMNS = ("stat_var", "recipient", "time_period", "value", "measurementMethod", "unit")
+_ESTIMATED = ContinuedSeries(method="Estimated", continues="Reported", provenance=None)
+
+
+class TestContinuations:
+    def test_an_estimate_continuation_folds_into_the_series_it_continues(self):
+        rows = [
+            ("dcid:SV_A", "country/KEN", "2019", 50.0, "Reported", "USD"),
+            ("dcid:SV_A", "country/KEN", "2020", 100.0, "Reported", "USD"),
+            ("dcid:SV_A", "country/KEN", "2021", 130.0, "Estimated", "USD"),
+            # No reported row for Uganda: its estimates stay a series of their own.
+            ("dcid:SV_A", "country/UGA", "2021", 7.0, "Estimated", "USD"),
+        ]
+        frame = next(frame_chunks_of(_METHOD_COLUMNS, [rows])())
+        sink = SeriesStatisticsSink(continuing=(_ESTIMATED,))
+        sink.write(compute_series_statistics_table(frame))
+        finished = sink.finish()
+        labels = {**_LABELS, "country/UGA": {"label": "Uganda"}}
+
+        entries = series_entries(
+            finished.data, fields=labels, price_basis=_CURRENT, continuing=(_ESTIMATED,)
+        )
+
+        assert len(entries) == finished.figures.series == 2
+        kenya, uganda = entries
+        assert kenya["label"] == "Kenya"
+        assert (kenya["first"], kenya["latest"]) == (
+            {"period": "2019", "value": 50.0},
+            {"period": "2021", "value": 130.0},
+        )
+        assert (kenya["lowest"], kenya["highest"]) == (
+            {"period": "2019", "value": 50.0},
+            {"period": "2021", "value": 130.0},
+        )
+        assert (kenya["change_value"], kenya["change"]) == (80.0, 1.6)
+        assert uganda["label"] == "Uganda"
+        assert uganda["first"] == uganda["latest"] == {"period": "2021", "value": 7.0}
+        assert "change_value" not in uganda
+
+
+class TestUnitLabels:
+    def test_a_named_native_unit_is_read_and_labelled_from_the_graph(self):
+        rows = [(*row[:5], "TonnesOfCarbonDioxide", row[6]) for row in _ROWS[:2]]
+        chunks = frame_chunks_of(_COLUMNS, [rows])
+        labels = {**_LABELS, "TonnesOfCarbonDioxide": {"label": "Tonnes of CO2"}}
+
+        refs = frame_refs(chunks)
+        (entry,) = series_entries(_statistics(rows), fields=labels, price_basis=_CURRENT)
+
+        assert "TonnesOfCarbonDioxide" in refs
+        assert entry["unit"] == "Tonnes of CO2"
+
+
 def _csv_and_parquet(fields) -> tuple[list[list[str]], bytes, str]:
     client = FakeGCSClient()
-    objects = GcsNamedObjects(client=client, bucket="working")  # ty: ignore[invalid-argument-type]
+    objects = GcsNamedObjects(client=client, bucket="working", tier="working")  # ty: ignore[invalid-argument-type]
     chunks = frame_chunks_of(_COLUMNS, [_ROWS[:2], _ROWS[2:]])
     rows_sha256 = stream_frame_sha256(chunks())
+    version_id = base_version_id(dataset_id=_DATASET, rows_sha256=rows_sha256)
     files = write_version_files(
         chunks,
-        version_id=base_version_id(dataset_id=_DATASET, rows_sha256=rows_sha256),
+        version_id=version_id,
         job_id="job_1",
         attempt=1,
         objects=objects,
+        grant=grant_for(objects, *attempt_names(version_id=version_id, job_id="job_1", attempt=1)),
         enrichment=CsvEnrichment(fields=fields, code_index=_index()),  # ty: ignore[invalid-argument-type]
     )
     stored = client.bucket("working").objects
@@ -233,6 +302,42 @@ class TestCsvEnrichment:
         cells = [dict(zip(header, line, strict=True)) for line in lines]
         assert {cell["recipient_label"] for cell in cells} == {""}
         assert {cell["provider_code"] for cell in cells} == {"", "20001"}
+
+    def test_a_large_frame_writes_the_pinned_csv_bytes_one_slice_at_a_time(self, monkeypatch):
+        """A frame past one enrichment slice, with a first chunk past it too, in chunks the
+        slices do not divide. No more than one slice of rows is enriched at once."""
+        enriched: list[int] = []
+        fill = files_module.fill_lookup_columns
+
+        def _fill(table, **options):
+            enriched.append(table.num_rows)
+            return fill(table, **options)
+
+        monkeypatch.setattr(files_module, "fill_lookup_columns", _fill)
+        rows = [
+            ("dcid:SV_A", provider, f"country/R{recipient:03d}", str(year), 1.5 * year, "USD", "p1")
+            for provider in ("country/DEU", "dfo/G7")
+            for recipient in range(350)
+            for year in range(2000, 2030)
+        ]
+        chunks = frame_chunks_of(_COLUMNS, [rows[:12_000], rows[12_000:]])
+        client = FakeGCSClient()
+        version_id = base_version_id(dataset_id=_DATASET, rows_sha256="0" * 64)
+        files = write_version_files(
+            chunks,
+            version_id=version_id,
+            job_id="job_1",
+            attempt=1,
+            objects=GcsNamedObjects(client=client, bucket="working", tier="working"),  # ty: ignore[invalid-argument-type]
+            grant=grant_for(
+                "working", *attempt_names(version_id=version_id, job_id="job_1", attempt=1)
+            ),
+            enrichment=CsvEnrichment(fields=_LABELS, code_index=_index()),  # ty: ignore[invalid-argument-type]
+        )
+
+        assert files["csv"].sha256 == _LARGE_CSV_SHA256
+        assert sum(enriched) == len(rows)
+        assert max(enriched) == ENRICHMENT_SLICE_ROWS
 
 
 _FLOW_COLUMNS = (
@@ -324,13 +429,15 @@ def test_the_csv_has_each_place_roles_v1_type_kind_class_and_whole_cells(provide
     renamed = {"financingProvider": provider, "financingRecipient": recipient}
     columns = tuple(renamed.get(column, column) for column in _FLOW_COLUMNS)
     client = FakeGCSClient()
-    objects = GcsNamedObjects(client=client, bucket="working")  # ty: ignore[invalid-argument-type]
+    objects = GcsNamedObjects(client=client, bucket="working", tier="working")  # ty: ignore[invalid-argument-type]
+    version_id = "cv_" + "b" * 32
     files = write_version_files(
         frame_chunks_of(columns, [_FLOW_ROWS]),
-        version_id="cv_" + "b" * 32,
+        version_id=version_id,
         job_id="job_1",
         attempt=1,
         objects=objects,
+        grant=grant_for(objects, *attempt_names(version_id=version_id, job_id="job_1", attempt=1)),
         enrichment=CsvEnrichment(
             fields=_FLOW_FIELDS,
             code_index=_CodeIndex(parties=_FLOW_PARTIES),  # ty: ignore[invalid-argument-type]

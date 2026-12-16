@@ -4,9 +4,15 @@ directory bucket, and every v2 row in the live tables. No v1 row or artefact is 
 
 from __future__ import annotations
 
+import contextlib
 import functools
+import gc
+import hashlib
+import json
 import logging
 import os
+import threading
+import weakref
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -17,11 +23,18 @@ import jsonschema
 import pyarrow.parquet as pq
 import pytest
 
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds import build as build_module
 from dfo_apis.datasets.serving.builds.build import BuildServices
-from dfo_apis.datasets.serving.builds.files import CSV_FILE, PARQUET_FILE, attempt_prefix
+from dfo_apis.datasets.serving.builds.files import (
+    CODES_FILE,
+    CSV_FILE,
+    PARQUET_FILE,
+    attempt_prefix,
+)
 from dfo_apis.datasets.serving.builds.publication import (
     VERSION_LIFETIME,
     BuiltVersion,
@@ -35,9 +48,11 @@ from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore, rebuild_mode
 from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database import write_grants
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import RecordedFile, VersionSource
+from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import prepare_definition
@@ -99,12 +114,14 @@ def objects(tmp_path: Path) -> DirectoryObjects:
     return DirectoryObjects(tmp_path / "bucket")
 
 
-def _claimed(jobs: LiveJobStore, dataset: str, *, mode: str = "latest") -> Job:
+def _claimed(
+    jobs: LiveJobStore, dataset: str, *, mode: str = "latest", build_rule: str = "r1"
+) -> Job:
     job, _ = jobs.create_or_join(
         kind="build",
         dataset=dataset,
         mode=mode,
-        build_rule="r1",
+        build_rule=build_rule,
         estimate=_ESTIMATE,
         inline=False,
     )
@@ -177,6 +194,7 @@ def _assert_facts(version: v2.Version, objects: DirectoryObjects) -> None:
     assert files == {
         file_format: {"bytes": file.bytes, "sha256": file.sha256}
         for file_format, file in version.files.items()
+        if file_format not in v2.INTERNAL_FORMATS
     }
     body = facts | {
         "id": version.version_id,
@@ -233,6 +251,7 @@ def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, 
     assert {fmt: file.object_name for fmt, file in version.files.items()} == {
         "parquet": prefix + PARQUET_FILE,
         "csv": prefix + CSV_FILE,
+        "codes": prefix + CODES_FILE,
     }
     for file in version.files.values():
         assert file.sha256 == objects.sha256(file.object_name)
@@ -254,10 +273,84 @@ def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, 
     assert head.checked_at is not None
     assert head.stale_at is None
     with store.transaction() as tx:
-        assert v2.head_sources(tx, head) == v2.version_sources(tx, version_id)
+        recorded = v2.get_head(tx, dataset)
+        assert recorded is not None and recorded.sources is not None
+        assert list(recorded.sources) == v2.version_sources(tx, version_id)
     assert objects.names() == sorted(f.object_name for f in version.files.values())
     for table in _V1_TABLES:
         assert _sql(f"SELECT count(*) FROM datasets.{table}") == [(0,)], table
+
+
+def test_the_serving_release_is_read_after_the_last_progress_write(
+    store, jobs, objects, monkeypatch
+):
+    """A release that flips while the last heartbeat writes reaches the publication's
+    revision comparison."""
+    events: list[str] = []
+    bound = build_module.current_release()
+
+    class _Service:
+        def snapshot(self):
+            events.append("snapshot")
+            return bound
+
+    monkeypatch.setattr(
+        build_module, "current_release", lambda: replace(bound, service=cast(Any, _Service()))
+    )
+    write = jobs.progress
+
+    def _progress(*args, **kwargs):
+        events.append("progress")
+        return write(*args, **kwargs)
+
+    monkeypatch.setattr(jobs, "progress", _progress)
+    dataset = register_definition(build_deps(store))
+
+    final = _build(store, jobs, objects, _claimed(jobs, dataset))
+
+    assert final.status == "succeeded"
+    assert events[-2:] == ["progress", "snapshot"]
+
+
+def test_the_frame_is_freed_before_the_build_returns_its_reservation(
+    store, jobs, objects, monkeypatch
+):
+    """Publication runs on what the build kept of its frame, so the ledger's bytes go back
+    with no frame left in memory."""
+
+    class _Chunks:
+        def __init__(self, chunks) -> None:
+            self._chunks = chunks
+
+        def __call__(self):
+            return self._chunks()
+
+    held: list[weakref.ref] = []
+    alive_at_release: list[bool] = []
+    materialise = build_module.materialise_definition
+    slot = build_module.bounded_materialise_slot
+
+    def _materialise(**options):
+        materialised = materialise(**options)
+        chunks = _Chunks(materialised.result.frame_chunks)
+        held.append(weakref.ref(chunks))
+        return replace(materialised, result=replace(materialised.result, frame_chunks=chunks))
+
+    @contextlib.contextmanager
+    def _slot(*args, **options):
+        with slot(*args, **options):
+            yield
+        gc.collect()
+        alive_at_release.append(held[0]() is not None)
+
+    monkeypatch.setattr(build_module, "materialise_definition", _materialise)
+    monkeypatch.setattr(build_module, "bounded_materialise_slot", _slot)
+    dataset = register_definition(build_deps(store))
+
+    final = _build(store, jobs, objects, _claimed(jobs, dataset))
+
+    assert final.status == "succeeded"
+    assert alive_at_release == [False]
 
 
 def test_a_build_of_the_same_rows_keeps_the_unexpired_version(store, jobs, objects):
@@ -284,7 +377,7 @@ def test_a_build_of_the_same_rows_keeps_the_unexpired_version(store, jobs, objec
     assert after.checked_at == after.head_read_at
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(1,)]
     # The second attempt's files are orphans the bucket rule removes.
-    assert len(objects.names()) == 4
+    assert len(objects.names()) == 6
 
 
 def test_a_build_of_an_expired_version_records_its_new_files(store, jobs, objects):
@@ -307,6 +400,7 @@ def test_a_build_of_an_expired_version_records_its_new_files(store, jobs, object
     assert {f.object_name for f in rebuilt.files.values()} == {
         prefix + PARQUET_FILE,
         prefix + CSV_FILE,
+        prefix + CODES_FILE,
     }
     assert rebuilt.built_at > expired.built_at
     assert rebuilt.expires_at == rebuilt.built_at + VERSION_LIFETIME
@@ -395,6 +489,30 @@ def test_a_rebuild_reads_latest_at_the_recorded_year_after_a_newer_one_arrives(
     assert _rows(store, objects, fresh.result_version) == [("2017", 3000.0)]
 
 
+def test_a_rebuild_reads_the_recorded_month_after_a_newer_month_of_its_year_arrives(
+    store, jobs, objects
+):
+    january = ("2015-12", "2016-01")
+    dataset = register_definition(build_deps(store, years=january), window={"kind": "latest"})
+    first = _build(store, jobs, objects, _claimed(jobs, dataset), years=january)
+    assert first.result_version is not None, first.problem
+    assert _rows(store, objects, first.result_version) == [("2016-01", 2000.0)]
+    february = (*january, "2016-02")
+
+    rebuilt = _build(
+        store,
+        jobs,
+        objects,
+        _claimed(jobs, dataset, mode=rebuild_mode(first.result_version)),
+        years=february,
+    )
+    fresh = _build(store, jobs, objects, _claimed(jobs, dataset), years=february)
+
+    assert rebuilt.result_version == first.result_version
+    assert fresh.result_version not in (None, first.result_version)
+    assert _rows(store, objects, fresh.result_version) == [("2016-02", 2000.0)]
+
+
 @pytest.mark.parametrize(
     ("replaced_by", "code"),
     [(None, "version_withdrawn"), ("cv_" + "e" * 32, "version_replaced")],
@@ -430,6 +548,52 @@ def test_a_withdrawn_cv_is_never_published(store, jobs, objects, caplog, replace
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
 
 
+class _TakenDownMidUpload:
+    """`DirectoryObjects` where a takedown of the version lands while the CSV uploads: it
+    takes the version's write lock, writes the withdrawal and a tombstone under the name, then
+    lets the upload finish."""
+
+    def __init__(self, inner: DirectoryObjects, store: LiveDatasetStore) -> None:
+        self.inner = inner
+        self._store = store
+
+    @property
+    def bucket(self) -> str:
+        return self.inner.bucket
+
+    @contextlib.contextmanager
+    def create(self, object_name: str, *, grant: WriteGrant, content_type: str):
+        with self.inner.create(object_name, grant=grant, content_type=content_type) as sink:
+            yield sink
+            if object_name.endswith(CSV_FILE):
+                with self._store.transaction() as tx:
+                    write_grants.lock_version_writes(tx, [grant.version_id])
+                    v2.insert_withdrawal(
+                        tx, version_id=grant.version_id, withdrawn_by="ops", reason="takedown"
+                    )
+                assert self.inner.tombstone(object_name)
+
+
+def test_an_upload_a_takedown_tombstones_fails_and_the_build_answers_withdrawn(
+    store, jobs, objects
+):
+    dataset = register_definition(build_deps(store))
+    job = _claimed(jobs, dataset)
+    taken_down = _TakenDownMidUpload(objects, store)
+
+    again = _build(store, jobs, taken_down, job)
+
+    [csv] = [name for name in objects.names() if name.endswith(CSV_FILE)]
+    assert again.status == "failed"
+    assert again.problem is not None
+    assert (again.problem["code"], again.problem["status"]) == ("version_withdrawn", 410)
+    assert objects.is_tombstone(csv)
+    assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
+
+
+_ACTIVATION = 10
+
+
 def _built(dataset: str, *, read_at: datetime, **fields) -> BuiltVersion:
     return BuiltVersion(
         **{
@@ -438,6 +602,7 @@ def _built(dataset: str, *, read_at: datetime, **fields) -> BuiltVersion:
             "read_at": read_at,
             "release": "f" * 64,
             "release_read_at": read_at,
+            "activation": _ACTIVATION,
             "files": {"csv": RecordedFile(object_name="cv/job.1/data.csv", bytes=1, sha256="0")},
             "facts": {"rows": 1, "rows_sha256": "0" * 64},
             "sources": (),
@@ -469,10 +634,10 @@ def test_a_withdrawn_input_refuses_a_derived_version(store, jobs):
 
 
 def _serving(**revisions: str) -> ServingRelease:
-    """A serving release that read the graph after every build here, and gives each source the
-    revision it names, as `Release.source_revision` does."""
+    """A serving release whose pointer was activated after every build's here, and gives each
+    source the revision it names, as `Release.source_revision` does."""
     return ServingRelease(
-        read_at=datetime.now(UTC) + timedelta(days=1),
+        activation=_ACTIVATION + 1,
         revision=lambda source: revisions[source.removeprefix("dfo/")],
     )
 
@@ -498,7 +663,7 @@ def test_an_older_serving_release_leaves_the_published_head_fresh(store, jobs):
     dataset = register_definition(build_deps(store))
     sources = (VersionSource(source="dfo/Prov", revision="digest-1", known_by="release"),)
     read_at = datetime.now(UTC)
-    older = ServingRelease(read_at=read_at - timedelta(hours=1), revision=lambda _: "digest-0")
+    older = ServingRelease(activation=_ACTIVATION - 1, revision=lambda _: "digest-0")
 
     outcome = publish_version(
         store,
@@ -555,7 +720,9 @@ def test_a_build_that_finds_the_same_rows_records_its_revisions_with_the_head(st
     assert head.head_sources_read_at == head.head_read_at == start + timedelta(hours=1)
     with store.transaction() as tx:
         assert v2.version_sources(tx, _A) == list(first)
-        assert v2.head_sources(tx, head) == list(second)
+        recorded = v2.get_head(tx, dataset)
+    assert recorded is not None
+    assert recorded.sources == second
 
 
 def test_a_stale_attempt_publishes_nothing(store, jobs):
@@ -743,6 +910,102 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
     ]
 
 
+# The SHA-256 of each build's facts, as canonical JSON, and of its CSV, for the plain fixture
+# and both party-totals definitions, with each role's v1 default enrichment columns. Moving the
+# build's frame work under its reservation and slicing the CSV's enrichment leave every byte as
+# it was.
+_FACTS_AND_CSV_SHA256 = {
+    "plain": (
+        "e0ebb465908aad036f9eb69b5f0e5e6c8b86bba74a768a10054491e2412423dd",
+        "5f50da125517377365311df349e7bec7ad828b289a2e6dc34bb88a7593368712",
+    ),
+    "kept": (
+        "be8a34bcb2f76b369f8378f4823dc8ae751dd5558dd3d7cb14a934052b8094a9",
+        "fcb544ab663d8ed832166679445c88f9069ae1002b4d01b0aef53ec3b6a84b89",
+    ),
+    "left_out": (
+        "da73e4e711767e442d533d4f2c8c3c49eca085e9451da3fb3df0f376656cdf46",
+        "fc2835ac874cd65c9fcf4d9b74ef4fd021addd4aae6758a6830901239053e1a6",
+    ),
+}
+
+
+def _facts_and_csv_sha256(store, objects, final: Job) -> tuple[str, str]:
+    assert final.result_version is not None
+    version = _version(store, final.result_version)
+    facts = json.dumps(version.facts, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(facts).hexdigest(), objects.sha256(version.files["csv"].object_name)
+
+
+def test_the_facts_and_csv_bytes_of_the_plain_build_are_pinned(store, jobs, objects):
+    final = _build(store, jobs, objects, _claimed(jobs, register_definition(build_deps(store))))
+
+    digests = _facts_and_csv_sha256(store, objects, final)
+    assert digests == _FACTS_AND_CSV_SHA256["plain"]
+
+
+@pytest.mark.parametrize("totals", ["kept", "left_out"])
+def test_the_facts_and_csv_bytes_of_a_party_totals_build_are_pinned(
+    store, jobs, objects, v2_identity, totals
+):
+    definition = {
+        "facets": {
+            "measurement_method": "GrantEquivalent",
+            "provenance": party_fixture._PROVENANCE,
+            "unit": "USD",
+        },
+        "identity_version": 2,
+        "open_roles": ["provider"],
+        "party_totals": totals,
+        "roles": {"recipient": [party_fixture._KENYA]},
+        "shape": {"measure": "amount", "population_type": "DevelopmentFinance"},
+        "window": {"kind": "all"},
+    }
+    final = _build_with(store, jobs, objects, _claimed(jobs, _store_v2(store, definition)))
+
+    digests = _facts_and_csv_sha256(store, objects, final)
+    assert digests == _FACTS_AND_CSV_SHA256[totals]
+
+
+@pytest.mark.parametrize(("totals", "status"), [("kept", "succeeded"), ("left_out", "failed")])
+def test_a_party_totals_cut_past_the_ledger_is_refused_before_it_reserves(
+    store, jobs, objects, v2_identity, monkeypatch, totals, status
+):
+    """A cut prices its rows, here at more than the worker's ledger holds, so the build is
+    refused `over_ceiling` (`too_many_rows` on /v2) before it reads or writes anything. The
+    same definition keeping its totals reserves the flat build charge and builds."""
+    monkeypatch.setattr(pricing, "PARTY_TOTALS_CUT_BYTES_PER_ROW", 2**40)
+    definition = {
+        "facets": {
+            "measurement_method": "GrantEquivalent",
+            "provenance": party_fixture._PROVENANCE,
+            "unit": "USD",
+        },
+        "identity_version": 2,
+        "open_roles": ["provider"],
+        "party_totals": totals,
+        "roles": {"recipient": [party_fixture._KENYA]},
+        "shape": {"measure": "amount", "population_type": "DevelopmentFinance"},
+        "window": {"kind": "all"},
+    }
+    deps = replace(_party_deps(store), materialise_ledger=ByteLedger.single(480 * 2**20))
+    job = _claimed(jobs, _store_v2(store, definition))
+
+    run_build_job(
+        job=job,
+        job_store=jobs,
+        deps=deps,
+        services=BuildServices(store=store, objects=objects),
+    )
+
+    final = jobs.get(job.id)
+    assert final is not None and final.status == status
+    if status == "failed":
+        assert final.problem is not None and final.problem["code"] == "over_ceiling"
+        assert not objects.root.exists() or not any(objects.root.rglob("*.*"))
+    assert sum(deps.materialise_ledger.held_by_class().values()) == 0
+
+
 def test_checked_at_is_the_head_observations_read_time(store, jobs):
     dataset = register_definition(build_deps(store))
     first_read = datetime.now(UTC) - timedelta(hours=2)
@@ -799,6 +1062,67 @@ def test_the_head_is_the_version_the_latest_observation_found(store, jobs, order
         seen.append(_dataset(store, dataset).latest_version)
 
     assert tuple(seen) == heads
+
+
+@pytest.mark.parametrize("first", ["earlier", "later"])
+def test_latest_builds_on_two_rule_revisions_publish_concurrently(store, jobs, monkeypatch, first):
+    """Two `latest` jobs of one dataset, on different build-rule revisions, each insert their
+    version before either observes the head. The foreign key of each insert holds `KEY SHARE`
+    on the dataset row, so the observation's row lock must leave that compatible. Whichever
+    observes first, both publish and the later read holds the head."""
+    dataset = register_definition(build_deps(store))
+    with store.transaction() as tx:
+        # The row exists before either publication, as it does once a dataset has a version.
+        identity_version = v2.registered_identity_version(tx, dataset)
+        assert identity_version is not None
+        v2.insert_dataset(tx, dataset_id=dataset, identity_version=identity_version)
+    start = datetime.now(UTC) - timedelta(days=1)
+    reads = {"earlier": (_A, start, "r1"), "later": (_B, start + timedelta(hours=1), "r2")}
+    claimed = {
+        name: _claimed(jobs, dataset, build_rule=rule) for name, (_, _, rule) in reads.items()
+    }
+    assert claimed["earlier"].id != claimed["later"].id
+    inserted = threading.Barrier(2, timeout=10)
+    observed = threading.Event()
+    observe = v2.observe_head
+
+    def observe_after_both_inserts(tx, **arguments):
+        inserted.wait()
+        if threading.current_thread().name != first:
+            # The second observer waits until the first has its row lock, or, while the first
+            # is still waiting for one, long enough for it to be waiting.
+            observed.wait(timeout=2)
+        moved = observe(tx, **arguments)
+        observed.set()
+        return moved
+
+    monkeypatch.setattr(v2, "observe_head", observe_after_both_inserts)
+    outcomes: dict[str, object] = {}
+
+    def publish(name: str) -> None:
+        version_id, read_at, _ = reads[name]
+        try:
+            outcomes[name] = publish_version(
+                store,
+                job=claimed[name],
+                built=_built(dataset, read_at=read_at, version_id=version_id),
+                serving=None,
+            )
+        except Exception as error:  # the assertion below reports it
+            outcomes[name] = error
+
+    threads = [threading.Thread(target=publish, args=(name,), name=name) for name in reads]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=20)
+
+    assert {name: type(outcome) for name, outcome in outcomes.items()} == {
+        "earlier": Published,
+        "later": Published,
+    }, outcomes
+    assert _dataset(store, dataset).latest_version == _B
+    assert cast(Published, outcomes["later"]).latest
 
 
 def test_a_named_rebuild_of_an_expired_version_never_reorders_the_head(store, jobs):

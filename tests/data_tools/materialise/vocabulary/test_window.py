@@ -85,17 +85,20 @@ def test_latest_rows_keeps_only_single_latest_period():
 
 
 @pytest.mark.parametrize(
-    ("year", "period"),
+    ("year", "pinned", "period"),
     [
-        pytest.param(None, "2021-03", id="newest"),
-        pytest.param(2020, "2020-12", id="newest-in-the-year"),
-        pytest.param(2018, None, id="a-year-no-period-holds"),
+        pytest.param(None, None, "2021-03", id="newest"),
+        pytest.param(2020, None, "2020-12", id="newest-in-the-year"),
+        pytest.param(2018, None, None, id="a-year-no-period-holds"),
+        pytest.param(2020, "2020-06", "2020-06", id="a-pinned-period-of-the-year"),
+        pytest.param(2020, "2020-03", "2020-12", id="a-pinned-period-no-row-holds"),
+        pytest.param(2020, "2021-03", "2020-12", id="a-pinned-period-of-another-year"),
     ],
 )
-def test_latest_period_within_a_year(year: int | None, period: str | None):
+def test_latest_period_within_a_year(year: int | None, pinned: str | None, period: str | None):
     periods = ["2019", "2020-06", "2020-12", None, "20a5", "2021-03"]
 
-    assert latest_period(periods, year=year) == period
+    assert latest_period(periods, year=year, pinned=pinned) == period
 
 
 @pytest.mark.parametrize(

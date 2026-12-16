@@ -13,6 +13,7 @@ import gc
 import gzip
 import json
 import logging
+import os
 import threading
 import time
 import types
@@ -163,6 +164,15 @@ def _recheck(service: ReleaseService, clock: _Clock) -> Release:
     return service.snapshot()
 
 
+def _point(root: str, release_id: str, *, epoch: int, hold: str | None = None) -> None:
+    """Writes the release pointer naming `release_id` with storage epoch `epoch`, the
+    modification time a local pointer gives as its generation."""
+    uri = pointer_uri(root)
+    write_uri_bytes(uri, Pointer(release_id=release_id, hold=hold).to_json())
+    path = Path(uri.removeprefix("file://"))
+    os.utime(path, ns=(epoch, epoch))
+
+
 class _CachedEntry:
     """A cache entry in a reference cycle, as a member group or page may form."""
 
@@ -239,6 +249,37 @@ class TestService:
 
         assert _recheck(service, clock).release_id == second.release_id
 
+    def test_each_release_carries_the_activation_of_the_pointer_that_named_it(
+        self, root: str, local_dir: Path, tmp_path: Path
+    ):
+        """Releases A then B, then `hold set A`: the pointer's storage epoch rises on each move,
+        so A served again after the hold has a higher activation than B, though it read the
+        graph earlier. A replica that served A from before B and missed both moves serves the
+        same mapped A under the hold's activation after its recheck, and a release a request
+        bound before keeps the activation it was bound with."""
+        a = build_test_release(root, tables=sample_tables())
+        _point(root, a.release_id, epoch=1_000)
+        clock, lagging_clock = _Clock(), _Clock()
+        service = _service(root, local_dir, clock=clock)
+        lagging = _service(root, tmp_path / "lagging", clock=lagging_clock)
+        bound_on_lagging = lagging.snapshot()
+        b = build_test_release(root, tables=_other_tables())
+        _point(root, b.release_id, epoch=2_000)
+        on_b = _recheck(service, clock)
+        _point(root, a.release_id, hold=a.release_id, epoch=3_000)
+        held = _recheck(service, clock)
+        reactivated = _recheck(lagging, lagging_clock)
+
+        assert [(r.release_id, r.activation) for r in (on_b, held, reactivated)] == [
+            (b.release_id, 2_000),
+            (a.release_id, 3_000),
+            (a.release_id, 3_000),
+        ]
+        assert bound_on_lagging.activation == 1_000
+        assert reactivated.loaded is bound_on_lagging.loaded
+        assert bound_on_lagging.served and reactivated.served
+        assert not on_b.served
+
     def test_a_failed_recheck_keeps_the_served_release(self, root: str, local_dir: Path):
         first = build_test_release(root, tables=sample_tables())
         clock = _Clock()
@@ -254,7 +295,7 @@ class TestService:
         second = build_test_release(root, tables=_other_tables())
 
         assert _recheck(service, clock).release_id == first.release_id
-        assert calls == [None, second.release_id]
+        assert calls == [first.release_id, second.release_id]
 
     def test_a_swap_loads_then_flips_inside_every_registered_guard_then_calls_back(
         self, root: str, local_dir: Path
@@ -541,7 +582,7 @@ class TestService:
             root_uri: str, *, local_dir: Path, release_id: str | None = None
         ):
             loaded = open_release(root_uri, local_dir=local_dir, release_id=release_id)
-            if release_id is not None:
+            if release_id != first.release_id:
                 raise OSError("refused after the download")
             return loaded
 
@@ -612,7 +653,7 @@ class TestRefusal:
         for _ in range(3):
             assert _recheck(service, clock).release_id == first.release_id
 
-        assert loads == [None, second.release_id]
+        assert loads == [first.release_id, second.release_id]
         assert guard_entries == ([] if refusal == "format" else ["enter"])
         expected_type = "ReleaseFormatError" if refusal == "format" else "ViewRefused"
         [refused_line] = _events(caplog, "graph_release_refused")
@@ -650,7 +691,7 @@ class TestRefusal:
         assert _recheck(service, clock).release_id == first.release_id
         assert _recheck(service, clock).release_id == second.release_id
 
-        assert loads == [None, second.release_id, second.release_id, second.release_id]
+        assert loads == [first.release_id, *[second.release_id] * 3]
         assert _events(caplog, "graph_release_refused") == []
         failures = _events(caplog, "graph_release_recheck_failed")
         assert [(f["exception_type"], f["deterministic"], f["skipped"]) for f in failures] == [

@@ -27,7 +27,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -220,6 +220,41 @@ class TableScan:
         self._uncoded: set[str] = set()
         self._start_year: int | None = None
         self._end_year: int | None = None
+
+    def record(self) -> dict[str, object]:
+        """What the scan found, as a JSON object `from_record` reads back into an equal scan,
+        so a renderer can document a table without reading its rows again. Lists are sorted,
+        so the same scan gives the same record."""
+        return {
+            "role_columns": list(self.role_columns),
+            "axis_kinds": dict(sorted(self.axis_kinds.items())),
+            "pivot_index": self.pivot_index,
+            "pivot_columns": self.pivot_columns,
+            "columns": list(self.columns),
+            "rows": self.rows,
+            "filled": sorted(self._filled),
+            "codes": {column: sorted(cells) for column, cells in sorted(self._values.items())},
+            "uncoded": sorted(self._uncoded),
+            "years": None if self.year_window is None else list(self.year_window),
+        }
+
+    @classmethod
+    def from_record(cls, record: Mapping[str, Any]) -> TableScan:
+        """The scan whose `record` is `record`."""
+        scan = cls(
+            role_columns=record["role_columns"],
+            axis_kinds=record["axis_kinds"],
+            pivot_index=record["pivot_index"],
+            pivot_columns=record["pivot_columns"],
+        )
+        scan.columns = tuple(record["columns"])
+        scan.rows = record["rows"]
+        scan._filled = set(record["filled"])
+        scan._values = {column: set(cells) for column, cells in record["codes"].items()}
+        scan._uncoded = set(record["uncoded"])
+        if (years := record["years"]) is not None:
+            scan._start_year, scan._end_year = years
+        return scan
 
     def observe(self, chunks: Iterable[Table]) -> Iterator[Table]:
         """Yields `chunks` unchanged, scanning each before it passes on."""

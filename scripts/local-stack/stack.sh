@@ -6,6 +6,8 @@
 #                    catalogue, start dfo-apis on 127.0.0.1:58083 and wait until it answers
 #   stack.sh seed    mint the committed readings into the running stores (idempotent)
 #   stack.sh smoke   check every seeded reading over HTTP
+#   stack.sh smoke-v2  restart dfo-apis with /v2 on, check the /v2 data path over HTTP, then
+#                    restart it with the defaults
 #   stack.sh down    stop dfo-apis, remove the containers and everything they held
 #   stack.sh status  print what is running
 set -euo pipefail
@@ -94,7 +96,7 @@ stop_server() {
     if server_running; then
         local pid
         pid=$(cat "$PID_FILE")
-        kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid"
+        kill -TERM -- "-$pid" 2>/dev/null || { pkill -TERM -P "$pid" 2>/dev/null || true; kill -TERM "$pid"; }
         local tries
         for tries in $(seq 1 30); do
             kill -0 "$pid" 2>/dev/null || break
@@ -116,6 +118,25 @@ up() {
     start_server
 }
 
+# Every /v2 setting except DFO_V2_IDENTITY (needs taxonomy files that do not ship) and
+# DATASETS_JOB_QUEUE_LOOKUP.
+V2_SETTINGS=(
+    DFO_V2_MOUNT_DATASETS DFO_V2_MOUNT_JOBS DFO_V2_MOUNT_SERVICE
+    DFO_V2_KEEPING DFO_V2_LIVE_SLOT_PASS DFO_V2_DEFINITION_ROWS
+)
+
+smoke_v2() {
+    local setting status=0
+    stop_server
+    for setting in "${V2_SETTINGS[@]}"; do export "$setting=1"; done
+    start_server
+    run python scripts/local-stack/smoke_v2.py || status=$?
+    stop_server
+    for setting in "${V2_SETTINGS[@]}"; do unset "$setting"; done
+    start_server
+    return "$status"
+}
+
 down() {
     stop_server
     "${COMPOSE[@]}" down -v --remove-orphans
@@ -135,7 +156,8 @@ case "${1:-}" in
     up) up ;;
     seed) run python scripts/local-stack/seed.py ;;
     smoke) run python scripts/local-stack/smoke.py ;;
+    smoke-v2) smoke_v2 ;;
     down) down ;;
     status) status ;;
-    *) echo "usage: $0 up|seed|smoke|down|status" >&2; exit 2 ;;
+    *) echo "usage: $0 up|seed|smoke|smoke-v2|down|status" >&2; exit 2 ;;
 esac

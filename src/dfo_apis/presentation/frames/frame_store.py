@@ -98,7 +98,7 @@ from dfo_apis.datasets.analysis.recipes.store import RecipeReader
 from dfo_apis.datasets.render.recorded_rendering import RenderingNotRecorded, rendering_of
 from dfo_apis.datasets.render.reporter_counts import overlapping_reporters
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
-from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
+from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
 from dfo_apis.datasets.versions.manifests.description_record import (
     served_record,
 )
@@ -999,10 +999,18 @@ class LiveFrameStore:
         )
         return recipe, anchor, True, labelled
 
-    def pin(self, *, frame_ref: FrameRef, component_id: str, caller: Caller | None = None) -> bool:
+    def pin(
+        self,
+        *,
+        frame_ref: FrameRef,
+        component_id: str,
+        caller: Caller | None = None,
+        holder: Holder | None = None,
+    ) -> bool:
         """Pin `frame_ref` for `component_id`, and, for a derived frame, each root version its
         recipe names, through every derived root down to the datasets. Returns whether any
-        reference was created or reactivated.
+        reference was created or reactivated. A v2 version is kept for `holder`, the component
+        when `None` (`dfo_apis.presentation.frames.pins`).
 
         Each frame or root not pinned yet is copied through
         `retention_admission.copy_to_pinned`, spending the pin budget and, for an open `caller`,
@@ -1032,7 +1040,13 @@ class LiveFrameStore:
             CopyClaimUnsettled: The copy ran out of lease before it began.
             AllowanceExhausted: `caller`'s `pin` limit is spent.
         """
-        return pins.pin(self._deps, frame_ref=frame_ref, component_id=component_id, caller=caller)
+        return pins.pin(
+            self._deps,
+            frame_ref=frame_ref,
+            component_id=component_id,
+            caller=caller,
+            holder=holder,
+        )
 
     def release_pin(self, *, frame_ref: FrameRef, component_id: str) -> None:
         """Remove this component's reference after resolving the artefact digest. The pinned

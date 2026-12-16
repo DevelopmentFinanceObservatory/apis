@@ -4,10 +4,10 @@ names (`/api/datasets/{id}/{cv}/files/{digest}`).
 
 A door reads the v1 records first. When they have no such version (`SnapshotNotFound`, or
 `SpecNotFound` for an id the registry does not know) and `datasets.v2_version` has a row of
-`cv` whose `dataset_id` is the path id, the door answers from that row (`v1_or_v2`). No
-setting gates it. The doors look for the row only once any v2 version exists
-(`dfo_apis.datasets.doors.deps.Deps.stored_v2_files`), so before then a v1 miss does not make a v2 query
-and answers its v1 refusal. The row's `manifest` gives the version's facts as
+`cv` whose `dataset_id` is the path id, the door answers from that row (`v1_or_v2`, by
+`frame_record.resolve_frame`). No setting gates the read. A failed read of the row answers
+`503`, as a failed spec read does, while `DFO_V2_KEEPING` or `DFO_V2_MOUNT_DATASETS` is on,
+and the v1 refusal with both off (`frame_record.v2_serving_enabled`). The row's `manifest` gives the version's facts as
 v1's version record stores them (`snapshot.manifest_facts_from_document`), and its canonical
 Parquet and its CSV are the version's two servable locations (`V2FileLocation`), in the bucket
 `keeping.file_location` names and listed under `sha256:<files[format].sha256>`. The Parquet is
@@ -28,7 +28,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING, FRAME_LAYOUT, LAYOUT_KEY
-from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.serving.builds import frame_record, keeping
 from dfo_apis.datasets.versions.storage.version_store import rendering_key
 from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired, SpecNotFound
 from dfo_apis.datasets.wire.models.manifest import RetentionModel
@@ -36,7 +36,6 @@ from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNot
 from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
-from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.dataset_records.snapshot import (
     WORKING_TIER_RETENTION,
@@ -49,7 +48,6 @@ from dfo_apis.stores.dataset_records.snapshot import (
 )
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
-from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 __all__ = [
     "CSV_RENDERING",
@@ -97,61 +95,55 @@ def v1_or_v2[T](
     read_v1: Callable[[], T],
     read_v2: Callable[[ServableVersion], T],
     *,
-    files: Callable[[], V2Files | None],
+    files: V2Files | None,
     id: str,
     content_version: str,
     now: Callable[[], datetime.datetime],
 ) -> T:
-    """`read_v1()`, or `read_v2` of the v2 version `servable_v2_version` reads when the v1
-    records have no such version. `files` and `now` are read only then. With no v2 files, or
-    no v2 row either, the v1 refusal stands."""
+    """`read_v1()`, or `read_v2` of the v2 version `frame_record.resolve_frame` finds when the
+    v1 records have no such version. `now` is read only then. With no v2 files, or no v2 row
+    either, the v1 refusal stands.
+
+    Raises:
+        SpecRegistryUnavailable: The keyed v2 read had no connection free in time (retryable
+            503), with a v2 setting on (`frame_record.v2_serving_enabled`).
+        SpecRegistryStoreError: The keyed v2 read failed otherwise (503), as the door answers a
+            failed spec read.
+    """
     try:
-        return read_v1()
-    except (SpecNotFound, SnapshotNotFound) as exc:
-        missing = exc
-    v2_files = files()
-    if v2_files is None:
-        raise missing
-    stored = servable_v2_version(v2_files, id=id, content_version=content_version, now=now())
+        found = frame_record.resolve_frame(
+            read_v1,
+            files.store if files is not None else None,
+            version_id=content_version,
+            dataset_ids=(id,),
+            misses=(SpecNotFound, SnapshotNotFound),
+        )
+    except frame_record.V2RecordUnreadable as exc:
+        # As the spec registry reader answers its store failure on these doors.
+        if exc.unavailable:
+            raise SpecRegistryUnavailable(str(exc)) from None
+        raise SpecRegistryStoreError(str(exc)) from None
+    if not isinstance(found, frame_record.V2Frame):
+        return found
+    assert files is not None
+    stored = servable_v2_version(files, found, now=now())
     if stored is None:
-        raise missing
+        raise SnapshotNotFound(id=id, content_version=content_version)
     return read_v2(stored)
 
 
 def servable_v2_version(
-    files: V2Files, *, id: str, content_version: str, now: datetime.datetime
+    files: V2Files, frame: frame_record.V2Frame, *, now: datetime.datetime
 ) -> ServableVersion | None:
-    """The v2 version `content_version` of the dataset `id` as a servable v1 version, or `None`
-    when `datasets.v2_version` has no such row or the row has no `manifest`.
+    """The v2 version `frame` records as a servable v1 version, or `None` when its row has no
+    `manifest`.
 
     Raises:
         SnapshotRevoked: The version is withdrawn.
         ArtifactExpired: The version is past its `expires_at`.
-        SpecRegistryUnavailable: The store had no connection free in time (retryable 503).
-        SpecRegistryStoreError: The store failed (503), as the door answers a failed spec read.
     """
-    failure: str | None = None
-    unavailable = False
-    try:
-        with files.store.transaction() as tx:
-            version = v2_versions.get_version(tx, content_version)
-            withdrawal = (
-                v2_versions.get_withdrawal(tx, content_version)
-                if version is not None and version.dataset_id == id
-                else None
-            )
-    except PoolTimeoutError as exc:
-        failure = f"reading version {content_version!r} failed: {safe_diagnostics(exc)}"
-        unavailable = True
-    except Exception as exc:
-        failure = f"reading version {content_version!r} failed: {safe_diagnostics(exc)}"
-    if failure is not None:
-        # As the spec registry reader answers its store failure on these doors.
-        if unavailable:
-            raise SpecRegistryUnavailable(failure)
-        raise SpecRegistryStoreError(failure)
-    if version is None or version.dataset_id != id:
-        return None
+    version, withdrawal = frame.version, frame.withdrawal
+    id, content_version = version.dataset_id, version.version_id
     if withdrawal is not None:
         reason = withdrawal.reason
         if withdrawal.replaced_by is not None:
