@@ -256,7 +256,7 @@ def _memo_key(query: str, questions: RouterQuestions) -> tuple[str, str] | None:
     if (memo := durable_memo.current()) is not None:
         if not memo.can_share:
             return None
-        version = f"{version}:{memo.local_generation}:{memo.versions.get(questions.model, '')}"
+        version = f"{version}:{memo.local_generation}"
     return (normalise_query(query), version)
 
 
