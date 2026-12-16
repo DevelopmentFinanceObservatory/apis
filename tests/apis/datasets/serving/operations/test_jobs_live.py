@@ -285,6 +285,8 @@ def test_recover_redispatches_lapsed_and_lost_jobs_and_leaves_v1_operations(stor
     assert recovered == RecoveredJobs(dispatched=2, failed=0, undispatched=0)
     assert sorted(tasks.enqueued) == sorted([(running.id, 1), (lost.id, 0)])
     assert operations.get(v1.id) == v1_before
+    # v1's reads see v1 rows only, so the v1 operations route answers 404 for a `job_` id.
+    assert operations.get(running.id) is None
     # Both jobs are dispatched, so a second run finds nothing to recover.
     assert recover_jobs(job_store=jobs, task_client=tasks) == RecoveredJobs(0, 0, 0)
 
