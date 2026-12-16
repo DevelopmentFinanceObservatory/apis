@@ -76,7 +76,7 @@ _ENDPOINTS = {
 }
 
 # Refusal classes only another surface raises, as Search's subclasses of materialise refusals.
-_OTHER_SURFACES = ("search.", "tests.")
+_OTHER_SURFACES = ("dfo_apis.search.", "tests.")
 
 
 @pytest.fixture(scope="module")

@@ -754,7 +754,8 @@ def test_importing_the_composer_loads_no_reader_or_extra():
         "import dfo_data_tools.description.text.compose\n"
         "leaked = sorted(\n"
         "    m for m in sys.modules\n"
-        "    if m.startswith(('dfo_data_tools.materialise', 'dfo_data_tools.datacommons')) or m.split('.')[0] in {'httpx', 'search'}\n"
+        "    if m.startswith(('dfo_data_tools.materialise', 'dfo_data_tools.datacommons')) or m.split('.')[0] in {'httpx'}\n"
+        "    or m == 'dfo_apis.search' or m.startswith('dfo_apis.search.')\n"
         ")\n"
         "assert not leaked, f'description.compose import pulled in: {leaked}'\n"
     )
