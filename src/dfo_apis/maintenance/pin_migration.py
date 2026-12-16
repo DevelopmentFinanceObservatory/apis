@@ -28,7 +28,7 @@ facts, its `built_at`, `read_at` and `release_read_at` the record's `prepared_at
 `release` `None`, since no graph release built it. The first build whose rows mint the same
 `cv_` completes the row with its release, files, facts and sources
 (`publication.publish_version`). A v2 version of the same `cv_` built already keeps its
-files through `keeping.keep`. The pair's map row precedes every keep (`map_pair`). A built version past its
+files through `keeping.keep`. The pair's map row precedes every object of a keep (`map_pair`), and follows an in-place keep's claim, so it always names a version row. A built version past its
 expiry, or whose objects have gone, takes the proven files in place of its build
 (`keeping.claim_in_place`), so it does not block the pin.
 
@@ -678,10 +678,11 @@ def keep_planned(
     place_files: Callable[[WriteGrant], None] | None = None,
 ) -> tuple[Outcome, int]:
     """Keep `planned`, or with `dry_run` only judge it, and return the pin's outcome and how
-    many `hold` rows the keep placed. The pinned map row of the pair is written first
-    (`map_pair`), before any registration, hold or object of the keep, so a takedown that
-    commits at any point of the keep finds the row and revokes the pair, and one that
-    committed before is read there. A version kept in place is claimed first
+    many `hold` rows the keep placed. The pinned map row of the pair is written before any
+    registration or object of the keep (`map_pair`), so a takedown that commits at any point
+    of the keep finds the row and revokes the pair, and one that committed before is read
+    there: first for a keep of a built version, and right after the claim for an in-place keep
+    (`_keep_in_place`), so the row never names a `cv_` with no row. A version kept in place is claimed first
     (`keeping.claim_in_place`), then gets its files in the pinned bucket from `place_files`,
     through the grant the registration of their names gives (`write_grants.register`), and is
     marked kept last (`keeping.keep_in_place`). A built version of the same `cv_` is kept from
@@ -735,10 +736,10 @@ def keep_planned(
         or (row.kept_at is not None and row.files == version.files)
     )
     try:
-        map_pair(store, mapping)
         if in_place:
             return Outcome.MIGRATED, _keep_in_place(store, planned, place_files=place_files)
         assert row is not None
+        map_pair(store, mapping)
         placed = 0
         try:
             for holder in planned.holders:
@@ -808,10 +809,15 @@ def _keep_in_place(
     place_files: Callable[[WriteGrant], None] | None,
     lost: Mapping[FileFormat, RecordedFile] | None = None,
 ) -> int:
-    """Claim `planned` (`keeping.claim_in_place`), register its file names in the pinned tier,
-    place its files, then keep it in place (`keeping.keep_in_place`), and return how many
-    `hold` rows the keep placed. The claim's `hold` rows commit before any file is placed, so
-    the delete of the version's pinned prefix waits for them to end. A placement that fails for
+    """Claim `planned` (`keeping.claim_in_place`), write the pair's map row (`map_pair`),
+    register its file names in the pinned tier, place its files, then keep it in place
+    (`keeping.keep_in_place`), and return how many `hold` rows the keep placed. The claim's
+    `hold` rows commit before any file is placed, so the delete of the version's pinned prefix
+    waits for them to end. The map row follows the claim, so it never names a `cv_` with no
+    row: a claim refused for an unregistered dataset writes nothing, and the pair is judged by
+    its own record as before. A claim refused for a withdrawal writes the map row with its v1
+    revocation. A takedown between the claim and the map row is read there, and one after it
+    finds the row. A placement that fails for
     good ends the `hold` rows the claim placed (`keeping.end_claim`); one interrupted otherwise
     leaves them for a rerun, which claims and places again.
 
@@ -820,9 +826,20 @@ def _keep_in_place(
             or a placement found a name taken and the version is withdrawn: a takedown's
             tombstone took it.
     """
-    claim = keeping.claim_in_place(
-        store, version=planned.version, holders=planned.holders, lost=lost
-    )
+    try:
+        claim = keeping.claim_in_place(
+            store, version=planned.version, holders=planned.holders, lost=lost
+        )
+    except keeping.VersionWithdrawn:
+        # The pair maps to a withdrawn version, so v1 stops serving it (`map_pair`).
+        with suppress(keeping.MappingConflict, keeping.VersionWithdrawn):
+            map_pair(store, planned.mapping)
+        raise
+    try:
+        map_pair(store, planned.mapping)
+    except keeping.MappingConflict:
+        keeping.end_claim(store, claim)
+        raise
     if place_files is not None:
         version = planned.version
         names = [recorded.object_name for recorded in version.files.values()]

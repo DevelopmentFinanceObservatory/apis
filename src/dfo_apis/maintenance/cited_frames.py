@@ -605,13 +605,16 @@ def _register_fresh(
     version_id: str,
     files: Mapping[FileFormat, RecordedFile],
 ) -> WriteGrant:
-    """Register the working-tier names of `files` and return the grant. Under the version's
-    advisory lock, which a takedown takes before it writes a withdrawal, delete the objects
-    under each name registered `keeping.IMPORTED_OBJECT_LIFETIME` or more ago and renew its
-    registration (`write_grants.renew_stale`), so the next placement creates them afresh and
-    `keeping.store_in_place` gives them a full `expires_at`. No tombstone is under such a name,
-    since the version has no withdrawal. A version with a live `hold` row has a keep copying
-    its working objects, so nothing is renewed or deleted under it.
+    """Register the working-tier names of `files` and return the grant. The registration
+    commits in a transaction of its own, which takes the retention lock shared. A second
+    transaction takes only the version's write lock (`write_grants.lock_version_writes`),
+    which a takedown takes before it writes a withdrawal, reads the withdrawal again, and
+    deletes the objects under each name registered `keeping.IMPORTED_OBJECT_LIFETIME` or more
+    ago and renews its registration (`write_grants.renew_stale`), so the next placement creates
+    them afresh and `keeping.store_in_place` gives them a full `expires_at`. No object call runs
+    under the retention lock. No tombstone is under such a name, since the version has no
+    withdrawal. A version with a live `hold` row has a keep copying its working objects, so
+    nothing is renewed or deleted under it.
 
     Raises:
         _Refused: `withdrawn`, when the registration meets the version's withdrawal, and
@@ -620,7 +623,11 @@ def _register_fresh(
     names = [recorded.object_name for recorded in files.values()]
     with store.transaction() as tx:
         grant = write_grants.register(tx, version_id, "working", names)
-        if isinstance(grant, v2_versions.Withdrawal):
+    if isinstance(grant, v2_versions.Withdrawal):
+        raise _Refused(Action.WITHDRAWN, f"{version_id} is withdrawn")
+    with store.transaction() as tx:
+        write_grants.lock_version_writes(tx, [version_id])
+        if v2_versions.get_withdrawal(tx, version_id) is not None:
             raise _Refused(Action.WITHDRAWN, f"{version_id} is withdrawn")
         if v2_versions.live_holds(tx, version_id):
             raise _Refused(

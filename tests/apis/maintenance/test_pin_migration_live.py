@@ -14,10 +14,11 @@ from pathlib import Path
 
 import pytest
 from dfo_frame_grammar import mint_content_version
+from google.api_core.exceptions import ServiceUnavailable
 
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
-from dfo_apis.datasets.serving.builds import expiry, frame_record
+from dfo_apis.datasets.serving.builds import expiry, frame_record, keeping
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
@@ -27,6 +28,8 @@ from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactRefer
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
 from dfo_apis.maintenance import pin_migration, upkeep
+from dfo_apis.maintenance.cited_gate import GateClass, cited_frames_gate
+from dfo_apis.maintenance.conversation_export import ConversationExport
 from dfo_apis.maintenance.pin_migration import Outcome, PinMigration, migrate_pins
 from dfo_apis.maintenance.reconciliation import sweep_tier
 from dfo_apis.maintenance.references import (
@@ -1031,6 +1034,79 @@ def test_an_expired_row_with_other_bytes_at_the_destination_is_a_failed_keep(sto
         "FROM datasets.v2_version WHERE id = %s",
         kept,
     ) == [(True, True, True)]
+
+
+def _gate_class(store: LiveDatasetStore, rig: _Rig, old: str) -> GateClass:
+    """The cited gate's class of the pin of (`_OLD`, `old`)."""
+    gate = cited_frames_gate(
+        store,
+        snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
+        pinned=rig.files.pinned,
+        working=rig.files.objects,
+        ai_frames=DirectoryObjects(rig.files.objects.root.parent / "no-ai"),
+        missing_components=lambda ids: [],
+        references=(),
+        export=ConversationExport(
+            object_name="exports/conversation-frames/v1/20261215T090000Z.jsonl",
+            generated_at=datetime(2026, 12, 15, tzinfo=UTC),
+            pairs=(),
+        ),
+    )
+    (judged,) = [j for j in gate.judged if (j.spec_id, j.content_version) == (_OLD, old)]
+    return judged.gate_class
+
+
+@pytest.mark.parametrize("failure", ["unregistered", "other_bytes", "transient"])
+def test_a_failed_in_place_keep_leaves_no_map_row_to_a_missing_row_and_a_rerun_keeps_it(
+    store, tmp_path: Path, monkeypatch, failure
+):
+    """The in-place keep's map row follows its claim, so a keep that fails leaves no map row
+    naming a `cv_` with no row, which the gate would class `mapping_conflict` for good. A
+    claim refused before it wrote anything leaves the pair as it was. A failed placement leaves
+    the claimed row unkept and expired, which the gate classes `expired` and the backfill
+    takes. A placement that met other bytes ends the claim's `hold` rows; a transient failure
+    leaves them for the rerun. Each rerun then keeps the pin."""
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    before = _gate_class(store, rig, old)
+    taken = rig.files.pinned.root / kept / "kept" / "data.csv"
+    if failure == "unregistered":
+        monkeypatch.setattr(keeping.v2_versions, "registered_identity_version", lambda tx, d: None)
+    elif failure == "other_bytes":
+        taken.parent.mkdir(parents=True)
+        taken.write_bytes(b"other bytes")
+    else:
+
+        def unavailable(*args, **kwargs):
+            raise ServiceUnavailable("pinned write failed")
+
+        monkeypatch.setattr(pin_migration, "place_kept_files", unavailable)
+
+    failed = _migrate(store, rig)
+
+    assert _counts(failed) == {"error" if failure == "transient" else "keep_failed": 1}
+    assert (
+        _sql(
+            "SELECT m.new_version FROM datasets.pinned_version_map m WHERE NOT EXISTS "
+            "(SELECT 1 FROM datasets.v2_version v WHERE v.id = m.new_version)"
+        )
+        == []
+    )
+    gate_class = _gate_class(store, rig, old)
+    assert gate_class is (before if failure == "unregistered" else GateClass.EXPIRED)
+
+    monkeypatch.undo()
+    if failure == "other_bytes":
+        # The claim's `hold` rows ended. The stray object stays while a live v1 reference
+        # keeps the prefix from the delete pass, so an operator removes it.
+        assert not _sql(
+            "SELECT 1 FROM datasets.hold WHERE version_id = %s AND released_at IS NULL", kept
+        )
+        taken.unlink()
+    rerun = _migrate(store, rig)
+
+    assert _counts(rerun) == {"migrated": 1}
+    assert _gate_class(store, rig, old) is GateClass.KEPT
 
 
 def test_the_kept_series_fold_continuations_by_the_rule_the_stored_facts_use(
