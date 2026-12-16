@@ -199,7 +199,9 @@ def run_recover(
     the last `takedown.RELIST_AFTER_PURGE`. Return how many keeps failed again, plus how many
     jobs were left undispatched, plus one when a queue denied a lookup (`RecoveredJobs.lookups_denied`), plus
     one when the run made lookups and the queues answered none of them
-    (`RecoveredJobs.lookups_unavailable`), plus how many slot repairs failed, plus how many
+    (`RecoveredJobs.lookups_unavailable`), plus how many job listings the store could not
+    answer (`RecoveredJobs.failed_listings`, on one `datasets_job_listings_failed` `ERROR`
+    line), plus how many slot repairs failed, plus how many
     objects the check found under purged versions and how many listings or reads failed, plus
     how many withdrawals are overdue, plus one when completing the withdrawals raised, plus
     how many versions the revocation check found. v1 operations are left to the reads that
@@ -253,8 +255,19 @@ def run_recover(
         denied_task_lookups=jobs.denied_lookups,
         timed_out_task_lookups=jobs.timed_out_lookups,
         unasked_jobs=jobs.unasked,
+        failed_job_listings=list(jobs.failed_listings),
         job_recovery_cut_short=jobs.cut_short,
     )
+    if jobs.failed_listings:
+        emit(
+            "datasets_job_listings_failed",
+            severity="ERROR",
+            failed_job_listings=list(jobs.failed_listings),
+            action=(
+                "the store could not list these jobs; check the database's health, and the next "
+                "`recover` run recovers them"
+            ),
+        )
     if jobs.lookups_denied:
         emit(
             "datasets_task_lookups_denied",
@@ -360,6 +373,7 @@ def run_recover(
         + jobs.undispatched
         + int(jobs.lookups_denied)
         + int(jobs.lookups_unavailable)
+        + len(jobs.failed_listings)
         + slots.failed
         + len(checked.late)
         + len(checked.failed)
