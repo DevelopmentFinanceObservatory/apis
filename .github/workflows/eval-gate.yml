@@ -29,7 +29,7 @@ name: Eval gate
 #
 # The run keeps to the cases whose `tier` is `core` (eval_paired.py --tier
 # core), which covers what the corpus exercises (corpus/README.md), plus
-# every case the PR adds or changes; the scheduled eval-nightly.yml run
+# every case the PR adds or changes; eval-nightly.yml's Sunday full run
 # covers every case. A dispatch with scope `full`, which the `run-eval-full`
 # label requests, runs every eligible case.
 #
