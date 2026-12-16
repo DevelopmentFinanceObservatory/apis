@@ -40,7 +40,7 @@ A frame whose backfill raises anything else is logged with its traceback and cou
 
 The run then reconciles its pins with the inventory of live references
 (`references.reference_pairs`: card heads and live share slots). A pair the inventory names
-that is no pin is judged by its own record, read in strict mode (`frame_record.resolve_frame`):
+that is no pin is judged by its record, read in strict mode (`frame_record.resolve_frame`):
 an `ops_` pair is `derived_frame`, a pair whose map row points to a kept version is
 `already_kept`, a version `datasets.v2_version` records under the pair's dataset is
 `v2_version`, and any other is `unreached`. A keyed read that fails stops the run, naming the
