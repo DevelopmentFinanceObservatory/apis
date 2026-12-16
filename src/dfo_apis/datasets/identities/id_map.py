@@ -6,11 +6,11 @@ its key: `{"status": "publishable", "support", "candidate"}` or `{"status": "hel
 
 - A reference made with a rendering option (`party_totals`, `without_party_totals` or
   `groupby`) is skipped, since a bare id names none.
-- An old id with any reference of status `held` maps to nothing and is held, for the first of
+- An old id with any reference of status `held` maps to nothing and is set aside, with the first of
   its references' reasons in alphabetical order.
 - An old id whose publishable references name more than one target maps to nothing.
 
-Each kept mapping has its target's `support`, and each held old id its reason.
+Each kept mapping has its target's `support`, and each set-aside old id its reason.
 """
 
 from __future__ import annotations
@@ -66,7 +66,7 @@ def reduce_outcomes(
 
     Raises:
         KeyError: `outcomes` has no outcome for a reference without rendering options.
-        ValueError: a publishable outcome names a support outside `SUPPORTS`, or a held one a
+        ValueError: a publishable outcome names a support outside `SUPPORTS`, or a set-aside one a
             reason outside `HELD_REASONS`.
     """
     targets: dict[str, set[tuple[str, Support]]] = {}

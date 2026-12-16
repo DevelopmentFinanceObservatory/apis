@@ -265,7 +265,7 @@ _ROLLBACK_SAFE = {
     (_BOOKKEEPING_TABLE, "1018_daily_count.sql"): RollbackApproval(
         "970649cfef990c268f47c53d08fb17be587bb789b97f1e2702e0d1608a72ca76"
     ),
-    # A new held-id table. The prior image reads no object it touches.
+    # A new table of ids. The prior image reads no object it touches.
     (_BOOKKEEPING_TABLE, "1019_held_id.sql"): RollbackApproval(
         "e3d2a1be6c8fe97187ab43e01229e13c7daa0ad74636f69e5b5f8a19eeb5008e"
     ),

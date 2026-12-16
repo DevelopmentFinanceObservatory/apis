@@ -95,8 +95,8 @@ def derive_whole(
 ) -> PartScope | WholeRefusal:
     """The scope of `part`'s whole on `request.axis`, stating the pair in
     `PartScope.derived`, or the refusal of it with the alternatives that derive. `held`
-    are the options a stored `part` holds (`build.PartTables.held`), which every compile of
-    the whole keeps on the axes it does not set, as the part's own compile does. Each
+    are the options a stored `part` has (`build.PartTables.held`), which every compile of
+    the whole keeps on the axes it does not set, as the part's compile does. Each
     candidate whole (the declared whole and its alternatives) is derived in full to learn
     whether it is offered, so a request runs up to three compiles per candidate (the whole's compile, and two that
     restate it as a client re-posts it) beside the original compile."""
@@ -221,7 +221,7 @@ class _Derive:
         """The whole as a client re-posts it: its base the identity it serves, its entries
         the part's entries, less those on `axis` and on the `dropped` axes whose parties the
         whole replaces, with the switch to `asked` where `axis` is not a side axis, compiled
-        over the axes a fresh answer reads, with the part's held options on the same axes. An
+        over the axes a fresh answer reads, with the part's stored options on the same axes. An
         entry on an axis the served identity provides no table for
         (a choice the trial compile states none on) is left out, whatever row
         the compile writes for it, since the identity has its option (a provider side summed
@@ -253,7 +253,7 @@ class _Derive:
         return whole.model_copy(update={"dropped_entries": list(self.part.dropped_entries)})
 
     def _held(self, axis: ScopeAxis, dropped: set[ScopeAxis]) -> tuple[HeldEntry, ...]:
-        """The part's held options, less those on `axis` and on the `dropped` axes whose
+        """The part's stored options, less those on `axis` and on the `dropped` axes whose
         parties the whole replaces."""
         return tuple(h for h in self.held_options if h.axis != axis and h.axis not in dropped)
 

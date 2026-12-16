@@ -779,7 +779,7 @@ def main(
                 bound_served_release(_release_service()),
                 _live_engine() as (resolve, place_names),
                 bound_catalogue(catalogue),
-                # The job's answers are the service's own, metered by no request.
+                # The job's answers belong to the service, metered by no request.
                 unmetered(),
             ):
                 asyncio.run(
