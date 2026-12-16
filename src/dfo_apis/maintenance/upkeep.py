@@ -16,7 +16,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
-from dfo_apis.datasets.analysis.builds.ops_proof import ineligible
+from dfo_apis.datasets.analysis.builds.ops_proof import PROOF_CHECKS, ineligible
 from dfo_apis.datasets.identities.id_map import MappedId, Reduction, reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base
 from dfo_apis.datasets.runtime.config import (
@@ -701,6 +701,20 @@ class Rehearsal(NamedTuple):
     aliases: dict[str, str]
 
 
+class ProofChecksStale(ValueError):
+    """A rehearsal report that maps an `ops_` id and states no `proof_checks`, or other ones
+    than `ops_proof.PROOF_CHECKS`: its `ops_` outcomes came from other checks than the ones
+    this image runs, so `admin prove-ops` must run again."""
+
+    refusal = "proof_checks_stale"
+
+    def __init__(self, stated: object) -> None:
+        super().__init__(
+            f"the report states proof_checks {stated!r}, not {PROOF_CHECKS!r}: rerun "
+            "datasets-maintenance admin prove-ops on this snapshot and rehearse again"
+        )
+
+
 def read_rehearsal(report: Path, snapshot: Path) -> Rehearsal:
     """The reduced bare-id mappings (`id_map.reduce_outcomes`) of the rehearsal report at
     `report` over the references of the snapshot at `snapshot`, with the snapshot's taxonomy
@@ -711,6 +725,8 @@ def read_rehearsal(report: Path, snapshot: Path) -> Rehearsal:
         ValueError: a file is not JSON of the rehearsal's form, the report names another
             snapshot digest, the two name different releases, or the report lacks a
             reference's outcome.
+        ProofChecksStale: The report maps an `ops_` id and states no `proof_checks`, or
+            other ones than `ops_proof.PROOF_CHECKS`.
     """
     try:
         outcomes = json.loads(report.read_bytes())
@@ -729,7 +745,12 @@ def read_rehearsal(report: Path, snapshot: Path) -> Rehearsal:
             )
         if not isinstance(outcome_map, dict):
             raise ValueError("the report's references are not an object")
-        return Rehearsal(reduce_outcomes(references, outcome_map), taxonomy, aliases)
+        reduction = reduce_outcomes(references, outcome_map)
+        if any(old.startswith("ops_") for old in reduction.mapped) and (
+            outcomes.get("proof_checks") != PROOF_CHECKS
+        ):
+            raise ProofChecksStale(outcomes.get("proof_checks"))
+        return Rehearsal(reduction, taxonomy, aliases)
     except (OSError, KeyError, TypeError, ValidationError, json.JSONDecodeError) as exc:
         raise ValueError(f"unreadable rehearsal: {type(exc).__name__}: {exc}") from exc
 
@@ -861,14 +882,21 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
 def load_id_map_command(*, report: Path, snapshot: Path) -> int:
     """Load the publishable bare-id mappings of a rehearsal into the id map, storing each
     target first (`load_id_map`). Writes one `datasets_id_map_loaded` line with the counts,
-    and exits 1 for a rehearsal it cannot read, a deployment with identity version 2 off, or
-    any refused mapping."""
+    and exits 1 for a rehearsal it cannot read, a report whose `ops_` outcomes come from other
+    proof checks (`ProofChecksStale`, before any write), a deployment with identity version 2
+    off, or any refused mapping."""
     try:
         rehearsal = read_rehearsal(report, snapshot)
         if mint_version() != 2:
             raise ValueError("identity version 2 is off, so no target can be stored")
     except ValueError as exc:
-        emit("datasets_maintenance_failed", severity="ERROR", task="load-id-map", error=str(exc))
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="load-id-map",
+            error=str(exc),
+            refusal=getattr(exc, "refusal", "rehearsal_unreadable"),
+        )
         return 1
     try:
         outcome = load_id_map(LiveDatasetStore(connections=shared_pool()), rehearsal)

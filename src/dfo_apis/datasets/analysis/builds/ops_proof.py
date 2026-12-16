@@ -101,6 +101,12 @@ from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
+PROOF_CHECKS = "2"
+"""The version of the checks `OpsProver` runs, which `admin prove-ops` writes into its report
+(`proof_checks`) and `admin load-id-map` requires of a report mapping any `ops_` id. It changes
+whenever a check does: "2" compares rolling populations, holds inputs that map together, and
+checks each stored recipe before its normal form's proof counts."""
+
 
 class ProofReason(StrEnum):
     """Why a recipe or an `ops_` id is not proven, beside the structural `HeldReason`s."""
@@ -519,6 +525,7 @@ def stored_bodies(store: DatasetStore, ops_ids: Sequence[str]) -> list[Mapping[s
 
 
 __all__ = [
+    "PROOF_CHECKS",
     "Inputs",
     "OpsOutcome",
     "OpsProver",

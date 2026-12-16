@@ -14,7 +14,7 @@ from typing import Any, NamedTuple
 import pytest
 
 from dfo_apis.datasets.analysis.builds.build import StoredVersions, input_lines
-from dfo_apis.datasets.analysis.builds.ops_proof import OpsProver
+from dfo_apis.datasets.analysis.builds.ops_proof import PROOF_CHECKS, OpsProver
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.recipes.forms import FROZEN_MARK
 from dfo_apis.datasets.analysis.runner.answers import evaluation_recipe
@@ -108,7 +108,14 @@ def _rehearsal(
     )
     digest = hashlib.sha256(snapshot.read_bytes()).hexdigest()
     report.write_text(
-        json.dumps({"release": _RELEASE, "snapshot_sha256": digest, "references": outcomes})
+        json.dumps(
+            {
+                "release": _RELEASE,
+                "snapshot_sha256": digest,
+                "proof_checks": PROOF_CHECKS,
+                "references": outcomes,
+            }
+        )
     )
     return report, snapshot
 
@@ -170,6 +177,38 @@ def test_the_command_refuses_an_unreadable_rehearsal_before_opening_the_database
     monkeypatch.setattr(upkeep, "shared_pool", lambda: pytest.fail("opened the database"))
 
     assert main(["admin", "load-id-map", str(report), str(snapshot)]) == 1
+
+
+@pytest.mark.parametrize("stamp", [None, "1"], ids=["unstamped", "older"])
+def test_a_report_of_other_proof_checks_mapping_an_ops_id_is_refused_before_any_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stamp: str | None
+):
+    report, snapshot = _rehearsal(tmp_path, source=_OPS)
+    document = json.loads(report.read_text())
+    del document["proof_checks"]
+    if stamp is not None:
+        document["proof_checks"] = stamp
+    report.write_text(json.dumps(document))
+    monkeypatch.setattr(upkeep, "shared_pool", lambda: pytest.fail("opened the database"))
+    lines: list[tuple[str, dict]] = []
+    monkeypatch.setattr(upkeep, "emit", lambda event, **fields: lines.append((event, fields)))
+
+    with pytest.raises(upkeep.ProofChecksStale):
+        upkeep.read_rehearsal(report, snapshot)
+    assert main(["admin", "load-id-map", str(report), str(snapshot)]) == 1
+
+    [(event, fields)] = lines
+    assert (event, fields["refusal"]) == ("datasets_maintenance_failed", "proof_checks_stale")
+    assert "admin prove-ops" in fields["error"]
+
+
+def test_a_report_mapping_no_ops_id_needs_no_proof_checks(tmp_path: Path):
+    report, snapshot = _rehearsal(tmp_path)
+    document = json.loads(report.read_text())
+    del document["proof_checks"]
+    report.write_text(json.dumps(document))
+
+    assert upkeep.read_rehearsal(report, snapshot).reduction.mapped
 
 
 @pytest.fixture
@@ -324,6 +363,7 @@ def _ops_rehearsal(tmp_path: Path, outcomes: dict[str, dict[str, str]]) -> tuple
             {
                 "release": _RELEASE,
                 "snapshot_sha256": hashlib.sha256(snapshot.read_bytes()).hexdigest(),
+                "proof_checks": PROOF_CHECKS,
                 "references": outcomes,
             }
         )
