@@ -14,10 +14,12 @@ makes the read the one `GET` that writes.
 
 `Prefer: wait=N` (at most 60) reads the row every 250 ms until the job ends or the wait runs
 out. The wait runs to one monotonic deadline taken as the request arrives. The first read
-recovers the job once, before the wait starts, bounded by the enqueue timeout
-(`task_client.ENQUEUE_TIMEOUT_SECONDS`). The polls read the row alone (`wait_for_job`): no poll starts
-past the deadline, and one still reading at it leaves the job as last read. A recovery that ends at or past the deadline leaves no wait,
-and the route answers with no `Preference-Applied`. The wait counts against the open waits of
+recovers the job once, before the wait starts. The enqueue timeout
+(`task_client.ENQUEUE_TIMEOUT_SECONDS`) bounds each Cloud Tasks call the recovery makes: one
+for the job, or for a settle that fails it, one for each job waiting on it. The polls read the
+row alone (`wait_for_job`): no poll starts past the deadline, and one still reading at it
+leaves the job as last read. A recovery that ends at or past the deadline leaves no wait, and
+the route answers with no `Preference-Applied`. The wait counts against the open waits of
 the caller and the instance (`runtime.OpenWaits`), as route 8's does, and finding no room it
 answers at once with no `Preference-Applied`. Without `Prefer`, or with `wait=0`, the route
 answers at once, after the read's recovery. A job row created more than `JOB_READABLE_FOR` ago
@@ -151,8 +153,9 @@ def _readable(runtime: DatasetsRuntime, job_id: str) -> Job | None:
 
 
 async def read_job(runtime: DatasetsRuntime, job_id: str) -> Job | None:
-    """The job row after its recovery (`claim_and_dispatch_job`), which runs once, bounded by
-    the enqueue timeout, or `None` for an id that names no readable job (`_readable`)."""
+    """The job row after its recovery (`claim_and_dispatch_job`), which runs once, each of its
+    Cloud Tasks calls bounded by the enqueue timeout, or `None` for an id that names no
+    readable job (`_readable`)."""
     job = await asyncio.to_thread(_readable, runtime, job_id)
     if job is None:
         return None

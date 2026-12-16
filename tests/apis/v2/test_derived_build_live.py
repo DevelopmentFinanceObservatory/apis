@@ -45,6 +45,7 @@ from tests.apis.v2.test_versions_live import (
     _rig,
     _sql,
     _store_definition,
+    inline_builds_left,
 )
 from tests.data_tools.release.support import release_with
 
@@ -65,8 +66,10 @@ def store() -> Iterator[LiveDatasetStore]:
     pool = ConnectionPool(connect=connect_live_as(_RUNTIME) if _RUNTIME else connect_live, size=6)
     try:
         yield LiveDatasetStore(connections=pool)
+        left = inline_builds_left()
     finally:
         pool.close_all()
+    assert not left, f"inline builds still running after the test: {left}"
 
 
 @pytest.fixture

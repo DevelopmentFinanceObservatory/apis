@@ -179,13 +179,35 @@ class _Rig:
         return final
 
 
+# The longest a test's inline builds may run on once it ends.
+_INLINE_BUILD_JOIN_SECONDS = 10.0
+
+
+def inline_builds_left() -> list[str]:
+    """Join the inline build threads route 8 started (`builds._start_inline`, named
+    `build-<job id>`) for up to `_INLINE_BUILD_JOIN_SECONDS`, and return the names of those
+    still running, so a test that leaves one is named at its own teardown, before the thread
+    reads the database of the next test."""
+    deadline = time.monotonic() + _INLINE_BUILD_JOIN_SECONDS
+    for thread in threading.enumerate():
+        if thread.name.startswith("build-"):
+            thread.join(max(0.0, deadline - time.monotonic()))
+    return [
+        thread.name
+        for thread in threading.enumerate()
+        if thread.name.startswith("build-") and thread.is_alive()
+    ]
+
+
 @pytest.fixture
 def store() -> Iterator[LiveDatasetStore]:
     pool = ConnectionPool(connect=connect_live_as(_RUNTIME) if _RUNTIME else connect_live, size=6)
     try:
         yield LiveDatasetStore(connections=pool)
+        left = inline_builds_left()
     finally:
         pool.close_all()
+    assert not left, f"inline builds still running after the test: {left}"
 
 
 def _rig(
