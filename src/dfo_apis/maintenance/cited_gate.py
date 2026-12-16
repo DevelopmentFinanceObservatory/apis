@@ -66,8 +66,8 @@ A pair is excluded, by rule, as:
   `unresolved`.
 
 Every other pair fails: `objects_missing` (a kept version lacks an object its `files` record,
-or an unkept one an object a read needs, a tombstone reading as gone; the backfill restores
-neither for a kept version), `kept_expired` (a kept version with no live `hold` past its
+or an unkept one an object a read needs, a tombstone reading as gone; the backfill does not
+restore a kept version's lost object, and places an unkept one's again), `kept_expired` (a kept version with no live `hold` past its
 `expires_at`, which the expiry passes mark and delete), `mapping_conflict` (a map row whose
 target has no version row), `withdrawn` (its version withdrawn while the pair is not revoked),
 `expired` (its version unkept and past its expiry), `pinned_in_apis` (no map row, while the

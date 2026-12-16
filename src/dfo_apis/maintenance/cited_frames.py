@@ -647,18 +647,20 @@ def _servable_frame(
     ai_frames: NamedReads,
     pinned: NamedReads,
     working: NamedReads,
+    apis_only: bool = False,
 ) -> tuple[str, bytes]:
-    """The source and bytes of the pair's frame: `ai`'s copy, else the servable canonical frame
-    apis stores, checked against its digest.
+    """The source and bytes of the pair's frame: `ai`'s copy, unless `apis_only`, else the
+    servable canonical frame apis stores, checked against its digest.
 
     Raises:
         _Refused: `objects_missing` when neither copy is there.
     """
     source = f"{AI_FRAME_PREFIX}/{spec_id}/{old_id}.parquet"
-    try:
-        return f"gs://{ai_frames.bucket}/{source}", ai_frames.read(source)
-    except ObjectMissing:
-        pass
+    if not apis_only:
+        try:
+            return f"gs://{ai_frames.bucket}/{source}", ai_frames.read(source)
+        except ObjectMissing:
+            pass
     reads = {Tier.pinned.value: pinned, Tier.working.value: working}
     for location in servable:
         if not is_canonical_frame_rendering(location.rendering):
@@ -701,8 +703,8 @@ def _backfill(
     """Keep `pin`'s frame from `ai`'s copy, or with `dry_run` only judge it, and return the
     action, how many `hold` rows the keep placed, and the frame's source. A frame apis' pinned
     bucket holds is left to `migrate-pins` (`pinned_in_apis`), unless `from_apis`: then it is
-    read when `ai`'s bucket has no copy, so a pair no live-holder pin cites, which
-    `migrate-pins` never keeps, is kept from it.
+    read when `ai`'s bucket has no copy or its copy's rows do not mint the old `cv_`, so a pair
+    no live-holder pin cites, which `migrate-pins` never keeps, is kept from it.
 
     Raises:
         PinSkipped: an outcome the pin migration's checks give, `keep_failed` for a placed
@@ -711,7 +713,8 @@ def _backfill(
     """
     locations = snapshots.read_artifact_locations(pin.subject_id, pin.content_version)
     if from_apis:
-        source, data = _servable_frame(
+        frame_of = partial(
+            _servable_frame,
             pin.subject_id,
             pin.content_version,
             [location for location in locations if location.tier == Tier.pinned.value],
@@ -719,6 +722,17 @@ def _backfill(
             pinned=pinned,
             working=pinned,
         )
+        source, data = frame_of()
+        try:
+            proven_rows(data, old_id=pin.content_version, source=source)
+        except PinSkipped as unproven:
+            # `ai`'s copy does not prove the rows: apis' own frame is the other source.
+            if not source.startswith(f"gs://{ai_frames.bucket}/"):
+                raise
+            try:
+                source, data = frame_of(apis_only=True)
+            except _Refused:
+                raise unproven from None
     else:
         try:
             location, _ = pinned_frame(locations, pinned)

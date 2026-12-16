@@ -581,16 +581,19 @@ def test_a_kept_version_that_lost_an_object_is_left_and_failed_by_name(
     assert "does not restore" in failing.action_detail
 
 
+@pytest.mark.parametrize("ai_copy", ["absent", "unproven"])
 def test_a_kept_version_past_its_expiry_no_held_pin_cites_is_kept_from_apis_pinned_frame(
-    store, tmp_path: Path
+    store, tmp_path: Path, ai_copy
 ):
     """A conversation cites a kept version whose last hold ended and whose expiry passed, and
-    `ai`'s bucket has no copy. `migrate-pins` never keeps a pair no pin with a live holder
-    cites, so the backfill keeps it in place from the v1 record's canonical frame in apis'
-    pinned bucket, and the gate passes it. A rerun writes nothing."""
+    `ai`'s bucket has no copy, or one whose rows do not mint the old `cv_`. `migrate-pins` never
+    keeps a pair no pin with a live holder cites, so the backfill keeps it in place from the v1
+    record's canonical frame in apis' pinned bucket, and the gate passes it. A rerun writes
+    nothing."""
     rig = _rig(store, tmp_path)
     old, imported = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=True)
     empty_ai = DirectoryObjects(tmp_path / "empty-ai")
+    ai = empty_ai if ai_copy == "absent" else _ai_copy(rig, old, drop_rows=1)
     export = _export((_OLD, old, _SERVED))
     action, _, _ = cited_frames._import(
         store,
@@ -616,7 +619,7 @@ def test_a_kept_version_past_its_expiry_no_held_pin_cites_is_kept_from_apis_pinn
     )
     assert _gate_classes(store, rig, export) == {"kept_expired": 1}
 
-    backfill = _backfill(store, rig, empty_ai, export=export)
+    backfill = _backfill(store, rig, ai, export=export)
 
     assert _done(backfill) == [("backfilled", "kept")]
     (done,) = backfill.pairs
@@ -625,7 +628,7 @@ def test_a_kept_version_past_its_expiry_no_held_pin_cites_is_kept_from_apis_pinn
         holds = v2.live_holds(tx, imported)
     assert {(h.holder_kind, h.holder_id) for h in holds} == {("pin", "cited-frames")}
     assert _gate_classes(store, rig, export) == {"kept": 1}
-    assert _done(_backfill(store, rig, empty_ai, export=export)) == [("none", "kept")]
+    assert _done(_backfill(store, rig, ai, export=export)) == [("none", "kept")]
 
 
 def test_a_pair_whose_judgement_raises_is_an_error_and_the_run_goes_on(
