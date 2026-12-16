@@ -634,7 +634,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # Maximum live pending/running rows. `create_or_get` refuses a new operation at the limit.
     operation_backlog_max: int = Field(default=20, ge=1)
 
-    # Whether background builds have a queue of their own, read from the task client's
+    # Whether background builds have a separate queue, read from the task client's
     # `DFO_TASKS_BACKGROUND_QUEUE`. A foreground join moves a raised background build to a new
     # submission only when they do (`operations.jobs.LiveJobStore.create_or_join`).
     tasks_background_queue: str | None = Field(

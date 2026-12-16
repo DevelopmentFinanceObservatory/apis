@@ -6,7 +6,7 @@
    to its identity version 2 dataset, a registered dataset is built, and a dataset known by
    the version 2 definition row an answer stored is promoted first (`promote_definition`,
    `stored_dataset`), the one promotion any route makes. A promotion whose derived definition
-   names an input the store no longer has answers `404 dataset_unknown`. Any other id answers
+   names an input the store does not have answers `404 dataset_unknown`. Any other id answers
    `404 dataset_unknown` with `next` naming `POST /v2/datasets`. For `rebuild=cv_...` the
    named version is read first, and a withdrawn or replaced one answers its `410`. The
    rebuild runs under the dataset its row records, which the path names or the id map moved
@@ -356,7 +356,7 @@ def promote_definition(runtime: DatasetsRuntime, defined: Defined) -> Registered
 
     Raises:
         ProblemError: as `store_definition` raises it, and `404 dataset_unknown` naming the
-            input when the definition is derived and an input is no longer stored.
+            input when the definition is derived and an input is not stored.
     """
     try:
         store_definition(runtime, dataset_id=defined.id, canonical=defined.canonical)
