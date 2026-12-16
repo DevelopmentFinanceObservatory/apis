@@ -118,6 +118,7 @@ from dfo_apis.stores.specs.errors import (
 )
 from dfo_apis.stores.specs.registry import (
     InputMissing,
+    InputWithdrawn,
     LiveSpecRegistry,
     V2Stored,
     store_v2_definition,
@@ -367,11 +368,16 @@ def promote_definition(runtime: DatasetsRuntime, defined: Defined) -> Registered
     one row of each.
 
     Raises:
-        ProblemError: as `store_definition` raises it, and `404 dataset_unknown` naming the
-            input when the definition is derived and an input is not stored.
+        ProblemError: as `store_definition` raises it, the `410` of a fixed input withdrawn
+            itself or through its input lineage (`versions.withdrawal_problem`), and `404
+            dataset_unknown` naming the input when the definition is derived and an input is
+            not stored.
     """
     try:
         store_definition(runtime, dataset_id=defined.id, canonical=defined.canonical)
+    except InputWithdrawn as withdrawn:
+        with runtime.store.transaction() as tx:
+            raise withdrawal_problem(tx, withdrawn.withdrawal) from None
     except InputMissing as missing:
         raise ProblemError(
             "dataset_unknown",

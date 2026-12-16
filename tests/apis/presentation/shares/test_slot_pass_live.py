@@ -26,7 +26,7 @@ from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
 from dfo_apis.datasets.doors.deps import Deps, DepsCell
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
-from dfo_apis.datasets.serving.builds.publication import Published, publish_version
+from dfo_apis.datasets.serving.builds.publication import Published
 from dfo_apis.datasets.serving.builds.share_holds import slot_holder
 from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore, insert_pass_job
@@ -73,6 +73,7 @@ from tests.apis.datasets.serving.builds._support import (
     DirectoryObjects,
     NoV1Artifacts,
     grant_for,
+    publish_registered,
 )
 from tests.apis.datasets.serving.builds.test_build_live import _built, _claimed
 from tests.apis.presentation.shares.test_share_data_door import (
@@ -162,7 +163,7 @@ class World:
             ) as sink:
                 sink.write(data)
         read_at = _T0 + timedelta(minutes=minutes)
-        outcome = publish_version(
+        outcome = publish_registered(
             self.store,
             job=_claimed(self.jobs, _DATASET),
             built=_built(
@@ -1147,7 +1148,6 @@ def test_a_share_on_a_card_older_than_the_head_has_its_pass_job_dispatched_by_th
             operation_backlog_max=10,
             operation_deadline_seconds=600,
             tasks_background_queue=None,
-            job_queue_lookup=False,
         ),
         task_client=tasks,
     )

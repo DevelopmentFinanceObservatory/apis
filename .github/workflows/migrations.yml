@@ -437,6 +437,32 @@ jobs:
     # before and after the jobs are drained, and its v1 operation live tests
     # must pass against the result. Each pull request proves its own base and head
     # pair.
+    #
+    # A second pass then leaves the data a real rollback has before the first
+    # `migrate-pins` or `backfill-cited-frames` run: an empty pinned map and a purge row for every withdrawal.
+    # The seed writes one map row to cover the table, and
+    # `seed_landing_rows.py release-rollback` (CI only) removes it. The base's `verify-rollback`
+    # must then accept every crossed migration, and the base's database-only tasks
+    # (`age-operations`, `settle`, `rewrite-warnings`, `backfill-warnings`) must
+    # exit 0 without an error line against the head's schema under the runtime
+    # role, and `settle` must leave the seeded `user:` pin as it is. `recover` is not run: it needs a Cloud Tasks queue and both buckets.
+    #
+    # The job runs twice, with the pull request's base and with the rollback
+    # floor, the image before the v2 tables (the #830 merge). The floor has no
+    # migration after 1001 and approves every later one, so the head's schema
+    # must stay readable by it. deploy/README.md names the same commit.
+    # A migration the floor does not approve (anything after 1017) fails that
+    # leg by design: it needs a new floor, an image that has been deployed and
+    # approves it, set here and in deploy/README.md.
+    name: landing (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: pull request base
+            ref: ${{ github.event.pull_request.base.sha }}
+          - name: rollback floor
+            ref: 088ef3576741a3dee67f9a0a72af031bc49f63e3
     if: >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.draft != true &&
@@ -473,7 +499,7 @@ jobs:
       - name: Check out the base
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ matrix.ref }}
           path: base
           persist-credentials: false
 
@@ -585,6 +611,54 @@ jobs:
         run: |
           uv run pytest -q tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py
           uv run pytest -q tests/apis/stores/database/test_live.py -k operation
+
+      # The seed's pinned map row and unpurged withdrawal cover their tables.
+      # A rollback before the first `migrate-pins` or `backfill-cited-frames`
+      # run has no map row and a purge row for every withdrawal, so this step
+      # removes the one and completes the other for the base to accept.
+      - name: Meet the rollback's data preconditions
+        working-directory: head
+        run: uv run python scripts/seed_landing_rows.py release-rollback
+
+      - name: Verify rollback with the base once the preconditions hold
+        working-directory: base
+        run: |
+          EXPECTED=$(uv run python ../head/scripts/expected_rollback_refusal.py)
+          echo "expected refusal: ${EXPECTED:-none}"
+          [ -z "$EXPECTED" ] || { echo "a precondition the head's seed cannot release is still selected"; exit 1; }
+          uv run python -m dfo_apis.stores.database.migrate verify-rollback
+
+      # The runtime role is a placeholder with no password until now. The base's
+      # database-only tasks then run as the role the deployed image uses, so a
+      # grant or column the head changed shows as a failure here. These are the
+      # tasks deploy.yml runs after a rollback moves the services, less
+      # `backfill-descriptions`, which needs a graph release. A task can log an
+      # error and still exit 0 (`age-operations` does when its memo or v2
+      # retention step fails), so each run also fails on any ERROR line.
+      - name: Run the base's database-only tasks against the head's schema
+        working-directory: base
+        env:
+          DATASET_STORE_RUNTIME_DB_PASSWORD: ci-throwaway
+        run: |
+          set -euo pipefail
+          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
+            "ALTER ROLE \"runtime-placeholder@ci.dev\" PASSWORD 'ci-throwaway';"
+          for task in age-operations settle rewrite-warnings backfill-warnings; do
+            echo "::group::$task"
+            uv run python -m dfo_apis.maintenance.cli "$task" 2>&1 | tee "task_$task.txt"
+            echo "::endgroup::"
+            if grep -E '"severity": "(ERROR|CRITICAL)"|datasets_(memo_cleanup|maintenance)_failed' "task_$task.txt"; then
+              echo "$task logged an error against the head's schema"; exit 1
+            fi
+          done
+          # `settle` rewrites a pin principal no caller key or label covers. The
+          # head wrote one pin under an account's `user:` key, which the base's
+          # `settle` must leave in place.
+          PRINCIPAL=$(cd ../head && uv run python scripts/seed_landing_rows.py user-pin)
+          KEPT=$(psql -h localhost -U dataset_store_migrator -d datasets -tA -c \
+            "SELECT count(*) FROM datasets.artifact_reference WHERE reference_kind = 'pin' AND principal = '$PRINCIPAL'")
+          echo "pins still held by $PRINCIPAL: $KEPT"
+          [ "$KEPT" = "1" ] || { echo "the base's settle rewrote the head's user: pin"; exit 1; }
 
   presentation-migrations:
     # Proves presentation_store's own migrations apply forward against an

@@ -118,8 +118,7 @@ up() {
     start_server
 }
 
-# Every /v2 setting except DFO_V2_IDENTITY (needs taxonomy files that do not ship) and
-# DATASETS_JOB_QUEUE_LOOKUP.
+# Every /v2 setting except DFO_V2_IDENTITY, which needs taxonomy files that do not ship.
 V2_SETTINGS=(
     DFO_V2_MOUNT_DATASETS DFO_V2_MOUNT_JOBS DFO_V2_MOUNT_SERVICE
     DFO_V2_KEEPING DFO_V2_LIVE_SLOT_PASS DFO_V2_DEFINITION_ROWS

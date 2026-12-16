@@ -446,8 +446,8 @@ def _build_values(version: Version) -> tuple[object, ...]:
 
 class LockedVersion(NamedTuple):
     """A version row locked until the transaction ends, `None` when there is none, with the
-    version's withdrawal, `None` when it has none. A writer records nothing for a withdrawn
-    version."""
+    version's effective withdrawal (`get_withdrawal`), `None` when it has none. A writer records
+    nothing for a withdrawn version."""
 
     row: Version | None
     withdrawal: Withdrawal | None
@@ -455,9 +455,11 @@ class LockedVersion(NamedTuple):
 
 def lock_version(tx: Transaction, version_id: str) -> LockedVersion:
     """The version row, locked `FOR NO KEY UPDATE` until the transaction ends, and its
-    withdrawal, read after the lock. Takedown writes the withdrawal while it has the same lock,
-    so under READ COMMITTED a caller that waited on the lock reads the withdrawal the takedown
-    committed, and a takedown that comes later waits for the caller's transaction. The mode
+    effective withdrawal (`get_withdrawal`), read after the lock. Takedown writes the withdrawal
+    while it has the same lock, so under READ COMMITTED a caller that waited on the lock reads
+    the withdrawal the takedown committed, and a takedown that comes later waits for the
+    caller's transaction. A withdrawal of an input lineage version is read as committed when
+    the statement runs: no lock orders it, and the walk withdraws this version after it. The mode
     conflicts with `lock_input_versions`' `FOR SHARE` and with itself, and leaves compatible the
     `KEY SHARE` lock a `hold` or `version_source` insert's foreign key takes on the row, since
     no caller changes the row's key or deletes it under this lock."""
@@ -584,6 +586,21 @@ def record_file(
     return row is not None
 
 
+def forget_file(
+    tx: Transaction, *, version_id: str, file_format: FileFormat, file: RecordedFile
+) -> bool:
+    """Remove `file` from the version's `files` when it is still the recorded `file_format`
+    file, a file prepared after publication whose object the bucket lost, so a file job
+    records the file again (`record_file`). Return whether it did. A version that records
+    another file under `file_format` keeps it."""
+    row = tx.fetch_one(
+        "UPDATE datasets.v2_version SET files = files - %s "
+        "WHERE id = %s AND files -> %s ->> 'object' = %s RETURNING id",
+        (file_format, version_id, file_format, file.object_name),
+    )
+    return row is not None
+
+
 def lock_input_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
     """Lock the rows of the input versions a derived build recorded, `FOR SHARE`, until the
     transaction ends, and return the ids that have a row. Takedown locks the same rows `FOR
@@ -626,7 +643,16 @@ def withdrawn_version_ids(tx: Transaction) -> list[str]:
 
 
 def withdrawals_of(tx: Transaction, version_ids: Sequence[str]) -> list[Withdrawal]:
-    """The withdrawals recorded for any of `version_ids`, by `cv_`."""
+    """The effective withdrawal (`get_withdrawal`) of each of `version_ids` that has one, by
+    `cv_`."""
+    found = effective_withdrawals(tx, version_ids)
+    return [found[version_id] for version_id in sorted(found)]
+
+
+def own_withdrawals(tx: Transaction, version_ids: Sequence[str]) -> list[Withdrawal]:
+    """The `withdrawal` rows recorded for any of `version_ids` themselves, by `cv_`. Takedown's
+    bookkeeping reads these: a version's own row is what the walk writes and the purge
+    proves."""
     if not version_ids:
         return []
     rows = tx.fetch_all(
@@ -637,6 +663,64 @@ def withdrawals_of(tx: Transaction, version_ids: Sequence[str]) -> list[Withdraw
     return [Withdrawal(**cast("dict[str, Any]", row)) for row in rows]
 
 
+# The input lineage of each `cv_` in the array parameter, as `(origin, id)`: the `cv_` itself,
+# then every `cv_` a lineage member's row names in its `inputs`. A member whose row is gone ends
+# its branch, and its own `withdrawal` row still joins.
+_LINEAGE = (
+    "WITH RECURSIVE lineage(origin, id) AS ("
+    "SELECT o, o FROM unnest(%s::text[]) AS o "
+    "UNION SELECT l.origin, i.value FROM lineage l "
+    "JOIN datasets.v2_version x ON x.id = l.id "
+    "CROSS JOIN LATERAL jsonb_each_text(x.inputs) AS i(name, value)) "
+)
+
+
+def lineage_withdrawn(column: str) -> str:
+    """A SQL condition true when the `cv_` in `column` or a version in its input lineage has a
+    `withdrawal` row: the version is unavailable (`get_withdrawal`)."""
+    return (
+        "EXISTS (WITH RECURSIVE lineage(id) AS ("
+        f"SELECT {column} UNION SELECT i.value FROM lineage l "
+        "JOIN datasets.v2_version x ON x.id = l.id "
+        "CROSS JOIN LATERAL jsonb_each_text(x.inputs) AS i(name, value)) "
+        "SELECT 1 FROM lineage l JOIN datasets.withdrawal w ON w.version_id = l.id)"
+    )
+
+
+def effective_withdrawals(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Withdrawal]:
+    """The effective withdrawal of each of `version_ids` that has one, by `cv_`
+    (`get_withdrawal`), in one statement."""
+    if not version_ids:
+        return {}
+    rows = tx.fetch_all(
+        f"{_LINEAGE}SELECT DISTINCT ON (l.origin) l.origin, w.version_id, w.withdrawn_by, "
+        "w.reason, w.withdrawn_at, w.replaced_by "
+        "FROM lineage l JOIN datasets.withdrawal w ON w.version_id = l.id "
+        "ORDER BY l.origin, w.version_id <> l.origin, w.withdrawn_at, w.version_id",
+        (sorted(set(version_ids)),),
+    )
+    found: dict[str, Withdrawal] = {}
+    for row in rows:
+        origin, withdrawn = cast(str, row["origin"]), cast(str, row["version_id"])
+        if withdrawn == origin:
+            found[origin] = Withdrawal(
+                version_id=origin,
+                withdrawn_by=cast(str, row["withdrawn_by"]),
+                reason=cast(str, row["reason"]),
+                withdrawn_at=cast(datetime, row["withdrawn_at"]),
+                replaced_by=cast("str | None", row["replaced_by"]),
+            )
+        else:
+            found[origin] = Withdrawal(
+                version_id=origin,
+                withdrawn_by=cast(str, row["withdrawn_by"]),
+                reason=f"input {withdrawn} is withdrawn",
+                withdrawn_at=cast(datetime, row["withdrawn_at"]),
+                replaced_by=None,
+            )
+    return found
+
+
 def get_version(tx: Transaction, version_id: str) -> Version | None:
     row = tx.fetch_one(
         f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = %s", (version_id,)
@@ -644,14 +728,24 @@ def get_version(tx: Transaction, version_id: str) -> Version | None:
     return None if row is None else _version(row)
 
 
+def get_versions(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Version]:
+    """The rows of `version_ids` that exist, by id, in one read."""
+    rows = tx.fetch_all(
+        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = ANY(%s)",
+        (list(version_ids),),
+    )
+    return {version.version_id: version for version in map(_version, rows)}
+
+
 def readable_replacement(tx: Transaction, version_id: str) -> Version | None:
     """The row of `version_id`, a replacing version, while a reader can follow a replaced
     version's `next` to it: stored, with no withdrawal record and not expired on the database
-    clock. `None` otherwise, so the `410` of the replaced version leaves `next` out."""
+    clock. `None` otherwise, so the `410` of the replaced version leaves `next` out. A
+    withdrawal of a version in its input lineage counts (`get_withdrawal`)."""
     row = tx.fetch_one(
         f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = %s "
         "AND (expires_at IS NULL OR expires_at > now()) "
-        "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v2_version.id)",
+        f"AND NOT {lineage_withdrawn('v2_version.id')}",
         (version_id,),
     )
     return None if row is None else _version(row)
@@ -665,13 +759,10 @@ def list_versions(
     after: VersionCursor | None = None,
     since: VersionCursor | None = None,
 ) -> list[Version]:
-    """Up to `limit` of the dataset's versions with no withdrawal record, newest `built_at`
-    first, ties by id descending, starting after `after`, and only those built after
-    `since`."""
-    where = [
-        "dataset_id = %s",
-        "NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v2_version.id)",
-    ]
+    """Up to `limit` of the dataset's versions with no effective withdrawal
+    (`get_withdrawal`), newest `built_at` first, ties by id descending, starting after `after`,
+    and only those built after `since`."""
+    where = ["dataset_id = %s", f"NOT {lineage_withdrawn('v2_version.id')}"]
     params: list[object] = [dataset_id]
     if after is not None:
         where.append("(built_at, id) < (%s, %s)")
@@ -866,6 +957,18 @@ def insert_withdrawal(
 
 
 def get_withdrawal(tx: Transaction, version_id: str) -> Withdrawal | None:
+    """The version's effective withdrawal, `None` when it has none. A version is withdrawn from
+    the commit of a `withdrawal` row of itself or of any version in its input lineage: every
+    `cv_` its row names in `inputs`, and theirs in turn. Its own row comes first. Otherwise
+    the earliest withdrawn ancestor answers, as the row the takedown walk writes for the
+    version would: `version_id` the version's, `reason` naming the withdrawn input, and no
+    `replaced_by`. Reads, keeps, file jobs, name registration and publication take this; the
+    walk (`takedown`) writes and purges each version's own row (`own_withdrawal`)."""
+    return effective_withdrawals(tx, [version_id]).get(version_id)
+
+
+def own_withdrawal(tx: Transaction, version_id: str) -> Withdrawal | None:
+    """The version's own `withdrawal` row, `None` when it has none."""
     row = tx.fetch_one(
         "SELECT version_id, withdrawn_by, reason, withdrawn_at, replaced_by "
         "FROM datasets.withdrawal WHERE version_id = %s",
@@ -993,6 +1096,9 @@ def touch_dataset(tx: Transaction, dataset_id: str, *, throttle: timedelta) -> b
     return row is not None
 
 
+# The version `v` has a `withdrawal` row of its `cv_`. Retention reads this one: a version withdrawn
+# only through its lineage keeps its row, its mark and its dataset until the walk writes the
+# version's withdrawal and tombstones its objects, since the walk finds it by its row.
 _WITHDRAWN = "EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id)"
 
 # A version kept from a frame v1 pinned, as `v`, whose old pair's canonical frame a live v1
