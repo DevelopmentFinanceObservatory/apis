@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import os
 import shutil
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -132,6 +133,30 @@ def read_uri_bytes_and_generation(uri: str) -> tuple[bytes, str] | None:
         return data, hashlib.sha256(data).hexdigest()
     if parsed.scheme == "gs":
         return _read_gs_with_generation(bucket=parsed.netloc, object_name=parsed.path.lstrip("/"))
+    raise ArtifactUriError(
+        f"unsupported scheme {parsed.scheme!r} in URI {uri!r}; expected gs:// or file://"
+    )
+
+
+def read_uri_bytes_and_epoch(uri: str) -> tuple[bytes, int] | None:
+    """Returns bytes and the object's storage epoch from one read, or `None` if absent.
+
+    The epoch rises on every write of the object. GCS uses the object's generation. Local
+    files, which have none, use their modification time in nanoseconds. Other read failures
+    propagate, and unsupported schemes raise `ArtifactUriError`.
+    """
+    parsed = urlsplit(uri)
+    if parsed.scheme == "file":
+        path = Path(parsed.path)
+        try:
+            with path.open("rb") as handle:
+                epoch = os.fstat(handle.fileno()).st_mtime_ns
+                return handle.read(), epoch
+        except FileNotFoundError:
+            return None
+    if parsed.scheme == "gs":
+        read = _read_gs_with_generation(bucket=parsed.netloc, object_name=parsed.path.lstrip("/"))
+        return None if read is None else (read[0], int(read[1]))
     raise ArtifactUriError(
         f"unsupported scheme {parsed.scheme!r} in URI {uri!r}; expected gs:// or file://"
     )
@@ -390,6 +415,7 @@ __all__ = [
     "list_uri_object_generations",
     "list_uri_object_times",
     "read_uri_bytes",
+    "read_uri_bytes_and_epoch",
     "read_uri_bytes_and_generation",
     "write_uri_bytes",
     "write_uri_bytes_if_unchanged",

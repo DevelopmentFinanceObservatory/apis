@@ -96,6 +96,11 @@ class SpendingLLM:
     def __init__(self, inner: object) -> None:
         self.inner = inner
 
+    @property
+    def model_name(self) -> str:
+        """The inner client's pin, which the durable memo keys an injected client by."""
+        return self.inner.model_name  # type: ignore[attr-defined]
+
     async def generate_structured(self, *, prompt: str, system: str, schema):
         scope = active_scope()
         if scope is not None:
@@ -109,7 +114,7 @@ def _services(definitions: Definitions, ledger: Ledger, **kwargs: Any) -> Answer
     """Route 4's services over the doubles."""
     principals = Principals(header=PRINCIPAL_HEADER, secrets=((PUBLISH, Grant.publish),))
     # A frozen clock: no bucket refills mid-test, so a refusal comes at the contract's limit.
-    kwargs.setdefault("buckets", MinuteBuckets(clock=lambda: 1_000.0))
+    kwargs.setdefault("buckets", MinuteBuckets(clock=lambda: 1_000 * 10**9))
     return AnswerServices(
         callers=AnswerCallers(principals=principals, caller=CallerSettings()),
         ledger=lambda: ledger,  # type: ignore[arg-type,return-value]

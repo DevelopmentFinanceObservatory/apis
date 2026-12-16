@@ -1123,13 +1123,18 @@ def _caller_settings_from_env() -> CallerSettings:
         return CallerSettings.model_construct()
 
 
+CORS_EXPOSE_HEADERS = (TRACE_ID_HEADER, COMMIT_HEADER, "Server-Timing")
+"""The response headers `create_app` exposes to browser scripts by default."""
+
+
 def create_app(
     surfaces: Sequence[Surface],
     *,
     cors_origins: Sequence[str] = (),
     cors_methods: Sequence[str] = ("GET", "POST", "OPTIONS"),
     cors_headers: Sequence[str] = ("Content-Type", CLIENT_HEADER),
-    cors_expose_headers: Sequence[str] = (TRACE_ID_HEADER, COMMIT_HEADER, "Server-Timing"),
+    cors_expose_headers: Sequence[str] = CORS_EXPOSE_HEADERS,
+    public_paths: Sequence[str] = (),
     executor_max_workers: int | None = None,
     caller_settings: CallerSettings | None = None,
     title: str = "DFO APIs",
@@ -1152,6 +1157,9 @@ def create_app(
     `caller_settings` names each request's delivery identity
     (`dfo_data_tools.platform.wire.caller.delivery_identity`), read from the environment when
     omitted.
+
+    `public_paths` names route paths any origin may read with `GET` beside the surfaces'
+    (`Surface.public_paths`), for an app the caller mounts outside the surfaces.
     """
     if not surfaces:
         raise SurfaceConfigurationError(
@@ -1202,7 +1210,10 @@ def create_app(
             "allow_methods": list(cors_methods),
             "allow_headers": list(cors_headers),
             "expose_headers": list(cors_expose_headers),
-            "public_paths": [path for surface in surfaces for path in surface.public_paths],
+            "public_paths": [
+                *(path for surface in surfaces for path in surface.public_paths),
+                *public_paths,
+            ],
         },
     )
 

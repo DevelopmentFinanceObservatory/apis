@@ -90,7 +90,7 @@ def build_live_frame_store(
         reference_writer = LiveArtifactReferenceWriter(store=store)
         spec_reader = LiveSpecReader(store=store)
         # A pin of a v2 version keeps it while `DFO_V2_KEEPING` is on, read per pin. A load or
-        # release of one reads the v2 store once any v2 version exists (`v2_state`).
+        # release reads the v2 store on a v1 miss (`frame_record.resolve_frame`).
         keeping = KeepingDeps(
             store=store,
             copies=artifacts.named_copies(source=Tier.working, target=Tier.pinned),

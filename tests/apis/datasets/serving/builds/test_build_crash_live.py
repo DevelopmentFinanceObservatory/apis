@@ -24,13 +24,19 @@ import pytest
 
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.serving.builds.build import BuildServices
-from dfo_apis.datasets.serving.builds.files import CSV_FILE, PARQUET_FILE, attempt_prefix
+from dfo_apis.datasets.serving.builds.files import (
+    CODES_FILE,
+    CSV_FILE,
+    PARQUET_FILE,
+    attempt_prefix,
+)
 from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from tests.apis.datasets.serving.builds._support import (
     DirectoryObjects,
@@ -167,6 +173,7 @@ def _assert_one_version_from(store, job: Job, *, attempt: int, objects: Director
     assert {f.object_name for f in version.files.values()} == {
         prefix + PARQUET_FILE,
         prefix + CSV_FILE,
+        prefix + CODES_FILE,
     }
     for file in version.files.values():
         assert file.sha256 == objects.sha256(file.object_name)
@@ -190,7 +197,7 @@ def test_a_worker_attempt_killed_mid_build_ends_as_one_version(store, jobs, cloc
     )
     _assert_one_version_from(store, final, attempt=2, objects=objects)
     # The killed attempt wrote its files before it died, and they are orphans now.
-    assert len(objects.names()) == 4
+    assert len(objects.names()) == 6
 
 
 def test_an_inline_job_whose_process_died_after_its_202_ends_as_one_version(
@@ -208,7 +215,7 @@ def test_an_inline_job_whose_process_died_after_its_202_ends_as_one_version(
         services=BuildServices(store=store, objects=objects),
     )
     _assert_one_version_from(store, final, attempt=2, objects=objects)
-    assert len(objects.names()) == 2
+    assert len(objects.names()) == 3
 
 
 class _PausingObjects:
@@ -224,8 +231,10 @@ class _PausingObjects:
         return self._inner.bucket
 
     @contextmanager
-    def create(self, object_name: str, *, content_type: str) -> Generator[BinaryIO]:
-        with self._inner.create(object_name, content_type=content_type) as sink:
+    def create(
+        self, object_name: str, *, grant: WriteGrant, content_type: str
+    ) -> Generator[BinaryIO]:
+        with self._inner.create(object_name, grant=grant, content_type=content_type) as sink:
             yield sink
             if object_name.endswith(f".1/{CSV_FILE}"):
                 self._on_pause()

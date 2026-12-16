@@ -7,7 +7,8 @@ checks, which the contract names for routes 4 and 8 and `/v2/mcp` only: a body o
 answers `413 payload_too_large`, and a compressed body or JSON nested deeper than 32 levels
 `400 request_invalid`. Past the body checks it admits the request as `write`
 (`admission.Admission.admit`), taking a token of the caller's per-minute rate and one of
-its daily count, or answering `429` with `Retry-After`. Three forms store:
+its daily count, or answering `429` with `Retry-After`, and every response from there on
+has the per-minute window's `X-RateLimit-*` headers. Three forms store:
 
 - `{"definition": {...}}` canonicalises the definition (`v2.prepare_definition`) and stores it
   under the id its bytes hash to. A definition that omits `party_totals` and has an open party
@@ -46,7 +47,8 @@ a definition the daily delete removed is stored again with `201`, and one alread
 `200`, each with route 6's body for the stored dataset (`datasets.served_definition`,
 `datasets.dataset_body`) and `no-store`. A quarantined id, or one the registry has other bytes
 under, answers `409 identity_quarantined` and quarantines the collision. A registry or store
-that does not answer gives a retryable `503 service_unavailable`.
+that does not answer, a connection borrow that times out included, gives a retryable `503
+service_unavailable`.
 
 The edit form, `{"base": "spec_...", "options": [...], "set": {...}, "clear": [...]}`, has at
 least one of `options`, `set` and `clear`. The base resolves as route 6 resolves a dataset id
@@ -67,7 +69,10 @@ one whose definition this process does not read, answer `400 request_invalid` at
 every form. A set shape whose measure differs from the base's answers `422
 edit_changes_shape` (`edits.changes_shape`). An edited definition the canonicaliser refuses
 answers `400 request_invalid` at `/set`, or at `/clear` for an edit with no `set`, or at
-`/options` for an edit with neither.
+`/options` for an edit with neither. An edit whose result is the base itself answers the
+base with `200`. A base stored without a `family` (a restore needs none) whose edited
+definition the taxonomy has families for answers `422 edit_changes_shape` at `/base` naming
+them, since an edit does not set a family: post the edited definition with one.
 
 The whole form, `{"base": "spec_...", "whole": {"axis": ..., "option": ...}}`, resolves its
 base as the edit form does and stores the base's whole on that axis
@@ -80,7 +85,9 @@ The derive form, `{"derive": {"inputs": {...}, "steps": [...]}}`, runs the deriv
 (`derive.derive_definition`): bounds, input existence with each old input id replaced by the
 id the resolver gives, depth, the canonicaliser and the roll-up rule. It then stores the result
 as a new definition is stored. A restore of a derived definition runs the same checks on the
-definition as written (`derive.check_restored`).
+definition as written (`derive.check_restored`). The store locks each input's row, so an input
+the daily delete removes after those checks answers `404 dataset_unknown` at the input
+(`registry.InputMissing`).
 """
 
 from __future__ import annotations
@@ -116,7 +123,7 @@ from dfo_apis.stores.database.v2_versions import (
     get_id_mapping,
     put_held_id,
 )
-from dfo_apis.stores.specs.registry import V2Stored
+from dfo_apis.stores.specs.registry import InputMissing, V2Stored
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import IdentityRules, canonicalize, prepare_definition
 from dfo_apis.v2.builds import CAPACITY_RETRY_AFTER_SECONDS, serving_release, store_definition
@@ -163,14 +170,16 @@ def definitions_router(cell: RuntimeCell) -> APIRouter:
         body: object = Depends(checked_body),
     ) -> Response:
         runtime = cell.get()
-        await runtime.admission.admit(request, WRITE_CLASS)
-        return await asyncio.to_thread(_post, runtime, body)
+        admitted = await runtime.admission.admit(request, WRITE_CLASS)
+        return await asyncio.to_thread(_post, runtime, body, admitted.window.headers())
 
     return router
 
 
-def _post(runtime: DatasetsRuntime, body: object) -> Response:
-    """Store the definition `body` posts and answer route 6's body for it."""
+def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) -> Response:
+    """Store the definition `body` posts and answer route 6's body for it, with `headers`, the
+    admission's `X-RateLimit-*` headers."""
+    inputs_at = "/derive" if isinstance(body, dict) and "derive" in body else "/definition"
     canonical: bytes | None
     whole: dict[str, Any] | None = None
     stated: Mapping[str, Any] | None = None
@@ -207,11 +216,12 @@ def _post(runtime: DatasetsRuntime, body: object) -> Response:
                 facets=stated.get("facets"),
                 pointer="/definition",
             )
-    stored = (
-        V2Stored.EXISTING
-        if canonical is None
-        else store_definition(runtime.store, dataset_id=dataset_id, canonical=canonical)
-    )
+    stored = V2Stored.EXISTING
+    if canonical is not None:
+        try:
+            stored = store_definition(runtime.store, dataset_id=dataset_id, canonical=canonical)
+        except InputMissing as missing:
+            raise _input_missing(missing, canonical=canonical, at=inputs_at) from None
     serving = serving_release(runtime)
     with runtime.store.transaction() as tx:
         content = dataset_body(tx, served_definition(tx, dataset_id), serving=serving)
@@ -219,9 +229,11 @@ def _post(runtime: DatasetsRuntime, body: object) -> Response:
         content["whole"] = whole
     if stored is V2Stored.NEW:
         return json_response(
-            content, status_code=201, headers={"Location": f"/v2/datasets/{dataset_id}"}
+            content,
+            status_code=201,
+            headers={**headers, "Location": f"/v2/datasets/{dataset_id}"},
         )
-    return json_response(content)
+    return json_response(content, headers=dict(headers))
 
 
 def _stored_form(body: object) -> tuple[Mapping[str, Any], str | None]:
@@ -626,6 +638,18 @@ def _options_definition(
         except ScopeTableError as exc:
             raise not_applicable(known.dataset.id, exc) from None
         return options_definition(stored, options, base_id=known.dataset.id)
+
+
+def _input_missing(missing: InputMissing, *, canonical: bytes, at: str) -> ProblemError:
+    """The `404 dataset_unknown` of an input the store found missing, at the input, or at its
+    `dataset` or `version` for a fixed input, under `at`, the derive or the definition."""
+    pointer = f"{at}/inputs/{missing.name}"
+    value = json.loads(canonical)["inputs"][missing.name]
+    if isinstance(value, dict):
+        pointer += "/version" if value["version"] == missing.input_id else "/dataset"
+    return ProblemError(
+        "dataset_unknown", detail=f"{missing.input_id} is not stored.", pointer=pointer
+    )
 
 
 def _current_id(runtime: DatasetsRuntime, dataset_id: str) -> str:

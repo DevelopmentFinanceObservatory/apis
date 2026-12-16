@@ -84,8 +84,11 @@ class _Transaction:
                 "created_at": _CREATED,
                 "head_sources_read_at": None,
             }
-        if any(f"FROM datasets.{table}" in sql for table in ("v2_version", "withdrawal")):
-            # No dataset has a version built.
+        if any(
+            f"FROM datasets.{table}" in sql
+            for table in ("v2_version", "withdrawal", "pinned_version_map")
+        ):
+            # No dataset has a version built or kept.
             return None
         if "FROM datasets.memo" in sql:
             row = self._store.rows.get(key)

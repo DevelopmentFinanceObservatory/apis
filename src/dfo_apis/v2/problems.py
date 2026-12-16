@@ -3,7 +3,9 @@
 A problem's status and action come from the contract's code registry
 (`dfo_apis.v2.contract.code_rules`), so one code has one status and one action on every route.
 A problem whose action is `retry` has `retry_after` and the `Retry-After` header. Every problem
-is `no-store`.
+is `no-store`, and a problem answering a request a limit counted has that count's
+`X-RateLimit-*` headers (`record_rate_headers`). A connection borrow that times out
+(`PoolTimeoutError`) answers a retryable `503 service_unavailable` wherever it is raised.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Match, Route
 
+from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.contract import code_rules
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
@@ -26,6 +29,18 @@ TYPE_BASE = "https://docs.developmentfinance.org/codes/"
 DEFAULT_RETRY_AFTER_SECONDS = 1
 """`retry_after` of a retryable problem whose raiser names no wait: v1's shortest
 `Retry-After` (`dfo_data_tools.platform.wire.problem.BACKPRESSURE_HEADERS`)."""
+_RATE_HEADERS = "v2_rate_headers"
+"""The `request.state` attribute `record_rate_headers` writes."""
+
+
+def record_rate_headers(request: Request, headers: Mapping[str, str]) -> None:
+    """Record the `X-RateLimit-*` headers of the limit that counted `request`, which every
+    problem answering it includes."""
+    setattr(request.state, _RATE_HEADERS, dict(headers))
+
+
+def _rate_headers(request: Request) -> dict[str, str]:
+    return dict(getattr(request.state, _RATE_HEADERS, {}))
 
 
 class ProblemError(Exception):
@@ -157,7 +172,7 @@ def _allowed_methods(request: Request) -> str:
     return ", ".join(sorted(methods))
 
 
-async def _on_problem(_request: Request, exc: Exception) -> Response:
+async def _on_problem(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, ProblemError)
     return problem_response(
         exc.code,
@@ -167,7 +182,15 @@ async def _on_problem(_request: Request, exc: Exception) -> Response:
         cause=exc.cause,
         next_requests=exc.next_requests,
         alternatives=exc.alternatives,
-        headers=exc.headers,
+        headers={**_rate_headers(request), **(exc.headers or {})},
+    )
+
+
+async def _on_pool_timeout(request: Request, _exc: Exception) -> Response:
+    return problem_response(
+        "service_unavailable",
+        detail="The store had no free connection.",
+        headers=_rate_headers(request),
     )
 
 
@@ -201,16 +224,18 @@ async def _on_validation(_request: Request, exc: Exception) -> Response:
     )
 
 
-async def _on_unhandled(_request: Request, _exc: Exception) -> Response:
-    return problem_response("internal_error")
+async def _on_unhandled(request: Request, _exc: Exception) -> Response:
+    return problem_response("internal_error", headers=_rate_headers(request))
 
 
 def install_problem_handlers(app: FastAPI) -> None:
     """Answer every failure of a request `app` serves with a `/v2` problem: a raised
     `ProblemError` as its code, a routing 404 as `not_found`, a method the path does not offer
-    as `method_not_allowed` with `Allow`, a malformed request as `request_invalid`, and any
-    other exception as `internal_error`."""
+    as `method_not_allowed` with `Allow`, a malformed request as `request_invalid`, a
+    connection borrow that timed out as `service_unavailable`, and any other exception as
+    `internal_error`."""
     app.add_exception_handler(ProblemError, _on_problem)
+    app.add_exception_handler(PoolTimeoutError, _on_pool_timeout)
     app.add_exception_handler(StarletteHTTPException, _on_http)
     app.add_exception_handler(RequestValidationError, _on_validation)
     app.add_exception_handler(Exception, _on_unhandled)
