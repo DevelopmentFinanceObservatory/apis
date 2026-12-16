@@ -107,6 +107,7 @@ from dfo_apis.stores.artifacts.store import (
     StoredArtifact,
     Tier,
 )
+from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR, apply_pending
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -1309,8 +1310,8 @@ def test_a_file_s_move_facts_rows_are_final_per_key_and_read_with_its_links(live
 def test_the_reference_gate_reader_reads_a_servable_version_with_its_move_facts(live_store):
     """`datasets-maintenance reference-gate` reads each referenced version as
     `read_servable_version` does, as the role `reference_gate_reader` and with its grants alone
-    (`0054_reference_gate_reader.sql`): the version, its revocation, its links and each linked
-    file's move facts rows."""
+    (`0054_reference_gate_reader.sql`): the version, its revocation, its links, each linked
+    file's move facts rows, and its v2 version row and withdrawal (1002_v2_versions.sql)."""
     suffix = uuid4().hex
     digest = f"sha256:test-live-gate-{suffix}"
     subject_id = f"spec_{suffix}"
@@ -1355,6 +1356,8 @@ def test_the_reference_gate_reader_reads_a_servable_version_with_its_move_facts(
         assert LiveSpecReader(store=gate).read_served_spec_ids("spec_" + "0" * 32) is None
         with gate.transaction() as tx:
             role = tx.fetch_one("SELECT current_user AS role", ())
+            v2_row = v2_versions.get_version(tx, "cv1")
+            withdrawal = v2_versions.get_withdrawal(tx, "cv1")
         servable = read_servable_version(
             LiveSnapshotReader(store=gate, facts_stamp=EVERY_FACTS_ROW),
             subject_id=subject_id,
@@ -1366,6 +1369,8 @@ def test_the_reference_gate_reader_reads_a_servable_version_with_its_move_facts(
 
     assert role is not None and role["role"] == "reference_gate_reader"
     assert [location.move_facts for location in servable.servable] == [(facts,)]
+    # The gate also reads each pair's v2 version row and its withdrawal (1002_v2_versions.sql).
+    assert (v2_row, withdrawal) == (None, None)
 
 
 def test_an_analysis_answer_is_replaced_under_its_key_and_names_a_stored_version(live_store):
