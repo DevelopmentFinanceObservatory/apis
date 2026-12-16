@@ -511,8 +511,8 @@ def _write_version(
 def _log_orphaned_pinned(
     row: v2_versions.Version, *, kept: Mapping[FileFormat, RecordedFile]
 ) -> None:
-    """Log at ERROR each object of the repaired kept `row` the pinned bucket may still hold
-    under a name its new `files` no longer record. Nothing deletes them."""
+    """Log at ERROR each object of the repaired kept `row` the pinned bucket may still store
+    under a name its new `files` do not record. Nothing deletes them."""
     names = {recorded.object_name for recorded in kept.values()}
     for recorded in row.files.values():
         if recorded.object_name not in names:
