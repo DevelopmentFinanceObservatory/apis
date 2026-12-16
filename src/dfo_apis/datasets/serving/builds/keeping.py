@@ -70,6 +70,12 @@ rows go, its live file jobs fail with `jobs.FILES_REPLACED` and fresh ones are w
 `hold` rows and the map row follow as for a new row. `datasets-maintenance admin migrate-pins`
 keeps today's pins through it (`dfo_apis.maintenance.pin_migration`).
 
+`store_in_place` stores a version whose objects are in the working bucket already, unkept,
+with `expires_at` `VERSION_LIFETIME` on, its file jobs and the pinned map row from the v1 pair,
+so a v1 pair a conversation alone cites maps to a v2 version that a later `keep` keeps.
+`datasets-maintenance admin backfill-cited-frames` imports such pairs through it
+(`dfo_apis.maintenance.cited_frames`).
+
 `DFO_V2_KEEPING` (`keeping_enabled`, default off) sends Presentation's v1 pin and share doors
 through `keep` for a v2 version (`dfo_apis.presentation.frames.pins`), read on each pin. On a
 v1 miss (`dfo_apis.datasets.serving.builds.frame_record.resolve_frame`), Presentation's frame
@@ -427,6 +433,81 @@ def keep_in_place(
     )
 
 
+@dataclass(frozen=True)
+class StoredInPlace:
+    """What one `store_in_place` call wrote: the version row or not, the pinned map row or
+    not, and how many file jobs."""
+
+    written: bool
+    mapped: bool
+    file_jobs: int = 0
+
+
+def store_in_place(
+    store: DatasetStore, *, version: Version, mapping: PinnedMapping
+) -> StoredInPlace:
+    """Store `version`, whose objects are in the working bucket under the names its `files`
+    record, unkept, and write `mapping`, in one transaction. No object is copied or read. The
+    dataset row is written when absent, and the version row as given with no `kept_at` and
+    `expires_at` `VERSION_LIFETIME` on by the database clock, with a `pending` file job for
+    each prepared file (`jobs.insert_file_jobs`), so a later `keep` copies it to the pinned
+    bucket as it copies a build. An unexpired row of the same `cv_`, kept or not, takes only
+    the map row. Every write inserts when absent, so a rerun writes nothing.
+
+    Raises:
+        VersionWithdrawn: The `cv_` is withdrawn or replaced.
+        VersionExpired: The `cv_` has an unkept row past its `expires_at`.
+        DatasetUnregistered: `spec_registry` does not record `version.dataset_id`.
+        MappingConflict: The pinned map has the v1 pair with another target or support.
+    """
+    with store.transaction() as tx:
+        row, withdrawal = v2_versions.lock_version(tx, version.version_id)
+        if withdrawal is not None:
+            raise VersionWithdrawn(
+                version.version_id, withdrawal.replaced_by, reason=withdrawal.reason
+            )
+        now = v2_versions.database_now(tx)
+        written = False
+        file_jobs = 0
+        if row is None:
+            identity_version = v2_versions.registered_identity_version(tx, version.dataset_id)
+            if identity_version is None:
+                raise DatasetUnregistered(version.dataset_id)
+            v2_versions.insert_dataset(
+                tx, dataset_id=version.dataset_id, identity_version=identity_version
+            )
+            stored = replace(
+                version,
+                kept_at=None,
+                expires_at=now + VERSION_LIFETIME,
+                released_at=None,
+                delete_marked_at=None,
+            )
+            written = v2_versions.insert_version(tx, stored)
+            if written:
+                file_jobs = len(
+                    insert_file_jobs(tx, dataset=version.dataset_id, version_id=version.version_id)
+                )
+            else:
+                row = v2_versions.lock_version(tx, version.version_id).row
+        if (
+            not written
+            and row is not None
+            and row.kept_at is None
+            and row.expires_at is not None
+            and row.expires_at <= now
+        ):
+            raise VersionExpired(version.version_id, detail="its unkept row is past expires_at")
+        mapped = pinned_map.insert_pinned_mapping(tx, mapping)
+        if (
+            not mapped
+            and pinned_map.get_pinned_mapping(tx, mapping.old_dataset, mapping.old_version)
+            != mapping
+        ):
+            raise MappingConflict(mapping)
+    return StoredInPlace(written=written, mapped=mapped, file_jobs=file_jobs)
+
+
 def _replace_lost(
     tx: Transaction,
     row: Version,
@@ -617,6 +698,7 @@ __all__ = [
     "KeptInPlace",
     "MappingConflict",
     "RecoveredKeeps",
+    "StoredInPlace",
     "VersionExpired",
     "VersionRebuilt",
     "VersionStoredOtherwise",
@@ -629,4 +711,5 @@ __all__ = [
     "keeping_enabled",
     "recover_keeps",
     "release",
+    "store_in_place",
 ]
