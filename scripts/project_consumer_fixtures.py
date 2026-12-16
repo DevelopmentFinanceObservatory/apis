@@ -1089,16 +1089,16 @@ def route_7_lists(row: Mapping[str, str]) -> frozenset[str]:
 
 def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
     """Whether route 7 lists what the v1 part states, judged on `lists` alone
-    (`route_7_lists`): for `entity`, `facet` and `slot`, whether each option menu of that
-    kind the v1 part prefetched lists the same option ids, in order, as route 7's page for
-    that role, which is `role_items` over the part the definition describes (the recorded
-    definite part); for `conversion`, whether its unit conversion states what the
-    `currency` and `base_year` pages list (`_conversion_equal`). Options with no node count
-    on the v1 side."""
-    from dfo_apis.stores.specs.definition import ENGINE_ROLES
+    (`route_7_lists`): for `facet` and `slot`, whether each option menu of that kind the v1
+    part prefetched lists the same option ids, in order, as route 7's page for that role,
+    which is `role_items` over the part the definition describes (the recorded definite
+    part); for `conversion`, whether its unit conversion states what the `currency` and
+    `base_year` pages list (`_conversion_equal`). Options with no node count on the v1 side.
+    An `entity` list is not evidenced: route 7 lists an entity role through the options
+    door over the dataset's identity and coverage (`options.entity_items`), which a
+    recorded part does not hold."""
     from dfo_apis.v2.options import FACET_ROLES, role_items
 
-    roles = {axis: role for role, axis in ENGINE_ROLES.items()}
     facets = {axis: role for role, axis in FACET_ROLES.items()}
     outcomes = set()
     parsed = getattr(pair.response, "parts", None) or []
@@ -1109,8 +1109,6 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
         )
         resolved = (raw.get("spec") or {}).get("resolved") or {}
         menus = []
-        if "entity" in lists:
-            menus += [(roles.get(m.get("role")), m) for m in resolved.get("entity_options") or []]
         if "facet" in lists:
             menus += [(facets.get(m.get("axis")), m) for m in resolved.get("facet_options") or []]
         if "slot" in lists:

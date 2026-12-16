@@ -94,14 +94,14 @@ def test_a_member_the_pages_do_not_state_is_different(changes: dict[str, Any]):
     [
         pytest.param("UnitConversion.default_base_year", "different", id="conversion-row"),
         pytest.param("ConversionCurrency.code", "different", id="currency-row"),
-        pytest.param("EntityOptions.options", "equal", id="entity-row"),
+        pytest.param("EntityOptions.options", "not_evidenced", id="entity-row"),
         pytest.param("FacetOptions.options", "not_evidenced", id="facet-row"),
     ],
 )
 def test_a_route_7_row_is_judged_on_the_list_it_reads(member: str, outcome: str):
-    """A conversion mismatch marks the conversion rows alone: an entity menu route 7 lists
-    as v1 did stays equal on the same pair, and a list the v1 part states nothing in is not
-    evidenced."""
+    """A conversion mismatch marks the conversion rows alone: an entity menu, which route 7
+    lists through the options door, and a list the v1 part states nothing in are not
+    evidenced on the same pair."""
     (row,) = (r for r in load_register() if r["member"] == member)
     assert row["v2_path"] == ROUTE_7
     resolved = {
