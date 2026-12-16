@@ -1138,6 +1138,9 @@ def test_a_denied_lookup_redispatches_nothing_and_fails_the_run(
         assert current is not None and current.submission_count == 0
     (refused,) = [line for line in lines if line["event"] == "datasets_task_lookups_denied"]
     assert (refused["severity"], refused["denied_queues"]) == ("ERROR", ["background"])
+    # The second background build waits on the refusing queue and is left unasked.
+    (recovered,) = [line for line in lines if line["event"] == "datasets_recovered"]
+    assert (recovered["task_lookups"], recovered["unasked_jobs"]) == (2, 1)
     assert [
         line["event"] for line in lines if line["event"] == "datasets_task_lookups_failed"
     ] == []
@@ -1210,10 +1213,11 @@ def test_a_run_fails_only_when_every_lookup_fails(
     failures, lines = _run_recover(store, jobs, tasks, monkeypatch, tmp_path)
 
     (recovered,) = [line for line in lines if line["event"] == "datasets_recovered"]
-    assert (recovered["task_lookups"], recovered["failed_task_lookups"]) == (
-        waiting,
-        waiting - answered,
-    )
+    assert (
+        recovered["task_lookups"],
+        recovered["failed_task_lookups"],
+        recovered["timed_out_task_lookups"],
+    ) == (waiting, waiting - answered, waiting - answered if timing_out else 0)
     reported = [line for line in lines if line["event"] == "datasets_task_lookups_failed"]
     if run_fails:
         assert ([line["severity"] for line in reported], failures) == (["ERROR"], 1)

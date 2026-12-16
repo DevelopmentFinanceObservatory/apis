@@ -251,6 +251,8 @@ def run_recover(
         task_lookups=jobs.lookups,
         failed_task_lookups=jobs.failed_lookups,
         denied_task_lookups=jobs.denied_lookups,
+        timed_out_task_lookups=jobs.timed_out_lookups,
+        unasked_jobs=jobs.unasked,
         job_recovery_cut_short=jobs.cut_short,
     )
     if jobs.lookups_denied:
