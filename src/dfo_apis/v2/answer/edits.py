@@ -14,11 +14,12 @@ translation here:
 - A binding ref (`origin:`, `where:`, `source:`, `method:`, `when:`), as an assumption or a
   departure names it: `clearing_edit` returns the bound value to unstated.
 - A scope option's binding: `option_edit` sets the roles it names.
+- A constraint slot's code, as route 7 lists it: `slot_edit` binds the slot to it.
 - A scope option no binding edit states: `options_edit` switches it on by its id, as route 5's
   `options` compile it (`scope_edit.options_definition`), or gives the reason route 5
   refuses it.
 
-An edit that changes the measure, its slots or its family is a new question, and an edit that
+An edit that changes the measure or its family is a new question, and an edit that
 would remove the unit conversion has no `clear` path, so both translate to `None`. Each edit is
 applied as route 5 applies it (`v2.edits.edited_definition`), and one route 5 would refuse
 translates to `None` too, so every edit offered is one route 5 stores. An `options` edit is
@@ -137,6 +138,16 @@ def unit_edit(
     if isinstance(base, EditRefused):
         return base
     return _edit_to_target(base_id, base, dict(base) | {"unit": dict(unit)})
+
+
+def slot_edit(base_id: str, base: Mapping[str, Any], prop: str, code: str) -> dict[str, Any] | None:
+    """The edit of `base_id` that binds the constraint slot `prop` to the code `code` on its
+    public definition `base` (`set.slots`, which keeps the measure and every other slot), or
+    `None` where `base` binds that already or route 5 refuses the edit."""
+    slots = base.get("shape", {}).get("slots", {}) if isinstance(base.get("shape"), dict) else {}
+    if slots.get(prop) == code:
+        return None
+    return _edit(base_id, base, {"slots": {prop: code}}, [])
 
 
 def edit_between(

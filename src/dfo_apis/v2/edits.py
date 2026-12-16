@@ -12,6 +12,11 @@ the one unit facet (`definition.engine_definition` reads both into it), so setti
 either replaces the other and clearing `facets.unit` clears both. A path both set and cleared
 is refused.
 
+`set.slots` merges into the base shape's `slots` by property, so a named constraint slot is
+replaced whole and the measure and every other slot stay: the shape-preserving way to pick a
+code on one slot. A base whose shape names a variable has no slots to set, and an edit that
+sets both `slots` and `shape` is refused.
+
 `changes_shape` compares the measure of a set shape with the base's, the shape without its
 `slots`, in canonical form, so a node alias or a spelling the canonicaliser normalises is no
 change. An edit changes slots and keeps the measure.
@@ -47,7 +52,7 @@ from dfo_apis.stores.specs.v2 import _role_dcid as role_dcid
 from dfo_apis.v2.problems import ProblemError
 
 SET_MEMBERS = frozenset(
-    {"shape", "roles", "open_roles", "window", "unit", "facets", "party_totals"}
+    {"shape", "slots", "roles", "open_roles", "window", "unit", "facets", "party_totals"}
 )
 _MERGED = ("roles", "facets")
 _CLEAR_MEMBERS = ("roles", "open_roles", "facets")
@@ -70,7 +75,15 @@ def apply_edit(base: Mapping[str, Any], edit: Mapping[str, Any]) -> dict[str, An
         paths = _checked_clear(paths, changes)
     edited = dict(base)
     for member, value in changes.items():
-        if member in _MERGED:
+        if member == "slots":
+            shape = base.get("shape")
+            if not isinstance(shape, dict) or "variable" in shape:
+                raise _invalid(
+                    "The base's shape names a variable, which has no slots to set.",
+                    pointer="/set/slots",
+                )
+            edited["shape"] = {**shape, "slots": {**shape.get("slots", {}), **value}}
+        elif member in _MERGED:
             edited[member] = {**base.get(member, {}), **value}
         else:
             edited[member] = value
@@ -194,8 +207,10 @@ def _check_set(changes: object) -> None:
             raise _invalid(
                 f"An edit sets {', '.join(sorted(SET_MEMBERS))}.", pointer=f"/set/{member}"
             )
-        if member in _MERGED and not isinstance(value, dict):
+        if member in (*_MERGED, "slots") and not isinstance(value, dict):
             raise _invalid(f"The set's {member} is a JSON object.", pointer=f"/set/{member}")
+    if "slots" in changes and "shape" in changes:
+        raise _invalid("An edit sets either slots or a shape.", pointer="/set/slots")
 
 
 def _checked_clear(paths: object, changes: Mapping[str, Any]) -> list[tuple[str, str]]:

@@ -254,6 +254,37 @@ async def described_part(
     return described
 
 
+@dataclass(frozen=True, slots=True)
+class DescribedIdentity:
+    """One dataset's stored identity as the engine reads it, and the public `definition` an
+    edit of it applies to, read with no engine run (`described_identity`)."""
+
+    dataset_id: str
+    definition: Mapping[str, Any] | None
+    identity: BaseIdentity
+
+
+async def described_identity(dataset_id: str, *, store: DatasetStore) -> DescribedIdentity:
+    """The stored identity and public definition of the dataset `dataset_id`, looked up as
+    `described_part` looks it up, for a read that needs no described part, such as route 7's
+    entity roles, whose options the options door computes from the identity.
+
+    Raises:
+        DatasetMoved: the id map has `dataset_id`.
+        ProblemError: as `described_part` raises for the lookup.
+        NotDescribed: a derived definition, or one this process's identity model refuses.
+    """
+    stored = await asyncio.to_thread(_stored_definition, store, dataset_id)
+    try:
+        return DescribedIdentity(
+            dataset_id=dataset_id,
+            definition=base_definition(stored),
+            identity=describe_entry(stored).identity,
+        )
+    except (NotDescribable, IdentityError) as exc:
+        raise NotDescribed(dataset_id, _not_described_kind(stored), exc) from exc
+
+
 def without_party_totals_preview(
     resolution: Resolution, plan: DefinitionPlan, *, parties: Mapping[str, PartyRow]
 ) -> Resolution:

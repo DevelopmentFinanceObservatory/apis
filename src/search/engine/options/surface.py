@@ -38,7 +38,10 @@ from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
 from dfo_apis.search.models.terms.identity import (
+    IdentityBindingSet,
+    IdentityBindingValue,
     IdentityFacetBinding,
+    IdentityFacetValueAbsent,
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
 )
@@ -106,6 +109,7 @@ from search.engine.region.convertibility import (
     decide_option_units,
     elected_unit_refs,
 )
+from search.engine.region.facets import binding_admits_value
 from search.engine.region.resubmit_request import (
     _source_dcids_from_facets_provenance,
     pinned_provenance_scope,
@@ -821,8 +825,10 @@ def _directional_options_set(
     omit dcids without labels. Each item includes the party kind the code index lists for it in
     the datasets of the population's statistical variables (`dfo_data_tools.materialise.reads.enrichment.read_party_kinds`), none
     for a party whose kind differs between them. With `with_years` each item's coverage
-    is the first and last year of its rows within the window. No network cap applies to this
-    local lookup, so the set is never truncated.
+    is the first and last year of its rows within the window, counting only the facets the
+    target's unit and method bindings admit (`_bound_facet_ids`), so an option is one whose
+    edit, which keeps those bindings, has data. No network cap applies to this local lookup,
+    so the set is never truncated.
     """
     sv_dcids = list(target.population.stat_var_dcids)
     coverage_index = coverage_snapshot.index
@@ -833,6 +839,7 @@ def _directional_options_set(
         bound=_directional_bound(target, axis=axis),
         first_year=first_year,
         last_year=last_year,
+        facets=_bound_facet_ids(target, coverage_snapshot) if with_years else None,
     )
     members = sorted(years)
     if not members:
@@ -855,6 +862,40 @@ def _directional_options_set(
         if (label := labels.get(dcid)) is not None
     ]
     return OptionsSet(items=items, truncated=False)
+
+
+_KEPT_FACET_AXES = ("unit", "measurementMethod")
+"""The facet axes an entity edit on route 7 keeps bound. The provenance pin scopes every read
+already (`pinned_provenance_scope`)."""
+
+
+def _bound_facet_ids(
+    target: ResolvedOptionsTarget, coverage_snapshot: CoverageSnapshot
+) -> frozenset[str] | None:
+    """The coverage facet ids whose unit and method the target's ref, set and null-ref
+    bindings on those axes admit (`binding_admits_value`, the rule a pinned read serves by),
+    or `None` where neither axis has such a binding. A unit request or national-currency unit
+    converts across units and filters nothing."""
+    bindings = {
+        axis: binding
+        for axis, binding in (target.facets or {}).items()
+        if axis in _KEPT_FACET_AXES
+        and isinstance(
+            binding, IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent
+        )
+    }
+    if not bindings:
+        return None
+    return frozenset(
+        facet_id
+        for facet_id, metadata in coverage_snapshot.index.facet_metadata.items()
+        if all(
+            binding_admits_value(
+                binding, metadata.unit if axis == "unit" else metadata.measurement_method
+            )
+            for axis, binding in bindings.items()
+        )
+    )
 
 
 def _years_coverage(years: tuple[int, int]) -> CoverageBare:

@@ -1,14 +1,16 @@
 """Route 7, `GET /v2/datasets/{id}/options?role=`: the choices for one role, facet or
 constraint slot of a stored dataset.
 
-The route serves one list of the dataset's described part (`described_part`, with option
-coverage), picked by `role`:
+The route serves one list, picked by `role`:
 
 - `provider`, `recipient` and `place` list the entities on that role axis
   (`stores.specs.definition.ROLES`) with data, the options the version 1 options door lists
   for the dataset's identity (`search.engine.app.role_options`): for a bound role the bound
   entity's peers, and for an open role every entity on the axis, each with its coverage over
-  the dataset's window and no parent.
+  the dataset's window and no parent. A flow-axis option counts only the facets the
+  dataset's unit and method bindings admit, the facets its edit reads. These roles read the
+  stored identity (`described.described_identity`) and run the options door's coverage
+  once, with no describe.
 - `source`, `unit` and `method` list the facet options on provenance, unit and measurement
   method.
 - `currency` lists the currencies the part's unit conversion converts to
@@ -16,7 +18,11 @@ coverage), picked by `role`:
   constant-price request in that currency converts at, each with the route 5 edit that states
   it as the definition's `unit` and `active` true on the unit in force (`unit_in_force`).
 - Any other value is the property id of one of the dataset's constraint slots, and lists that
-  slot's options with `rows`, `rows_exact` and `parent`.
+  slot's options with `rows`, `rows_exact`, `parent` and the route 5 edit that binds the slot
+  to the option's code (`set.slots`).
+
+Every role but an entity role lists from the dataset's described part (`described_part`,
+with option coverage), which they share.
 
 The dataset is looked up read-only (`known.known_definition`): an id the id map has answers
 `308` whatever its spelling, an `ops_` id included, a quarantined one `404 not_found`, and an
@@ -32,15 +38,22 @@ A role outside the dataset's roles answers `400 request_invalid`, its detail lis
 roles it takes, an entity role whose options the options door refuses answers that refusal's
 problem, except a bound place its peers scope cannot anchor on, which lists none, and so does `currency` with any role but `base_year`, `base_year` without it,
 or a currency the part does not convert to. A page has at most `page_size` items, and
-`page_token` names the next page of the same role and currency. A page is in the `short` cache class with an `ETag`, or `no-store` when a read
-behind the part or behind an entity role's options was cut.
+`page_token` names the next page of the same dataset, role and currency, and a token issued
+for another answers `400 request_invalid` at `/page_token`. A page is in the `short` cache
+class with an `ETag`, or `no-store` when a read behind the part or behind an entity role's
+options was cut. The whole read runs under the request deadline
+(`settings().request_timeout_s`), past which it answers a retryable `503
+service_unavailable`.
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import logging
-from collections.abc import Callable, Mapping, Sequence
+import time
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request, Response
@@ -51,15 +64,17 @@ from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.search.models.spec.resolved_facts import ConversionCurrency, UnitConversion
 from dfo_apis.search.models.spec.spec import ResolvedSpec
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer.described import (
     PARTS,
-    DescribedPart,
+    DescribedIdentity,
     DescribedParts,
     NotDescribed,
+    described_identity,
     described_part,
 )
 from dfo_apis.v2.answer.projection import unit_in_force
@@ -70,6 +85,7 @@ from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.search import bound_search_deps
 from dfo_apis.v2.versions import decode_page_token, encode_page_token
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from search.engine.app import role_options
 from search.engine.deps import SearchDeps, SearchDepsCell
 
@@ -119,44 +135,27 @@ def options_router(
     ) -> Response:
         admitted = await admission.admit(request, READ_HEAVY_CLASS)
         _check_currency(role, currency)
-        offset = 0 if page_token is None else _offset(page_token, role, currency)
-        async with bound_search_deps(search) as deps:
-            try:
-                described = await described_part(
-                    dataset_id, coverage=True, deps=deps, store=store(), parts=parts
+        offset = 0 if page_token is None else _offset(page_token, dataset_id, role, currency)
+        try:
+            async with bound_search_deps(search) as deps, _within_deadline():
+                items, cut = await _role_page_items(
+                    dataset_id, role, currency=currency, deps=deps, store=store(), parts=parts
                 )
-            except NotDescribed as exc:
-                detail = (
-                    "a derived dataset lists no options"
-                    if exc.kind == "derived"
-                    else "the engine cannot read its definition again"
-                )
-                raise ProblemError(
-                    "not_found", detail=f"{dataset_id} cannot be described: {detail}."
-                ) from exc
-            if role in ENGINE_ROLES:
-                items, cut = await entity_items(described, role, deps=deps)
-            else:
-                items, cut = (
-                    role_items(
-                        described.part,
-                        role,
-                        base_id=dataset_id,
-                        base=described.definition,
-                        currency=currency,
-                    ),
-                    False,
-                )
+        except TimeoutError:
+            raise ProblemError(
+                "service_unavailable", detail="The options read did not finish in time."
+            ) from None
         page: dict[str, Any] = {"items": items[offset : offset + page_size]}
         headers: dict[str, str] = {}
         if offset + page_size < len(items):
             token = encode_page_token(
-                {"r": role, "o": offset + page_size} | ({"c": currency} if currency else {})
+                {"d": dataset_id, "r": role, "o": offset + page_size}
+                | ({"c": currency} if currency else {})
             )
             page["next_page_token"] = token
             query = request.url.include_query_params(page_token=token)
             headers["Link"] = f'<{query.path}?{query.query}>; rel="next"'
-        cache = CacheClass.NO_STORE if described.cut or cut else CacheClass.SHORT
+        cache = CacheClass.NO_STORE if cut else CacheClass.SHORT
         if cache is CacheClass.NO_STORE:
             headers |= admitted.window.headers()
         response = cached_response(request, _dumps(page), cache)
@@ -164,6 +163,67 @@ def options_router(
         return response
 
     return router
+
+
+@contextlib.asynccontextmanager
+async def _within_deadline() -> AsyncGenerator[None]:
+    """End the work inside at the request deadline (`settings().request_timeout_s`) with
+    `TimeoutError`, every graph and SDMX read it makes bounded by the same deadline."""
+    deadline = time.monotonic() + settings().request_timeout_s
+    with request_deadline(deadline):
+        async with asyncio.timeout(deadline - time.monotonic()):
+            yield
+
+
+async def _role_page_items(
+    dataset_id: str,
+    role: str,
+    *,
+    currency: str | None,
+    deps: SearchDeps,
+    store: DatasetStore,
+    parts: DescribedParts,
+) -> tuple[list[dict[str, Any]], bool]:
+    """The items `role` lists on the dataset `dataset_id`, and whether a read behind them was
+    cut. An entity role reads the dataset's stored identity (`described_identity`) and runs
+    the options door's coverage once; any other role reads the described part with option
+    coverage, which every such role of the dataset shares.
+
+    Raises:
+        ProblemError: `not_found` for a dataset the engine cannot describe, and as
+            `entity_items` and `role_items` raise.
+    """
+    try:
+        if role in ENGINE_ROLES:
+            found = await described_identity(dataset_id, store=store)
+
+            async def slots() -> set[str]:
+                described = await described_part(
+                    dataset_id, coverage=False, deps=deps, store=store, parts=parts
+                )
+                return _slot_properties(described.part)
+
+            return await entity_items(found, role, deps=deps, slots=slots)
+        described = await described_part(
+            dataset_id, coverage=True, deps=deps, store=store, parts=parts
+        )
+    except NotDescribed as exc:
+        detail = (
+            "a derived dataset lists no options"
+            if exc.kind == "derived"
+            else "the engine cannot read its definition again"
+        )
+        raise ProblemError(
+            "not_found", detail=f"{dataset_id} cannot be described: {detail}."
+        ) from exc
+    items = role_items(
+        described.part,
+        role,
+        base_id=dataset_id,
+        base=described.definition,
+        currency=currency,
+    )
+    return items, described.cut
 
 
 def _check_currency(role: str, currency: str | None) -> None:
@@ -182,10 +242,13 @@ def _check_currency(role: str, currency: str | None) -> None:
         )
 
 
-def _offset(page_token: str, role: str, currency: str | None) -> int:
+def _offset(page_token: str, dataset_id: str, role: str, currency: str | None) -> int:
+    """The offset `page_token` names, refusing a token issued for another dataset, role or
+    currency."""
     decoded = decode_page_token(page_token)
     if (
         not isinstance(decoded, dict)
+        or decoded.get("d") != dataset_id
         or decoded.get("r") != role
         or decoded.get("c") != currency
         or not isinstance(offset := decoded.get("o"), int)
@@ -193,14 +256,20 @@ def _offset(page_token: str, role: str, currency: str | None) -> int:
     ):
         raise ProblemError(
             "request_invalid",
-            detail="The page_token is not one this route issued for this role and currency.",
+            detail=(
+                "The page_token is not one this route issued for this dataset, role and currency."
+            ),
             pointer="/page_token",
         )
     return offset
 
 
 async def entity_items(
-    described: DescribedPart, role: str, *, deps: SearchDeps
+    described: DescribedIdentity,
+    role: str,
+    *,
+    deps: SearchDeps,
+    slots: Callable[[], Awaitable[set[str]]],
 ) -> tuple[list[dict[str, Any]], bool]:
     """The `OptionItem`s of the entity role `role` on the dataset `described`, and whether a
     read behind them was cut.
@@ -209,7 +278,8 @@ async def entity_items(
     (`role_options`) with coverage, less those whose coverage does not find data in the dataset's
     window, each with the edit of the dataset that picks it (`_entity_edit`). A place the
     door's peers scope cannot anchor on (`UNANCHORED_PEERS`) lists none, as a cut page, since
-    the role is one the dataset takes.
+    the role is one the dataset takes. `slots` gives the property ids of the dataset's
+    constraint slots, read only for the refusal that lists the roles the dataset takes.
 
     Raises:
         ProblemError: `request_invalid` at `/role` when the dataset's variables do not take a
@@ -232,7 +302,7 @@ async def entity_items(
                 described.identity.entities.get(ENGINE_ROLES[role], []),
             )
             return [], True
-        raise _entity_refusal(exc, described.part) from exc
+        raise _entity_refusal(exc, slots=await slots() if _lists_roles(exc) else set()) from exc
     items = [
         _item(o, with_counts=False)
         | _entity_edit(described.dataset_id, described.definition, role, o)
@@ -242,19 +312,25 @@ async def entity_items(
     return items, computed.transient or computed.degraded
 
 
-def _entity_refusal(exc: EngineInputError, part: Part) -> ProblemError:
-    """The problem for the options door's refusal `exc` of an entity role of `part`'s
-    dataset: `request_invalid` at `/role` listing the roles the dataset takes for a role its
-    variables do not declare (`option_target_invalid`, whose alternatives are the declared
-    role axes), and otherwise the refusal's code where the contract registers it, else
-    `request_invalid`."""
-    if exc.code == "option_target_invalid":
+def _lists_roles(exc: EngineInputError) -> bool:
+    """Whether the options door's refusal `exc` is of a role the dataset's variables do not
+    declare, whose problem lists the roles the dataset takes."""
+    return exc.code == "option_target_invalid"
+
+
+def _entity_refusal(exc: EngineInputError, *, slots: set[str]) -> ProblemError:
+    """The problem for the options door's refusal `exc` of an entity role of a dataset whose
+    constraint slots are `slots`: `request_invalid` at `/role` listing the roles the dataset
+    takes for a role its variables do not declare (`option_target_invalid`, whose
+    alternatives are the declared role axes), and otherwise the refusal's code where the
+    contract registers it, else `request_invalid`."""
+    if _lists_roles(exc):
         entity_roles = [ROLES[a.ref] for a in exc.alternatives or () if a.ref in ROLES]
         taken = [
             *sorted(entity_roles),
             *FACET_ROLES,
             *CONVERSION_ROLES,
-            *sorted(_slot_properties(part)),
+            *sorted(slots),
         ]
         return ProblemError(
             "request_invalid",
@@ -277,8 +353,8 @@ def role_items(
     `part`, the part of dataset `base_id`, whose public definition is `base`
     (`identity_entry.base_definition`). With no `base`, no item has an `edit`.
 
-    A facet or constraint-slot item has no edit form in route 5, so it has no `edit`. A
-    `currency` item and a `base_year` item of `currency` have the edits that state their unit
+    A constraint-slot item has the edit that binds the slot to its code (`_slot_edit`), and
+    a facet item has no edit form in route 5, so it has no `edit`. A `currency` item and a `base_year` item of `currency` have the edits that state their unit
     (`currency_items`, `base_year_items`).
 
     Raises:
@@ -314,7 +390,9 @@ def role_items(
         if menu.key.property is not None and menu.key.property.ref == role
         for o in menu.options
     ]
-    return [_item(o, with_counts=True) for o in _named(options)]
+    return [
+        _item(o, with_counts=True) | _slot_edit(base_id, base, role, o) for o in _named(options)
+    ]
 
 
 def _unit_in_force(resolved: ResolvedSpec | None, base: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -460,6 +538,18 @@ def _unit_edit(
         return {}
     edit = edits.unit_edit(base_id, base, unit)
     return {} if isinstance(edit, edits.EditRefused) else {"edit": edit}
+
+
+def _slot_edit(
+    base_id: str, base: Mapping[str, Any] | None, prop: str, option: SlotOption
+) -> dict[str, Any]:
+    """`{"edit": ...}` for the edit of `base_id` that binds the constraint slot `prop` to the
+    code `option` names (`edits.slot_edit`, checked as route 5 applies it), or `{}` with no
+    `base`, for the code `base` binds already, or where route 5 refuses it."""
+    ref = option.value.ref
+    assert ref is not None  # `_named` keeps only options with a node
+    edit = None if base is None else edits.slot_edit(base_id, base, prop, ref.ref)
+    return {} if edit is None else {"edit": edit}
 
 
 def _entity_edit(
