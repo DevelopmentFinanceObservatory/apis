@@ -28,6 +28,7 @@ from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds import build as build_module
+from dfo_apis.datasets.serving.builds import publication
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.files import (
     CODES_FILE,
@@ -37,12 +38,12 @@ from dfo_apis.datasets.serving.builds.files import (
 )
 from dfo_apis.datasets.serving.builds.publication import (
     VERSION_LIFETIME,
+    WORKING_OBJECT_LIFETIME,
     BuiltVersion,
     DatasetNotRegistered,
     Published,
     Refused,
     Superseded,
-    publish_version,
 )
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
@@ -63,6 +64,7 @@ from tests.apis.datasets.serving.builds._support import (
     REFRESH_DATE,
     DirectoryObjects,
     build_deps,
+    publish_registered,
     register_definition,
 )
 from tests.apis.datasets.serving.reads import test_serve_party_totals as party_fixture
@@ -171,6 +173,18 @@ def _version(store, version_id: str) -> v2.Version:
     return version
 
 
+def _working_expiry(version: v2.Version) -> datetime:
+    """`VERSION_LIFETIME` after the version's build, capped at `WORKING_OBJECT_LIFETIME` after
+    the earliest working-tier registration of its file names."""
+    ((registered,),) = _sql(
+        "SELECT min(registered_at) FROM datasets.version_write "
+        "WHERE version_id = %s AND tier = 'working' AND object_name = ANY (%s::text[])",
+        version.version_id,
+        [recorded.object_name for recorded in version.files.values()],
+    )
+    return min(version.built_at + VERSION_LIFETIME, registered + WORKING_OBJECT_LIFETIME)
+
+
 def _dataset(store, dataset_id: str) -> v2.Dataset:
     with store.transaction() as tx:
         dataset = v2.get_dataset(tx, dataset_id)
@@ -257,7 +271,7 @@ def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, 
         dataset_id=dataset, rows_sha256=str(version.facts["rows_sha256"])
     )
     _assert_facts(version, objects)
-    assert version.expires_at == version.built_at + VERSION_LIFETIME
+    assert version.expires_at == _working_expiry(version)
     assert version.read_at == job.claimed_at
     assert version.release
     with store.transaction() as tx:
@@ -399,7 +413,7 @@ def test_a_build_of_an_expired_version_records_its_new_files(store, jobs, object
         prefix + CODES_FILE,
     }
     assert rebuilt.built_at > expired.built_at
-    assert rebuilt.expires_at == rebuilt.built_at + VERSION_LIFETIME
+    assert rebuilt.expires_at == _working_expiry(rebuilt)
     # The rebuild's manifest replaces the expired row's.
     assert rebuilt.manifest is not None and rebuilt.manifest["prepared_at"]
     # The rebuild's read replaces the expired row's.
@@ -614,7 +628,7 @@ def test_a_withdrawn_input_refuses_a_derived_version(store, jobs):
     with store.transaction() as tx:
         v2.insert_withdrawal(tx, version_id=input_id, withdrawn_by="ops", reason="takedown")
 
-    outcome = publish_version(
+    outcome = publish_registered(
         store,
         job=job,
         built=_built(dataset, read_at=datetime.now(UTC), inputs={"x": input_id}),
@@ -627,6 +641,76 @@ def test_a_withdrawn_input_refuses_a_derived_version(store, jobs):
     failed = jobs.get(job.id)
     assert failed is not None and failed.status == "failed"
     assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
+
+
+def test_a_version_whose_files_were_registered_long_ago_expires_before_the_bucket_deletes_them(
+    store, jobs
+):
+    """The build registered its file names 29 days before it publishes: the working bucket's
+    lifecycle deletes the objects 30 days after their creation, so the version expires a run's
+    deadline before that, within one day, rather than `VERSION_LIFETIME` on."""
+    dataset = register_definition(build_deps(store))
+    job = _claimed(jobs, dataset)
+    version_id = "cv_" + "a" * 32
+    name = f"{version_id}/{job.id}.1/data.csv"
+    with store.transaction() as tx:
+        assert isinstance(write_grants.register(tx, version_id, "working", [name]), WriteGrant)
+    _sql(
+        "UPDATE datasets.version_write SET registered_at = now() - interval '29 days' "
+        "WHERE version_id = %s",
+        version_id,
+    )
+    ((registered,),) = _sql(
+        "SELECT registered_at FROM datasets.version_write WHERE version_id = %s", version_id
+    )
+
+    outcome = publish_registered(
+        store,
+        job=job,
+        built=_built(
+            dataset,
+            read_at=datetime.now(UTC),
+            files={"csv": RecordedFile(object_name=name, bytes=1, sha256="0")},
+        ),
+        serving=None,
+    )
+
+    assert isinstance(outcome, Published)
+    version = _version(store, version_id)
+    assert version.expires_at == registered + WORKING_OBJECT_LIFETIME
+    assert version.expires_at is not None
+    assert version.expires_at - version.built_at < timedelta(days=1)
+
+
+def test_a_version_recording_an_unregistered_file_is_refused_with_nothing_published(store, jobs):
+    """Every build registers its names before it writes, so a recorded name with no
+    registration is a fault: publication rolls back rather than give an expiry the working
+    bucket may not honour, and the job stays running for its attempt to fail."""
+    dataset = register_definition(build_deps(store))
+    job = _claimed(jobs, dataset)
+    version_id = "cv_" + "a" * 32
+    registered = f"{version_id}/{job.id}.1/canonical.parquet"
+    unregistered = f"{version_id}/{job.id}.1/data.csv"
+    with store.transaction() as tx:
+        assert isinstance(
+            write_grants.register(tx, version_id, "working", [registered]), WriteGrant
+        )
+    built = _built(
+        dataset,
+        read_at=datetime.now(UTC),
+        files={
+            "parquet": RecordedFile(object_name=registered, bytes=1, sha256="0"),
+            "csv": RecordedFile(object_name=unregistered, bytes=1, sha256="0"),
+        },
+    )
+
+    with pytest.raises(publication.UnregisteredFiles) as refused:
+        publication.publish_version(store, job=job, built=built, serving=None)
+
+    assert refused.value.names == (unregistered,)
+    assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
+    running = jobs.get(job.id)
+    assert running is not None and running.status == "running"
 
 
 def _serving(**revisions: str) -> ServingRelease:
@@ -643,7 +727,7 @@ def test_a_source_the_release_moved_marks_the_published_dataset_stale(store, job
     job = _claimed(jobs, dataset)
     sources = (VersionSource(source="dfo/Prov", revision="digest-1", known_by="release"),)
 
-    outcome = publish_version(
+    outcome = publish_registered(
         store,
         job=job,
         built=_built(dataset, read_at=datetime.now(UTC), sources=sources),
@@ -661,7 +745,7 @@ def test_an_older_serving_release_leaves_the_published_head_fresh(store, jobs):
     read_at = datetime.now(UTC)
     older = ServingRelease(activation=_ACTIVATION - 1, revision=lambda _: "digest-0")
 
-    outcome = publish_version(
+    outcome = publish_registered(
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, read_at=read_at, sources=sources),
@@ -677,7 +761,7 @@ def test_a_release_that_moved_another_source_leaves_the_published_head_fresh(sto
     dataset = register_definition(build_deps(store))
     sources = (VersionSource(source="dfo/Prov", revision="digest-1", known_by="release"),)
 
-    outcome = publish_version(
+    outcome = publish_registered(
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, read_at=datetime.now(UTC), sources=sources),
@@ -696,14 +780,14 @@ def test_a_build_that_finds_the_same_rows_records_its_revisions_with_the_head(st
     start = datetime.now(UTC) - timedelta(days=1)
     first = (VersionSource(source="dfo/Prov", revision="digest-1", known_by="release"),)
     second = (VersionSource(source="dfo/Prov", revision="digest-2", known_by="release"),)
-    publish_version(
+    publish_registered(
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, read_at=start, sources=first),
         serving=_serving(Prov="digest-1"),
     )
 
-    again = publish_version(
+    again = publish_registered(
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, read_at=start + timedelta(hours=1), sources=second),
@@ -725,7 +809,7 @@ def test_a_stale_attempt_publishes_nothing(store, jobs):
     dataset = register_definition(build_deps(store))
     job = _claimed(jobs, dataset)
 
-    outcome = publish_version(
+    outcome = publish_registered(
         store,
         job=replace(job, attempt_count=job.attempt_count + 1),
         built=_built(dataset, read_at=datetime.now(UTC)),
@@ -744,7 +828,7 @@ def test_an_unregistered_dataset_is_an_internal_error_and_writes_nothing(store, 
     job = _claimed(jobs, dataset)
 
     with pytest.raises(DatasetNotRegistered):
-        publish_version(
+        publish_registered(
             store,
             job=job,
             built=_built(dataset, read_at=datetime.now(UTC)),
@@ -771,13 +855,13 @@ def test_a_refused_build_fails_the_job_with_the_synchronous_problem(store, jobs,
 def test_an_older_read_publishes_without_moving_the_latest_version(store, jobs):
     dataset = register_definition(build_deps(store))
     now = datetime.now(UTC)
-    newer = publish_version(
+    newer = publish_registered(
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, read_at=now),
         serving=None,
     )
-    older = publish_version(
+    older = publish_registered(
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, read_at=now - timedelta(hours=1), version_id="cv_" + "c" * 32),
@@ -1006,7 +1090,7 @@ def test_checked_at_is_the_head_observations_read_time(store, jobs):
     first_read = datetime.now(UTC) - timedelta(hours=2)
     later_read = first_read + timedelta(hours=1)
 
-    publish_version(
+    publish_registered(
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, read_at=first_read),
@@ -1014,7 +1098,7 @@ def test_checked_at_is_the_head_observations_read_time(store, jobs):
     )
     after_first = _dataset(store, dataset)
     # The same cv_, built later under a new release.
-    publish_version(
+    publish_registered(
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, read_at=later_read, release_read_at=later_read, release="e" * 64),
@@ -1046,7 +1130,7 @@ def test_the_head_is_the_version_the_latest_observation_found(store, jobs, order
     seen = []
     for version_id, hours in order:
         job = _claimed(jobs, dataset)
-        outcome = publish_version(
+        outcome = publish_registered(
             store,
             job=job,
             built=_built(dataset, read_at=start + timedelta(hours=hours), version_id=version_id),
@@ -1097,7 +1181,7 @@ def test_latest_builds_on_two_rule_revisions_publish_concurrently(store, jobs, m
     def publish(name: str) -> None:
         version_id, read_at, _ = reads[name]
         try:
-            outcomes[name] = publish_version(
+            outcomes[name] = publish_registered(
                 store,
                 job=claimed[name],
                 built=_built(dataset, read_at=read_at, version_id=version_id),
@@ -1123,14 +1207,14 @@ def test_latest_builds_on_two_rule_revisions_publish_concurrently(store, jobs, m
 def test_a_named_rebuild_of_an_expired_version_never_reorders_the_head(store, jobs):
     dataset = register_definition(build_deps(store))
     start = datetime.now(UTC) - timedelta(days=1)
-    publish_version(
+    publish_registered(
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, read_at=start, version_id=_A),
         serving=None,
     )
     _sql("UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s", _A)
-    rebuild = publish_version(
+    rebuild = publish_registered(
         store,
         job=_claimed(jobs, dataset, mode=rebuild_mode(_A)),
         built=_built(dataset, read_at=start + timedelta(hours=5), version_id=_A),
@@ -1139,7 +1223,7 @@ def test_a_named_rebuild_of_an_expired_version_never_reorders_the_head(store, jo
     head = _dataset(store, dataset)
 
     # A latest build that read after A's observation, though before the rebuild's read.
-    later = publish_version(
+    later = publish_registered(
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, read_at=start + timedelta(hours=3), version_id=_B),
@@ -1155,7 +1239,7 @@ def test_a_named_rebuild_of_an_expired_version_never_reorders_the_head(store, jo
 def test_an_expired_version_is_rewritten_whole_from_one_build(store, jobs):
     dataset = register_definition(build_deps(store))
     start = datetime.now(UTC) - timedelta(days=1)
-    publish_version(
+    publish_registered(
         store,
         job=_claimed(jobs, dataset),
         built=_built(
@@ -1181,7 +1265,7 @@ def test_an_expired_version_is_rewritten_whole_from_one_build(store, jobs):
         window_end={"window": {"end": "2024"}},
     )
 
-    outcome = publish_version(
+    outcome = publish_registered(
         store,
         job=_claimed(jobs, dataset),
         built=second,

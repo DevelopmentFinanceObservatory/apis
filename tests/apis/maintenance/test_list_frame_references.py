@@ -19,7 +19,10 @@ from google.api_core.exceptions import Forbidden, ServiceUnavailable
 
 from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord, recipe_hashes
+from dfo_apis.datasets.serving.builds.keeping import Holder
+from dfo_apis.datasets.serving.builds.share_holds import slot_holder
 from dfo_apis.maintenance import descriptions, references, render_ahead, upkeep
+from dfo_apis.maintenance.cited_gate import CitingReference
 from dfo_apis.maintenance.cli import (
     main,
 )
@@ -608,6 +611,27 @@ def test_each_card_head_and_live_share_slot_is_listed_once_with_its_disposition(
     (summary,) = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
     assert summary["event"] == "datasets_frame_references_listed"
     assert (summary["severity"], summary["references"], summary["refused"]) == ("ERROR", 5, 1)
+
+
+def test_the_cited_frames_inventory_names_each_references_own_holder():
+    """A card head is held by its component, and a live share slot by the slot's holder, so
+    the cited-frames gate can tell which reference already holds its version."""
+    _, presentation, pairs = _rig()
+    revisions = presentation.state.component_revisions
+    revisions["cmp_a"] = [_revision(1, pairs["served"])]
+    revisions["cmp_b"] = [_revision(1, pairs["dataset"])]
+    _share(
+        presentation,
+        "ShareAaa",
+        [[("cmp_a", 1, pairs["served"]), None, ("cmp_b", 1, pairs["dataset"])]],
+    )
+
+    assert references.reference_citers(presentation) == [
+        CitingReference(pairs["served"], Holder(kind="component", id="cmp_a")),
+        CitingReference(pairs["dataset"], Holder(kind="component", id="cmp_b")),
+        CitingReference(pairs["served"], slot_holder("ShareAaa", 1)),
+        CitingReference(pairs["dataset"], slot_holder("ShareAaa", 3)),
+    ]
 
 
 _REFRESHED = ("ops_refreshed", "ocv_refreshed")

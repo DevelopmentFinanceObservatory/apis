@@ -29,7 +29,11 @@
    when there is none.
 4. The version row. A new `cv_` is inserted with everything the build wrote: files, facts,
    release, reads, window, periods, inputs and the v1 manifest facts, `built_at` now by the
-   database clock and `expires_at` `VERSION_LIFETIME` later. A `cv_` that exists and has
+   database clock and `expires_at` `VERSION_LIFETIME` later, capped at `WORKING_OBJECT_LIFETIME`
+   after the earliest working-tier registration of the files' names
+   (`write_grants.earliest_registration`), which no object under them predates, so the row
+   expires before the working bucket's lifecycle deletes one of its objects. A recorded name
+   with no registration rolls the transaction back (`UnregisteredFiles`). A `cv_` that exists and has
    expired is rewritten whole from this build (`v2_versions.refresh_expired_version`). An
    unexpired row that no release built, one `admin migrate-pins` kept (`release` `None`), is
    completed from this build: its release, reads, files, facts, window, periods, inputs and
@@ -91,6 +95,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import NamedTuple
 
+from dfo_apis.datasets.serving.builds.expiry import WORKING_LIFECYCLE_AGE
 from dfo_apis.datasets.serving.builds.staleness import (
     ServingRelease,
     dataset_stale_reason,
@@ -106,6 +111,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     insert_file_jobs,
     insert_pass_job,
 )
+from dfo_apis.datasets.serving.operations.lease import RUN_DEADLINE_SECONDS
 from dfo_apis.stores.artifacts.named import NamedCopies, ObjectNameTaken
 from dfo_apis.stores.database import v2_versions, write_grants
 from dfo_apis.stores.database.store import DatasetStore, Transaction
@@ -114,6 +120,25 @@ from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Versi
 logger = logging.getLogger(__name__)
 
 VERSION_LIFETIME = timedelta(days=30)
+
+WORKING_OBJECT_LIFETIME = WORKING_LIFECYCLE_AGE - timedelta(seconds=RUN_DEADLINE_SECONDS)
+"""How long after a working-tier name's registration a version read from the object under it
+may serve: the working bucket's lifecycle age less one run's deadline, the margin
+`expiry.delete_orphaned_registrations` keeps past the same age."""
+
+
+class UnregisteredFiles(RuntimeError):
+    """A file name the build recorded has no working-tier registration
+    (`write_grants.register`), which every build writes before its objects. The publication
+    transaction rolls back, and the job fails as any unclassified failure does."""
+
+    def __init__(self, version_id: str, names: Sequence[str]) -> None:
+        super().__init__(
+            f"version {version_id!r} records files with no working-tier registration: "
+            + ", ".join(names)
+        )
+        self.version_id = version_id
+        self.names = tuple(names)
 
 
 @dataclass(frozen=True)
@@ -545,7 +570,7 @@ def _write_version(
         resolved_periods=built.resolved_periods,
         inputs=built.inputs,
         manifest=built.manifest,
-        expires_at=now + VERSION_LIFETIME,
+        expires_at=_working_expiry(tx, built=built, now=now),
     )
     if v2_versions.insert_version(tx, version):
         return _Written(inserted=True)
@@ -570,6 +595,33 @@ def _write_version(
     if any(written):
         fail_live_file_jobs(tx, version_id=built.version_id, problem=FILES_REPLACED)
     return written
+
+
+def _working_expiry(tx: Transaction, *, built: BuiltVersion, now: datetime) -> datetime:
+    """`VERSION_LIFETIME` after `now`, capped at `WORKING_OBJECT_LIFETIME` after the earliest
+    working-tier registration of the names `built.files` records.
+
+    Raises:
+        UnregisteredFiles: A name has no working-tier registration, so no expiry the bucket
+            honours can be given.
+    """
+    names = sorted({recorded.object_name for recorded in built.files.values()})
+    registered = write_grants.earliest_registration(tx, built.version_id, "working", names)
+    if registered is None:
+        rows = tx.fetch_all(
+            "SELECT object_name FROM datasets.version_write "
+            "WHERE version_id = %s AND tier = 'working' AND object_name = ANY (%s::text[])",
+            (built.version_id, names),
+        )
+        found = {row["object_name"] for row in rows}
+        missing = [name for name in names if name not in found]
+        logger.error(
+            "publishing %s refused: no working-tier registration of %s",
+            built.version_id,
+            ", ".join(missing),
+        )
+        raise UnregisteredFiles(built.version_id, missing)
+    return min(now + VERSION_LIFETIME, registered + WORKING_OBJECT_LIFETIME)
 
 
 def _log_orphaned_pinned(
@@ -603,12 +655,14 @@ def _head_stale(
 
 __all__ = [
     "VERSION_LIFETIME",
+    "WORKING_OBJECT_LIFETIME",
     "BuiltVersion",
     "DatasetNotRegistered",
     "Publication",
     "Published",
     "Refused",
     "Superseded",
+    "UnregisteredFiles",
     "fenced_withdrawal",
     "job_withdrawal_problem",
     "publish_version",
