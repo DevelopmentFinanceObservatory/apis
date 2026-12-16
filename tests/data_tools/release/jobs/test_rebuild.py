@@ -13,6 +13,7 @@ import pytest
 
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
+from dfo_data_tools.release import settings as release_settings
 from dfo_data_tools.release.format import (
     DFO,
     FORMAT,
@@ -42,6 +43,11 @@ from tests.data_tools.release.recorded import (
     slice_platform_parts,
 )
 from tests.data_tools.release.support import build_test_release
+
+
+@pytest.fixture(autouse=True)
+def _activation_order_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(release_settings, "DFO_GRAPH_RELEASE_ACTIVATION_ORDER", True)
 
 
 @pytest.fixture

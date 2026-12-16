@@ -5,13 +5,21 @@ import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease, release_moved
 from dfo_apis.stores.database.v2_versions import Observation, VersionSource
 from dfo_data_tools.platform.publication.uri import write_uri_bytes
+from dfo_data_tools.release import settings as release_settings
 from dfo_data_tools.release.format import Pointer, pointer_path, pointer_uri, read_activated_pointer
 from dfo_data_tools.release.jobs.publish import next_activation
 
 _READ = datetime(2026, 12, 1, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _activation_order_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(release_settings, "DFO_GRAPH_RELEASE_ACTIVATION_ORDER", True)
 
 
 def _move_to(root: str, release_id: str, *, epoch_seconds: float) -> int:

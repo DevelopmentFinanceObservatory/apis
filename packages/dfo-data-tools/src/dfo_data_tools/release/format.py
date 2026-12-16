@@ -57,6 +57,7 @@ from dfo_data_tools.platform.publication.uri import (
 )
 from dfo_data_tools.platform.runtime.executor import map_in_threads
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event
+from dfo_data_tools.release import settings as release_settings
 
 logger = logging.getLogger(__name__)
 
@@ -790,16 +791,19 @@ def read_activated_pointer(
     root_uri: str, *, format_version: int = FORMAT
 ) -> tuple[Pointer, int] | None:
     """The pointer of `format_version` with its activation, or `None` when no release of that
-    format is published. The activation is the document's `activation`, which the publisher
-    raises on every move, a move back to an older release included, so a replica that read an
-    earlier pointer has a lower one. A document without the field gets the pointer object's
-    storage epoch (`read_uri_bytes_and_epoch`)."""
+    format is published. With `DFO_GRAPH_RELEASE_ACTIVATION_ORDER` on, the activation is the
+    document's `activation`, which the publisher raises on every move, a move back to an older
+    release included, so a replica that read an earlier pointer has a lower one. A document
+    without the field, or the setting off, gives the pointer object's storage epoch
+    (`read_uri_bytes_and_epoch`)."""
     read = read_uri_bytes_and_epoch(pointer_uri(root_uri, format_version=format_version))
     if read is None:
         return None
     data, epoch = read
     pointer = Pointer.from_json(data)
-    return pointer, epoch if pointer.activation is None else pointer.activation
+    if pointer.activation is None or not release_settings.DFO_GRAPH_RELEASE_ACTIVATION_ORDER:
+        return pointer, epoch
+    return pointer, pointer.activation
 
 
 def open_release(

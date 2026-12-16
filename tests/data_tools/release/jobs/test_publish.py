@@ -23,6 +23,7 @@ from dfo_data_tools.platform.publication.uri import (
     read_uri_bytes_and_generation,
     write_uri_bytes,
 )
+from dfo_data_tools.release import settings as release_settings
 from dfo_data_tools.release.format import (
     FORMAT,
     UPGRADES_FROM,
@@ -56,6 +57,11 @@ from tests.data_tools.platform.publication.fixtures import gs_bucket  # noqa: F4
 from tests.data_tools.platform.publication.support import BUCKET, FakeBlob
 from tests.data_tools.platform.publication.test_jobs import conditional_delete
 from tests.data_tools.release.support import build_test_release, sample_tables
+
+
+@pytest.fixture(autouse=True)
+def _activation_order_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(release_settings, "DFO_GRAPH_RELEASE_ACTIVATION_ORDER", True)
 
 
 @dataclass
@@ -679,3 +685,22 @@ def test_a_first_pointer_at_a_new_format_exceeds_an_older_activation_above_the_c
     )
 
     assert _activation(root) == 10**18 + 1
+
+
+def test_with_the_setting_off_the_order_is_the_storage_epoch_whatever_the_field_says(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(release_settings, "DFO_GRAPH_RELEASE_ACTIVATION_ORDER", False)
+    root = (tmp_path / "releases").as_uri()
+    staged, first = _release(tmp_path / "a", revision="rev-1", blocks="one")
+    assert _publish(root, staged, first) is PublishStatus.PUBLISHED
+    _set_pointer_time(root, epoch_seconds=2_000.0)
+    epoch_a = _activation(root)
+    staged, second = _release(tmp_path / "b", revision="rev-2", blocks="two")
+    assert _publish(root, staged, second) is PublishStatus.PUBLISHED
+    _set_pointer_time(root, epoch_seconds=1_000.0)
+
+    pointer, activation = read_activated_pointer(root) or (None, 0)
+
+    assert pointer is not None and pointer.activation is not None
+    assert activation == int(1_000.0 * 1e9) < epoch_a
