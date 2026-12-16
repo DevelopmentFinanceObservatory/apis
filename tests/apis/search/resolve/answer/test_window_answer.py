@@ -25,7 +25,7 @@ from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.plan import render_sentence
-from dfo_apis.search.resolve.answer import phase_answer
+from dfo_apis.search.resolve.answer import definite_answer, phase_answer
 from dfo_apis.search.resolve.facets.filters import FacetAdmission, FilteredAnswer
 from dfo_apis.search.resolve.facets.trailing import settle_trailing
 from dfo_apis.search.resolve.grounding.ground import requested_window_from_date_request
@@ -894,10 +894,12 @@ def test_a_conversion_narrowing_a_named_window_settles_its_opt_in_again(
         pytest.MonkeyPatch.context() as patch,
     ):
         patch.setattr(phase_answer, "current_conversion_catalogue", lambda: None)
+        patch.setattr(definite_answer, "current_conversion_catalogue", lambda: None)
         patch.setattr(phase_answer, "survivor_declared_roles", lambda _mat: None)
-        patch.setattr(phase_answer, "unit_request_period", lambda *_a, **_k: period)
-        patch.setattr(phase_answer, "deflator_omission_departure", lambda *_a, **_k: None)
-        _mat, filtered = phase_answer._over_conversion_period(
+        patch.setattr(definite_answer, "survivor_declared_roles", lambda _mat: None)
+        patch.setattr(definite_answer, "unit_request_period", lambda *_a, **_k: period)
+        patch.setattr(definite_answer, "deflator_omission_departure", lambda *_a, **_k: None)
+        _mat, filtered = definite_answer._over_conversion_period(
             state,
             mat,
             FilteredAnswer(mat.coverage, None, plan, request),
@@ -1099,9 +1101,11 @@ def test_a_trailing_answer_states_the_years_its_words_cover_once(
         else ConversionPeriod(served=(first, last), years=years, limited_by="deflators")
     )
     monkeypatch.setattr(phase_answer, "current_conversion_catalogue", lambda: None)
+    monkeypatch.setattr(definite_answer, "current_conversion_catalogue", lambda: None)
     monkeypatch.setattr(phase_answer, "survivor_declared_roles", lambda _mat: None)
-    monkeypatch.setattr(phase_answer, "unit_request_period", lambda *_a, **_k: period)
-    monkeypatch.setattr(phase_answer, "deflator_omission_departure", lambda *_a, **_k: None)
+    monkeypatch.setattr(definite_answer, "survivor_declared_roles", lambda _mat: None)
+    monkeypatch.setattr(definite_answer, "unit_request_period", lambda *_a, **_k: period)
+    monkeypatch.setattr(definite_answer, "deflator_omission_departure", lambda *_a, **_k: None)
     departed: list[DepartureFact] = []
     state = SimpleNamespace(
         unit_request=object(),
@@ -1112,7 +1116,7 @@ def test_a_trailing_answer_states_the_years_its_words_cover_once(
         depart=lambda _warning, fact: departed.append(fact),
     )
 
-    phase_answer._over_conversion_period(
+    definite_answer._over_conversion_period(
         state, settled.mat, settled.filtered, FacetAdmission(), settled=settled
     )
 
@@ -1130,9 +1134,11 @@ def test_a_narrowed_answer_starts_one_related_read_over_its_final_years(monkeypa
     assert mat.read_plan is not None
     period = ConversionPeriod(served=(2020, 2024), years=(2020, 2023), limited_by="deflators")
     monkeypatch.setattr(phase_answer, "current_conversion_catalogue", lambda: None)
+    monkeypatch.setattr(definite_answer, "current_conversion_catalogue", lambda: None)
     monkeypatch.setattr(phase_answer, "survivor_declared_roles", lambda _mat: None)
-    monkeypatch.setattr(phase_answer, "unit_request_period", lambda *_a, **_k: period)
-    monkeypatch.setattr(phase_answer, "deflator_omission_departure", lambda *_a, **_k: None)
+    monkeypatch.setattr(definite_answer, "survivor_declared_roles", lambda _mat: None)
+    monkeypatch.setattr(definite_answer, "unit_request_period", lambda *_a, **_k: period)
+    monkeypatch.setattr(definite_answer, "deflator_omission_departure", lambda *_a, **_k: None)
     windows: list[TimeWindow | None] = []
 
     def start(_state: SimpleNamespace, *, date_request: DateRequest, **_kwargs: object) -> None:
@@ -1153,7 +1159,7 @@ def test_a_narrowed_answer_starts_one_related_read_over_its_final_years(monkeypa
         shape_draft=SimpleNamespace(sv_arc_facts=None),
     )
 
-    phase_answer._over_answer_years(
+    definite_answer._over_answer_years(
         state,
         mat,
         FilteredAnswer(mat.coverage, None, mat.read_plan, state.date_request),
@@ -1184,6 +1190,9 @@ def test_an_answer_with_fixed_years_starts_its_related_read_before_the_unit_deci
     monkeypatch.setattr(phase_answer, "_decide_bound_unit_convertibility", decide)
     monkeypatch.setattr(
         phase_answer, "start_answer_related_read", lambda *_a: calls.append("related")
+    )
+    monkeypatch.setattr(
+        definite_answer, "start_answer_related_read", lambda *_a: calls.append("related")
     )
     request = (
         _trailing(request_text)

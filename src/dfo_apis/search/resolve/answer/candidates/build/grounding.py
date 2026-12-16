@@ -1194,7 +1194,7 @@ class _GroundedCandidates:
     `failed_refusal` and which answers as the definite door does
     (`phase_shared.national_currency_refusal`), or it was read within a composite's
     population that no scope minting the composite states (`reading.decide_read_scope`),
-    with `failed_refusal` None, which fails closed (`phase_answer.failed_closed`)."""
+    with `failed_refusal` None, which fails closed (`closing.failed_closed`)."""
 
     entries: Mapping[str, _GroundedCandidate]
     answer_t0: int

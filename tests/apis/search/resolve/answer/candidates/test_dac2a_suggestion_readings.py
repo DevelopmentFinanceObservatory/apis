@@ -282,7 +282,7 @@ def test_a_flagged_match_whose_composite_cannot_be_minted_fails_closed(
     """A flagged match read within the bilateral population whose composite cannot be
     minted has no label for its rows to stand under, so the table's Spec, which would say
     they are total ODA, is not built. The refusal fails closed as the definite answer does
-    (`phase_answer.failed_closed`): no_data `facet_not_available`, with nothing the match
+    (`closing.failed_closed`): no_data `facet_not_available`, with nothing the match
     raised left on the part."""
     state = fresh_state()
     before = list(state.warnings)

@@ -25,6 +25,7 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.render.plan import render_sentence
+from dfo_apis.search.resolve.answer import definite_answer
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_resolve import role_plan
 from dfo_apis.search.retrieval.materialise.role_scope import discover_role_scope
@@ -1033,6 +1034,7 @@ def test_a_role_answer_cites_the_sources_its_plan_serves(
         return filtered
 
     monkeypatch.setattr(phase_answer, "filter_answer", _filter_answer)
+    monkeypatch.setattr(definite_answer, "filter_answer", _filter_answer)
 
     result = role_bearing.run(
         entities=[] if discovered else ["Aland", "Bland"],

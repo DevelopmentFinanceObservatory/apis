@@ -1,5 +1,5 @@
 """A fresh answer's scope is decided once, before its preview launches
-(`phase_answer._decide_answer_scope`, `reading.decide_read_scope`). An answer the binders
+(`definite_answer._decide_answer_scope`, `reading.decide_read_scope`). An answer the binders
 settle as a composite then reads no preview of the one table it resolved, streamed or
 buffered. Any other answer reads its preview of that table."""
 
@@ -31,6 +31,8 @@ from dfo_apis.search.models.spec.trace import (
     ResolvedQualifier,
 )
 from dfo_apis.search.resolve.answer import (
+    closing,
+    definite_answer,
     phase_answer,
     reading,
 )
@@ -124,7 +126,7 @@ def _decisions(monkeypatch: pytest.MonkeyPatch) -> list[ScopeDecision]:
     """Every scope decided from here on, by the answer phase (`reading.decide_read_scope`)
     or by `_with_scope_choices` (`scope_decision.decide_scope`)."""
     decided: list[ScopeDecision] = []
-    read_scope, decide = phase_answer.decide_read_scope, scope_decision.decide_scope
+    read_scope, decide = reading.decide_read_scope, scope_decision.decide_scope
 
     def record_read(*args: Any, **kwargs: Any) -> ReadScope:
         scope = read_scope(*args, **kwargs)
@@ -137,7 +139,7 @@ def _decisions(monkeypatch: pytest.MonkeyPatch) -> list[ScopeDecision]:
         decided.append(decision)
         return decision
 
-    monkeypatch.setattr(phase_answer, "decide_read_scope", record_read)
+    monkeypatch.setattr(definite_answer, "decide_read_scope", record_read)
     monkeypatch.setattr(scope_decision, "decide_scope", record)
     return decided
 
@@ -153,7 +155,7 @@ def _identities(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         minted.append(answer.spec_id)
         return answer
 
-    monkeypatch.setattr(phase_answer, "answer_identity", record)
+    monkeypatch.setattr(definite_answer, "answer_identity", record)
     monkeypatch.setattr(spec_build, "answer_identity", record)
     return minted
 
@@ -163,7 +165,7 @@ def _table_reads(monkeypatch: pytest.MonkeyPatch, *, refuse: bool) -> list[str]:
     for the buffered or eager read, `relaunch` for the streamed one. With `refuse`, any such
     read fails the request."""
     reads: list[str] = []
-    real = phase_answer._preview_reader
+    real = definite_answer._preview_reader
 
     class Reader:
         def __init__(self, reader: PreviewReader) -> None:
@@ -184,6 +186,7 @@ def _table_reads(monkeypatch: pytest.MonkeyPatch, *, refuse: bool) -> list[str]:
     def reader(state: ResolveState, read: PreviewRead) -> Reader:
         return Reader(real(state, read))
 
+    monkeypatch.setattr(definite_answer, "_preview_reader", reader)
     monkeypatch.setattr(phase_answer, "_preview_reader", reader)
     return reads
 
@@ -247,7 +250,7 @@ def test_the_preview_follows_the_scope_decided_for_the_finished_answer(
     single-table answer reads its table once, a composite its components."""
     streamed_composite(monkeypatch)
     reads = _table_reads(monkeypatch, refuse=False)
-    real = phase_answer._decide_answer_scope
+    real = definite_answer._decide_answer_scope
 
     def mismatched(*args: Any) -> ReadScope:
         scope = real(*args)
@@ -281,7 +284,7 @@ def test_a_raising_decision_for_the_finished_answer_keeps_it_as_a_single_table(
     answer, guarded as the early one is: a decision that raises there leaves the answer as
     one table that states no scope, and the error is logged."""
     streamed_composite(monkeypatch)
-    real = phase_answer._decide_answer_scope
+    real = definite_answer._decide_answer_scope
 
     def mismatched(*args: Any) -> ReadScope:
         scope = real(*args)
@@ -303,11 +306,11 @@ def test_a_raising_decision_for_the_finished_answer_keeps_it_as_a_single_table(
 
 
 def test_a_raising_decision_for_an_undecided_answer_keeps_it_as_a_single_table(monkeypatch, caplog):
-    """An answer judged with no decision (`phase_answer.finished_scope`) is decided there,
+    """An answer judged with no decision (`closing.finished_scope`) is decided there,
     guarded as every decision is: a decision that raises leaves the answer as one table that
     states no scope, and the error is logged."""
     streamed_composite(monkeypatch)
-    real = phase_answer.finished_scope
+    real = closing.finished_scope
 
     async def undecided(state: ResolveState, spec: Spec, **kwargs: Any) -> ScopeDecision | None:
         return await real(state, spec, **{**kwargs, "decision": None})
@@ -527,7 +530,7 @@ def test_a_composite_answer_probes_its_slot_options_on_every_door(monkeypatch, d
     The set is the one `test_a_candidates_survivor_minted_as_a_composite_reads_no_table_preview`
     reads."""
     probes: list[str] = []
-    for module in (phase_answer, candidate_options):
+    for module in (definite_answer, candidate_options):
         enrich = module._maybe_enrich_slot_options
 
         def recording(*args: Any, _enrich: Any = enrich, **kwargs: Any) -> Any:

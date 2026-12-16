@@ -72,6 +72,7 @@ from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.parts.assumptions import assumptions_for
 from dfo_apis.search.resolve.answer import (
+    definite_answer,
     phase_answer,
 )
 from dfo_apis.search.resolve.answer.candidates import (
@@ -1275,6 +1276,7 @@ def test_first_answer_matches_its_snapshot(scenario_id, monkeypatch, search_sett
     reads = _ObservationEntities()
     for module, label in (
         (phase_answer, "phase_answer"),
+        (definite_answer, "phase_answer"),
         (candidate_grounding, "candidate_grounding"),
         (phase_place_materialise, "phase_place_materialise"),
     ):

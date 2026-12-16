@@ -22,7 +22,7 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.spec.coverage import (
     CoverageExact,
 )
-from dfo_apis.search.resolve.answer import phase_answer as region_phase_answer
+from dfo_apis.search.resolve.answer import definite_answer
 from dfo_apis.search.resolve.grounding import materialise_step as region_materialise_step
 from dfo_apis.search.resolve.grounding.observations import dispatch as preview_dispatch
 from dfo_apis.search.retrieval.materialise.standard import standard_option_coverage
@@ -119,7 +119,7 @@ def test_include_observations_defaults_off_without_extra_fetches(monkeypatch):
     # Facet options read dated facets for every answer (`_maybe_build_facet_options`), so
     # they are stubbed out to count only what observations would add.
     monkeypatch.setattr(
-        region_phase_answer, "_maybe_build_facet_options", lambda *_args, **_kwargs: ([], None)
+        definite_answer, "_maybe_build_facet_options", lambda *_args, **_kwargs: ([], None)
     )
 
     class _CountingGraph(FakeGraph):

@@ -324,7 +324,7 @@ def test_a_set_whose_elected_reading_cannot_be_minted_fails_closed(
 ) -> None:
     """The donor reading, elected first, is read within the bilateral population, and its
     composite cannot be minted, so its rows have no label to stand under. The part fails
-    closed as the definite answer does (`phase_answer.failed_closed`), describing the
+    closed as the definite answer does (`closing.failed_closed`), describing the
     donor reading, and the recipient reading does not answer in its place."""
     mint = resubmit.composite_mint
 
@@ -385,7 +385,7 @@ def test_a_set_left_with_one_composite_reading_answers_it_as_its_resubmit_does(
 
     assert isinstance(part, DefinitePart), part
     # The finished answer is judged by the survivor's own reading
-    # (`phase_answer.finished_scope`), read within the population.
+    # (`closing.finished_scope`), read within the population.
     ((survivor, decision),) = survivors
     assert survivor is not None and survivor.table is not None
     # The result carries the decision its check returned, which the part states.
@@ -450,7 +450,7 @@ def test_a_survivor_no_scope_states_fails_closed_launching_no_task(
     """A survivor whose rows were read within the bilateral population but whose Spec is
     minted as the table, under a decision made for the composite, is stated by no scope. It
     is judged once, before anything of it launches (`candidate_collapse._assemble_definite`,
-    `phase_answer.finished_scope`), so it fails closed with no warning about it and no
+    `closing.finished_scope`), so it fails closed with no warning about it and no
     related read, option or preview of its own, and the related read started for the
     elected shape before grounding is cancelled: no_data `facet_not_available` stands in its
     place, describing the survivor (`ResolveState.no_data(candidate=)`), and the pass states
@@ -543,7 +543,7 @@ def test_a_survivor_that_fails_closed_raises_and_judges_nothing(
     survivor's answer raises an omitted currency and an option coverage warning, each with a
     departure fact, and is judged (`requirements.settle_answer`). Refused at its check, the
     part holds what it had raised and judged before the candidates were grounded
-    (`ResolveState.mark_answer`, `phase_answer.failed_closed`)."""
+    (`ResolveState.mark_answer`, `closing.failed_closed`)."""
     refuse_the_recipient_reading_s_mint(monkeypatch)
 
     async def refused(*_args: Any, **_kwargs: Any) -> None:

@@ -393,7 +393,7 @@ class RegionResult:
     # whose request posted scope entries or whose binders settled a scope axis. Its definite
     # part attaches it to its Spec. A part folded into a same-shape merge does not.
     scope_choices: PartScope | None = None
-    # The scope a fresh pass's definite answer states (`phase_answer.finished_scope`), which
+    # The scope a fresh pass's definite answer states (`closing.finished_scope`), which
     # each producer of one, `phase_answer._assemble_definite_answer` and
     # `candidate_collapse._assemble_definite`, includes from the check it makes before the
     # answer launches anything, and which `pipeline._with_scope_choices` states as

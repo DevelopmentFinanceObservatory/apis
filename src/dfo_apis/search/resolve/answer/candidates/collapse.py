@@ -76,12 +76,12 @@ from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import (
     refuse_unserved_quantity,
     serves_leg_quantity,
 )
-from dfo_apis.search.resolve.answer.composite_answer import CompositeRelaunch
-from dfo_apis.search.resolve.answer.phase_answer import (
+from dfo_apis.search.resolve.answer.closing import (
     component_reads,
     failed_closed,
     finished_scope,
 )
+from dfo_apis.search.resolve.answer.composite_answer import CompositeRelaunch
 from dfo_apis.search.resolve.answer.phase_shared import (
     UNIT_CONVERSION_REFUSALS,
     UnitConversionRefusal,
@@ -608,11 +608,11 @@ async def _assemble_definite(
     (`_Candidate.uncovered`), and each code and value requirement its answer leaves
     unmet.
 
-    The scope the survivor states is checked once (`phase_answer.finished_scope`), before
+    The scope the survivor states is checked once (`closing.finished_scope`), before
     its related read is awaited or any of its trailing tasks launch, and the result includes
     it (`RegionResult.scope_decision`). A survivor minted as a composite, or read within a
     composite's population, that no scope states answers no_data `facet_not_available`
-    (`phase_answer.failed_closed`), whose shape-derived fields describe the survivor
+    (`closing.failed_closed`), whose shape-derived fields describe the survivor
     (`ResolveState.no_data(candidate=)`): the part's warnings, departure facts,
     re-election warning and judgement are restored to `mark`, what it had raised and judged
     before the candidates were grounded (`assemble_candidates`), and the related read
@@ -648,7 +648,7 @@ async def _assemble_definite(
     # The survivor's scope was decided when its Spec was minted, under the reading its
     # read elected (`candidate_grounding._candidate_answer`), so a Spec minted as a composite
     # reads its preview per component and none of the table's. The survivor is judged by
-    # that reading once (`phase_answer.finished_scope`), before its related read, options or
+    # that reading once (`closing.finished_scope`), before its related read, options or
     # preview launch, and the result includes the decision for `pipeline._with_scope_choices`.
     # A survivor no scope states answers no_data in its place, describing it, with what it
     # raised dropped and the elected shape's related read cancelled.
@@ -1117,7 +1117,7 @@ async def assemble_candidates(
 
     # The answer is a candidate's from here: everything grounding and the collapse raise or
     # judge is the lone survivor's, which a survivor that fails closed restores
-    # (`_assemble_definite`, `phase_answer.failed_closed`). The ledger records each value
+    # (`_assemble_definite`, `closing.failed_closed`). The ledger records each value
     # the request's words name (`_record_unheld_values`) in `state.requirements`, which the
     # mark leaves alone, so that record stands.
     mark = state.mark_answer()

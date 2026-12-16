@@ -2251,7 +2251,7 @@ def test_a_part_that_refuses_for_an_unmet_requirement_reads_no_preview(
     answers: bool,
 ):
     """The answer phase judges the part's requirements before it launches the preview
-    (`phase_answer._gate_carve_out`), so a part that refuses `qualifier_not_bound` never
+    (`definite_answer._gate_carve_out`), so a part that refuses `qualifier_not_bound` never
     requests the preview read, and a part that answers requests it."""
     name_dataset(monkeypatch, provenance)
     reads: list[str] = []

@@ -1183,7 +1183,7 @@ class ResolveState:
     # The provider reading the elected shape's read elected before it read
     # (`reading.elect_reading`), set beside `mat_result` by
     # `phase_place_materialise._run_materialise_task`: the choice the definite answer's
-    # scope is built from (`phase_answer._decide_answer_scope`) and the composite's table read
+    # scope is built from (`definite_answer._decide_answer_scope`) and the composite's table read
     # the read read within. A stand-in whose read answers in place of the elected shape's
     # sets the reading its read elected
     # (`phase_place_materialise._reelect_zero_observation_sibling`). None where the part's
@@ -1191,7 +1191,7 @@ class ResolveState:
     reading: ReadingDecision | None = None
     # The composite the definite answer's Spec is minted as (`spec_build.build_spec`), with
     # the identity its rows were read for and the populations its roles were read within,
-    # set once the answer's check returns a decision (`phase_answer.finished_scope`).
+    # set once the answer's check returns a decision (`closing.finished_scope`).
     # A flagged match minted at its build includes its answer (`phase_shared.FlaggedMatch`).
     minted: MintedComposite | None = None
     # Shared warning list. Mutations here affect every stage that uses it.
@@ -1224,7 +1224,7 @@ class ResolveState:
     code_unit: IdentityFacetBinding | None = None
     # The twin cluster currency against which the elected read aligned its facets
     # (`phase_place_materialise._cluster_hold`), which the answer's identity binds
-    # (`phase_answer._cluster_currency_bindings`). None when no cluster currency constraint applied.
+    # (`definite_answer._cluster_currency_bindings`). None when no cluster currency constraint applied.
     cluster_currency: str | None = None
     bound_facet_axes: dict[str, FacetBasis] = field(default_factory=dict)
     unit_request_basis: dict[str, RequestBasis] | None = None

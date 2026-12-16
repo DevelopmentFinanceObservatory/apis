@@ -418,7 +418,7 @@ async def _elected_flagged_match(
     A match whose part read rows within a composite's population (`ResolveState.reading`)
     that no scope minting the composite states has no label for those rows to stand under,
     so it fails closed as the definite answer does (`reading.ReadScope`): the result
-    returned is no_data `facet_not_available` (`phase_answer.failed_closed`), which the
+    returned is no_data `facet_not_available` (`closing.failed_closed`), which the
     caller returns in place of its refusal, with what the match raised dropped. A match
     whose part read nothing labels no rows, so where its composite cannot be minted it is
     minted as none and the caller's refusal stands (`_flagged_scope`).
@@ -505,7 +505,7 @@ async def _elected_flagged_match(
     scoped = await asyncio.to_thread(_flagged_scope, state, answer)
     if scoped.decision is None and state.reading is not None:
         # Deferred: the answer phase imports this module.
-        from dfo_apis.search.resolve.answer.phase_answer import failed_closed
+        from dfo_apis.search.resolve.answer.closing import failed_closed
 
         return failed_closed(state, mark)
     minted = scoped.minted

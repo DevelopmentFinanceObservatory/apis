@@ -502,8 +502,8 @@ class ReadScope:
     one (`minted`), as `decide_read_scope` decides them. `decision` is None where the
     reading was read within a composite's population and no scope minting that composite
     could be decided, so its rows have no label to stand under, and every producer answers
-    no_data `facet_not_available` in its place (`phase_answer.failed_closed`): the definite
-    answer (`phase_answer._gather_definite_coverage`), each candidate
+    no_data `facet_not_available` in its place (`closing.failed_closed`): the definite
+    answer (`definite_answer._gather_definite_coverage`), each candidate
     (`candidate_grounding.ground_candidates`) and a flagged match
     (`phase_shared._elected_flagged_match`)."""
 
@@ -539,7 +539,7 @@ def decide_read_scope(
 ) -> ReadScope:
     """The scope of the reading `answer` names, whose read elected `reading`
     (`elect_at_read`), and the composite its Spec is minted as: the definite answer's
-    (`phase_answer._decide_answer_scope`), each candidate's
+    (`definite_answer._decide_answer_scope`), each candidate's
     (`candidate_grounding._candidate_answer`), each nearest-real suggestion's
     (`grounding._relaxed_binding_suggestion`) and a flagged match's
     (`phase_shared._elected_flagged_match`). `selection` has the part's scope entries and

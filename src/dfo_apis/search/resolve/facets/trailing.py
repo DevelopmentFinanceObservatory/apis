@@ -247,7 +247,7 @@ def passed_over_departure(
 ) -> tuple[Warning, DepartureFact] | None:
     """The disclosure that a member passed over in election shortened `settled`, for an
     answer a conversion's period then narrowed to `shown`, starting in `first_year`
-    (`phase_answer._over_conversion_period`): its `passed_over` fact over the years shown,
+    (`definite_answer._over_conversion_period`): its `passed_over` fact over the years shown,
     stating no data years, which the conversion's fact states. None where no member
     passed over shortened the span, or where `first_year` is not the settled span's first
     year, the year after the passed-over member's newest, since the conversion's tables

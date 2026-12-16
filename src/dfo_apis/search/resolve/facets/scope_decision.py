@@ -4,7 +4,7 @@ before its preview launches.
 The answer phase decides it once the answer's identity is known
 (`spec_build.answer_identity`), and the candidates path from its survivor's Spec, so an
 answer the binders settle as a composite reads no preview of the one table it resolved.
-The finished answer is checked against the decision once (`phase_answer.finished_scope`),
+The finished answer is checked against the decision once (`closing.finished_scope`),
 and the definite result includes the decision that check returns
 (`RegionResult.scope_decision`), which `pipeline._with_scope_choices` states. A finished
 answer no decision states is decided again from its Spec, which chooses nothing and fails

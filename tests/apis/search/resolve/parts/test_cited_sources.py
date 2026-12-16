@@ -16,6 +16,7 @@ import httpx
 import pytest
 
 import dfo_apis.search.resolve.answer.candidates.build.grounding as candidate_grounding
+import dfo_apis.search.resolve.answer.definite_answer as definite_answer
 import dfo_apis.search.resolve.answer.phase_answer as phase_answer
 import dfo_apis.search.resolve.resubmit.ground as promote_ground
 from dfo_apis.search.models.doors.request import (
@@ -142,9 +143,12 @@ class BindLLM:
         )
 
 
-def spy_plans(monkeypatch, module) -> list[ReadPlan | None]:
-    """Record the plan of every answer `module` filters (`facets.filter_answer`)."""
-    plans: list[ReadPlan | None] = []
+def spy_plans(
+    monkeypatch, module, plans: list[ReadPlan | None] | None = None
+) -> list[ReadPlan | None]:
+    """Record the plan of every answer `module` filters (`facets.filter_answer`), into `plans`
+    when given."""
+    plans = [] if plans is None else plans
     real = module.filter_answer
 
     def _filter_answer(*args, **kwargs):
@@ -412,6 +416,7 @@ def test_a_unit_request_cites_the_sources_its_plan_serves(
     when it alone does, although the unfiltered plan serves IDS."""
     case = DOLLAR_CASES[dollars]
     plans = spy_plans(monkeypatch, phase_answer)
+    spy_plans(monkeypatch, definite_answer, plans)
 
     result, _index = role_answer(
         monkeypatch,
@@ -536,6 +541,7 @@ def test_a_plan_serving_no_provenance_cites_nothing(
     the shorter `f9` from Alternative, which no plan elects: the role index lists that
     source and the answer does not cite it."""
     plans = spy_plans(monkeypatch, phase_answer)
+    spy_plans(monkeypatch, definite_answer, plans)
 
     result, _index = role_answer(
         monkeypatch,
@@ -569,6 +575,7 @@ def fertility(monkeypatch, *, time_text: str | None = None) -> tuple[Spec, ReadP
     """Kenya's fertility rate, which holds USD Source for 2018 to 2020 and EUR Source for
     2015 to 2016. Returns the answer and its plan."""
     plans = spy_plans(monkeypatch, phase_answer)
+    spy_plans(monkeypatch, definite_answer, plans)
     result = parsed.resolve_parsed(
         [parsed.fertility_kenya_part(time_text=time_text)],
         graph=parsed.graph_with_two_unit_facets_on_fertility_kenya(),
@@ -749,6 +756,7 @@ def test_a_two_place_resubmit_cites_the_source_its_first_answer_cites(monkeypatc
     source covering both places, and neither cites the Projections only Zeta holds, so the
     sentence and `resolved_sources` agree on both."""
     plans = spy_plans(monkeypatch, phase_answer)
+    spy_plans(monkeypatch, definite_answer, plans)
     first = _two_place_answer(_PROJECTION_AT_ZETA, places, None)
     assert first.status == "definite", (first.status, first.no_data_reason)
     assert plans and plans[0] is not None

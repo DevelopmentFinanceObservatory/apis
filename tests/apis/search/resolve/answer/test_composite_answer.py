@@ -59,6 +59,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.resolve.answer import (
     composite_answer,
+    definite_answer,
     phase_answer,
 )
 from dfo_apis.search.resolve.answer.composite_answer import (
@@ -482,7 +483,7 @@ def test_a_composite_states_modelled_values_exactly_when_a_component_read_contin
 
 
 def _narrowed_to(start: int, end: int) -> Any:
-    """`phase_answer._over_conversion_period` narrowing every answer to `start` to `end`, as a
+    """`definite_answer._over_conversion_period` narrowing every answer to `start` to `end`, as a
     unit request whose conversion tables cover those years alone narrows it
     (`_narrowed_to_period`)."""
 
@@ -492,7 +493,7 @@ def _narrowed_to(start: int, end: int) -> Any:
         period = ConversionPeriod(
             served=(_WINDOW[0], _WINDOW[-1]), years=(start, end), limited_by="exchange_rates"
         )
-        mat_result, filtered, _shown = phase_answer._narrowed_to_period(
+        mat_result, filtered, _shown = definite_answer._narrowed_to_period(
             state, mat_result, admission, period, requested=None
         )
         return mat_result, filtered
@@ -530,7 +531,7 @@ def test_an_unread_composite_resolves_the_component_its_narrowed_plan_cannot_sta
     components = _Components(first, estimated=False)
     monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", components)
     if narrowing == "conversion-period":
-        monkeypatch.setattr(phase_answer, "_over_conversion_period", _narrowed_to(2016, 2019))
+        monkeypatch.setattr(definite_answer, "_over_conversion_period", _narrowed_to(2016, 2019))
         request = _fresh()
     else:
         document = first.definition.identity.model_dump(mode="json", exclude_none=True)
@@ -1060,7 +1061,7 @@ def test_the_answer_s_composite_facts_read_the_catalogue_the_preview_reads(monke
         return mint(identity, coverage=coverage, **kwargs)
 
     monkeypatch.setattr(resubmit, "composite_mint", recording)
-    decide = phase_answer._decide_answer_scope
+    decide = definite_answer._decide_answer_scope
 
     def narrowed_decide(*args: Any, **kwargs: Any) -> Any:
         with scoped_reads(frozenset({provider._CRS, provider._IMPUTED})):

@@ -210,7 +210,7 @@ class PreviewRead:
     request-form unit, the elected unit selections and the years the preview reads rows in
     (`years`, None for the plan's years; `fetch._build_observations`). Every field is
     required, so a path that builds one cannot leave an input out. A fresh answer builds it once
-    (`phase_answer._start_assemble_definite`), a resubmit once (`promote_finalize`), and the
+    (`definite_answer._start_assemble_definite`), a resubmit once (`promote_finalize`), and the
     part memo stores it with the region (`RegionResult.preview_read`). `PreviewReader`
     binds it to one request's clients."""
 

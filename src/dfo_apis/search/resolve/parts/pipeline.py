@@ -842,7 +842,7 @@ def _with_scope_choices(result: RegionResult) -> RegionResult:
     the scope decision it includes (`RegionResult.scope_decision`). Both producers of a
     definite answer, `phase_answer._assemble_definite_answer` and
     `candidate_collapse._assemble_definite`, check that decision once before the answer
-    launches anything (`phase_answer.finished_scope`), answer no_data where none states the
+    launches anything (`closing.finished_scope`), answer no_data where none states the
     Spec, and include the one they checked. A definite result including none is a producer's
     fault and raises `TypeError`. A result that is not definite states none and is returned
     as it is.

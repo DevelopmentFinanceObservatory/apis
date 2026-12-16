@@ -25,6 +25,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.answer import (
+    definite_answer,
     phase_answer,
 )
 from dfo_apis.search.resolve.answer.candidates import (
@@ -1021,6 +1022,7 @@ def test_placeless_sibling_reelects_over_its_own_default_scope(monkeypatch):
         return entities_read, warning
 
     monkeypatch.setattr(phase_answer, "_observation_entities", recording_observation_entities)
+    monkeypatch.setattr(definite_answer, "_observation_entities", recording_observation_entities)
     result = _run_placeless(_SIBLING_OBS)
 
     assert result.status == "definite", result

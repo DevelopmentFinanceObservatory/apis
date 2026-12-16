@@ -19,7 +19,7 @@ import pytest
 
 from dfo_apis.search.models.terms.identity import IdentityFacetValueRequest, IdentityUnitRequest
 from dfo_apis.search.resolve.answer.candidates.build.options import _candidate_facet_probe
-from dfo_apis.search.resolve.answer.phase_answer import _answer_facet_probe
+from dfo_apis.search.resolve.answer.definite_answer import _answer_facet_probe
 from dfo_apis.search.resolve.options.coverage import _facet_options
 from dfo_apis.search.resolve.records.facet_probe import FacetProbe
 from dfo_apis.search.resolve.resubmit.finalize import _promote_facet_probe

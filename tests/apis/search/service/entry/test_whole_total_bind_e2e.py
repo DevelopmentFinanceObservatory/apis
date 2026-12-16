@@ -73,9 +73,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.scope_window import ScopeWindowSettings
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity, ExtractedOperation
 from dfo_apis.search.reading.words.role_text import DoorRole
-from dfo_apis.search.resolve.answer import (
-    phase_answer,
-)
+from dfo_apis.search.resolve.answer import definite_answer
 from dfo_apis.search.resolve.answer.candidates import (
     collapse as candidate_collapse,
 )
@@ -4181,12 +4179,12 @@ def test_a_trailing_ask_naming_all_recipients_reads_them_whole_as_its_resubmit_d
     _with_recipients_marker(monkeypatch, (1984, 2024))
     _in_2026(monkeypatch)
     coverage(monkeypatch, years=tuple(range(1960, 2025)))
-    settle = phase_answer.settle_trailing
+    settle = trailing_module.settle_trailing
 
     def passed_over_in_1989(mat, filtered, **kwargs):
         return settle(dataclasses.replace(mat, passed_over_newest_year=1989), filtered, **kwargs)
 
-    monkeypatch.setattr(phase_answer, "settle_trailing", passed_over_in_1989)
+    monkeypatch.setattr(definite_answer, "settle_trailing", passed_over_in_1989)
 
     ask = _part(
         _resolve({"entities": _ALL_RECIPIENTS_NAMED, "time": "last 45 years", "variable": VARIABLE})

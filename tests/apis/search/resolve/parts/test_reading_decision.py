@@ -35,7 +35,9 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
 )
+from dfo_apis.search.resolve.answer import closing as answer_closing
 from dfo_apis.search.resolve.answer import (
+    definite_answer,
     phase_answer,
     reading,
 )
@@ -443,7 +445,7 @@ def _decided_as_the_table(monkeypatch: pytest.MonkeyPatch, *, spec_id: str | Non
     """The answer phase's scope from here on compiles no composite and mints none, so the
     finished answer is the table's Spec. The decision is made for another answer, or, with
     `spec_id` None, for the answer itself, the table's Spec (`ReadScope.answer`)."""
-    decide = phase_answer._decide_answer_scope
+    decide = definite_answer._decide_answer_scope
 
     def as_table(*args: Any) -> Any:
         scope = decide(*args)
@@ -548,7 +550,7 @@ def test_a_finished_answer_that_fails_closed_raises_and_judges_nothing(
     the composite rewords `role_scope_defaulted` to count the composite's parties
     (`CompositeMint.role_scope_warnings`), and the carve-outs judge the answer
     (`requirements.settle_answer`). Refused at its check, the part holds what it had raised
-    and judged before grounding (`ResolveState.mark_answer`, `phase_answer.failed_closed`)."""
+    and judged before grounding (`ResolveState.mark_answer`, `closing.failed_closed`)."""
 
     async def refused(*_args: Any, **_kwargs: Any) -> None:
         return None
@@ -574,7 +576,7 @@ def test_a_finished_answer_that_fails_closed_raises_and_judges_nothing(
 
     monkeypatch.setattr(phase_answer, "_assemble_definite_answer", assembling)
     closed: list[Any] = []
-    close = phase_answer.failed_closed
+    close = answer_closing.failed_closed
 
     def closing(state: Any, *args: Any, **kwargs: Any) -> Any:
         held["check"] = holding(state)
@@ -582,6 +584,7 @@ def test_a_finished_answer_that_fails_closed_raises_and_judges_nothing(
         closed.append((result, state.judgement))
         return result
 
+    monkeypatch.setattr(definite_answer, "failed_closed", closing)
     monkeypatch.setattr(phase_answer, "failed_closed", closing)
 
     offline_resolve(
@@ -610,7 +613,7 @@ def test_a_finished_answer_is_judged_by_the_reading_its_own_rows_were_read_under
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A finished answer is judged by the reading its own rows were read under (the
-    `reading` its producer passes `phase_answer.finished_scope`), which on the candidates
+    `reading` its producer passes `closing.finished_scope`), which on the candidates
     path is the survivor's, not the elected shape's (`ResolveState.reading`). Here the
     elected shape read the whole table and the answer's rows were read within the bilateral
     population. Not minted as the composite and stated by no decision, it fails closed,
@@ -624,7 +627,7 @@ def test_a_finished_answer_is_judged_by_the_reading_its_own_rows_were_read_under
 
     monkeypatch.setattr(pipeline, "_with_composite_preview", capture)
     readings: list[Any] = []
-    finished = phase_answer.finished_scope
+    finished = answer_closing.finished_scope
 
     async def judged(*args: Any, reading: Any, **kwargs: Any) -> Any:
         readings.append(reading)
@@ -642,7 +645,7 @@ def test_a_finished_answer_is_judged_by_the_reading_its_own_rows_were_read_under
     degraded = _degraded(monkeypatch, scope_decision)
 
     decision = asyncio.run(
-        phase_answer.finished_scope(
+        answer_closing.finished_scope(
             state, result.spec, decision=None, minted=None, reading=answer_reading
         )
     )
@@ -682,7 +685,7 @@ def test_a_definite_answer_carries_the_scope_decision_it_states(
 
 
 def _narrowed(start: int, end: int) -> Any:
-    """`phase_answer._over_conversion_period` narrowing every answer to `start` to `end`, as
+    """`definite_answer._over_conversion_period` narrowing every answer to `start` to `end`, as
     a conversion whose tables cover those years alone narrows it (`_narrowed_to_period`)."""
 
     def over_period(
@@ -693,7 +696,7 @@ def _narrowed(start: int, end: int) -> Any:
             years=(start, end),
             limited_by="exchange_rates",
         )
-        mat_result, filtered, _shown = phase_answer._narrowed_to_period(
+        mat_result, filtered, _shown = definite_answer._narrowed_to_period(
             state, mat_result, admission, period, requested=None
         )
         return mat_result, filtered
@@ -726,7 +729,7 @@ def test_a_latest_request_narrowed_to_a_range_keeps_the_reading_it_read(
     the reading it read. Where the range would have read the composite the latest year
     withheld, it says so, and no fault is logged."""
     sdmx = ragged(monkeypatch, years)
-    monkeypatch.setattr(phase_answer, "_over_conversion_period", _narrowed(2018, 2020))
+    monkeypatch.setattr(definite_answer, "_over_conversion_period", _narrowed(2018, 2020))
     (parsed,) = SCENARIOS["H6"]().input.parts
     request = SCENARIOS["H6"]().model_copy(deep=True)
     request.input.parts[0] = parsed.model_copy(update={"time_text": "latest"})

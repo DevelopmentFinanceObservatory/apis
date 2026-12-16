@@ -1,6 +1,6 @@
 """A conversion that omits rows settles the window's opt-in again (`facets.plan_answer`), and
 every door takes the settled request back, so the identity states the opt-in of the answer
-it serves: a fresh request (`phase_answer._install_filtered_answer`), a resubmit
+it serves: a fresh request (`definite_answer._install_filtered_answer`), a resubmit
 (`promote_ground._convert_narrowed_answer`) and each candidate
 (`candidate_grounding._prepare_candidate_context`)."""
 
@@ -14,7 +14,7 @@ from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.resolve.answer import phase_answer
+from dfo_apis.search.resolve.answer import definite_answer
 from dfo_apis.search.resolve.answer.candidates.build import grounding as candidate_grounding
 from dfo_apis.search.resolve.answer.candidates.build.alternates import _Candidate
 from dfo_apis.search.resolve.answer.candidates.build.grounding import _CandidateConversion
@@ -60,7 +60,7 @@ def test_a_fresh_request_states_the_converted_answers_request() -> None:
     state = fresh_state()
     state.date_request = _OPTED_IN
 
-    phase_answer._install_filtered_answer(state, _mat(), _answer(_SETTLED))
+    definite_answer._install_filtered_answer(state, _mat(), _answer(_SETTLED))
 
     assert state.date_request == _SETTLED
 
