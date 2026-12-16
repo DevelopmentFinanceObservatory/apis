@@ -9,6 +9,11 @@ from dfo_apis.search.runtime.durable_memo import Memo, MemoRequest
 from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.provider import GraphGeneration
+from dfo_data_tools.platform.generation.source import (
+    GenerationReadResult,
+    GenerationSourceError,
+)
 from dfo_data_tools.platform.telemetry.request_metrics import RequestMetrics, current_metrics
 from tests.apis.search.test_response_cache_e2e import QUERY_A, _SeededLLM, make_request
 from tests.apis.search.test_response_cache_e2e import _run as run_resolve
@@ -440,6 +445,114 @@ def test_cancelled_lookup_is_not_a_completed_miss():
             current_metrics.reset(token)
 
     asyncio.run(run())
+
+
+class _Release:
+    """A release pointer that stays on `rev-a`."""
+
+    def request_revision(self) -> str:
+        return "rev-a"
+
+    def before_serve(self, callback):
+        return lambda: None
+
+    def on_swap(self, callback):
+        return lambda: None
+
+
+class _Mixer:
+    def __init__(self, token: str | None) -> None:
+        self.token = token
+
+    def read(self) -> GenerationReadResult:
+        if self.token is None:
+            raise GenerationSourceError("unreachable")
+        return GenerationReadResult(token=self.token)
+
+
+def _following_release(mixer: _Mixer) -> GraphGeneration:
+    generation = GraphGeneration(source=mixer, release=_Release(), clock=lambda: 0.0)
+    generation.refresh_now()
+    return generation
+
+
+@pytest.mark.parametrize(
+    ("live", "admitted"),
+    [("rev-a", True), ("rev-a+rev-b", False), ("rev-b", False), (None, False)],
+    ids=["matched", "split", "changed", "unknown"],
+)
+def test_a_stamp_following_the_release_admits_the_memo_only_while_the_mixer_serves_it(
+    live, admitted
+):
+    rows = Rows()
+    generation = _following_release(_Mixer(live))
+    assert generation.stamp().token == "rev-a"
+
+    def calls():
+        cache = ResponseCache()
+        cache.durable = Memo(rows)
+        llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+        metrics = RequestMetrics()
+        token = current_metrics.set(metrics)
+        try:
+            run_resolve(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
+        finally:
+            current_metrics.reset(token)
+        return len(llm.extraction_seeds), metrics.fields.get("memo_result")
+
+    if admitted:
+        assert calls() == (2, "miss")
+        assert rows.writes
+        assert calls() == (0, "hit")
+    else:
+        # A refused admission looks nothing up.
+        assert calls() == calls() == (2, None)
+        assert not rows.writes
+
+
+def test_a_mixer_change_under_an_unchanged_release_prevents_publication():
+    mixer = _Mixer("rev-a")
+    generation = _following_release(mixer)
+
+    class Advancing(_SeededLLM):
+        async def generate_structured(self, *, prompt, system, schema):
+            mixer.token = "rev-b"
+            generation.refresh_now()
+            return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+
+    rows = Rows()
+    cache = ResponseCache()
+    cache.durable = Memo(rows)
+    llm = Advancing(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+    result = run_resolve(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
+    assert result.status == "definite"
+    assert generation.stamp().token == "rev-a"
+    assert not rows.writes and not cache.stats().entries
+
+
+def test_a_mixer_change_after_lookup_refuses_the_stored_answer():
+    mixer = _Mixer("rev-a")
+    generation = _following_release(mixer)
+    rows = Rows()
+
+    def calls(memo):
+        cache = ResponseCache()
+        cache.durable = memo
+        llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+        run_resolve(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
+        return len(llm.extraction_seeds)
+
+    assert calls(Memo(rows)) == 2
+
+    class Moving(Rows):
+        async def candidates(self, keys):
+            mixer.token = "rev-b"
+            generation.refresh_now()
+            return await rows.candidates(keys)
+
+    moving = Moving()
+    moving.put = rows.put
+    assert calls(Memo(moving)) == 2
 
 
 def test_injected_engine_pin_controls_answers_and_readings():

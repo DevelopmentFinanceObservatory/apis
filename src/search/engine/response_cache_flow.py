@@ -74,7 +74,7 @@ from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
-from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION, GraphGeneration
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
@@ -255,6 +255,13 @@ class _Final:
         if isinstance(self.entry, tuple):
             return to_bundle(self.entry)
         return to_entry(self.entry)
+
+
+def _mixer_verified(generation: GenerationProvider) -> bool:
+    """Whether the live mixer serves the revision `generation`'s stamp names. A stamp that
+    follows the release names the bound release's revision, which the mixer a materialise
+    read reaches need not serve. A polled stamp names the mixer read itself."""
+    return not isinstance(generation, GraphGeneration) or generation.mixer_serves_release()
 
 
 def _folded(text: str) -> str:
@@ -448,6 +455,7 @@ class CacheScope:
                 memo_scope(self._scope, route=request.input.studio_routing),
                 query=request.input.query,
                 today=today,
+                mixer_verified=_mixer_verified(self._generation),
             )
             if self.durable is not None:
                 self.active = True
@@ -536,7 +544,9 @@ class CacheScope:
         """
         if self.durable is not None:
             value = await self.durable.load()
-            if self._generation.stamp().key != self._stamp.key:
+            if self._generation.stamp().key != self._stamp.key or not _mixer_verified(
+                self._generation
+            ):
                 self.durable.failed = True
                 return None
             assert self._scope is not None
@@ -927,7 +937,9 @@ class CacheScope:
         absent from the key (`_unkeyed_words`). Entry lifetime comes from the
         generation stamp captured before lookup.
         """
-        if self.durable is not None and self._generation.stamp().key != self._stamp.key:
+        if self.durable is not None and (
+            self._generation.stamp().key != self._stamp.key or not _mixer_verified(self._generation)
+        ):
             self.durable.failed = True
             await self._abandon_leases()
         answer = None

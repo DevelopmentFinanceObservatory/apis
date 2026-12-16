@@ -5,6 +5,7 @@ registered caches, and no stamp or staleness check reads the Cloud Run Admin API
 from __future__ import annotations
 
 import asyncio
+import time
 from pathlib import Path
 
 import httpx
@@ -199,3 +200,64 @@ def test_a_reload_registered_after_release_serve_reads_the_new_release(
 
     assert captured == (["rev-b"] if after_release_serve else ["rev-a"])
     generation.close()
+
+
+@pytest.mark.unbound_release
+@pytest.mark.parametrize(
+    ("live", "serves"),
+    [("rev-a", True), ("rev-a+rev-b", False), ("rev-b", False), (None, False)],
+    ids=["matched", "split", "changed", "unknown"],
+)
+def test_the_mixer_serves_the_release_only_when_a_fresh_read_names_its_revision_alone(
+    tmp_path: Path, live: str | None, serves: bool
+) -> None:
+    """The pointer stays on the rev-a release while the live mixer read varies."""
+    root = (tmp_path / "releases").as_uri()
+    build_test_release(root, tables=sample_tables(), dc_serving_revision="rev-a")
+    releases = ServedRevisions(ReleaseService(uri=root, local_dir=tmp_path / "local"))
+    mixer = _Mixer(live or "rev-a")
+    clock = _Clock()
+    generation = GraphGeneration(source=mixer.source(), release=releases, clock=clock)
+    if live is not None:
+        generation.refresh_now()
+
+    assert generation.stamp().token == "rev-a"
+    assert generation.mixer_serves_release() is serves
+    generation.close()
+
+
+@pytest.mark.unbound_release
+def test_a_read_older_than_the_staleness_rule_cannot_verify_the_mixer(tmp_path: Path) -> None:
+    root = (tmp_path / "releases").as_uri()
+    build_test_release(root, tables=sample_tables(), dc_serving_revision="rev-a")
+    releases = ServedRevisions(ReleaseService(uri=root, local_dir=tmp_path / "local"))
+    mixer = _Mixer("rev-a")
+    clock = _Clock()
+    generation = GraphGeneration(source=mixer.source(), release=releases, clock=clock)
+    generation.refresh_now()
+    assert generation.mixer_serves_release()
+    assert mixer.reads == 1
+
+    # The read ages past the staleness rule: the check refuses and starts the next poll.
+    clock.now += 600.0
+    assert not generation.mixer_serves_release()
+    for _ in range(200):
+        if generation.mixer_token() is not None:
+            break
+        time.sleep(0.01)
+    assert mixer.reads == 2
+    assert generation.mixer_serves_release()
+    generation.close()
+
+
+def test_without_a_release_the_polled_stamp_is_the_mixer_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With `DFO_GRAPH_GENERATION_FOLLOWS_RELEASE` off, as by default, the check adds nothing
+    to the stamp's own token rules."""
+    monkeypatch.delenv("DFO_GRAPH_GENERATION_FOLLOWS_RELEASE", raising=False)
+    assert config_module.GraphGenerationSettings().generation_follows_release is False
+    generation = GraphGeneration(source=_Mixer("rev-a+rev-b").source(), clock=_Clock())
+    generation.refresh_now()
+    assert generation.stamp().token == "rev-a+rev-b"
+    assert generation.mixer_serves_release()
