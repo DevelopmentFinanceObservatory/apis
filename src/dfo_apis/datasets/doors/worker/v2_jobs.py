@@ -317,6 +317,30 @@ def period_gone_problem(problem: Mapping[str, object], *, dataset_id: str) -> Ma
     }
 
 
+def _derived_period_gone(
+    problem: Mapping[str, object],
+    *,
+    definition: Mapping[str, Any],
+    input_name: str | None,
+    dataset_id: str,
+) -> Mapping[str, object]:
+    """The problem a derived job stores when an input's recorded period is gone. A derived
+    dataset that follows the input reads its current data on a plain request, so its `next`
+    is its own versions request. One whose definition fixes the input's version meets the
+    same refusal on any build, so it has no `next` and its detail says the definition must
+    change."""
+    value = definition.get("inputs", {}).get(input_name) if input_name is not None else None
+    if isinstance(value, str):
+        return period_gone_problem(problem, dataset_id=dataset_id)
+    return {
+        **{key: item for key, item in problem.items() if key != "next"},
+        "detail": (
+            "An input version this dataset's definition fixes no longer reproduces upstream; "
+            "the definition must name another version."
+        ),
+    }
+
+
 def is_period_gone(problem: Mapping[str, object]) -> bool:
     """Whether `problem` is one `period_gone_problem` made."""
     return problem.get("code") == "version_replaced" and problem.get("cause") == PERIOD_GONE_CAUSE
@@ -501,9 +525,10 @@ class InputBuildFailed(Exception):
     """An input's build ended without a version the derived build can read. `problem` is the
     problem the derived job fails with."""
 
-    def __init__(self, problem: Mapping[str, object]) -> None:
+    def __init__(self, problem: Mapping[str, object], *, input_name: str | None = None) -> None:
         super().__init__(problem.get("detail"))
         self.problem = problem
+        self.input_name = input_name
 
 
 class InputBuilding(Exception):
@@ -555,9 +580,9 @@ def _derived_outcome(
     except InputBuildFailed as failed:
         problem = failed.problem
         if is_period_gone(problem):
-            # The input's `next` names the input; the derived dataset's caller asks for the
-            # derived dataset's own current data.
-            problem = period_gone_problem(problem, dataset_id=job.dataset)
+            problem = _derived_period_gone(
+                problem, definition=definition, input_name=failed.input_name, dataset_id=job.dataset
+            )
         job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return None
     except InputBuilding as building:
@@ -669,14 +694,18 @@ def _recorded_versions(
     for name, row in sorted(rows.items()):
         if row is None:
             raise InputBuildFailed(VERSION_GONE)
-        versions[name] = _fixed_version(
-            name,
-            {"dataset": row.dataset_id, "version": row.version_id},
-            job=job,
-            job_store=job_store,
-            deps=deps,
-            services=services,
-        )
+        try:
+            versions[name] = _fixed_version(
+                name,
+                {"dataset": row.dataset_id, "version": row.version_id},
+                job=job,
+                job_store=job_store,
+                deps=deps,
+                services=services,
+            )
+        except InputBuildFailed as failed:
+            failed.input_name = name
+            raise
     return versions
 
 
@@ -696,14 +725,18 @@ def input_versions(
     """
     versions: dict[str, InputVersion] = {}
     for name, value in sorted(definition["inputs"].items()):
-        if isinstance(value, str):
-            versions[name] = _followed_version(
-                value, job=job, job_store=job_store, deps=deps, services=services
-            )
-        else:
-            versions[name] = _fixed_version(
-                name, value, job=job, job_store=job_store, deps=deps, services=services
-            )
+        try:
+            if isinstance(value, str):
+                versions[name] = _followed_version(
+                    value, job=job, job_store=job_store, deps=deps, services=services
+                )
+            else:
+                versions[name] = _fixed_version(
+                    name, value, job=job, job_store=job_store, deps=deps, services=services
+                )
+        except InputBuildFailed as failed:
+            failed.input_name = name
+            raise
     return versions
 
 

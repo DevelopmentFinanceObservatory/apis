@@ -371,12 +371,22 @@ def test_a_derived_rebuild_names_its_own_versions_request_when_an_input_period_i
     assert [request["href"] for request in rebased["next"]] == ["/v2/datasets/ds_derived/versions"]  # ty: ignore[invalid-argument-type, not-subscriptable]
 
 
-def test_a_derived_job_fails_with_its_own_next_when_an_input_period_is_gone(monkeypatch):
-    """The derived job's stored problem names the derived dataset's versions request."""
+@pytest.mark.parametrize(
+    ("value", "href"),
+    [
+        pytest.param("ds_input", "/v2/datasets/ds_derived/versions", id="follows"),
+        pytest.param({"dataset": "ds_input", "version": "cv_1"}, None, id="fixes"),
+    ],
+)
+def test_a_derived_job_ends_the_input_period_refusal_where_its_definition_allows(
+    monkeypatch, value, href
+):
+    """A derived dataset that follows the input names its own versions request. One that
+    fixes the input's version has no `next`, which a plain build would only meet again."""
     from dfo_apis.datasets.doors.worker import v2_jobs
 
     def input_gone(*_args, **_kwargs):
-        raise v2_jobs.InputBuildFailed(_gone_problem("ds_input"))
+        raise v2_jobs.InputBuildFailed(_gone_problem("ds_input"), input_name="a")
 
     monkeypatch.setattr(v2_jobs, "_estimated_inputs", lambda *_: {})
     monkeypatch.setattr(
@@ -389,7 +399,7 @@ def test_a_derived_job_fails_with_its_own_next_when_an_input_period_is_gone(monk
 
     outcome = v2_jobs._derived_outcome(
         job,  # ty: ignore[invalid-argument-type]
-        {},
+        {"inputs": {"a": value}},
         recorded=object(),  # ty: ignore[invalid-argument-type]
         job_store=jobs,  # ty: ignore[invalid-argument-type]
         deps=None,  # ty: ignore[invalid-argument-type]
@@ -401,7 +411,12 @@ def test_a_derived_job_fails_with_its_own_next_when_an_input_period_is_gone(monk
 
     (problem,) = jobs.problems
     assert outcome is None
-    assert [request["href"] for request in problem["next"]] == ["/v2/datasets/ds_derived/versions"]  # ty: ignore[invalid-argument-type, not-subscriptable]
+    assert (problem["code"], problem["action"]) == ("version_replaced", "fix")
+    if href is None:
+        assert "next" not in problem
+        assert "definition must name another version" in str(problem["detail"])
+    else:
+        assert [request["href"] for request in problem["next"]] == [href]  # ty: ignore[invalid-argument-type, not-subscriptable]
 
 
 @dataclass(frozen=True)
@@ -474,6 +489,18 @@ def test_a_rebuild_pins_the_latest_year_its_statvar_recorded(window, recorded, p
         {"latest_years": [recorded]},
     )
     assert (rebuilt.window.pinned_year, rebuilt.window.pinned_period) == pinned
+
+
+def test_a_statvar_that_served_nothing_and_elected_no_year_is_marked_unserved() -> None:
+    """A read with no coverage elects no year and, serving nothing, has none to pin. It is
+    still marked, so a rebuild that now reads rows for it refuses."""
+    (rebuilt,) = under_recorded_periods(
+        [_StatVarRequest("dcid:A", RequestedWindow("latest"))],  # ty: ignore[invalid-argument-type]
+        {"latest_years": [{"stat_var": "dcid:A", "elected": None, "served": None}]},
+    )
+
+    window = rebuilt.window
+    assert (window.pinned_year, window.pinned_period, window.pinned_unserved) == (None, None, True)
 
 
 def test_a_statvar_that_served_nothing_pins_the_year_its_group_served() -> None:
