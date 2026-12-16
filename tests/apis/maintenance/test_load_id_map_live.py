@@ -19,6 +19,7 @@ from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.recipes.forms import FROZEN_MARK
 from dfo_apis.datasets.analysis.runner.answers import evaluation_recipe
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.analysis.runner.requests import AnalysisBounds
 from dfo_apis.datasets.identities.import_v1 import Reference
 from dfo_apis.maintenance import upkeep
 from dfo_apis.maintenance.cli import main
@@ -371,11 +372,30 @@ def _proved(
         "inputs": {"in0": base},
         "steps": [{"as": "step0", "op": "rank", "input": "in0", "by": "value"}],
     }
-    derived_id, canonical = prepare_definition(derive, rules=rules)
-    derived = json.loads(canonical)
+    derived_id, _ = prepare_definition(derive, rules=rules)
     source = StoredVersions(
         store=store, reads=rig.runtime.build_services.reads, groupby_index=rig.deps.code_index
     )
+    recipe, ops_id, ocv = _record(store, source, derive, head=head, rules=rules)
+    _OPS_OF["recipe"] = ops_id
+    _OPS_OF["sibling"] = ops_id
+    prover = OpsProver(store=store, source=source, release=release, rules=rules)
+    body = recipe.stored_body()
+    return _Proved(rig, prover, ops_id, ocv, derived_id, head, body, recipe.normal_form_hash)
+
+
+def _record(
+    store: LiveDatasetStore,
+    source: StoredVersions,
+    derive: dict[str, Any],
+    *,
+    head: str,
+    rules: Any,
+) -> tuple[Any, str, str]:
+    """Compute the derived definition `derive` over its inputs at `head` with the analysis
+    runner, and store the recipe it records as the one recipe of its `ops_` frame. Return the
+    recipe, the `ops_` id and the frame's content version."""
+    derived = json.loads(prepare_definition(derive, rules=rules)[1])
     with store.transaction() as tx:
         lines = input_lines(tx, derived)
     computed = compute_analysis(
@@ -392,8 +412,6 @@ def _proved(
     recipe = evaluation_recipe(computed.evaluation, computed.roots)
     frame = computed.evaluation.tree["frame"]
     ops_id, ocv = frame["spec_id"], frame["content_version"]
-    _OPS_OF["recipe"] = ops_id
-    _OPS_OF["sibling"] = ops_id
     _sql(
         "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
         "schema_version, immutable_body, recorded_at, prepared_at, definition, coverage, "
@@ -411,10 +429,7 @@ def _proved(
         recipe.replay_key,
         json.dumps(recipe.stored_body()),
     )
-
-    prover = OpsProver(store=store, source=source, release=release, rules=rules)
-    body = recipe.stored_body()
-    return _Proved(rig, prover, ops_id, ocv, derived_id, head, body, recipe.normal_form_hash)
+    return recipe, ops_id, ocv
 
 
 def _store_recipe(proved: _Proved, *, content_version: str, body: dict[str, Any]) -> None:
@@ -579,3 +594,50 @@ def test_a_proof_naming_a_gone_dataset_other_than_the_one_proven_now_stays_unpro
         )
         == []
     )
+
+
+@_live
+def test_a_recipe_over_the_analysis_ceiling_is_unproven_and_the_batch_goes_on(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    proved = _proved(store, tmp_path, monkeypatch, request)
+    base = _sql("SELECT dataset_id FROM datasets.v2_version WHERE id = %s", proved.head)[0][0]
+    # A rank of a rank has one node more than the one rank, which a ceiling of three admits.
+    twice = {
+        "identity_version": 2,
+        "inputs": {"in0": base},
+        "steps": [
+            {"as": "step0", "op": "rank", "input": "in0", "by": "value", "limit": 3},
+            {"as": "step1", "op": "rank", "input": "step0", "by": "value"},
+        ],
+    }
+    _, wide_id, _ = _record(
+        store, proved.prover.source, twice, head=proved.head, rules=proved.prover.rules
+    )
+    bounds = AnalysisBounds(max_nodes=3)
+    prover = OpsProver(
+        store=store,
+        source=proved.prover.source,
+        release=proved.prover.release,
+        rules=proved.prover.rules,
+        compute=lambda request, source: (
+            compute_analysis(request, source=source, bounds=bounds).output_digest
+        ),
+    )
+
+    outcomes = prove_ops(
+        prover,
+        [
+            Reference(key="wide", spec_id=wide_id, definition=None),
+            Reference(key="recipe", spec_id=proved.ops_id, definition=None),
+        ],
+    )
+
+    assert outcomes == {
+        "wide": {"status": "held", "reason": "over_ceiling"},
+        "recipe": {
+            "status": "publishable",
+            "support": "rows_equal",
+            "candidate": proved.derived_id,
+        },
+    }
