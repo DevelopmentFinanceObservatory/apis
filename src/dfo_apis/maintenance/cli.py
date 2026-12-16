@@ -102,10 +102,11 @@ head versions, must give one output digest (check 2). It registers each proven d
 writes one `datasets.ops_proof` row per normal form, building and publishing nothing, prints
 the outcomes as a rehearsal report for `scripts/identity_pilot.py --ops-outcomes`, and writes
 one `datasets_ops_proved` line with the count of each outcome. No proof is reused from an
-earlier run. `--map` also writes the `ops` mapping of each proven `ops_` id, kind `ops` and
-support `rows_equal`, in a transaction that locks its recipes and confirms they are the ones
-the run proved (`ops_proof.write_redirects`), names what each write did in the report's
-`redirects` and the line's counts, and exits 1 when a proven id is left without its redirect.
+earlier run. `--map` also writes the `ops` mapping of each proven `ops_` id whose every reference
+has no option or a rendering, kind `ops` and support
+`rows_equal`, in a transaction that locks its recipes and confirms they are the ones the run
+proved (`ops_proof.write_redirects`). It names what each write did, or `held`, in the
+report's `redirects` and the line's counts, and exits 1 when a write is refused.
 `--dry-run` reads recipes only,
 writes nothing, and writes one `datasets_ops_counted` line: the referenced `ops_` ids, how many
 have a `Replayable` recipe, how many of those decompile, and the reasons of the rest. It reads

@@ -68,7 +68,13 @@ from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_analysis_engine.spec.recipe import derived_nodes, rolling_places
+from dfo_analysis_engine.spec.op_spec import ParameterInvalid
+from dfo_analysis_engine.spec.recipe import (
+    derived_nodes,
+    normal_form,
+    normal_form_hash,
+    rolling_places,
+)
 from dfo_apis.datasets.analysis.builds.build import (
     InputUnreadable,
     StoredVersions,
@@ -133,6 +139,7 @@ class ProofReason(StrEnum):
 
     RECIPE_MISSING = "recipe_missing"
     NOT_REPLAYABLE = "not_replayable"
+    NORMAL_FORM_MISMATCH = "normal_form_mismatch"
     INPUT_UNBUILT = "input_unbuilt"
     INPUT_UNREADABLE = "input_unreadable"
     RUN_REFUSED = "run_refused"
@@ -150,18 +157,19 @@ class ProofReason(StrEnum):
 
 
 class Redirect(StrEnum):
-    """What `write_redirects` did for one proven `ops_` id."""
+    """What `admin prove-ops --map` did for one proven `ops_` id: what `write_redirects`
+    wrote, or `held` for an id the rehearsal leaves unmapped, which it does not write."""
 
     LOADED = "loaded"
     ALREADY_PRESENT = "already_present"
     RECIPES_CHANGED = "recipes_changed"
     UNPROVEN = "unproven"
     CONFLICTING = "conflicting"
+    HELD = "held"
 
 
-WRITTEN = frozenset({Redirect.LOADED, Redirect.ALREADY_PRESENT})
-"""The `Redirect` outcomes after which the `ops_` id redirects to the dataset it was proven
-to."""
+REFUSED = frozenset({Redirect.RECIPES_CHANGED, Redirect.UNPROVEN, Redirect.CONFLICTING})
+"""The `Redirect` outcomes of a write refused for a proven `ops_` id the rehearsal maps."""
 
 
 # The runner's and the grouping's refusals of one recipe, with the reason each leaves it
@@ -180,6 +188,11 @@ _REFUSALS: dict[type[Exception], ProofReason] = {
     OverCeilingError: ProofReason.OVER_CEILING,
 }
 _REFUSED = tuple(_REFUSALS)
+
+
+class RollingUnreadable(Exception):
+    """A rolling entry of a legacy recipe that `live_recipe` cannot read, raised from the
+    engine's `ParameterInvalid`."""
 
 
 class _TargetMoved(Exception):
@@ -254,11 +267,19 @@ def _computed_digest(request: AnalysisRequest, source: RootSource) -> str:
 
 def ineligible(recipe: StoredRecipe) -> Unproven | None:
     """Why the stored `recipe` cannot share its normal form's proof, or `None` when it can:
-    it does not replay (`replay_verdict`), or it does not decompile (`decompile`), such as a
-    recipe reading one dataset at two versions."""
+    it does not replay (`replay_verdict`), its stored `normal_form_hash` is not the hash of its
+    body's normal form, or it does not decompile (`decompile`), such as a recipe reading one
+    dataset at two versions. The memo of a proof (`proof_identity`) is keyed by the stored
+    hash, so a body the hash does not name must not share it."""
     at = f"{recipe.subject_id}@{recipe.content_version}"
     if not isinstance(replay_verdict(recipe.body), Replayable):
         return Unproven(ProofReason.NOT_REPLAYABLE, at=at)
+    try:
+        hashed = normal_form_hash(normal_form(recipe.body["tree"], recipe.body["roots"]))
+    except (LookupError, TypeError):
+        return Unproven(ProofReason.NOT_REPLAYABLE, at=at)
+    if hashed != recipe.normal_form_hash:
+        return Unproven(ProofReason.NORMAL_FORM_MISMATCH, at=at)
     if isinstance(held := decompile(recipe.body), Held):
         return Unproven(held.reason, at=held.at)
     return None
@@ -270,7 +291,12 @@ def live_recipe(body: Mapping[str, Any], inputs: Inputs) -> dict[str, Any]:
     a rolling reference governs left out, the stored form a `latest` run fills from the latest
     period of the data it reads (`op_spec.latest_fills`). A root's frame pair and pinned file
     name the legacy read, so both are left out too. Two bodies of one normal form, eligible both
-    (`ineligible`), give one live recipe over one `inputs`."""
+    (`ineligible`), give one live recipe over one `inputs`, whether a literal was stored or
+    already left out.
+
+    Raises:
+        RollingUnreadable: A rolling entry the engine does not parse (`rolling_places`).
+    """
     to = {old: mapped.dataset_id for old, mapped in inputs.roots.items()}
     roots = []
     for record in body["roots"]:
@@ -279,9 +305,12 @@ def live_recipe(body: Mapping[str, Any], inputs: Inputs) -> dict[str, Any]:
         kept["dataset"] = {"spec_id": dataset_id, "content_version": inputs.heads[dataset_id]}
         roots.append(kept)
     tree = _repointed_node(body["tree"], to)
-    for node in derived_nodes(tree):
-        for holder, key, _ in list(rolling_places(node["op_spec"]["parameters"])):
-            del holder[key]
+    try:
+        for node in derived_nodes(tree):
+            for holder, key, _ in list(rolling_places(node["op_spec"]["parameters"])):
+                holder.pop(key, None)
+    except ParameterInvalid as exc:
+        raise RollingUnreadable(str(exc)) from exc
     return {**body, "tree": tree, "roots": roots}
 
 
@@ -345,6 +374,7 @@ class OpsProver:
     rules: IdentityRules
     compute: Compute = _computed_digest
     proven: dict[str, OpsProof | Unproven] = field(default_factory=dict)
+    read_columns: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = field(default_factory=dict)
 
     def prove(self, ops_ids: Iterable[str]) -> list[OpsOutcome]:
         """The outcome of each of `ops_ids`, in order, storing a proof per normal form it
@@ -423,6 +453,8 @@ class OpsProver:
             )
         except InputUnreadable:
             return Unproven(ProofReason.INPUT_UNREADABLE, at=at)
+        except RollingUnreadable:
+            return Unproven(HeldReason.ROLLING_ENTRY, at=at)
         except AnalysisRefused:
             return Unproven(ProofReason.RUN_REFUSED, at=at)
         except _REFUSED as exc:
@@ -472,7 +504,8 @@ class OpsProver:
 
     def inputs(self, body: Mapping[str, Any]) -> Inputs | Unproven:
         """The mapped dataset, lines, role columns and head of each root of `body`, or why a
-        root has none."""
+        root has none. A head's columns are read once per run (`read_columns`, by version):
+        its dataset id fixes its lines, and a version's frame never changes."""
         roots: dict[str, MappedRoot] = {}
         heads: dict[str, str] = {}
         for index, record in enumerate(body["roots"]):
@@ -488,17 +521,17 @@ class OpsProver:
                 if head is None:
                     return Unproven(ProofReason.INPUT_UNBUILT, at=at)
                 lines = input_lines(tx, {"inputs": {dataset_id: dataset_id}})[dataset_id]
-            try:
-                frame = self._frame(head, lines, dataset_id)
-            except InputUnreadable:
-                return Unproven(ProofReason.INPUT_UNREADABLE, at=at)
-            except _REFUSED as exc:
-                return Unproven(_refusal_reason(exc), at=at)
+            if (read := self.read_columns.get(head.version_id)) is None:
+                try:
+                    frame = self._frame(head, lines, dataset_id)
+                except InputUnreadable:
+                    return Unproven(ProofReason.INPUT_UNREADABLE, at=at)
+                except _REFUSED as exc:
+                    return Unproven(_refusal_reason(exc), at=at)
+                read = (tuple(role_columns(frame)), tuple(frame.columns))
+                self.read_columns[head.version_id] = read
             roots[old] = MappedRoot(
-                dataset_id=dataset_id,
-                lines=lines,
-                columns=tuple(role_columns(frame)),
-                frame_columns=tuple(frame.columns),
+                dataset_id=dataset_id, lines=lines, columns=read[0], frame_columns=read[1]
             )
             heads[dataset_id] = head.version_id
         return Inputs(roots=roots, heads=heads)
@@ -581,9 +614,11 @@ def _redirect(
     store: DatasetStore, *, ops_id: str, dataset_id: str, recipes: str | None
 ) -> Redirect:
     with store.transaction() as tx:
-        if recipes_identity(ops_proofs.recipes_of(tx, [ops_id], lock=True)) != recipes:
+        locked = ops_proofs.recipes_of(tx, [ops_id], lock=True)
+        if recipes_identity(locked) != recipes:
             return Redirect.RECIPES_CHANGED
-        if ops_proofs.insert_proven_mapping(tx, old_id=ops_id, new_id=dataset_id):
+        proven = [recipe.content_version for recipe in locked]
+        if ops_proofs.insert_proven_mapping(tx, old_id=ops_id, new_id=dataset_id, proven=proven):
             return Redirect.LOADED
         held = v2_versions.get_id_mapping(tx, ops_id)
     if held is None:
@@ -630,12 +665,13 @@ def stored_bodies(store: DatasetStore, ops_ids: Sequence[str]) -> list[Mapping[s
 __all__ = [
     "PROOF_CHECKS",
     "PROOF_MODE",
-    "WRITTEN",
+    "REFUSED",
     "Inputs",
     "OpsOutcome",
     "OpsProver",
     "ProofReason",
     "Redirect",
+    "RollingUnreadable",
     "Unproven",
     "ineligible",
     "live_recipe",

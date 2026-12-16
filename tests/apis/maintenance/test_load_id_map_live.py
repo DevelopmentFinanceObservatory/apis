@@ -15,7 +15,12 @@ from typing import Any, NamedTuple
 
 import pytest
 
-from dfo_analysis_engine.spec.recipe import derived_nodes, rolling_places
+from dfo_analysis_engine.spec.recipe import (
+    derived_nodes,
+    normal_form,
+    normal_form_hash,
+    rolling_places,
+)
 from dfo_apis.datasets.analysis.builds import ops_proof as ops_proof_module
 from dfo_apis.datasets.analysis.builds.build import StoredVersions, input_lines
 from dfo_apis.datasets.analysis.builds.ops_proof import (
@@ -35,6 +40,7 @@ from dfo_apis.maintenance import upkeep
 from dfo_apis.maintenance.cli import main
 from dfo_apis.maintenance.prove_ops import prove_ops
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
+from dfo_apis.stores.database import ops_proofs
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.ops_proofs import OpsProof
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -523,6 +529,56 @@ def test_a_proven_ops_id_gets_its_redirect_in_the_run_that_proved_it(
     assert write_redirects(store, outcomes) == {ops_id: Redirect.ALREADY_PRESENT}
 
 
+def _governed(body: dict[str, Any]) -> list[tuple[dict[str, Any], str, int]]:
+    """Each literal period a rolling reference governs in `body`'s tree: the object holding
+    it, its key there, and the reference's offset."""
+    return [
+        (holder, key, reference.offset)
+        for node in derived_nodes(body["tree"])
+        for holder, key, reference in rolling_places(node["op_spec"]["parameters"])
+    ]
+
+
+def _restore(proved: _Proved, body: dict[str, Any]) -> None:
+    """Rewrite `proved`'s stored recipe as `body`, of the same normal form."""
+    _sql(
+        "UPDATE datasets.frame_recipe SET recipe = %s::jsonb WHERE subject_id = %s",
+        json.dumps(body),
+        proved.ops_id,
+    )
+
+
+def _prove_ops_command(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    store: LiveDatasetStore,
+    prover: OpsProver,
+    snapshot: Path,
+) -> tuple[int, dict[str, Any]]:
+    """Run `admin prove-ops SNAPSHOT --map` with `prover` as the live prover over `store`, and
+    give its exit status and its report."""
+
+    @contextmanager
+    def live_prover(store: object, settings: object) -> Generator[OpsProver]:
+        yield prover
+
+    monkeypatch.setattr(prove_ops_module, "_live_prover", live_prover)
+    monkeypatch.setattr(prove_ops_module, "MaintenanceSettings", lambda: None)
+    monkeypatch.setattr(prove_ops_module, "mint_version", lambda: 2)
+    monkeypatch.setattr(prove_ops_module, "shared_pool", object)
+    monkeypatch.setattr(prove_ops_module, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(prove_ops_module, "LiveDatasetStore", lambda connections: store)
+    status = main(["admin", "prove-ops", str(snapshot), "--map"])
+    # The report is the first line; the run's log lines follow it.
+    return status, json.loads(capsys.readouterr().out.splitlines()[0])
+
+
+def _snapshot(tmp_path: Path, references: list[dict[str, Any]]) -> Path:
+    snapshot = tmp_path / "snapshot.json"
+    snapshot.write_text(json.dumps({"release": _RELEASE, "references": references}))
+    return snapshot
+
+
 @_live
 def test_rolling_recipe_proves_against_a_later_head(
     store,
@@ -532,51 +588,138 @@ def test_rolling_recipe_proves_against_a_later_head(
     capsys: pytest.CaptureFixture[str],
 ):
     proved = _proved(store, tmp_path, monkeypatch, request)
-    # The recipe was recorded when 2015 was the latest period; the head now holds 2016.
     body = json.loads(json.dumps(proved.body))
-    governed = [
-        (holder, key)
-        for node in derived_nodes(body["tree"])
-        for holder, key, _ in rolling_places(node["op_spec"]["parameters"])
+    governed = _governed(body)
+    # The runner filled the literals from the head's latest period, 2016.
+    assert [holder[key] for holder, key, _ in governed] == [
+        str(2016 + offset) for _, _, offset in governed
     ]
-    assert governed
-    for holder, key in governed:
-        holder[key] = "2015"
-    _sql(
-        "UPDATE datasets.frame_recipe SET recipe = %s::jsonb WHERE subject_id = %s",
-        json.dumps(body),
-        proved.ops_id,
-    )
-    snapshot = tmp_path / "snapshot.json"
-    snapshot.write_text(
-        json.dumps(
-            {
-                "release": _RELEASE,
-                "references": [{"key": "recipe", "spec_id": proved.ops_id, "definition": None}],
-            }
-        )
+    # The recipe was recorded when 2015 was the latest period.
+    for holder, key, offset in governed:
+        holder[key] = str(2015 + offset)
+    _restore(proved, body)
+    snapshot = _snapshot(
+        tmp_path, [{"key": "recipe", "spec_id": proved.ops_id, "definition": None}]
     )
 
-    @contextmanager
-    def live_prover(store: object, settings: object) -> Generator[OpsProver]:
-        yield proved.prover
+    status, report = _prove_ops_command(monkeypatch, capsys, store, proved.prover, snapshot)
 
-    monkeypatch.setattr(prove_ops_module, "_live_prover", live_prover)
-    monkeypatch.setattr(prove_ops_module, "MaintenanceSettings", lambda: None)
-    monkeypatch.setattr(prove_ops_module, "mint_version", lambda: 2)
-    monkeypatch.setattr(prove_ops_module, "shared_pool", object)
-    monkeypatch.setattr(prove_ops_module, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(prove_ops_module, "LiveDatasetStore", lambda connections: store)
-
-    assert main(["admin", "prove-ops", str(snapshot), "--map"]) == 0
-
-    # The report is the first line; the run's log lines follow it.
-    report = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert status == 0
     assert report["references"] == {
         "recipe": {"status": "publishable", "support": "rows_equal", "candidate": proved.derived_id}
     }
     assert report["redirects"] == {proved.ops_id: "loaded"}
     assert _mappings() == [(proved.ops_id, proved.derived_id, "ops", "rows_equal")]
+
+
+@_live
+@pytest.mark.parametrize(
+    ("options", "redirect", "mappings"),
+    [
+        ({"columns": ["value"]}, "held", 0),
+        ({"groupby": {"by": ["time_period"], "op": "sum"}}, "loaded", 1),
+    ],
+    ids=["option", "rendering"],
+)
+def test_an_ops_id_the_rehearsal_holds_gets_no_redirect(
+    store,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    capsys: pytest.CaptureFixture[str],
+    options: dict[str, Any],
+    redirect: str,
+    mappings: int,
+):
+    proved = _proved(store, tmp_path, monkeypatch, request)
+    # The bare id is proven; a reference made with an option the run proves nothing for holds
+    # the id in the rehearsal, and one made with a rendering is skipped there.
+    snapshot = _snapshot(
+        tmp_path,
+        [
+            {"key": "bare", "spec_id": proved.ops_id, "definition": None},
+            {"key": "optioned", "spec_id": proved.ops_id, "definition": None, "options": options},
+        ],
+    )
+
+    status, report = _prove_ops_command(monkeypatch, capsys, store, proved.prover, snapshot)
+
+    assert status == 0
+    assert report["references"]["bare"]["status"] == "publishable"
+    assert report["redirects"] == {proved.ops_id: redirect}
+    assert len(_mappings()) == mappings
+
+
+@_live
+def test_a_recipe_that_leaves_a_rolling_literal_out_is_proven_beside_the_batch(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    proved = _proved(store, tmp_path, monkeypatch, request)
+    base = _sql("SELECT dataset_id FROM datasets.v2_version WHERE id = %s", proved.head)[0][0]
+    _, other_id, _ = _record(
+        store,
+        proved.prover.source,
+        {
+            "identity_version": 2,
+            "inputs": {"in0": base},
+            "steps": [{"as": "step0", "op": "rank", "input": "in0", "by": "value", "limit": 3}],
+        },
+        head=proved.head,
+        rules=proved.prover.rules,
+    )
+    # The stored form a `latest` run fills: the governed literals left out.
+    body = json.loads(json.dumps(proved.body))
+    for holder, key, _ in _governed(body):
+        del holder[key]
+    _restore(proved, body)
+
+    outcomes = proved.prover.prove([proved.ops_id, other_id])
+
+    assert [outcome.unproven for outcome in outcomes] == [None, None]
+    assert write_redirects(store, outcomes) == {
+        proved.ops_id: Redirect.LOADED,
+        other_id: Redirect.LOADED,
+    }
+
+
+@_live
+def test_a_recipe_committed_after_the_locked_read_keeps_its_ops_id_unmapped(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    proved = _proved(store, tmp_path, monkeypatch, request)
+    outcomes = proved.prover.prove([proved.ops_id])
+    read = ops_proofs.recipes_of
+
+    def then_recorded(tx: Any, subject_ids: Any, *, lock: bool = False) -> Any:
+        recipes = read(tx, subject_ids, lock=lock)
+        if lock:
+            # A lock `FOR SHARE` on the rows read does not stop a new row committing.
+            _store_recipe(proved, content_version="ocv_" + "6" * 32, body=proved.body)
+        return recipes
+
+    monkeypatch.setattr(ops_proofs, "recipes_of", then_recorded)
+
+    assert write_redirects(store, outcomes) == {proved.ops_id: Redirect.UNPROVEN}
+    assert _mappings() == []
+
+
+@_live
+def test_a_head_frame_is_read_once_a_run(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    proved = _proved(store, tmp_path, monkeypatch, request)
+    _store_recipe(proved, content_version="ocv_" + "8" * 32, body=proved.body)
+    reads: list[str] = []
+    frame = OpsProver._frame
+
+    def counted(self: OpsProver, version: Any, lines: Any, dataset_id: str) -> Any:
+        reads.append(version.version_id)
+        return frame(self, version, lines, dataset_id)
+
+    monkeypatch.setattr(OpsProver, "_frame", counted)
+
+    assert proved.prover.prove([proved.ops_id])[0].dataset_id == proved.derived_id
+    assert reads == [proved.head]
 
 
 @_live
@@ -751,15 +894,16 @@ def test_a_stored_proof_of_a_recipe_this_runs_checks_hold_maps_nothing(
     reference = Reference(key="recipe", spec_id=proved.ops_id, definition=None)
     assert prove_ops(proved.prover, [reference])["recipe"]["status"] == "publishable"
     # The stored recipe's rank counts its latest period over Kenya alone, as a card's selection
-    # binds it, under the normal form its proof was stored for: a proof stored under checks
-    # that left the population out.
+    # binds it, which no definition states.
     body = json.loads(json.dumps(proved.body))
     overlay = body["tree"]["op_spec"]["parameters"]["rolling"]
     [population] = overlay["population"]
     overlay["population"] = [{**population, "bindings": {"observationAbout": ["country/KEN"]}}]
     _sql(
-        "UPDATE datasets.frame_recipe SET recipe = %s::jsonb WHERE subject_id = %s",
+        "UPDATE datasets.frame_recipe SET recipe = %s::jsonb, normal_form_hash = %s "
+        "WHERE subject_id = %s",
         json.dumps(body),
+        normal_form_hash(normal_form(body["tree"], body["roots"])),
         proved.ops_id,
     )
     rerun = OpsProver(

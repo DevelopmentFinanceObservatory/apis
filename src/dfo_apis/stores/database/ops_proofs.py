@@ -15,7 +15,7 @@ Every function runs inside a caller's `Transaction`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -91,14 +91,20 @@ def recipes_of(
     return [StoredRecipe(**cast("dict[str, Any]", row)) for row in rows]
 
 
-def insert_proven_mapping(tx: Transaction, *, old_id: str, new_id: str) -> bool:
+def insert_proven_mapping(
+    tx: Transaction, *, old_id: str, new_id: str, proven: Collection[str]
+) -> bool:
     """Write the `ops` mapping from the `ops_` id `old_id` to the dataset `new_id`, with
-    support `rows_equal`, when a proof ties every stored recipe of `old_id`'s frames, by its
-    normal form, to `new_id`, `new_id` is not quarantined, and `new_id` has its `v2_dataset`
-    row, which a redirect routes to. Return whether this call wrote it.
+    support `rows_equal`, when every stored recipe of `old_id`'s frames has its content
+    version in `proven` and a proof ties it, by its normal form, to `new_id`, `new_id` is not
+    quarantined, and `new_id` has its `v2_dataset` row, which a redirect routes to. Return
+    whether this call wrote it.
 
-    The caller proved `old_id`'s recipes in this run and reads them with `recipes_of(lock=True)`
-    in `tx` to confirm they are the ones it proved (`ops_proof.write_redirects`). The dataset
+    The caller proved `old_id`'s recipes in this run, reads them with `recipes_of(lock=True)`
+    in `tx` to confirm they are the ones it proved, and passes their content versions as
+    `proven` (`ops_proof.write_redirects`). A lock `FOR SHARE` does not stop a new recipe row
+    of `old_id` committing before the statement below reads, so the statement refuses any
+    recipe outside `proven`. The dataset
     row is locked `FOR SHARE` first, so the daily delete (`v2_versions.delete_definition`, which
     locks it `FOR UPDATE` and keeps a dataset an `id_map` row names) either removed it before,
     and the mapping is refused, or waits and finds the mapping. One statement then reads the proofs
@@ -116,12 +122,13 @@ def insert_proven_mapping(tx: Transaction, *, old_id: str, new_id: str) -> bool:
         "JOIN datasets.frame_recipe r ON r.normal_form_hash = p.normal_form_hash "
         "WHERE r.subject_id = %s AND p.dataset_id = %s "
         "AND NOT EXISTS (SELECT 1 FROM datasets.frame_recipe o "
-        "WHERE o.subject_id = r.subject_id AND NOT EXISTS (SELECT 1 FROM datasets.ops_proof q "
-        "WHERE q.normal_form_hash = o.normal_form_hash AND q.dataset_id = p.dataset_id)) "
+        "WHERE o.subject_id = r.subject_id AND (NOT o.content_version = ANY(%s) "
+        "OR NOT EXISTS (SELECT 1 FROM datasets.ops_proof q "
+        "WHERE q.normal_form_hash = o.normal_form_hash AND q.dataset_id = p.dataset_id))) "
         "AND NOT EXISTS (SELECT 1 FROM datasets.identity_quarantine x "
         "WHERE x.subject_id = p.dataset_id) "
         "ON CONFLICT (old_id) DO NOTHING RETURNING old_id",
-        (old_id, new_id),
+        (old_id, new_id, sorted(proven)),
     )
     return row is not None
 

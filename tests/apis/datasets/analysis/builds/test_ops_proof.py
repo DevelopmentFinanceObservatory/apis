@@ -6,14 +6,19 @@ a normal form's proof (`ops_proof.ineligible`, `ops_proof.live_recipe`)."""
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_analysis_engine.spec.recipe import derived_nodes, rolling_places
+from dfo_analysis_engine.spec.recipe import (
+    derived_nodes,
+    normal_form,
+    normal_form_hash,
+    rolling_places,
+)
 from dfo_apis.datasets.analysis.builds.ops_decompile import HeldReason, MappedRoot, Proven
 from dfo_apis.datasets.analysis.builds.ops_proof import (
     Inputs,
@@ -252,19 +257,18 @@ def test_any_other_failure_of_check_2_propagates():
         prover._rows_proof(recipe, Proven(definition=_proven_definition()), _INPUTS, at="x")
 
 
-_NORMAL_FORM = "rnf_" + "2" * 32
 _OTHER_CV = "cv_" + "9" * 32
 
 
 def _sibling(change) -> StoredRecipe:
-    """A stored recipe of `_PAIR` sharing `_NORMAL_FORM`, its body `_legacy_recipe()` in the
-    canonical form, changed by `change`."""
-    body = {**_legacy_recipe(), "schema_version": RECIPE_FORM}
+    """A stored recipe of `_PAIR`, its body `_legacy_recipe()` in the canonical form, changed
+    by `change`, and its row's `normal_form_hash` that of the changed body."""
+    body: dict[str, Any] = {**_legacy_recipe(), "schema_version": RECIPE_FORM}
     change(body)
     return StoredRecipe(
         subject_id=_PAIR.spec_id,
         content_version=_PAIR.content_version,
-        normal_form_hash=_NORMAL_FORM,
+        normal_form_hash=normal_form_hash(normal_form(body["tree"], body["roots"])),
         body=body,
     )
 
@@ -292,19 +296,29 @@ def _anchored_at(content_version: str):
     return change
 
 
+def _rehashed() -> StoredRecipe:
+    """A recipe whose row names another normal form than its body's, as a body rewritten
+    without its column would."""
+    return replace(_sibling(lambda body: None), normal_form_hash="rnf_" + "2" * 32)
+
+
 @pytest.mark.parametrize(
-    ("change", "reason"),
+    ("recipe", "reason"),
     [
-        (lambda body: body.update({FROZEN_MARK: "never replays"}), ProofReason.NOT_REPLAYABLE),
-        (_two_versions, HeldReason.SEVERAL_VERSIONS),
-        (_anchored_at(_OTHER_CV), HeldReason.SEVERAL_VERSIONS),
+        (
+            lambda: _sibling(lambda body: body.update({FROZEN_MARK: "never replays"})),
+            ProofReason.NOT_REPLAYABLE,
+        ),
+        (lambda: _sibling(_two_versions), HeldReason.SEVERAL_VERSIONS),
+        (lambda: _sibling(_anchored_at(_OTHER_CV)), HeldReason.SEVERAL_VERSIONS),
+        (_rehashed, ProofReason.NORMAL_FORM_MISMATCH),
     ],
-    ids=["frozen", "two-versions", "anchor-at-another-version"],
+    ids=["frozen", "two-versions", "anchor-at-another-version", "normal-form-mismatch"],
 )
-def test_a_recipe_its_normal_form_does_not_describe_is_ineligible(change, reason):
+def test_a_recipe_its_normal_form_does_not_describe_is_ineligible(recipe, reason):
     assert ineligible(_sibling(lambda body: None)) is None
 
-    outcome = ineligible(_sibling(change))
+    outcome = ineligible(recipe())
 
     assert isinstance(outcome, Unproven)
     assert outcome.reason == reason
@@ -316,9 +330,10 @@ def _versioned(body: dict) -> None:
 
 
 def _earlier_periods(body: dict) -> None:
+    """Fill each governed literal from 2015 as its latest period, as a run in 2015 did."""
     for node in derived_nodes(body["tree"]):
-        for holder, key, _ in rolling_places(node["op_spec"]["parameters"]):
-            holder[key] = "2015"
+        for holder, key, reference in rolling_places(node["op_spec"]["parameters"]):
+            holder[key] = str(2015 + reference.offset)
 
 
 def _framed(body: dict) -> None:
@@ -330,24 +345,63 @@ def _pinned(body: dict) -> None:
     body["roots"][0][PINNED_FILE] = "sha256:" + "7" * 64
 
 
-@pytest.mark.parametrize(
-    ("first", "second"),
-    [
-        (lambda body: None, _versioned),
-        (_anchored_at(_LEGACY_CV), _anchored_at(_OTHER_CV)),
-        (lambda body: None, _earlier_periods),
-        (lambda body: None, _framed),
-        (lambda body: None, _pinned),
-    ],
-    ids=["root-version", "anchor-version", "rolling-literal", "frame-pair", "pinned-file"],
-)
-def test_recipes_of_one_normal_form_share_one_live_recipe_or_are_held(first, second):
-    """Two bodies that differ only in one thing the normal form drops either read alike live,
-    byte for byte, or one is ineligible, so a proof of one normal form over one set of inputs
-    holds for every eligible recipe of it."""
-    one, other = _sibling(first), _sibling(second)
+def _left_out(body: dict) -> None:
+    for node in derived_nodes(body["tree"]):
+        for holder, key, _ in list(rolling_places(node["op_spec"]["parameters"])):
+            holder.pop(key)
 
-    if ineligible(one) is None and ineligible(other) is None:
+
+@pytest.mark.parametrize(
+    ("first", "second", "held"),
+    [
+        (lambda body: None, _versioned, False),
+        (_anchored_at(_LEGACY_CV), _anchored_at(_OTHER_CV), True),
+        (lambda body: None, _earlier_periods, False),
+        (lambda body: None, _left_out, False),
+        (lambda body: None, _framed, False),
+        (lambda body: None, _pinned, False),
+    ],
+    ids=[
+        "root-version",
+        "anchor-version",
+        "rolling-literal",
+        "rolling-literal-left-out",
+        "frame-pair",
+        "pinned-file",
+    ],
+)
+def test_recipes_of_one_normal_form_share_one_live_recipe_or_are_held(first, second, held):
+    """Two bodies that differ only in one thing the normal form drops either read alike live,
+    byte for byte, or the second is ineligible, so a proof of one normal form over one set of
+    inputs holds for every eligible recipe of it."""
+    one, other = _sibling(first), _sibling(second)
+    assert one.normal_form_hash == other.normal_form_hash
+    assert ineligible(one) is None
+
+    assert (ineligible(other) is not None) == held
+    if not held:
         assert json.dumps(live_recipe(one.body, _INPUTS), sort_keys=True) == json.dumps(
             live_recipe(other.body, _INPUTS), sort_keys=True
         )
+
+
+def test_a_rolling_entry_the_engine_does_not_parse_leaves_its_recipe_unproven():
+    body = _legacy_recipe()
+    body["tree"]["op_spec"]["parameters"]["rolling"]["window_end"] = {
+        "anchor": "earliest",
+        "offset": 0,
+        "rule": "half1",
+    }
+    prover = OpsProver(
+        store=cast(Any, None), source=cast(Any, None), release="rel", rules=cast(Any, None)
+    )
+    recipe = StoredRecipe(
+        subject_id=_PAIR.spec_id,
+        content_version=_PAIR.content_version,
+        normal_form_hash="rnf_" + "1" * 32,
+        body=body,
+    )
+
+    proof = prover._rows_proof(recipe, Proven(definition=_proven_definition()), _INPUTS, at="x")
+
+    assert proof == Unproven(HeldReason.ROLLING_ENTRY, at="x")

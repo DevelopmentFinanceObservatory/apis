@@ -13,7 +13,7 @@ import json
 import logging
 import sys
 from collections import Counter
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -23,7 +23,7 @@ from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.ops_decompile import classify
 from dfo_apis.datasets.analysis.builds.ops_proof import (
     PROOF_CHECKS,
-    WRITTEN,
+    REFUSED,
     OpsOutcome,
     OpsProver,
     Redirect,
@@ -32,6 +32,7 @@ from dfo_apis.datasets.analysis.builds.ops_proof import (
     write_redirects,
 )
 from dfo_apis.datasets.analysis.recipes.replay_verdict import replay_verdict
+from dfo_apis.datasets.identities.id_map import reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Reference
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
@@ -50,8 +51,9 @@ _REFERENCES = TypeAdapter(list[Reference])
 
 
 def ops_references(snapshot: bytes) -> tuple[str, list[Reference]]:
-    """The release the snapshot `snapshot` rehearses, and its `ops_` references made with no
-    rendering option.
+    """The release the snapshot `snapshot` rehearses, and its `ops_` references. Those made with
+    no option are the bare ids a run proves. The rest decide which proven ids a redirect may
+    name (`redirectable`).
 
     Raises:
         ValueError: The snapshot is not JSON with a `release` and a `references` list of the
@@ -65,11 +67,26 @@ def ops_references(snapshot: bytes) -> tuple[str, list[Reference]]:
             raise TypeError("the release is not a string")
     except (KeyError, TypeError, ValidationError, json.JSONDecodeError) as exc:
         raise ValueError(f"unreadable snapshot: {type(exc).__name__}: {exc}") from exc
-    return release, [
-        reference
-        for reference in references
-        if reference.spec_id.startswith("ops_") and not reference.options
-    ]
+    return release, [reference for reference in references if reference.spec_id.startswith("ops_")]
+
+
+_UNPROVEN_OPTIONS = {"status": "held", "reason": "options_unproven"}
+"""The outcome of an `ops_` reference made with an option: a run proves only the bare id, so
+the rehearsal holds it (`scripts/identity_pilot.py`)."""
+
+
+def redirectable(
+    references: Sequence[Reference], outcomes: Mapping[str, Mapping[str, str]]
+) -> frozenset[str]:
+    """The `ops_` ids the rehearsal maps (`id_map.reduce_outcomes`) over every `ops_` reference
+    of the snapshot, `references`, given the run's `outcomes` of the bare ones by key. A
+    reference with an option that is no rendering, which a bare id cannot name, leaves its id
+    unmapped, as it does in the rehearsal."""
+    reduction = reduce_outcomes(
+        references,
+        {reference.key: outcomes.get(reference.key, _UNPROVEN_OPTIONS) for reference in references},
+    )
+    return frozenset(reduction.mapped)
 
 
 def count_ops(store: DatasetStore, references: Sequence[Reference]) -> dict[str, object]:
@@ -133,17 +150,19 @@ def prove_ops_command(*, snapshot: Path, dry_run: bool, map_redirects: bool = Fa
     outcome. A recipe the runner or the grouping refuses is an unproven outcome
     (`ops_proof.ProofReason`).
 
-    `--map` also writes the `ops` redirect of each proven `ops_` id in this run
-    (`ops_proof.write_redirects`), adds what each write did to the report (`redirects`, by
-    `ops_` id) and the counts to the line, and exits 1 when any proven id is left without its
-    redirect (`recipes_changed`, `unproven` or `conflicting`). `--dry-run` runs check 1 alone,
+    `--map` also writes the `ops` redirect of each proven `ops_` id the rehearsal maps
+    (`redirectable`) in this run (`ops_proof.write_redirects`), names `held` each proven id
+    the rehearsal leaves unmapped, adds what each write did to the report (`redirects`, by
+    `ops_` id) and the counts to the line, and exits 1 when a write is refused
+    (`ops_proof.REFUSED`). `--dry-run` runs check 1 alone,
     writes nothing, and writes the counts on one `datasets_ops_counted` line.
 
     Exits 1 for a snapshot it cannot read, identity version 2 off, or any other failure of the
     run, with one `datasets_maintenance_failed` line and no report."""
     try:
         data = snapshot.read_bytes()
-        rehearsed, references = ops_references(data)
+        rehearsed, snapshot_references = ops_references(data)
+        references = [reference for reference in snapshot_references if not reference.options]
         settings = MaintenanceSettings()
         if not dry_run and mint_version() != 2:
             raise ValueError("identity version 2 is off, so no proven dataset can be stored")
@@ -159,9 +178,15 @@ def prove_ops_command(*, snapshot: Path, dry_run: bool, map_redirects: bool = Fa
         with _live_prover(store, settings) as prover:
             proved = prover.prove(reference.spec_id for reference in references)
             release = prover.release
+            outcomes = by_reference(references, proved)
             if map_redirects:
-                redirects = write_redirects(store, proved)
-        outcomes = by_reference(references, proved)
+                mapped = redirectable(snapshot_references, outcomes)
+                redirects = write_redirects(
+                    store, [outcome for outcome in proved if outcome.ops_id in mapped]
+                )
+                for outcome in proved:
+                    if outcome.dataset_id is not None and outcome.ops_id not in mapped:
+                        redirects[outcome.ops_id] = Redirect.HELD
     except Exception as exc:
         logger.exception("proving the ops_ references failed")
         emit(
@@ -187,7 +212,7 @@ def prove_ops_command(*, snapshot: Path, dry_run: bool, map_redirects: bool = Fa
     for outcome in outcomes.values():
         key = outcome["status"] if outcome["status"] == "publishable" else outcome["reason"]
         counts[key] = counts.get(key, 0) + 1
-    unwritten = [written for written in redirects.values() if written not in WRITTEN]
+    unwritten = [written for written in redirects.values() if written in REFUSED]
     fields: dict[str, object] = {"references": len(outcomes), "outcomes": counts}
     if map_redirects:
         fields["redirects"] = dict(sorted(Counter(map(str, redirects.values())).items()))
@@ -195,4 +220,11 @@ def prove_ops_command(*, snapshot: Path, dry_run: bool, map_redirects: bool = Fa
     return 1 if unwritten else 0
 
 
-__all__ = ["by_reference", "count_ops", "ops_references", "prove_ops", "prove_ops_command"]
+__all__ = [
+    "by_reference",
+    "count_ops",
+    "ops_references",
+    "prove_ops",
+    "prove_ops_command",
+    "redirectable",
+]
