@@ -144,7 +144,8 @@ def _pin_for_component(
     if card is None or card.frame is None:
         return
     check = deps.share_store.slot_check(share_id=share_id, slot=slot, card=card)
-    refs = dict.fromkeys(ref for ref in (check and check.frame, card.frame) if ref is not None)
+    checked = None if check is None else check.frame
+    refs = dict.fromkeys(ref for ref in (checked, card.frame) if ref is not None)
     with deps.keeping.store.transaction() as tx:
         held = {hold.version_id for hold in holder_holds(tx, slot_holder(share_id, slot).id)}
     for ref in refs:
