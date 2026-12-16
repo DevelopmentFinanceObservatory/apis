@@ -522,13 +522,15 @@ def test_the_trial_csv_of_a_dac2a_version_is_the_writers():
         "country/KEN": {"label": "Kenya", "iso3": "KEN", "type": "Country"},
     }
     client = FakeGCSClient()
-    objects = GcsNamedObjects(client=client, bucket="working")  # ty: ignore[invalid-argument-type]
+    objects = GcsNamedObjects(client=client, bucket="working", tier="working")  # ty: ignore[invalid-argument-type]
+    version_id = "cv_" + "c" * 32
     files = write_version_files(
         frame_chunks_of(columns, [[tuple(cells.get(column) for column in columns)]]),
-        version_id="cv_" + "c" * 32,
+        version_id=version_id,
         job_id="job_1",
         attempt=1,
         objects=objects,
+        grant=grant_for(objects, *attempt_names(version_id=version_id, job_id="job_1", attempt=1)),
         enrichment=CsvEnrichment(fields=fields, code_index=index),  # ty: ignore[invalid-argument-type]
     )
     written = client.bucket("working").objects[files["csv"].object_name].decode()
