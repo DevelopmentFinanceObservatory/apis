@@ -10,8 +10,9 @@ every job kind has its live rows, so a head that adds a table or a kind without 
 fails the landing job. `live-jobs` prints how many v2 jobs are queued or running, and `drain`
 fails each of them, the state an operator leaves before rolling back across `1003_v2_jobs.sql`.
 `release-rollback` leaves the data a rollback to the image before the v2 tables needs: it empties
-`datasets.pinned_version_map` and writes a purge row for every withdrawal without one, as an
-operator does before rolling back across `1011` and `1017`.
+`datasets.pinned_version_map` and writes a purge row for every withdrawal without one. It is for
+the landing job's throwaway database only: the purge rows it writes assert tombstones nobody
+checked, so an operator gets them from `admin takedown` or `recover`, never from this script.
 
 Connects as `DATASET_STORE_MIGRATOR_DB_USER`, as `python -m dfo_apis.stores.database.migrate`
 does.

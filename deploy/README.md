@@ -182,16 +182,19 @@ The datasets v2 changes deploy as one train, with the merge of #830 (`088ef35767
 A rollback to the floor runs in this order:
 
 1. Turn the v2 switches off, so no image writes a version, a job or a purge row.
+1. Pause the Cloud Scheduler jobs for `age-operations`, `recover` and `reconcile-slot-holds`, so no scheduled task changes the rows the checks below read.
 1. Let every queued or running v2 job end. The floor treats a v2 job as a v1 operation, so `verify-rollback` refuses `1003`, `1005`, `1008` and `1009` while one is live.
-1. Empty `datasets.pinned_version_map`, which `1011` and `1016` guard. No admin command does it, so run `DELETE FROM datasets.pinned_version_map` as the migrator role; `scripts/seed_landing_rows.py release-rollback` runs the same statement. Migration `1016` moved the `pinned_cv` rows out of `id_map` into this table, so after a rollback to the floor every kept-frame redirect is gone until `admin migrate-pins` runs again after the roll forward.
-1. Give every withdrawal its `datasets.withdrawal_purge` row, which `1017` guards. `admin takedown` writes the row once the tombstones stand, and `recover` writes it for a withdrawal whose names are all tombstones.
+1. Empty `datasets.pinned_version_map`, which `1011` and `1016` guard. No admin command does it, so run `DELETE FROM datasets.pinned_version_map` as the migrator role. Migration `1016` moved the `pinned_cv` rows out of `id_map` into this table, so after a rollback to the floor every kept-frame redirect is gone until `admin migrate-pins` runs again after the roll forward.
+1. Give every withdrawal its `datasets.withdrawal_purge` row, which `1017` guards. A purge row comes only from `admin takedown`, once the tombstones stand, or from `recover`, for a withdrawal whose names are all tombstones; run `recover` by hand on the current image while its schedule is paused. Never write a purge row by SQL.
 1. Dispatch **Deploy dev** or **Deploy prod** with **rollback** selected. `verify-rollback` accepts every crossed migration.
 
-The `landing` job in `.github/workflows/migrations.yml` proves this for each pull request, against the floor and against the pull request's base. After `scripts/seed_landing_rows.py release-rollback` empties the pinned map and completes the purge rows, the older image's `verify-rollback` accepts the head's schema and its `age-operations` exits 0 against it under the runtime role. The floor leg does not run `recover`: the floor image has no `recover` task, and the task needs a Cloud Tasks queue and both buckets, which the job does not have. `age-operations` is the only scheduled task that runs on the database alone.
+After the roll forward, run `admin migrate-pins` and `admin backfill-cited-frames` again, then resume the three schedules.
+
+The `landing` job in `.github/workflows/migrations.yml` proves this for each pull request, against the floor and against the pull request's base. It empties the pinned map and writes the missing purge rows with `scripts/seed_landing_rows.py release-rollback`, which is CI only because it writes fabricated purge rows. The older image's `verify-rollback` then accepts the head's schema, and its `age-operations`, `settle`, `rewrite-warnings` and `backfill-warnings` exit 0 against it under the runtime role, each without an `ERROR` line in its output. The leg does not run `recover`, since the floor image has no `recover` task and the task needs a Cloud Tasks queue and both buckets, which the job does not have. It does not run `backfill-descriptions`, which needs a graph release.
 
 A migration the floor does not approve, anything after `1017`, fails the floor leg by design. Such a migration needs a new floor: an image that has been deployed and approves it, named here and in the `landing` job's matrix.
 
-These operator commands run on the current image only, and never during the migrate step: `admin migrate-pins`, `admin takedown`, `reconcile-slot-holds`, `admin load-id-map` and `admin prove-ops`. The floor image does not contain them.
+These operator commands run on the current image only, and never during the migrate step: `admin migrate-pins`, `admin takedown`, `admin load-id-map` and `admin prove-ops`. The floor image does not contain them. `reconcile-slot-holds` is a scheduled task, paused with the others above.
 
 Before the image that registers write grants (migration `1017`) takes traffic, let every queued or running v2 job end. A writer older than the grants registers no object names, so a takedown finds its objects only by listing, and `recover` reports them on a `datasets_withdrawn_objects_found` line.
 
