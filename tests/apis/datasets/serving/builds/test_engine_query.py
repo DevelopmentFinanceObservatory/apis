@@ -4,8 +4,8 @@ fixture taxonomy and identity vectors."""
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -15,12 +15,16 @@ from dfo_apis.datasets.doors.worker.v2_jobs import not_buildable_problem
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
-    check_family,
     legacy_build_definition,
+    scope_to_family,
 )
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import prepare_definition, project_v1
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 
 _CONTRACT = Path(__file__).resolve().parents[5] / "contract"
 _TAXONOMY = runtime.Taxonomy.model_validate_json(
@@ -126,11 +130,21 @@ def test_a_definition_leaving_party_totals_out_reads_the_query_of_its_kept_twin(
     )
 
 
-def _requests(*datasets: str | None) -> list:
-    return [
-        SimpleNamespace(dataset=None if name is None else SimpleNamespace(provenance=name))
-        for name in datasets
-    ]
+def _request(dataset: str | None) -> MaterialisationRequest:
+    return MaterialisationRequest(
+        stat_var="dcid:Member",
+        role_bindings={},
+        declared_roles=(),
+        facet_bindings={},
+        window=RequestedWindow(kind="all"),
+        dataset=None
+        if dataset is None
+        else ElectedDataset(provenance=dataset, provenances=(dataset,), recorded_provenances=()),
+    )
+
+
+def _facet(provenance: str | None) -> Facet:
+    return Facet(obs_count=1, earliest_date="2020", latest_date="2020", provenance_id=provenance)
 
 
 _PINNED = {
@@ -153,18 +167,69 @@ _FAMILY = {
     [
         (_FAMILY, ("provenance/testFlow",), False),
         (_FAMILY, ("provenance/testFlow", "OECD_DAC2A"), True),
-        (_FAMILY, (None,), True),
         (_PINNED, ("OECD_DAC2A", None), False),
     ],
-    ids=["in-family", "outside-family", "graph-read-of-published-family", "no-family"],
+    ids=["in-family", "outside-family", "no-family"],
 )
-def test_members_must_come_from_the_stated_family(definition, datasets, refused):
+def test_elected_members_must_come_from_the_stated_family(definition, datasets, refused):
     stored = _stored(definition)
+    requests = [_request(name) for name in datasets]
     if refused:
-        with pytest.raises(DefinitionNotBuildable):
-            check_family(stored, _requests(*datasets))
+        with pytest.raises(DefinitionNotBuildable) as refusal:
+            scope_to_family(stored, requests)
+        assert not_buildable_problem(refusal.value)["code"] == "requested_option_unavailable"
     else:
-        check_family(stored, _requests(*datasets))
+        assert scope_to_family(stored, requests) == requests
+
+
+def test_a_graph_read_member_reads_only_facets_of_the_stated_family():
+    graph_read = _request(None)
+    (scoped,) = scope_to_family(_stored(_FAMILY), [graph_read])
+    assert scoped.candidate_filter is not None
+    assert scoped.candidate_filter(_facet("provenance/testFlow"))
+    assert not scoped.candidate_filter(_facet("OECD_DAC2A"))
+    assert not scoped.candidate_filter(_facet(None))
+
+
+def test_a_graph_read_family_keeps_the_filter_a_member_already_has():
+    graph_read = replace(_request(None), candidate_filter=lambda facet: facet.unit == "USD")
+    (scoped,) = scope_to_family(_stored(_FAMILY), [graph_read])
+    assert scoped.candidate_filter is not None
+    assert scoped.candidate_filter(replace(_facet("provenance/testFlow"), unit="USD"))
+    assert not scoped.candidate_filter(replace(_facet("provenance/testFlow"), unit="EUR"))
+
+
+def test_a_searched_base_family_builds_from_its_graph_read_members():
+    """The definition route 4 answers for "Life expectancy at birth by place", over the
+    packaged taxonomy, whose family lists the base provenances publishing its variables.
+    Loading that taxonomy takes about a second."""
+    rules = runtime.load_rules(Path(runtime.__file__).with_name("taxonomy"))
+    definition = {
+        "family": "@Person|lifeExpectancy|measuredValue||",
+        "identity_version": 2,
+        "shape": {
+            "measure": "lifeExpectancy",
+            "population_type": "Person",
+            "stat_type": "measuredValue",
+        },
+        "window": {"kind": "all"},
+    }
+    with patch.object(runtime, "runtime_rules", return_value=rules):
+        spec_id, canonical = prepare_definition(definition, rules=rules)
+        assert spec_id == "spec_999860e798252a3368e08288150a61bc"
+        stored = StoredDefinition(
+            spec_id=spec_id,
+            schema_version=1,
+            identity=runtime.registry_projection(json.loads(canonical), "2"),
+            identity_bytes=canonical,
+            identity_digest="sha256:test",
+            identity_version="2",
+        )
+        legacy_build_definition(stored)
+        (scoped,) = scope_to_family(stored, [_request(None)])
+    assert scoped.candidate_filter is not None
+    assert scoped.candidate_filter(_facet("dc/base/WorldDevelopmentIndicators"))
+    assert not scoped.candidate_filter(_facet("dc/base/UN_SDG"))
 
 
 def test_a_family_the_taxonomy_no_longer_states_refuses_the_build():
