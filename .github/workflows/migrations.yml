@@ -444,7 +444,7 @@ jobs:
     # must then accept every crossed migration, and the base's database-only tasks
     # (`age-operations`, `settle`, `rewrite-warnings`, `backfill-warnings`) must
     # exit 0 without an error line against the head's schema under the runtime
-    # role. `recover` is not run: it needs a Cloud Tasks queue and both buckets.
+    # role, and `settle` must leave the seeded `user:` pin as it is. `recover` is not run: it needs a Cloud Tasks queue and both buckets.
     #
     # The job runs twice, with the pull request's base and with the rollback
     # floor, the image before the v2 tables (the #830 merge). The floor has no
@@ -649,6 +649,14 @@ jobs:
               echo "$task logged an error against the head's schema"; exit 1
             fi
           done
+          # `settle` rewrites a pin principal no caller key or label covers. The
+          # head wrote one pin under an account's `user:` key, which the base's
+          # `settle` must leave in place.
+          PRINCIPAL=$(cd ../head && uv run python scripts/seed_landing_rows.py user-pin)
+          KEPT=$(psql -h localhost -U dataset_store_migrator -d datasets -tA -c \
+            "SELECT count(*) FROM datasets.artifact_reference WHERE reference_kind = 'pin' AND principal = '$PRINCIPAL'")
+          echo "pins still held by $PRINCIPAL: $KEPT"
+          [ "$KEPT" = "1" ] || { echo "the base's settle rewrote the head's user: pin"; exit 1; }
 
   presentation-migrations:
     # Proves presentation_store's own migrations apply forward against an

@@ -7,7 +7,7 @@ head tree. `seed` writes one row to every v2 table through the head's own store 
 when the head has v2 jobs (`dfo_apis.datasets.serving.operations.jobs`), one queued and one
 running job of every job kind. It then fails unless every table the head added holds a row and
 every job kind has its live rows, so a head that adds a table or a kind without a seed here
-fails the landing job. `live-jobs` prints how many v2 jobs are queued or running, and `drain`
+fails the landing job. `user-pin` prints the principal of the one pin reference `seed` writes under an account's `user:` key, which the job checks after the base's `settle`. `live-jobs` prints how many v2 jobs are queued or running, and `drain`
 fails each of them, the state an operator leaves before rolling back across `1003_v2_jobs.sql`.
 `release-rollback` leaves the data a rollback to the image before the v2 tables needs: it empties
 `datasets.pinned_version_map` and writes a purge row for every withdrawal without one. It is for
@@ -34,12 +34,17 @@ from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
 
 _JOBS_MODULE = "dfo_apis.datasets.serving.operations.jobs"
 _DATASET = "spec_" + "5eed" * 8
 _VERSION = "cv_" + "5eed" * 8
 _REPLACEMENT = "cv_" + "0" * 32
 _UNPURGED = "cv_" + "1" * 32
+_PIN_SUBJECT = "spec_" + "2" * 32
+_PIN_CONTENT_VERSION = "cv_" + "2" * 32
+_PIN_DIGEST = "sha256:" + "5eed" * 16
+_USER_PRINCIPAL = CALLER_KEY_PREFIXES["account"] + "a" * CALLER_KEY_DIGEST_LENGTH
 _T0 = datetime(2026, 12, 1, tzinfo=UTC)
 _SOURCES = [v2.VersionSource(source="dfo/seed", revision="r1", known_by="release")]
 _ESTIMATE = Estimate(rows=1_000, requests=1)
@@ -183,6 +188,27 @@ def _seed_versions(tx: Transaction) -> None:
     )
 
 
+def _seed_user_pin(tx: Transaction) -> None:
+    """One pin reference held by an account's `user:` key, as the pin door writes it. A rollback
+    image's `settle` must leave its principal as it is, which the landing job asserts."""
+    tx.execute(
+        "INSERT INTO datasets.version_record "
+        "(subject_id, subject_kind, content_version, schema_version, immutable_body, recorded_at, "
+        "prepared_at) VALUES (%s, 'spec', %s, 1, '{}', %s, %s)",
+        (_PIN_SUBJECT, _PIN_CONTENT_VERSION, _T0, _T0),
+    )
+    tx.execute(
+        "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) VALUES (%s, 1)",
+        (_PIN_DIGEST,),
+    )
+    tx.execute(
+        "INSERT INTO datasets.artifact_reference "
+        "(principal, artifact_digest, subject_id, content_version, reference_kind, created_at) "
+        "VALUES (%s, %s, %s, %s, 'pin', %s)",
+        (_USER_PRINCIPAL, _PIN_DIGEST, _PIN_SUBJECT, _PIN_CONTENT_VERSION, _T0),
+    )
+
+
 def _seed_jobs(store: LiveDatasetStore, jobs: ModuleType) -> None:
     """One queued and one running job of each kind, each on the worker's path. The queued job
     is `background`, the priority v1's move facts sweep does not yield to."""
@@ -255,6 +281,7 @@ def main(argv: list[str] | None = None) -> int:
     seed.add_argument("--base-tables", type=Path, required=True)
     commands.add_parser("live-jobs", help="print how many v2 jobs are queued or running")
     commands.add_parser("drain", help="fail every queued or running v2 job")
+    commands.add_parser("user-pin", help="print the seeded pin's `user:` principal")
     commands.add_parser(
         "release-rollback",
         help="empty the pinned map and complete every withdrawal's purge row",
@@ -276,6 +303,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"failed {drained} live v2 job(s)")
         return 0
 
+    if args.command == "user-pin":
+        print(_USER_PRINCIPAL)
+        return 0
     if args.command == "release-rollback":
         with store.transaction() as tx:
             pins, purges = _release_rollback(tx)
@@ -288,6 +318,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     with store.transaction() as tx:
         _seed_versions(tx)
+        _seed_user_pin(tx)
     if jobs is not None:
         _seed_jobs(store, jobs)
     with store.transaction() as tx:
