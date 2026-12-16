@@ -9,6 +9,9 @@ running job of every job kind. It then fails unless every table the head added h
 every job kind has its live rows, so a head that adds a table or a kind without a seed here
 fails the landing job. `live-jobs` prints how many v2 jobs are queued or running, and `drain`
 fails each of them, the state an operator leaves before rolling back across `1003_v2_jobs.sql`.
+`release-rollback` leaves the data a rollback to the image before the v2 tables needs: it empties
+`datasets.pinned_version_map` and writes a purge row for every withdrawal without one, as an
+operator does before rolling back across `1011` and `1017`.
 
 Connects as `DATASET_STORE_MIGRATOR_DB_USER`, as `python -m dfo_apis.stores.database.migrate`
 does.
@@ -35,9 +38,18 @@ _JOBS_MODULE = "dfo_apis.datasets.serving.operations.jobs"
 _DATASET = "spec_" + "5eed" * 8
 _VERSION = "cv_" + "5eed" * 8
 _REPLACEMENT = "cv_" + "0" * 32
+_UNPURGED = "cv_" + "1" * 32
 _T0 = datetime(2026, 12, 1, tzinfo=UTC)
 _SOURCES = [v2.VersionSource(source="dfo/seed", revision="r1", known_by="release")]
 _ESTIMATE = Estimate(rows=1_000, requests=1)
+_PURGE_MISSING = (
+    "INSERT INTO datasets.withdrawal_purge "
+    "(version_id, withdrawn_at, listed_at, verified_by, verified_at) "
+    "SELECT w.version_id, w.withdrawn_at, w.withdrawn_at + interval '1 minute', "
+    "'landing', w.withdrawn_at + interval '1 minute' FROM datasets.withdrawal w "
+    "WHERE NOT EXISTS (SELECT 1 FROM datasets.withdrawal_purge p "
+    "WHERE p.version_id = w.version_id) RETURNING version_id"
+)
 _LIVE_JOBS = (
     "SELECT id, state, attempt_count, submission_count FROM datasets.operation "
     "WHERE kind IS NOT NULL AND state IN ('pending', 'running') ORDER BY id"
@@ -88,6 +100,21 @@ def _live_jobs(tx: Transaction) -> list[dict[str, object]]:
     return [dict(row) for row in tx.fetch_all(_LIVE_JOBS, ())]
 
 
+def _release_rollback(tx: Transaction) -> tuple[int, int]:
+    """Empty the pinned map and give every withdrawal a purge row, so the rollback
+    preconditions that read those tables hold. Return the pins removed and the purge rows
+    written. A head without a table has nothing to release there."""
+    tables = set(_tables(tx))
+    pins = purges = 0
+    if "pinned_version_map" in tables:
+        pins = len(
+            tx.fetch_all("DELETE FROM datasets.pinned_version_map RETURNING old_dataset", ())
+        )
+    if {"withdrawal", "withdrawal_purge"} <= tables:
+        purges = len(tx.fetch_all(_PURGE_MISSING, ()))
+    return pins, purges
+
+
 def _seed_versions(tx: Transaction) -> None:
     tx.execute(
         "INSERT INTO datasets.spec_registry "
@@ -118,6 +145,7 @@ def _seed_versions(tx: Transaction) -> None:
     )
     assert v2.insert_hold(tx, version_id=_VERSION, holder_kind="component", holder_id="seed")
     assert v2.insert_withdrawal(tx, version_id=_REPLACEMENT, withdrawn_by="landing", reason="seed")
+    assert v2.insert_withdrawal(tx, version_id=_UNPURGED, withdrawn_by="landing", reason="seed")
     v2.record_version_sources(tx, _VERSION, _SOURCES)
     assert v2.insert_id_mapping(
         tx,
@@ -226,6 +254,10 @@ def main(argv: list[str] | None = None) -> int:
     seed.add_argument("--base-tables", type=Path, required=True)
     commands.add_parser("live-jobs", help="print how many v2 jobs are queued or running")
     commands.add_parser("drain", help="fail every queued or running v2 job")
+    commands.add_parser(
+        "release-rollback",
+        help="empty the pinned map and complete every withdrawal's purge row",
+    )
     args = parser.parse_args(argv)
 
     store = _store()
@@ -241,6 +273,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "drain":
         drained = _drain(store, jobs) if jobs is not None else 0
         print(f"failed {drained} live v2 job(s)")
+        return 0
+
+    if args.command == "release-rollback":
+        with store.transaction() as tx:
+            pins, purges = _release_rollback(tx)
+        print(f"removed {pins} pinned map row(s), wrote {purges} purge row(s)")
         return 0
 
     base_tables = set(args.base_tables.read_text().split())
