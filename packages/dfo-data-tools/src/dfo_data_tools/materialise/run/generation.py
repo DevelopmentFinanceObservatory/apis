@@ -123,7 +123,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     MembersNotHeldError,
     MixedGrainError,
     OverCeilingError,
-    UpstreamVersionChangedError,
+    PinnedPeriodGoneError,
 )
 from dfo_data_tools.materialise.vocabulary.progress import RowProgress
 from dfo_data_tools.materialise.vocabulary.window import (
@@ -755,12 +755,20 @@ def require_pinned_period(request: MaterialisationRequest, served: pa.Table) -> 
     when no row it read has that period, a member the probe or the election leaves with nothing
     to read included: the period the recorded version served is gone, and a later one is not
     the same version. Raises
-    `UpstreamVersionChangedError`."""
+    `PinnedPeriodGoneError`."""
     pinned = request.window.pinned_period
-    if request.window.kind == "latest" and pinned is not None and served.num_rows == 0:
-        raise UpstreamVersionChangedError(
+    if request.window.kind != "latest" or pinned is None:
+        return
+    if served.num_rows == 0:
+        raise PinnedPeriodGoneError(
             f"{request.stat_var} has no observation at {pinned}, the period the recorded "
             "version served; upstream no longer holds it"
+        )
+    periods = {*pc.unique(served["TIME_PERIOD"]).to_pylist()}
+    if periods != {pinned}:
+        raise PinnedPeriodGoneError(
+            f"{request.stat_var} reads {sorted(map(str, periods))} where the recorded version "
+            f"served only {pinned}"
         )
 
 
@@ -989,16 +997,23 @@ class _MemberFetchResult:
 
 
 def _chunk_time_period(
-    chunk: ShapeChunk, member_requests: Mapping[int, MaterialisationRequest], *, year: int | None
+    chunk: ShapeChunk,
+    member_requests: Mapping[int, MaterialisationRequest],
+    *,
+    year: int | None,
+    period: str | None = None,
 ) -> Literal["LATEST"] | list[str] | None:
     """The `TIME_PERIOD` filter of a `latest` chunk's one read. A chunk whose members pin a
     period (`request_batch_key` keeps pinned and unpinned members apart) asks for those
-    periods alone, so upstream returns no later one; each member then keeps its own
-    (`columnar.family_rows`). Any other chunk reads as its first member's window does."""
+    periods alone, so upstream returns no later one, whichever `period` the group found;
+    each member then keeps its own (`columnar.family_rows`). Any other chunk reads `period`
+    when the group found one, else as its first member's window does."""
     windows = [member_requests[i].window for i in chunk.member_indices]
     pinned = {w.pinned_period for w in windows if w.pinned_period is not None}
     if pinned:
         return sorted(pinned)
+    if period is not None:
+        return [period]
     return time_period_for_window(windows[0], year=year)
 
 
@@ -1078,8 +1093,7 @@ def generate_chunk(
     # non-`"latest"` one in the same chunk, so `latest_indices` here is
     # always either every member in `chunk` or none of them.
     time_period = (
-        ([period] if period is not None else None)
-        or _chunk_time_period(chunk, member_requests, year=year)
+        _chunk_time_period(chunk, member_requests, year=year, period=period)
         if latest_indices
         else None
     )

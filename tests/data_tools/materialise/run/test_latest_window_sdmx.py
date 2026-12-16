@@ -19,6 +19,11 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import FacetBinding
 from dfo_data_tools.materialise.run import group_generation
+from dfo_data_tools.materialise.run.generation import (
+    ShapeChunk,
+    _chunk_time_period,
+    require_pinned_period,
+)
 from dfo_data_tools.materialise.run.pipeline import (
     materialise_group,
     materialise_preview,
@@ -28,7 +33,9 @@ from dfo_data_tools.materialise.run.request import (
     MaterialisationRequest,
     MaterialisationResult,
 )
-from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
+from dfo_data_tools.materialise.vocabulary.errors import (
+    UpstreamVersionChangedError,
+)
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.materialise.conftest import FakeGraphReader, only_chunk
@@ -592,6 +599,81 @@ def test_a_pinned_member_the_graph_holds_no_series_of_is_refused():
             capability_version="cap-v1",
             coverage=coverage,
         )
+
+
+def test_a_pinned_chunk_requests_its_pinned_periods_whatever_period_the_group_found():
+    """A group that found a newest period reads its chunks at it, and a pinned chunk keeps
+    asking for the periods its members pin."""
+    window = RequestedWindow(kind="latest", pinned_year=2017, pinned_period="2017-01")
+    request = _request(stat_var=_STAT_VAR_A, recipient="country/TGO", window=window)
+    chunk = ShapeChunk(
+        member_indices=(0,),
+        bare_stat_vars=(_BARE_A,),
+        role_bindings={},
+        index_by_stat_var={_BARE_A: 0},
+    )
+
+    assert _chunk_time_period(chunk, {0: request}, year=None, period="2017-02") == ["2017-01"]
+
+
+@pytest.mark.parametrize("served", [["2017-02"], ["2017-01", "2017-02"]])
+def test_a_pinned_member_is_refused_a_row_of_any_other_period(served: list[str]):
+    """A row at another period than the pin is refused, whether it stands alone or beside
+    a row at the pin."""
+    window = RequestedWindow(kind="latest", pinned_year=2017, pinned_period="2017-01")
+    request = _request(stat_var=_STAT_VAR_A, recipient="country/TGO", window=window)
+    table = pa.table({"TIME_PERIOD": pa.array(served, pa.string())})
+
+    with pytest.raises(UpstreamVersionChangedError):
+        require_pinned_period(request, table)
+
+
+def test_a_pinned_group_never_serves_a_member_the_period_another_member_pinned():
+    """A pins January and holds only February. B pins February and holds only January. The
+    read finds no row of either pin, and a newest-period read of the group would find
+    February and serve A's row of it. Both pins stand, so the group refuses."""
+    live = {
+        _BARE_A: dict.fromkeys(_RECIPIENTS, ("2017-02",)),
+        _BARE_B: dict.fromkeys(_RECIPIENTS, ("2017-01",)),
+    }
+    sdmx, _reads = _held_sdmx(live)
+    graph = FakeGraphReader(
+        facets={(bare, r): [_facet("facet1")] for bare in live for r in _RECIPIENTS}
+    )
+    coverage = build_coverage_index(
+        [(bare, "facet1", "country/DONOR", r, [2017]) for bare in live for r in _RECIPIENTS],
+        role_names=dict.fromkeys(live, RoleNames(donor="donor", recipient="recipient")),
+        facet_metadata={
+            "facet1": FacetMetadata(
+                provenance_id="OECD_DAC2A", measurement_method="GrantEquivalent", unit="USD"
+            )
+        },
+    )
+    pins = {_BARE_A: "2017-01", _BARE_B: "2017-02"}
+
+    with pytest.raises(UpstreamVersionChangedError):
+        result = materialise_group(
+            [
+                MaterialisationRequest(
+                    stat_var=f"dcid:{bare}",
+                    role_bindings={"recipient": list(_RECIPIENTS)},
+                    declared_roles=("recipient",),
+                    facet_bindings=_BOUND_FACETS,
+                    window=RequestedWindow(
+                        kind="latest", pinned_year=2017, pinned_period=pins[bare]
+                    ),
+                )
+                for bare in live
+            ],
+            sdmx=sdmx,
+            graph=graph,
+            parties={},
+            materialiser_build="build-123",
+            capability_version="cap-v1",
+            coverage=coverage,
+            member_concurrency=1,
+        )
+        list(result.frame_chunks())
 
 
 def test_a_pinned_group_member_the_graph_holds_no_series_of_is_refused():

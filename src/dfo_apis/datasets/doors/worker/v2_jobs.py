@@ -161,6 +161,7 @@ from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.errors import PinnedPeriodGoneError
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
@@ -285,6 +286,25 @@ def job_problem(spec: ProblemSpec) -> Mapping[str, object]:
     if retry_after is not None:
         problem["retry_after"] = retry_after
     return problem
+
+
+def period_gone_problem(problem: Mapping[str, object], *, dataset_id: str) -> Mapping[str, object]:
+    """`problem`, the refusal of a rebuild whose recorded period upstream no longer holds
+    (`PinnedPeriodGoneError`), as a final one: action `fix`, so recovery starts no new
+    attempt, and a `next` naming the dataset's plain version request, which reads current
+    data."""
+    return {
+        **problem,
+        "action": "fix",
+        "next": [
+            {
+                "tool": "get_data",
+                "method": "POST",
+                "href": f"/v2/datasets/{dataset_id}/versions",
+                "body": {},
+            }
+        ],
+    }
 
 
 def resolve_build_requests(
@@ -1142,6 +1162,8 @@ def _fail(job: Job, *, job_store: JobStore, exc: Exception) -> None:
     else:
         log_problem(spec, exc, logger=logger, context="datasets")
         problem = job_problem(spec)
+        if isinstance(exc, PinnedPeriodGoneError):
+            problem = period_gone_problem(problem, dataset_id=job.dataset)
     job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
 
 

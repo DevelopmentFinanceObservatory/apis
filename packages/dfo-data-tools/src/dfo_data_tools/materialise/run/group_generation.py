@@ -565,7 +565,11 @@ class GroupRowStreamer:
                 table = columnar.family_rows(
                     table, year=family_year, pinned=request.window.pinned_period
                 )
-            if self._served_period is not None and latest:
+            if latest and request.window.pinned_period is not None:
+                table = columnar.elected_rows(
+                    table, year=family_year, pinned=request.window.pinned_period
+                )
+            elif self._served_period is not None and latest:
                 table = table.filter(
                     pc.equal(table["TIME_PERIOD"], pa.scalar(self._served_period, pa.string()))
                 )

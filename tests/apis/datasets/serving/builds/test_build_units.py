@@ -10,12 +10,13 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import mint_content_version, stream_frame_sha256
 
-from dfo_apis.datasets.doors.worker.v2_jobs import job_problem
+from dfo_apis.datasets.doors.worker.v2_jobs import _fail, job_problem
 from dfo_apis.datasets.serving.builds.build import (
     JobProgress,
     under_recorded_periods,
@@ -32,6 +33,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.run.dependencies import Dependencies
+from dfo_data_tools.materialise.vocabulary.errors import PinnedPeriodGoneError
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
@@ -311,6 +313,31 @@ class TestJobProblem:
         assert job_problem(spec)["action"] == "fix"
 
 
+class _RecordingJobs:
+    """A job store that keeps the problem a job failed with."""
+
+    def __init__(self) -> None:
+        self.problems: list[Mapping[str, object]] = []
+
+    def fail(self, job_id: str, *, attempt: int, problem: Mapping[str, object]) -> None:
+        self.problems.append(problem)
+
+
+def test_a_rebuild_whose_recorded_period_is_gone_fails_for_good_naming_the_current_request():
+    """Recovery restarts a job whose stored action is `retry`; this one stays failed, and its
+    `next` is the plain version request of the dataset."""
+    jobs = _RecordingJobs()
+    job = SimpleNamespace(id="job_1", dataset="ds_1", attempt_count=1)
+
+    _fail(job, job_store=jobs, exc=PinnedPeriodGoneError("gone"))  # ty: ignore[invalid-argument-type]
+
+    (problem,) = jobs.problems
+    assert (problem["code"], problem["action"]) == ("upstream_version_changed", "fix")
+    assert problem["next"] == [
+        {"tool": "get_data", "method": "POST", "href": "/v2/datasets/ds_1/versions", "body": {}}
+    ]
+
+
 @dataclass(frozen=True)
 class _Request:
     """The one field of a `MaterialisationRequest` `under_recorded_window` reads."""
@@ -381,6 +408,26 @@ def test_a_rebuild_pins_the_latest_year_its_statvar_recorded(window, recorded, p
         {"latest_years": [recorded]},
     )
     assert (rebuilt.window.pinned_year, rebuilt.window.pinned_period) == pinned
+
+
+def test_a_statvar_that_served_nothing_pins_the_year_its_group_served() -> None:
+    """The index elected 2018 for a member that served no row, and the group served 2017-12.
+    The member pins 2017, so the rebuild's group year stays the recorded one."""
+    window = RequestedWindow("latest")
+    recorded = [
+        {"stat_var": "dcid:A", "elected": 2017, "served": 2017, "served_period": "2017-12"},
+        {"stat_var": "dcid:B", "elected": 2018, "served": None},
+    ]
+
+    rebuilt = under_recorded_periods(
+        [_StatVarRequest("dcid:A", window), _StatVarRequest("dcid:B", window)],  # ty: ignore[invalid-argument-type]
+        {"latest_years": recorded},
+    )
+
+    assert [(r.window.pinned_year, r.window.pinned_period) for r in rebuilt] == [
+        (2017, "2017-12"),
+        (2017, None),
+    ]
 
 
 @pytest.mark.parametrize(
