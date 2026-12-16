@@ -62,7 +62,7 @@ class DescribedPart:
     skills a route 4 answer shows, and `cut` when a read behind it was cut or failed, so the
     part may lack options or counts a complete read would give. `definition` is the identity
     version 2 public definition an edit of the dataset applies to, `None` for a spec1
-    definition the importer holds (`identity_entry.base_definition`)."""
+    definition the importer reads (`identity_entry.base_definition`)."""
 
     dataset_id: str
     resolution: Resolution

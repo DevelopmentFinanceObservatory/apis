@@ -32,7 +32,7 @@ def is_derived(document: Mapping[str, Any]) -> bool:
 
 def base_definition(stored: StoredDefinition) -> dict[str, Any] | None:
     """The identity version 2 public definition an edit of the stored base definition `stored`
-    applies to, or `None` for a spec1 definition the importer holds. A spec1 definition is
+    applies to, or `None` for a spec1 definition the importer reads. A spec1 definition is
     read through its describe entry's identity, as route 5 reads it.
 
     Raises:
