@@ -162,6 +162,7 @@ from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.errors import PinnedPeriodGoneError
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
@@ -286,6 +287,65 @@ def job_problem(spec: ProblemSpec) -> Mapping[str, object]:
     if retry_after is not None:
         problem["retry_after"] = retry_after
     return problem
+
+
+PERIOD_GONE_CAUSE = "upstream_version_changed"
+"""The `cause` of a problem a rebuild stores when upstream no longer reproduces the recorded
+version (`period_gone_problem`)."""
+
+
+def period_gone_problem(problem: Mapping[str, object], *, dataset_id: str) -> Mapping[str, object]:
+    """The problem a rebuild of `dataset_id` stores when upstream fails to reproduce its
+    recorded version (`PinnedPeriodGoneError`): `410 version_replaced`, which the `/v2` code
+    registry renders with action `fix` and without `Retry-After`, caused by
+    `upstream_version_changed`, with a `next` naming the dataset's plain version request,
+    which reads current data. `problem`'s detail stays and its retry wait goes."""
+    kept = {key: value for key, value in problem.items() if key != "retry_after"}
+    return {
+        **kept,
+        "status": 410,
+        "code": "version_replaced",
+        "action": "fix",
+        "cause": PERIOD_GONE_CAUSE,
+        "next": [
+            {
+                "tool": "get_data",
+                "method": "POST",
+                "href": f"/v2/datasets/{dataset_id}/versions",
+                "body": {},
+            }
+        ],
+    }
+
+
+def derived_period_gone_problem(
+    problem: Mapping[str, object], *, input_name: str | None
+) -> Mapping[str, object]:
+    """The problem a derived job stores when an input's recorded period is gone: the input's
+    `410 version_replaced` with no `next`, since a plain build of the derived dataset reads
+    the same input version or a followed input that fixes it, and its detail names the input
+    by its name in the definition."""
+    named = f"input {input_name!r}" if input_name is not None else "an input"
+    return {
+        **{key: value for key, value in problem.items() if key != "next"},
+        "detail": (
+            f"The recorded period of {named} of this dataset's definition is no longer "
+            "held upstream, so the version cannot be rebuilt."
+        ),
+    }
+
+
+def _input_named_for(definition: Mapping[str, Any], dataset_id: str) -> str | None:
+    """The name, in the derived `definition`, of its first input on `dataset_id`."""
+    for name, value in sorted(definition.get("inputs", {}).items()):
+        if (value if isinstance(value, str) else value.get("dataset")) == dataset_id:
+            return name
+    return None
+
+
+def is_period_gone(problem: Mapping[str, object]) -> bool:
+    """Whether `problem` is one `period_gone_problem` made."""
+    return problem.get("code") == "version_replaced" and problem.get("cause") == PERIOD_GONE_CAUSE
 
 
 def resolve_build_requests(
@@ -467,9 +527,10 @@ class InputBuildFailed(Exception):
     """An input's build ended without a version the derived build can read. `problem` is the
     problem the derived job fails with."""
 
-    def __init__(self, problem: Mapping[str, object]) -> None:
+    def __init__(self, problem: Mapping[str, object], *, input_name: str | None = None) -> None:
         super().__init__(problem.get("detail"))
         self.problem = problem
+        self.input_name = input_name
 
 
 class InputBuilding(Exception):
@@ -497,7 +558,7 @@ def _derived_outcome(
     on the job and build the derived version, as the module docstring describes, repairing the
     row whose files are `lost`. `None` when the job failed or went back on the queue."""
     if job.waiting_on is not None and not _waited_job_settled(
-        job, job_store=job_store, services=services
+        job, definition=definition, job_store=job_store, services=services
     ):
         return None
     cost = _inputs_estimate(
@@ -519,7 +580,10 @@ def _derived_outcome(
                 definition, job=job, job_store=job_store, deps=deps, services=services
             )
     except InputBuildFailed as failed:
-        job_store.fail(job.id, attempt=job.attempt_count, problem=failed.problem)
+        problem = failed.problem
+        if is_period_gone(problem):
+            problem = derived_period_gone_problem(problem, input_name=failed.input_name)
+        job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return None
     except InputBuilding as building:
         _defer(job, building.input_job, job_store=job_store, services=services)
@@ -566,7 +630,9 @@ def _estimated_inputs(
     return {name: {"version": cv} for name, cv in recorded.inputs.items()}
 
 
-def _waited_job_settled(job: Job, *, job_store: JobStore, services: BuildServices) -> bool:
+def _waited_job_settled(
+    job: Job, *, definition: Mapping[str, Any], job_store: JobStore, services: BuildServices
+) -> bool:
     """Whether the attempt of `job`, resumed while it waits on `job.waiting_on`, goes on. A
     failed waited job fails `job` with its problem and a live one defers `job` again, and
     both answer `False`. A succeeded or absent one answers `True`."""
@@ -575,7 +641,12 @@ def _waited_job_settled(job: Job, *, job_store: JobStore, services: BuildService
     if waited is None or waited.status == "succeeded":
         return True
     if waited.status == "failed":
-        job_store.fail(job.id, attempt=job.attempt_count, problem=waited.problem or INTERNAL_ERROR)
+        problem = waited.problem or INTERNAL_ERROR
+        if is_period_gone(problem):
+            problem = derived_period_gone_problem(
+                problem, input_name=_input_named_for(definition, waited.dataset)
+            )
+        job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return False
     _defer(job, waited.id, job_store=job_store, services=services)
     return False
@@ -630,14 +701,18 @@ def _recorded_versions(
     for name, row in sorted(rows.items()):
         if row is None:
             raise InputBuildFailed(VERSION_GONE)
-        versions[name] = _fixed_version(
-            name,
-            {"dataset": row.dataset_id, "version": row.version_id},
-            job=job,
-            job_store=job_store,
-            deps=deps,
-            services=services,
-        )
+        try:
+            versions[name] = _fixed_version(
+                name,
+                {"dataset": row.dataset_id, "version": row.version_id},
+                job=job,
+                job_store=job_store,
+                deps=deps,
+                services=services,
+            )
+        except InputBuildFailed as failed:
+            failed.input_name = name
+            raise
     return versions
 
 
@@ -657,14 +732,18 @@ def input_versions(
     """
     versions: dict[str, InputVersion] = {}
     for name, value in sorted(definition["inputs"].items()):
-        if isinstance(value, str):
-            versions[name] = _followed_version(
-                value, job=job, job_store=job_store, deps=deps, services=services
-            )
-        else:
-            versions[name] = _fixed_version(
-                name, value, job=job, job_store=job_store, deps=deps, services=services
-            )
+        try:
+            if isinstance(value, str):
+                versions[name] = _followed_version(
+                    value, job=job, job_store=job_store, deps=deps, services=services
+                )
+            else:
+                versions[name] = _fixed_version(
+                    name, value, job=job, job_store=job_store, deps=deps, services=services
+                )
+        except InputBuildFailed as failed:
+            failed.input_name = name
+            raise
     return versions
 
 
@@ -1143,6 +1222,8 @@ def _fail(job: Job, *, job_store: JobStore, exc: Exception) -> None:
     else:
         log_problem(spec, exc, logger=logger, context="datasets")
         problem = job_problem(spec)
+        if isinstance(exc, PinnedPeriodGoneError):
+            problem = period_gone_problem(problem, dataset_id=job.dataset)
     job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
 
 
