@@ -324,15 +324,15 @@ def latest_rows(table: pa.Table, *, year: int | None = None, pinned: str | None 
 def elected_rows(table: pa.Table, *, year: int | None, pinned: str | None = None) -> pa.Table:
     """The rows a `latest` window serves of `table`, the rows after `latest_rows` of a `StatVar`
     read alone. These are the rows at the newest period in `year`, the year the `StatVar`
-    elected, or at `pinned` when it is a period of `year` a row has (`window.latest_period`). For `year=None` or an absent year, return all of `table`. In either
+    elected. For `year=None` or an absent year, return all of `table`. In either
     case, `latest_rows` supplied only the rows at the newest period overall.
+    A window that pins a period (`pinned`) serves the rows at that period alone, none when
+    no row has it, whatever `year` is.
     A family member uses `family_rows` and yields an empty table if the year is absent."""
     periods = table[_TIME_PERIOD_COLUMN]
-    elected = (
-        latest_period(pc.unique(periods).to_pylist(), year=year, pinned=pinned)
-        if year is not None
-        else None
-    )
+    if pinned is not None:
+        return table.filter(pc.equal(periods, pa.scalar(pinned, type=pa.string())))
+    elected = latest_period(pc.unique(periods).to_pylist(), year=year) if year is not None else None
     if elected is None:
         return table
     return table.filter(pc.equal(periods, pa.scalar(elected, type=pa.string())))
@@ -340,13 +340,16 @@ def elected_rows(table: pa.Table, *, year: int | None, pinned: str | None = None
 
 def family_rows(table: pa.Table, *, year: int, pinned: str | None = None) -> pa.Table:
     """The rows a `latest` read of a family of statistical variables serves of one member's `table`: those
-    at the newest period in `year`, or at `pinned` when it is a period of `year` a row has
-    (`window.latest_period`), the year the family elected
-    (`dfo_data_tools.materialise.run.served_rows.family_latest_year`), and none when no row falls in `year`. A
+    at the newest period in `year`, the year the family elected
+    (`dfo_data_tools.materialise.run.served_rows.family_latest_year`), and none when no row falls in `year`.
+    A window that pins a period (`pinned`) serves the rows at that period alone, none when no
+    row has it. A
     member with no row in the family's year serves nothing, so every member of the read
     serves the same year."""
     periods = table[_TIME_PERIOD_COLUMN]
-    elected = latest_period(pc.unique(periods).to_pylist(), year=year, pinned=pinned)
+    elected = (
+        pinned if pinned is not None else latest_period(pc.unique(periods).to_pylist(), year=year)
+    )
     if elected is None:
         return table.slice(0, 0)
     return table.filter(pc.equal(periods, pa.scalar(elected, type=pa.string())))

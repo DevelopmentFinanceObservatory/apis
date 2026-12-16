@@ -17,6 +17,7 @@ from dfo_apis.search.models.parts.assumption import Assumption
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.scope import Entry, OptionId
 from dfo_apis.search.models.terms.base import StrictModel
+from dfo_apis.search.models.terms.dataset_ref import OfferedRef
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import IdentityString, WireIdentity
 from dfo_apis.search.models.terms.vocab import (
@@ -793,7 +794,7 @@ class PartOrigin(StrictModel):
             "them lists again as its same_series sources. [] when it listed none"
         ),
     )
-    offers: list[Annotated[str, Field(max_length=64)]] = Field(
+    offers: list[Annotated[OfferedRef, Field(max_length=64)]] = Field(
         default_factory=list,
         max_length=MAX_ORIGIN_OFFERS,
         description=(

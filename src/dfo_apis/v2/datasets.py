@@ -14,7 +14,10 @@
   the body `{}`, and answers the stored latest version (`200`), a version built inside the wait
   (`201`) or the job (`202`), as `builds.request_version` decides. `format=` turns a `200` or
   `201` into a `303` to the data link. `Prefer: wait=N` waits up to N seconds (25 without it,
-  at most 60). A failed job answers its problem. Before any of that past the dataset id and
+  at most 60) from the request's arrival. Admission and the job's dispatch finish first, each
+  bounded by its own timeouts, and when they end past the deadline the route answers the job
+  with no `Preference-Applied`. `Prefer: wait=0` asks for no wait: the route answers the job
+  once it is dispatched, with `Preference-Applied: wait=0`. A failed job answers its problem. Before any of that past the dataset id and
   the caller, it takes a token of the caller's per-minute `build` rate (`rates.CallerRates.meter`)
   or answers `429 rate_limited` with `Retry-After`, and every response from there on has the
   count's `X-RateLimit-*` headers.
@@ -69,6 +72,7 @@ import asyncio
 import json
 import math
 import re
+import time
 from datetime import datetime, timedelta
 from typing import Annotated, Any, BinaryIO, Literal
 
@@ -195,9 +199,10 @@ def _version_response(
     requested: Version | None,
     headers: dict[str, str],
 ) -> Response:
-    """The `200` or `201` with the live facts, or the `303` to the data link with `format`.
-    The version is read again through `available_version` in the transaction that reads its
-    facts, so a version withdrawn since the caller read it answers its `410`."""
+    """The `200` or `201` with the live facts, or the `303` to the data link with `format`,
+    each with `headers`, the request's rate count among them. The version is read again
+    through `available_version` in the transaction that reads its facts, so a version
+    withdrawn since the caller read it answers its `410`."""
     location = version_href(version.dataset_id, version.version_id)
     with runtime.store.transaction() as tx:
         version = available_version(
@@ -207,6 +212,7 @@ def _version_response(
             return Response(
                 status_code=303,
                 headers={
+                    **headers,
                     "Location": data_href(version.dataset_id, version.version_id, file_format),
                     "Cache-Control": CacheClass.NO_STORE.cache_control,
                 },
@@ -268,9 +274,9 @@ def datasets_router(
         caller = v2_caller(request, principals=runtime.principals, caller=runtime.settings.caller)
         count = runtime.rates.meter(request, caller, RateClass.BUILD)
         # Read before the request, so a malformed wait starts no build. The wait's deadline
-        # counts admission, the build's start and every poll.
+        # counts admission, the build's start, its dispatch and every poll.
         wait = prefer_wait(request, default=DEFAULT_WAIT_SECONDS)
-        deadline = wait_deadline(wait)
+        deadline = wait_deadline(wait) if wait else None
         outcome = await request_version(
             runtime,
             dataset_id=dataset_id,
@@ -290,10 +296,11 @@ def datasets_router(
             )
         job = outcome.job
         headers = count.headers
-        if priority is None:
+        if priority is None and (deadline is None or time.monotonic() < deadline):
             with runtime.waits.holding(caller.key) as admitted:
                 if admitted:
-                    job = await wait_for_job(runtime, job, deadline=deadline)
+                    if deadline is not None:
+                        job = await wait_for_job(runtime, job, deadline=deadline)
                     headers["Preference-Applied"] = f"wait={wait}"
         if job.status == "succeeded" and job.result_version is not None:
             built = await asyncio.to_thread(_stored_version, runtime, job.result_version)

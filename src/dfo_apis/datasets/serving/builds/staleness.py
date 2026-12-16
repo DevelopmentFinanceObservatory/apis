@@ -40,7 +40,9 @@ place of rules 3 and 4, since its rows depend on those versions alone (`dataset_
 It is stale when it is marked or unobserved, or when an input its definition names by dataset
 id, which follows that dataset's latest version, has moved on or is stale itself: the input
 dataset's latest version is not the `cv_` the head recorded for it, or its head is stale by
-these rules, its inputs included. An input fixed to a version never makes the head stale.
+these rules, its inputs included. An input fixed to a version never makes the head stale. The
+walk judges each dataset it reaches once, so its reads grow with the number of distinct
+datasets under the head, whatever the number of input names that follow each one.
 """
 
 from __future__ import annotations
@@ -149,26 +151,49 @@ def dataset_stale_reason(
     revisions its observation read (`Head.sources`), or for a derived head its mark, its
     observation, then `INPUT` when an input its definition names by dataset id has another
     latest version than the head recorded, or a stale head, as the module docstring describes.
-    Reads the head's version and its inputs' heads inside `tx`."""
-    dataset = head.dataset
-    version = (
-        None
-        if dataset.latest_version is None
-        else v2_versions.get_version(tx, dataset.latest_version)
-    )
-    if version is None or not version.inputs:
-        return stale_reason(dataset, head.sources, serving=serving, now=now)
-    if dataset.stale_at is not None:
-        return StaleReason.MARKED
-    if dataset.observed_activation is None or dataset.head_read_at is None:
-        return StaleReason.UNOBSERVED
-    for name, dataset_id in _followed_inputs(tx, dataset.dataset_id).items():
-        current = v2_versions.get_head(tx, dataset_id)
-        if current is None or current.dataset.latest_version != version.inputs.get(name):
-            return StaleReason.INPUT
-        if dataset_stale_reason(tx, current, serving=serving, now=now) is not None:
-            return StaleReason.INPUT
-    return None
+
+    Reads inside `tx` each dataset the walk reaches once, whatever the number of input names
+    that follow it or the depth at which they do: its head, its latest version and its
+    definition. `head` is used as given."""
+    heads: dict[str, Head | None] = {head.dataset.dataset_id: head}
+    reasons: dict[str, StaleReason | None] = {}
+
+    def head_of(dataset_id: str) -> Head | None:
+        if dataset_id not in heads:
+            heads[dataset_id] = v2_versions.get_head(tx, dataset_id)
+        return heads[dataset_id]
+
+    def judged(current: Head) -> StaleReason | None:
+        dataset_id = current.dataset.dataset_id
+        if dataset_id not in reasons:
+            reasons[dataset_id] = judge(current)
+        return reasons[dataset_id]
+
+    def judge(current: Head) -> StaleReason | None:
+        dataset = current.dataset
+        version = (
+            None
+            if dataset.latest_version is None
+            else v2_versions.get_version(tx, dataset.latest_version)
+        )
+        if version is None or not version.inputs:
+            return stale_reason(dataset, current.sources, serving=serving, now=now)
+        if dataset.stale_at is not None:
+            return StaleReason.MARKED
+        if dataset.observed_activation is None or dataset.head_read_at is None:
+            return StaleReason.UNOBSERVED
+        followed = _followed_inputs(tx, dataset.dataset_id)
+        for name, input_id in followed.items():
+            input_head = head_of(input_id)
+            if input_head is None or input_head.dataset.latest_version != version.inputs.get(name):
+                return StaleReason.INPUT
+        for input_id in dict.fromkeys(followed.values()):
+            input_head = head_of(input_id)
+            if input_head is not None and judged(input_head) is not None:
+                return StaleReason.INPUT
+        return None
+
+    return judged(head)
 
 
 def _followed_inputs(tx: Transaction, dataset_id: str) -> dict[str, str]:
