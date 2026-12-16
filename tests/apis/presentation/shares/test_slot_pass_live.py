@@ -7,6 +7,8 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -377,6 +379,72 @@ def test_a_late_b_writes_no_pass_and_a_pass_to_it_by_hand_moves_no_slot(world):
         share_id, _, slot = holder.rpartition(":")
         assert switch_slot(share_id, int(slot), _B, world.deps) is Switch.MOVED
     assert world.run(by_hand).completed
+    _all_on(world, _A)
+
+
+def _waits_on_a_row_lock(settling: threading.Thread) -> None:
+    """Returns once `settling` has ended or a session of the test's database waits on a lock,
+    and fails the test when neither happens within ten seconds."""
+    connection = connect_live()
+    # A transaction reads one snapshot of `pg_stat_activity`, so each read takes its own.
+    connection.autocommit = True
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if not settling.is_alive():
+                return
+            cursor = connection.cursor()
+            cursor.execute(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+            )
+            (waiting,) = cursor.fetchone()
+            if waiting:
+                return
+            time.sleep(0.02)
+    finally:
+        connection.close()
+    pytest.fail("the settle neither ended nor waited on a lock")
+
+
+def test_a_slot_settled_as_the_pass_finishes_reaches_the_target(world, monkeypatch):
+    """A slot settled after the pass read its last, empty batch and before the job completed is
+    not left behind: its settle waits for the completion and inserts a new pass job."""
+    world.live_slots(1)
+    pass_a = world.publish(_A, minutes=1).pass_job
+    assert pass_a is not None
+    card = world.card("Malaria grants, settled late")
+    late = world.shares.create_share(
+        kind="card",
+        mode="live",
+        title=None,
+        write_token_sha256=None,
+        cards=[card],
+        renderings={(card.component_id, 1): _frame(STORED).rendering},
+    )
+    world.holders.append(slot_holder(late.id, 1).id)
+    settled: list[Job | None] = []
+    settling = threading.Thread(
+        target=lambda: settled.append(settle_slot(late.id, 1, world.deps.slots))
+    )
+    real = slot_pass.pass_batch
+
+    def pausing(*args, **kwargs):
+        batch = real(*args, **kwargs)
+        if not batch and settling.ident is None:
+            settling.start()
+            _waits_on_a_row_lock(settling)
+        return batch
+
+    monkeypatch.setattr(slot_pass, "pass_batch", pausing)
+
+    assert world.run(pass_a).completed
+    settling.join(timeout=10)
+
+    [new_pass] = settled
+    assert new_pass is not None and new_pass.id != pass_a.id
+    assert world.jobs.get(pass_a.id).status == "succeeded"
+    assert world.run(new_pass).completed
     _all_on(world, _A)
 
 

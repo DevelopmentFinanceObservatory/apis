@@ -29,10 +29,18 @@ claim before its create and the record after it.
 A v2 job (`operations.jobs`) recovers through `claim_and_dispatch_job`, which a job read and a
 join run on the job they found. A `running` job whose lease lapsed, inline or worker, is settled
 (`LiveJobStore.settle_lapsed`) and, unless that fails it, moves to a new submission whose task
-goes to the worker queue. A `queued` job whose create was lost, or that has waited
-`QUEUED_REDISPATCH_AFTER` since its dispatch without a claim, is claimed for one caller
-(`LiveJobStore.claim_dispatch_retry`) and dispatched again. The `recover` maintenance task runs the
-same recovery over every v2 job due one (`recover_jobs`), so a job nobody reads is recovered too.
+goes to the worker queue. A `queued` job whose create was lost is claimed for one caller
+(`LiveJobStore.claim_dispatch_retry`) and dispatched again under the same name. The `recover`
+maintenance task runs the same recovery over every v2 job due one (`recover_jobs`), so a job
+nobody reads is recovered too.
+
+A job dispatched and still unclaimed belongs to the queue: the background queue runs one task at a
+time, so a healthy task can wait behind a long build for longer than any fixed bound. Only
+`recover_jobs` acts on such a job, once it has waited `QUEUED_REDISPATCH_AFTER`, and it asks the
+queue first (`TaskClient.exists`): a task still there is left alone, a task gone (delivered and
+answered, or deleted) moves the job to a new submission that is dispatched, and a lookup that
+fails leaves the job for the next run. A read or a join never re-dispatches a dispatched job, so
+it never pushes a waiting task to the back of its queue.
 It also owns the file jobs no publication left live: it restarts the newest failed job of a file
 when `jobs.recover_retries` allows, and inserts one for a file of a live version that has no
 file job or whose newest job failed with action `retry` at the attempt cap at least
@@ -177,7 +185,7 @@ def claim_and_dispatch_job(
 ) -> Job:
     """Recovers `job` as a read or join found it: settles a lapsed lease and dispatches the
     job again when the settle leaves it queued, or claims the re-dispatch of a queued job whose
-    create was lost or that waited unclaimed, then dispatches it. Returns the row as it now
+    create was lost, then dispatches it. Returns the row as it now
     stands, or `job` when there was nothing to recover or another caller won the claim. A
     store that cannot answer is logged and leaves the job to the next caller."""
     now = job.read_at
@@ -207,10 +215,54 @@ def claim_and_dispatch_job(
 
 
 def _job_redispatch_due(job: Job, *, now: datetime) -> bool:
-    """The rule `LiveJobStore.claim_dispatch_retry` applies, on the row as read."""
-    if job.dispatched_at is None:
-        return job.updated_at < now - _RECOVERY
-    return job.dispatched_at < now - QUEUED_REDISPATCH_AFTER
+    """The rule `LiveJobStore.claim_dispatch_retry` applies to a lost create, on the row as
+    read. A dispatched job is the queue's (`recover_jobs`)."""
+    return job.dispatched_at is None and job.updated_at < now - _RECOVERY
+
+
+def _waits_unclaimed(job: Job) -> bool:
+    """Whether `job`, as `LiveJobStore.recoverable_jobs` listed it, is a queued job dispatched
+    more than `QUEUED_REDISPATCH_AFTER` ago and never claimed: the one listed queued job with
+    a recorded dispatch."""
+    return job.state == "pending" and job.dispatched_at is not None
+
+
+def _redispatch_if_task_gone(job: Job, *, job_store: LiveJobStore, task_client: TaskClient) -> Job:
+    """Re-dispatches a queued job left unclaimed when its task is gone from its queue, on a new
+    submission. Returns the row as it now stands, or `job` when the task is still queued, the
+    lookup or the claim failed, or another caller claimed it first."""
+    try:
+        queued = task_client.exists(
+            operation_id=job.id, submission_count=job.submission_count, queue=job_queue(job)
+        )
+    except Exception:
+        logger.warning(
+            "Datasets job %r: looking up the task of submission %d failed; left for the next "
+            "recover run",
+            job.id,
+            job.submission_count,
+            exc_info=True,
+        )
+        return job
+    if queued:
+        return job
+    try:
+        claimed = job_store.claim_dispatch_retry(
+            job.id,
+            submission_count=job.submission_count,
+            retry_after=_RECOVERY,
+            unclaimed_after=QUEUED_REDISPATCH_AFTER,
+        )
+    except DatasetsStoreUnavailable:
+        logger.warning(
+            "Datasets job %r: claiming its re-dispatch failed; left for the next recover run",
+            job.id,
+            exc_info=True,
+        )
+        return job
+    if claimed is None:
+        return job
+    return dispatch_job_if_due(claimed, job_store=job_store, task_client=task_client)
 
 
 def job_queue(job: Job) -> TaskQueue:
@@ -294,9 +346,11 @@ def recover_jobs(
     """Restart up to `limit` failed file jobs (`LiveJobStore.retry_failed_file_jobs`) and insert
     up to `limit` missing or replaced ones (`LiveJobStore.insert_missing_file_jobs`), and
     dispatch each.
-    Then recover up to `limit` v2 jobs due a recovery (`LiveJobStore.recoverable_jobs`) through
-    `claim_and_dispatch_job`, as a job read would. A job another caller recovered first counts in
-    none of the totals."""
+    Then recover up to `limit` v2 jobs due a recovery (`LiveJobStore.recoverable_jobs`): a job
+    dispatched and left unclaimed only when its task is gone from its queue
+    (`TaskClient.exists`), and every other through `claim_and_dispatch_job`, as a job read
+    would. A job left as it was, or another caller recovered first, counts in none of the
+    totals."""
     retried = job_store.retry_failed_file_jobs(limit=limit)
     inserted = job_store.insert_missing_file_jobs(limit=limit)
     dispatched = failed = undispatched = 0
@@ -307,7 +361,10 @@ def recover_jobs(
         else:
             undispatched += 1
     for job in job_store.recoverable_jobs(retry_after=_RECOVERY, limit=limit):
-        recovered = claim_and_dispatch_job(job, job_store=job_store, task_client=task_client)
+        if _waits_unclaimed(job):
+            recovered = _redispatch_if_task_gone(job, job_store=job_store, task_client=task_client)
+        else:
+            recovered = claim_and_dispatch_job(job, job_store=job_store, task_client=task_client)
         if recovered is job:
             continue
         if recovered.state == "failed":

@@ -81,6 +81,12 @@ when that is lower, so the pass visits the `hold` rows from there again. A claim
 cursor after each batch and renews the lease, fenced on the attempt, and keeps a cursor an
 insert moved back meanwhile, which the runner then resumes from.
 
+A store changes the state of a job only when the job's kind is one it names (`kinds`, by default
+`JOB_KINDS`): its claims, settles, re-dispatches, file-job restarts and inserts filter on it, and a
+worker claims with the kinds it has a runner for. Its reads take every kind. A row of a kind a
+later release added, left by a rollback, therefore waits `pending` and untouched until an image
+that names its kind claims it.
+
 Every statement reads the store's clock as `operations.store` does (`_CLOCK`): the database's
 clock, or the instant a test store passes.
 """
@@ -92,7 +98,7 @@ import json
 import re
 import secrets
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Literal, Protocol, cast
@@ -123,6 +129,11 @@ type Clock = Callable[[], datetime]
 
 JOB_ID_PREFIX = "job_"
 
+# Every kind of job this code runs, recovers or settles. A `LiveJobStore` changes the state of
+# a job of these kinds alone, so a row of a kind a later release added waits `pending` for an
+# image that names it.
+JOB_KINDS: tuple[JobKind, ...] = ("build", "xlsx", "bundle", "pass")
+
 # The files the worker prepares after publication, one file job each.
 FILE_KINDS: tuple[FileKind, ...] = ("xlsx", "bundle")
 FILE_MODE_PREFIX = "file:"
@@ -150,7 +161,8 @@ OOM_ATTEMPTS_TO_FAIL = 2
 # How long a key whose job failed out of memory answers that job without a new build.
 OOM_REPEAT_WINDOW = timedelta(hours=24)
 
-# How long a dispatched job may wait unclaimed before a read re-dispatches it.
+# How long a dispatched job waits unclaimed before the `recover` task asks the queue whether its
+# task still exists (`dispatch.recover_jobs`).
 QUEUED_REDISPATCH_AFTER = timedelta(minutes=10)
 
 # How long a `hold` row may wait for its version's `kept_at` before the `recover` task
@@ -687,24 +699,33 @@ def _file_wanted(version: str, kind: str) -> str:
     )
 
 
-def retry_failed_file_jobs(tx: Transaction, *, limit: int, at: datetime | None = None) -> list[Job]:
-    """Returns up to `limit` failed file jobs to `pending`, oldest update first, inside the
-    caller's transaction, and returns them: each the newest job of its file, failed as
-    `recover_retries` describes, of a file its version still wants. Each moves to a new
+def retry_failed_file_jobs(
+    tx: Transaction,
+    *,
+    limit: int,
+    kinds: Collection[str] = FILE_KINDS,
+    at: datetime | None = None,
+) -> list[Job]:
+    """Returns up to `limit` failed file jobs of `kinds` to `pending`, oldest update first,
+    inside the caller's transaction, and returns them: each the newest job of its file, failed
+    as `recover_retries` describes, of a file its version still wants. Each moves to a new
     submission with no recorded dispatch, so its next task takes a new name and a delivery of
     an earlier submission claims nothing. Its attempt count stays, so `JOB_MAX_ATTEMPTS` bounds
     the attempts across every reset. `at` replaces the database clock in tests."""
+    file_kinds = [kind for kind in FILE_KINDS if kind in kinds]
+    if not file_kinds:
+        return []
     wanted = _file_wanted("split_part(f.fingerprint, ':', 1)", "f.kind")
     candidates = tx.fetch_all(
         f"SELECT f.id FROM datasets.operation AS f, {_CLOCK} "
-        "WHERE f.kind IN ('xlsx', 'bundle') AND f.state = 'failed' "
+        "WHERE f.kind = ANY(%s) AND f.state = 'failed' "
         "AND COALESCE(f.problem->>'action', 'retry') = 'retry' "
         f"AND f.attempt_count < {JOB_MAX_ATTEMPTS} "
         "AND NOT EXISTS (SELECT 1 FROM datasets.operation AS n WHERE n.dataset = f.dataset "
         "AND n.fingerprint = f.fingerprint AND (n.created_at, n.id) > (f.created_at, f.id)) "
         f"AND {wanted} "
         "ORDER BY f.updated_at, f.id LIMIT %s FOR UPDATE OF f SKIP LOCKED",
-        (at, limit),
+        (at, file_kinds, limit),
     )
     retried: list[Job] = []
     for row in candidates:
@@ -726,16 +747,23 @@ def retry_failed_file_jobs(tx: Transaction, *, limit: int, at: datetime | None =
 
 
 def insert_missing_file_jobs(
-    tx: Transaction, *, limit: int, at: datetime | None = None
+    tx: Transaction,
+    *,
+    limit: int,
+    kinds: Collection[str] = FILE_KINDS,
+    at: datetime | None = None,
 ) -> list[Job]:
     """Inserts a `pending` file job (`insert_file_job`) for up to `limit` files, oldest version
     first, inside the caller's transaction, and returns the live jobs: each a file of
-    `FILE_KINDS` the version is due, as `retry_failed_file_jobs` reads it, that has no file job
+    `FILE_KINDS` among `kinds` the version is due, as `retry_failed_file_jobs` reads it, that has no file job
     at all, such as one of a version published before its file jobs existed, or whose newest
     job failed with action `retry` at `JOB_MAX_ATTEMPTS` attempts at least
     `FILE_RESTART_BACKOFF` ago (`file_restart_at`). The fresh job starts a new attempt count.
     A file whose newest job failed for good keeps that job, so its refusal stands. `at`
     replaces the database clock in tests."""
+    file_kinds = [kind for kind in FILE_KINDS if kind in kinds]
+    if not file_kinds:
+        return []
     missing = tx.fetch_all(
         "SELECT v2_version.dataset_id, v2_version.id, k.kind "
         "FROM datasets.v2_version CROSS JOIN unnest(%s::text[]) AS k(kind) "
@@ -749,7 +777,7 @@ def insert_missing_file_jobs(
         f"AND newest.attempt_count >= {JOB_MAX_ATTEMPTS} "
         f"AND newest.updated_at <= {now_minus(FILE_RESTART_BACKOFF.total_seconds())})) "
         "ORDER BY v2_version.built_at, v2_version.id, k.kind LIMIT %s",
-        (list(FILE_KINDS), at, limit),
+        (file_kinds, at, limit),
     )
     inserted: list[Job] = []
     for row in missing:
@@ -768,7 +796,9 @@ def insert_missing_file_jobs(
 class JobStore(Protocol):
     """What a job's runner and the worker route call on the store."""
 
-    def claim(self, id: str, *, submission_count: int) -> Job | None: ...
+    def claim(
+        self, id: str, *, submission_count: int, kinds: Collection[str] | None = None
+    ) -> Job | None: ...
 
     def progress(
         self,
@@ -817,10 +847,12 @@ class LiveJobStore:
         backlog_max: int | None = None,
         deadline_seconds: int | None = None,
         settings: DatasetsBuildSettings | None = None,
+        kinds: Collection[str] = JOB_KINDS,
     ) -> None:
         """Uses `backlog_max` and `deadline_seconds`, else the caller's settings, else the
-        environment's, the values `LiveOperationStore` reads. `now` replaces the database
-        clock in tests."""
+        environment's, the values `LiveOperationStore` reads. `kinds` are the job kinds whose
+        rows the store claims, settles, re-dispatches, restarts and inserts. `now` replaces the
+        database clock in tests."""
         if backlog_max is None or deadline_seconds is None:
             _settings = settings if settings is not None else DatasetsBuildSettings.from_env()
             if backlog_max is None:
@@ -831,6 +863,7 @@ class LiveJobStore:
         self._now = now
         self._backlog_max = backlog_max
         self._deadline_seconds = deadline_seconds
+        self._kinds = list(kinds)
 
     def _clock(self) -> datetime | None:
         return self._now() if self._now is not None else None
@@ -989,25 +1022,34 @@ class LiveJobStore:
             clock,
         )
 
-    def claim(self, id: str, *, submission_count: int) -> Job | None:
-        """Claims a job for this submission's delivery: a `pending` one, or a `running` one
-        whose lease lapsed, which `settle_lapsed` settles first. Increments the fencing token
-        and starts the lease. Returns `None` for an unknown or terminal job, another
-        submission, a live lease, or a lapse that failed the job."""
+    def claim(
+        self, id: str, *, submission_count: int, kinds: Collection[str] | None = None
+    ) -> Job | None:
+        """Claims a job of `kinds`, else of the store's kinds, for this submission's delivery:
+        a `pending` one, or a `running` one whose lease lapsed, which `settle_lapsed` settles
+        first. Increments the fencing token and starts the lease. Returns `None` for an unknown
+        or terminal job, a job of another kind, another submission, a live lease, or a lapse
+        that failed the job."""
+        claimed_kinds = self._kinds if kinds is None else list(kinds)
 
         def _run(tx: Transaction, clock: datetime | None) -> Job | None:
             current = _fetch_job(
                 tx,
                 f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
-                f"WHERE {_V2} AND id = %s FOR UPDATE OF operation",
-                (_STATEMENT_CLOCK, id),
+                f"WHERE {_V2} AND id = %s AND kind = ANY(%s) FOR UPDATE OF operation",
+                (_STATEMENT_CLOCK, id, claimed_kinds),
                 clock,
             )
             if current is None or current.submission_count != submission_count:
                 return None
             if current.lease_lapsed(current.read_at):
                 settled = self._settle(
-                    tx, clock, id=id, attempt=current.attempt_count, new_submission=False
+                    tx,
+                    clock,
+                    id=id,
+                    attempt=current.attempt_count,
+                    new_submission=False,
+                    kinds=claimed_kinds,
                 )
                 if settled is None or settled.state != "pending":
                     return None
@@ -1118,11 +1160,11 @@ class LiveJobStore:
         `BUILD_INTERRUPTED` after `JOB_MAX_ATTEMPTS` attempts, and otherwise returns it to
         `pending`. With `new_submission` a pending job moves to a new submission with no
         recorded dispatch, so its next task takes a new name. Returns `None` when the lease
-        is live, the attempt stale or the job not `running`."""
+        is live, the attempt stale, the job not `running` or of a kind the store leaves."""
         return self._one(
             f"settling the lapsed lease of job {id!r}",
             lambda tx, clock: self._settle(
-                tx, clock, id=id, attempt=attempt, new_submission=new_submission
+                tx, clock, id=id, attempt=attempt, new_submission=new_submission, kinds=self._kinds
             ),
         )
 
@@ -1134,6 +1176,7 @@ class LiveJobStore:
         id: str,
         attempt: int,
         new_submission: bool,
+        kinds: list[str],
     ) -> Job | None:
         moves = f"({_RETRIES} AND %s)"
         return _update(
@@ -1152,7 +1195,7 @@ class LiveJobStore:
                 f"dispatched_at = CASE WHEN {moves} THEN NULL ELSE dispatched_at END, "
                 f"submitted_at = CASE WHEN {moves} THEN {_NOW} ELSE submitted_at END"
             ),
-            where_sql=f"id = %s AND attempt_count = %s AND {_LAPSED}",
+            where_sql=f"id = %s AND attempt_count = %s AND kind = ANY(%s) AND {_LAPSED}",
             params=(
                 json.dumps(TOO_MANY_ROWS),
                 json.dumps(BUILD_INTERRUPTED),
@@ -1162,6 +1205,7 @@ class LiveJobStore:
                 _STATEMENT_CLOCK,
                 id,
                 attempt,
+                kinds,
             ),
             clock=clock,
         )
@@ -1172,18 +1216,20 @@ class LiveJobStore:
         *,
         submission_count: int,
         retry_after: timedelta,
-        unclaimed_after: timedelta = QUEUED_REDISPATCH_AFTER,
+        unclaimed_after: timedelta | None = None,
     ) -> Job | None:
-        """Claims the re-dispatch of a queued job of this submission, for one caller across
-        instances: one with no recorded dispatch whose `updated_at` is more than `retry_after`
-        old, whose task create was lost, keeps its submission, so the create repeats the
-        task's name. One dispatched more than `unclaimed_after` ago and never claimed moves to
-        a new submission with no recorded dispatch, so its next task takes a new name and the
-        old task's delivery finds itself superseded. Returns the row when this call claimed
-        it, else `None`."""
+        """Claims the re-dispatch of a queued job of this submission and of the store's kinds,
+        for one caller across instances: one with no recorded dispatch whose `updated_at` is
+        more than `retry_after` old, whose task create was lost, keeps its submission, so the
+        create repeats the task's name. With `unclaimed_after`, one dispatched more than that
+        long ago and never claimed, whose task the caller found gone from the queue
+        (`dispatch.recover_jobs`), moves to a new submission with no recorded dispatch, so its
+        next task takes a new name. Returns the row when this call claimed it, else `None`."""
         lost = f"(dispatched_at IS NULL AND updated_at < {now_minus(retry_after.total_seconds())})"
         unclaimed = (
-            f"(dispatched_at IS NOT NULL "
+            "FALSE"
+            if unclaimed_after is None
+            else f"(dispatched_at IS NOT NULL "
             f"AND dispatched_at < {now_minus(unclaimed_after.total_seconds())})"
         )
         moves = "(dispatched_at IS NOT NULL)"
@@ -1198,9 +1244,9 @@ class LiveJobStore:
                 ),
                 where_sql=(
                     "id = %s AND submission_count = %s AND state = 'pending' "
-                    f"AND ({lost} OR {unclaimed})"
+                    f"AND kind = ANY(%s) AND ({lost} OR {unclaimed})"
                 ),
-                params=(_STATEMENT_CLOCK, id, submission_count),
+                params=(_STATEMENT_CLOCK, id, submission_count, self._kinds),
                 clock=clock,
             ),
         )
@@ -1250,10 +1296,10 @@ class LiveJobStore:
         return _guarded(f"listing the jobs waiting on job {id!r}", _run)
 
     def recoverable_jobs(self, *, retry_after: timedelta, limit: int) -> list[Job]:
-        """Up to `limit` jobs, oldest update first, that `dispatch.claim_and_dispatch_job`
-        recovers: a `running` job whose lease lapsed, a queued job with no recorded dispatch
-        whose `updated_at` is more than `retry_after` old, and a queued job dispatched more than
-        `QUEUED_REDISPATCH_AFTER` ago. v1 operations are never listed."""
+        """Up to `limit` jobs of the store's kinds, oldest update first, that
+        `dispatch.recover_jobs` recovers: a `running` job whose lease lapsed, a queued job with
+        no recorded dispatch whose `updated_at` is more than `retry_after` old, and a queued job
+        dispatched more than `QUEUED_REDISPATCH_AFTER` ago. v1 operations are never listed."""
         lost = f"(dispatched_at IS NULL AND updated_at < {now_minus(retry_after.total_seconds())})"
         unclaimed = (
             f"(dispatched_at IS NOT NULL "
@@ -1265,9 +1311,10 @@ class LiveJobStore:
             with self._store.transaction() as tx:
                 rows = tx.fetch_all(
                     f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
-                    f"WHERE {_V2} AND ({_LAPSED} OR (state = 'pending' AND ({lost} OR {unclaimed}))) "
+                    f"WHERE {_V2} AND kind = ANY(%s) "
+                    f"AND ({_LAPSED} OR (state = 'pending' AND ({lost} OR {unclaimed}))) "
                     "ORDER BY updated_at, id LIMIT %s",
-                    (clock, limit),
+                    (clock, self._kinds, limit),
                 )
             return [_job_from_row(row) for row in rows]
 
@@ -1278,7 +1325,7 @@ class LiveJobStore:
 
         def _run() -> list[Job]:
             with self._store.transaction() as tx:
-                return retry_failed_file_jobs(tx, limit=limit, at=self._clock())
+                return retry_failed_file_jobs(tx, limit=limit, kinds=self._kinds, at=self._clock())
 
         return _guarded("restarting the failed v2 file jobs", _run)
 
@@ -1287,7 +1334,9 @@ class LiveJobStore:
 
         def _run() -> list[Job]:
             with self._store.transaction() as tx:
-                return insert_missing_file_jobs(tx, limit=limit, at=self._clock())
+                return insert_missing_file_jobs(
+                    tx, limit=limit, kinds=self._kinds, at=self._clock()
+                )
 
         return _guarded("inserting the missing v2 file jobs", _run)
 
@@ -1374,6 +1423,7 @@ __all__ = [
     "FILE_RESTART_BACKOFF",
     "INTERNAL_ERROR",
     "JOB_ID_PREFIX",
+    "JOB_KINDS",
     "JOB_LEASE_SECONDS",
     "JOB_MAX_ATTEMPTS",
     "OOM_ATTEMPTS_TO_FAIL",
