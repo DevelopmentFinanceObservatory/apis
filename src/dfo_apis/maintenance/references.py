@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -55,6 +56,7 @@ from dfo_data_tools.description.records.stored import (
 from dfo_data_tools.platform.publication.jobs import emit
 
 if TYPE_CHECKING:
+    from dfo_apis.maintenance.cited_gate import CitingReference
     from dfo_apis.presentation.store.shares import ShareStore
     from dfo_data_tools.assembler.core.ports import FrameRef
 
@@ -633,6 +635,31 @@ def reference_pairs(presentation: DatasetStore, *, page_size: int = 500) -> list
     frames, read in one Presentation snapshot, in the order first read."""
     with open(os.devnull, "w", encoding="utf-8") as discard:
         return list(_scan_references(presentation, scratch=discard, page_size=page_size))
+
+
+def reference_citers(presentation: DatasetStore, *, page_size: int = 500) -> list[CitingReference]:
+    """The live references `reference_pairs` reads, one per distinct pair and holder, with the
+    holder of the reference's own `hold` row: a card head's `component` holder, and a live
+    share slot's holder (`share_holds.slot_holder`) for its served and recorded frames, in the
+    order first read."""
+    # The cited-frames gate and backfill read these alone, so their modules load here.
+    from dfo_apis.datasets.serving.builds.keeping import Holder
+    from dfo_apis.datasets.serving.builds.share_holds import slot_holder
+    from dfo_apis.maintenance.cited_gate import CitingReference
+
+    scratch = io.StringIO()
+    _scan_references(presentation, scratch=scratch, page_size=page_size)
+    citers: dict[CitingReference, None] = {}
+    for line in scratch.getvalue().splitlines():
+        read = json.loads(line)
+        pair = (cast(str, read["spec_id"]), cast(str, read["content_version"]))
+        holder = (
+            slot_holder(cast(str, read["id"]), cast(int, read["slot"]))
+            if read["kind"] == "share"
+            else Holder(kind="component", id=cast(str, read["id"]))
+        )
+        citers[CitingReference(pair, holder)] = None
+    return list(citers)
 
 
 def _judge_pairs(

@@ -55,7 +55,7 @@ version 1 they are the identity package's canonical JSON.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Collection, Generator, Mapping
+from collections.abc import Collection, Generator, Iterable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Literal
@@ -358,6 +358,29 @@ def collecting_definitions() -> Generator[dict[str, Minted]]:
         # where the token does not apply. That context never saw the collector.
         with contextlib.suppress(ValueError):
             _MINTED.reset(token)
+
+
+_LISTED: ContextVar[set[str] | None] = ContextVar("listed_offers", default=None)
+
+
+@contextlib.contextmanager
+def collecting_offers() -> Generator[set[str]]:
+    """Collect every id `note_offers` records in this context, and in the tasks and threads that
+    copy it: the ids a run's source listing put on the wire as offers, until the block ends."""
+    listed: set[str] = set()
+    token = _LISTED.set(listed)
+    try:
+        yield listed
+    finally:
+        with contextlib.suppress(ValueError):
+            _LISTED.reset(token)
+
+
+def note_offers(spec_ids: Iterable[str]) -> None:
+    """Record `spec_ids`, offers this run's listing minted, while a `collecting_offers` block is
+    open."""
+    if (listed := _LISTED.get()) is not None:
+        listed.update(spec_ids)
 
 
 def identity_spec_id(definition: BaseIdentity) -> str:

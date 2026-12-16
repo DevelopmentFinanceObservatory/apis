@@ -417,7 +417,9 @@ def keep_v2_version(
                     deps.copies,
                     version_id=content_version,
                     holder=holder,
-                    spend=functools.partial(spend_keep_units, allowances, caller=caller, clock=now),
+                    spend=None
+                    if allowances is None
+                    else functools.partial(spend_keep_units, allowances, caller=caller, clock=now),
                     built=version,
                 )
         except keeping.VersionRebuilt:
