@@ -945,13 +945,14 @@ def test_a_slot_check_claim_and_served_frames_round_trip(live_store):
     stored = card.frame
     assert stored is not None
 
-    shares.record_slot_check(
+    assert shares.set_slot_check(
         share_id=share.id,
         slot=1,
         card=card,
         check=SlotCheck(frame=stored, freshness="pending", checked_at=at, next_check_at=at),
+        read=None,
     )
-    shares.record_slot_check(
+    assert shares.record_slot_check(
         share_id=share.id,
         slot=1,
         card=card,
@@ -961,6 +962,15 @@ def test_a_slot_check_claim_and_served_frames_round_trip(live_store):
             checked_at=at,
             next_check_at=at + timedelta(seconds=30),
         ),
+        read=stored,
+    )
+    # A read whose check started from a frame the slot no longer has writes nothing.
+    assert not shares.record_slot_check(
+        share_id=share.id,
+        slot=1,
+        card=card,
+        check=SlotCheck(frame=stored, freshness="stale", checked_at=at, next_check_at=at),
+        read=stored,
     )
     later = at + timedelta(seconds=30)
     until = later + timedelta(minutes=15)

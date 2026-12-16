@@ -8,6 +8,8 @@ its key: `{"status": "publishable", "support", "candidate"}` or `{"status": "hel
   `groupby`) is skipped, since a bare id names none.
 - An old id with any reference of status `held` maps to nothing and is set aside, with the first of
   its references' reasons in alphabetical order.
+- An old id with any other reference whose status is not `publishable` maps to nothing and is not
+  set aside.
 - An old id whose publishable references name more than one target maps to nothing.
 
 Each kept mapping has its target's `support`, and each set-aside old id its reason.
@@ -51,7 +53,8 @@ def _rendered(reference: Reference) -> bool:
 @dataclass(frozen=True, slots=True)
 class Reduction:
     """The outcome of `reduce_outcomes`: the kept mappings by old id, the reason of each old id
-    dropped for a `held` reference, and the old ids dropped for naming more than one target."""
+    dropped for a `held` reference, and the old ids dropped for naming more than one target. An
+    old id dropped for a reference with another status, or none, is in no member."""
 
     mapped: Mapping[str, MappedId]
     held: Mapping[str, HeldReason]
@@ -71,16 +74,21 @@ def reduce_outcomes(
     """
     targets: dict[str, set[tuple[str, Support]]] = {}
     held: dict[str, HeldReason] = {}
+    dropped: set[str] = set()
     for reference in references:
         if _rendered(reference):
             continue
         outcome = outcomes[reference.key]
-        if outcome["status"] == "held":
+        status = outcome.get("status")
+        if status == "held":
             reason = outcome["reason"]
             if reason not in HELD_REASONS:
                 raise ValueError(f"reference {reference.key!r} has an unknown reason {reason!r}")
             known = held.get(reference.spec_id)
             held[reference.spec_id] = min(reason, known or reason)
+            continue
+        if status != "publishable":
+            dropped.add(reference.spec_id)
             continue
         support = outcome["support"]
         if support not in SUPPORTS:
@@ -91,10 +99,14 @@ def reduce_outcomes(
     mapped = {
         old: MappedId(new_id=new_id, support=support)
         for old, found in targets.items()
-        if len(found) == 1 and old not in held
+        if len(found) == 1 and old not in held and old not in dropped
         for new_id, support in found
     }
-    ambiguous = {old for old, found in targets.items() if len(found) > 1 and old not in held}
+    ambiguous = {
+        old
+        for old, found in targets.items()
+        if len(found) > 1 and old not in held and old not in dropped
+    }
     return Reduction(mapped=mapped, held=held, ambiguous=frozenset(ambiguous))
 
 

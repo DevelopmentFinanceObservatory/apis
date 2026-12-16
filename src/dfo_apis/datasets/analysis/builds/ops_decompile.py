@@ -1,0 +1,750 @@
+"""The identity version 2 derived definition a legacy `ops_` recipe computes, where the derived
+build's compiler (`datasets.analysis.builds.tree`) can write that recipe, and the structural
+check that the two compute the same function.
+
+`decompile` inverts the compiler on its image. It reads a stored recipe body (`tree` and
+`roots`, `datasets.analysis.recipes.forms`) and writes one definition step per distinct derived
+node, inputs before the steps that read them, each verb's parameters read back into the words
+a definition names columns by (`builds.lines.engine_column`, inverted). Inputs are named `in0`,
+`in1`, ... in the order a depth-first walk first reaches their dataset version, and steps
+`step0`, `step1`, ... in the order they are written. Each input is the live dataset its root
+names: a recipe root names a version, which a fixed input and a live one compile alike, so the
+decompiler writes the live form. The definition it returns is in the canonical form
+(`stores.specs.derived.canonical_derived`).
+
+Anything the compiler never writes answers `Held` with a reason code (`HeldReason`) and the
+place it was found: a unit or entity pin, a filter with several predicates or a predicate kind
+other than `category_match` and `ordered_threshold` (`place_level` among them), a rolling entry
+the compiler does not write, a join on several keys, a period that is no four-digit year or
+relative window the compiler writes, and a root read with a rendering other than the
+`groupby` sum it writes. Each such recipe stays on the v1 path.
+
+Three readings of the compiler's output are not one-to-one, so the decompiler picks one form:
+a `growth` with no `from` compiles to the literal period the build was given and decompiles to
+that year. A `rank` over a span input compiles to no window and decompiles to `"latest"`. A
+`period` threshold compiles to the year's string and decompiles to the integer year.
+
+`structural_proof` is the first of the two checks that prove a recipe (`ops_proof`): the
+decompiled definition, its inputs re-pointed to their mapped version 2 datasets and
+canonicalised (`stores.specs.v2.prepare_definition`), is compiled again (`tree.derived_request`)
+and its engine normal form (`dfo_analysis_engine.spec.recipe.normal_form`) must equal the
+legacy tree's with each root re-pointed. Three parts of the normal form are read by the data
+and not by the tree, so both sides leave them out of the comparison: a root rendering's
+`columns` and `enrichment`, which the read resolves from the version's coverage; each rolling
+overlay's `population`, which the run takes from the roots' columns; and the order of the top
+node's `anchor_roots`, compared as a set. The rows check (`out_` digests) covers all three.
+
+`classify` counts a batch of referenced recipes for the checkpoint between the decompiler and
+the proof run: how many there are, how many are `Replayable`, and how many of those decompile.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Any, cast
+
+import rfc8785
+from dfo_frame_grammar import shift_period
+from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
+from dfo_spec_kit.identity import IdentityError
+
+from dfo_analysis_engine.identity.identity import build_op_spec_preimage
+from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.run.calls import build_op_spec, lift_relative_years
+from dfo_analysis_engine.spec.op_spec import Verb
+from dfo_analysis_engine.spec.recipe import normal_form
+from dfo_apis.datasets.analysis.builds.lines import PERIOD, Lines
+from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.recipes.replay_verdict import Replayable, Verdict
+from dfo_apis.datasets.analysis.recipes.root_options import (
+    RootRendering,
+    canonical_options,
+    mint_options,
+    stated_options,
+)
+from dfo_apis.datasets.analysis.runner.planning import column_for
+from dfo_apis.datasets.analysis.runner.requests import (
+    PLACE_COLUMN,
+    PLACE_ROLE_WORD,
+    SLOTS,
+    STAT_VAR_PREFIX,
+)
+from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
+
+
+class HeldReason(StrEnum):
+    """Why a recipe has no version 2 definition the compiler writes, or failed check 1."""
+
+    TREE_UNREADABLE = "tree_unreadable"
+    NO_STEP = "no_step"
+    VERB = "verb"
+    PARAMETER = "parameter"
+    UNIT_PIN = "unit_pin"
+    ENTITY_PIN = "entity_pin"
+    SEVERAL_PREDICATES = "several_predicates"
+    PLACE_LEVEL = "place_level"
+    PREDICATE_KIND = "predicate_kind"
+    ROLLING_ENTRY = "rolling_entry"
+    SEVERAL_JOIN_KEYS = "several_join_keys"
+    PERIOD = "period"
+    ROOT_RENDERING = "root_rendering"
+    ROOT_LEVELS = "root_levels"
+    ROOT_UNMAPPED = "root_unmapped"
+    DEFINITION_INVALID = "definition_invalid"
+    COMPILE_FAILED = "compile_failed"
+    STRUCTURE_DIFFERS = "structure_differs"
+
+
+@dataclass(frozen=True, slots=True)
+class Held:
+    """A recipe that stays on the v1 path: `reason`, found at `at` in its tree or roots."""
+
+    reason: HeldReason
+    at: str
+
+
+@dataclass(frozen=True, slots=True)
+class Proven:
+    """A recipe whose structure the canonical version 2 `definition` computes."""
+
+    definition: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class MappedRoot:
+    """The version 2 dataset a legacy root's dataset maps to, its lines, and the role
+    columns of its frame as the build reads it (`planning.role_columns`), which name each
+    column a step states."""
+
+    dataset_id: str
+    lines: Lines
+    columns: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class RecipeCounts:
+    """The checkpoint's three numbers over referenced recipes, and each `Held` reason among
+    the `Replayable` ones that do not decompile."""
+
+    referenced: int
+    replayable: int
+    decompiles: int
+    held: Mapping[HeldReason, int] = field(default_factory=dict)
+
+
+class _Hold(Exception):
+    def __init__(self, reason: HeldReason, at: str) -> None:
+        super().__init__(f"{reason} at {at}")
+        self.held = Held(reason=reason, at=at)
+
+
+_YEAR = re.compile(r"^[0-9]{4}$")
+_ROLLING = "rolling"
+_POPULATION = "population"
+_ANCHOR_ROOTS = "anchor_roots"
+_BOUNDS = ("window_start", "window_end")
+_COMPARISONS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "eq": "=", "ne": "!="}
+_WORDS = {
+    "origin": "provider",
+    "destination": "recipient",
+    TIME_PERIOD_COLUMN: PERIOD,
+    PLACE_COLUMN: PLACE_ROLE_WORD,
+}
+# The parameters that list columns of a verb's `frame_ref` slot (`planning._COLUMN_LISTS`).
+_COLUMN_LISTS = ("group_by", "entity_by", "rank_by", "partition_by", "numerator_by", "join_keys")
+# The derived node slots: frame references, which no definition step states.
+_FRAME_SLOTS = frozenset({"frame_ref", "right_frame_ref", "denominator_frame_ref"})
+# Each verb's parameters the compiler leaves at the engine's default, with that default.
+_DEFAULTS: Mapping[str, Mapping[str, object]] = {
+    Verb.AGGREGATE: {"unit": None},
+    Verb.RANK: {"unit": None, "per_period": False, "partition_by": []},
+    Verb.GROWTH: {"unit": None},
+    Verb.SHARE_OF: {
+        "numerator_entity": {},
+        "denominator_entity": {},
+        "numerator_unit": None,
+        "denominator_unit": None,
+    },
+    Verb.COMPARE: {"left_entity": {}, "right_entity": {}, "left_unit": None, "right_unit": None},
+    Verb.JOIN: {"left_unit": None, "right_unit": None, "right_keys": {}},
+    Verb.FILTER: {},
+}
+_DEFAULTS = {
+    **_DEFAULTS,
+    Verb.QUOTIENT_OF: _DEFAULTS[Verb.SHARE_OF],
+    Verb.SUM_OF: _DEFAULTS[Verb.COMPARE],
+}
+# Each verb's parameters the compiler states.
+_STATED: Mapping[str, frozenset[str]] = {
+    Verb.AGGREGATE: frozenset({"group_by", "aggregation"}),
+    Verb.RANK: frozenset({"rank_by", "ascending", "limit", "aggregation", *_BOUNDS, _ROLLING}),
+    Verb.GROWTH: frozenset({"entity_by", "change", *_BOUNDS, _ROLLING}),
+    Verb.SHARE_OF: frozenset({"numerator_by", "denominator_by"}),
+    Verb.QUOTIENT_OF: frozenset({"numerator_by", "denominator_by"}),
+    Verb.COMPARE: frozenset({"on"}),
+    Verb.SUM_OF: frozenset({"on"}),
+    Verb.JOIN: frozenset({"join_keys"}),
+    Verb.FILTER: frozenset({"predicates"}),
+}
+_AGGREGATIONS = frozenset({"sum", "mean", "max", "min"})
+
+
+def decompile(recipe: Mapping[str, Any]) -> dict[str, Any] | Held:
+    """The canonical derived definition whose compiled tree is the stored recipe body
+    `recipe`'s, each input the dataset its root names, or `Held` naming the first part of the
+    recipe the compiler never writes. See the module docstring."""
+    try:
+        tree = recipe["tree"]
+        roots = recipe["roots"]
+        if "root" in tree:
+            raise _Hold(HeldReason.NO_STEP, "tree")
+        walk = _Decompiler(roots=roots)
+        walk.name(tree, at="tree")
+    except _Hold as hold:
+        return hold.held
+    except (LookupError, TypeError, AttributeError, ValueError) as error:
+        return Held(reason=HeldReason.TREE_UNREADABLE, at=type(error).__name__)
+    return {"identity_version": 2, "inputs": walk.inputs, "steps": walk.steps}
+
+
+@dataclass(kw_only=True)
+class _Decompiler:
+    roots: Sequence[Mapping[str, Any]]
+    inputs: dict[str, str] = field(default_factory=dict)
+    steps: list[dict[str, Any]] = field(default_factory=list)
+    by_version: dict[tuple[str, str], str] = field(default_factory=dict)
+    by_node: dict[bytes, str] = field(default_factory=dict)
+
+    def name(
+        self, node: Mapping[str, Any], *, at: str, levels: Mapping[str, int] | None = None
+    ) -> str:
+        """The input or step name `node` is written as, written first when new."""
+        if "root" in node:
+            return self.root(node["root"], at=at, levels=levels or {})
+        key = rfc8785.dumps(_without_frames(node))
+        if (known := self.by_node.get(key)) is not None:
+            return known
+        step = self.step(node, at=at)
+        name = f"step{len(self.steps)}"
+        self.steps.append({"as": name, **step})
+        self.by_node[key] = name
+        return name
+
+    def root(self, index: int, *, at: str, levels: Mapping[str, int]) -> str:
+        record = self.roots[index]
+        where = f"roots.{index}"
+        options = canonical_options(record.get("options") or {})
+        if options is None:
+            raise _Hold(HeldReason.ROOT_RENDERING, f"{where}.options")
+        rendering = RootRendering.of_options(options)
+        if rendering.without_party_totals:
+            raise _Hold(HeldReason.ROOT_RENDERING, f"{where}.options.without_party_totals")
+        stated: dict[str, Any] = {}
+        if rendering.groupby is not None:
+            stated = rendering.groupby.model_dump(mode="json", exclude_none=True)
+            if set(stated) - {"by", "op", "levels"} or stated["op"] != "sum":
+                raise _Hold(HeldReason.ROOT_RENDERING, f"{where}.options.groupby")
+            if TIME_PERIOD_COLUMN not in stated["by"]:
+                raise _Hold(HeldReason.ROOT_RENDERING, f"{where}.options.groupby.by")
+        if dict(stated.get("levels") or {}) != dict(levels):
+            raise _Hold(HeldReason.ROOT_LEVELS, f"{where}.options.groupby.levels")
+        dataset = record["dataset"]
+        version = (dataset["spec_id"], dataset["content_version"])
+        if (known := self.by_version.get(version)) is None:
+            known = f"in{len(self.inputs)}"
+            self.by_version[version] = known
+            self.inputs[known] = dataset["spec_id"]
+        return known
+
+    def step(self, node: Mapping[str, Any], *, at: str) -> dict[str, Any]:
+        op_spec = node["op_spec"]
+        verb = op_spec["verb"]
+        if verb not in _STATED:
+            raise _Hold(HeldReason.VERB, f"{at}.op_spec.verb")
+        parameters = op_spec["parameters"]
+        within = f"{at}.op_spec.parameters"
+        _check_parameters(verb, parameters, at=within)
+        inputs = node["inputs"]
+
+        def child(slot: str, **levels: Any) -> str:
+            return self.name(inputs[slot], at=f"{at}.inputs.{slot}", **levels)
+
+        match verb:
+            case Verb.AGGREGATE:
+                return self.aggregate(node, parameters, at=at)
+            case Verb.RANK:
+                return {
+                    "op": "rank",
+                    "input": child("frame_ref"),
+                    "by": "value",
+                    "order": "asc" if parameters["ascending"] else "desc",
+                    "limit": parameters["limit"],
+                    "period": _rank_period(parameters, at=within),
+                }
+            case Verb.GROWTH:
+                bounds = _bounds(parameters, at=within)
+                if None in bounds.values():
+                    raise _Hold(HeldReason.PERIOD, within)
+                return {
+                    "op": "growth",
+                    "input": child("frame_ref"),
+                    "operation": "difference" if parameters["change"] == "absolute" else "relative",
+                    "period": {"from": bounds["window_start"], "to": bounds["window_end"]},
+                }
+            case Verb.SHARE_OF | Verb.QUOTIENT_OF:
+                step: dict[str, Any] = {
+                    "op": "share",
+                    "input": child("frame_ref"),
+                    "of": child("denominator_frame_ref"),
+                    "operation": "share" if verb == Verb.SHARE_OF else "quotient",
+                }
+                by = parameters.get("numerator_by") or []
+                if len(by) > 1:
+                    raise _Hold(HeldReason.PARAMETER, f"{within}.numerator_by")
+                if by:
+                    step["by"] = _word(by[0])
+                    step["match"] = "keyed" if parameters.get("denominator_by") else "pooled"
+                elif parameters.get("denominator_by"):
+                    raise _Hold(HeldReason.PARAMETER, f"{within}.denominator_by")
+                return step
+            case Verb.COMPARE | Verb.SUM_OF:
+                on = parameters.get("on") or {}
+                if not isinstance(on, Mapping) or any(key != value for key, value in on.items()):
+                    raise _Hold(HeldReason.PARAMETER, f"{within}.on")
+                data, other = SLOTS[verb]
+                assert other is not None
+                return {
+                    "op": "compare",
+                    "input": child(data),
+                    "of": child(other),
+                    "operation": "difference" if verb == Verb.COMPARE else "sum",
+                }
+            case Verb.JOIN:
+                keys = parameters["join_keys"]
+                if len(keys) != 1:
+                    raise _Hold(HeldReason.SEVERAL_JOIN_KEYS, f"{within}.join_keys")
+                return {
+                    "op": "join",
+                    "input": child("frame_ref"),
+                    "of": child("right_frame_ref"),
+                    "by": _word(keys[0]),
+                }
+            case _:
+                return {
+                    "op": "filter",
+                    "input": child("frame_ref"),
+                    "where": _where(parameters["predicates"], at=f"{within}.predicates"),
+                }
+
+    def aggregate(
+        self, node: Mapping[str, Any], parameters: Mapping[str, Any], *, at: str
+    ) -> dict[str, Any]:
+        within = f"{at}.op_spec.parameters"
+        operation = parameters["aggregation"]
+        if operation not in _AGGREGATIONS:
+            raise _Hold(HeldReason.PARAMETER, f"{within}.aggregation")
+        columns = list(parameters["group_by"])
+        if TIME_PERIOD_COLUMN not in columns:
+            raise _Hold(HeldReason.PARAMETER, f"{within}.group_by")
+        source = node["inputs"]["frame_ref"]
+        levels = _root_levels(self.roots, source)
+        by: list[str | dict[str, Any]] = []
+        used: dict[str, int] = {}
+        for column in sorted(set(columns) - {TIME_PERIOD_COLUMN}):
+            word = _word(column)
+            if column.startswith(STAT_VAR_PREFIX) and word in levels:
+                used[word] = levels[word]
+                by.append({"role": word, "level": levels[word]})
+            else:
+                by.append(word)
+        if not by:
+            raise _Hold(HeldReason.PARAMETER, f"{within}.group_by")
+        name = self.name(source, at=f"{at}.inputs.frame_ref", levels=used)
+        by.sort(key=lambda item: item if isinstance(item, str) else item["role"])
+        return {"op": "aggregate", "input": name, "by": by, "operation": operation}
+
+
+def _without_frames(node: Mapping[str, Any]) -> dict[str, Any]:
+    """`node` without the `frame` pairs a run names its nodes by, roots kept by dataset
+    version, so two reaches of one step are one key."""
+    if "root" in node:
+        return {"root": node["root"]}
+    op_spec = node["op_spec"]
+    return {
+        "verb": op_spec["verb"],
+        "parameters": {
+            key: value for key, value in op_spec["parameters"].items() if key not in _FRAME_SLOTS
+        },
+        "inputs": {slot: _without_frames(child) for slot, child in node["inputs"].items()},
+    }
+
+
+def _root_levels(roots: Sequence[Mapping[str, Any]], node: Mapping[str, Any]) -> dict[str, int]:
+    """The `groupby.levels` the root `node` is read with, none for a derived node."""
+    if "root" not in node:
+        return {}
+    options = canonical_options(roots[node["root"]].get("options") or {}) or {}
+    return dict((options.get("groupby") or {}).get("levels") or {})
+
+
+def _check_parameters(verb: str, parameters: Mapping[str, Any], *, at: str) -> None:
+    """Refuse, as `_Hold`, a parameter the compiler never states or states at another value
+    than the engine's default."""
+    stated = _STATED[verb]
+    defaults = _DEFAULTS[verb]
+    for name, value in parameters.items():
+        if name in stated or name in _FRAME_SLOTS:
+            continue
+        if name in defaults and value == defaults[name]:
+            continue
+        if name.endswith("unit"):
+            reason = HeldReason.UNIT_PIN
+        elif name.endswith("entity"):
+            reason = HeldReason.ENTITY_PIN
+        else:
+            reason = HeldReason.PARAMETER
+        raise _Hold(reason, f"{at}.{name}")
+
+
+def _word(column: str) -> str:
+    """The definition's word for the column `column` a run named (`lines.engine_column`,
+    then `planning.column_for`): a kept slot without its prefix, a column on a flow axis as the
+    party on it, `observationAbout` as `place`."""
+    if column.startswith(STAT_VAR_PREFIX):
+        return column.removeprefix(STAT_VAR_PREFIX)
+    if (word := _WORDS.get(column)) is not None:
+        return word
+    return _WORDS.get(role_key_axis(column) or "", column)
+
+
+def _bounds(parameters: Mapping[str, Any], *, at: str) -> dict[str, object]:
+    """Each window bound as a definition states it: a rolling reference's offset as
+    `"latest"` or `{"latest": k}`, a four-digit year as the integer year, `None` when unset."""
+    overlay = parameters.get(_ROLLING)
+    if overlay is not None and (
+        not isinstance(overlay, Mapping) or set(overlay) - {*_BOUNDS, _POPULATION}
+    ):
+        raise _Hold(HeldReason.ROLLING_ENTRY, f"{at}.{_ROLLING}")
+    overlay = overlay or {}
+    bounds: dict[str, object] = {}
+    for bound in _BOUNDS:
+        if (reference := overlay.get(bound)) is not None:
+            if reference.get("anchor") != "latest" or reference.get("rule") != "half1":
+                raise _Hold(HeldReason.ROLLING_ENTRY, f"{at}.{_ROLLING}.{bound}")
+            offset = reference["offset"]
+            bounds[bound] = "latest" if offset == 0 else {"latest": offset}
+        elif (literal := parameters.get(bound)) is None:
+            bounds[bound] = None
+        elif isinstance(literal, str) and _YEAR.match(literal):
+            bounds[bound] = int(literal)
+        else:
+            raise _Hold(HeldReason.PERIOD, f"{at}.{bound}")
+    return bounds
+
+
+def _offset(bound: object) -> int | None:
+    if bound == "latest":
+        return 0
+    if isinstance(bound, Mapping):
+        return cast("int", bound["latest"])
+    return None
+
+
+def _rank_period(parameters: Mapping[str, Any], *, at: str) -> object:
+    """A `rank` step's `period`. No window reads a span input, which states `"latest"`. A
+    summed window from `1 - n` to the latest is `{"last": n}`. One period is that period."""
+    bounds = _bounds(parameters, at=at)
+    start, end = bounds["window_start"], bounds["window_end"]
+    aggregation = parameters.get("aggregation")
+    if start is None and end is None and aggregation is None:
+        return "latest"
+    if aggregation == "sum":
+        first, last = _offset(start), _offset(end)
+        if first is None or last != 0 or first > -1:
+            raise _Hold(HeldReason.PERIOD, at)
+        return {"last": 1 - first}
+    if aggregation is not None:
+        raise _Hold(HeldReason.PARAMETER, f"{at}.aggregation")
+    if start is None or start != end:
+        raise _Hold(HeldReason.PERIOD, at)
+    return start
+
+
+def _where(predicates: object, *, at: str) -> dict[str, Any]:
+    """A `filter` step's `where` from its one predicate."""
+    if not isinstance(predicates, list) or len(predicates) != 1:
+        raise _Hold(HeldReason.SEVERAL_PREDICATES, at)
+    predicate = predicates[0]
+    at = f"{at}.0"
+    if predicate.get(_ROLLING) is not None:
+        raise _Hold(HeldReason.ROLLING_ENTRY, f"{at}.{_ROLLING}")
+    stated = {key for key, value in predicate.items() if value is not None}
+    match predicate.get("kind"):
+        case "category_match":
+            if stated != {"kind", "column", "values"}:
+                raise _Hold(HeldReason.PARAMETER, at)
+            values = predicate["values"]
+            if not values or not all(isinstance(value, str) for value in values):
+                raise _Hold(HeldReason.PARAMETER, f"{at}.values")
+            return {"column": _word(predicate["column"]), "in": sorted(set(values))}
+        case "ordered_threshold":
+            if stated != {"kind", "column", "op", "value"}:
+                raise _Hold(HeldReason.PARAMETER, at)
+            column = predicate["column"]
+            value = predicate["value"]
+            if column == TIME_PERIOD_COLUMN:
+                if not isinstance(value, str) or not _YEAR.match(value):
+                    raise _Hold(HeldReason.PERIOD, f"{at}.value")
+                value = int(value)
+            elif isinstance(value, bool) or not isinstance(value, str | int | float):
+                raise _Hold(HeldReason.PARAMETER, f"{at}.value")
+            return {
+                "column": _word(column),
+                "comparison": _COMPARISONS[predicate["op"]],
+                "value": value,
+            }
+        case "place_level":
+            raise _Hold(HeldReason.PLACE_LEVEL, at)
+    raise _Hold(HeldReason.PREDICATE_KIND, at)
+
+
+# A pair each frame slot of a compiled op-spec names: the normal form drops every slot.
+_SLOT_PAIR = {"spec_id": "ops_" + "0" * 32, "content_version": "ocv_" + "0" * 32}
+# The latest period each lifted relative bound is filled from, as a run fills it
+# (`planning.fill_literals`): the normal form drops every literal a rolling reference governs.
+_FILLED = "9999"
+
+
+def compiled_recipe(
+    definition: Mapping[str, Any],
+    *,
+    versions: Mapping[str, InputVersion],
+    lines: Mapping[str, Lines],
+    columns: Mapping[str, Sequence[str]] | None = None,
+) -> dict[str, Any]:
+    """The recipe body (`tree` and `roots`) the derived build of the canonical `definition`
+    computes over `versions`, as the runner records it: each step's columns named by the role
+    columns of the input its `data` side reads (`columns` by input name, none when left out),
+    as the runner names them (`planning.column_for`), its op-spec in the engine's canonical
+    form, each relative period lifted into its rolling overlay, and the anchor roots on the top
+    node. A rolling overlay's `population`, which the run takes from its roots' columns, names
+    the first root alone.
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, for a step the engine refuses, and
+            `role_ambiguous`, for a word on an axis two of an input's columns sit on.
+    """
+    request = derived_request(definition, versions=versions, lines=lines)
+    by_dataset = {versions[name].dataset_id: tuple(read) for name, read in (columns or {}).items()}
+    body = request.model_dump(mode="json", exclude_none=True)
+    roots: list[dict[str, Any]] = []
+    numbered: dict[bytes, int] = {}
+
+    def root(node: Mapping[str, Any]) -> dict[str, Any]:
+        rendering = RootRendering.model_validate(node.get("rendering") or {})
+        # A read resolves `enrichment` to the version's columns (`frame_refs.record_options`),
+        # which the comparison leaves out.
+        options = {k: v for k, v in mint_options(rendering).items() if k != "enrichment"}
+        record = {
+            "dataset": {"spec_id": node["spec_id"], "content_version": node["content_version"]},
+            "options": options,
+        }
+        key = rfc8785.dumps(record)
+        if key not in numbered:
+            numbered[key] = len(roots)
+            roots.append(record)
+        return {"root": numbered[key]}
+
+    def walk(node: Mapping[str, Any]) -> dict[str, Any]:
+        if "verb" not in node:
+            return root(node)
+        verb = Verb(node["verb"])
+        data_slot, other_slot = SLOTS[verb]
+        inputs = node["inputs"]
+        slots = {data_slot if "other" in inputs else "frame_ref": walk(inputs["data"])}
+        if "other" in inputs:
+            assert other_slot is not None
+            slots[other_slot] = walk(inputs["other"])
+        sides = {
+            slot: by_dataset.get(_first_root(inputs[side]), ())
+            for slot, side in zip(slots, ("data", "other"), strict=False)
+        }
+        parameters = _named(verb, node["arguments"], sides)
+        if lift_relative_years(parameters, verb=verb):
+            overlay = parameters[_ROLLING]
+            for bound in _BOUNDS:
+                if bound in parameters and parameters[bound] is None:
+                    parameters[bound] = shift_period(_FILLED, overlay[bound]["offset"])
+            parameters[_ROLLING][_POPULATION] = [{"spec_id": _first_root(body["tree"])}]
+        built = build_op_spec({**parameters, **dict.fromkeys(slots, _SLOT_PAIR), "verb": str(verb)})
+        return {"op_spec": build_op_spec_preimage(built), "inputs": slots}
+
+    tree = walk(body["tree"])
+    if anchors := body.get(_ANCHOR_ROOTS):
+        tree[_ANCHOR_ROOTS] = [root(anchor) for anchor in anchors]
+    return {"tree": tree, "roots": roots}
+
+
+def _named(
+    verb: Verb, arguments: Mapping[str, Any], sides: Mapping[str, Sequence[str]]
+) -> dict[str, Any]:
+    """`arguments` with each column word named by the role columns of its slot in `sides`,
+    as the runner's planner names them (`planning._translated`, which reads frames): a column
+    list and a predicate on the `frame_ref` slot, and a pairing's keys on the `data` slot and
+    its values on the other."""
+    data_slot, other_slot = SLOTS[verb]
+
+    def name(slot: str, word: str, parameter: str) -> str:
+        return column_for(word, sides.get(slot, sides["frame_ref"]), parameter=parameter)
+
+    named = copy.deepcopy(dict(arguments))
+    for parameter in _COLUMN_LISTS:
+        if parameter in named:
+            named[parameter] = [name("frame_ref", word, parameter) for word in named[parameter]]
+    if "on" in named:
+        named["on"] = {
+            name(data_slot, word, "on"): name(other_slot or data_slot, word, "on")
+            for word in named["on"]
+        }
+    if "denominator_by" in named:
+        named["denominator_by"] = {
+            name("frame_ref", key, "denominator_by"): name(
+                other_slot or data_slot, value, "denominator_by"
+            )
+            for key, value in named["denominator_by"].items()
+        }
+    for predicate in named.get("predicates") or ():
+        predicate["column"] = name("frame_ref", predicate["column"], "predicates")
+    return named
+
+
+def _first_root(node: Mapping[str, Any]) -> str:
+    while "verb" in node:
+        node = node["inputs"]["data"]
+    return cast("str", node["spec_id"])
+
+
+def structural_proof(
+    recipe: Mapping[str, Any],
+    root_map: Mapping[str, MappedRoot],
+    *,
+    rules: IdentityRules,
+) -> Proven | Held:
+    """Check 1 of an `ops_` recipe's proof: the decompiled definition (`decompile`), each input
+    re-pointed through `root_map` (a legacy root's `spec_id` to its version 2 dataset and
+    lines) and canonicalised under `rules`, compiled again computes the stored recipe body
+    `recipe`'s tree, compared by engine normal form as the module docstring describes.
+    `Proven` gives the canonical definition, `Held` why it is not."""
+    decompiled = decompile(recipe)
+    if isinstance(decompiled, Held):
+        return decompiled
+    roots = recipe["roots"]
+    for index, record in enumerate(roots):
+        if record["dataset"]["spec_id"] not in root_map:
+            return Held(reason=HeldReason.ROOT_UNMAPPED, at=f"roots.{index}")
+    names = decompiled["inputs"]
+    repointed = {
+        **decompiled,
+        "inputs": {name: root_map[spec_id].dataset_id for name, spec_id in names.items()},
+    }
+    try:
+        _, canonical = prepare_definition(repointed, rules=rules)
+    except IdentityError:
+        return Held(reason=HeldReason.DEFINITION_INVALID, at="definition")
+    definition = json.loads(canonical)
+    unread = "cv_" + "0" * 32
+    try:
+        compiled = compiled_recipe(
+            definition,
+            versions={
+                name: InputVersion(dataset_id=root_map[spec_id].dataset_id, version_id=unread)
+                for name, spec_id in names.items()
+            },
+            lines={name: root_map[spec_id].lines for name, spec_id in names.items()},
+            columns={name: root_map[spec_id].columns for name, spec_id in names.items()},
+        )
+    except (AnalysisRefused, LookupError, ValueError):
+        return Held(reason=HeldReason.COMPILE_FAILED, at="definition")
+    legacy_roots = [
+        {
+            **record,
+            "dataset": {
+                **record["dataset"],
+                "spec_id": root_map[record["dataset"]["spec_id"]].dataset_id,
+            },
+        }
+        for record in roots
+    ]
+    legacy = _comparable(normal_form(recipe["tree"], legacy_roots))
+    candidate = _comparable(normal_form(compiled["tree"], compiled["roots"]))
+    if legacy != candidate:
+        return Held(reason=HeldReason.STRUCTURE_DIFFERS, at="tree")
+    return Proven(definition=definition)
+
+
+def _comparable(normal: Mapping[str, Any]) -> dict[str, Any]:
+    """The normal form `normal` without what the roots' data gives: a root rendering's `columns`
+    and `enrichment`, each rolling `population`, and the order of `anchor_roots`."""
+    if "verb" not in normal:
+        rendering = stated_options(normal.get("rendering") or {})
+        return {
+            "spec_id": normal["spec_id"],
+            "rendering": {
+                key: value
+                for key, value in rendering.items()
+                if key not in ("columns", "enrichment")
+            },
+        }
+    parameters = dict(normal["parameters"])
+    if isinstance(overlay := parameters.get(_ROLLING), Mapping):
+        parameters[_ROLLING] = {key: value for key, value in overlay.items() if key != _POPULATION}
+    comparable = {
+        **normal,
+        "parameters": parameters,
+        "inputs": {slot: _comparable(child) for slot, child in normal["inputs"].items()},
+    }
+    if anchors := normal.get(_ANCHOR_ROOTS):
+        distinct = {rfc8785.dumps(_comparable(anchor)): anchor for anchor in anchors}
+        comparable[_ANCHOR_ROOTS] = [_comparable(distinct[key]) for key in sorted(distinct)]
+    return comparable
+
+
+def classify(recipes: Iterable[Mapping[str, Any]], verdicts: Iterable[Verdict]) -> RecipeCounts:
+    """The checkpoint's counts over referenced recipe bodies `recipes` and their
+    `replay_verdict` outcomes `verdicts`, in the same order: how many are referenced, how many
+    are `Replayable`, how many of those decompile, and the `Held` reasons of the rest."""
+    referenced = replayable = decompiles = 0
+    held: Counter[HeldReason] = Counter()
+    for recipe, verdict in zip(recipes, verdicts, strict=True):
+        referenced += 1
+        if not isinstance(verdict, Replayable):
+            continue
+        replayable += 1
+        outcome = decompile(recipe)
+        if isinstance(outcome, Held):
+            held[outcome.reason] += 1
+        else:
+            decompiles += 1
+    return RecipeCounts(
+        referenced=referenced, replayable=replayable, decompiles=decompiles, held=dict(held)
+    )
+
+
+__all__ = [
+    "Held",
+    "HeldReason",
+    "MappedRoot",
+    "Proven",
+    "RecipeCounts",
+    "classify",
+    "compiled_recipe",
+    "decompile",
+    "structural_proof",
+]

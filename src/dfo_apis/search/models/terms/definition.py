@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import Field
 
 from dfo_apis.search.models.terms.base import StrictModel
+from dfo_apis.search.models.terms.dataset_ref import DatasetRef
 from dfo_apis.search.models.terms.identity import WireIdentity
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 
@@ -33,7 +34,7 @@ class SpecDefinition(StrictModel):
         default=SCHEMA_VERSION,
         description="contract schema version this definition was published under; exactly 1",
     )
-    spec_id: str = Field(
+    spec_id: DatasetRef = Field(
         description=(
             "the spec_id minted from `identity`; equals the sibling Spec.spec_id, "
             "and is what a detached definition (registry row, permalink) is keyed by"

@@ -79,6 +79,7 @@ import pyarrow.parquet as pq
 from dfo_apis.datasets.doors.computed.export_files import resolve_endpoint
 from dfo_apis.datasets.doors.surface import classify_datasets_exception
 from dfo_apis.datasets.render.retention import RetentionUnreadable
+from dfo_apis.datasets.serving.builds.frame_record import V2RecordUnreadable
 from dfo_apis.datasets.serving.builds.share_holds import slot_pass_keeps
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from dfo_apis.presentation.doors.components import classify_components_exception
@@ -395,8 +396,25 @@ def serve_on_slot_frame[T](
                 check = replace(check, frame=card.frame)
                 drawn = draw(card.frame)
             ran = True
-        if ran:
-            deps.share_store.record_slot_check(share_id=share.id, slot=slot, card=card, check=check)
+        # A compare-and-set on the frame the check started from, so a check the slot pass or
+        # another read wrote meanwhile stands.
+        if ran and not deps.share_store.record_slot_check(
+            share_id=share.id, slot=slot, card=card, check=check, read=last
+        ):
+            logger.info(
+                "Share %s slot %s kept a check written during its read; this read's check "
+                "on %s was not stored",
+                share.id,
+                slot,
+                check.frame,
+                extra={
+                    JSON_FIELDS_ATTR: {
+                        "share_id": share.id,
+                        "slot": slot,
+                        "slot_check": "declined",
+                    }
+                },
+            )
         frame, freshness, checked_at = check.frame, check.freshness, check.checked_at
     deps.share_store.record_served(
         share_id=share.id,
@@ -488,7 +506,8 @@ def named_frame(
             every frame for a note's card, or `named_card` is not `card`.
         FrameExpired: `frame` is past the share route's retention: `frame_retention` does not find any servable
             version or stored frame (`RetentionUnreadable`), or its `held_until` has passed.
-        RetentionUnavailable: The door has no snapshot reader.
+        RetentionUnavailable: The door has no snapshot reader, or the keyed v2 read after a v1
+            miss failed while a v2 setting is on.
         Any failure of the store or of the retention read, as its refusal.
     """
     if named_card is not None and named_card != (card.component_id, card.revision):
@@ -506,6 +525,8 @@ def named_frame(
         retention = frame_retentions.frame_retention(frame, snapshot_reader=deps.snapshot_reader)
     except RetentionUnreadable as exc:
         raise FrameExpired(share_id=share.id, slot=slot, frame=frame, reason=str(exc)) from exc
+    except V2RecordUnreadable:
+        raise RetentionUnavailable from None
     if retention is None:
         raise RetentionUnavailable
     if not _fetchable(retention, now=deps.now()):

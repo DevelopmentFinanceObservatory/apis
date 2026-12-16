@@ -9,7 +9,9 @@ posted id it serves in `datasets.spec_alias`, in one transaction. `store_v2_defi
 registers an identity version 2 definition inside a caller's transaction. Every registration
 of an identity version 2 definition, through any of the three, also writes its `v2_dataset`
 row when absent, so a registered identity version 2 id with no dataset row is one whose
-definition the daily delete removed (`dfo_apis.v2.known.dataset_stands`).
+definition the daily delete removed (`dfo_apis.v2.known.resolve_dataset`).
+`store_v2_definition` of a derived definition first locks the rows of its inputs against that
+delete (`InputMissing`).
 SQL is schema-qualified. Async callers use a worker thread. Reading belongs to `SpecReader`.
 """
 
@@ -17,7 +19,9 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import timedelta
 from enum import StrEnum
 from typing import Protocol, cast
 
@@ -25,7 +29,7 @@ from dfo_spec_kit import identity
 
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.v2_versions import insert_dataset
+from dfo_apis.stores.database.v2_versions import insert_dataset, touch_dataset
 from dfo_apis.stores.specs.errors import (
     IdentityCollision,
     IdentityQuarantined,
@@ -191,6 +195,76 @@ def _register_in(
     )
 
 
+class InputMissing(Exception):
+    """The derived definition `store_v2_definition` was given names an input the store does
+    not have: `name` is the input's name and `input_id` the dataset or version id it names."""
+
+    def __init__(self, *, name: str, input_id: str) -> None:
+        super().__init__(f"input {name!r} names {input_id}, which is not stored")
+        self.name = name
+        self.input_id = input_id
+
+
+# An input id that does not need a row here: the id map has it, so the dataset or version the
+# map names stays while the map row does (the definition delete keeps a dataset the map names),
+# or the registry has it at identity version 1, which the definition delete never removes.
+_KEPT_ELSEWHERE = (
+    "EXISTS (SELECT 1 FROM datasets.id_map m WHERE m.old_id = i.id) "
+    "OR EXISTS (SELECT 1 FROM datasets.spec_registry r WHERE r.spec_id = i.id "
+    "AND r.identity_version <> '2')"
+)
+
+
+def _lock_inputs(tx: Transaction, inputs: Mapping[str, object]) -> None:
+    """Lock the row of each input of a derived definition `FOR KEY SHARE` until `tx` ends:
+    each fixed input's `v2_version` row, then each named dataset's `v2_dataset` row, each in id
+    order, the order the definition delete locks a dataset's version rows and then its dataset
+    row (`v2_versions.delete_definition`). That delete takes its locks `FOR UPDATE`, so it
+    either commits first, and the input is found missing here, or waits for `tx` and then
+    finds the stored definition naming the input. Each input dataset with a row is touched, as
+    a use.
+
+    Raises:
+        InputMissing: an input's dataset or version has no row and is not kept elsewhere
+            (`_KEPT_ELSEWHERE`).
+    """
+    named = {name: value for name, value in inputs.items() if isinstance(value, str)}
+    fixed = {
+        name: cast("dict[str, str]", value)
+        for name, value in inputs.items()
+        if isinstance(value, dict)
+    }
+    versions = sorted({value["version"] for value in fixed.values()})
+    datasets = sorted({*named.values(), *(value["dataset"] for value in fixed.values())})
+    missing: set[str] = set()
+    for table, column, ids in (
+        ("v2_version", "id", versions),
+        ("v2_dataset", "dataset_id", datasets),
+    ):
+        if not ids:
+            continue
+        locked = tx.fetch_all(
+            f"SELECT {column} AS id FROM datasets.{table} WHERE {column} = ANY(%s) "
+            f"ORDER BY {column} FOR KEY SHARE",
+            (ids,),
+        )
+        absent = sorted(set(ids) - {cast(str, row["id"]) for row in locked})
+        if absent:
+            kept = tx.fetch_all(
+                f"SELECT i.id FROM unnest(%s::text[]) AS i(id) WHERE {_KEPT_ELSEWHERE}",
+                (absent,),
+            )
+            missing |= set(absent) - {cast(str, row["id"]) for row in kept}
+    named_ids = [(name, (value,)) for name, value in named.items()]
+    fixed_ids = [(name, (value["version"], value["dataset"])) for name, value in fixed.items()]
+    for name, input_ids in sorted(named_ids + fixed_ids):
+        for input_id in input_ids:
+            if input_id in missing:
+                raise InputMissing(name=name, input_id=input_id)
+    for dataset_id in datasets:
+        touch_dataset(tx, dataset_id, throttle=timedelta(0))
+
+
 class V2Stored(StrEnum):
     """What `store_v2_definition` found: `NEW` when this call inserted the registry row or
     the dataset row, as when a definition the daily delete removed is stored again, `EXISTING`
@@ -209,15 +283,19 @@ def store_v2_definition(
     absent, so a second call writes nothing and answers `EXISTING`. Answer `COLLIDED`, having
     written nothing, when the registry has other bytes under `dataset_id`:
     `LiveSpecRegistry.register_definition` of the same definition quarantines that collision
-    and raises it.
+    and raises it. A derived definition first locks the rows of its inputs (`_lock_inputs`).
 
     Raises:
         SpecIdMismatch: `canonical` does not hash to `dataset_id`.
         IdentityQuarantined: `dataset_id` is quarantined.
+        InputMissing: the definition is derived and an input is not stored.
     """
-    recomputed = recompute_identity(json.loads(canonical))
+    document = json.loads(canonical)
+    recomputed = recompute_identity(document)
     if recomputed.spec_id != dataset_id:
         raise SpecIdMismatch(supplied=dataset_id, computed=recomputed.spec_id)
+    if isinstance(inputs := document.get("inputs"), dict):
+        _lock_inputs(tx, inputs)
     registration = _register_in(tx, recomputed, schema_version=schema_version, trace_id=None)
     if registration.held_bytes != recomputed.identity_bytes:
         return V2Stored.COLLIDED

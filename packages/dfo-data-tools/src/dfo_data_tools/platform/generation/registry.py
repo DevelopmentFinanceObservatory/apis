@@ -35,6 +35,7 @@ class _Entry(NamedTuple):
     stats: Callable[[], Mapping[str, int]]
     clear: Callable[[], None]
     clear_on_catalogue_swap: bool
+    after_release_serve: bool
 
 
 class CacheRegistry:
@@ -51,26 +52,33 @@ class CacheRegistry:
         stats: Callable[[], Mapping[str, int]],
         clear: Callable[[], None],
         clear_on_catalogue_swap: bool = True,
+        after_release_serve: bool = False,
     ) -> Registration:
         with self._lock:
             if name in self._entries:
                 raise ValueError(f"a cache named {name!r} is already registered")
-            self._entries[name] = _Entry(stats, clear, clear_on_catalogue_swap)
+            self._entries[name] = _Entry(stats, clear, clear_on_catalogue_swap, after_release_serve)
         return Registration(registry=self, name=name)
 
     def registered_names(self) -> tuple[str, ...]:
         with self._lock:
             return tuple(sorted(self._entries))
 
-    def clear_all(self, *, catalogue_swap: bool = False) -> None:
-        """Clear a snapshot of registrations outside the lock.
+    def clear_all(
+        self, *, catalogue_swap: bool = False, after_release_serve: bool | None = None
+    ) -> None:
+        """Clear a snapshot of registrations outside the lock. `after_release_serve`, when
+        given, clears only the registrations made with that value.
 
         Log callback errors and continue with the remaining caches."""
         with self._lock:
             entries = [
                 (name, entry.clear)
                 for name, entry in self._entries.items()
-                if not catalogue_swap or entry.clear_on_catalogue_swap
+                if (not catalogue_swap or entry.clear_on_catalogue_swap)
+                and (
+                    after_release_serve is None or entry.after_release_serve == after_release_serve
+                )
             ]
         for name, clear in entries:
             try:

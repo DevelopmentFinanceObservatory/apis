@@ -35,6 +35,11 @@ class ReleaseRevisions(Protocol):
         and before it serves. Returns the function that unregisters it."""
         ...
 
+    def on_swap(self, callback: Callable[[str], None]) -> Callable[[], None]:
+        """Run `callback` with each new release's `dc_serving_revision` once it serves.
+        Returns the function that unregisters it."""
+        ...
+
 
 class GenerationProvider(Protocol):
     def stamp(self) -> GenerationStamp:

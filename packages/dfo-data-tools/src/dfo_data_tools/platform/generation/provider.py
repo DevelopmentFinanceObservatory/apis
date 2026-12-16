@@ -12,9 +12,14 @@ no-op default for unconfigured caches.
 With a release (`DFO_GRAPH_GENERATION_FOLLOWS_RELEASE`), the stamp's token is the bound release's
 `dc_serving_revision`, so it never goes stale, and `stamp()` and `refresh_if_stale` start no read.
 A new release whose revision differs from the served one clears registered caches before it
-serves, ahead of what the release's preparation seeds. Reads still run at startup and for
-`refresh_for_swap`, and `mixer_token` reports them for the mixer check of a release swap. A read
-token change then clears nothing."""
+serves, ahead of what the release's preparation seeds. A cache registered with
+`after_release_serve`, one whose clear starts a reload that binds the served release, is
+cleared once the new release serves instead, so the reload reads it. Reads still run at startup, for
+`refresh_for_swap`, and from `verify_mixer_serves_release`. `mixer_token` reports them for the
+mixer check of a release swap, and `verify_mixer_serves_release` compares them with the bound
+release for values a live mixer read produced: it judges a read at most one poll interval old,
+and otherwise awaits a poll, since Cloud Run throttles CPU between requests and no background
+poll keeps the read fresh. A read token change then clears nothing."""
 
 from __future__ import annotations
 
@@ -46,6 +51,10 @@ STALE_AFTER_SECONDS = 300.0
 
 POLL_INTERVAL_SECONDS = 60.0
 
+# Maximum age of a successful read that `verify_mixer_serves_release` judges without awaiting a
+# poll: one poll interval, so a mixer that splits or moves is caught within it.
+MIXER_FRESH_SECONDS = POLL_INTERVAL_SECONDS
+
 _STATS_LOG_INTERVAL_SECONDS = 900.0
 
 # Backs off repeat read-failure WARNINGs to the first failure, then roughly
@@ -74,6 +83,7 @@ class GraphGeneration:
         clock: Callable[[], float] = time.monotonic,
         stale_after: float = STALE_AFTER_SECONDS,
         poll_interval: float = POLL_INTERVAL_SECONDS,
+        mixer_fresh_for: float = MIXER_FRESH_SECONDS,
     ) -> None:
         """Without a source, tokens stay unknown and refreshes stop. The catalogue's build id
         still joins every stamp. Cache registration continues for stats. A release makes the
@@ -84,11 +94,14 @@ class GraphGeneration:
         self._clock = clock
         self._stale_after = stale_after
         self._poll_interval = poll_interval
+        self._mixer_fresh_for = mixer_fresh_for
         self._registry = CacheRegistry()
         # Protect refresh bookkeeping. Release before network reads and callbacks.
         self._refresh_lock = threading.Lock()
         self._in_flight: concurrent.futures.Future[bool] | None = None
         self._last_attempt_at: float | None = None
+        # The poll a mixer check last waited out. Later checks answer while it runs.
+        self._outwaited_poll: concurrent.futures.Future[bool] | None = None
         # `stamp()` reads or replaces this snapshot in one assignment under the GIL.
         self._snapshot: _Snapshot = _Snapshot(token=None, read_at=None)
         # Preserve the last successful token to distinguish change from same-token recovery.
@@ -100,11 +113,15 @@ class GraphGeneration:
         if catalogue is not None:
             catalogue.on_swap(self._on_catalogue_swap)
         self._release = release
-        self._unfollow_release: Callable[[], None] | None = None
+        self._unfollow_release: tuple[Callable[[], None], ...] = ()
         self._served_revision: str | None = None
+        self._swapped_revision: str | None = None
         if release is not None:
-            self._served_revision = release.request_revision()
-            self._unfollow_release = release.before_serve(self._on_release_serve)
+            self._served_revision = self._swapped_revision = release.request_revision()
+            self._unfollow_release = (
+                release.before_serve(self._on_release_serve),
+                release.on_swap(self._on_release_swapped),
+            )
 
     @property
     def follows_release(self) -> bool:
@@ -112,9 +129,9 @@ class GraphGeneration:
 
     def close(self) -> None:
         """Stop following the release. Repeated calls have no effect."""
-        if self._unfollow_release is not None:
-            self._unfollow_release()
-            self._unfollow_release = None
+        unfollow, self._unfollow_release = self._unfollow_release, ()
+        for stop in unfollow:
+            stop()
 
     def stamp(self) -> GenerationStamp:
         catalogue = None if self._catalogue is None else self._catalogue.request_build_id()
@@ -143,6 +160,47 @@ class GraphGeneration:
         if snapshot.read_at is None or (self._clock() - snapshot.read_at) >= self._stale_after:
             return None
         return snapshot.token
+
+    async def verify_mixer_serves_release(self, *, timeout_s: float) -> bool:
+        """Whether the live mixer serves the bound release's revision alone, for a value a live
+        mixer read produced under a stamp that follows the release. With a release, a read
+        less than `mixer_fresh_for` (one poll interval) old must equal the bound release's
+        `dc_serving_revision`, so a split (`rev-a+rev-b`) or different read answers False. When
+        the last read is older, or there is none, this joins the poll in flight, or starts one
+        when the poll interval has passed since the last attempt, as `refresh_if_stale` does,
+        and waits up to `timeout_s` for it off the event loop, then judges the read it produced;
+        a failed or timed-out poll answers False. Inside the poll interval after a failed
+        attempt, or while the poll a check already waited out is still running, this answers
+        False at once, starting and waiting on nothing, so a failing or hanging Admin API costs
+        one read and one wait per interval. A fresh read also starts the next poll once the
+        poll interval has passed, without waiting for it. Without a release, the stamp's token
+        is the read itself, and this answers True."""
+        release = self._release
+        if release is None:
+            return True
+        snapshot = self._snapshot
+        now = self._clock()
+        if self._fresh_for_mixer(snapshot, now):
+            self._maybe_start_refresh(now=now, force=False)
+        else:
+            future = self._maybe_start_refresh(now=now, force=False)
+            if future is None or future is self._outwaited_poll:
+                return False
+            # Bound this caller's wait without cancelling the poll, which keeps running.
+            try:
+                if not await asyncio.to_thread(future.result, timeout_s):
+                    return False
+            except TimeoutError:
+                self._outwaited_poll = future
+                return False
+            snapshot = self._snapshot
+            if not self._fresh_for_mixer(snapshot, self._clock()):
+                return False
+        token = snapshot.token
+        return token is not None and "+" not in token and token == release.request_revision()
+
+    def _fresh_for_mixer(self, snapshot: _Snapshot, now: float) -> bool:
+        return snapshot.read_at is not None and (now - snapshot.read_at) < self._mixer_fresh_for
 
     async def refresh_if_stale(self, *, timeout_s: float = 1.0) -> None:
         if self._release is not None:
@@ -181,10 +239,18 @@ class GraphGeneration:
         stats: Callable[[], Mapping[str, int]],
         clear: Callable[[], None],
         clear_on_catalogue_swap: bool = True,
+        after_release_serve: bool = False,
     ) -> RegistrationHandle:
-        """Only bounded caches keyed and prepared by catalogue build may survive its swap."""
+        """Only bounded caches keyed and prepared by catalogue build may survive its swap.
+        `after_release_serve` defers a release-driven clear until the new release serves, for a
+        clear that starts a reload binding the served release. A token change clears it at
+        once."""
         handle = self._registry.register(
-            name, stats=stats, clear=clear, clear_on_catalogue_swap=clear_on_catalogue_swap
+            name,
+            stats=stats,
+            clear=clear,
+            clear_on_catalogue_swap=clear_on_catalogue_swap,
+            after_release_serve=after_release_serve,
         )
         if self._release is not None:
             logger.info("graph generation: registered cache %r (token follows the release)", name)
@@ -251,12 +317,20 @@ class GraphGeneration:
             return
         self._served_revision = revision
         logger.info(
-            "graph generation: release revision change (%r -> %r); clearing every registered cache",
+            "graph generation: release revision change (%r -> %r); clearing registered caches",
             previous,
             revision,
         )
-        self._registry.clear_all()
+        self._registry.clear_all(after_release_serve=False)
         mark_refreeze_due()
+
+    def _on_release_swapped(self, revision: str) -> None:
+        """Runs in the release recheck thread once the new release serves, the only writer of
+        `_swapped_revision`."""
+        if revision == self._swapped_revision:
+            return
+        self._swapped_revision = revision
+        self._registry.clear_all(after_release_serve=True)
 
     def _run_refresh_thread(self, future: concurrent.futures.Future[bool]) -> None:
         success = False
