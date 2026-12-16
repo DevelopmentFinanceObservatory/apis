@@ -201,6 +201,7 @@ from search.engine.definition_rows import (
     DefinitionWriter,
     definition_rows_enabled,
     definitions_first,
+    vetted_offers,
 )
 from search.engine.deps import (
     SEARCH_DEPS_SLOT,
@@ -683,6 +684,7 @@ async def resolve(
 
         # Constructing the async generator binds this request's clients. No work
         # starts until the producer advances it after the optional first frame.
+        body = await vetted_offers(body, deps.definition_rows)
         stream = resolve_events(
             body, stream_slot_options=True, budget=budget, record=record, **pipeline_deps
         )

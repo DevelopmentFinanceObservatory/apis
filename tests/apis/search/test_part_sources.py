@@ -148,10 +148,25 @@ _DAC2B = "provenance/OECDDAC2B"
 _TO_UGANDA = ExtractedEntity(text="Uganda", span="Uganda", role="recipient", cue="to")
 
 
-def _respond(request: DatasetResubmitInput) -> list[Part]:
-    """The parts the resolve entry point answers for `request`, offline."""
+class _Rows:
+    """A definition-row writer that knows the ids it is given to know and the ids it writes."""
+
+    def __init__(self, *known: str) -> None:
+        self.known = set(known)
+
+    async def write(self, rows: Any) -> None:
+        self.known |= set(rows)
+
+    async def confirm(self, dataset_ids: Any) -> set[str]:
+        return self.known & set(dataset_ids)
+
+
+def _respond(request: DatasetResubmitInput, rows: _Rows | None = None) -> list[Part]:
+    """The parts the resolve entry point answers for `request`, offline, storing definition
+    rows through `rows` when given."""
     response = offline_resolve(
         ResolveRequest(input=request, response_options=ResolveOptions()),
+        definition_rows=rows,
         graph=minted_graph("ODA"),
         llm=DefaultSeatLLM("ODA", date=IN_2024, entities=(TO_KENYA,)),
         sdmx=FakeSdmxClient(observations={}, availability={}),
@@ -1702,92 +1717,94 @@ def test_every_offer_id_a_switch_posts_is_named_and_minted_with_its_definition()
     assert offers <= minted.keys()
 
 
-@pytest.mark.parametrize("rows_on", [True, False], ids=["rows-on", "rows-off"])
-def test_a_posted_offer_this_run_did_not_mint_is_published_only_with_definition_rows_off(
-    rows_on: bool, monkeypatch: pytest.MonkeyPatch
-):
-    """With definition rows on, every offer an answer publishes, on its part's origin and
-    on each row's request, is an id this run minted, so the row writer finds a definition for
-    it and the answer is not refused; a posted id with no row is left out. With them off the
-    posted offers are kept."""
-    from search.engine import definition_rows
-    from search.engine.envelope import make_diagnostics, make_query_echo
-    from search.engine.events import ResponseEvent
-
-    monkeypatch.setenv("DFO_V2_DEFINITION_ROWS", "true" if rows_on else "false")
-    first = asked_part("ODA", IN_2024, (TO_KENYA,), DAC2A_NET_ODA, IATI_DISBURSEMENTS)
-    switch = _row(first, IATI).request
-    assert switch is not None
-    (entry,) = switch.entries
-    assert isinstance(entry, ResubmitIdentityEntry) and entry.origin is not None
-    stray = "spec_" + "9" * 32
-    posted = entry.origin.model_copy(update={"offers": [*entry.origin.offers, stray]})
-    request = DatasetResubmitInput(entries=[entry.model_copy(update={"origin": posted})])
-
+def _switch_of_a_first_answer() -> tuple[DatasetResubmitInput, ResubmitIdentityEntry, _Rows]:
+    """The request of a click on IATI, its identity entry, and a definition-row writer that
+    holds the rows of every id the first answer minted."""
     with collecting_definitions() as minted:
-        (switched,) = _definite(_respond(request))
-
-    published: list[set[str]] = [set(switched.origin.offers) if switched.origin else set()]
-    for row in switched.sources:
-        if row.request is not None:
-            (posted_entry,) = row.request.entries
-            assert isinstance(posted_entry, ResubmitIdentityEntry)
-            if posted_entry.origin is not None:
-                published.append(set(posted_entry.origin.offers))
-    assert published[0]
-    if rows_on:
-        assert all(offers <= minted.keys() for offers in published)
-    else:
-        assert stray in published[0]
-
-    class _Unconfirming:
-        async def write(self, rows: Any) -> None: ...
-
-        async def confirm(self, dataset_ids: Any) -> set[str]:
-            return set()
-
-    event = ResponseEvent(
-        response=Resolution(
-            query_echo=make_query_echo("oda to kenya", extract_skipped=False),
-            diagnostics=make_diagnostics("test-build", [], {}, 5),
-            parts=[switched],
-        )
-    )
-    stored = definition_rows._store([event], _Unconfirming(), minted, set())
-    if rows_on:
-        asyncio.run(stored)
-    else:
-        with pytest.raises(definition_rows.DefinitionRowsUnavailable):
-            asyncio.run(stored)
-
-
-def test_with_definition_rows_on_an_origin_whose_rows_fail_to_mint_offers_nothing(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """A source that can no longer be minted is left out of the offers: with the mint raising
-    the part keeps its origin with no offers, on the part and in its entry, so the offers it
-    posted are named nowhere in the answer."""
-    monkeypatch.setenv("DFO_V2_DEFINITION_ROWS", "true")
-    first = asked_part("ODA", IN_2024, (TO_KENYA,), DAC2A_NET_ODA, IATI_DISBURSEMENTS)
+        first = asked_part("ODA", IN_2024, (TO_KENYA,), DAC2A_NET_ODA, IATI_DISBURSEMENTS)
     switch = _row(first, IATI).request
     assert switch is not None
     (entry,) = switch.entries
     assert isinstance(entry, ResubmitIdentityEntry) and entry.origin is not None
     assert entry.origin.offers
+    return switch, entry, _Rows(*minted)
 
-    def raises(*args: Any, **kwargs: Any) -> Any:
-        raise RuntimeError("injected")
 
-    monkeypatch.setattr(wire_module, "mint_sources", raises)
+@pytest.mark.parametrize("failure", [None, "greyed", "row_fails", "raises", "timeout"])
+def test_with_definition_rows_on_a_click_keeps_every_offer_that_has_a_row(
+    failure: str | None, monkeypatch: pytest.MonkeyPatch
+):
+    """With a writer, a posted origin's offers that have rows stay on the part and its rows
+    however the listing fares: a plain click mints the origin's rows once, a row that greys
+    or fails to mint, a mint that raises and a listing past its deadline leave the origin as
+    posted, so the door still finds the answer among its offers."""
+    switch, entry, rows = _switch_of_a_first_answer()
+    assert entry.origin is not None
+    minted: list[PartOrigin] = []
+    mint = wire_module.mint_sources
 
-    (switched,) = _definite(_respond(switch))
+    def at_click(origin: PartOrigin, **kwargs: Any) -> tuple[MintedSource, ...]:
+        minted.append(origin)
+        if failure == "raises":
+            raise RuntimeError("injected")
+        menu = mint(origin, **kwargs)
+        if failure not in ("greyed", "row_fails"):
+            return menu
+        reason = "no_data" if failure == "greyed" else "mint_failed"
+        return tuple(
+            GreyedSource(
+                dataset=row.dataset,
+                reason=reason,
+                caveats=(),
+                spec_id=row.spec_id if reason == "no_data" else None,
+            )
+            if isinstance(row, SourceOffer) and row.dataset == IATI
+            else row
+            for row in menu
+        )
 
-    assert switched.origin is not None and switched.origin.offers == []
-    assert isinstance(switched.entry, ResubmitIdentityEntry)
-    assert switched.entry.origin is not None and switched.entry.origin.offers == []
-    posted = set(entry.origin.offers) - {switched.spec.spec_id}
-    assert posted
-    assert posted.isdisjoint(dataset_refs(switched))
+    async def past_the_deadline(*args: Any, **kwargs: Any) -> Any:
+        raise TimeoutError
+
+    monkeypatch.setattr(wire_module, "mint_sources", at_click)
+    if failure == "timeout":
+        monkeypatch.setattr(wire_module, "await_bounded", past_the_deadline)
+
+    (switched,) = _definite(_respond(switch, rows))
+
+    assert switched.origin == entry.origin
+    if failure is None:
+        assert minted == [switched.origin]
+
+
+def test_with_definition_rows_on_a_posted_offer_with_no_row_is_left_out_of_the_answer():
+    """A posted id no row defines is cut at the door, so the answer succeeds (it is not
+    refused for naming an id with no definition) and every offer it publishes has a row."""
+    _, entry, rows = _switch_of_a_first_answer()
+    assert entry.origin is not None
+    stray = "spec_" + "9" * 32
+    posted = entry.origin.model_copy(update={"offers": [*entry.origin.offers, stray]})
+    request = DatasetResubmitInput(entries=[entry.model_copy(update={"origin": posted})])
+
+    (switched,) = _definite(_respond(request, rows))
+
+    assert switched.origin is not None
+    assert switched.origin.offers == entry.origin.offers
+    published = dataset_refs(switched)
+    assert stray not in published
+    assert set(switched.origin.offers) <= rows.known
+
+
+def test_with_no_writer_a_posted_offer_is_published_as_posted():
+    _, entry, _ = _switch_of_a_first_answer()
+    assert entry.origin is not None
+    stray = "spec_" + "9" * 32
+    posted = entry.origin.model_copy(update={"offers": [*entry.origin.offers, stray]})
+    request = DatasetResubmitInput(entries=[entry.model_copy(update={"origin": posted})])
+
+    (switched,) = _definite(_respond(request))
+
+    assert switched.origin is not None and stray in switched.origin.offers
 
 
 def test_a_click_mints_its_origin_once(monkeypatch: pytest.MonkeyPatch):

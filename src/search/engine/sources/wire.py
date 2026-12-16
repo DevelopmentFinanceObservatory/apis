@@ -76,7 +76,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
 from search.engine.asked import QuestionInputs, note_left_out, part_asked
-from search.engine.definition_rows import definition_rows_enabled
 from search.engine.envelope import now_ms, with_step_timing
 
 from .mint import GreyedSource, MintedSource, mint_sources, with_offers
@@ -108,11 +107,9 @@ def response_with_sources(
     code index's rows, so callers run it off the event loop."""
     started = now_ms()
     readings = part_readings(regions, response.parts)
-    parts = list(response.parts)
-    if definition_rows_enabled():
-        parts = rederived_origins(parts, regions, readings, coverage=coverage)
-        readings = part_readings(regions, parts)
-    parts = with_sources(parts, readings, echo=response.query_echo, coverage=coverage)
+    parts = with_sources(
+        list(response.parts), readings, echo=response.query_echo, coverage=coverage
+    )
     listed = response.model_copy(update={"parts": parts})
     return with_step_timing(listed, SOURCES_STEP, now_ms() - started)
 
@@ -150,7 +147,7 @@ async def listed_sources(
     deadline already passed and a listing still running at the deadline leave `response`
     unchanged, its parts listing none, since no work runs past the request's deadline."""
     if timed_out or time.monotonic() >= deadline:
-        return _without_offers(response, regions)
+        return response
     try:
         return await await_bounded(
             asyncio.to_thread(response_with_sources, response, regions, coverage=coverage),
@@ -158,62 +155,7 @@ async def listed_sources(
         )
     except TimeoutError:
         logger.warning("the sources of %d part(s) ran past the deadline", len(response.parts))
-        return _without_offers(response, regions)
-
-
-def _without_offers(response: Resolution, regions: Sequence[RegionResult]) -> Resolution:
-    """`response` as it is, or with definition rows on, with the offers of each part's origin
-    cleared, and its entry built again from it: a part that lists no sources minted none, so
-    no posted id is an offer this run has a definition for."""
-    if not definition_rows_enabled() or len(regions) != len(response.parts):
         return response
-    parts = [
-        _with_origin(part, region, part.origin.model_copy(update={"offers": []}))
-        if isinstance(part, DefinitePart | NoDataPart) and part.origin is not None
-        else part
-        for part, region in zip(response.parts, regions, strict=True)
-    ]
-    return response.model_copy(update={"parts": parts})
-
-
-def _with_origin[P: Part](part: P, region: RegionResult, origin: PartOrigin) -> P:
-    """`part` with `origin`, and the entry that reproduces it built again from it."""
-    return with_entry(part.model_copy(update={"origin": origin}), region)
-
-
-def rederived_origins(
-    parts: Sequence[Part],
-    regions: Sequence[RegionResult],
-    readings: Sequence[PartReading],
-    *,
-    coverage: CoverageSnapshot,
-) -> list[Part]:
-    """`parts` with each posted origin's offers read again from this run's mint
-    (`mint.with_offers`), so no posted id flows into the answer: the ids the origin's rows
-    mint, each of which has a definition, and each such part's entry built again from it. An
-    origin whose rows fail to mint offers none."""
-    rederived: list[Part] = []
-    for part, region, reading in zip(parts, regions, readings, strict=True):
-        origin = part.origin if isinstance(part, DefinitePart | NoDataPart) else None
-        if origin is None:
-            rederived.append(part)
-            continue
-        try:
-            rows = mint_sources(
-                origin,
-                variable_text=part.variable_text or "",
-                operations=part.operations,
-                excluded=reading.excluded,
-                coverage=coverage,
-            )
-            offering = with_offers(origin, rows)
-        except Exception:
-            logger.exception(
-                "the offers of origin %s failed to mint", identity_spec_id(origin.identity)
-            )
-            offering = origin.model_copy(update={"offers": []})
-        rederived.append(_with_origin(part, region, offering))
-    return rederived
 
 
 def part_readings(regions: Sequence[RegionResult], parts: Sequence[Part]) -> list[PartReading]:

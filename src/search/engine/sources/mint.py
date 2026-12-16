@@ -89,7 +89,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
     axis_for_role,
     role_key_axis,
 )
-from search.engine.definition_rows import definition_rows_enabled
 from search.engine.region.facets import facet_admitted
 from search.engine.region.resubmit import composite_mint
 from search.engine.region.resubmit_request import (
@@ -242,15 +241,10 @@ def with_offers(origin: PartOrigin, rows: Sequence[MintedSource]) -> PartOrigin:
     """Add the `spec_id` from each row to `origin.offers`, skipping the origin's row and
     rows without an ID. Append prior offers and cap the result at `MAX_ORIGIN_OFFERS` so a
     posted row keeps its origin (`wire.keeps_origin`). An earlier offer can survive a
-    `mint_failed` row because the failed row has no ID.
-
-    With `DFO_V2_DEFINITION_ROWS` on, the offers are the rows' ids alone: each is minted in
-    this run, so the definition-row writer stores it, and a posted id this run did not mint
-    is left out."""
+    `mint_failed` row because the failed row has no ID."""
     own = identity_spec_id(origin.identity)
     minted = [row.spec_id for row in rows if row.spec_id is not None and row.spec_id != own]
-    prior = [] if definition_rows_enabled() else origin.offers
-    offers = list(dict.fromkeys([*minted, *prior]))[:MAX_ORIGIN_OFFERS]
+    offers = list(dict.fromkeys([*minted, *origin.offers]))[:MAX_ORIGIN_OFFERS]
     return origin if offers == origin.offers else origin.model_copy(update={"offers": offers})
 
 

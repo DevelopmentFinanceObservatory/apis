@@ -35,6 +35,13 @@ from typing import TYPE_CHECKING, Protocol
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dfo_apis.search.models.doors.request import (
+    DatasetResubmitInput,
+    PartOrigin,
+    ResolveRequest,
+    ResubmitIdentityEntry,
+    ResubmitPlaceholderEntry,
+)
 from dfo_apis.search.models.spec.spec_id import Minted, collecting_definitions
 from dfo_apis.search.models.terms.dataset_ref import dataset_refs
 from dfo_apis.search.runtime.errors import EngineInfraError
@@ -99,6 +106,56 @@ async def _store(
         logger.error("definition_row_missing spec_ids=%s", ",".join(unknown))
         raise DefinitionRowsUnavailable("the answer names a dataset with no definition")
     settled |= pending
+
+
+async def vetted_offers(request: ResolveRequest, writer: DefinitionWriter | None) -> ResolveRequest:
+    """`request` with each posted origin's offers (`PartOrigin.offers`) cut to the ids that have a
+    definition row, read in one batch (`DefinitionWriter.confirm`). A posted id is untrusted:
+    one with no row, such as a client's own or one whose row expired, would be named by the
+    answer with nothing to build it from, so it is left out and the count logged. Without a
+    writer, or for a request that is not a dataset_resubmit, `request` is returned as it is.
+
+    Raises:
+        DefinitionRowsUnavailable: The read failed.
+    """
+    if writer is None or not isinstance(request.input, DatasetResubmitInput):
+        return request
+    entries = request.input.entries
+    origins = [
+        entry.origin
+        for entry in entries
+        if isinstance(entry, ResubmitIdentityEntry | ResubmitPlaceholderEntry)
+        and entry.origin is not None
+    ]
+    posted = {offer for origin in origins for offer in origin.offers}
+    if not posted:
+        return request
+    try:
+        confirmed = await writer.confirm(posted)
+    except Exception as exc:
+        raise DefinitionRowsUnavailable(
+            "reading the definition rows of posted offers failed"
+        ) from exc
+    if dropped := posted - confirmed:
+        logger.warning("posted_offers_without_definition count=%d", len(dropped))
+    else:
+        return request
+
+    def cut(origin: PartOrigin) -> PartOrigin:
+        return origin.model_copy(
+            update={"offers": [offer for offer in origin.offers if offer in confirmed]}
+        )
+
+    cut_entries = [
+        entry.model_copy(update={"origin": cut(entry.origin)})
+        if isinstance(entry, ResubmitIdentityEntry | ResubmitPlaceholderEntry)
+        and entry.origin is not None
+        else entry
+        for entry in entries
+    ]
+    return request.model_copy(
+        update={"input": request.input.model_copy(update={"entries": cut_entries})}
+    )
 
 
 async def definitions_first(
