@@ -11,7 +11,7 @@ import pytest
 
 from dfo_apis.stores.specs.v2 import FIVE_TUPLE_FIELDS, Taxonomy
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
-from dfo_data_tools.indexes.code_index.model.five_tuples import families_by_five_tuple
+from dfo_data_tools.indexes.code_index.model.five_tuples import taxonomy_families_by_five_tuple
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc
 from scripts.identity_taxonomy import export_taxonomy, served_rows
@@ -115,7 +115,9 @@ def test_index_and_graph_reads_give_one_five_tuple_the_same_families(payload):
         {row.dcid: _arcs(row) for row in index.statvars},
         {row.dcid: row.datasets for row in index.statvars},
     )
-    from_graph = families_by_five_tuple(graph, index.datasets)
+    declared = index.datasets.keys()
+    from_graph = taxonomy_families_by_five_tuple(graph, index.datasets, declared=declared)
+    from_index = taxonomy_families_by_five_tuple(index.statvars, index.datasets, declared=declared)
 
     def placed(families):
         return sorted(
@@ -123,8 +125,8 @@ def test_index_and_graph_reads_give_one_five_tuple_the_same_families(payload):
             for f in families
         )
 
-    assert from_graph.keys() == index.families_by_five_tuple.keys()
-    for five_tuple, families in index.families_by_five_tuple.items():
+    assert from_graph.keys() == from_index.keys()
+    for five_tuple, families in from_index.items():
         assert placed(from_graph[five_tuple]) == placed(families)
 
 
@@ -135,7 +137,9 @@ def test_families_sharing_a_five_tuple_record_their_variables_and_code_readings(
     rows = {}
     for row in index.statvars:
         rows.setdefault(row.dcid, row)
-    built = families_by_five_tuple(rows.values(), index.datasets)
+    built = taxonomy_families_by_five_tuple(
+        rows.values(), index.datasets, declared=index.datasets.keys()
+    )
     key = "FinancialFlow|amount|measuredValue|Nominal|"
     (flows,) = (
         group

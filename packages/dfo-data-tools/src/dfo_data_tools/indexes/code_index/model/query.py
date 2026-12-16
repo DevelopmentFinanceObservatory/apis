@@ -541,10 +541,7 @@ class CodeIndex:
         flows, whose keys neither cover a CRS row nor lie among the CRS properties, and
         when `keys` fit two families neither of whose properties have the other's: no
         `StatVar` includes both families' codes, so such keys name no population the index
-        describes, and the graph walk resolves them. Keys that fit a published family and the
-        family of undeclared rows (`families_by_five_tuple`) on the same properties select
-        neither. The index records no publisher of the latter's rows, so the graph walk,
-        which reads every publisher, resolves them."""
+        describes, and the graph walk resolves them."""
         families = self.families_by_five_tuple.get(five_tuple, ())
         covered = [family for family in families if family.covers(keys)]
         if len(covered) == 1:
