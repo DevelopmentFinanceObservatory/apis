@@ -21,9 +21,9 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueAbsent,
     IdentityFacetValueNationalCurrency,
 )
+from dfo_apis.search.resolve.facet_probe import facet_pins
+from dfo_apis.search.resolve.option_coverage import _facet_options
 from search.engine.facet_refusals import facet_refusal
-from search.engine.region.facet_probe import facet_pins
-from search.engine.region.option_coverage import _facet_options
 from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.fixtures import FakeGraph
 

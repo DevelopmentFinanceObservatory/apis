@@ -28,6 +28,14 @@ from dfo_apis.search.reading.model_reads.extract import (
     ExtractionResult,
     extract,
 )
+from dfo_apis.search.resolve.phase_election import _phase_settle
+from dfo_apis.search.resolve.phase_rank_bind import (
+    _admit_qualifier_matches,
+    _admit_qualifier_ties,
+    _force_qualifier_bindings,
+    _resolve_query_qualifiers,
+)
+from dfo_apis.search.resolve.state import ResolveState, shape_vocabulary
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
@@ -35,14 +43,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measur
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from search.engine.region.phase_election import _phase_settle
-from search.engine.region.phase_rank_bind import (
-    _admit_qualifier_matches,
-    _admit_qualifier_ties,
-    _force_qualifier_bindings,
-    _resolve_query_qualifiers,
-)
-from search.engine.region.state import ResolveState, shape_vocabulary
 from search.engine.response_cache_keys import layer2_key, scope_document
 from tests.apis.search.support._binders import as_bound
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

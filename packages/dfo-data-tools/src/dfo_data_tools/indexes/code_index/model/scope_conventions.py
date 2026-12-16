@@ -394,7 +394,7 @@ class RegionReading:
 
 # The graph regions a summed recipient region on a DAC dataset reads as the OECD's region:
 # its members as the DAC lists them, its regional total and its residual buckets
-# (`search.engine.region.place_roles`). The graph's members differ from the OECD's for sub-
+# (`dfo_apis.search.resolve.place_roles`). The graph's members differ from the OECD's for sub-
 # Saharan Africa (Sudan), Asia (Cyprus, Japan, Türkiye), Europe (the OECD lists 13 ODA-eligible
 # countries), the Middle East (the graph's Western Asia: the Caucasus, Cyprus, Türkiye against
 # Iran), North and East Africa (Sudan); Middle and West Africa and South America have the same

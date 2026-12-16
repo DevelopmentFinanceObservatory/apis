@@ -24,6 +24,14 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.models.spec.options import FacetOptions
+from dfo_apis.search.resolve.probe_results import (
+    _ObsProbeResult,
+    _OptionProbeResult,
+)
+from dfo_apis.search.resolve.result import (
+    RegionResult,
+)
+from dfo_apis.search.resolve.un_system import refused_places, refused_places_fact
 from dfo_apis.search.retrieval.units.departures import NO_ENTITY_WORDS, surviving_facts
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -38,14 +46,6 @@ from search.engine.events import (
     PartSources,
     PlaceOptionsEvent,
 )
-from search.engine.region.probe_results import (
-    _ObsProbeResult,
-    _OptionProbeResult,
-)
-from search.engine.region.result import (
-    RegionResult,
-)
-from search.engine.region.un_system import refused_places, refused_places_fact
 from search.engine.sources.wire import SOURCES_STEP, part_readings, sources_of
 
 logger = logging.getLogger(__name__)

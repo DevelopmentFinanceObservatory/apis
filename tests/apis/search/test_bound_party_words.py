@@ -7,9 +7,9 @@ import json
 
 import pytest
 
+from dfo_apis.search.resolve.party_aliases import bound_party_spans
 from dfo_data_tools.indexes.entity_resolution.pack import pack
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group, Resolved
-from search.engine.region.party_aliases import bound_party_spans
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

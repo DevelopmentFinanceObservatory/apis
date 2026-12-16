@@ -20,6 +20,13 @@ from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.resolve import (
+    candidate_grounding,
+    grounding,
+    phase_answer,
+    phase_shared,
+    promote_ground,
+)
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_scope import DiscoveredScope
 from dfo_apis.search.scope import composite
@@ -27,13 +34,6 @@ from dfo_data_tools.indexes.code_index.model.composites import component_identit
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine import same_shape, spec_build
-from search.engine.region import (
-    candidate_grounding,
-    grounding,
-    phase_answer,
-    phase_shared,
-    promote_ground,
-)
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._harness import offline_resolve
 from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM

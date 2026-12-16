@@ -104,7 +104,7 @@ def _patch(owner: object, name: str, value: object) -> None:
 def _install_spies(arm: str) -> None:
     """Patch the engine to record into `_record`. Every patch records and calls through."""
     from dfo_apis.search.binding.binders.jev import binder as jev_module
-    from search.engine.region import phase_intake, phase_rank_bind
+    from dfo_apis.search.resolve import phase_intake, phase_rank_bind
 
     derive = phase_intake._derive_pool
 
@@ -251,7 +251,7 @@ def run(args: argparse.Namespace) -> None:
         _patch(config, "SETTINGS", config.settings().model_copy(update=update))
     _install_spies(args.arm)
     handler = _SeatLines(level=logging.INFO)
-    logger = logging.getLogger("search.engine.region.phase_rank_bind")
+    logger = logging.getLogger("dfo_apis.search.resolve.phase_rank_bind")
     logger.setLevel(logging.INFO)
     logger.addHandler(handler)
 

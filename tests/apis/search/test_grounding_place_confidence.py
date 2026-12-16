@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.resolve.grounding import _place_confidence
 from dfo_apis.search.runtime.config import settings
-from search.engine.region.grounding import _place_confidence
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

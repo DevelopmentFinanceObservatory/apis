@@ -51,6 +51,13 @@ from dfo_apis.search.models.terms.vocab import (
     DataCommonsId,
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.resolve import option_coverage, resubmit, withheld
+from dfo_apis.search.resolve.facets import _resolved_facets
+from dfo_apis.search.resolve.observations import dispatch
+from dfo_apis.search.resolve.resubmit_request import _rebind_source_slot
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.un_system import NO_LABELS, un_unavailable_warning
+from dfo_apis.search.resolve.withheld import with_withheld_warning
 from dfo_apis.search.retrieval.clients.sdmx import (
     LiveSdmxClient,
     UpstreamVariableRoutedToSdmx,
@@ -81,13 +88,6 @@ from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
 from search.engine.core import _with_stale_catalogue_warning
 from search.engine.events import ResponseEvent
-from search.engine.region import option_coverage, resubmit, withheld
-from search.engine.region.facets import _resolved_facets
-from search.engine.region.observations import dispatch
-from search.engine.region.resubmit_request import _rebind_source_slot
-from search.engine.region.result import RegionResult
-from search.engine.region.un_system import NO_LABELS, un_unavailable_warning
-from search.engine.region.withheld import with_withheld_warning
 from search.engine.spec_build import build_shape_model
 from tests.apis.search.render._helpers import _unbound_source_slot
 from tests.apis.search.support._base_identity import make_identity, subject_entity

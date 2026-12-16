@@ -24,12 +24,12 @@ from dfo_apis.search.models.parts.warning_codes import (
     SLOT_DEFAULT_NOT_APPLIED,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.result import RegionResult
-from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -283,7 +283,7 @@ def test_birth_rate_ethiopia_answers_the_crude_birth_rate_beside_the_fertility_r
     capita with medicalStatus unbound and nominates the fertility rate. Our pass answers, so
     the UN's total fertility rate never reaches a menu."""
     llm = _RecordedBirthRateLLM()
-    with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.pipeline"):
         result = _resolve(
             _birth_rate_graph(un_score=0.73), query="birth rate", entities=["Ethiopia"], llm=llm
         )

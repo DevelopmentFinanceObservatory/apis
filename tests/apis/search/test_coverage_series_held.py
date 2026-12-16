@@ -11,9 +11,9 @@ import pytest
 
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.resolve.coverage_series import requested_window, series_held, series_span
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
-from search.engine.region.coverage_series import requested_window, series_held, series_span
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     dev_provenance_nodes,
     documenting,

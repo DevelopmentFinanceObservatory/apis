@@ -58,21 +58,13 @@ from dfo_apis.search.reading.matches.quantity import (
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
-from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
-from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
-from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from dfo_data_tools.indexes.entity_resolution.admission import Admission
-from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.region import alternate_guard
-from search.engine.region.admissibility import (
+from dfo_apis.search.resolve import alternate_guard
+from dfo_apis.search.resolve.admissibility import (
     judge_measure_and_roles,
     judge_pinned_parts,
     pinned_code_records,
 )
-from search.engine.region.alternate_guard import (
+from dfo_apis.search.resolve.alternate_guard import (
     AlternateJudge,
     QueryPins,
     _registry_twins,
@@ -82,11 +74,19 @@ from search.engine.region.alternate_guard import (
     query_pins,
     twin_alternates,
 )
-from search.engine.region.phase_rank_bind import _named_measure_nouns
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.qualifier_readings import shape_carries_measure_match
-from search.engine.region.state import ResolveState
-from search.engine.region.status_rule import CLOSED_AXES, OpenAxes
+from dfo_apis.search.resolve.phase_rank_bind import _named_measure_nouns
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.qualifier_readings import shape_carries_measure_match
+from dfo_apis.search.resolve.state import ResolveState
+from dfo_apis.search.resolve.status_rule import CLOSED_AXES, OpenAxes
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from tests.apis.search.families.test_count_units import MORTALITY, REPORTED_CASES
 from tests.apis.search.support._binders import FixedBindReplyLLM, ReplyBinder, elected_reply
 from tests.apis.search.support._builders import place_sets

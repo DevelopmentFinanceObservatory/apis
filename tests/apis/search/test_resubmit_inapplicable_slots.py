@@ -24,8 +24,8 @@ from dfo_apis.search.models.terms.grammar import (
     Slot,
     SlotKey,
 )
-from search.engine.region.arcs import inapplicable_slots_from_arcs
-from search.engine.region.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.arcs import inapplicable_slots_from_arcs
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     PERSON_COUNT_SHAPE,

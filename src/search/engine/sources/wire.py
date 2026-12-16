@@ -80,7 +80,7 @@ from search.engine.envelope import now_ms, with_step_timing
 from search.engine.sources.mint import GreyedSource, MintedSource, mint_sources, with_offers
 
 if TYPE_CHECKING:
-    from search.engine.region.result import RegionResult
+    from dfo_apis.search.resolve.result import RegionResult
 
 logger = logging.getLogger(__name__)
 

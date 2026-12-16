@@ -34,6 +34,8 @@ from dfo_apis.search.reading.model_reads.extracted import (
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.parts.no_data import no_data_phrase
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised
@@ -43,8 +45,6 @@ from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
 from dfo_data_tools.indexes.entity_resolution.types import Group, Resolution, Resolved
 from search.engine.core import resolve_async
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.result import RegionResult
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._builders import bound_place_context, subject_place_roles
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -535,7 +535,7 @@ class TestPlaceExpansionEndToEnd:
         with (
             patch.object(llm, "generate_structured", wraps=llm.generate_structured) as bind_call,
             patch(
-                "search.engine.region.materialise_step.materialise",
+                "dfo_apis.search.resolve.materialise_step.materialise",
                 side_effect=AssertionError("materialise must not run for a named entity miss"),
             ),
         ):

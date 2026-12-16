@@ -15,18 +15,18 @@ import pytest
 from dfo_apis.search.binding.bind import claim_needs_walk
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import DraftBindingEvidence, SlotBindingDraft
-from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
-from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
-from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
-from search.engine.region.phase_election import (
+from dfo_apis.search.resolve.phase_election import (
     _keep_the_noun_pinned_property,
     _settle_sole_options,
     _unbind_implied_values,
     _validate_sole_option_bindings,
 )
-from search.engine.region.unrealisable import _with_forced_values
+from dfo_apis.search.resolve.unrealisable import _with_forced_values
+from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
+from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

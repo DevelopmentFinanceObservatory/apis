@@ -14,14 +14,14 @@ from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.resolve import candidate_grounding, phase_answer, promote_ground
+from dfo_apis.search.resolve.candidate_grounding import _CandidateConversion
+from dfo_apis.search.resolve.candidates import _Candidate
+from dfo_apis.search.resolve.convertibility import UnitCoverage
+from dfo_apis.search.resolve.facets import FilteredAnswer
+from dfo_apis.search.resolve.promote_state import _PromoteState
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
-from search.engine.region import candidate_grounding, phase_answer, promote_ground
-from search.engine.region.candidate_grounding import _CandidateConversion
-from search.engine.region.candidates import _Candidate
-from search.engine.region.convertibility import UnitCoverage
-from search.engine.region.facets import FilteredAnswer
-from search.engine.region.promote_state import _PromoteState
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.test_currency_unmapped_omitted_gate import fresh_state
 

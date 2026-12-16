@@ -12,11 +12,12 @@ from unittest.mock import patch
 import pytest
 from dfo_frame_grammar import Frame
 
-import search.engine.region.observations.fetch as region_fetch
+import dfo_apis.search.resolve.observations.fetch as region_fetch
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_PROBE_FAILED
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityUnitRequest
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.resolve.observations.fetch import _build_observations
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_scope import discover_role_scope
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
@@ -34,7 +35,6 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.conversion.convert import ConversionRecord, merged_record
 from dfo_data_tools.materialise.facets.selection import FacetSelection
-from search.engine.region.observations.fetch import _build_observations
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._harness import (
     ObsFacetFixture,

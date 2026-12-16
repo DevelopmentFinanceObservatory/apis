@@ -25,16 +25,16 @@ from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.render.plan import render_sentence
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.resubmit_request import (
+    _date_request_for_resubmit,
+    _requested_window_from_identity,
+)
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_apis.search.retrieval.units.departures import DepartureFact, spec_departure_facts
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit_request import (
-    _date_request_for_resubmit,
-    _requested_window_from_identity,
-)
-from search.engine.region.result import RegionResult
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -527,8 +527,8 @@ def test_a_resubmitted_role_identity_states_the_years_the_parsed_answer_states(
     """The identity of a parsed answer reading 2010 to 2012, resubmitted as it stands with no
     parse, states the same years with data, its gap included."""
     from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+    from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-    from search.engine.region.resubmit import resolve_spec_resubmit
     from tests.apis.search import test_role_bearing_pipeline_e2e as role_bearing
     from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
     from tests.apis.search.support._harness import walk_options
@@ -601,8 +601,8 @@ def test_a_named_partial_year_counts_its_headline_on_that_year(monkeypatch, sear
 
 def _counting_runs(monkeypatch) -> list[object]:
     """Every plan whose runs are read (`held_back.held_runs`), wherever they are read."""
+    import dfo_apis.search.resolve.facets as facets_module
     import dfo_apis.search.retrieval.plans.held_back as held_back_module
-    import search.engine.region.facets as facets_module
 
     calls: list[object] = []
     read = held_back_module.held_runs

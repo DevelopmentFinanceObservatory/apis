@@ -64,6 +64,8 @@ from dfo_apis.search.families.values.walked_members import (
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.state import _served_members
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 from dfo_apis.search.retrieval.materialise.role_resolve import (
     AdmittedPopulation,
@@ -85,8 +87,6 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     MemberRoleDisagreement,
 )
 from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES, RoleAxis
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.state import _served_members
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.datasets.identities.test_role_grid_members import (

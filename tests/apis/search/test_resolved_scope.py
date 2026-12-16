@@ -21,18 +21,18 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
-from search.engine.region.pipeline import (
+from dfo_apis.search.resolve.pipeline import (
     resolve_variable,
 )
-from search.engine.region.resubmit import (
+from dfo_apis.search.resolve.resubmit import (
     resolve_spec_resubmit,
 )
-from search.engine.region.result import (
+from dfo_apis.search.resolve.result import (
     RegionResult,
 )
-from search.engine.region.scope import build_scope
-from search.engine.region.state import EngineOptions
+from dfo_apis.search.resolve.scope import build_scope
+from dfo_apis.search.resolve.state import EngineOptions
+from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from search.engine.spec_build import build_spec
 from tests.apis.search.support._base_identity import make_identity
 from tests.apis.search.support._binders import elected_reply

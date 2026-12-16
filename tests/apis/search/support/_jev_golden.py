@@ -54,6 +54,9 @@ from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.phase_election import _install_reply, _settle_reply
+from dfo_apis.search.resolve.phase_rank_bind import _elected_index, _HousePolicyStep, _names_base
+from dfo_apis.search.resolve.state import ResolveState
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import Recall
@@ -61,9 +64,6 @@ from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from search.engine.region.phase_election import _install_reply, _settle_reply
-from search.engine.region.phase_rank_bind import _elected_index, _HousePolicyStep, _names_base
-from search.engine.region.state import ResolveState
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 
 GOLDEN = Path(__file__).parents[3] / "fixtures" / "jev" / "golden"

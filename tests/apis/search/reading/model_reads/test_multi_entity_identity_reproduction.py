@@ -11,8 +11,8 @@ import pytest
 from dfo_spec_kit import identity as _identity_core
 
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.result import RegionResult
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.result import RegionResult
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

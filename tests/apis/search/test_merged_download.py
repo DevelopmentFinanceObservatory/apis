@@ -36,10 +36,10 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.resolve import composite_answer
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine import same_shape
 from search.engine.events import DoneEvent, ObservationsEvent, ResponseEvent
-from search.engine.region import composite_answer
 from tests.apis.search import test_dataset_election_grid as grid
 from tests.apis.search import test_dataset_resubmit as resubmit
 from tests.apis.search.support._fake_coverage import CoverageRow, patch_coverage

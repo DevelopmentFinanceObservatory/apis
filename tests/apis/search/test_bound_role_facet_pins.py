@@ -22,12 +22,12 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueAbsent,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -214,7 +214,7 @@ def test_the_pin_check_reads_windowed_candidates_only_for_a_method_or_unit_pin(
     """The bound-pin check reads each member's lifetime candidates, and their candidates in
     the answer's years only where a method or unit pin is judged on them, so a source pin
     alone, as on every source-menu click, reads the coverage index once."""
-    import search.engine.region.promote_ground as promote_ground
+    import dfo_apis.search.resolve.promote_ground as promote_ground
 
     read = promote_ground.role_bearing_facet_candidates_of
     first_years: list[int | None] = []

@@ -13,11 +13,11 @@ import pytest
 from dfo_apis.search.families.series.facts import read_five_tuple
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
+from dfo_apis.search.resolve.promote_reread import _family_measurement_qualifier
+from dfo_apis.search.resolve.promote_shape import _confirm_axes_against_family
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.runtime.errors import EngineInfraError
-from search.engine.region.promote_reread import _family_measurement_qualifier
-from search.engine.region.promote_shape import _confirm_axes_against_family
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.state import EngineOptions
 from tests.apis.search.support._axis_doubles import (
     AxisConfirmingGraphReader,
     axis_confirming_reader,

@@ -8,8 +8,8 @@ import pytest
 
 from dfo_apis.search.models.spec.observations import SeriesFacetRef
 from dfo_apis.search.models.terms.grammar import DataCommonsRef, SourceRef
+from dfo_apis.search.resolve.facets import _bulk_candidate_facet_map
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
-from search.engine.region.facets import _bulk_candidate_facet_map
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

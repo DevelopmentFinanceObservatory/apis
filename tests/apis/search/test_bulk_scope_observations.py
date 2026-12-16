@@ -11,8 +11,8 @@ from dataclasses import replace
 import httpx
 import pytest
 
-import search.engine.region.observations.bulk_conversion as bulk_conversion
-import search.engine.region.observations.fetch as region_fetch
+import dfo_apis.search.resolve.observations.bulk_conversion as bulk_conversion
+import dfo_apis.search.resolve.observations.fetch as region_fetch
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_BULK_FETCH_FAILED,
@@ -32,6 +32,9 @@ from dfo_apis.search.render.observations import (
     OBSERVATIONS_PREVIEW_TOO_LARGE,
     OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
 )
+from dfo_apis.search.resolve.facets import _resolved_facets
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -45,9 +48,6 @@ from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.materialise.facets.candidates import UnitRequest
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.region.facets import _resolved_facets
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

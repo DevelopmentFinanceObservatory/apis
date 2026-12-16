@@ -10,12 +10,12 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
 )
 from dfo_apis.search.models.parts.asked import AskedQuestion, AskedSet, PartAsked
+from dfo_apis.search.resolve import resubmit_request
+from dfo_apis.search.resolve.resubmit_request import confirmed_named_sets, resubmit_named_groups
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphDeadlineFailure
 from search.engine.events import DoneEvent
-from search.engine.region import resubmit_request
-from search.engine.region.resubmit_request import confirmed_named_sets, resubmit_named_groups
 from search.engine.response_cache_memo import PartMemo
 from tests.apis.search.support._harness import offline_events
 from tests.apis.search.test_graph_client_node_subjects import _group_payload, _GroupGraph

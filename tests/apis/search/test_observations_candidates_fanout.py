@@ -10,18 +10,18 @@ import threading
 
 import pytest
 
-import search.engine.region.candidate_options as candidate_options_module
-import search.engine.region.observations.dispatch as region_dispatch
+import dfo_apis.search.resolve.candidate_options as candidate_options_module
+import dfo_apis.search.resolve.observations.dispatch as region_dispatch
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.place_options import PlaceOptionsPool
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import (
     GraphReader,
 )
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.place_options import PlaceOptionsPool
-from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

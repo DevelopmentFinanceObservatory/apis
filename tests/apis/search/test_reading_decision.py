@@ -35,6 +35,22 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
 )
+from dfo_apis.search.resolve import (
+    phase_answer,
+    phase_place_materialise,
+    pipeline,
+    reading,
+    resubmit,
+    scope_decision,
+)
+from dfo_apis.search.resolve.place_context import empty_place_context
+from dfo_apis.search.resolve.reading import ElectionFacts, ReadingDecision, elect_reading
+from dfo_apis.search.resolve.scope_decision import (
+    READ_WINDOW_NOT_COVERED,
+    ProviderChoice,
+    ScopeDecision,
+    build_part_scope,
+)
 from dfo_apis.search.retrieval.units.conversion import ConversionPeriod
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.state import ScopeState
@@ -43,22 +59,6 @@ from dfo_data_tools.indexes.code_index.model.composites import destination_popul
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views import members
-from search.engine.region import (
-    phase_answer,
-    phase_place_materialise,
-    pipeline,
-    reading,
-    resubmit,
-    scope_decision,
-)
-from search.engine.region.place_context import empty_place_context
-from search.engine.region.reading import ElectionFacts, ReadingDecision, elect_reading
-from search.engine.region.scope_decision import (
-    READ_WINDOW_NOT_COVERED,
-    ProviderChoice,
-    ScopeDecision,
-    build_part_scope,
-)
 from tests.apis.search.support._builders import slow_related_reads
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve

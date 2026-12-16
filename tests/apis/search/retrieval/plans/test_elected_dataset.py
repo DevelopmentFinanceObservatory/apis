@@ -213,8 +213,8 @@ def test_an_alternate_the_mint_refuses_is_dropped_and_the_others_stand(monkeypat
     mint's walk refuses is; the other alternate is materialised and the call returns."""
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.models.spec.coverage import CoverageBare
+    from dfo_apis.search.resolve import candidates as candidates_module
     from dfo_apis.search.retrieval.materialise.results import Materialised
-    from search.engine.region import candidates as candidates_module
     from tests.apis.search.support._builders import (
         bound_place_context,
         materialise_alternates,

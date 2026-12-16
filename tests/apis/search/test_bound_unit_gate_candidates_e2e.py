@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.resolve import candidate_unit_election as candidate_unit_election_module
+from dfo_apis.search.resolve.observations import dispatch as dispatch_module
+from dfo_apis.search.resolve.observations import fetch as fetch_module
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
-from search.engine.region import candidate_unit_election as candidate_unit_election_module
-from search.engine.region.observations import dispatch as dispatch_module
-from search.engine.region.observations import fetch as fetch_module
 from tests.apis.search.test_facet_unit_gate_multi_statvar import (
     SV_A,
     SV_B,

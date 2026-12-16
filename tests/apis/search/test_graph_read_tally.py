@@ -12,9 +12,9 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from dfo_apis.search.resolve import phase_place_materialise
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.read_tally import set_read_phase, tallying_reads
-from search.engine.region import phase_place_materialise
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

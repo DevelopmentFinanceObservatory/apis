@@ -10,11 +10,9 @@ from unittest.mock import patch
 
 import pytest
 
-import search.engine.region.observations.fetch as region_fetch
+import dfo_apis.search.resolve.observations.fetch as region_fetch
 from dfo_apis.search.models.terms.identity import IdentityUnitRequest
-from dfo_apis.search.runtime.errors import EngineInputError
-from dfo_data_tools.materialise.facets.selection import FacetSelection
-from search.engine.region.convertibility import (
+from dfo_apis.search.resolve.convertibility import (
     _BOUND_FACET_COMBINATIONS_MAX,
     _REQUEST_PROBE_BUDGET_MAX,
     BoundFacetCombinationsCeilingExceededError,
@@ -22,6 +20,8 @@ from search.engine.region.convertibility import (
     _combination_count,
     decide_spec_unit,
 )
+from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_data_tools.materialise.facets.selection import FacetSelection
 from tests.apis.search.support._fake_coverage import build_coverage_index, empty_coverage_snapshot
 from tests.apis.search.support._harness import (
     HARNESS_FACET,

@@ -35,12 +35,12 @@ from dfo_apis.search.models.terms.grammar import (
     SlotKey,
     SlotValue,
 )
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.views.members import index_family
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.state import EngineOptions
 from search.engine.spec_build import _measure_alternatives
 from tests.apis.search.reading.model_reads.test_candidates_measure_alternatives import (
     ROLE_NAMES,

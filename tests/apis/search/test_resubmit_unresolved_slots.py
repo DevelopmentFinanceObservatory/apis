@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.models.terms.grammar import BindingUnbound, Slot, SlotKey
-from search.engine.region.arcs import (
+from dfo_apis.search.resolve.arcs import (
     inapplicable_slots_from_arcs,
     unresolved_slots_from_arcs,
 )

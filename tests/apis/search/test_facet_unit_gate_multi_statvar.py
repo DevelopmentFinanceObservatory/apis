@@ -24,6 +24,10 @@ from dfo_apis.search.models.parts.warning_codes import (
 from dfo_apis.search.models.terms.identity import IdentityUnitRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.observations import OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED
+from dfo_apis.search.resolve.bound_unit_gate import bound_unit_gate_reason, plan_unit_evidence
+from dfo_apis.search.resolve.observations import dispatch as preview_dispatch
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
@@ -33,10 +37,6 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.candidates import UnitRequest
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.region.bound_unit_gate import bound_unit_gate_reason, plan_unit_evidence
-from search.engine.region.observations import dispatch as preview_dispatch
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._conjoin_fixtures import member_departure_texts, member_departures
 from tests.apis.search.support._fake_coverage import (
@@ -360,14 +360,14 @@ def test_a_unit_gate_refusal_never_probes_coverage(monkeypatch):
         raise AssertionError("standard_option_coverage must not be reached")
 
     monkeypatch.setattr(
-        "search.engine.region.option_coverage.standard_option_coverage", _fail_if_called
+        "dfo_apis.search.resolve.option_coverage.standard_option_coverage", _fail_if_called
     )
 
     def _fail_if_facet_called(*args, **kwargs):
         raise AssertionError("facet_options probe must not be reached")
 
     monkeypatch.setattr(
-        "search.engine.region.option_coverage._facet_options", _fail_if_facet_called
+        "dfo_apis.search.resolve.option_coverage._facet_options", _fail_if_facet_called
     )
 
     obs = {

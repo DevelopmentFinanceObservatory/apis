@@ -44,6 +44,13 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.render.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
+from dfo_apis.search.resolve import promote_ground
+from dfo_apis.search.resolve.convertibility import elected_unit_refs
+from dfo_apis.search.resolve.observations import dispatch as preview_dispatch
+from dfo_apis.search.resolve.promote_relaunch import bind_relaunches, without_relaunches
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.retrieval.units.conversion_catalogue import (
     ConversionCatalogue,
     RecipeTables,
@@ -53,13 +60,6 @@ from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.region import promote_ground
-from search.engine.region.convertibility import elected_unit_refs
-from search.engine.region.observations import dispatch as preview_dispatch
-from search.engine.region.promote_relaunch import bind_relaunches, without_relaunches
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.result import RegionResult
-from search.engine.region.state import EngineOptions
 from tests.apis.search.support._base_identity import make_identity, subject_entity
 from tests.apis.search.support._builders import binding_set_slot as _binding_set_slot
 from tests.apis.search.support._builders import value_slot

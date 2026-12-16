@@ -28,6 +28,14 @@ from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_TIMED_OUT
 from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
+from dfo_apis.search.resolve import convertibility, grounding, related_read
+from dfo_apis.search.resolve import phase_place_materialise as materialise
+from dfo_apis.search.resolve import state as region_state
+from dfo_apis.search.resolve.availability import read_coverage
+from dfo_apis.search.resolve.phase_rank_bind import _stray_requirements
+from dfo_apis.search.resolve.reading import ElectionFacts
+from dfo_apis.search.resolve.related_read import PendingRelated
+from dfo_apis.search.resolve.state import ResolveState
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.graph_reads import derive
 from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan
@@ -59,14 +67,6 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
-from search.engine.region import convertibility, grounding, related_read
-from search.engine.region import phase_place_materialise as materialise
-from search.engine.region import state as region_state
-from search.engine.region.availability import read_coverage
-from search.engine.region.phase_rank_bind import _stray_requirements
-from search.engine.region.reading import ElectionFacts
-from search.engine.region.related_read import PendingRelated
-from search.engine.region.state import ResolveState
 from tests.apis.search.support import _fail_open_deadline
 from tests.apis.search.support._fail_open_deadline import (
     FAIL_OPEN_REQUESTS,

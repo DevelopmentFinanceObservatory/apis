@@ -4,8 +4,8 @@ from typing import cast
 
 import pytest
 
-from search.engine.region import phase_rank_bind
-from search.engine.region.phase_rank_bind import ShapeDraft
+from dfo_apis.search.resolve import phase_rank_bind
+from dfo_apis.search.resolve.phase_rank_bind import ShapeDraft
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

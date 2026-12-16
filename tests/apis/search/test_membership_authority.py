@@ -41,6 +41,14 @@ from dfo_apis.search.models.parts.warning_codes import MEMBERSHIP_UNVERIFIED
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.resolve import promote_reread
+from dfo_apis.search.resolve.grounding import carrier_flag_warnings
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.place_context import PlaceContext
+from dfo_apis.search.resolve.place_roles import PlaceRoles
+from dfo_apis.search.resolve.promote_state import _PromoteState
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.state import EngineOptions, served_stat_vars
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -61,14 +69,6 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     five_tuple_from_identity,
 )
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
-from search.engine.region import promote_reread
-from search.engine.region.grounding import carrier_flag_warnings
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.place_context import PlaceContext
-from search.engine.region.place_roles import PlaceRoles
-from search.engine.region.promote_state import _PromoteState
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.state import EngineOptions, served_stat_vars
 from search.engine.response_cache_keys import is_storable
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader, _FakeSubjectPage
 from tests.apis.datasets._member_bounds import mint_bounds

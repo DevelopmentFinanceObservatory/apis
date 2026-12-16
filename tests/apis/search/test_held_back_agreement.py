@@ -30,6 +30,12 @@ from dfo_apis.datasets.versions.manifests.coverage import held_back_coverage, wi
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.resolve.composite_answer import (
+    ComponentReads,
+    CompositeRelaunch,
+    settled_composite,
+)
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.held_back import held_back, held_runs, window_held_back
 from dfo_apis.search.retrieval.plans.plan_kinds import (
@@ -55,12 +61,6 @@ from dfo_data_tools.materialise.facets.held_runs import HeldRun
 from dfo_data_tools.materialise.run.pipeline import materialise_spec
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from search.engine.region.composite_answer import (
-    ComponentReads,
-    CompositeRelaunch,
-    settled_composite,
-)
-from search.engine.region.result import RegionResult
 from search.engine.spec_build import build_spec
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader

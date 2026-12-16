@@ -6,8 +6,8 @@ from dfo_apis.search.families.values.measure_families import MeasurePartition, O
 from dfo_apis.search.models.parts.departure import Departure
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.vocab import StatusLiteral
+from dfo_apis.search.resolve.result import RegionResult
 from search.engine.conjoin import assemble_region
-from search.engine.region.result import RegionResult
 from tests.apis.search.support._builders import shape_five_tuple as _shape
 
 

@@ -23,10 +23,10 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
+from dfo_apis.search.resolve.observations.dispatch import _attach_observations
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.region.observations.dispatch import _attach_observations
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._harness import (
     MATERIALISE_BASE_URL,

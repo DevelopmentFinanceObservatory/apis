@@ -32,10 +32,10 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.resubmit_request import confirmed_named_sets, resubmit_named_groups
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import confirmed_named_sets, resubmit_named_groups
 from tests.apis.search.support._base_identity import (
     DECLARING_SHAPE,
     PERSON_COUNT_SHAPE,
@@ -135,7 +135,7 @@ def _resubmit(
 
 
 def test_a_group_naming_no_graph_node_drops(caplog):
-    with caplog.at_level(logging.INFO, logger="search.engine.region.resubmit_request"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.resubmit_request"):
         region = _resubmit(TRIANGLE)
 
     assert region.status == "definite"
@@ -172,7 +172,7 @@ def test_a_group_posting_a_dcid_is_checked_and_labelled_by_the_graph(
     members are not the role's entities drops the group, so the role reads as its members.
     A group on a role the identity binds no entity on drops the same way and the resubmit
     still answers. A dropped group is logged with the reason."""
-    with caplog.at_level(logging.INFO, logger="search.engine.region.resubmit_request"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.resubmit_request"):
         region = _resubmit(TRIANGLE, EntityGroup(ref=NODE, label="Tampered label"), contained, role)
 
     assert region.status == "definite"

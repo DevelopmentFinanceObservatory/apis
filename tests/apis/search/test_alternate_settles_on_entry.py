@@ -9,12 +9,12 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_apis.search.resolve import phase_election, phase_place_materialise
+from dfo_apis.search.resolve import pipeline as pipeline_module
+from dfo_apis.search.resolve.phase_election import SettledShape
+from dfo_apis.search.resolve.place_roles import PlacedRoles
+from dfo_apis.search.resolve.state import ResolveState
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from search.engine.region import phase_election, phase_place_materialise
-from search.engine.region import pipeline as pipeline_module
-from search.engine.region.phase_election import SettledShape
-from search.engine.region.place_roles import PlacedRoles
-from search.engine.region.state import ResolveState
 from tests.apis.search import test_region_residuals_e2e as residuals
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

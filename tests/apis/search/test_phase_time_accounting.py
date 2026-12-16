@@ -8,9 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from dfo_apis.search.resolve import phase_timing, pipeline
 from search.engine import envelope
 from search.engine.conjoin import NESTED_SHAPE_STEPS
-from search.engine.region import phase_timing, pipeline
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.test_candidates_unit_election_e2e import run
 from tests.data_tools.materialise.conftest import FakeGraphReader
@@ -88,7 +88,7 @@ def test_the_stages_inside_shape_book_no_phase_time():
 
 
 def test_the_pool_log_names_each_shape_s_origin(caplog):
-    with caplog.at_level("INFO", logger="search.engine.region.phase_rank_bind"):
+    with caplog.at_level("INFO", logger="dfo_apis.search.resolve.phase_rank_bind"):
         run()
 
     (record,) = [r for r in caplog.records if r.getMessage().startswith("shape pool:")]

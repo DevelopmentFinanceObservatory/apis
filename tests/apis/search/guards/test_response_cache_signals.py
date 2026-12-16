@@ -27,7 +27,7 @@ _SRC = Path(__file__).parents[4] / "src"
 # The region and binder packages, in whichever of src/search and src/dfo_apis/search each now
 # sits; an entry follows its package when the package moves.
 _READER_DIRS = (
-    _SRC / "search" / "engine" / "region",
+    _SRC / "dfo_apis" / "search" / "resolve",
     _SRC / "dfo_apis" / "search" / "binding" / "binders",
 )
 _RAW_TEXT_ATTRIBUTES = ("query_text", "role_query")
