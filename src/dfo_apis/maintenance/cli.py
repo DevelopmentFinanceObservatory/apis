@@ -38,7 +38,7 @@ version it withdrew, ends the versions' unkept `hold` rows, and, for a version `
 migrate-pins` kept from a frame v1 pinned, writes the v1 revocation of the old pair
 (`dfo_apis.datasets.serving.builds.takedown`). Each transaction first takes the lock every
 writer takes to register the object names it writes, so no name is registered for a version
-after its withdrawal commits. A run cut short leaves the versions it reached withdrawn; a
+after its withdrawal commits. A run cut short leaves the versions it reached withdrawn. A
 rerun, or `recover`, withdraws the rest. It then writes a tombstone, a zero-byte object marked
 `dfo-withdrawn`, under every name registered for each version and every name a listing of its
 `{cv}/` prefix finds, in both buckets, over the object where there is one, so an upload still
@@ -161,7 +161,7 @@ not tombstones, for an `admin takedown` of each to tombstone. It lists again eac
 purged in the last `takedown.RELIST_AFTER_PURGE` (24 hours): an object there that is not a
 tombstone was written by a writer that registered nothing, an instance of an image older than
 the write grants, and goes on one `datasets_withdrawn_objects_found` `ERROR` line with its
-version and any listing that failed; a rerun of `admin takedown` for that version tombstones
+version and any listing that failed. A rerun of `admin takedown` for that version tombstones
 it, with or without its version row. Last, it reads each v1 revocation of a pair `admin
 migrate-pins` kept as a v2 version that has no withdrawal, and names each such version and its
 pairs on one `datasets_revoked_pins_unwithdrawn` `ERROR` line: an `admin takedown` of the
