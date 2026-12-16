@@ -125,6 +125,7 @@ from dfo_apis.stores.specs.errors import (
 )
 from dfo_apis.stores.specs.registry import (
     InputMissing,
+    InputWithdrawn,
     LiveSpecRegistry,
     V2Stored,
     store_v2_definition,
@@ -384,8 +385,9 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
     Raises:
         ProblemError: `409 identity_quarantined` for a quarantined id or one the registry has
             other bytes at, a retryable `503 service_unavailable` when the registry or the
-            store does not answer, and `404 dataset_unknown` naming the input when a version 2
-            definition is derived and an input is not stored.
+            store does not answer, the `410` of a fixed input withdrawn itself or through its
+            input lineage (`versions.withdrawal_problem`), and `404 dataset_unknown` naming the
+            input when a version 2 definition is derived and an input is not stored.
     """
     try:
         with store.transaction() as tx:
@@ -409,6 +411,9 @@ def promote_definition(store: DatasetStore, dataset_id: str) -> str | None:
         return None
     try:
         store_definition(store, dataset_id=dataset_id, canonical=canonical)
+    except InputWithdrawn as withdrawn:
+        with store.transaction() as tx:
+            raise withdrawal_problem(tx, withdrawn.withdrawal) from None
     except InputMissing as missing:
         raise ProblemError(
             "dataset_unknown",

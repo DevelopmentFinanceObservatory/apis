@@ -118,12 +118,12 @@ def role_columns(columns: Sequence[str]) -> tuple[str, ...]:
 
 def frame_refs(frame_chunks: Callable[[], Iterator[Frame]]) -> list[str]:
     """Every node a frame names that a label is read for: each role cell, each `StatVar`
-    (bare), each native unit node (`_unit_refs`) and each provenance, once each, in
-    first-seen order."""
+    (bare), each measurement method, each native unit node (`_unit_refs`) and each provenance,
+    once each, in first-seen order."""
     refs: dict[str, None] = {}
     for chunk in frame_chunks():
         table = chunk.table
-        names = [*role_columns(chunk.columns), "stat_var", "provenance"]
+        names = [*role_columns(chunk.columns), "stat_var", "provenance", "measurementMethod"]
         for name in names:
             if name not in table.column_names:
                 continue

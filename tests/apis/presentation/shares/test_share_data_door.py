@@ -1639,3 +1639,115 @@ def test_a_read_naming_a_frame_whose_retention_cannot_be_read_answers_its_cause_
         code,
         retryable,
     )
+
+
+@pytest.mark.parametrize(
+    ("slot_pass_on", "raced", "newest"),
+    [
+        (True, True, MOVED),
+        (True, False, STORED),
+        (False, True, STORED),
+        (False, False, STORED),
+    ],
+    ids=["setting-on-lost", "setting-on-won", "setting-off-lost", "setting-off-won"],
+)
+def test_a_read_drawing_an_older_frame_after_the_slot_moved_leaves_the_history_on_the_newer(
+    door: Door, monkeypatch, slot_pass_on, raced, newest
+):
+    """While the slot pass runs, a live slot read that drew its check's frame, STORED, while
+    another writer moved the check to MOVED and recorded it, records nothing and answers on
+    MOVED, so the history's newest entry, the check and the reply name one frame, and a read
+    naming that frame finds it. A read no writer raced answers on the frame it records. With
+    the setting off a read records and answers on its frame, as it always has."""
+    if slot_pass_on:
+        monkeypatch.setenv("DFO_V2_KEEPING", "1")
+        monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+    share = door.share(door.card(), latest=True)
+    assert door.data(share["id"]).status_code == 200
+    store = getattr(door.client.app.state, SHARES_DEPS_SLOT.name).share_store
+    real = store.record_served
+    record = store.read_share(share_id=share["id"])
+    card = record.slots[0].card
+
+    def moved_first(**kwargs):
+        now = datetime.now(UTC)
+        store.set_slot_check(
+            share_id=share["id"],
+            slot=1,
+            card=card,
+            check=SlotCheck(
+                frame=MOVED,
+                freshness="current",
+                checked_at=now,
+                next_check_at=now + timedelta(hours=1),
+            ),
+            read=STORED,
+        )
+        real(**{**kwargs, "frame": MOVED})
+        monkeypatch.setattr(store, "record_served", real)
+        return real(**kwargs)
+
+    if raced:
+        monkeypatch.setattr(store, "record_served", moved_first)
+    monkeypatch.setattr(
+        presentation_retention,
+        "frame_retention",
+        lambda frame_ref, *, snapshot_reader: {"pinned": True},
+    )
+
+    resp = door.data(share["id"])
+    named = door.data(share["id"], spec_id=newest.spec_id, content_version=newest.content_version)
+
+    assert resp.status_code == 200
+    assert resp.json()["frame"]["content_version"] == newest.content_version
+    assert named.status_code == 200, named.json()
+    served = door.client.get(f"/api/presentation/shares/{share['id']}/history").json()["served"]
+    assert served[0]["frame"]["content_version"] == newest.content_version
+    if slot_pass_on or not raced:
+        check = store.slot_check(share_id=share["id"], slot=1, card=card)
+        assert check is not None and check.frame == newest
+
+
+def test_a_read_whose_slot_moves_twice_during_it_answers_retryable_503(door: Door, monkeypatch):
+    """While the slot pass runs, a live slot read whose check another writer moves off the
+    frame it drew, on its first read and on its second, answers no frame: retryable 503 with
+    `Retry-After`, and the history's newest entry is the check's frame."""
+    monkeypatch.setenv("DFO_V2_KEEPING", "1")
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+    share = door.share(door.card(), latest=True)
+    assert door.data(share["id"]).status_code == 200
+    store = getattr(door.client.app.state, SHARES_DEPS_SLOT.name).share_store
+    real = store.record_served
+    card = store.read_share(share_id=share["id"]).slots[0].card
+
+    def moved_off(**kwargs):
+        drawn = kwargs["frame"]
+        moved = MOVED if drawn == STORED else STORED
+        now = datetime.now(UTC)
+        store.set_slot_check(
+            share_id=share["id"],
+            slot=1,
+            card=card,
+            check=SlotCheck(
+                frame=moved,
+                freshness="current",
+                checked_at=now,
+                next_check_at=now + timedelta(hours=1),
+            ),
+            read=drawn,
+        )
+        real(**{**kwargs, "frame": moved})
+        return real(**kwargs)
+
+    monkeypatch.setattr(store, "record_served", moved_off)
+
+    resp = door.data(share["id"])
+
+    assert resp.status_code == 503
+    assert resp.json()["code"] == "service_unavailable"
+    assert resp.headers["retry-after"] == "1"
+    monkeypatch.setattr(store, "record_served", real)
+    check = store.slot_check(share_id=share["id"], slot=1, card=card)
+    served = door.client.get(f"/api/presentation/shares/{share['id']}/history").json()["served"]
+    assert check is not None
+    assert served[0]["frame"]["content_version"] == check.frame.content_version

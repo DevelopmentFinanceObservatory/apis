@@ -10,11 +10,24 @@ SHA-256. A `growth` that states no `from` starts at the oldest period at least h
 of its input have a value at (`half_start`), read from that input's rows before the tree is
 computed.
 
-The relative periods of the tree count from one latest period over every input, by the rule
-`half1`. The version records that period, the rule, each `growth` start it chose and the lines
-left out (`resolved_periods`), and a rebuild of a recorded version (`rebuild=cv_...`) reads its
-inputs, its period and its starts as recorded. A tree with a `growth` start the build chose and
-no relative period, such as a `growth` to a year, records the starts alone (`{"from": ...}`),
+Each read of input rows and the evaluation hold a reservation of their analysis price on the
+ledger of the process the build runs in (`derived_permit`), priced from the rows of each input
+version (`version_rows`: the count its facts record, else its Parquet footer's) and checked
+against the cap of the caller's class first, so a read past it is refused
+(`ledger.CapacityOverCeiling`) before it reads the inputs it prices. A `growth` start's read is
+priced and held separately, before the tree is priced: a tree past the cap whose `growth`
+input fits reads that input first. The start's reservation ends before the tree's begins. The
+tree's reservation lasts until the version's files are written and its facts stated, so the
+frame is freed before its bytes go back. Publication runs after.
+
+The relative periods of the tree count from one latest period over every input a step with a
+relative period reads (`tree.derived_request`), by the rule `half1`. The version records that
+period, the rule, each `growth` start it chose and the lines left out (`resolved_periods`), and
+a rebuild of a recorded version (`rebuild=cv_...`) reads its inputs, its period and its starts
+as recorded, and records the rule and the lines left out as the version recorded them, since a
+run under a given period resolves none (`resolution`). A tree with a `growth` start the build
+chose and no relative period, such as a `growth` to a year, records the starts alone
+(`{"from": ...}`),
 and its facts state those starts alone as its `resolved_periods`. The `cv_` hashes the
 dataset, the rows, every input's `cv_` and the period, rule and starts
 (`version_id.derived_version_id`).
@@ -40,13 +53,20 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame, stream_frame_sha256
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.admission import bounded_materialise_slot
+from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import (
@@ -56,7 +76,12 @@ from dfo_apis.datasets.analysis.builds.tree import (
     subtree_request,
 )
 from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for
-from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.analysis.runner.computing import (
+    DEFAULT_BOUNDS,
+    Computed,
+    Permit,
+    compute_analysis,
+)
 from dfo_apis.datasets.analysis.runner.requests import (
     STAT_VAR_WORD,
     DatasetRoot,
@@ -135,10 +160,12 @@ class InputUnreadable(RuntimeError):
 @dataclass(frozen=True, kw_only=True)
 class Recorded:
     """What a rebuild reads as its version recorded it: the latest period of its relative
-    periods and each `growth` start, or `None` and empty for a tree with none."""
+    periods and each `growth` start, or `None` and empty for a tree with none, and the
+    `resolved_periods` document they were read from, which `resolution` carries forward."""
 
     period: str | None = None
     growth_from: Mapping[str, str] = field(default_factory=dict)
+    document: Mapping[str, Any] = field(default_factory=dict)
 
     @classmethod
     def of(cls, resolved_periods: Mapping[str, Any] | None) -> Recorded:
@@ -147,7 +174,34 @@ class Recorded:
         return cls(
             period=resolved_periods.get("period"),
             growth_from=dict(resolved_periods.get("from") or {}),
+            document=dict(resolved_periods),
         )
+
+
+def resolution(
+    periods: Any,
+    *,
+    recorded: Recorded,
+    growth_from: Mapping[str, str],
+    left_out: list[dict[str, str]],
+) -> dict[str, Any] | None:
+    """The `resolved_periods` a derived version records: the latest period, rule and lines
+    left out (`left_out`) that its run resolved (`periods`), or, for a rebuild under a recorded
+    period, which resolves none, the period, rule and lines left out its version recorded;
+    with each `growth` start in `growth_from`. The starts alone for a tree with no relative
+    period, and `None` for a tree with neither."""
+    resolved: dict[str, Any] | None = None
+    if periods is not None:
+        resolved = {"period": periods.period, "rule": periods.rule, "left_out": left_out}
+    elif recorded.period is not None:
+        resolved = {
+            "period": recorded.period,
+            "rule": recorded.document.get("rule", HALF_RULE),
+            "left_out": list(recorded.document.get("left_out") or []),
+        }
+    if growth_from:
+        resolved = {**(resolved or {}), "from": dict(sorted(growth_from.items()))}
+    return resolved
 
 
 def derived_definition(stored: StoredDefinition | None) -> dict[str, Any] | None:
@@ -254,8 +308,17 @@ class StoredVersions:
             source=version.version_id,
         )
 
+    def rows(self, version: Version) -> int:
+        """The rows of `version` (`version_rows`), which price its read."""
+        return version_rows(version, reads=self.reads)
+
     def locate(self, root: ResolvedRoot) -> LocatedRoot:
-        return LocatedRoot.of(root)
+        """`root` with the rows of its version (`rows`), which price its read and the tree's
+        work over it (`computing.run_price`). The resolved root carries none, so the row cap
+        `computing.locate_roots` applies to recorded rows stays off, as for any root whose
+        reader records none, and `computing.read_roots` caps the rows read."""
+        version = self.version(str(root.source))
+        return replace(LocatedRoot.of(root), rows=self.rows(version))
 
     def stored_frame(self, version: Version) -> Frame:
         """The canonical frame `version` stored (`read_version_frame`)."""
@@ -336,18 +399,24 @@ def read_version_frame(version: Version, *, reads: Mapping[Tier, NamedReads]) ->
 
 def half_start(frame: Frame, keys: Sequence[str]) -> str | None:
     """The oldest period at which at least half the lines of `frame` have a value, a line
-    being the rows that share every column of `keys`, or `None` for a frame with no rows."""
-    rows = frame.table.select([*keys, TIME_PERIOD_COLUMN]).to_pylist()
-    series: dict[tuple, set[str]] = {}
-    for row in rows:
-        series.setdefault(tuple(row[key] for key in keys), set()).add(row[TIME_PERIOD_COLUMN])
-    if not series:
+    being the rows that share every column of `keys`, or `None` when no period has, which
+    includes a frame with zero rows.
+    Counted with Arrow group-bys over the frame's columns, so it builds zero Python rows."""
+    table = frame.table.select([*keys, TIME_PERIOD_COLUMN])
+    if table.num_rows == 0:
         return None
-    periods = sorted({period for held in series.values() for period in held})
-    need = (len(series) + 1) // 2
-    return next(
-        period for period in periods if sum(period in held for held in series.values()) >= need
+    lines = table.group_by(list(keys)).aggregate([]).num_rows if keys else 1
+    need = (lines + 1) // 2
+    held = (
+        table.group_by([*keys, TIME_PERIOD_COLUMN])
+        .aggregate([])
+        .group_by([TIME_PERIOD_COLUMN])
+        .aggregate([([], "count_all")])
     )
+    reached = held.filter(pc.field("count_all") >= need)
+    # A dictionary-encoded period column has no `min` kernel: decode it to its strings.
+    periods = reached[TIME_PERIOD_COLUMN].cast(pa.string())
+    return pc.min(periods).as_py()
 
 
 def build_derived(
@@ -381,7 +450,7 @@ def build_derived(
     for step_name, input_name in growth_inputs(definition):
         if step_name not in growth_from:
             growth_from[step_name] = _start(
-                definition, input_name, versions=versions, lines=lines, source=source
+                definition, input_name, versions=versions, lines=lines, source=source, deps=deps
             )
     request = derived_request(
         definition,
@@ -390,102 +459,106 @@ def build_derived(
         growth_from=growth_from,
         period=recorded.period,
     )
-    computed = compute_analysis(request, source=source)
-    frame = computed.evaluation.frame
-    periods = computed.evaluation.resolved_periods
-    resolved: dict[str, Any] | None = None
-    if periods is not None or recorded.period is not None:
-        resolved = {
-            "period": periods.period if periods is not None else recorded.period,
-            "rule": periods.rule if periods is not None else HALF_RULE,
-            "left_out": [] if periods is None else _left_out(periods, request, versions),
-        }
-        if growth_from:
-            resolved["from"] = dict(sorted(growth_from.items()))
-    elif growth_from:
-        resolved = {"from": dict(sorted(growth_from.items()))}
-
-    def chunks() -> Iterator[Frame]:
-        yield frame
-
-    rows_sha256 = stream_frame_sha256(chunks())
     inputs = {name: version.version_id for name, version in sorted(versions.items())}
-    version_id = derived_version_id(
-        dataset_id=job.dataset, rows_sha256=rows_sha256, inputs=inputs, resolved_periods=resolved
-    )
-    observation = release_observation(release, read_at=read_at)
     input_ids = sorted(set(inputs.values()))
-    with services.store.transaction() as tx:
-        grant = write_grants.register(
-            tx,
-            version_id,
-            "working",
-            attempt_names(version_id=version_id, job_id=job.id, attempt=job.attempt_count),
-            inputs=input_ids,
+    observation = release_observation(release, read_at=read_at)
+
+    def written(computed: Computed) -> BuiltVersion | _Withdrawn:
+        """The version's files and facts from the computed frame, inside the run's permit."""
+        frame = computed.evaluation.frame
+        periods = computed.evaluation.resolved_periods
+        resolved = resolution(
+            periods,
+            recorded=recorded,
+            growth_from=growth_from,
+            left_out=[] if periods is None else _left_out(periods, request, versions),
         )
-        sources = _input_sources(tx, inputs.values())
-        continuing = input_continuations(
-            inputs.values(), read=lambda version: v2_versions.get_version(tx, version)
+
+        def chunks() -> Iterator[Frame]:
+            yield frame
+
+        rows_sha256 = stream_frame_sha256(chunks())
+        version_id = derived_version_id(
+            dataset_id=job.dataset,
+            rows_sha256=rows_sha256,
+            inputs=inputs,
+            resolved_periods=resolved,
         )
-    if isinstance(grant, v2_versions.Withdrawal):
-        return _refuse_withdrawn(
-            services,
-            job=job,
-            version_id=version_id,
-            observation=observation,
-            sources=sources,
-            inputs=input_ids,
-            progress=progress,
-        )
-    fields = read_entity_fields(deps.enrichment, frame_refs(chunks), deadline=deps.deadline)
-    try:
-        files = write_version_files(
+        with services.store.transaction() as tx:
+            grant = write_grants.register(
+                tx,
+                version_id,
+                "working",
+                attempt_names(version_id=version_id, job_id=job.id, attempt=job.attempt_count),
+                inputs=input_ids,
+            )
+            sources = _input_sources(tx, inputs.values())
+            continuing = input_continuations(
+                inputs.values(), read=lambda ids: v2_versions.get_versions(tx, ids)
+            )
+        if isinstance(grant, v2_versions.Withdrawal):
+            return _Withdrawn(version_id=version_id, sources=sources)
+        fields = read_entity_fields(deps.enrichment, frame_refs(chunks), deadline=deps.deadline)
+        try:
+            files = write_version_files(
+                chunks,
+                version_id=version_id,
+                job_id=job.id,
+                attempt=job.attempt_count,
+                objects=services.objects,
+                grant=grant,
+                enrichment=CsvEnrichment(fields=fields, code_index=deps.code_index),
+                progress=progress,
+            )
+        except ObjectNameTaken:
+            if fenced_withdrawal(services.store, version_id, inputs=input_ids) is None:
+                raise
+            return _Withdrawn(version_id=version_id, sources=sources)
+        facts = derived_facts(
             chunks,
-            version_id=version_id,
-            job_id=job.id,
-            attempt=job.attempt_count,
-            objects=services.objects,
-            grant=grant,
-            enrichment=CsvEnrichment(fields=fields, code_index=deps.code_index),
-            progress=progress,
+            rows_sha256=rows_sha256,
+            fields=fields,
+            files=files,
+            release=release.release_id,
+            resolved=resolved,
+            inputs=inputs,
+            continuing=continuing,
         )
-    except ObjectNameTaken:
-        if fenced_withdrawal(services.store, version_id, inputs=input_ids) is None:
-            raise
-        return _refuse_withdrawn(
-            services,
-            job=job,
+        return BuiltVersion(
+            dataset_id=job.dataset,
             version_id=version_id,
-            observation=observation,
+            read_at=read_at,
+            release=release.release_id,
+            release_read_at=release_read_time(release),
+            activation=release.activation,
+            files=files,
+            facts=facts,
             sources=sources,
-            inputs=input_ids,
-            progress=progress,
+            window_end=None,
+            resolved_periods=resolved,
+            inputs=inputs,
+            manifest=None,
         )
-    facts = derived_facts(
-        chunks,
-        rows_sha256=rows_sha256,
-        fields=fields,
-        files=files,
-        release=release.release_id,
-        resolved=resolved,
-        inputs=inputs,
-        continuing=continuing,
+
+    built = compute_analysis(
+        request,
+        source=source,
+        permit=derived_permit(deps),
+        ledger=deps.materialise_ledger,
+        then=written,
     )
-    built = BuiltVersion(
-        dataset_id=job.dataset,
-        version_id=version_id,
-        read_at=read_at,
-        release=release.release_id,
-        release_read_at=release_read_time(release),
-        activation=release.activation,
-        files=files,
-        facts=facts,
-        sources=sources,
-        window_end=None,
-        resolved_periods=resolved,
-        inputs=inputs,
-        manifest=None,
-    )
+    if isinstance(built, _Withdrawn):
+        if progress is not None:
+            progress.stop()
+        return refuse_withdrawn(
+            services.store,
+            job=job,
+            dataset_id=job.dataset,
+            version_id=built.version_id,
+            observation=observation,
+            sources=built.sources,
+            inputs=input_ids,
+        )
     served = release.service.snapshot() if release.service is not None else release
     if progress is not None:
         progress.stop()
@@ -499,6 +572,31 @@ def build_derived(
     )
 
 
+@dataclass(frozen=True)
+class _Withdrawn:
+    """A build whose `cv_` or an input is withdrawn: it uploads nothing more and publication
+    refuses it (`publication.refuse_withdrawn`)."""
+
+    version_id: str
+    sources: tuple[VersionSource, ...]
+
+
+def derived_permit(deps: DefinitionDeps) -> Permit:
+    """The permit a derived build's input reads and evaluation run under: a reservation of the
+    run's analysis price (`computing.run_price`) on the ledger of the process the build runs
+    in, as an analysis run's (`doors.computed.analysis.analysis_permit`)."""
+
+    def permit(price: Price) -> AbstractContextManager[object]:
+        return bounded_materialise_slot(
+            deps.materialise_ledger,
+            charge=price,
+            wait_seconds=deps.settings.materialise_wait_seconds,
+            deadline=deps.deadline,
+        )
+
+    return permit
+
+
 def _start(
     definition: Mapping[str, Any],
     input_name: str,
@@ -506,23 +604,71 @@ def _start(
     versions: Mapping[str, InputVersion],
     lines: Mapping[str, Lines],
     source: StoredVersions,
+    deps: DefinitionDeps,
 ) -> str:
-    """The period a `growth` over `input_name` with no `from` starts at (`half_start`)."""
+    """The period a `growth` over `input_name` with no `from` starts at (`half_start`), read
+    under the permit of its own analysis price (`derived_permit`): the input's stored frame
+    priced as one root by the rows its version records, or the subtree under it priced as a
+    run. The reservation ends before the main run's begins."""
     tree_lines = line_rules.tree_lines(definition["steps"], lines)
     keys = sorted(
         line_rules.engine_column(word, slots=tree_lines[input_name].slots)
         for word in tree_lines[input_name].names
     )
+
+    def start_of(frame: Frame) -> str | None:
+        columns = set(frame.columns)
+        return half_start(frame, [key for key in keys if key in columns])
+
+    permit = derived_permit(deps)
     request = subtree_request(definition, input_name, versions=versions, lines=lines)
     if request is None:
-        frame = source.stored_frame(source.version(versions[input_name].version_id))
+        version = source.version(versions[input_name].version_id)
+        rows = source.rows(version)
+        price = pricing.analysis(
+            roots=[pricing.RootRead(rows=rows, held=pricing.root_read_bytes(None, rows=rows))],
+            steps=[],
+            max_join_rows=DEFAULT_BOUNDS.max_join_rows,
+            cap=pricing.class_cap(deps.materialise_ledger),
+        )
+        with permit(price):
+            start = start_of(source.stored_frame(version))
     else:
-        frame = compute_analysis(request, source=source).evaluation.frame
-    columns = set(frame.columns)
-    start = half_start(frame, [key for key in keys if key in columns])
+        start = compute_analysis(
+            request,
+            source=source,
+            permit=permit,
+            ledger=deps.materialise_ledger,
+            then=lambda computed: start_of(computed.evaluation.frame),
+        )
     if start is None:
-        raise DefinitionNotBuildable(f"{input_name} has no rows to start a growth from.")
+        raise DefinitionNotBuildable(
+            f"No period of {input_name} has a value for half its lines to start a growth from."
+        )
     return start
+
+
+def version_rows(version: Version, *, reads: Mapping[Tier, NamedReads]) -> int:
+    """The rows of `version`: the count its facts record (`facts["coverage"]["rows"]`), else
+    the one its canonical Parquet's footer records, read by range from the bucket its row
+    names.
+
+    Raises:
+        InputUnreadable: The facts record no count and the Parquet is gone.
+    """
+    coverage = version.facts.get("coverage")
+    rows = coverage.get("rows") if isinstance(coverage, Mapping) else None
+    if type(rows) is int:
+        return rows
+    tier, name = file_location(version, "parquet")
+    reader = reads.get(tier)
+    if reader is None:
+        raise InputUnreadable(f"no reads of the {tier} bucket")
+    try:
+        with reader.open_reader(name) as parquet:
+            return pq.ParquetFile(parquet).metadata.num_rows
+    except ObjectMissing:
+        raise InputUnreadable(f"the Parquet of {version.version_id} is gone") from None
 
 
 def _left_out(
@@ -545,31 +691,6 @@ def _left_out(
     ]
 
 
-def _refuse_withdrawn(
-    services: BuildServices,
-    *,
-    job: Job,
-    version_id: str,
-    observation: v2_versions.Observation,
-    sources: tuple[VersionSource, ...],
-    inputs: Sequence[str],
-    progress: JobProgress | None,
-) -> Publication:
-    """Refuse the build of `version_id`, withdrawn itself or through one of `inputs`, before
-    it uploads anything more (`publication.refuse_withdrawn`)."""
-    if progress is not None:
-        progress.stop()
-    return refuse_withdrawn(
-        services.store,
-        job=job,
-        dataset_id=job.dataset,
-        version_id=version_id,
-        observation=observation,
-        sources=sources,
-        inputs=inputs,
-    )
-
-
 def _input_sources(tx: Transaction, version_ids: Iterator[str] | Any) -> tuple[VersionSource, ...]:
     """Every source the input versions recorded, once, sorted by source."""
     found: dict[str, VersionSource] = {}
@@ -580,27 +701,29 @@ def _input_sources(tx: Transaction, version_ids: Iterator[str] | Any) -> tuple[V
 
 
 def input_continuations(
-    version_ids: Iterable[str], *, read: Callable[[str], Version | None]
+    version_ids: Iterable[str], *, read: Callable[[Sequence[str]], Mapping[str, Version]]
 ) -> tuple[ContinuedSeries, ...]:
     """The continuations the base versions under `version_ids` recorded, each once, in input
     order: a version with a manifest by its trace (`continued_series_of_trace`), a derived one by
-    the versions it read, each read with `read`. A version with no row adds none."""
+    the versions it read. `read` gives the rows of a list of versions, and is called once per
+    depth with every version first met there, so a tree of derived inputs costs one read per
+    level. A version with no row adds none."""
     found: dict[ContinuedSeries, None] = {}
-    pending, seen = list(version_ids), set[str]()
-    while pending:
-        version_id = pending.pop(0)
-        if version_id in seen:
-            continue
-        seen.add(version_id)
-        version = read(version_id)
-        if version is None:
-            continue
-        if version.manifest is not None:
-            trace = version.manifest.get("trace")
-            if isinstance(trace, Mapping):
-                found.update(dict.fromkeys(continued_series_of_trace(trace)))
-        else:
-            pending.extend(version.inputs[name] for name in sorted(version.inputs))
+    level, seen = list(dict.fromkeys(version_ids)), set[str]()
+    while level:
+        seen.update(level)
+        rows = read(level)
+        below: list[str] = []
+        for version_id in level:
+            if (version := rows.get(version_id)) is None:
+                continue
+            if version.manifest is not None:
+                trace = version.manifest.get("trace")
+                if isinstance(trace, Mapping):
+                    found.update(dict.fromkeys(continued_series_of_trace(trace)))
+            else:
+                below.extend(version.inputs[name] for name in sorted(version.inputs))
+        level = [version_id for version_id in dict.fromkeys(below) if version_id not in seen]
     return tuple(found)
 
 
@@ -667,8 +790,11 @@ __all__ = [
     "build_derived",
     "derived_definition",
     "derived_facts",
+    "derived_permit",
     "half_start",
     "input_continuations",
     "input_lines",
     "read_version_frame",
+    "resolution",
+    "version_rows",
 ]
