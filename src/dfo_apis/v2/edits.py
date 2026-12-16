@@ -14,8 +14,10 @@ is refused.
 
 `set.slots` merges into the base shape's `slots` by property, so a named constraint slot is
 replaced whole and the measure and every other slot stay: the shape-preserving way to pick a
-code on one slot. A base whose shape names a variable has no slots to set, and an edit that
-sets both `slots` and `shape` is refused.
+code on one slot. Each slot takes one code, the form route 7 offers, which the code's
+descendants answer too; `null`, a set and an exact binding, which no Search door reads, are
+refused. A base whose shape names a variable has no slots to set, and an edit that sets both
+`slots` and `shape` is refused.
 
 `changes_shape` compares the measure of a set shape with the base's, the shape without its
 `slots`, in canonical form, so a node alias or a spelling the canonicaliser normalises is no
@@ -211,6 +213,8 @@ def _check_set(changes: object) -> None:
             raise _invalid(f"The set's {member} is a JSON object.", pointer=f"/set/{member}")
     if "slots" in changes and "shape" in changes:
         raise _invalid("An edit sets either slots or a shape.", pointer="/set/slots")
+    if not all(isinstance(code, str) for code in changes.get("slots", {}).values()):
+        raise _invalid("The set's slots bind each slot to one code.", pointer="/set/slots")
 
 
 def _checked_clear(paths: object, changes: Mapping[str, Any]) -> list[tuple[str, str]]:

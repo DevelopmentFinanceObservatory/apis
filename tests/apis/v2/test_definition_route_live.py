@@ -1228,7 +1228,6 @@ def test_an_edit_keeps_the_measure_and_may_change_slots(client: TestClient):
     ("slots", "code", "pointer"),
     [
         ({"sector": "Health"}, None, None),
-        ({"sector": {"exact": "Health"}}, None, None),
         (
             {"crsPurpose": "NoSuchPurposeCode"},
             "requested_option_unavailable",
@@ -1241,7 +1240,7 @@ def test_an_edit_keeps_the_measure_and_may_change_slots(client: TestClient):
             "/set/slots/crsPurpose",
         ),
     ],
-    ids=["slot-code", "exact-slot-code", "unknown-code", "code-of-another-system"],
+    ids=["slot-code", "unknown-code", "code-of-another-system"],
 )
 def test_a_slot_edit_binds_one_slot_and_keeps_the_shape(
     client: TestClient, slots: dict, code: str | None, pointer: str | None
@@ -1265,8 +1264,11 @@ def test_a_slot_edit_binds_one_slot_and_keeps_the_shape(
     [
         ({"slots": {"sector": "Health"}, "shape": _FLOW["shape"]}, "/set/slots"),
         ({"slots": ["sector"]}, "/set/slots"),
+        ({"slots": {"sector": {"exact": "Health"}}}, "/set/slots"),
+        ({"slots": {"sector": {"set": ["Health", "Education"]}}}, "/set/slots"),
+        ({"slots": {"sector": None}}, "/set/slots"),
     ],
-    ids=["with-shape", "not-an-object"],
+    ids=["with-shape", "not-an-object", "exact-code", "code-set", "null"],
 )
 def test_a_slot_edit_of_the_wrong_form_answers_400(client: TestClient, body_set, pointer):
     base_id = _stored(client, {**_FLOW, "family": "test-flow"})

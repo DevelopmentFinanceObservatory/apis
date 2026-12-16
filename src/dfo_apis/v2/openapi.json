@@ -8438,30 +8438,9 @@
       "type": "object",
       "minProperties": 1,
       "maxProperties": 64,
-      "description": "Constraint slots to bind, by property id, each as a definition's shape states a slot. A named slot is replaced whole and every other slot stays. A base whose shape names a variable answers 400 request_invalid at /set/slots, and so does an edit that also sets shape. A code that is no code of the slot's code system answers 422 requested_option_unavailable at /set/slots/<property>. Each constraint-slot item of GET /v2/datasets/{id}/options carries the edit that sets its code here.",
+      "description": "Constraint slots to bind, by property id, each to one code, which takes in its descendants. A named slot is replaced whole and every other slot stays. A slot bound to anything but one code answers 400 request_invalid at /set/slots, and so do a base whose shape names a variable and an edit that also sets shape. A code that is no code of the slot's code system answers 422 requested_option_unavailable at /set/slots/<property>. Each constraint-slot item of GET /v2/datasets/{id}/options carries the edit that sets its code here.",
       "additionalProperties": {
-       "oneOf": [
-        {
-         "$ref": "#/components/schemas/DefinitionBase_binding"
-        },
-        {
-         "const": {
-          "absent": true
-         }
-        },
-        {
-         "type": "object",
-         "required": [
-          "exact"
-         ],
-         "additionalProperties": false,
-         "properties": {
-          "exact": {
-           "$ref": "#/components/schemas/DefinitionBase_node"
-          }
-         }
-        }
-       ]
+       "$ref": "#/components/schemas/DefinitionBase_node"
       }
      },
      "roles": {
