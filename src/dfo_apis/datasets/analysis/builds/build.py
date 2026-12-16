@@ -11,12 +11,14 @@ of its input have a value at (`half_start`), read from that input's rows before 
 computed.
 
 Each read of input rows and the evaluation hold a reservation of their analysis price on the
-ledger of the process the build runs in (`derived_permit`), priced from the rows each input
-version records and checked against the cap of the caller's class first, so a build past it is
-refused (`ledger.CapacityOverCeiling`) before it reads an input. A `growth` start's read holds its own
-reservation, which ends before the tree's begins. The tree's reservation lasts until the
-version's files are written and its facts stated, so the frame is freed before its bytes go
-back; publication runs after.
+ledger of the process the build runs in (`derived_permit`), priced from the rows of each input
+version (`version_rows`: the count its facts record, else its Parquet footer's) and checked
+against the cap of the caller's class first, so a read past it is refused
+(`ledger.CapacityOverCeiling`) before it reads the inputs it prices. A `growth` start's read is
+priced and held separately, before the tree is priced: a tree past the cap whose `growth`
+input fits reads that input first. The start's reservation ends before the tree's begins. The
+tree's reservation lasts until the version's files are written and its facts stated, so the
+frame is freed before its bytes go back; publication runs after.
 
 The relative periods of the tree count from one latest period over every input, by the rule
 `half1`. The version records that period, the rule, each `growth` start it chose and the lines
@@ -52,6 +54,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Any, cast
 
+import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame, stream_frame_sha256
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 
@@ -268,9 +271,13 @@ class StoredVersions:
             dataset=dataset,
             record=record,
             rendering=options,
-            rows=recorded_rows(version),
+            rows=self.rows(version),
             source=version.version_id,
         )
+
+    def rows(self, version: Version) -> int:
+        """The rows of `version` (`version_rows`), which price its read."""
+        return version_rows(version, reads=self.reads)
 
     def locate(self, root: ResolvedRoot) -> LocatedRoot:
         return LocatedRoot.of(root)
@@ -578,7 +585,7 @@ def _start(
     request = subtree_request(definition, input_name, versions=versions, lines=lines)
     if request is None:
         version = source.version(versions[input_name].version_id)
-        rows = recorded_rows(version) or 0
+        rows = source.rows(version)
         price = pricing.analysis(
             roots=[pricing.RootRead(rows=rows, held=pricing.root_read_bytes(None, rows=rows))],
             steps=[],
@@ -600,12 +607,27 @@ def _start(
     return start
 
 
-def recorded_rows(version: Version) -> int | None:
-    """The rows `version`'s facts record (`facts["coverage"]["rows"]`), `None` when they
-    record none."""
+def version_rows(version: Version, *, reads: Mapping[Tier, NamedReads]) -> int:
+    """The rows of `version`: the count its facts record (`facts["coverage"]["rows"]`), else
+    the one its canonical Parquet's footer records, read by range from the bucket its row
+    names.
+
+    Raises:
+        InputUnreadable: The facts record no count and the Parquet is gone.
+    """
     coverage = version.facts.get("coverage")
     rows = coverage.get("rows") if isinstance(coverage, Mapping) else None
-    return rows if type(rows) is int else None
+    if type(rows) is int:
+        return rows
+    tier, name = file_location(version, "parquet")
+    reader = reads.get(tier)
+    if reader is None:
+        raise InputUnreadable(f"no reads of the {tier} bucket")
+    try:
+        with reader.open_reader(name) as parquet:
+            return pq.ParquetFile(parquet).metadata.num_rows
+    except ObjectMissing:
+        raise InputUnreadable(f"the Parquet of {version.version_id} is gone") from None
 
 
 def _left_out(
@@ -730,5 +752,5 @@ __all__ = [
     "input_continuations",
     "input_lines",
     "read_version_frame",
-    "recorded_rows",
+    "version_rows",
 ]

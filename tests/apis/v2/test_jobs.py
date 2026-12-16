@@ -1,4 +1,5 @@
-"""`jobs.wait_for_job`: one monotonic deadline bounds the polls and their recovering reads."""
+"""`jobs.wait_for_job` and `jobs.recover`: one monotonic deadline bounds the polls and their
+recovering reads."""
 
 from __future__ import annotations
 
@@ -15,12 +16,17 @@ def _job(status: str) -> SimpleNamespace:
     return SimpleNamespace(id="job_" + "0" * 26, status=status)
 
 
-def _reads(monkeypatch: pytest.MonkeyPatch, *, seconds: float, status: str) -> list[float]:
-    """Make every read take `seconds` and answer a job of `status`; return the reads' starts."""
+def _reads(
+    monkeypatch: pytest.MonkeyPatch, *, seconds: float, status: str, deadlines: list | None = None
+) -> list[float]:
+    """Make every read take `seconds` and answer a job of `status`; return the reads' starts,
+    and record each read's deadline in `deadlines`."""
     started: list[float] = []
 
-    async def read_job(_runtime, _job_id):
+    async def read_job(_runtime, _job_id, *, deadline=None):
         started.append(time.monotonic())
+        if deadlines is not None:
+            deadlines.append(deadline)
         await asyncio.sleep(seconds)
         return _job(status)
 
@@ -28,22 +34,46 @@ def _reads(monkeypatch: pytest.MonkeyPatch, *, seconds: float, status: str) -> l
     return started
 
 
-def test_a_read_still_recovering_at_the_deadline_leaves_the_job_as_last_read(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    started = _reads(monkeypatch, seconds=0.5, status="succeeded")
+def test_each_poll_recovers_to_the_waits_deadline(monkeypatch: pytest.MonkeyPatch):
+    deadlines: list = []
+    _reads(monkeypatch, seconds=0, status="succeeded", deadlines=deadlines)
 
     async def wait():
         deadline = jobs.wait_deadline(0.3)
         job = await jobs.wait_for_job(None, _job("queued"), deadline=deadline)  # ty: ignore[invalid-argument-type]
-        return job, time.monotonic() - deadline
+        return job, deadline
 
-    job, overrun = asyncio.run(wait())
+    job, deadline = asyncio.run(wait())
 
-    assert job.status == "queued"
-    assert len(started) == 1
-    # The answer leaves at the deadline, not when the read ends.
-    assert overrun < 0.15
+    assert job.status == "succeeded"
+    assert deadlines == [deadline]
+
+
+@pytest.mark.parametrize(
+    ("left", "timeouts"),
+    [
+        pytest.param(None, [jobs.ENQUEUE_TIMEOUT_SECONDS], id="no-wait"),
+        pytest.param(5.0, ["under-5"], id="time-left"),
+        pytest.param(jobs.RECOVERY_FLOOR_SECONDS / 2, [], id="under-the-floor"),
+    ],
+)
+def test_a_recovery_times_out_its_calls_at_the_deadline_or_is_skipped(
+    monkeypatch: pytest.MonkeyPatch, left, timeouts
+):
+    given: list[float] = []
+
+    def recovered(_runtime, job, *, timeout):
+        given.append(timeout)
+        return job
+
+    monkeypatch.setattr(jobs, "_recovered", recovered)
+    deadline = None if left is None else jobs.wait_deadline(left)
+
+    asyncio.run(jobs.recover(None, _job("queued"), deadline=deadline))  # ty: ignore[invalid-argument-type]
+
+    assert [
+        "under-5" if left == 5.0 and 4.5 < timeout <= 5.0 else timeout for timeout in given
+    ] == timeouts
 
 
 def test_a_spent_deadline_starts_no_read(monkeypatch: pytest.MonkeyPatch):

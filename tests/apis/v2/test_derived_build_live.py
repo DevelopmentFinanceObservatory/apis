@@ -407,6 +407,27 @@ def test_a_derived_build_over_its_memory_price_is_refused_before_it_reads_an_inp
     assert reads == []
 
 
+def test_an_input_recording_no_row_count_is_priced_by_its_parquet_footer(rig):
+    from dfo_apis.datasets.analysis.builds.build import version_rows
+    from dfo_apis.stores.database import v2_versions
+
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    version_id = _latest(rig, base)
+    [(recorded,)] = _sql(
+        "SELECT (facts #>> '{coverage,rows}')::int FROM datasets.v2_version WHERE id = %s",
+        version_id,
+    )
+    _stored_rows(version_id, None)
+    with rig.store.transaction() as tx:
+        version = v2_versions.get_version(tx, version_id)
+    assert version is not None
+
+    rows = version_rows(version, reads=rig.runtime.build_services.reads)
+
+    assert rows == recorded > 0
+
+
 def _take_down(rig, version_id: str):
     from dfo_apis.datasets.serving.builds.takedown import take_down
     from dfo_apis.stores.artifacts.store import Tier

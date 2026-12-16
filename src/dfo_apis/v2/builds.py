@@ -59,13 +59,10 @@
    a foreground request raised to the default queue. Any other joined job goes through its
    recovery.
 
-The dispatch of a new worker job and the recovery of a joined one run after step 5, to the
-route's deadline taken before step 1, and a dispatch still running at it runs on in its thread
-while the route answers the job as created or joined (`Building.settled`). The route then waits
-on the job (`jobs.wait_for_job`), to the same deadline, unless the dispatch ran past it, the
-request has `priority=background`, or no room is left for the wait (`runtime.OpenWaits`): the
-caller already has `OPEN_WAITS_PER_CALLER` open waits, or the instance
-`OPEN_WAITS_PER_INSTANCE`.
+The route then waits on the job (`jobs.wait_for_job`), to a deadline taken before step 1, unless
+the request has
+`priority=background` or no room is left for the wait (`runtime.OpenWaits`): the caller already has
+`OPEN_WAITS_PER_CALLER` open waits, or the instance `OPEN_WAITS_PER_INSTANCE`.
 """
 
 from __future__ import annotations
@@ -76,9 +73,7 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Callable
 from dataclasses import dataclass, replace
-from functools import partial
 from typing import Literal
 
 from dfo_apis.datasets.admission.admission import within_sync_budget
@@ -129,7 +124,6 @@ from dfo_apis.stores.specs.registry import (
 )
 from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.codes import DEFINITION_POST, stored_problem
-from dfo_apis.v2.jobs import within
 from dfo_apis.v2.known import Defined, Registered, resolve_dataset
 from dfo_apis.v2.problems import DEFAULT_RETRY_AFTER_SECONDS, ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
@@ -154,23 +148,10 @@ class Served:
 
 @dataclass(frozen=True)
 class Building:
-    """The job the request created or joined. `requested` is the version a rebuild named.
-    `settled` is whether the job's dispatch or recovery ended before the request's deadline;
-    when it did not, `job` is the row as created or joined, and the dispatch or recovery runs
-    on in its thread."""
+    """The job the request created or joined. `requested` is the version a rebuild named."""
 
     job: Job
     requested: Version | None
-    settled: bool = True
-
-
-@dataclass(frozen=True)
-class _Admitted:
-    """The job the request created or joined, and the dispatch or recovery it still needs, run
-    after admission (`request_version`). `None` for an inline job, which has started."""
-
-    job: Job
-    dispatch: Callable[[], Job] | None
 
 
 def refusal_problem(exc: BaseException) -> ProblemError:
@@ -270,10 +251,9 @@ def _job_for(
     cost: TreeEstimate,
     caller: V2Caller,
     priority: Priority,
-) -> _Admitted:
-    """Create or join the job of the key and start a new inline one, with the dispatch of a new
-    worker job or the recovery of a joined one still to run. Runs under the request scope, in a
-    worker thread."""
+) -> Job:
+    """Create or join the job of the key, start or dispatch a new one, and recover a joined
+    one. Runs under the request scope, in a worker thread."""
     budget = not cost.uncounted and within_sync_budget(
         cost.estimate,
         sync_budget_rows=runtime.settings.sync_budget_rows,
@@ -311,16 +291,14 @@ def _job_for(
         if inserted and inline and job.state == "running":
             _start_inline(runtime, job)
             slot = False
-            return _Admitted(job=job, dispatch=None)
-        return _Admitted(job=job, dispatch=_dispatch(runtime, job, written=inserted))
+            return job
+        return _dispatched(runtime, job, written=inserted)
     finally:
         if slot:
             runtime.slots.release()
 
 
-def _joined_only(
-    runtime: DatasetsRuntime, *, dataset_id: str, mode: str, budget: bool
-) -> _Admitted:
+def _joined_only(runtime: DatasetsRuntime, *, dataset_id: str, mode: str, budget: bool) -> Job:
     """The anonymous caller's join of the key's live job, raised to the foreground as any
     foreground join raises it (`LiveJobStore.join_live`). An anonymous caller inserts no worker
     job, so with no live job it is refused: `503 capacity_exhausted` for a build that fits the
@@ -331,7 +309,7 @@ def _joined_only(
     )
     if joined is not None:
         job, raised = joined
-        return _Admitted(job=job, dispatch=_dispatch(runtime, job, written=raised))
+        return _dispatched(runtime, job, written=raised)
     if budget:
         raise ProblemError(
             "capacity_exhausted",
@@ -346,11 +324,13 @@ def _joined_only(
     )
 
 
-def _dispatch(runtime: DatasetsRuntime, job: Job, *, written: bool) -> Callable[[], Job]:
-    """The dispatch of the worker job this call inserted or raised, or the recovery of one it
-    joined, each returning the row as it then stands."""
-    step = dispatch_job_if_due if written else claim_and_dispatch_job
-    return partial(step, job, job_store=runtime.job_store, task_client=runtime.task_client)
+def _dispatched(runtime: DatasetsRuntime, job: Job, *, written: bool) -> Job:
+    """Dispatch the worker job this call inserted or raised, and recover one it joined."""
+    if written:
+        return dispatch_job_if_due(
+            job, job_store=runtime.job_store, task_client=runtime.task_client
+        )
+    return claim_and_dispatch_job(job, job_store=runtime.job_store, task_client=runtime.task_client)
 
 
 def _admitted_job(
@@ -361,7 +341,7 @@ def _admitted_job(
     recorded: Version | None,
     caller: V2Caller,
     priority: Priority,
-) -> _Admitted:
+) -> Job:
     with runtime.request_scope():
         try:
             cost = _estimate(runtime, dataset_id, recorded)
@@ -563,19 +543,13 @@ async def request_version(
     caller: V2Caller,
     priority: Priority,
     rebuild: str | None,
-    deadline: float | None = None,
 ) -> Served | Building:
-    """Serve the stored latest version, or the job that builds the requested one.
-
-    The job's dispatch or recovery runs after admission, to the `time.monotonic` `deadline`
-    when one is given (`jobs.within`): past it the job is returned as created or joined, not
-    `settled`, and the dispatch or recovery runs on in its thread. The reads and admission
-    before it run to their end."""
+    """Serve the stored latest version, or the job that builds the requested one."""
     state = await asyncio.to_thread(_stored_state, runtime, dataset_id=dataset_id, rebuild=rebuild)
     if isinstance(state, Served):
         return state
     mode = "latest" if rebuild is None else rebuild_mode(rebuild)
-    admitted = await asyncio.to_thread(
+    job = await asyncio.to_thread(
         _admitted_job,
         runtime,
         # A rebuild builds under the dataset the named version's row records.
@@ -585,15 +559,7 @@ async def request_version(
         caller=caller,
         priority=priority,
     )
-    if admitted.dispatch is None:
-        return Building(job=admitted.job, requested=state)
-    if deadline is None:
-        job = await asyncio.to_thread(admitted.dispatch)
-        return Building(job=job, requested=state)
-    settled = await within(deadline, admitted.dispatch)
-    if settled is None:
-        return Building(job=admitted.job, requested=state, settled=False)
-    return Building(job=settled, requested=state)
+    return Building(job=job, requested=state)
 
 
 __all__ = [
