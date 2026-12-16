@@ -391,6 +391,30 @@ def test_a_rebuild_reads_latest_at_the_recorded_year_after_a_newer_one_arrives(
     assert _rows(store, objects, fresh.result_version) == [("2017", 3000.0)]
 
 
+def test_a_rebuild_reads_the_recorded_month_after_a_newer_month_of_its_year_arrives(
+    store, jobs, objects
+):
+    january = ("2015-12", "2016-01")
+    dataset = register_definition(build_deps(store, years=january), window={"kind": "latest"})
+    first = _build(store, jobs, objects, _claimed(jobs, dataset), years=january)
+    assert first.result_version is not None, first.problem
+    assert _rows(store, objects, first.result_version) == [("2016-01", 2000.0)]
+    february = (*january, "2016-02")
+
+    rebuilt = _build(
+        store,
+        jobs,
+        objects,
+        _claimed(jobs, dataset, mode=rebuild_mode(first.result_version)),
+        years=february,
+    )
+    fresh = _build(store, jobs, objects, _claimed(jobs, dataset), years=february)
+
+    assert rebuilt.result_version == first.result_version
+    assert fresh.result_version not in (None, first.result_version)
+    assert _rows(store, objects, fresh.result_version) == [("2016-02", 2000.0)]
+
+
 @pytest.mark.parametrize(
     ("replaced_by", "code"),
     [(None, "version_withdrawn"), ("cv_" + "e" * 32, "version_replaced")],

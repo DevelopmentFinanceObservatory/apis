@@ -5,7 +5,10 @@ The worker claims it as it claims a build, renders the file from the stored file
 version and writes it create-only under `{cv}/{job_id}.{attempt}/` (`files.attempt_prefix`),
 so no attempt overwrites another's bytes. `record_later_file` then adds it to the version's
 `files` and marks the job done in one transaction, fenced on the job's attempt, so a lapsed
-attempt that finishes late records nothing and its object is an orphan.
+attempt that finishes late records nothing and its object is an orphan. The same transaction
+takes the version row only while it records the canonical Parquet the job read
+(`v2_versions.lock_built`): a build that rewrote the row since fails the job with
+`jobs.FILES_REPLACED`, and the build's file job writes the file from the new CSV.
 
 A withdrawn version does not get a file. `write_later_file` reads the withdrawal before it creates the
 object, and `record_later_file` reads it under the version's row lock
@@ -62,6 +65,7 @@ from dfo_apis.datasets.serving.builds.facts import role_columns
 from dfo_apis.datasets.serving.builds.files import attempt_prefix
 from dfo_apis.datasets.serving.builds.publication import job_withdrawal_problem
 from dfo_apis.datasets.serving.operations.jobs import (
+    FILES_REPLACED,
     FileKind,
     Job,
     complete_job,
@@ -502,12 +506,14 @@ def record_later_file(
     job: Job,
     kind: FileKind,
     file: RecordedFile,
+    token: str | None,
 ) -> bool:
-    """Record `file` as the `kind` file of the version `job` prepares and mark the job done,
-    in one transaction fenced on the job's attempt, as the module docstring describes. Return
-    whether this attempt recorded it: `False` when another attempt owns the job, the job left
-    `running`, or the version row is gone, and when the version is withdrawn, which fails the
-    job with its `410`. A version that already records a `kind` file keeps it, and the job is
+    """Record `file`, written from the version row whose `build_token` was `token`, as the
+    `kind` file of the version `job` prepares and mark the job done, in one transaction fenced
+    on the job's attempt, as the module docstring describes. Return whether this attempt
+    recorded it: `False` when another attempt owns the job, the job left `running`, or the
+    version row is gone, when the version is withdrawn, which fails the job with its `410`,
+    and when a build rewrote the row since, which fails the job with `jobs.FILES_REPLACED`. A version that already records a `kind` file keeps it, and the job is
     done. The transaction locks the version row before the job row, the order takedown takes
     them in.
 
@@ -519,13 +525,17 @@ def record_later_file(
     copied = False
     while True:
         with store.transaction() as tx:
-            version, withdrawal = v2_versions.lock_version(tx, version_id)
+            locked = v2_versions.lock_built(tx, version_id, token)
             if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
                 return False
-            if withdrawal is not None:
-                problem = job_withdrawal_problem(tx, withdrawal, subject=version_id)
+            if locked.withdrawal is not None:
+                problem = job_withdrawal_problem(tx, locked.withdrawal, subject=version_id)
                 fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=problem)
                 return False
+            if isinstance(locked, v2_versions.Moved):
+                fail_job(tx, job_id=job.id, attempt=job.attempt_count, problem=FILES_REPLACED)
+                return False
+            version = locked.row
             if version is None:
                 return False
             if version.kept_at is None or copied:

@@ -4,7 +4,9 @@ head's source revisions (`1006_v2_head_source.sql`).
 Every function runs inside a caller's `Transaction`, so one publication transaction can
 insert a version, record its sources and move `latest_version` together. The functions apply
 only the rules the SQL states. A version row is written once, and only an expired one is
-rewritten, whole, from a later build, as an unkept version. The dataset's head moves only to an
+rewritten, whole, from a later build, as an unkept version, or an unexpired one whose recorded
+object went missing, whole but for its retention columns, from a build of the same `cv_`
+(`replace_build`). The dataset's head moves only to an
 observation read no earlier than the one that established it (`observe_head`). A holder has one
 live `hold` row on a version. A kept version has no `expires_at` while a `hold` row on it is
 live and gets one when the last ends, and a withdrawal is kept for good. Timestamps the
@@ -114,6 +116,16 @@ class Version:
     released_at: datetime | None = None
     cited_at: datetime | None = None
     delete_marked_at: datetime | None = None
+
+    @property
+    def build_token(self) -> str | None:
+        """The object name of the canonical Parquet `files` records, `None` when it records
+        none. Every build attempt writes under an attempt prefix (`files.attempt_prefix`) and
+        `admin migrate-pins` under `{cv}/kept/`, so the name changes with every rewrite of the
+        row's build columns and stays when a file job adds an xlsx or a bundle. A finisher that
+        read the row earlier compares it under the row lock (`lock_built`)."""
+        parquet = self.files.get("parquet")
+        return None if parquet is None else parquet.object_name
 
 
 class Observation(NamedTuple):
@@ -375,6 +387,29 @@ def lock_version(tx: Transaction, version_id: str) -> LockedVersion:
     )
 
 
+@dataclass(frozen=True)
+class Moved:
+    """A version row locked by `lock_built` whose build columns another build rewrote since
+    the caller read it: its `build_token` is another. `withdrawal` is the version's, read after
+    the lock, `None` when it has none."""
+
+    row: Version
+    withdrawal: Withdrawal | None
+
+
+def lock_built(tx: Transaction, version_id: str, token: str | None) -> LockedVersion | Moved:
+    """The version row locked as `lock_version` locks it, with its withdrawal, or `Moved` when
+    the row's `build_token` differs from `token`, the one the caller read before it wrote or
+    copied anything. A file job's record (`later_files.record_later_file`) and a keep's last
+    transaction (`keeping._finish`) take the row through it, so a finisher whose build was
+    replaced records, marks or releases nothing for the new one. A row that is gone is a
+    `LockedVersion` with no row."""
+    locked = lock_version(tx, version_id)
+    if locked.row is not None and locked.row.build_token != token:
+        return Moved(row=locked.row, withdrawal=locked.withdrawal)
+    return locked
+
+
 def refresh_expired_version(tx: Transaction, version: Version) -> bool:
     """Rewrite a version that expired at or before `version.built_at` with every column the
     new build wrote (`_BUILD_COLUMNS`): its files, facts, release, reads, window, periods,
@@ -410,6 +445,27 @@ def complete_unbuilt_version(tx: Transaction, version: Version) -> bool:
         f"UPDATE datasets.v2_version SET ({columns}) = ROW({', '.join(['%s'] * len(values))}) "
         "WHERE id = %s AND release IS NULL RETURNING id",
         (*values, version.version_id),
+    )
+    return row is not None
+
+
+def replace_build(
+    tx: Transaction, version: Version, *, expected: Mapping[FileFormat, RecordedFile]
+) -> bool:
+    """Write the build `version` onto the unexpired row of the same `cv_` whose `files` are
+    still `expected`, the files a repair found an object of missing: every column the build
+    wrote (`_BUILD_COLUMNS`) but `expires_at`, the files whole, so an xlsx or bundle written
+    from the old CSV goes with it. The row keeps its `kept_at`, `released_at`, `cited_at`,
+    `delete_marked_at`, `expires_at` and `hold` rows. Return whether it did. A row whose
+    `files` moved since, and an expired one, stay as they were. The caller locks the row first
+    (`lock_version`) and replaces the version's sources with the same build's
+    (`record_version_sources`)."""
+    columns = _BUILD_COLUMNS.removesuffix(", expires_at")
+    values = _build_values(version)[:-1]
+    row = tx.fetch_one(
+        f"UPDATE datasets.v2_version SET ({columns}) = ROW({', '.join(['%s'] * len(values))}) "
+        "WHERE id = %s AND files = %s::jsonb AND (expires_at IS NULL OR expires_at > %s) RETURNING id",
+        (*values, version.version_id, _files_json(expected), version.built_at),
     )
     return row is not None
 

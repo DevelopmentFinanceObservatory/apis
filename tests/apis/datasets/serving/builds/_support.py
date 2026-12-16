@@ -47,8 +47,9 @@ from tests.apis.search.support._fake_coverage import FakeCoverageService, build_
 
 REFRESH_DATE = "2026-10-07"
 LABELS = {"OECD_DAC2A": "OECD DAC2a", "country/KEN": "Kenya"}
-# The years the feed and the coverage index hold, a row of value `year - 2014` thousand each.
-YEARS = (2015, 2016)
+# The periods the feed holds, a year or a `YYYY-MM` month, and whose years the coverage index
+# holds, a row of value `year - 2014` thousand each.
+YEARS: tuple[int | str, ...] = (2015, 2016)
 
 
 class NoV1Artifacts:
@@ -58,9 +59,11 @@ class NoV1Artifacts:
         raise AssertionError(f"the v2 build called the v1 artefact store's {name!r}")
 
 
-def sdmx(years: tuple[int, ...] = YEARS) -> SdmxClient:
+def sdmx(years: tuple[int | str, ...] = YEARS) -> SdmxClient:
     body = _CSV_HEADER + "".join(
-        _csv_row(recipient="country/KEN", year=str(year), value=str((year - 2014) * 1000))
+        _csv_row(
+            recipient="country/KEN", year=str(year), value=str((int(str(year)[:4]) - 2014) * 1000)
+        )
         for year in years
     )
     return SdmxClient(
@@ -75,9 +78,10 @@ def sdmx(years: tuple[int, ...] = YEARS) -> SdmxClient:
     )
 
 
-def coverage(years: tuple[int, ...] = YEARS) -> FakeCoverageService:
+def coverage(years: tuple[int | str, ...] = YEARS) -> FakeCoverageService:
+    held = sorted({int(str(year)[:4]) for year in years})
     index = build_coverage_index(
-        [(_STAT_VAR, "facet1", ABSENT_ENTITY, "country/KEN", list(years))],
+        [(_STAT_VAR, "facet1", ABSENT_ENTITY, "country/KEN", held)],
         role_names={_STAT_VAR: RoleNames(donor=None, recipient="recipient")},
         facet_metadata={
             "facet1": FacetMetadata(
@@ -110,7 +114,10 @@ def graph(labels: Mapping[str, str] = LABELS) -> FakeMintGraphReader:
 
 
 def build_deps(
-    store: DatasetStore, *, labels: Mapping[str, str] = LABELS, years: tuple[int, ...] = YEARS
+    store: DatasetStore,
+    *,
+    labels: Mapping[str, str] = LABELS,
+    years: tuple[int | str, ...] = YEARS,
 ) -> DefinitionDeps:
     """The deps a worker build reads, with the registry and spec reader on `store` and every
     v1 writer left at its null default. The feed and the coverage index hold `years`."""
@@ -204,6 +211,9 @@ class DirectoryObjects:
 
     def sha256(self, object_name: str) -> str:
         return hashlib.sha256((self.root / object_name).read_bytes()).hexdigest()
+
+    def exists(self, object_name: str) -> bool:
+        return (self.root / object_name).is_file()
 
     def read(self, object_name: str) -> bytes:
         path = self.root / object_name
