@@ -4,20 +4,21 @@ The build starts below `heads.current.materialise_and_record`, at
 `serve.materialise_definition`, so it writes no v1 version record, materialisation row, head
 or artefact inventory row. It reads one graph release from start to end, the one bound to the
 calling context, and takes the job's `claimed_at`, the database clock at the attempt's claim,
-as `read_at`. Under one ledger reservation of the build charge it materialises the
-definition, cuts the group totals out of a definition that leaves party totals out
-(`without_party_totals`), mints the `cv_` from the dataset id and the canonical rows
-(`version_id.base_version_id`), refuses a withdrawn `cv_` before it uploads anything
-(`publication.refuse_withdrawn`), writes the attempt's files (`files.write_version_files`),
-reads the graph fields of every node the frame names once (`facts.read_entity_fields`), which
-the CSV's enrichment columns and the facts both read, and takes the preview rows. With the
-frame freed it describes the build as v1 describes a version (`facts.describe_build`),
-computes the version's facts (`facts.version_facts`) and publishes
-(`publication.publish_version`) with the v1 manifest facts the description gives, encoded as
+as `read_at`. Under one ledger reservation of the build's charge (`build_charge`: the flat
+build charge, or a party-totals cut's price by its estimated rows), every step that reads the
+frame runs in `_build_version`: it materialises the definition, cuts the group totals out of a
+definition that leaves party totals out (`without_party_totals`), mints the `cv_` from the
+dataset id and the canonical rows (`version_id.base_version_id`), stops at a withdrawn `cv_`
+before it uploads anything, reads the graph fields of every node the frame names once
+(`facts.read_entity_fields`), which the CSV's enrichment columns and the facts both read,
+writes the attempt's files (`files.write_version_files`), takes the preview rows, describes
+the build as v1 describes a version (`facts.describe_build`) and computes the version's facts
+(`facts.version_facts`). It returns a `BuiltVersion`, which has no frame, so the frame is
+freed before the reservation's bytes go back to the ledger. Publication then runs on that
+value alone: `publication.refuse_withdrawn` for a withdrawn `cv_`, else
+`publication.publish_version` with the v1 manifest facts the description gives, encoded as
 v1's version record stores them (`snapshot.manifest_facts_document`), which Presentation's v1
-doors load the version from. The label read is the one graph read beside
-materialisation's that runs under the build charge, since the CSV needs the labels while the
-frame is in memory.
+doors load the version from.
 
 A version 2 definition stating `party_totals: left_out` is cut as v1 cuts a `without_party_totals`
 rendering (`dfo_apis.datasets.frames.party_totals`): for each open party role of the query
@@ -33,8 +34,8 @@ The version records the release id and the instant the release read the graph
 (`release_read_time`), which with `read_at` is the build's observation for the dataset's head,
 each source it read with its revision and how the revision was known (`VersionSource`), the
 window its definition resolved from the clock and the periods a `latest` read elected. A
-source is known by the release when every source the build read is DFO's, which the dependency
-fingerprint states with the release's imported-data digest (`Dependencies.imported_data`). Its
+source is known by the release when the origin catalogue lists every member provenance of its
+dataset as DFO's (`dfo_source`), whatever else the build read. Its
 revision is the one the release gives it (`Release.source_revision`): the revision of the
 provenances it reads where the release records one per provenance, the imported-data digest
 where it does not. Otherwise a source with a refresh date is known by it, and one without by
@@ -108,8 +109,12 @@ from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.dataset_records.snapshot import manifest_facts_document
 from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
 from dfo_data_tools.materialise.frames.content_version import mint_version_from_digest
 from dfo_data_tools.materialise.frames.statistics import (
@@ -274,68 +279,140 @@ def build_and_publish(
         async_max_rows=deps.settings.async_max_rows,
         async_max_requests=deps.settings.async_max_requests,
     )
-    serve = serve_deps(deps)
     with (
         bounded_materialise_slot(
             deps.materialise_ledger,
-            charge=pricing.build(deps.settings.materialise_build_charge_bytes),
+            charge=build_charge(stored, rows=estimate.rows, deps=deps),
             wait_seconds=deps.settings.materialise_wait_seconds,
             deadline=deps.deadline,
         ),
         bound_variable_breadth(deps.variable_breadth, refuse_unread=True),
     ):
-        materialised = materialise_definition(
-            stored=query,
+        built = _build_version(
+            job=job,
+            stored=stored,
+            query=query,
             requests=requests,
-            deps=serve,
-            ceiling=raw_fetch_guard(estimate, floor=deps.ceiling),
-            coverage_index=snapshot.index,
+            deps=deps,
+            services=services,
+            release=release,
+            read_at=read_at,
+            snapshot=snapshot,
+            estimate=estimate,
             progress=progress,
         )
-        left_out: tuple[PartyTotalsLeftOutModel, ...] | None = None
-        if stored.identity.get("party_totals") == "left_out":
-            cut_result, left_out = leave_party_totals_out(
-                materialised.result, identity=query.identity, parties=deps.code_index.parties
-            )
-            materialised = replace(materialised, result=cut_result)
-        result = materialised.result
-        if progress is not None:
-            progress.raise_if_cancelled()
-        version_id = base_version_id(dataset_id=job.dataset, rows_sha256=result.frame_sha256)
-        sources = version_sources(result.dependencies, release=release)
-        # A withdrawn cv_ is refused before its bytes reach the bucket again.
-        with services.store.transaction() as tx:
-            withdrawn = v2_versions.get_withdrawal(tx, version_id) is not None
-        if withdrawn:
-            if progress is not None:
-                progress.stop()
-            return refuse_withdrawn(
-                services.store,
-                job=job,
-                dataset_id=job.dataset,
-                version_id=version_id,
-                observation=v2_versions.Observation(
-                    release_read_at=release_read_time(release), read_at=read_at
-                ),
-                sources=sources,
-            )
-        left_out_refs = _left_out_refs(left_out or ())
-        fields = read_entity_fields(
-            deps.enrichment,
-            [*frame_refs(result.frame_chunks), *left_out_refs],
-            deadline=deps.deadline,
+    if progress is not None:
+        progress.stop()
+    if isinstance(built, _Withdrawn):
+        return refuse_withdrawn(
+            services.store,
+            job=job,
+            dataset_id=job.dataset,
+            version_id=built.version_id,
+            observation=v2_versions.Observation(
+                release_read_at=release_read_time(release), read_at=read_at
+            ),
+            sources=built.sources,
         )
-        files = write_version_files(
-            result.frame_chunks,
-            version_id=version_id,
-            job_id=job.id,
-            attempt=job.attempt_count,
-            objects=services.objects,
-            enrichment=CsvEnrichment(fields=fields, code_index=deps.code_index),
-            progress=progress,
+    # Read after the last heartbeat, so a release that flips while it writes reaches the
+    # publication's revision comparison.
+    served = release.service.snapshot() if release.service is not None else release
+    return publish_version(
+        services.store,
+        job=job,
+        built=built,
+        serving=ServingRelease(read_at=release_read_time(served), revision=served.source_revision),
+        copies=services.copies,
+        lost=lost,
+    )
+
+
+def build_charge(stored: StoredDefinition, *, rows: int, deps: DefinitionDeps) -> pricing.Price:
+    """The bytes a build of `stored`, estimated at `rows`, reserves: the build charge, or for a
+    definition that leaves party totals out, the cut's price by its rows
+    (`pricing.party_totals_cut_build`).
+
+    Raises:
+        CapacityOverCeiling: a cut past the ledger's class cap, refused before the build
+            reserves or reads anything.
+    """
+    if stored.identity.get("party_totals") == "left_out":
+        return pricing.party_totals_cut_build(
+            deps.settings.materialise_build_charge_bytes,
+            rows=rows,
+            ledger=deps.materialise_ledger,
         )
-        preview = preview_rows(result.frame_chunks)
-        years = year_members(result, requests=requests, index=snapshot.index)
+    return pricing.build(deps.settings.materialise_build_charge_bytes)
+
+
+@dataclass(frozen=True)
+class _Withdrawn:
+    """A build whose `cv_` is withdrawn: it uploads nothing and publication refuses it."""
+
+    version_id: str
+    sources: tuple[VersionSource, ...]
+
+
+def _build_version(
+    *,
+    job: Job,
+    stored: StoredDefinition,
+    query: StoredDefinition,
+    requests: Sequence[MaterialisationRequest],
+    deps: DefinitionDeps,
+    services: BuildServices,
+    release: Release,
+    read_at: datetime,
+    snapshot: CoverageSnapshot,
+    estimate: Estimate,
+    progress: JobProgress | None,
+) -> BuiltVersion | _Withdrawn:
+    """Every step of `build_and_publish` that reads the frame, run under its reservation:
+    materialise, cut the party totals, mint the `cv_`, refuse a withdrawn one, read the labels,
+    write the files, take the preview, describe the build and compute its facts. The
+    `BuiltVersion` it returns has no frame, so the frame is freed before the reservation's
+    bytes go back to the ledger."""
+    serve = serve_deps(deps)
+    materialised = materialise_definition(
+        stored=query,
+        requests=requests,
+        deps=serve,
+        ceiling=raw_fetch_guard(estimate, floor=deps.ceiling),
+        coverage_index=snapshot.index,
+        progress=progress,
+    )
+    left_out: tuple[PartyTotalsLeftOutModel, ...] | None = None
+    if stored.identity.get("party_totals") == "left_out":
+        cut_result, left_out = leave_party_totals_out(
+            materialised.result, identity=query.identity, parties=deps.code_index.parties
+        )
+        materialised = replace(materialised, result=cut_result)
+    result = materialised.result
+    if progress is not None:
+        progress.raise_if_cancelled()
+    version_id = base_version_id(dataset_id=job.dataset, rows_sha256=result.frame_sha256)
+    sources = version_sources(result.dependencies, release=release)
+    # A withdrawn cv_ is refused before its bytes reach the bucket again.
+    with services.store.transaction() as tx:
+        if v2_versions.get_withdrawal(tx, version_id) is not None:
+            return _Withdrawn(version_id=version_id, sources=sources)
+    left_out_refs = _left_out_refs(left_out or ())
+    fields = read_entity_fields(
+        deps.enrichment,
+        [*frame_refs(result.frame_chunks), *left_out_refs],
+        deadline=deps.deadline,
+    )
+    files = write_version_files(
+        result.frame_chunks,
+        version_id=version_id,
+        job_id=job.id,
+        attempt=job.attempt_count,
+        objects=services.objects,
+        enrichment=CsvEnrichment(fields=fields, code_index=deps.code_index),
+        progress=progress,
+    )
+    preview = preview_rows(result.frame_chunks)
+    years = year_members(result, requests=requests, index=snapshot.index)
     if progress is not None:
         progress.raise_if_cancelled()
     dependencies = result.dependencies
@@ -369,9 +446,10 @@ def build_and_publish(
             resolved_stat_var_refs=refs_from_resolved_stat_vars(result.trace.resolved_stat_vars),
             shape_qualifier=shape_measurement_qualifier(query.identity),
         ),
+        continuing=continued_series_of_trace(result.trace.to_dict()),
         party_totals_left_out=None if left_out is None else left_out_refs,
     )
-    built = BuiltVersion(
+    return BuiltVersion(
         dataset_id=job.dataset,
         version_id=version_id,
         read_at=read_at,
@@ -386,17 +464,6 @@ def build_and_publish(
         ),
         inputs=_recorded_inputs(job),
         manifest=manifest_facts_document(described.facts),
-    )
-    served = release.service.snapshot() if release.service is not None else release
-    if progress is not None:
-        progress.stop()
-    return publish_version(
-        services.store,
-        job=job,
-        built=built,
-        serving=ServingRelease(read_at=release_read_time(served), revision=served.source_revision),
-        copies=services.copies,
-        lost=lost,
     )
 
 
@@ -535,18 +602,35 @@ def release_read_time(release: Release) -> datetime:
 def version_sources(dependencies: Dependencies, *, release: Release) -> tuple[VersionSource, ...]:
     """Each source and rate-table source the build read, with its revision and how the
     revision was known, sorted by source. A source is known by `release`, the release the
-    build read under, when the fingerprint is keyed on its import
+    build read under, when it is DFO's (`dfo_source`) or the whole run is keyed on the import
     (`Dependencies.imported_data`), and its revision is the one `release` gives it
-    (`Release.source_revision`)."""
+    (`Release.source_revision`). A DFO source keeps that classification when the run also read
+    a base or UN source, or ranked one as an alternative, which leaves the run unkeyed."""
     tokens = dict(dependencies.sources) | dict(dependencies.conversion_sources)
     keyed = dependencies.imported_data is not None
     return tuple(
         VersionSource(source=source, revision=release.source_revision(source), known_by="release")
-        if keyed
+        if keyed or dfo_source(source, release=release)
         else VersionSource(source=source, revision=token, known_by="refresh_date")
         if token is not None
         else VersionSource(source=source, revision="", known_by="age")
         for source, token in sorted(tokens.items())
+    )
+
+
+def dfo_source(source: str, *, release: Release) -> bool:
+    """Whether the bound origin catalogue lists every member provenance of `source`'s dataset
+    in `release`'s code index as DFO's, so an import into the graph moves its rows. `False`
+    with no catalogue bound, and for a source with a member the catalogue does not list."""
+    try:
+        catalogue = current_catalogue()
+    except CatalogueNotBound:
+        return False
+    index = release.views.code_index
+    members = index.provenances_of(index.dataset_of(source))
+    return bool(members) and all(
+        (row := catalogue.provenance(member)) is not None and row.data_commons == DFO
+        for member in members
     )
 
 
@@ -563,6 +647,8 @@ __all__ = [
     "BuildServices",
     "JobProgress",
     "build_and_publish",
+    "build_charge",
+    "dfo_source",
     "leave_party_totals_out",
     "memory_fraction",
     "under_recorded_periods",

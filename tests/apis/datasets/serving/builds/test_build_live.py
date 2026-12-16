@@ -4,10 +4,15 @@ directory bucket, and every v2 row in the live tables. No v1 row or artefact is 
 
 from __future__ import annotations
 
+import contextlib
 import functools
+import gc
+import hashlib
+import json
 import logging
 import os
 import threading
+import weakref
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -18,6 +23,8 @@ import jsonschema
 import pyarrow.parquet as pq
 import pytest
 
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.serving.builds import build as build_module
@@ -259,6 +266,78 @@ def test_a_worker_build_publishes_one_version_and_writes_no_v1_row(store, jobs, 
     assert objects.names() == sorted(f.object_name for f in version.files.values())
     for table in _V1_TABLES:
         assert _sql(f"SELECT count(*) FROM datasets.{table}") == [(0,)], table
+
+
+def test_the_serving_release_is_read_after_the_last_progress_write(
+    store, jobs, objects, monkeypatch
+):
+    """A release that flips while the last heartbeat writes reaches the publication's
+    revision comparison."""
+    events: list[str] = []
+    bound = build_module.current_release()
+
+    class _Service:
+        def snapshot(self):
+            events.append("snapshot")
+            return bound
+
+    monkeypatch.setattr(
+        build_module, "current_release", lambda: replace(bound, service=cast(Any, _Service()))
+    )
+    write = jobs.progress
+
+    def _progress(*args, **kwargs):
+        events.append("progress")
+        return write(*args, **kwargs)
+
+    monkeypatch.setattr(jobs, "progress", _progress)
+    dataset = register_definition(build_deps(store))
+
+    final = _build(store, jobs, objects, _claimed(jobs, dataset))
+
+    assert final.status == "succeeded"
+    assert events[-2:] == ["progress", "snapshot"]
+
+
+def test_the_frame_is_freed_before_the_build_returns_its_reservation(
+    store, jobs, objects, monkeypatch
+):
+    """Publication runs on what the build kept of its frame, so the ledger's bytes go back
+    with no frame left in memory."""
+
+    class _Chunks:
+        def __init__(self, chunks) -> None:
+            self._chunks = chunks
+
+        def __call__(self):
+            return self._chunks()
+
+    held: list[weakref.ref] = []
+    alive_at_release: list[bool] = []
+    materialise = build_module.materialise_definition
+    slot = build_module.bounded_materialise_slot
+
+    def _materialise(**options):
+        materialised = materialise(**options)
+        chunks = _Chunks(materialised.result.frame_chunks)
+        held.append(weakref.ref(chunks))
+        return replace(materialised, result=replace(materialised.result, frame_chunks=chunks))
+
+    @contextlib.contextmanager
+    def _slot(*args, **options):
+        with slot(*args, **options):
+            yield
+        gc.collect()
+        alive_at_release.append(held[0]() is not None)
+
+    monkeypatch.setattr(build_module, "materialise_definition", _materialise)
+    monkeypatch.setattr(build_module, "bounded_materialise_slot", _slot)
+    dataset = register_definition(build_deps(store))
+
+    final = _build(store, jobs, objects, _claimed(jobs, dataset))
+
+    assert final.status == "succeeded"
+    assert alive_at_release == [False]
 
 
 def test_a_build_of_the_same_rows_keeps_the_unexpired_version(store, jobs, objects):
@@ -768,6 +847,101 @@ def test_a_definition_leaving_party_totals_out_publishes_the_cut_rows(
     assert left_out.facts["party_totals_left_out"] == [
         {"id": party_fixture._DAC_TOTAL, "label": party_fixture._DAC_TOTAL}
     ]
+
+
+# The SHA-256 of each build's facts, as canonical JSON, and of its CSV, for the plain fixture
+# and both party-totals definitions. Moving the build's frame work under its reservation and
+# slicing the CSV's enrichment leave every byte as it was.
+_FACTS_AND_CSV_SHA256 = {
+    "plain": (
+        "d7535f367fc955536c07642bd45e5e80caa6249a4a5483c85db28a9d1ef285ef",
+        "4c025eddc32b1338606df69efc3cf682d9de281227d7481ccec3e46a1a72ef58",
+    ),
+    "kept": (
+        "bfc0853dda582173726a29d261de7c8aee78c6ace3ce1ddbd55155f45a48db87",
+        "59fa0c36dd2bdab2aafe98f24facb2b387933397ef781863b5610076715b49e3",
+    ),
+    "left_out": (
+        "25ed79e92ec07b24196d519c86db9d8b396ce91984ff8a76136a66673a250ec1",
+        "a14ab87e70e804da6ecad7a53ca28cf25068237e1c2365b75451083defcdc64d",
+    ),
+}
+
+
+def _facts_and_csv_sha256(store, objects, final: Job) -> tuple[str, str]:
+    assert final.result_version is not None
+    version = _version(store, final.result_version)
+    facts = json.dumps(version.facts, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(facts).hexdigest(), objects.sha256(version.files["csv"].object_name)
+
+
+def test_the_facts_and_csv_bytes_of_the_plain_build_are_pinned(store, jobs, objects):
+    final = _build(store, jobs, objects, _claimed(jobs, register_definition(build_deps(store))))
+
+    digests = _facts_and_csv_sha256(store, objects, final)
+    assert digests == _FACTS_AND_CSV_SHA256["plain"]
+
+
+@pytest.mark.parametrize("totals", ["kept", "left_out"])
+def test_the_facts_and_csv_bytes_of_a_party_totals_build_are_pinned(
+    store, jobs, objects, v2_identity, totals
+):
+    definition = {
+        "facets": {
+            "measurement_method": "GrantEquivalent",
+            "provenance": party_fixture._PROVENANCE,
+            "unit": "USD",
+        },
+        "identity_version": 2,
+        "open_roles": ["provider"],
+        "party_totals": totals,
+        "roles": {"recipient": [party_fixture._KENYA]},
+        "shape": {"measure": "amount", "population_type": "DevelopmentFinance"},
+        "window": {"kind": "all"},
+    }
+    final = _build_with(store, jobs, objects, _claimed(jobs, _store_v2(store, definition)))
+
+    digests = _facts_and_csv_sha256(store, objects, final)
+    assert digests == _FACTS_AND_CSV_SHA256[totals]
+
+
+@pytest.mark.parametrize(("totals", "status"), [("kept", "succeeded"), ("left_out", "failed")])
+def test_a_party_totals_cut_past_the_ledger_is_refused_before_it_reserves(
+    store, jobs, objects, v2_identity, monkeypatch, totals, status
+):
+    """A cut prices its rows, here at more than the worker's ledger holds, so the build is
+    refused `over_ceiling` (`too_many_rows` on /v2) before it reads or writes anything. The
+    same definition keeping its totals reserves the flat build charge and builds."""
+    monkeypatch.setattr(pricing, "PARTY_TOTALS_CUT_BYTES_PER_ROW", 2**40)
+    definition = {
+        "facets": {
+            "measurement_method": "GrantEquivalent",
+            "provenance": party_fixture._PROVENANCE,
+            "unit": "USD",
+        },
+        "identity_version": 2,
+        "open_roles": ["provider"],
+        "party_totals": totals,
+        "roles": {"recipient": [party_fixture._KENYA]},
+        "shape": {"measure": "amount", "population_type": "DevelopmentFinance"},
+        "window": {"kind": "all"},
+    }
+    deps = replace(_party_deps(store), materialise_ledger=ByteLedger.single(480 * 2**20))
+    job = _claimed(jobs, _store_v2(store, definition))
+
+    run_build_job(
+        job=job,
+        job_store=jobs,
+        deps=deps,
+        services=BuildServices(store=store, objects=objects),
+    )
+
+    final = jobs.get(job.id)
+    assert final is not None and final.status == status
+    if status == "failed":
+        assert final.problem is not None and final.problem["code"] == "over_ceiling"
+        assert not objects.root.exists() or not any(objects.root.rglob("*.*"))
+    assert sum(deps.materialise_ledger.held_by_class().values()) == 0
 
 
 def test_checked_at_is_the_head_observations_read_time(store, jobs):

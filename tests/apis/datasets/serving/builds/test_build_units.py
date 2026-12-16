@@ -20,18 +20,24 @@ from dfo_apis.datasets.serving.builds.build import (
     JobProgress,
     under_recorded_periods,
     under_recorded_window,
+    version_sources,
 )
 from dfo_apis.datasets.serving.builds.files import CsvEnrichment, write_version_files
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.stores.artifacts.named import GcsNamedObjects, ObjectMissing, ObjectNameTaken
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.materialise.run.dependencies import Dependencies
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
 from tests.apis.datasets._frame_chunks import frame_chunks_of
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 
 _COLUMNS = ("stat_var", "recipient", "time_period", "value", "unit", "provenance")
 _ROWS = [
@@ -359,3 +365,43 @@ def test_a_rebuild_pins_the_latest_year_its_statvar_recorded(window, recorded, p
         {"latest_years": [recorded]},
     )
     assert (rebuilt.window.pinned_year, rebuilt.window.pinned_period) == pinned
+
+
+@pytest.mark.parametrize(
+    ("imported_data", "known_by"),
+    [
+        pytest.param(
+            None, {"dfo/X": "release", "base/Y": "refresh_date", "base/Z": "age"}, id="mixed"
+        ),
+        pytest.param(
+            "digest", {"dfo/X": "release", "base/Y": "release", "base/Z": "release"}, id="keyed"
+        ),
+    ],
+)
+def test_a_dfo_source_is_known_by_the_release_whatever_else_the_build_read(
+    imported_data, known_by
+) -> None:
+    """A run that also read a base source is unkeyed, and its DFO source still moves with
+    the release's import."""
+    release = current_release()
+    catalogue = FakeCatalogue(
+        provenances={
+            "dfo/X": provenance_row("dfo/X", DFO),
+            "base/Y": provenance_row("base/Y", BASE),
+        }
+    )
+    dependencies = Dependencies(
+        members="m",
+        sources=(("base/Y", "2026-11-01"), ("dfo/X", "2026-11-02")),
+        conversion_sources=(("base/Z", None),),
+        recipes=(),
+        window=None,
+        imported_data=imported_data,
+    )
+
+    with bound_catalogue(catalogue):
+        sources = version_sources(dependencies, release=release)
+
+    assert {source.source: source.known_by for source in sources} == known_by
+    by_source = {source.source: source.revision for source in sources}
+    assert by_source["dfo/X"] == release.source_revision("dfo/X")
