@@ -526,3 +526,56 @@ def test_a_proof_whose_dataset_row_is_gone_maps_nothing_until_proven_again(
 
     assert loaded.loaded == 1
     assert proved.rig.client.get(f"/v2/datasets/{proved.ops_id}").status_code == 308
+
+
+@_live
+def test_a_proof_naming_a_gone_dataset_other_than_the_one_proven_now_stays_unproven(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    proved = _proved(store, tmp_path, monkeypatch, request)
+    reference = Reference(key="recipe", spec_id=proved.ops_id, definition=None)
+    assert prove_ops(proved.prover, [reference])["recipe"]["status"] == "publishable"
+    # The stored proof names another dataset, as one proven under other identity rules would,
+    # and the daily delete removed both dataset rows.
+    [base] = [
+        dataset
+        for (dataset,) in _sql(
+            "SELECT d.dataset_id FROM datasets.v2_dataset d WHERE d.latest_version IS NOT NULL"
+        )
+    ]
+    other_id, other = prepare_definition(
+        {
+            "identity_version": 2,
+            "inputs": {"in0": base},
+            "steps": [{"as": "step0", "op": "rank", "input": "in0", "by": "value", "limit": 3}],
+        },
+        rules=proved.prover.rules,
+    )
+    with store.transaction() as tx:
+        store_v2_definition(tx, dataset_id=other_id, canonical=other, schema_version=SCHEMA_VERSION)
+    _sql(
+        "UPDATE datasets.ops_proof SET dataset_id = %s WHERE normal_form_hash = %s",
+        other_id,
+        proved.normal_form_hash,
+    )
+    _sql(
+        "DELETE FROM datasets.v2_dataset WHERE dataset_id = ANY(%s)",
+        [other_id, proved.derived_id],
+    )
+    rerun = OpsProver(
+        store=store,
+        source=proved.prover.source,
+        release=proved.prover.release,
+        rules=proved.prover.rules,
+    )
+
+    assert prove_ops(rerun, [reference]) == {
+        "recipe": {"status": "held", "reason": "proof_target_moved"}
+    }
+    assert (
+        _sql(
+            "SELECT dataset_id FROM datasets.v2_dataset WHERE dataset_id = ANY(%s)",
+            [other_id, proved.derived_id],
+        )
+        == []
+    )

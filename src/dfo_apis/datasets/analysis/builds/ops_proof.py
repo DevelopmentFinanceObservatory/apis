@@ -33,7 +33,9 @@ reason, whatever proof its normal form has. `admin load-id-map` checks every rec
 `prove_ops` runs both checks over the stored recipes of a set of `ops_` ids and stores a proof
 per normal form, registering the proven definition first, since a proof names a registered
 dataset. A stored proof whose dataset row the daily delete removed is proven again, which
-registers the definition and writes the row back. The run builds nothing and publishes
+registers the definition and writes the row back when the proof names the dataset proven
+now. A stored proof naming another dataset stands, and the recipe is unproven as
+`proof_target_moved` with nothing registered, so an operator sees it. The run builds nothing and publishes
 nothing. An `ops_` id is proven when every stored recipe of its frames is proven to one
 dataset. A recipe the runner or the grouping refuses (a root rendering it does not reproduce, a
 missing, unsettled or frozen root recipe, a sum that sums nothing, a reshape refusal, or a tree,
@@ -114,6 +116,7 @@ class ProofReason(StrEnum):
     ROWS_DIFFER = "rows_differ"
     OVER_CEILING = "over_ceiling"
     TARGET_COLLIDED = "target_collided"
+    PROOF_TARGET_MOVED = "proof_target_moved"
     SEVERAL_TARGETS = "several_targets"
 
 
@@ -133,6 +136,11 @@ _REFUSALS: dict[type[Exception], ProofReason] = {
     OverCeilingError: ProofReason.OVER_CEILING,
 }
 _REFUSED = tuple(_REFUSALS)
+
+
+class _TargetMoved(Exception):
+    """The normal form's stored proof names another dataset than the one proven now, raised
+    to roll back the registration."""
 
 
 def _refusal_reason(exc: Exception) -> ProofReason:
@@ -373,21 +381,34 @@ class OpsProver:
         )
 
     def _stored(self, proof: OpsProof, structure: Proven, *, at: str) -> OpsProof | Unproven:
-        """Register the proven definition and store `proof`, in one transaction."""
+        """Register the proven definition and store `proof`, in one transaction. When the
+        normal form already has a proof, that proof stands, and the definition is registered
+        only when the proof names it: a proof naming another dataset, such as one proven under
+        other identity rules whose dataset row the daily delete removed, leaves the recipe
+        unproven as `proof_target_moved`, with nothing registered, since a stored proof is never
+        rewritten."""
         try:
             dataset_id, canonical = prepare_definition(structure.definition, rules=self.rules)
         except IdentityError:
             return Unproven(HeldReason.DEFINITION_INVALID, at=at)
-        with self.store.transaction() as tx:
-            stored = store_v2_definition(
-                tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
-            )
-            if stored is V2Stored.COLLIDED:
-                return Unproven(ProofReason.TARGET_COLLIDED, at=at)
-            if not ops_proofs.insert_proof(tx, proof):
+        try:
+            with self.store.transaction() as tx:
                 held = ops_proofs.get_proof(tx, proof.normal_form_hash)
-                assert held is not None
-                return held
+                if held is not None and held.dataset_id != dataset_id:
+                    raise _TargetMoved
+                stored = store_v2_definition(
+                    tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
+                )
+                if stored is V2Stored.COLLIDED:
+                    return Unproven(ProofReason.TARGET_COLLIDED, at=at)
+                if not ops_proofs.insert_proof(tx, proof):
+                    held = ops_proofs.get_proof(tx, proof.normal_form_hash)
+                    assert held is not None
+                    if held.dataset_id != dataset_id:
+                        raise _TargetMoved
+                    return held
+        except _TargetMoved:
+            return Unproven(ProofReason.PROOF_TARGET_MOVED, at=at)
         return proof
 
     def inputs(self, body: Mapping[str, Any]) -> Inputs | Unproven:
