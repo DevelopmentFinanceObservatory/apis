@@ -388,6 +388,7 @@ def build_and_publish(
         job=job,
         built=built,
         release_revision=served.imported_data,
+        serving_release_read_at=release_read_time(served),
     )
 
 

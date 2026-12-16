@@ -9,10 +9,10 @@
    `404 dataset_unknown` with `next` naming `POST /v2/datasets`. For `rebuild=cv_...` the
    named version must have a row of this dataset, else `404 dataset_unknown`, and a withdrawn
    or replaced one answers its `410`.
-2. Without `rebuild`, the dataset's latest version is served at once (`Served`) while the
-   dataset has no stale mark, its head is fresh (`head_is_fresh`) and the version has not
-   expired. The check writes nothing. A withdrawn or replaced latest version answers its `410`
-   while the dataset has no stale mark and its head is fresh, expired or not. Otherwise the
+2. Without `rebuild`, the dataset's latest version is served at once (`Served`) while its
+   head is fresh (`staleness.stale_reason`, the rule route 6's `stale` reads) and the version
+   has not expired. The check writes nothing. A withdrawn or replaced latest version answers
+   its `410` while the head is fresh, expired or not. Otherwise the
    dataset builds: a takedown marks stale every dataset whose latest version it withdraws, and
    a build of the same bytes is refused, observes the head, clears the mark and answers that
    `410` (`builds.publication.publish_version`), so each stale mark costs one build.
@@ -49,9 +49,8 @@ import contextvars
 import json
 import logging
 import threading
-from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Literal
 
 from dfo_apis.datasets.admission.admission import sync_estimate, within_sync_budget
@@ -68,6 +67,7 @@ from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
     legacy_build_definition,
 )
+from dfo_apis.datasets.serving.builds.staleness import stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import (
     claim_and_dispatch_job,
     dispatch_job_if_due,
@@ -77,7 +77,7 @@ from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.errors import PoolTimeoutError
-from dfo_apis.stores.database.v2_versions import Observation, Version, VersionSource
+from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.stores.specs.errors import (
     IdentityCollision,
     IdentityQuarantined,
@@ -103,12 +103,6 @@ CEILING_REQUESTS = 800
 ANONYMOUS_ROWS = 100_000
 ANONYMOUS_REQUESTS = 40
 CAPACITY_RETRY_AFTER_SECONDS = 3
-# How long a head stays fresh after its build began reading, by how a
-# source's revision is known: a DFO source, by the release, for edits made without an import,
-# and a base Data Commons or UN System source, by its refresh date or its age. A DFO
-# source is also stale once the bound release read the graph after the head's release did.
-DFO_FRESHNESS = timedelta(days=7)
-BASE_FRESHNESS = timedelta(hours=24)
 
 type Priority = Literal["foreground", "background"]
 
@@ -394,9 +388,10 @@ def _stored_state(
 ) -> Served | Version | None:
     """Step 1 and 2: the served latest version, the version a rebuild names, or `None` when
     the request builds the latest version. The serving release is read before the store
-    transaction opens, so no release binding runs while the transaction has a connection."""
+    transaction opens, so no release binding runs while the transaction has a connection
+    checked out."""
     stored_dataset(runtime, dataset_id)
-    serving_release_read_at = _serving_release_read_at(runtime)
+    serving = serving_release_read_at(runtime)
     with runtime.store.transaction() as tx:
         if rebuild is not None:
             withdrawal = v2_versions.get_withdrawal(tx, rebuild)
@@ -411,23 +406,19 @@ def _stored_state(
                 )
             return named
         dataset = v2_versions.get_dataset(tx, dataset_id)
-        if dataset is None or dataset.latest_version is None or dataset.stale_at is not None:
+        if dataset is None or dataset.latest_version is None:
             return None
         latest = v2_versions.get_version(tx, dataset.latest_version)
         if latest is None:
             return None
-        observation = (
-            None
-            if dataset.head_release_read_at is None or dataset.head_read_at is None
-            else Observation(
-                release_read_at=dataset.head_release_read_at, read_at=dataset.head_read_at
+        if (
+            stale_reason(
+                dataset,
+                v2_versions.version_sources(tx, latest.version_id),
+                serving_release_read_at=serving,
+                now=v2_versions.database_now(tx),
             )
-        )
-        if not head_is_fresh(
-            observation,
-            v2_versions.version_sources(tx, latest.version_id),
-            serving_release_read_at=serving_release_read_at,
-            now=v2_versions.database_now(tx),
+            is not None
         ):
             return None
         problem = version_problem(
@@ -440,39 +431,10 @@ def _stored_state(
         raise problem
 
 
-def head_is_fresh(
-    observation: Observation | None,
-    sources: Sequence[VersionSource],
-    *,
-    serving_release_read_at: datetime,
-    now: datetime,
-) -> bool:
-    """Whether the dataset's head, established by `observation`, may be served without a
-    build. Every source the head version read must be fresh. One known by the release is
-    fresh while the serving release (`serving_release_read_at`, when it read the graph) read
-    no later than the release the head was observed under, and within `DFO_FRESHNESS` of the
-    head's read. One known by its refresh date or its age is fresh within `BASE_FRESHNESS`.
-    A head with no observation is never fresh, and one that recorded no source is fresh for
-    `BASE_FRESHNESS`.
-
-    The observation decides, and the version row's recorded revisions do not: a build under
-    a later release that finds the same rows keeps the row as it was and moves only the
-    observation (`v2_versions.observe_head`)."""
-    if observation is None:
-        return False
-    window = BASE_FRESHNESS if not sources else DFO_FRESHNESS
-    for source in sources:
-        if source.known_by == "release":
-            if observation.release_read_at < serving_release_read_at:
-                return False
-        else:
-            window = BASE_FRESHNESS
-    return now < observation.read_at + window
-
-
-def _serving_release_read_at(runtime: DatasetsRuntime) -> datetime:
+def serving_release_read_at(runtime: DatasetsRuntime) -> datetime:
     """When the request scope's bound release, the one an inline build of this request
-    reads under, read the graph."""
+    reads under, read the graph. Routes read it before their store transaction opens, so no
+    release binding runs while the transaction has a connection checked out."""
     with runtime.request_scope():
         return release_read_time(current_release())
 
@@ -513,6 +475,7 @@ __all__ = [
     "quarantined",
     "refusal_problem",
     "request_version",
+    "serving_release_read_at",
     "store_definition",
     "stored_dataset",
 ]
