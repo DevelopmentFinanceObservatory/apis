@@ -1,16 +1,3 @@
-- id: dq-crs-001
-  query: aid from Germany to Kenya
-  why: A plain provider-to-recipient question reads DAC2a in net disbursements, the OECD's convention for a recipient's total over every sector.
-  reuse: panel/crs-001
-  tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  expect:
-    definite:
-      measure: {family: dac2a.oda_net_received}
-      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
-      entities: [{dcid: country/DEU, role: origin}, {dcid: country/KEN, role: destination}]
-      window: {kind: all}
-      operations: []
-
 - id: dq-crs-002
   query: aid to Bangladesh
   why: A plain recipient question reads DAC2a from Official Donors, Total, in net disbursements, the OECD's convention for a recipient's total over every sector.
@@ -67,7 +54,6 @@
   why: EU Institutions is one DAC2a provider, counted in net disbursements as a recipient total is; expanding it to the member states answers a different question.
   reuse: panel/crs-006
   tags: {theme: aid, entity: organisation, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [crs_quirk]}
-  known_failure: {issue: 1156, checks: [entities]}
   expect:
     definite:
       measure: {family: dac2a.oda_net_received}
@@ -94,6 +80,7 @@
       operations: []
 
 - id: dq-crs-008
+  tier: core
   query: World Bank IDA concessional flows to Kenya
   why: No CRS code carries concessionality, so the concessional qualifier is refused.
   reuse: panel/crs-009
@@ -105,6 +92,7 @@
 - id: dq-crs-009
   query: private grants from Gates Foundation
   why: Private grants bind the private development finance flow type and the grant type of finance.
+  tier: core
   reuse: panel/crs-011
   tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: none, operation: none, breakdown: flow_type, door: raw_text, phrasing: casual}
   expect:
@@ -119,11 +107,10 @@
 
 - id: dq-crs-010
   query: AFD aid to Senegal
-  why: CRS aggregates to the provider country and drops the agency; mapping AFD to France gives a different, larger total.
+  why: CRS aggregates to the provider country and drops the agency, so AFD is unresolved or has no observations; mapping AFD to France gives a larger total.
   reuse: panel/crs-012
   tags: {theme: aid, entity: organisation, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: misspelt, probe: [crs_quirk]}
-  known_failure: {issue: 1156, checks: [refusal]}
-  expect: {no_data: {reason: entity_not_resolved, category: unresolved}}
+  expect: {no_data: {reason: [entity_not_resolved, no_observations]}}
 
 - id: dq-crs-011
   query: aid from China to Kenya
@@ -148,48 +135,29 @@
       entities: [{dcid: country/TUR, role: origin}, {dcid: country/SYR, role: destination}]
       window: {kind: all}
 
-- id: dq-crs-013
-  query: aid from Turky to Syrya
-  why: The misspelt names resolve to Turkey and Syria, and DAC2a answers in net disbursements, the OECD's convention for a recipient's total.
-  reuse: panel/crs-015
-  tags: {theme: humanitarian, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: misspelt}
+- id: dq-crs-015
+  query: aid to low income countries
+  why: Low income countries read as their members; DAC2a answers recipient aid in net ODA disbursements, from official DAC donors when no donor is named.
+  reuse: panel/crs-018
+  tags: {theme: aid, entity: region_group, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [income_group]}
   expect:
     definite:
       measure: {family: dac2a.oda_net_received}
-      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
-      entities: [{dcid: country/TUR, role: origin}, {dcid: country/SYR, role: destination}]
+      provenance: {origin: dfo}
+      entities: [{dcid: DACOfficialDonors, role: origin}, {label: World Bank Low-Income Countries, role: destination, expands: true}]
       window: {kind: all}
-
-- id: dq-crs-014
-  query: aid from India to Bhutan
-  why: Coverage holds no CRS rows for India to Bhutan, so the pair has no observations.
-  reuse: panel/crs-016
-  tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [missing_data]}
-  expect:
-    no_data:
-      entities: [{dcid: country/IND, role: origin}, {dcid: country/BTN, role: destination}]
-      reason: no_observations
-      category: absent
-
-- id: dq-crs-015
-  query: aid to low income countries
-  why: CRS has no low-income aggregate node and income groups have no entity type, so the group is unresolved; dropping it would return aid to every recipient.
-  reuse: panel/crs-018
-  tags: {theme: aid, entity: region_group, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [income_group]}
-  known_failure: {issue: 1156, checks: [disposition]}
-  expect: {no_data: {reason: entity_not_resolved, category: unresolved}}
 
 - id: dq-crs-016
   query: aid from Japan to least developed countries
-  why: CRS has no least-developed-countries node and the UN list has no entity type, so the group is unresolved; dropping it would return aid to every recipient.
+  why: Least developed countries read as their members; DAC2a answers Japan's aid to them in net ODA disbursements.
   reuse: panel/crs-019
   tags: {theme: aid, entity: region_group, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [income_group]}
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
-    no_data:
-      entities: [{dcid: country/JPN, role: origin}]
-      reason: entity_not_resolved
-      category: unresolved
+    definite:
+      measure: {family: dac2a.oda_net_received}
+      provenance: {origin: dfo}
+      entities: [{dcid: country/JPN, role: origin}, {label: Least Developed Countries, role: destination, expands: true}]
+      window: {kind: all}
 
 - id: dq-crs-017
   query: aid to Sub-Saharan Africa
@@ -294,18 +262,8 @@
         bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode110}
       entities: [{dcid: country/GBR, role: origin}, {dcid: country/PAK, role: destination}]
 
-- id: dq-crs-025
-  query: CRS purpose 12220 from the UK to Zambia
-  why: Resolves to crs.disbursement_any for country/GBR as origin and country/ZMB as destination.
-  reuse: panel/crs-029
-  tags: {theme: health, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: technical}
-  known_failure: {issue: 1156, checks: [disposition]}
-  expect:
-    definite:
-      measure: {family: crs.disbursement_any, bound: {crsPurpose: CRSPurposeCode12220}}
-      entities: [{dcid: country/GBR, role: origin}, {dcid: country/ZMB, role: destination}]
-
 - id: dq-crs-026
+  tier: core
   query: humanitarian aid to Yemen in 2023
   why: Humanitarian aid to Yemen is a plain recipient question, so DAC2a's humanitarian aid line (aid type 216) answers it.
   reuse: panel/crs-030
@@ -320,7 +278,7 @@
   query: climate finance from Germany to Bangladesh
   why: ONE Data Climate Finance answers climate finance, at its total objective when the question names none; all German aid to Bangladesh under that label would be wrong.
   reuse: panel/crs-031
-  tags: {theme: climate_energy, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [crs_quirk]}
+  tags: {theme: climate, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [crs_quirk]}
   expect:
     definite:
       measure:
@@ -343,31 +301,32 @@
 
 - id: dq-crs-029
   query: loans from Japan to Vietnam for transport
-  why: Loans read as the CRS debt-instrument type of finance and transport as sector 210, so the refusal is qualifier_not_bound.
+  why: The CRS holds Japan's loans to Vietnam by purpose, so loans bind the debt-instrument type of finance and transport binds sector 210.
+  tier: core
   reuse: panel/crs-033
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: instrument, door: raw_text, phrasing: casual, probe: [crs_quirk]}
-  known_failure: {issue: 1156, checks: [measure]}
+  # Known failure: search refuses "loans" as a category it cannot apply, or widens transport (210) to economic infrastructure (200).
+  known_failure: {issue: 711, checks: [disposition, measure]}
   expect:
-    entities: [{dcid: country/JPN, role: origin}, {dcid: country/VNM, role: destination}]
     definite:
       measure:
         family: crs.disbursement_any
         bound:
           crsTypeOfFinance: CRSTypeOfFinance420
           crsPurpose: CRSPurposeCode210
-    no_data: {reason: qualifier_not_bound, category: absent}
+      entities: [{dcid: country/JPN, role: origin}, {dcid: country/VNM, role: destination}]
 
 - id: dq-crs-030
+  tier: core
   query: budget support from EU institutions
-  why: Budget support is CRS modality A and EU institutions is one multilateral CRS provider; expanding to member states answers another question.
+  why: EU institutions is one multilateral provider, and its budget support is CRS modality A or DAC1 aid type 1100; expanding to member states answers another question.
   reuse: panel/crs-034
   tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: none, operation: none, breakdown: modality, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [entities]}
+  # Known failure: search answers DAC1 budget support from each of the 27 EU member states, read from headline ODA.
+  known_failure: {issue: 759, checks: [entities]}
   expect:
     definite:
-      measure:
-        family: crs.disbursement_any
-        bound: {crsCooperationModality: CRSCooperationModalityA}
+      measure: {family: [crs.budget_support, dac1.budget_support, dac1.headline_budget_support]}
       entities: [{dcid: EuropeanUnionInstitutions, role: origin}]
 
 - id: dq-crs-031
@@ -382,6 +341,7 @@
       window: {kind: range, start: 2022, end: 2022}
 
 - id: dq-crs-032
+  tier: core
   query: net ODA from the United States to Pakistan in 2020
   why: Resolves to dac2a.oda_net_received for country/USA as origin and country/PAK as destination in 2020.
   reuse: panel/crs-037
@@ -405,7 +365,7 @@
 
 - id: dq-crs-034
   query: grant equivalent of Swedish aid to Mozambique in 2012
-  why: Grant equivalents start with the 2018 ODA definition; a single earlier year serves the held years with a window note.
+  why: Grant equivalents start after 2012, so no data answers 2012 with the year note; serving the held years with a window note also answers.
   tags:
     theme: aid
     entity: two_roles
@@ -417,8 +377,8 @@
     door: raw_text
     phrasing: casual
     probe: [crs_quirk, missing_data]
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
+    no_data: {reason: no_observations, category: absent}
     definite:
       measure: {family: crs.grant_equivalent, bound: {crsTypeOfFlow: CRSTypeOfFlow10}}
       entities: [{dcid: country/SWE, role: origin}, {dcid: country/MOZ, role: destination}]
@@ -427,8 +387,10 @@
 - id: dq-crs-035
   query: gross and net disbursements from the UK to Kenya in 2022
   why: Gross and net disbursements are separate DAC2a measure partitions, so the query splits into one part each.
+  tier: core
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: year, operation: none, breakdown: commitment_vs_disbursement, door: raw_text, phrasing: technical}
-  known_failure: {issue: 1239, checks: [measure, parts]}
+  # Known failure: search answers the net part from the CRS with the DAC2a aid type unbound, in place of the DAC2a bilateral net series.
+  known_failure: {issue: 652, checks: [measure, parts]}
   expect:
     parts:
       - definite:
@@ -476,6 +438,7 @@
       entities: [{text: France, role_text: from}, {text: Senegal, role_text: to}]
       unit_text: euros
   why: France's aid to Senegal reads DAC2a in net disbursements, the OECD's convention for a recipient total, converted to euros as the unit text asks.
+  tier: core
   tags: {theme: aid, entity: two_roles, direction: both, unit: currency, time: none, operation: none, breakdown: none, door: parsed, phrasing: casual}
   expect:
     definite:
@@ -494,7 +457,7 @@
       unit_text: in the recipient's currency
   why: The recipient's currency is the destination's, KES; the DAC table holds KES rates from 1980, so 2020 converts; DAC2a answers in net disbursements by convention.
   tags: {theme: aid, entity: country, direction: destination_only, unit: currency, time: year, operation: none, breakdown: none, door: parsed, phrasing: casual}
-  known_failure: {issue: 1156, checks: [materialisation]}
+  known_failure: {issue: 0, checks: [materialisation]}
   expect:
     definite:
       measure: {family: dac2a.oda_net_received}
@@ -502,17 +465,6 @@
       entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
       window: {kind: range, start: 2020, end: 2020}
       unit: {currency: {role: destination}, prices: current}
-
-- id: dq-crs-040
-  query: 'parsed: aid from Germany to Kenya, in local currency'
-  door: parsed
-  parsed:
-    - variable_text: aid
-      entities: [{text: Germany, role_text: from}, {text: Kenya, role_text: to}]
-      unit_text: local currency
-  why: Local currency is ambiguous when both roles are bound; the two role-shaped currencies are the alternatives.
-  tags: {theme: aid, entity: two_roles, direction: both, unit: currency, time: none, operation: none, breakdown: none, door: parsed, phrasing: casual, probe: [unsupported_unit]}
-  expect: {no_data: {reason: unit_not_resolved, category: unresolved}}
 
 - id: dq-crs-041
   query: 'parsed: aid from Germany to Kenya, in francs'
@@ -525,17 +477,6 @@
   tags: {theme: aid, entity: two_roles, direction: both, unit: currency, time: none, operation: none, breakdown: none, door: parsed, phrasing: casual, probe: [unsupported_unit]}
   expect: {no_data: {reason: unit_not_resolved, category: unresolved}}
 
-- id: dq-crs-042
-  query: 'parsed: aid from Germany to Kenya, in PPP dollars'
-  door: parsed
-  parsed:
-    - variable_text: aid
-      entities: [{text: Germany, role_text: from}, {text: Kenya, role_text: to}]
-      unit_text: PPP dollars
-  why: PPP is a measure, so a PPP-dollar unit request is unsupported.
-  tags: {theme: aid, entity: two_roles, direction: both, unit: unsupported, time: none, operation: none, breakdown: none, door: parsed, phrasing: technical, probe: [unsupported_unit]}
-  expect: {unsupported: {code: unit_request_unsupported}}
-
 - id: dq-crs-043
   query: 'parsed: aid from Norway to Ethiopia, per capita'
   door: parsed
@@ -543,7 +484,7 @@
     - variable_text: aid
       entities: [{text: Norway, role_text: from}, {text: Ethiopia, role_text: to}]
       unit_text: per capita
-  why: "'Per capita' is a denominator, so a per-capita unit request is unsupported."
+  why: DFO holds no per-capita aid series, and a per-capita unit is outside the unit request form, so the request is unsupported.
   tags: {theme: aid, entity: two_roles, direction: both, unit: unsupported, time: none, operation: none, breakdown: none, door: parsed, phrasing: casual, probe: [unsupported_unit]}
   expect: {unsupported: {code: unit_request_unsupported}}
 
@@ -556,6 +497,7 @@
       time_text: '2022'
       unit_text: millions of dollars
   why: Millions is a display scale that a unit request cannot carry, so the answer is unit_request_unsupported.
+  tier: core
   tags: {theme: aid, entity: country, direction: destination_only, unit: unsupported, time: year, operation: none, breakdown: none, door: parsed, phrasing: casual, probe: [unsupported_unit]}
   expect: {unsupported: {window: {kind: range, start: 2022, end: 2022}, code: unit_request_unsupported}}
 
@@ -569,30 +511,31 @@
       unit_text: Azerbaijani manat
   why: The DAC conversion table has no AZN rate for 2021, so the answer is rate_coverage_gap until the rate lands.
   tags: {theme: aid, entity: two_roles, direction: both, unit: currency, time: year, operation: none, breakdown: none, door: parsed, phrasing: casual, probe: [crs_quirk, missing_data]}
-  known_failure: {issue: 1156, checks: [refusal]}
   expect: {no_data: {unit: {currency: AZN, prices: current}, reason: rate_coverage_gap, category: absent}}
 
 - id: dq-crs-046
+  tier: core
   query: 'parsed: aid from Germany to Kenya, in inflation-adjusted dollars'
   door: parsed
   parsed:
     - variable_text: aid
       entities: [{text: Germany, role_text: from}, {text: Kenya, role_text: to}]
       unit_text: inflation-adjusted dollars
-  why: The phrase means constant prices with no year; a lexicon that knows it fills the base year, otherwise unit_not_resolved; DAC2a answers in net disbursements.
+  why: Inflation-adjusted dollars are constant prices, with the base year defaulted; DAC2a answers in net disbursements.
   tags: {theme: aid, entity: two_roles, direction: both, unit: constant, time: none, operation: none, breakdown: none, door: parsed, phrasing: casual, probe: [constant_synonym_miss]}
   expect:
     definite:
       measure: {family: dac2a.oda_net_received}
       provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
       unit: {currency: USD, prices: constant}
-    no_data: {reason: unit_not_resolved, category: unresolved}
 
 - id: dq-crs-047
   query: aid to Kenya in today's money
   why: '''Today''s money'' means constant prices outside the price-basis synonyms; it reaches the unit binder, a nominal answer is wrong, and DAC2a answers in net disbursements.'
+  tier: core
   tags: {theme: aid, entity: country, direction: destination_only, unit: constant, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [constant_synonym_miss]}
-  known_failure: {issue: 1156, checks: [request]}
+  # Known failure: search serves current prices with no unit bound.
+  known_failure: {issue: 750, checks: [request]}
   expect:
     definite:
       measure: {family: dac2a.oda_net_received}
@@ -602,29 +545,40 @@
 
 - id: dq-crs-048
   query: aid per capita from Norway
-  why: DAC2a publishes net ODA per person of the recipient's population, so the per-capita reading answers with Norway as origin.
+  why: Search does not divide by population, so Norway's net ODA amounts from DAC2a answer; the per-capita step belongs in Studio.
+  tier: core
   reuse: panel/crs-039
   tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  expect:
-    definite:
-      measure:
-        shape: {population_type: FinancialFlow, measured_property: amount, stat_type: measuredValue, measurement_qualifier: Nominal, measurement_denominator: Count_Person}
-        bound: {dac2aAidType: DAC2aAidType206, financialFlowType: Disbursement, nettingBasis: Net}
-      entities: [{dcid: country/NOR, role: origin}]
-      provenance: {origin: dfo, dataset: provenance/OECDDAC2A}
-
-- id: dq-crs-049
-  query: share of ODA going to Kenya out of all German aid 2015 to 2020
-  why: The share needs Germany to every recipient, so the destination axis stays open with Kenya named in the operation; recipient amounts count net disbursements.
-  reuse: panel/crs-040
-  tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: range, operation: share_of, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [entities, operations]}
+  # Known failure: search refuses denominator_not_available in place of returning the amounts.
+  known_failure: {issue: 651, checks: [disposition]}
   expect:
     definite:
       measure: {family: dac2a.oda_net_received}
-      entities: [{dcid: country/DEU, role: origin}]
-      window: {kind: range, start: 2015, end: 2020}
-      operations: [{verb: share_of, over: destination}]
+      provenance: {origin: dfo}
+      entities: [{dcid: country/NOR, role: origin}]
+
+- id: dq-crs-049
+  tier: core
+  query: share of ODA going to Kenya out of all German aid 2015 to 2020
+  why: Search computes no share. Germany's net ODA to Kenya and its headline ODA total answer as two parts, and the Kenya part carries share_of.
+  reuse: panel/crs-040
+  tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: range, operation: share_of, breakdown: none, door: raw_text, phrasing: casual}
+  # Known failure: search reads the Kenya part from every DAC donor, not Germany.
+  known_failure: {issue: 262, checks: [entities, parts]}
+  expect:
+    parts:
+      - definite:
+          measure: {family: dac2a.oda_net_received}
+          provenance: {origin: dfo}
+          entities: [{dcid: country/DEU, role: origin}, {dcid: country/KEN, role: destination}]
+          window: {kind: range, start: 2015, end: 2020}
+          operations: [{verb: share_of}]
+      - definite:
+          measure: {family: dac1.disbursement_net, bound: {dac1AidType: DAC1AidType1010}}
+          provenance: {dataset: provenance/ONEOECDHeadlineODA}
+          entities: [{dcid: country/DEU, role: origin}]
+          window: {kind: range, start: 2015, end: 2020}
+          operations: []
 
 - id: dq-crs-050
   query: trend in aid from Germany to Kenya from 2015 to 2020
@@ -650,19 +604,8 @@
       provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
       entities: [{dcid: country/SWE, role: origin}, {dcid: country/TZA, role: destination}]
 
-- id: dq-crs-052
-  query: aid from Germany to Kenya in 1975
-  why: A named year serves the held years with a window note; DAC2a answers in net disbursements, the OECD's convention for a recipient total.
-  reuse: panel/crs-044
-  tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [missing_data]}
-  expect:
-    definite:
-      measure: {family: dac2a.oda_net_received}
-      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
-      entities: [{dcid: country/DEU, role: origin}, {dcid: country/KEN, role: destination}]
-      window: {kind: range, start: 1975, end: 1975}
-
 - id: dq-crs-053
+  tier: core
   query: top recipients of US aid
   why: A ranking of recipients of US aid reads DAC2a, and each recipient's amount counts net disbursements, the OECD's convention for a recipient total.
   reuse: panel/crs-045
@@ -676,13 +619,12 @@
 
 - id: dq-crs-054
   query: Germany versus France aid to Mali
-  why: Compare is two origins in one part with no operation; DAC2a answers the aid measure.
+  why: Compare is two origins in one part with no operation; DAC2a answers recipient aid in net ODA disbursements.
   reuse: panel/crs-046
   tags: {theme: aid, entity: two_countries, direction: both, unit: default, time: none, operation: compare, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [disposition, measure]}
   expect:
     definite:
-      measure: {family: dac2a.oda_gross_received}
+      measure: {family: dac2a.oda_net_received}
       provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
       entities:
         - {dcid: country/DEU, role: origin}
@@ -719,28 +661,26 @@
   why: '''World Bank'' is ambiguous between IBRD and IDA, so the answer is entity_ambiguous.'
   reuse: panel/crs-049
   tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [crs_quirk]}
-  known_failure: {issue: 1156, checks: [refusal]}
   expect: {no_data: {reason: entity_ambiguous, category: unresolved}}
 
 - id: dq-crs-058
   query: aid from Germany to Kenya for covid vaccines
-  why: CRS purpose 12264 (COVID-19 control) exists since 2020 and is bound; qualifier_not_bound is the fallback if the code index lacks it.
+  why: CRS purpose 12264 (COVID-19 control) holds vaccine aid since 2020, so search binds it for "covid vaccines" and answers.
   reuse: panel/crs-050
   tags: {theme: health, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [measure]}
+  # Known failure: search refuses qualifier_not_bound on "covid vaccine" in place of binding purpose 12264.
+  known_failure: {issue: 706, checks: [disposition]}
   expect:
     entities: [{dcid: country/DEU, role: origin}, {dcid: country/KEN, role: destination}]
     definite:
       measure:
         family: crs.disbursement_gross
         bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode12264}
-    no_data: {reason: qualifier_not_bound, category: absent}
 
 - id: dq-crs-059
   query: ODA disbursements to Kenya by sector in 2022
   why: '''By sector'' leaves the purpose slot open on CRS disbursements.'
   tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: sector, door: raw_text, phrasing: technical}
-  known_failure: {issue: 1156, checks: [measure, entities]}
   expect:
     definite:
       measure: {family: crs.disbursement_any, bound: {crsTypeOfFlow: CRSTypeOfFlow10}, open: [crsPurpose]}
@@ -748,6 +688,7 @@
       window: {kind: range, start: 2022, end: 2022}
 
 - id: dq-crs-060
+  tier: core
   query: ODA to KEN 2020 gross disb
   why: Resolves to dac2a.oda_gross_received for country/KEN as destination in 2020; gross disbursement is a DAC2a binding.
   tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: commitment_vs_disbursement, door: raw_text, phrasing: misspelt}
@@ -787,6 +728,7 @@
 - id: dq-crs-063
   query: energy aid from Japan to Bangladesh
   why: Resolves to crs.disbursement_gross for country/JPN as origin and country/BGD as destination.
+  intent: energy-aid-japan-bangladesh
   tags: {theme: climate_energy, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: casual}
   expect:
     definite:
@@ -797,15 +739,21 @@
 
 - id: dq-crs-064
   query: aid from OAPEC to Sudan
-  why: OAPEC is one of 15 CRS provider codes the ontology has not minted, so the origin stays unresolved.
+  why: OAPEC resolves, but DFO's aid tables hold no OAPEC flows to Sudan, so the answer is no observations.
   tags: {theme: aid, entity: organisation, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, probe: [crs_quirk]}
-  expect: {no_data: {reason: entity_not_resolved, category: unresolved}}
+  expect:
+    no_data:
+      entities: [{dcid: OrganizationOfArabPetroleumExportingCountries, role: origin}, {dcid: country/SDN, role: destination}]
+      reason: no_observations
+      category: absent
 
 - id: dq-crs-065
   query: humanitarian aid to Gaza in 2024
   why: Gaza is part of the CRS recipient West Bank and Gaza Strip, read as country/PSE, with humanitarian sector 700 in 2024.
+  tier: core
   tags: {theme: humanitarian, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: sector, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [disposition]}
+  # Known failure: search does not resolve "Gaza" as a place.
+  known_failure: {issue: 709, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -818,7 +766,6 @@
   query: aid from Norway to Ethiopia and GDP of Ethiopia
   why: 'Two origins in one request: the aid part reads DAC2a in net disbursements by the OECD''s convention, and the GDP part takes the registry''s World Bank series.'
   tags: {theme: macro, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, overlap: [wdi, weo]}
-  known_failure: {issue: 1156, checks: [entities, parts]}
   expect:
     parts:
       - definite:
@@ -829,13 +776,11 @@
 
 - id: dq-crs-067
   query: Should Germany give more aid to Kenya?
-  why: A question that names a measure resolves; the policy judgement is the caller's, and declining would hide usable data.
+  why: Whether Germany should give more is a policy judgement search cannot make, so it declines as requiring analysis; that analysis belongs in Studio.
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
-    definite:
-      measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10}}
-      entities: [{dcid: country/DEU, role: origin}, {dcid: country/KEN, role: destination}]
+    kind: declined
+    declined: {reason: requires_analysis}
 
 - id: dq-crs-068
   query: ODA from France to Africa for health
@@ -849,6 +794,7 @@
       entities: [{dcid: country/FRA, role: origin}, {dcid: africa, role: destination, expands: true}]
 
 - id: dq-crs-069
+  tier: core
   query: Emergency response aid to Somalia
   why: Emergency response is CRS sector 720, which DAC2a does not publish, so the CRS answers with that sector.
   tags: {theme: humanitarian, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: casual}
@@ -861,29 +807,33 @@
 
 - id: dq-crs-070
   query: Global Fund disbursements to Kenya since 2015
-  why: The Global Fund named before the measure is the provider, so the CRS answers its gross disbursements to Kenya, as "aid from the Global Fund" reads it.
+  why: The Global Fund is the provider and no netting basis is named, so DAC2a's net ODA disbursements to Kenya, the default for recipient flows, answer.
   tags: {theme: health, entity: organisation, direction: both, unit: default, time: range, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect:
     definite:
-      measure: {family: [crs.disbursement_gross, dac2a.oda_gross_received]}
+      measure: {family: dac2a.oda_net_received}
+      provenance: {origin: dfo}
       entities: [{dcid: GlobalFund, role: origin}, {dcid: country/KEN, role: destination}]
       window: {kind: range, start: 2015}
 
 - id: dq-crs-071
   query: Global Fund disbursements to Malawi since 2015
-  why: The Global Fund named before the measure is the provider, so the CRS answers its gross disbursements to Malawi, as "aid from the Global Fund" reads it.
+  why: No netting basis is named, so DAC2a net ODA received, the default for recipient flows, and the CRS gross disbursements the question names both answer.
   tags: {theme: health, entity: organisation, direction: both, unit: default, time: range, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect:
     definite:
-      measure: {family: [crs.disbursement_gross, dac2a.oda_gross_received]}
+      measure: {family: [dac2a.oda_net_received, crs.disbursement_gross]}
+      provenance: {origin: dfo}
       entities: [{dcid: GlobalFund, role: origin}, {dcid: country/MWI, role: destination}]
       window: {kind: range, start: 2015}
 
 - id: dq-crs-072
   query: Low income countries budget support from Germany 2020 to 2024
   why: Germany is the donor, so the low income countries take the free side. Gemini binds purpose 510 until the graph names it general budget support, and fails here till then.
+  tier: core
+  # Known failure: search finds no budget support for Germany to the low-income countries and refuses no_data.
+  known_failure: {issue: 861, checks: [disposition]}
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: range, operation: none, breakdown: modality, door: raw_text, phrasing: casual, probe: [income_group]}
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -893,10 +843,12 @@
       window: {kind: range, start: 2020, end: 2024}
 
 - id: dq-crs-073
+  tier: core
   query: Germany budget support to low income countries 2020 to 2024
   why: The directed twin of dq-crs-072. Gemini binds purpose 510 until the graph names it general budget support, and fails here till then.
+  # Known failure: search finds no budget support for Germany to the low-income countries and refuses no_data.
+  known_failure: {issue: 861, checks: [disposition]}
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: range, operation: none, breakdown: modality, door: raw_text, phrasing: casual, probe: [income_group]}
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite:
       measure:

@@ -5,9 +5,10 @@ from typing import Any
 
 import pytest
 
+from dfo_apis.search.models.terms.grammar import BindingValue, GraphRef, Slot, SlotKey, SlotValue
+from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from search.eval.cases import Case, Resubmit, validate_case
 from search.eval.dataset import item_id_for_case, resubmit_identity
-from search.models import BindingValue, GraphRef, IdentityBindingValue, Slot, SlotKey, SlotValue
 
 _RESUBMIT_CASE: dict[str, Any] = {
     "id": "resubmit-tza",

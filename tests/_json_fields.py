@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 
 
 def json_fields(caplog: pytest.LogCaptureFixture, key: str) -> list[dict[str, object]]:

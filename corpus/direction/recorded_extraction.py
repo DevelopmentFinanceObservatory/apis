@@ -1,7 +1,7 @@
 """Scores the 39-query direction corpus against recorded extraction fixtures.
 
 `raw_extraction` uses recorded `Extraction.entities`; `guarded_extraction`
-passes the same entities and their variables through `_ground_roles`, which drops a
+passes the same entities and their variables through `ground_roles`, which drops a
 role with no cue, as `extract()` does. Both implement `eval_role_direction.py`'s scanner
 interface, so their accuracy difference measures the guard's effect on the
 same model output.
@@ -29,9 +29,10 @@ from functools import cache
 from pathlib import Path
 from typing import Literal
 
-import search.engine.extract as extract
-from search.engine.extract import ExtractedEntity, Extraction, _ground_roles
-from search.engine.role_text import role_axis_for_text
+import dfo_apis.search.reading.model_reads.extract as extract
+from dfo_apis.search.reading.model_reads.extract import Extraction
+from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity, ground_roles
+from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
 from tests.fixtures import HARVEST_MISS_PATH_ENV, _append_harvest_line
 from tests.fixtures.keys import fixture_key
 
@@ -87,10 +88,10 @@ def raw_extraction(query: str, entities: Sequence[tuple[str | None, str]]) -> li
 
 
 def guarded_extraction(query: str, entities: Sequence[tuple[str | None, str]]) -> list[Axis | None]:
-    """Scans recorded entities after `_ground_roles`, passing their variables as
+    """Scans recorded entities after `ground_roles`, passing their variables as
     `extract()` does."""
     recorded_extraction = _recorded_extraction(query)
-    recorded = _ground_roles(query, recorded_extraction.entities, recorded_extraction.variables)
+    recorded = ground_roles(query, recorded_extraction.entities, recorded_extraction.variables)
     return [
         _axis_for(recorded, surface) if surface is not None else None for surface, _dcid in entities
     ]

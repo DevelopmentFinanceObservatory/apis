@@ -15,6 +15,8 @@ sys.path.insert(0, str(_SCRIPT_PATH.parent))
 
 import ladder  # noqa: E402
 
+from dfo_apis.search.binding.bind import _build_universal_bind_prompt  # noqa: E402
+from dfo_apis.search.families.shape import ShapeDraft  # noqa: E402
 from promptlab.store import (  # noqa: E402
     BindRecord,
     CaptureManifest,
@@ -23,8 +25,6 @@ from promptlab.store import (  # noqa: E402
     CellStore,
     ExtractRecord,
 )
-from search.engine.bind import _build_universal_bind_prompt  # noqa: E402
-from search.engine.shape import ShapeDraft  # noqa: E402
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 

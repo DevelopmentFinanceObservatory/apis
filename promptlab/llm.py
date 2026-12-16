@@ -15,7 +15,8 @@ from typing import TypeVar
 
 from pydantic import BaseModel
 
-from search.engine.clients.llm import LLM, SupportsLLM
+from dfo_apis.search.runtime.clients.llm import LLM
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 
 _SchemaT = TypeVar("_SchemaT", bound=BaseModel)
 

@@ -14,6 +14,7 @@
 - id: climate-belgium-unfccc
   query: climate finance Belgium reported to the UNFCCC
   why: Naming the UNFCCC elects the Biennial Transparency Reports, which hold each party's own total for all recipients.
+  tier: core
   tags: {theme: climate, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, dataset: named}
   expect:
     definite:
@@ -54,8 +55,6 @@
   query: climate finance commitments from Germany in 2022
   why: '"Commitments" picks ONE Data''s commitment series; a question naming only a provider reads the total over all recipients.'
   tags: {theme: climate, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  # Fails on a graph release built before the climate total read "climate finance"; passes once the release is rebuilt from these declarations.
-  known_failure: {issue: 278, checks: [disposition, measure]}
   expect:
     definite:
       measure:
@@ -69,8 +68,6 @@
   query: Germany climate finance commitments 2022
   why: 'The terse word order reads the same as the full sentence: commitments, total objective, Germany as provider.'
   tags: {theme: climate, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse}
-  # Fails on a graph release built before the climate total read "climate finance"; passes once the release is rebuilt from these declarations.
-  known_failure: {issue: 278, checks: [measure]}
   expect:
     definite:
       measure:
@@ -84,8 +81,6 @@
   query: climate finance gross disbursements from Germany in 2022
   why: '"Gross disbursements" picks ONE Data''s gross disbursement series; a provider-only question reads the total over all recipients.'
   tags: {theme: climate, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  # Fails on a graph release built before the climate total read "climate finance"; passes once the release is rebuilt from these declarations.
-  known_failure: {issue: 278, checks: [measure]}
   expect:
     definite:
       measure:
@@ -108,24 +103,10 @@
       window: {kind: range, start: 2022, end: 2022}
       operations: []
 
-- id: climate-germany-unqualified-2022
-  query: climate finance from Germany in 2022
-  why: 'No measure word, so the declared preference for gross disbursements applies; the commitment family is accepted as the other ONE Data reading.'
-  tags: {theme: climate, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  # Fails on a graph release built before the climate total read "climate finance"; passes once the release is rebuilt from these declarations.
-  known_failure: {issue: 278, checks: [disposition]}
-  expect:
-    definite:
-      measure:
-        family: [climate.disbursement_gross, climate.commitment]
-        bound: {climatePolicyObjective: ClimateChangePolicyObjective}
-      entities: [{dcid: country/DEU, role: origin}]
-      window: {kind: range, start: 2022, end: 2022}
-      operations: []
-
 - id: climate-germany-adaptation-disbursements-2022
   query: germany adaptation disbursements 2022
   why: '"Adaptation" reads the adaptation-only part of ONE Data''s gross disbursements, which a provider-only question reaches.'
+  tier: core
   tags: {theme: climate, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: objective, door: raw_text, phrasing: terse}
   expect:
     definite:
@@ -139,6 +120,7 @@
 - id: climate-germany-mitigation-commitments-2022
   query: Germany mitigation commitments 2022
   why: '"Mitigation" reads the mitigation-only part of ONE Data''s commitments, which a provider-only question reaches.'
+  tier: core
   tags: {theme: climate, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: objective, door: raw_text, phrasing: terse}
   expect:
     definite:

@@ -7,8 +7,27 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from origin_catalogue.artifact import load_catalogue
-from origin_catalogue.catalogue import CatalogueSnapshot
+from dfo_apis.search.models.doors.request import (
+    ResolveRequest,
+)
+from dfo_apis.search.models.doors.response import (
+    RESOLVE_RESPONSE_ADAPTER,
+    DefinitePart,
+    Resolution,
+    ResolveResponse,
+)
+from dfo_apis.search.models.terms.grammar import (
+    GraphRef,
+)
+from dfo_apis.search.models.terms.statvar import (
+    StatVar,
+)
+from dfo_apis.search.models.terms.vocab import (
+    EntityRoleKey,
+    ObservationsOmissionReason,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from search.catalogue.artifact import (
     AidCounts,
     BuildInputs,
@@ -25,23 +44,12 @@ from search.catalogue.artifact import (
     publish,
     read_pointer,
 )
-from search.models import (
-    RESOLVE_RESPONSE_ADAPTER,
-    DefinitePart,
-    EntityRoleKey,
-    GraphRef,
-    ObservationsOmissionReason,
-    Resolution,
-    ResolveRequest,
-    ResolveResponse,
-    StatVar,
-)
 from tests.conftest import base_response, minimal_spec
-from tests.origin_catalogue.support import publish_sample
+from tests.data_tools.indexes.origin_catalogue.support import publish_sample
 
 
 def origin_snapshot(base: Path) -> CatalogueSnapshot:
-    """`tests.origin_catalogue.support`'s sample build, published under `base`."""
+    """`tests.data_tools.indexes.origin_catalogue.support`'s sample build, published under `base`."""
     uri = base.as_uri()
     publish_sample(uri)
     return load_catalogue(uri)

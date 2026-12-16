@@ -30,24 +30,84 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from code_index.donor_classes import table_exclusions
-from code_index.members import family_declares_roles, reports_overlapping_accounts
-from code_index.shared import get_index, get_measure_index
-from code_index.tokens import Token, tokenize, word_tokens
-from code_index.types import PartyRow, PartyWord
-from entity_resolution.types import Group, Kind, Resolved, entity_kind
-from materialise.roles import axis_for_role
-from search.engine.bind import SlotBindingDraft
-from search.engine.bind_repair import word_stated
-from search.engine.function_words import (
+from dfo_apis.search.binding.bind_repair import word_stated
+from dfo_apis.search.binding.whole_reading import (
+    WholeReading,
+    total_label,
+    whole_population,
+    whole_reading,
+)
+from dfo_apis.search.families.places.named_group import NamedGroup
+from dfo_apis.search.families.series_declarations import declared_side
+from dfo_apis.search.families.shape import (
+    ShapeDraft,
+    entities_by_role,
+    is_role_bearing,
+    required_role_names,
+    role_names_by_axis,
+)
+from dfo_apis.search.families.values.measure_election import (
+    RoleKeys,
+    declared_datasets,
+    ratio_base_axis,
+    shape_part_datasets,
+    shape_vocabulary,
+)
+from dfo_apis.search.families.values.measure_families import (
+    shape_datasets,
+    shape_family,
+    shape_five_tuple,
+)
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
+    phrases_within,
+)
+from dfo_apis.search.models.doors.request import (
+    MAX_DIRECTION_READINGS,
+)
+from dfo_apis.search.models.parts.asked import (
+    AskedReading,
+    AskedReadingKind,
+)
+from dfo_apis.search.models.spec.scope import (
+    Entry,
+)
+from dfo_apis.search.models.terms.role_kinds import entity_kind_of, role_takes
+from dfo_apis.search.models.terms.vocab import (
+    EntityRoleKey,
+)
+from dfo_apis.search.reading.matches.qualifier_lookup import CONNECTIVES
+from dfo_apis.search.reading.matches.qualifier_match import read_by_vocabulary
+from dfo_apis.search.reading.words.function_words import (
     AMOUNT_WORDS,
     DATA_WORDS,
     FLOW_VERBS,
     FUNCTION_WORDS,
 )
-from search.engine.interpret import PinnedResolved
-from search.engine.named_group import NamedGroup
-from search.engine.qualifier_match import CONNECTIVES, read_by_vocabulary
+from dfo_apis.search.reading.words.role_text import asks_members, role_contradicted
+from dfo_apis.search.render.facts.departure_fact import UndirectedRule
+from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
+from dfo_apis.search.scope.axes.region import (
+    REGION_RULE,
+    counts_oecd_region,
+    published_residuals,
+    sums_recipients,
+)
+from dfo_apis.search.scope.state import AxisRecord
+from dfo_apis.search.scope.vocabulary import REGION_MEMBERS_AND_RESIDUALS, REGION_MEMBERS_ONLY
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import PartyRow, PartyWord
+from dfo_data_tools.indexes.code_index.tokens import Token, tokenize, word_tokens
+from dfo_data_tools.indexes.code_index.views.donor_classes import table_exclusions
+from dfo_data_tools.indexes.code_index.views.members import (
+    family_declares_roles,
+    reports_overlapping_accounts,
+)
+from dfo_data_tools.indexes.entity_resolution.types import Group, Kind, Resolved, entity_kind
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+    axis_for_role,
+)
 from search.engine.region.coverage_series import holds_series, reporters_at
 from search.engine.region.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
 from search.engine.region.place_set import PlaceNode, PlaceReading, PlaceSet
@@ -57,53 +117,9 @@ from search.engine.region.whole_totals import (
     named_whole_label,
     requested_years,
 )
-from search.engine.retrieval.bound_values import (
-    RoleKeys,
-    declared_datasets,
-    phrases_within,
-    ratio_base_axis,
-    shape_datasets,
-    shape_family,
-    shape_five_tuple,
-    shape_part_datasets,
-    shape_vocabulary,
-)
-from search.engine.retrieval.whole_reading import (
-    WholeReading,
-    total_label,
-    whole_population,
-    whole_reading,
-)
-from search.engine.role_text import asks_members, role_contradicted
-from search.engine.series_declarations import declared_side
-from search.engine.shape import (
-    ShapeDraft,
-    entities_by_role,
-    is_role_bearing,
-    required_role_names,
-    role_names_by_axis,
-)
-from search.heading.departure_fact import UndirectedRule
-from search.models import (
-    MAX_DIRECTION_READINGS,
-    AskedReading,
-    AskedReadingKind,
-    EntityRoleKey,
-    Entry,
-    RoleAxis,
-)
-from search.role_kinds import entity_kind_of, role_takes
-from search.scope.region import (
-    REGION_RULE,
-    counts_oecd_region,
-    published_residuals,
-    sums_recipients,
-)
-from search.scope.state import AxisRecord
-from search.scope.vocabulary import REGION_MEMBERS_AND_RESIDUALS, REGION_MEMBERS_ONLY
 
 if TYPE_CHECKING:
-    from code_index.query import CodeIndex
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 
     # `ResolveState` has a `PlaceContext`, which has `PlaceRoles`.
     from search.engine.region.state import ResolveState
@@ -154,7 +170,7 @@ class PlaceAssignment:
     @property
     def role_keys(self) -> RoleKeys:
         """The role keys an identity minted for the shape binds these sets under and the
-        axes it leaves open, as `bound_values.entity_role_keys` reads them off a binding."""
+        axes it leaves open, as `measure_election.entity_role_keys` reads them off a binding."""
         bound = frozenset(key for key, sets in self.sets.items() if sets)
         return RoleKeys(bound=bound, open=frozenset(self.open_axes) - bound)
 
@@ -180,7 +196,7 @@ class PlaceRoles:
     # Places on each flow axis, in `place_order`. A subject-only shape leaves both empty.
     destination_dcids: list[str]
     origin_dcids: list[str]
-    # Entity dcids by the shape's declared role names, as `materialise` reads them.
+    # Entity dcids by the shape's declared role names, as `dfo_data_tools.materialise` reads them.
     resolved_entities: dict[str, list[str]]
     # Resolved dcid-role pairs on the wire's role keys. A self-flow lists one dcid twice.
     roles: list[tuple[str, EntityRoleKey]]
@@ -200,7 +216,7 @@ class PlaceRoles:
     direction_words: Mapping[str, str] = field(default_factory=dict)
     # Unfilled flow axes requested in full. After election, keep only axes the elected
     # members declare (`PlaceContext.settled`). Role keys use these axes
-    # (`bound_values.entity_role_keys`). A family that declares no role on one elects
+    # (`measure_election.entity_role_keys`). A family that declares no role on one elects
     # as if the query omitted it. Empty for a subject-only shape.
     open_axes: frozenset[RoleAxis] = frozenset()
     # Each place the request named independently, as the role key it fills and its dcid. A
@@ -268,7 +284,7 @@ def _undirected_place_axis(
     data for Norway, so DAC2a's share of the recipient's GNI reads Norway on its provider side, the
     ratio's base is not Norway's, and DAC1's share of the provider's GNI answers. While the
     axis stays open, a ratio whose datasets declare the axis whose party's total it
-    divides by (`bound_values.ratio_base_axis`) reads the place, a group too, as that
+    divides by (`measure_election.ratio_base_axis`) reads the place, a group too, as that
     party. Apply these rules to the elected shape and every alternate. Otherwise an
     alternate takes the axis the elected shape (`state.shape_draft`) assigned the place
     to, when it declares a role on that axis: an alternate reads the variable another way,
@@ -412,7 +428,7 @@ def _declares_axes(shape: ShapeDraft, axes: frozenset[RoleAxis]) -> bool:
 
     A shape the index includes declares the axes some dataset the part may answer it from
     (`shape_part_datasets`) declares in its index family (`shape_family`,
-    `code_index.members.family_declares_roles`), the test the dataset election applies,
+    `dfo_data_tools.indexes.code_index.views.members.family_declares_roles`), the test the dataset election applies,
     whichever members recall confirmed: a shape of a part naming a provider-only table lacks
     the recipient though another table of the family contains it. A family no dataset
     publishes declares the axes in its rows. Any other shape declares the axes of its
@@ -431,7 +447,7 @@ def lacks_query_axis(state: ResolveState, shape: ShapeDraft) -> bool:
     subject-only variable whose declared side (`series_declarations.declared_side`) is not
     among the query's axes, such as climate finance provided for "climate
     finance to Bangladesh". A ratio whose datasets declare the axis whose party's total
-    it divides by (`bound_values.ratio_base_axis`) lacks the query's axes when that axis is
+    it divides by (`measure_election.ratio_base_axis`) lacks the query's axes when that axis is
     not among them, as DAC2a's ODA as a share of the recipient's GNI does for "ODA as a
     share of GNI from Norway", which asks for Norway's GNI. It could not place the query's places, or its
     answer could not run the operation, so admissibility refuses it `role_incompatible`
@@ -461,7 +477,7 @@ def without_unasked_axes(
     A shape's unasked axes are the flow axes it declares a role on (`_declares_axes`) beyond
     those the query needs (`query_role_axes`) or asks every member of (`state.open_axes`). A
     shape leaves when another declares a proper subset of its unasked axes and reads every
-    query phrase it reads (`phrases_read`, compared by `bound_values.phrases_within`). "Aid
+    query phrase it reads (`phrases_read`, compared by `walked_members.phrases_within`). "Aid
     from Japan" leaves DAC2a and CRS disbursements, which publish recipients, for DAC1's
     provider totals, since all three read "aid" alike, while "imputed multilateral ODA from
     Germany" keeps DAC2a's imputed table, whose "imputed" DAC1 does not read.
@@ -745,7 +761,7 @@ def place_set_kinds(
     admits: Callable[[EntityRoleKey, str], bool],
     index: CodeIndex,
 ) -> frozenset[Kind | None]:
-    """The entity kinds (`entity_resolution.types.Entity.kind`) of every reading
+    """The entity kinds (`dfo_data_tools.indexes.entity_resolution.types.Entity.kind`) of every reading
     `place_set` can settle to on `roles` (`choice`, from `set_choices`), `None` for one
     nothing states.
 
@@ -874,7 +890,7 @@ def _held_party_words(
     named places `assignment` gives it.
 
     A word names its party on a role-bearing shape when every dataset the shape answers from
-    (`bound_values.declared_datasets`) declares it for the shape's measured property, the
+    (`measure_election.declared_datasets`) declares it for the shape's measured property, the
     named places fill the axes of its `where` with parties of the kind it names
     (`_fills_with_kind`), intake read the party's place set (`ResolveState.party_sets`), and
     the shape declares the word's axis and no place fills it there, an undirected one
@@ -1156,7 +1172,7 @@ def _named_wholes(
     (`phase_intake._phase_check_entities`).
 
     A side that has one population alone reads it whole where every dataset the shape
-    answers from (`bound_values.declared_datasets`) marks it whole
+    answers from (`measure_election.declared_datasets`) marks it whole
     (`whole_reading.whole_population`), and the assignment includes that reading
     (`PlaceAssignment.whole`). It is a label: the side binds the same parties either way. The
     Spec reads it again over its window (`spec_build.answer_identity`), as a resubmit of
@@ -1224,7 +1240,7 @@ def _named_wholes(
 def official_members(dcids: tuple[str, ...], *, datasets: Sequence[str]) -> tuple[str, ...]:
     """`dcids`, a whole population's parties, less each that every one of `datasets`
     publishing it excludes from each of its variables
-    (`code_index.donor_classes.table_exclusions`), where some of the population is left: on
+    (`dfo_data_tools.indexes.code_index.views.donor_classes.table_exclusions`), where some of the population is left: on
     DAC2a the private providers' total leaves `"all donors"`, which then reads the official providers'
     total. A population every party of which is excluded keeps them all, and binds as a named
     party with no data."""
@@ -1274,7 +1290,7 @@ def whole_total_candidates(
 
     The candidates read no binding and no coverage, so the role keys each gives are fixed
     before any binding is settled under them. A side offers a total where every dataset the
-    shape answers from (`bound_values.declared_datasets`) reads its parties whole over the
+    shape answers from (`measure_election.declared_datasets`) reads its parties whole over the
     part's period (`whole_reading.whole_reading`), or serves it as the side's containing
     total (`whole_totals.containing_reading`: DAC1's DAC countries' total), the shape
     declares a role on that side, and `assignment` leaves it unnamed. Each side the part totals (`totalled_axes`) offers

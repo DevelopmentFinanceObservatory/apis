@@ -29,10 +29,18 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 
-from code_index.shared import get_index
-from search.engine.bind import SlotBindingDraft, slot_label, sole_option_properties
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.binding.bind import slot_label, sole_option_properties
+from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values.measure_election import without_values
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
+from dfo_apis.search.models.spec.trace import ResolvedQualifier
+from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.materialise.results import BoundValuesUnrealisable
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.region.materialise_step import Departed
 from search.engine.region.phase_election import _settle_sole_options
 from search.engine.region.promote_state import _PromoteState
@@ -45,11 +53,6 @@ from search.engine.region.state import (
     with_requirement,
 )
 from search.engine.region.value_labels import named_values
-from search.engine.retrieval.bound_values import without_values
-from search.engine.retrieval.retrieve import BoundValuesUnrealisable
-from search.engine.shape import ShapeDraft, SlotKeyDraft
-from search.heading.departure_fact import DepartureFact
-from search.models import GraphRef, ResolvedQualifier, Warning
 
 
 def unbind_unrealisable(state: ResolveState, unrealisable: BoundValuesUnrealisable) -> None:

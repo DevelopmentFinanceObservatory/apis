@@ -84,7 +84,12 @@ def _render_in_child(rows: int, format_name: str, result_queue: multiprocessing.
 
     Import the writer in the child so each process measures its own import and write cost.
     """
-    from materialise.formats import Rendering, write_csv, write_excel, write_parquet
+    from dfo_data_tools.materialise.output.formats import (
+        Rendering,
+        write_csv,
+        write_excel,
+        write_parquet,
+    )
 
     writers = {"csv": write_csv, "xlsx": write_excel, "parquet": write_parquet}
     writer = writers[format_name]
@@ -144,7 +149,7 @@ def main() -> None:
     args = parser.parse_args()
     row_counts = tuple(args.rows) if args.rows else ROW_COUNTS
 
-    from materialise.formats import EXCEL_MAX_ROWS
+    from dfo_data_tools.materialise.output.formats import EXCEL_MAX_ROWS
 
     results = []
     header = f"{'rows':>12}  {'format':<8}  {'peak RSS (MB)':>14}  {'wall (s)':>9}  {'bytes':>12}"

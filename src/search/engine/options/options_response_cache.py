@@ -39,7 +39,7 @@ the conversion catalogue the request bound (`ConversionCatalogue.revision`), who
 currency map decides which facets each place offers (`options.surface._in_national_currency`),
 so a reload that changes the map never serves options built under the old one.
 The key has the read identity of the population's reader too
-(`origin_catalogue.read_identity.ReadIdentity`), as the options population memo's key does:
+(`dfo_data_tools.indexes.binding.read_identity.ReadIdentity`), as the options population memo's key does:
 a release serving the same views from another import keeps the coverage cache key and can
 turn the catalogue's walk table off, which changes the members a walk finds.
 
@@ -81,13 +81,18 @@ from typing import cast
 
 import rfc8785
 
-import search.engine.config as config  # module-attribute access for runtime-resolved values
-from dfo_platform.single_flight_cache import SingleFlightCache
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider
-from materialise.roles import RoleAxis
-from origin_catalogue import Catalogue
-from origin_catalogue.read_identity import ReadIdentity
-from search.engine.degraded_reads import recording_degraded_reads
+import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
+from dfo_apis.search.models.doors.options_door import OptionsRequest
+from dfo_apis.search.models.terms.identity import IdentityFacetValueNationalCurrency
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
+from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.options.population_memo import _population_key
 from search.engine.options.resolve import ResolvedOptionsTarget
 from search.engine.options.surface import (
@@ -96,9 +101,6 @@ from search.engine.options.surface import (
     _directional_bound,
     _entities_with_role,
 )
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.models import IdentityFacetValueNationalCurrency, OptionsRequest
-from series_coverage.shared import CoverageSnapshot
 
 # ---------------------------------------------------------------------------
 # The response cache's key
@@ -134,7 +136,7 @@ def _directional_key_component(
     the read lists under, the opposite axis's bound-entity set and any
     population a composite reads, exactly as `options.surface.
     _directional_bound` computes it for `_directional_options_set`'s
-    `series_coverage.CoverageIndex.open_axis` lookup -- reused rather
+    `dfo_data_tools.indexes.series_coverage.index.CoverageIndex.open_axis` lookup -- reused rather
     than re-derived so this can never drift from what the surface half
     filters by. Keyed by coverage's `"donor"`/"recipient" label
     rather than the axis's declared role property name: an internal cache
@@ -323,12 +325,12 @@ class OptionsResponseCache:
 
     def stats(self) -> Mapping[str, int]:
         """Hit/miss/eviction counters plus the current entry count, for the
-        `graph_generation` provider to read on registration (elsewhere)."""
+        `dfo_data_tools.platform.generation` provider to read on registration (elsewhere)."""
         return self._cache.stats()
 
     def clear(self) -> None:
         """Drops every stored entry and every in-flight task's
-        bookkeeping (never the task itself). Called by the `graph_generation`
+        bookkeeping (never the task itself). Called by the `dfo_data_tools.platform.generation`
         provider on a token change once this cache is registered (elsewhere).
         A task already running keeps running to completion regardless. It
         still shields every caller still awaiting it, and its eventual

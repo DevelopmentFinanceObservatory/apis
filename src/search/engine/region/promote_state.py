@@ -8,59 +8,85 @@ import dataclasses
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
-from code_index.query import IndexFamily
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from materialise import GraphReader
-from materialise.facets import FacetSelection
-from materialise.rate_tables import RateTableCache
-from search.engine.bind import SlotBindingDraft
-from search.engine.clients.graph import EngineGraphClient
-from search.engine.clients.sdmx import EngineSdmxClient
-from search.engine.departures import WarningKey, warning_key
-from search.engine.extract import DateRequest
-from search.engine.place import ConsultedPresence
-from search.engine.region.convertibility import UnitCoverage
-from search.engine.region.place_context import PlaceContext
-from search.engine.region.result import FacetAxisFilter
-from search.engine.retrieval.bound_values import (
+from dfo_apis.search.families.places.place import ConsultedPresence
+from dfo_apis.search.families.series.facts import FiveTuple
+from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.bound_values import (
+    RoleClassWalks,
+)
+from dfo_apis.search.families.values.measure_election import (
+    OptionServedFact,
+)
+from dfo_apis.search.families.values.measure_families import (
     MeasurePartition,
     OpenAxisFact,
-    OptionServedFact,
-    RoleClassWalks,
+)
+from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.families.values.walked_members import (
     WalkedMembers,
 )
-from search.engine.retrieval.facts import FiveTuple
-from search.engine.retrieval.read_plan import ReadPlan
-from search.engine.retrieval.retrieve import (
+from dfo_apis.search.models.doors.request import (
+    ResubmitIdentityPayload,
+)
+from dfo_apis.search.models.parts.envelope import (
+    Warning,
+)
+from dfo_apis.search.models.spec.coverage import (
+    Coverage,
+    Headline,
+)
+from dfo_apis.search.models.spec.observations import (
+    SpecObservations,
+)
+from dfo_apis.search.models.spec.options import (
+    EntityOptions,
+    SlotOptions,
+)
+from dfo_apis.search.models.spec.spec import (
+    Spec,
+)
+from dfo_apis.search.models.terms.entity import (
+    Entity,
+)
+from dfo_apis.search.models.terms.grammar import (
+    ProvenanceRef,
+    Shape,
+    Slot,
+)
+from dfo_apis.search.models.terms.statvar import (
+    StatVar,
+)
+from dfo_apis.search.models.terms.vocab import (
+    FacetBasis,
+)
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.reading.words.unit_text import RequestBasis
+from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.materialise.results import (
     Materialised,
     MaterialisedCandidates,
     NoDataDraft,
     UnsupportedDraft,
 )
-from search.engine.shape import ShapeDraft
+from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
+from dfo_apis.search.retrieval.units.departures import WarningKey, warning_key
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.facets.selection import FacetSelection
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from search.engine.region.convertibility import UnitCoverage
+from search.engine.region.place_context import PlaceContext
+from search.engine.region.result import FacetAxisFilter
 from search.engine.spec_build import RoleAxisFactInput
-from search.engine.unit.bind import RequestBasis
-from search.heading.departure_fact import DepartureFact
-from search.models import (
-    Coverage,
-    Entity,
-    EntityOptions,
-    FacetBasis,
-    Headline,
-    ProvenanceRef,
-    ResubmitIdentityPayload,
-    Shape,
-    Slot,
-    SlotOptions,
-    Spec,
-    SpecObservations,
-    StatVar,
-    Warning,
-)
-from series_coverage.shared import CoverageSnapshot
 
 if TYPE_CHECKING:
     # TYPE_CHECKING avoids the runtime cycle through options.population and resubmit_promote.
+    from dfo_apis.search.families.series.member_facts import MemberFacts
+    from dfo_apis.search.scope.composite import CompositeMint
     from search.engine.options.population_memo import OptionsPopulationMemo
     from search.engine.region.option_coverage import RoleServedFilter
 
@@ -72,8 +98,6 @@ if TYPE_CHECKING:
     from search.engine.region.related_read import PendingRelated
     from search.engine.region.requirements import Judgement
     from search.engine.region.state import Requirement
-    from search.engine.retrieval.member_facts import MemberFacts
-    from search.scope.composite import CompositeMint
 
 
 @dataclasses.dataclass(slots=True, kw_only=True)

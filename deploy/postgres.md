@@ -25,10 +25,10 @@ reaches those roles and the migrations that grant against them.
 | `DATASET_STORE_MIGRATOR_DB_USER`         | none        | migrator role                                                                                      |
 | `DATASET_STORE_MIGRATOR_DB_PASSWORD`     | none        | migrator role                                                                                      |
 
-`python -m dataset_store.migrate` reads the migrator vars, plus
+`python -m dfo_apis.stores.database.migrate` reads the migrator vars, plus
 `DATASET_STORE_RUNTIME_DB_USER`. Migrations grant the runtime role its
 privileges, so the runtime user's name has to be available even though
-migrations never authenticate as it. `python -m dataset_store.smoke` reads the
+migrations never authenticate as it. `python -m dfo_apis.stores.database.smoke` reads the
 runtime vars, connecting over IAM auth once
 `DATASET_STORE_INSTANCE_CONNECTION_NAME` is set, or plain TCP with
 `DATASET_STORE_RUNTIME_DB_PASSWORD` otherwise. See `.env.example` for the
@@ -43,13 +43,13 @@ register door (`POST /api/datasets/register`) and mint door
 (`POST /api/datasets`) alongside Search on the deployed service. The register
 door's lifespan builds a live registry over `dataset_store.shared_pool()`, so
 turning this on requires `DATASET_STORE_RUNTIME_DB_USER` (and the migrations
-under `src/dataset_store/migrations/`) to already be provisioned.
+under `src/dfo_apis/stores/database/migrations/`) to already be provisioned.
 
 The mint door's own lifespan additionally requires `DATASETS_GRAPH_BASE_URL`,
 `DATASETS_SDMX_BASE_URL`, `DATASETS_ARTIFACT_BUCKET_WORKING`, and
 `DATASETS_ARTIFACT_BUCKET_PINNED` to be set. It builds its own
 `GraphClient`/`SdmxClient`/`LiveArtifactStore` from them, with no safe
-default for any of the four (see `datasets_api.config.DatasetsSettings`).
+default for any of the four (see `dfo_apis.datasets.runtime.config.DatasetsSettings`).
 `DATASETS_GRAPH_TOKEN` is optional, sent as `x-graph-token` to the graph and
 SDMX endpoints (same WAF rationale as Search's own `SEARCH_GRAPH_TOKEN`).
 
@@ -59,7 +59,7 @@ and the Presentation components door: a bare `http` or `https` origin such as
 three refuses to start without it. The Presentation frames door does not read
 it. `DFO_SITE_DATASET_LINKS` (default `false`) is optional and adds the
 website's dataset page to standalone dataset bundles
-(see `dfo_platform.config.PublicSiteSettings`).
+(see `dfo_data_tools.platform.runtime.config.PublicSiteSettings`).
 
 A deployment that hasn't provisioned every one of these must leave
 `DFO_DATASETS_SURFACE` off, or the service fails to serve any request once
@@ -82,7 +82,7 @@ empty, the service starts and both refuse every caller with
 
 `DFO_CALLER_PRINCIPAL` and `DFO_CALLER_HMAC_KEY` are optional secrets with no
 safe default. The pin door names a caller without the pin grant by them
-(`dfo_platform.caller.resolve_caller`). `DFO_CALLER_PRINCIPAL` must equal the
+(`dfo_data_tools.platform.wire.caller.resolve_caller`). `DFO_CALLER_PRINCIPAL` must equal the
 website's `DFO_CALLER_PRINCIPAL`, which vouches for the `x-dfo-caller` it
 sends, and `DFO_CALLER_HMAC_KEY` must equal the website's `CALLER_HMAC_KEY`, so
 both name a client by one key. Unset, the service starts, and an open pin
@@ -92,7 +92,7 @@ proxies in front of this service append after the client's.
 `DATASETS_PIN_DAILY_ALLOWANCE` (default `100`), `DATASETS_PIN_OPEN_DAILY_MAX`
 (default `2000`), `DATASETS_SHARE_DAILY_ALLOWANCE` (default `250`) and
 `DATASETS_CARD_DAILY_ALLOWANCE` (default `500`) bound what such callers write
-(`src/datasets_api/README.md`).
+(`src/dfo_apis/datasets/README.md`).
 
 Caller allowances live in `datasets.caller_allowance`, which migration
 `0039_caller_allowance.sql` creates. The pin door writes it as the datasets
@@ -181,8 +181,8 @@ bastion, or Cloud NAT path into the VPC, so it isn't reachable from a laptop.
 
 ## Running migrations
 
-`just migrate` runs `python -m dataset_store.migrate up`, applying every
-`*.sql` file under `src/dataset_store/migrations/` that isn't already
+`just migrate` runs `python -m dfo_apis.stores.database.migrate up`, applying every
+`*.sql` file under `src/dfo_apis/stores/database/migrations/` that isn't already
 recorded, in filename order. Migrations are forward-only. Fix a bad one by
 writing a new migration, not by rolling back. Against a local throwaway
 container (see Local development above), that command is the whole
@@ -195,10 +195,10 @@ direct VPC egress (network `dfo-dev-apis-psc`, subnet
 `dfo-dev-apis-psc-subnet`, mode `PRIVATE_RANGES_ONLY`), connecting over
 plain TCP to `10.100.3.2:5432`:
 
-| Job                            | Command                                   | Database       | Migrator role                                   |
-| ------------------------------ | ----------------------------------------- | -------------- | ----------------------------------------------- |
-| `dfo-dev-datasets-migrate`     | `python -m dataset_store.migrate up`      | `datasets`     | `BUILT_IN` user `dfo-dev-datasets-migrator`     |
-| `dfo-dev-presentation-migrate` | `python -m presentation_store.migrate up` | `presentation` | `BUILT_IN` user `dfo-dev-presentation-migrator` |
+| Job                            | Command                                         | Database       | Migrator role                                   |
+| ------------------------------ | ----------------------------------------------- | -------------- | ----------------------------------------------- |
+| `dfo-dev-datasets-migrate`     | `python -m dfo_apis.stores.database.migrate up` | `datasets`     | `BUILT_IN` user `dfo-dev-datasets-migrator`     |
+| `dfo-dev-presentation-migrate` | `python -m dfo_apis.presentation.store.migrate up`       | `presentation` | `BUILT_IN` user `dfo-dev-presentation-migrator` |
 
 Each runs the same image as the service, entrypoint overridden to its own
 command above. Each job's service account holds
@@ -210,7 +210,7 @@ above, immediately after it builds and pushes the SHA-tagged image and
 before it moves the Cloud Run service onto that image: `gcloud run jobs update --image` points a job at the new image (both jobs' Terraform
 definitions carry `ignore_changes` on the container image, so this doesn't
 read as drift), then `gcloud run jobs execute --wait` runs it to
-completion. `dataset_store.migrate` and `presentation_store.migrate` apply
+completion. `dfo_apis.stores.database.migrate` and `dfo_apis.presentation.store.migrate` apply
 only migrations not already recorded and exit 0 reporting nothing to apply
 otherwise, so running both jobs on every deploy is safe whether or not the
 new image carries a migration. A failed job run stops the workflow before
@@ -284,13 +284,13 @@ run from anything on the `apis` network. Both migration jobs bypass this path
 and address the PSC endpoint directly over plain TCP. Neither uses the Cloud
 SQL Python Connector, so a working migration run says nothing about it. The
 runtime service account's IAM login through the connector has not been
-exercised from the deployed service. `python -m dataset_store.smoke` against a
+exercised from the deployed service. `python -m dfo_apis.stores.database.smoke` against a
 live deployment is the next step to confirm it.
 
 ## Smoke check
 
 ```bash
-python -m dataset_store.smoke
+python -m dfo_apis.stores.database.smoke
 # or
 just dataset-store-smoke
 ```
@@ -307,7 +307,7 @@ same shared `dfo-dev-platform-postgres` instance. It is a distinct tenant from
 Postgres roles (an IAM-authenticated runtime role and a password-authenticated
 migrator role), the same division `datasets` already has. This repo owns the
 code that reaches those roles and the migrations under
-`src/presentation_store/migrations/`.
+`src/dfo_apis/presentation/store/migrations/`.
 
 ## Environment variables
 
@@ -324,27 +324,27 @@ family, mirroring `ConnectionSettings.from_env()` above field-for-field:
 ## Running migrations
 
 ```bash
-python -m presentation_store.migrate up
+python -m dfo_apis.presentation.store.migrate up
 # or
 just migrate-presentation
 ```
 
-`presentation_store.migrate.main` reuses `dataset_store.migrate.apply_pending`
+`dfo_apis.presentation.store.migrate.main` reuses `dfo_apis.stores.database.migrate.apply_pending`
 directly, with no separate copy of it, parameterised with this package's own
-`PresentationStoreSettings`, `src/presentation_store/migrations/`,
+`PresentationStoreSettings`, `src/dfo_apis/presentation/store/migrations/`,
 `bookkeeping_schema="presentation"`, and
 `bookkeeping_table="presentation.presentation_store_schema_migrations"` so its
 own applied-migrations ledger lives in its own schema, never in
 `datasets.schema_migrations`. It is a distinct entrypoint from
-`python -m dataset_store.migrate`, which connects to the `datasets` database
+`python -m dfo_apis.stores.database.migrate`, which connects to the `datasets` database
 and applies `dataset_store/migrations/` regardless of which bookkeeping table
 it's pointed at. Every migration file under
-`src/presentation_store/migrations/` is forward-only, applied in filename
+`src/dfo_apis/presentation/store/migrations/` is forward-only, applied in filename
 order, the same discipline `dataset_store`'s own migrations follow. Reads the
 `PRESENTATION_STORE_MIGRATOR_DB_USER`/`PRESENTATION_STORE_MIGRATOR_DB_PASSWORD`
 migrator credentials and `PRESENTATION_STORE_RUNTIME_DB_USER` (migrations
 grant the runtime role its privileges, never authenticating as it), the same
-division `dataset_store.migrate` draws for its own `DATASET_STORE_*` family.
+division `dfo_apis.stores.database.migrate` draws for its own `DATASET_STORE_*` family.
 
 Against the real dev instance, migrations run through the
 `dfo-dev-presentation-migrate` Cloud Run Job, alongside
@@ -353,7 +353,7 @@ description in the `dataset_store` section above. Both jobs run the same way,
 and the Deploy dev workflow drives both on every deploy. To run this job
 outside a deploy, follow "Running a migration outside a deploy" above,
 swapping in `dfo-dev-presentation-migrate` and
-`python -m presentation_store.migrate up`.
+`python -m dfo_apis.presentation.store.migrate up`.
 
 ## Connection budget
 
@@ -365,9 +365,9 @@ is a fourth tenant on that same budget, alongside `website`, `datasets`, and
 
 A presentation-enabled deployable holds TWO connection pools at once, not
 one: `LiveFrameStore` resolves a frame by reading `datasets`' version/artifact
-tables through the `dataset_store` persistence layer (`dataset_store.snapshot`), so
+tables through the `dataset_store` persistence layer (`dfo_apis.stores.dataset_records.snapshot`), so
 any process that mounts the presentation surface also opens a
-`dataset_store.shared_pool()` alongside its own `presentation_store.shared_pool()`.
+`dataset_store.shared_pool()` alongside its own `dfo_apis.presentation.store.provider.shared_pool()`.
 Per instance the dataset store pool is 10 (`DATASET_STORE_POOL_SIZE`) and the
 presentation store pool is 2 (`PRESENTATION_STORE_POOL_SIZE`), 12 connections
 together, multiplied by the `dfo-dev-apis` Cloud Run service's own maximum

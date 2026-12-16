@@ -4,7 +4,9 @@ on:
   pull_request:
     branches: [dev, main]
     paths:
-      - "packages/dfo-data-tools/src/materialise/**"
+      - "packages/dfo-data-tools/src/dfo_data_tools/materialise/**"
+      - "packages/dfo-data-tools/src/dfo_data_tools/indexes/source_facts/**"
+      - "packages/dfo-data-tools/src/dfo_data_tools/platform/vocabulary/declared_roles.py"
       - "scripts/bundle_round_trip.R"
       - "scripts/generate_sample_bundle.py"
       - ".github/workflows/bundle-round-trip.yml"
@@ -21,7 +23,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Same extras `ci.yml`'s test job syncs with -- `materialise` (this job's
+  # Same extras `ci.yml`'s test job syncs with -- `dfo_data_tools.materialise` (this job's
   # only import) lives under `datasets`, but syncing identically to the main
   # suite keeps this job's environment interchangeable with the others.
   UV_SYNC_ARGS: --frozen --extra engine --extra eval --extra datasets --extra graph

@@ -12,57 +12,72 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Literal, Protocol, assert_never, get_args
 
-from code_index.composites import provenance_account
-from code_index.labels import PRICE_BASIS_AXIS, PricesKind
-from code_index.shared import get_index
-from materialise.errors import FacetBindingUnsupportedError
-from materialise.facets import nominal_currency
-from materialise.national_currency import NationalCurrencyHold
-from origin_catalogue import UnitHold, UnitRefHold
-from search.engine.clients.graph import Facet
-from search.engine.errors import EngineInfraError
-from search.engine.extract import DateRequest
-from search.engine.region.equivalent_series import CLUSTER_BY_MEMBER
-from search.engine.region.result import FacetAxisFilter
-from search.engine.retrieval.coverage import (
-    answer_coverage,
-    answer_headline,
-    citable_source_ids,
-)
-from search.engine.retrieval.elected_dataset import provenance_axis
-from search.engine.retrieval.held_back import contained_kinds, held_runs
-from search.engine.retrieval.read_plan import (
-    BulkPlan,
-    PairPlan,
-    facets_served,
-    opted_in,
-    populated_members,
-    series_facets,
-)
-from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.engine.unit.lexicon import CURRENCY_DISPLAY_NAMES
-from search.models import (
+from dfo_apis.search.families.series.equivalent_series import CLUSTER_BY_MEMBER
+from dfo_apis.search.models.spec.coverage import (
     Coverage,
-    FacetAxis,
-    FacetBasis,
     Headline,
+)
+from dfo_apis.search.models.spec.observations import (
+    SeriesFacetRef,
+)
+from dfo_apis.search.models.spec.resolved_facts import (
+    ResolvedFacet,
+)
+from dfo_apis.search.models.terms.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityFacetBinding,
     IdentityFacetValueAbsent,
     IdentityFacetValueNationalCurrency,
     IdentityUnitRequest,
-    ResolvedFacet,
-    SeriesFacetRef,
 )
-from search.observations import CURRENCY_DCID_PREFIX, currency_unit_ref, series_facet_map
+from dfo_apis.search.models.terms.vocab import (
+    FacetAxis,
+    FacetBasis,
+)
+from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.reading.words.unit_lexicon import CURRENCY_DISPLAY_NAMES
+from dfo_apis.search.render.observations import (
+    CURRENCY_DCID_PREFIX,
+    currency_unit_ref,
+    series_facet_map,
+)
+from dfo_apis.search.retrieval.plans.coverage import (
+    answer_coverage,
+    answer_headline,
+    citable_source_ids,
+)
+from dfo_apis.search.retrieval.plans.elected_dataset import provenance_axis
+from dfo_apis.search.retrieval.plans.held_back import contained_kinds, held_runs
+from dfo_apis.search.retrieval.plans.plan_kinds import (
+    BulkPlan,
+    PairPlan,
+    populated_members,
+)
+from dfo_apis.search.retrieval.plans.read_plan import (
+    facets_served,
+    opted_in,
+    series_facets,
+)
+from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
+from dfo_apis.search.runtime.errors import EngineInfraError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.indexes.code_index.model.composites import provenance_account
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
+from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import UnitHold, UnitRefHold
+from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
+from dfo_data_tools.materialise.facets.candidates import nominal_currency
+from dfo_data_tools.materialise.facets.national_currency import NationalCurrencyHold
+from dfo_data_tools.materialise.vocabulary.errors import FacetBindingUnsupportedError
+from search.engine.region.result import FacetAxisFilter
 
 if TYPE_CHECKING:
-    from search.engine.retrieval.member_facts import MemberFacts
-    from search.engine.retrieval.read_plan import ReadPlan
-    from search.engine.retrieval.retrieve import Materialised
-    from search.engine.unit.refs import UnitPrices
-    from series_coverage.index import CoverageIndex
+    from dfo_apis.search.families.series.member_facts import MemberFacts
+    from dfo_apis.search.retrieval.materialise.results import Materialised
+    from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
+    from dfo_apis.search.retrieval.units.unit_refs import UnitPrices
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 
 
 _SUBJECT_ROLE: Final = "observationAbout"
@@ -80,7 +95,7 @@ def binding_admits_value(
     value: str | None,
 ) -> bool:
     """Whether a posted facet binding admits a facet whose axis value is `value`
-    (`materialise.facet_axis_value`, `None` when the facet declares none).
+    (`dfo_data_tools.materialise.facets.facets.facet_axis_value`, `None` when the facet declares none).
 
     A ref admits an equal value and a set any member. A null ref admits a facet that
     declares no value on the axis. Materialise's `select_facet` matches a bound ref by the
@@ -133,7 +148,7 @@ def _bulk_candidate_facet_map(
 ) -> dict[str, SeriesFacetRef]:
     """Build the sparse facet map of `candidate`'s axis refs (`candidate_facet_refs`). The
     provenance axis takes its label, source and Data Commons from the origin catalogue, else
-    its label from `labels`. Other axes take `labels` (`search.observations.series_facet_map`).
+    its label from `labels`. Other axes take `labels` (`dfo_apis.search.render.observations.series_facet_map`).
     """
     return series_facet_map(candidate_facet_refs(candidate), labels)
 
@@ -150,7 +165,7 @@ def _resolved_facets(
 
     Omit an axis absent from every group. If every group has the same ref, report it with
     the first group's label, source and Data Commons metadata. A shared provenance also
-    reports the datasets' account (`code_index.composites.provenance_account`). Different
+    reports the datasets' account (`dfo_data_tools.indexes.code_index.model.composites.provenance_account`). Different
     refs or a group missing the axis give `selection="per_series"`, with neither ref nor
     label. On the unit axis, `refs` then lists distinct units in first-seen order.
 
@@ -561,7 +576,7 @@ def unit_binding_unheld(
     """The refusal of a national-currency unit binding on a role other than
     `observationAbout`: the filter keeps each place's facets in that place's currency, and a
     Datasets mint serves the binding at its subject places alone
-    (`materialise.national_currency.narrow_to_currencies`). None for any other binding."""
+    (`dfo_data_tools.materialise.facets.national_currency.narrow_to_currencies`). None for any other binding."""
     if (
         not isinstance(binding, IdentityFacetValueNationalCurrency)
         or binding.national_currency.role == _SUBJECT_ROLE
@@ -578,7 +593,7 @@ def unit_binding_unheld(
 def national_currency_unservable(plan: ReadPlan | None) -> FacetBindingUnsupportedError | None:
     """The refusal of an answer whose unit binds each place's national currency and whose
     read plan the binding cannot serve, as a mint refuses a group binding it
-    (`materialise.pipeline`): a role-bearing read, one over a default place scope, or one
+    (`dfo_data_tools.materialise.run.pipeline`): a role-bearing read, one over a default place scope, or one
     resolving to several variables. A mint counts the definition's resolved members before
     any facet narrows them, so a plan reads every member it was built over (`members`),
     even if facet filtering left fewer members. None for a plan the binding serves, or no plan."""

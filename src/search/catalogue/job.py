@@ -87,7 +87,28 @@ from typing import TYPE_CHECKING, Final, Protocol
 from pydantic import Field
 from pydantic_settings import SettingsConfigDict
 
-from artifact_publication.jobs import (
+from dfo_apis.search.models.doors.request import ResolveRequest
+from dfo_apis.search.models.doors.response import ResolveResponse
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import (
+    URI_ENV_VAR,
+    ReleaseNotBound,
+    bound_served_release,
+    release_uri,
+)
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (
+    CatalogueArtifactError as OriginArtifactError,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (
+    read_published_pointer as read_origin_pointer,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
+from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueSettings
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot, get_coverage_service
+from dfo_data_tools.platform.publication.jobs import (
     AliasOnlySettings,
     Lease,
     acquire_lease,
@@ -95,17 +116,8 @@ from artifact_publication.jobs import (
     new_build_id,
     release_lease,
 )
-from artifact_publication.uri import ArtifactUriError
-from code_index.shared import get_index
-from dc_graph import GraphReadError
-from dfo_platform.build import build_commit
-from graph_release.context import URI_ENV_VAR, ReleaseNotBound, bound_served_release, release_uri
-from origin_catalogue import bound_catalogue
-from origin_catalogue.artifact import CatalogueArtifactError as OriginArtifactError
-from origin_catalogue.artifact import load_catalogue
-from origin_catalogue.artifact import read_published_pointer as read_origin_pointer
-from origin_catalogue.catalogue import CatalogueSnapshot
-from origin_catalogue.service import CatalogueSettings
+from dfo_data_tools.platform.publication.uri import ArtifactUriError
+from dfo_data_tools.platform.runtime.build import build_commit
 from search.catalogue.artifact import (
     FORMAT_VERSION,
     BuildInputs,
@@ -128,11 +140,9 @@ from search.catalogue.check import INFRA_FAILURES, Resolve, check_example, check
 from search.catalogue.counts import catalogue_counts
 from search.catalogue.examples import Example, ExamplesError, ExampleSet, load_examples
 from search.catalogue.presence import PresenceRefusal, example_places
-from search.models import ResolveRequest, ResolveResponse
-from series_coverage.shared import CoverageSnapshot, get_coverage_service
 
 if TYPE_CHECKING:
-    from graph_release.service import ReleaseService
+    from dfo_data_tools.release.serving.service import ReleaseService
 
 logger = logging.getLogger(__name__)
 
@@ -197,7 +207,7 @@ class JobSettings(AliasOnlySettings):
 
 class CoverageSource(Protocol):
     """Where the engine reads the coverage index, which
-    `series_coverage.shared.ReleaseCoverage` provides."""
+    `dfo_data_tools.indexes.series_coverage.shared.ReleaseCoverage` provides."""
 
     def snapshot(self) -> CoverageSnapshot: ...
 
@@ -639,7 +649,7 @@ def pointed_release_id() -> str:
     if uri is None:
         raise ReleaseUnavailable("release_uri_missing", f"{URI_ENV_VAR} is not set")
     # The module imports NumPy and pyarrow, which only this path needs.
-    from graph_release.format import read_pointer as read_release_pointer
+    from dfo_data_tools.release.format import read_pointer as read_release_pointer
 
     pointer = read_release_pointer(uri)
     if pointer is None:
@@ -652,8 +662,8 @@ def _release_service() -> ReleaseService:
     `GRAPH_RELEASE_URI` is unset or blank (`release_uri_missing`), no release
     is published (`no_release`) or its views do not build (`views_refused`)."""
     # The modules import NumPy and pyarrow, which an unchanged run never needs.
-    from graph_release.service import ReleaseUriMissingError, get_release_service
-    from graph_release.views import ViewRefused
+    from dfo_data_tools.release.serving.service import ReleaseUriMissingError, get_release_service
+    from dfo_data_tools.release.serving.views import ViewRefused
 
     try:
         return get_release_service()
@@ -681,13 +691,14 @@ def _live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
     """The live engine's buffered resolve with one set of clients for the
     run, and the graph's place names. Closes the clients on exit."""
     # The engine's imports are heavy and only a live run needs them.
-    from entity_resolution import EntityResolver, acquire_shared, release_shared
-    from materialise.rate_tables import RateTableCache
-    from search.engine import resolve_async
-    from search.engine.clients.graph_client import LiveGraphClient
-    from search.engine.clients.materialise_bridge import build_materialise_sdmx_client
-    from search.engine.clients.sdmx import LiveSdmxClient
-    from search.engine.config import settings as engine_settings
+    from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
+    from dfo_apis.search.retrieval.clients.materialise_bridge import build_materialise_sdmx_client
+    from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
+    from dfo_apis.search.runtime.config import settings as engine_settings
+    from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+    from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
+    from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+    from search.engine.core import resolve_async
 
     with ExitStack() as stack:
         shared = acquire_shared()
