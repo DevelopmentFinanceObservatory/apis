@@ -213,7 +213,7 @@ def party_totals_cut_build(build_charge: int, *, rows: int, ledger: ByteLedger |
     return Price(held, PriceKind.build)
 
 
-# Bytes a v2 file job's xlsx holds for each byte of the version's Parquet and CSV it reads
+# Bytes a v2 file job's xlsx keeps in memory for each byte of the version's Parquet and CSV it reads
 # (`later_files.write_xlsx`): both files whole, the typed table read from them, and a chunk of
 # workbook rows.
 XLSX_BYTES_PER_FILE_BYTE = 3

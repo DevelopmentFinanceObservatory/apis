@@ -30,7 +30,7 @@ type MappingKind = Literal["spec_v1", "ops"]
 type MappingSupport = Literal["single", "bytes_equal", "rows_equal"]
 
 # The recorded files each format is written from. A build writes the canonical Parquet, the CSV
-# and the codebook (`files.write_version_files`); a file job writes the xlsx from the CSV and the
+# and the codebook (`files.write_version_files`). A file job writes the xlsx from the CSV and the
 # bundle from the CSV and the codebook (`later_files.write_later_file`).
 _WRITTEN_FROM: Mapping[FileFormat, tuple[FileFormat, ...]] = {
     "parquet": ("parquet",),

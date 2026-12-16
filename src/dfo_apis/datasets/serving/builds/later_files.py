@@ -135,7 +135,7 @@ _PLAIN = Rendering()
 # time.
 _WORKBOOK_CHUNK_ROWS = 8_192
 
-# The bytes of the CSV the bundle holds in memory at once as it streams it into its member.
+# The bytes of the CSV the bundle keeps in memory at once as it streams it into its member.
 _CSV_CHUNK_BYTES = 1 << 20
 
 
