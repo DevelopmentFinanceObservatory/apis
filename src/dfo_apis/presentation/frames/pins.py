@@ -25,9 +25,8 @@ Whether a ref is a v1 or a v2 version is decided by `frame_record.resolve_frame`
 `release_pin` of a frame ref whose version is a `datasets.v2_version` row ends the component's
 `hold` row (`keeping.release`) whatever the setting says, so `hold` rows placed while it was on are
 released after it is turned off. Any other release takes the v1 path,
-and when the id map has the ref's `content_version` as `pinned_cv`, the pin migration's map
-from an old `cv_` to the version it kept, it also ends the component's `hold` row on that
-version.
+and when the pinned map (`pinned_map`, the pin migration's map from a v1 pair to the version
+it kept) has the ref's pair, it also ends the component's `hold` row on that version.
 """
 
 from __future__ import annotations
@@ -53,7 +52,7 @@ from dfo_apis.presentation.frames.admission import io_failure
 from dfo_apis.presentation.frames.refs import DERIVED_SPEC_PREFIX
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.dataset_records.snapshot import ArtifactNotFound, SnapshotRevoked
 from dfo_data_tools.assembler.core.ports import TRANSIENT_FRAME_REASONS, FrameRef, FrameUnavailable
 from dfo_data_tools.platform.wire.caller import Caller
@@ -307,9 +306,9 @@ def pin_frame(deps, frame_ref: FrameRef, *, component_id: str, caller: Caller | 
 def release_pin(deps, *, frame_ref: FrameRef, component_id: str) -> None:
     """Remove this component's reference after resolving the artefact digest. The pinned
     copy stays available for other references or inventory sweeps. A v2 version ends the
-    component's `hold` row instead (`keeping.release`), with `DFO_V2_KEEPING` on or off. An
-    old `cv_` the id map has as `pinned_cv` ends the component's `hold` row on the version
-    it maps to as well as the v1 reference (`_release_migrated`). That `hold` ends before the ref
+    component's `hold` row instead (`keeping.release`), with `DFO_V2_KEEPING` on or off. A v1
+    pair the pinned map has ends the component's `hold` row on the version it maps to as well
+    as the v1 reference (`_release_migrated`). That `hold` row ends before the ref
     is resolved, so it ends even when the old `cv_` is revoked or no store records it, and the
     release then refuses as the ref's resolution does.
     """
@@ -342,9 +341,9 @@ def release_pin(deps, *, frame_ref: FrameRef, component_id: str) -> None:
 
 
 def _release_migrated(deps, frame_ref: FrameRef, *, component_id: str) -> None:
-    """End the component's `hold` row on the version the id map has the ref's
-    `content_version` mapped to as `pinned_cv`, the version `admin migrate-pins` kept for the
-    v1 pin. A ref with no such row, and a store with no keeping deps, change nothing. A store
+    """End the component's `hold` row on the version the pinned map maps the ref's pair
+    (`spec_id`, `content_version`) to, the version `admin migrate-pins` kept for the v1 pin.
+    Another v1 dataset's pin of the same rows keeps its `hold` row. A ref with no such row, and a store with no keeping deps, change nothing. A store
     that cannot answer refuses `io` while a v2 setting is on
     (`frame_record.v2_serving_enabled`), and with both off the release goes on as a v1 release,
     with a warning, as it did before any pin was migrated."""
@@ -353,7 +352,9 @@ def _release_migrated(deps, frame_ref: FrameRef, *, component_id: str) -> None:
         return
     try:
         with kept.store.transaction() as tx:
-            mapping = v2_versions.get_id_mapping(tx, frame_ref.content_version)
+            mapping = pinned_map.get_pinned_mapping(
+                tx, frame_ref.spec_id, frame_ref.content_version
+            )
     except Exception as exc:
         if frame_record.v2_serving_enabled():
             raise _keeping_failure(frame_ref, exc) from None
@@ -364,11 +365,13 @@ def _release_migrated(deps, frame_ref: FrameRef, *, component_id: str) -> None:
             exc_info=True,
         )
         return
-    if mapping is None or mapping.kind != "pinned_cv":
+    if mapping is None:
         return
     try:
         keeping.release(
-            kept.store, version_id=mapping.new_id, holder=Holder(kind="component", id=component_id)
+            kept.store,
+            version_id=mapping.new_version,
+            holder=Holder(kind="component", id=component_id),
         )
     except Exception as exc:
         raise _keeping_failure(frame_ref, exc) from None

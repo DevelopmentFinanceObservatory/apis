@@ -16,6 +16,7 @@ from dfo_spec_kit.identity import mint_spec_id, spec_id_from_value
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
+from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.definition_rows import confirm_definitions
 from dfo_apis.stores.database.errors import PoolTimeoutError
@@ -618,14 +619,13 @@ def test_a_derive_replaces_an_old_input_id_by_the_id_the_resolver_gives(
     old_cv, kept_cv = "cv_" + "c" * 32, "cv_" + "d" * 32
     _version(store, base, kept_cv)
     with store.transaction() as tx:
-        for old_id, new_id, kind in (
-            (old_spec, base, "spec_v1"),
-            (old_ops, base, "ops"),
-            (old_cv, kept_cv, "pinned_cv"),
-        ):
+        for old_id, new_id, kind in ((old_spec, base, "spec_v1"), (old_ops, base, "ops")):
             assert v2.insert_id_mapping(
                 tx, v2.IdMapping(old_id=old_id, new_id=new_id, kind=kind, support="single")
             )
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(old_spec, old_cv, base, kept_cv, "rows_equal")
+        )
     inputs = {"a": old_spec, "b": old_ops, "c": {"dataset": old_spec, "version": old_cv}}
     current = {"a": base, "b": base, "c": {"dataset": base, "version": kept_cv}}
 

@@ -233,11 +233,12 @@ def stored_disposition(
 
     The pair's record is found as the card load finds it (`frame_record.resolve_frame`): the
     v1 record first, and the `datasets.v2_version` row only on a v1 miss, so a pair both stores
-    record is judged by its v1 record, as cards serve it. With both v2 settings off, a failed
-    keyed read leaves the v1 miss standing, as at the card load.
+    record is judged by its v1 record, as cards serve it. The read is strict: a failed keyed read
+    stops the run naming the version whatever the v2 settings say, since a pair judged a v1 miss
+    may be a v2 version.
 
     Raises:
-        V2RecordUnreadable: The keyed read failed while a v2 setting is on.
+        V2RecordUnreadable: The keyed read failed.
     """
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.frames.locate import (
@@ -262,6 +263,7 @@ def stored_disposition(
             datasets,
             version_id=content_version,
             dataset_ids=(spec_id,),
+            strict=True,
         )
     except SnapshotNotFound:
         if not derived:
@@ -623,6 +625,14 @@ def _scan_references(
                     }
                 )
     return pairs
+
+
+def reference_pairs(presentation: DatasetStore, *, page_size: int = 500) -> list[FramePair]:
+    """The distinct frame pairs the live references `run_list_frame_references` lists name:
+    each card's latest revision drawing a frame and each live share slot's served and recorded
+    frames, read in one Presentation snapshot, in the order first read."""
+    with open(os.devnull, "w", encoding="utf-8") as discard:
+        return list(_scan_references(presentation, scratch=discard, page_size=page_size))
 
 
 def _judge_pairs(

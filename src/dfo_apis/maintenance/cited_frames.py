@@ -10,8 +10,9 @@ rows mint that `cv_`. Its object has `ai`'s Parquet layout and `ai`'s trace in i
 metadata. The bucket has no derived frame: apis' analysis runner computes and stores those, with
 their recipes.
 
-Each pin takes one `Outcome`. A pin `migrate-pins` kept, whose `pinned_cv` row points to a kept
-version with a `hold` row for each of its holders, is `already_kept` before any object is read.
+Each pin takes one `Outcome`. A pin `migrate-pins` kept, whose pair's `pinned_version_map` row
+points to a kept version with a `hold` row for each of its holders, is `already_kept` before any
+object is read.
 A pin `migrate-pins` skips before it reads bytes (an `ops_` subject, a rendering, no manifest
 facts, a revoked version, an unmapped dataset, or holders all gone) is skipped the same way
 (`pin_migration.pin_basis`). A pin whose canonical frame is in apis' pinned bucket with the
@@ -22,8 +23,8 @@ Otherwise the frame is read from `ai`'s bucket through a read-only `NamedReads`.
 
 The kept version is the one `migrate-pins` writes for the same rows (`pin_migration.planned_keep`):
 the `cv_` a v2 build of those rows mints under the pin's dataset, facts from the rows and the v1
-record, a `hold` row for each holder, an id map row of kind `pinned_cv` and support
-`rows_equal` from the old `cv_`, and a file job for its xlsx and its bundle. Its files are the
+record, a `hold` row for each holder, a `pinned_version_map` row with support `rows_equal` from
+the v1 pair, and a file job for its xlsx and its bundle. Its files are the
 ones `migrate-pins` writes for the same rows (`pin_migration.kept_files`): the canonical Parquet
 and the CSV, by the writers a v2 build uses, under `{cv}/kept/`
 (`pin_migration.recorded_kept_files`), written create-only to the pinned bucket before
@@ -31,10 +32,24 @@ and the CSV, by the writers a v2 build uses, under `{cv}/kept/`
 run placed there with the same bytes is kept, so a run that stopped between the writes and the
 keep is finished by the next, and one with other bytes counts the frame as `keep_failed`. A v2
 build of the same `cv_` is kept from its files through `keeping.keep`, and nothing is written
-from `ai`'s copy.
+from `ai`'s copy, unless the build is past its expiry or its objects have gone: then `ai`'s
+proven copy replaces its build (`pin_migration.keep_planned`).
 
 A frame whose backfill raises anything else is logged with its traceback and counted as
 `error`, and the run goes on to the next frame; a rerun takes it again.
+
+The run then reconciles its pins with the inventory of live references
+(`references.reference_pairs`: card heads and live share slots). A pair the inventory names
+that is no pin is judged by its record, read in strict mode (`frame_record.resolve_frame`):
+an `ops_` pair is `derived_frame`, a pair whose map row points to a kept version is
+`already_kept`, a version `datasets.v2_version` records under the pair's dataset is
+`v2_version`, and any other is `unreached`. A keyed read that fails stops the run, naming the
+pair (`InventoryUnreadable`).
+
+An eligible pair is unresolved while it ends `objects_missing`, `rows_unproven`,
+`mapping_conflict`, `pinned_in_apis` (which `migrate-pins` has not kept yet), `keep_failed`,
+`error` or `unreached` (`UNRESOLVED`). The command exits 1 while any pair is unresolved: the
+gate a cutover waits on.
 
 `--dry-run` reads the same rows and objects, writes nothing, and counts the same outcomes. A rerun
 writes nothing for a kept pin. Nothing is ever written to `ai`'s bucket.
@@ -43,7 +58,7 @@ writes nothing for a kept pin. Nothing is ever written to `ai`'s bucket.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -52,6 +67,7 @@ from functools import partial
 from google.cloud import storage
 from pydantic import ValidationError
 
+from dfo_apis.datasets.serving.builds import frame_record
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.maintenance import pin_migration
@@ -80,10 +96,16 @@ from dfo_apis.stores.artifacts.named import (
     ObjectMissing,
 )
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
-from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader, SnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import (
+    NO_FACTS,
+    LiveSnapshotReader,
+    SnapshotNotFound,
+    SnapshotReader,
+    VersionFactsMissing,
+)
 from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.platform.publication.jobs import emit
 
@@ -111,6 +133,35 @@ class Outcome(StrEnum):
     MAPPING_CONFLICT = "mapping_conflict"
     KEEP_FAILED = "keep_failed"
     ERROR = "error"
+    V2_VERSION = "v2_version"
+    UNREACHED = "unreached"
+
+
+UNRESOLVED = frozenset(
+    {
+        Outcome.OBJECTS_MISSING,
+        Outcome.ROWS_UNPROVEN,
+        Outcome.MAPPING_CONFLICT,
+        Outcome.PINNED_IN_APIS,
+        Outcome.KEEP_FAILED,
+        Outcome.ERROR,
+        Outcome.UNREACHED,
+    }
+)
+"""The outcomes that leave an eligible pair with no servable v2 version. Any of them fails the
+run."""
+
+type FramePair = tuple[str, str]
+"""A frame pair, `(spec_id, content_version)`."""
+
+
+class InventoryUnreadable(Exception):
+    """The keyed `datasets.v2_version` read of a pair the inventory names failed."""
+
+    def __init__(self, spec_id: str, content_version: str, *, detail: str) -> None:
+        super().__init__(f"judging {spec_id}@{content_version} failed: {detail}")
+        self.spec_id = spec_id
+        self.content_version = content_version
 
 
 @dataclass(frozen=True)
@@ -139,6 +190,11 @@ class CitedFrameBackfill:
         backfill raised."""
         return self.outcomes[Outcome.KEEP_FAILED] + self.outcomes[Outcome.ERROR]
 
+    @property
+    def unresolved(self) -> int:
+        """The eligible pairs left with no servable v2 version (`UNRESOLVED`)."""
+        return sum(self.outcomes[outcome] for outcome in UNRESOLVED)
+
 
 class _Skip(Exception):
     def __init__(self, outcome: Outcome, detail: str) -> None:
@@ -161,15 +217,20 @@ def backfill_cited_frames(
     ai_frames: NamedReads,
     copies: NamedCopies,
     missing_components: Callable[[Sequence[str]], Collection[str]],
+    inventory: Iterable[FramePair] = (),
     dry_run: bool = False,
 ) -> CitedFrameBackfill:
     """Keep every cited frame apis lost from `ai`'s copy, as the module docstring states, and
-    count each frame's outcome. `snapshots` reads the v1 records, `pinned` and `pinned_writes`
+    count each frame's outcome, then judge each pair of `inventory` no pin names. `snapshots` reads the v1 records, `pinned` and `pinned_writes`
     read and write the pinned bucket, `ai_frames` reads `ai`'s frame bucket, `copies` copies a
     built version's objects for `keep`, and `missing_components` names the component ids
     Presentation has no row of. A frame whose backfill raises anything but a skip is logged
     with its traceback, counted as `error`, and the run goes on to the next frame. With
-    `dry_run` nothing is written."""
+    `dry_run` nothing is written.
+
+    Raises:
+        InventoryUnreadable: The keyed read of an inventory pair failed.
+    """
     pins = live_pins(store)
     gone = frozenset(missing_components(component_ids(pins)))
     backfill = CitedFrameBackfill()
@@ -203,7 +264,62 @@ def backfill_cited_frames(
         backfill.holds_placed += placed
         if outcome is Outcome.BACKFILLED:
             backfill.holders_gone += basis.holders_gone
+    pinned_pairs = {(pin.subject_id, pin.content_version) for pin in pins}
+    for spec_id, content_version in dict.fromkeys(inventory):
+        if (spec_id, content_version) in pinned_pairs:
+            continue
+        outcome = _inventory_outcome(store, snapshots, spec_id, content_version)
+        backfill.outcomes[outcome] += 1
+        if outcome is Outcome.UNREACHED:
+            backfill.skipped.append(
+                Skipped(
+                    spec_id,
+                    content_version,
+                    outcome,
+                    "a live reference names it, and it has no pin, map row or v2 version",
+                )
+            )
     return backfill
+
+
+def _inventory_outcome(
+    store: DatasetStore, snapshots: SnapshotReader, spec_id: str, content_version: str
+) -> Outcome:
+    """The outcome of a pair the inventory names and no pin does, as the module docstring
+    states.
+
+    Raises:
+        InventoryUnreadable: The keyed read failed.
+    """
+    if not spec_id.startswith("spec_"):
+        return Outcome.DERIVED_FRAME
+    with store.transaction() as tx:
+        mapped = pinned_map.get_pinned_mapping(tx, spec_id, content_version)
+        kept = None if mapped is None else v2_versions.get_version(tx, mapped.new_version)
+    if kept is not None and kept.kept_at is not None:
+        return Outcome.ALREADY_KEPT
+
+    def read_v1() -> None:
+        try:
+            found = snapshots.read_version(spec_id, content_version)
+        except VersionFactsMissing:
+            return
+        if found is None:
+            raise SnapshotNotFound(id=spec_id, content_version=content_version)
+
+    try:
+        found = frame_record.resolve_frame(
+            read_v1,
+            store,
+            version_id=content_version,
+            dataset_ids=(spec_id,),
+            strict=True,
+        )
+    except SnapshotNotFound:
+        return Outcome.UNREACHED
+    except frame_record.V2RecordUnreadable as exc:
+        raise InventoryUnreadable(spec_id, content_version, detail=str(exc)) from exc
+    return Outcome.V2_VERSION if isinstance(found, frame_record.V2Frame) else Outcome.UNREACHED
 
 
 def _skipped(backfill: CitedFrameBackfill, pin: Pin, outcome: Outcome, detail: str) -> None:
@@ -240,7 +356,7 @@ def _backfill(
             object with other bytes among them.
         _Skip: `pinned_in_apis` or `objects_missing`.
     """
-    if _kept_already(store, pin.content_version, basis.holders):
+    if _kept_already(store, pin, basis.holders):
         return Outcome.ALREADY_KEPT, 0
     locations = snapshots.read_artifact_locations(pin.subject_id, pin.content_version)
     try:
@@ -273,28 +389,36 @@ def _backfill(
     return _outcome(outcome), placed
 
 
-def _kept_already(store: DatasetStore, old_id: str, holders: Collection[Holder]) -> bool:
-    """Whether `old_id` has a `pinned_cv` row naming a kept version on which every one of
-    `holders` has a live `hold` row."""
+def _kept_already(store: DatasetStore, pin: Pin, holders: Collection[Holder]) -> bool:
+    """Whether `pin`'s pair has a `pinned_version_map` row naming a kept version on which every
+    one of `holders` has a live `hold` row."""
     with store.transaction() as tx:
-        mapped = v2_versions.get_id_mapping(tx, old_id)
-        if mapped is None or mapped.kind != "pinned_cv":
+        mapped = pinned_map.get_pinned_mapping(tx, pin.subject_id, pin.content_version)
+        if mapped is None:
             return False
-        row = v2_versions.get_version(tx, mapped.new_id)
+        row = v2_versions.get_version(tx, mapped.new_version)
         held = {
             Holder(kind=hold.holder_kind, id=hold.holder_id)
-            for hold in v2_versions.live_holds(tx, mapped.new_id)
+            for hold in v2_versions.live_holds(tx, mapped.new_version)
         }
     return row is not None and row.kept_at is not None and held.issuperset(holders)
 
 
-def backfill_cited_frames_command(*, ai_bucket: str, dry_run: bool) -> int:
+def backfill_cited_frames_command(
+    *,
+    ai_bucket: str,
+    dry_run: bool,
+    inventory: Callable[[DatasetStore], Iterable[FramePair]],
+) -> int:
     """Run `backfill_cited_frames` over the runtime store, the pinned bucket, `ai`'s frame
     bucket `ai_bucket` and Presentation's components. Writes one `datasets_cited_frame_skipped`
     `WARNING` line per skipped frame with its outcome and evidence, then one
-    `datasets_cited_frames_backfilled` line with the counts and `dry_run`. Exits 1 for
-    unreadable settings, identity version 2 off, a keep that failed, or a frame whose backfill
-    raised, after the summary line."""
+    `datasets_cited_frames_backfilled` line with the counts, `unresolved`, `conflicts` and
+    `dry_run`. `inventory` reads the pairs live references name from Presentation's store
+    (`references.reference_pairs`, which the CLI passes).
+    Exits 1 for unreadable settings, identity version 2 off, or an inventory pair whose keyed
+    read failed, with one `datasets_maintenance_failed` line naming it, and, after the summary
+    line, while any pair is unresolved (`UNRESOLVED`)."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.store import provider as presentation_provider
     from dfo_apis.presentation.store.revisions import LivePresentationStore
@@ -314,9 +438,8 @@ def backfill_cited_frames_command(*, ai_bucket: str, dry_run: bool) -> int:
     with ExitStack() as stores:
         store = LiveDatasetStore(connections=shared_pool())
         stores.callback(close_shared_pool)
-        presentation = LivePresentationStore(
-            store=LiveDatasetStore(connections=presentation_provider.shared_pool())
-        )
+        presentation_rows = LiveDatasetStore(connections=presentation_provider.shared_pool())
+        presentation = LivePresentationStore(store=presentation_rows)
         stores.callback(presentation_provider.close_shared_pool)
         artifacts = LiveArtifactStore(
             buckets={
@@ -328,18 +451,30 @@ def backfill_cited_frames_command(*, ai_bucket: str, dry_run: bool) -> int:
         client = storage.Client()
         stores.callback(client.close)
         pinned = artifacts.named_objects(Tier.pinned)
-        backfill = backfill_cited_frames(
-            store,
-            snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
-            pinned=pinned,
-            pinned_writes=pinned,
-            ai_frames=GcsNamedObjects(client=client, bucket=ai_bucket),
-            copies=artifacts.named_copies(source=Tier.working, target=Tier.pinned),
-            missing_components=lambda ids: presentation.list_orphaned_presentation_references(
-                referenced_component_ids=ids
-            ),
-            dry_run=dry_run,
-        )
+        try:
+            backfill = backfill_cited_frames(
+                store,
+                snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
+                pinned=pinned,
+                pinned_writes=pinned,
+                ai_frames=GcsNamedObjects(client=client, bucket=ai_bucket),
+                copies=artifacts.named_copies(source=Tier.working, target=Tier.pinned),
+                missing_components=lambda ids: presentation.list_orphaned_presentation_references(
+                    referenced_component_ids=ids
+                ),
+                inventory=inventory(presentation_rows),
+                dry_run=dry_run,
+            )
+        except InventoryUnreadable as exc:
+            emit(
+                "datasets_maintenance_failed",
+                severity="ERROR",
+                task="backfill-cited-frames",
+                spec_id=exc.spec_id,
+                content_version=exc.content_version,
+                error=str(exc),
+            )
+            return 1
     for skipped in backfill.skipped:
         emit(
             "datasets_cited_frame_skipped",
@@ -351,19 +486,23 @@ def backfill_cited_frames_command(*, ai_bucket: str, dry_run: bool) -> int:
         )
     emit(
         "datasets_cited_frames_backfilled",
-        severity="ERROR" if backfill.failed else "INFO",
+        severity="ERROR" if backfill.unresolved else "INFO",
         dry_run=dry_run,
         ai_bucket=ai_bucket,
         holds_placed=backfill.holds_placed,
         holders_gone=backfill.holders_gone,
+        unresolved=backfill.unresolved,
+        conflicts=backfill.outcomes[Outcome.MAPPING_CONFLICT],
         **{outcome.value: count for outcome, count in backfill.outcomes.items()},
     )
-    return 1 if backfill.failed else 0
+    return 1 if backfill.unresolved else 0
 
 
 __all__ = [
     "AI_FRAME_PREFIX",
+    "UNRESOLVED",
     "CitedFrameBackfill",
+    "InventoryUnreadable",
     "Outcome",
     "Skipped",
     "ai_frame_object_name",

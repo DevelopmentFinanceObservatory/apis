@@ -83,13 +83,13 @@ after `admin load-id-map` and with identity version 2 on. It keeps each version 
 version (`dfo_apis.maintenance.pin_migration`): it writes the canonical Parquet and the CSV of
 the pinned rows to the pinned bucket under `{cv}/kept/`, then in one transaction per pin the
 version row kept in place with a file job for its xlsx and its bundle, a `hold` row for the
-principal or component that made each pin, and an id map row of kind `pinned_cv` from the old
-`cv_` to the kept one, which `/v2` answers with a `308`. The kept `cv_` is the one a v2 build of
+principal or component that made each pin, and a `pinned_version_map` row from the v1 pair
+(old dataset, old `cv_`) to the kept one, which `/v2` answers with a `308`. The kept `cv_` is the one a v2 build of
 the same rows mints, and the pinned rows must hash to the old `cv_`. A pin it cannot keep that
 way writes nothing and goes on one `datasets_pin_unmigrated` `WARNING` line with its outcome and
 evidence, and a pin whose migration raises is logged and counted as `error` while the run goes
 on. It writes one `datasets_pins_migrated` line with the count of each outcome, and exits 1
-when a keep failed or a pin raised. `--dry-run` writes nothing and counts the same outcomes. A
+when a map row of the pair names another version, a keep failed or a pin raised. `--dry-run` writes nothing and counts the same outcomes. A
 rerun writes nothing for a pin already migrated. A Presentation component's v1 release of a pin
 after the run ends its `hold` row on the kept version too. While a live v1 reference names the
 old pair's canonical frame, `age-operations` does not mark the kept version for deletion. It
@@ -102,11 +102,14 @@ pin whose canonical frame is missing from the pinned bucket, it reads the frame 
 bucket `BUCKET` keeps under the same pair, checks that its rows mint the old `cv_`, writes their
 canonical Parquet and CSV to the pinned bucket under `{cv}/kept/`, and keeps them as `migrate-pins`
 would: the version row with a file job for its xlsx and its bundle, a `hold` row for each holder
-and a `pinned_cv` id map row, in one transaction. It writes one `datasets_cited_frame_skipped`
+and a `pinned_version_map` row, in one transaction. It writes one `datasets_cited_frame_skipped`
 `WARNING` line per frame it cannot keep, with its outcome and evidence, and a frame whose backfill
 raises is logged and counted as `error` while the run goes on. It writes one
-`datasets_cited_frames_backfilled` line with the count of each outcome, and exits 1 when a keep
-failed or a frame raised. `--dry-run` writes nothing and counts the same outcomes, and a rerun writes
+`datasets_cited_frames_backfilled` line with the count of each outcome, then judges each pair a
+card head or live share slot names that no pin does, and exits 1 while any pair is unresolved:
+missing objects, unproven rows, a map conflict, a pin `migrate-pins` has not kept, a failed keep,
+an error, or a referenced pair with no pin, map row or v2 version. A pair whose keyed v2 read
+fails stops the run with exit 1, naming the pair. `--dry-run` writes nothing and counts the same outcomes, and a rerun writes
 nothing for a kept frame. It reads `BUCKET` and writes nothing to it, so its identity needs object
 read on that bucket.
 
@@ -864,6 +867,7 @@ worker does.
 from __future__ import annotations
 
 import argparse
+import functools
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -899,6 +903,7 @@ from dfo_apis.maintenance.references import (
     FrameReferenceDisposition,
     list_frame_references,
     reference_gate,
+    reference_pairs,
     take_down_share,
 )
 from dfo_apis.maintenance.render_ahead import render_ahead_command
@@ -980,19 +985,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     load_id_map.set_defaults(run=load_id_map_command)
     migrate_pins = admin_tasks.add_parser(
         "migrate-pins",
-        help="keep every live pin as a v2 version in place, with a hold and an id map row; "
+        help="keep every live pin as a v2 version in place, with a hold and a pinned map row; "
         "run once, when Presentation switches to v2 ids",
     )
     migrate_pins.add_argument("--dry-run", action="store_true")
     migrate_pins.set_defaults(run=migrate_pins_command)
     cited_frames = admin_tasks.add_parser(
         "backfill-cited-frames",
-        help="keep each cited frame whose pinned copy is lost from ai's copy, with a hold and an "
-        "id map row",
+        help="keep each cited frame whose pinned copy is lost from ai's copy, with a hold and a "
+        "pinned map row; exit 1 while a cited pair is unresolved",
     )
     cited_frames.add_argument("--ai-bucket", required=True, metavar="BUCKET")
     cited_frames.add_argument("--dry-run", action="store_true")
-    cited_frames.set_defaults(run=backfill_cited_frames_command)
+    cited_frames.set_defaults(
+        run=functools.partial(backfill_cited_frames_command, inventory=reference_pairs)
+    )
     admin_tasks.add_parser(
         "repair-definition-rows",
         help="delete the identity version 2 definition rows that do not define their dataset",

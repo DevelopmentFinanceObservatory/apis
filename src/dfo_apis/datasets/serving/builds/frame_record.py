@@ -15,6 +15,12 @@ raises `V2RecordUnreadable`, which each reader answers as its retryable store fa
 the version may exist. With both off, the v1 miss stands, as it did before any reader looked
 in `datasets.v2_version`, and the failure is logged as a warning naming the version. Any other
 exception from the keyed read propagates.
+
+An inventory that must account for every reference asks in strict mode (`strict=True`): the
+reference gate (`dfo_apis.maintenance.references`) and the cited-frames backfill's inventory
+(`dfo_apis.maintenance.cited_frames`). There a failed keyed read raises `V2RecordUnreadable`
+whatever the settings, so the run stops naming the ref and no ref is judged a v1 miss it may not
+be.
 """
 
 from __future__ import annotations
@@ -124,16 +130,19 @@ def resolve_frame[T](
     version_id: str,
     dataset_ids: Collection[str],
     misses: tuple[type[Exception], ...] = (SnapshotNotFound,),
+    strict: bool = False,
 ) -> T | V2Frame:
     """`read_v1()`, or the `V2Frame` `read_v2_frame` finds when `read_v1` raises one of `misses`.
     `dataset_ids` is read only after the miss, so a reader can fill it from the v1 read. With no
-    `store`, or no such row, the v1 miss propagates.
+    `store`, or no such row, the v1 miss propagates. With `strict`, a failed keyed read raises
+    `V2RecordUnreadable` whatever the settings.
 
     Raises:
         Whatever `read_v1` raises other than `misses`, and whatever the keyed read raises
             other than `STORE_FAILURES`.
-        V2RecordUnreadable: The keyed read failed in its store while `v2_serving_enabled`.
-            With both settings off the v1 miss propagates instead, and the failure is logged.
+        V2RecordUnreadable: The keyed read failed in its store while `v2_serving_enabled`, or
+            in strict mode. Otherwise the v1 miss propagates instead, and the failure is
+            logged.
     """
     try:
         return read_v1()
@@ -144,7 +153,7 @@ def resolve_frame[T](
     try:
         found = read_v2_frame(store, version_id=version_id, dataset_ids=dataset_ids)
     except STORE_FAILURES as exc:
-        if not v2_serving_enabled():
+        if not strict and not v2_serving_enabled():
             logger.warning(
                 "keyed v2 read of %s failed after a v1 miss: %s",
                 version_id,

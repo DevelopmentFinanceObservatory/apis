@@ -15,9 +15,9 @@ takedown`).
    UPDATE`, the lock publication takes `FOR SHARE` on the rows of a build's inputs
    (`v2_versions.lock_input_versions`), writes the version's `withdrawal` row (with
    `replaced_by` on the named version alone), marks stale every dataset whose `latest_version`
-   it is when the row is new, writes the v1 revocation of each pair the id map has as the
-   version's (`v2_versions.revoke_pinned_pairs`: a version kept from a frame v1 pinned, which
-   `dfo_apis.maintenance.pin_migration` maps from its old `cv_`), so v1 stops serving the
+   it is when the row is new, writes the v1 revocation of each v1 pair the pinned map maps to
+   the version (`pinned_map.revoke_pinned_pairs`: a version kept from a frame v1 pinned, which
+   `dfo_apis.maintenance.pin_migration` maps from its old pair), so v1 stops serving the
    pinned rows as v2 does, ends the version's pending work, commits, and then reads the
    versions derived from it. The pending work is every live `hold` row of a version with no
    `kept_at`, so no keep of it finishes, and every live file job of the version, failed with
@@ -65,7 +65,7 @@ from dfo_apis.datasets.serving.builds.publication import job_withdrawal_problem
 from dfo_apis.datasets.serving.operations.jobs import fail_live_file_jobs
 from dfo_apis.stores.artifacts.named import NamedDeletes
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import DatasetStore
 
 logger = logging.getLogger(__name__)
@@ -99,7 +99,7 @@ class Takedown:
     withdrawn: list[str] = field(default_factory=list)
     already: list[str] = field(default_factory=list)
     stale: list[str] = field(default_factory=list)
-    revoked: list[v2_versions.PinnedPair] = field(default_factory=list)
+    revoked: list[pinned_map.PinnedPair] = field(default_factory=list)
     deleted: list[str] = field(default_factory=list)
     failed_deletes: list[str] = field(default_factory=list)
 
@@ -155,7 +155,7 @@ def take_down(
                 outcome.stale += v2_versions.mark_stale_where_latest(tx, current)
             else:
                 outcome.already.append(current)
-            outcome.revoked += v2_versions.revoke_pinned_pairs(tx, current, reason=reason)
+            outcome.revoked += pinned_map.revoke_pinned_pairs(tx, current, reason=reason)
             v2_versions.release_unkept_holds(tx, current)
             withdrawal = v2_versions.get_withdrawal(tx, current)
             assert withdrawal is not None
@@ -212,12 +212,12 @@ def reconcile_withdrawn(
     return outcome
 
 
-def unwithdrawn_revocations(store: DatasetStore) -> list[v2_versions.PinnedPair]:
+def unwithdrawn_revocations(store: DatasetStore) -> list[pinned_map.PinnedPair]:
     """Every v1 revocation of a pair whose kept v2 version has no withdrawal
-    (`v2_versions.revoked_unwithdrawn`), for the `recover` task to report: a revocation
+    (`pinned_map.revoked_unwithdrawn`), for the `recover` task to report: a revocation
     written outside `take_down`, which an `admin takedown` of the version pairs."""
     with store.transaction() as tx:
-        return v2_versions.revoked_unwithdrawn(tx)
+        return pinned_map.revoked_unwithdrawn(tx)
 
 
 def _check(store: DatasetStore, *, version_id: str, replaced_by: str | None) -> bool:
