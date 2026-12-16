@@ -20,7 +20,7 @@ left.
 
 With the setting off every settle ends the slot's `hold` rows, so a run after the setting goes
 off leaves none. Before it does, each slot a live share shows with a frame pins the version
-the slot holds of that frame (its check's frame, else its card's) for the card's component
+the slot has of that frame (its check's frame, else its card's) for the card's component
 (`pins.pin` with the component holder), under the slot's lock, so the card keeps its frame as
 it does when a share is written with the setting off. A pin that fails counts as a failure and
 leaves the slot's `hold` rows as they were, for the next run. The frame store that pins is
