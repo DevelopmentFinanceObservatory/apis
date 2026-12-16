@@ -2,10 +2,10 @@
 
 Asserted by ``total: true`` on a ``definite`` block. The answer fails when its part has
 a ``family_total_absent`` warning (``parts[].warnings[].code``: the member it names is not
-its family's total), or when it serves more than one StatVar: ``resolved.stat_vars.
-served_count`` above one, or, where the wire leaves the count null, more than one StatVar
+its family's total), or when it serves more than one indicator: ``resolved.stat_vars.
+served_count`` above one, or, where the wire leaves the count null, more than one indicator
 from the members door (``base.served_stat_vars``). A declared composite whose components
-are summed or spliced into one series (``resolved.stat_vars.sums_components`` or
+are summed or spliced into one indicator (``resolved.stat_vars.sums_components`` or
 ``splices_components``) serves one total, so its count is not tested. With a null count
 and no members door to read, the check is unverifiable.
 """

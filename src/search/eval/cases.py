@@ -681,7 +681,7 @@ _CARRIED_FROM_CANDIDATES: tuple[str, ...] = ("entities", "window")
 
 
 def _one_form_per_stat_var(measure: Measure | None) -> list[MeasureForm]:
-    """``measure``'s forms, with a form pinning several StatVars split into one per StatVar."""
+    """``measure``'s forms, with a form pinning several indicators split into one per indicator."""
     if measure is None:
         return []
     return [
@@ -719,7 +719,7 @@ class _StatusKeyed(_Assertions):
         has no ``definite`` block, or None otherwise.
 
         A definite answer drawn from the candidate set passes: its measure is any candidate
-        form, with a form pinning several StatVars split into one form per StatVar, so the
+        form, with a form pinning several indicators split into one form per indicator, so the
         answer serves exactly one of them, and each ``include_families`` family. It has the
         shared fields and the candidates block's ``entities`` and ``window``. The other
         candidates-block fields describe the offering, not the answer. Built at scoring
