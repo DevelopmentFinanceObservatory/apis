@@ -138,9 +138,10 @@ def test_a_cited_frame_apis_lost_becomes_a_kept_version_from_ais_copy(store, tmp
         assert (recorded.bytes, recorded.sha256) == (len(data), hashlib.sha256(data).hexdigest())
     data = (rig.files.pinned.root / version.files["parquet"].object_name).read_bytes()
     assert frame_sha256(read_canonical_frame(data)) == version.facts["rows_sha256"]
+    # A kept row with no release makes an xlsx and no bundle until a build completes it.
     assert _sql(
         "SELECT kind FROM datasets.operation WHERE fingerprint LIKE %s ORDER BY 1", kept + ":%"
-    ) == [("bundle",), ("xlsx",)]
+    ) == [("xlsx",)]
     assert {(h.holder_kind, h.holder_id) for h in holds} == {
         ("component", _COMPONENT),
         ("pin", _PRINCIPAL),
