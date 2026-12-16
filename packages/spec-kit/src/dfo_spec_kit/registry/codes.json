@@ -1550,6 +1550,21 @@
       "lifecycle": "active"
     },
     {
+      "code": "derived_dataset_unavailable",
+      "classification": "refusal",
+      "definition": "A get_data call sets scope, stat_vars \"sum\" or breakdown, which needs a derived dataset this deployment cannot build. The refusal is permanent for the deployment, so a client does not retry. Its fix carries asks, the arguments that asked for the derived dataset.",
+      "owning_contract": "mcp",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "mcp.tools",
+          "channel": "mcp_refusal"
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "derived_input_ordinal",
       "classification": "refusal",
       "definition": "An analysis step reads a derived result whose values are rank positions, and a ratio or growth rate over a rank position has no meaning.",
