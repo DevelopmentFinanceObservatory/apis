@@ -30,7 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       rollback:
-        description: Verify both stores against reviewed rollback checksums without applying migrations
+        description: Run the rollback preflight, then verify both stores against reviewed rollback checksums without applying migrations
         type: boolean
         default: false
 
@@ -71,5 +71,6 @@ jobs:
     uses: ./.github/workflows/deploy.yml # zizmor: ignore[self-repository]
     with:
       environment: dev
+      rollback: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
     # deploy.yml reads WIF_PROVIDER and WIF_SA from its own environment.
     secrets: inherit # zizmor: ignore[secrets-inherit] the callee is this repository's deploy.yml

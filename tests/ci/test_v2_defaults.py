@@ -61,7 +61,9 @@ def test_v2_deploy_requires_successful_integration_push() -> None:
     from tests.ci.test_deploy_workflows import _CALLER_PERMISSIONS, _triggers, _workflow
 
     workflow = _workflow("deploy-v2.yml")
-    assert _triggers(workflow) == {"push": {"branches": ["v2"]}}
+    triggers = _triggers(workflow)
+    assert triggers["push"] == {"branches": ["v2"]}
+    assert set(triggers) == {"push", "workflow_dispatch"}
     assert workflow["concurrency"] == {
         "group": "deploy-v2",
         "cancel-in-progress": False,
@@ -75,7 +77,11 @@ def test_v2_deploy_requires_successful_integration_push() -> None:
     job = workflow["jobs"]["deploy"]
     assert job["uses"] == "./.github/workflows/deploy.yml"
     assert job["permissions"] == _CALLER_PERMISSIONS
-    assert job["with"] == {"environment": "v2"}
+    assert job["with"] == {
+        "environment": "v2",
+        "rollback": "${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}",
+        "target_sha": "${{ inputs.target_sha || '' }}",
+    }
     assert job["needs"] == "ci"
     assert job["if"] == "needs.ci.outputs.deploy_attempt == github.run_attempt"
     for name in ("ci", "migrations"):
@@ -175,6 +181,7 @@ def test_deploy_rechecks_tip_after_environment_approval(tmp_path, tip):
             "GITHUB_REPOSITORY": "org/apis",
             "GITHUB_SHA": "abc",
             "TIP": tip,
+            "TARGET_SHA": "",
             "GITHUB_OUTPUT": str(output),
         },
         check=True,

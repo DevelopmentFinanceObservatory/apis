@@ -2,9 +2,21 @@ name: Deploy v2
 
 # GitHub reads workflow_run listeners from the default branch. The first
 # v2 deployment must work before the gate merge brings this file to dev.
+# A dispatch from v2 rolls back to `target_sha`, an ancestor of the v2 tip,
+# with the tip's deploy scripts and its rollback preflight (deploy/README.md).
 on:
   push:
     branches: [v2]
+  workflow_dispatch:
+    inputs:
+      rollback:
+        description: Run the rollback preflight, then verify both stores against reviewed rollback checksums without applying migrations
+        type: boolean
+        default: true
+      target_sha:
+        description: The full commit to roll back to, an ancestor of the v2 tip
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -16,7 +28,7 @@ concurrency:
 
 jobs:
   ci:
-    if: ${{ !github.event.deleted && !github.event.repository.fork }}
+    if: ${{ !github.event.deleted && !github.event.repository.fork && github.ref == 'refs/heads/v2' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -25,6 +37,7 @@ jobs:
     outputs:
       deploy_attempt: ${{ steps.check.outputs.deploy_attempt }}
     steps:
+      # A dispatch also runs from the v2 tip, whose scripts it deploys with.
       - name: Require successful push CI for the current v2 tip
         id: check
         env:
@@ -63,4 +76,6 @@ jobs:
     uses: ./.github/workflows/deploy.yml # zizmor: ignore[self-repository]
     with:
       environment: v2
+      rollback: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
+      target_sha: ${{ inputs.target_sha || '' }}
     secrets: inherit # zizmor: ignore[secrets-inherit] the callee uses the v2 environment

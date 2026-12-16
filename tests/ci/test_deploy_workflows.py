@@ -79,7 +79,10 @@ def test_each_caller_names_its_environment(caller: str, environment: str):
     job = _workflow(caller)["jobs"]["deploy"]
 
     assert job["uses"] == "./.github/workflows/deploy.yml"
-    assert job["with"] == {"environment": environment}
+    assert job["with"] == {
+        "environment": environment,
+        "rollback": "${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}",
+    }
     assert job["permissions"] == _CALLER_PERMISSIONS
     assert job["secrets"] == "inherit"
 
@@ -199,7 +202,7 @@ def test_every_name_comes_from_the_environment_variables():
         )
     ]
     # Only one of the two maintenance updates runs per deployment.
-    # Ten job update sites, thirteen job executions, two service updates, two reads of the apis
+    # Ten job update sites, fourteen job executions, two service updates, two reads of the apis
     # service, four traffic updates, and three reads of the verify execution: two of its status and one of its task.
     assert Counter(targets) == {
         "tasks list \\": 1,
@@ -207,7 +210,7 @@ def test_every_name_comes_from_the_environment_variables():
         **{
             f'"${{{{ vars.{name} }}}}"': count
             for name, count in {
-                "JOB_DATASETS_MIGRATE": 3,
+                "JOB_DATASETS_MIGRATE": 4,
                 "JOB_PRESENTATION_MIGRATE": 2,
                 "JOB_DATASETS_MAINTENANCE": 6,
                 "JOB_ORIGIN_CATALOGUE": 1,
@@ -590,11 +593,12 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
     latest revision again without the tag, then check the released image serves."""
     names = [step.get("name") for step in _steps()]
 
-    assert names[-16:] == [
+    assert names[-18:] == [
         "Stage the new revision with no traffic",
         "Warm the candidate revision",
         "Fail on errors the candidate revision answered while warming",
         "Point the datasets worker at the new image",
+        "Resume the maintenance schedules",
         "Move traffic to the candidate revision",
         "Point the scheduled jobs at the staged revision's image",
         "Verify the datasets rollback again after the switch",
@@ -607,6 +611,7 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
         "Fail on a failed warning step",
         "Follow the latest revision after a failure",
         "Return the graph release and search catalogue jobs to the serving image",
+        "Name the maintenance schedules left paused",
     ]
     for name in ("Warm the candidate revision", "Move traffic to the candidate revision"):
         assert _named(name)["env"]["REVISION"] == _REVISION
@@ -887,7 +892,7 @@ def test_the_deploy_fails_on_a_warm_error_before_traffic_moves(
     without failing; the next step fails the deploy unless the outcome lets traffic move,
     ahead of the traffic step."""
     warm = _step("warm")
-    assert warm["run"].strip() == ".github/scripts/deploy_warm.sh"
+    assert warm["run"].strip() == '"$DEPLOY_SCRIPTS/deploy_warm.sh"'
     assert warm["env"]["SERVICE"] == "${{ vars.SERVICE_APIS }}"
     assert warm["env"]["DEPLOYER"] == "${{ secrets.WIF_SA }}"
     assert warm["env"]["PROBE_TAG"] == "candidate"
@@ -916,7 +921,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
     the next one from the start. Only the recovery step after a failure runs on another
     condition."""
     decide = _step("decide")
-    assert decide["run"].strip() == ".github/scripts/deploy_decide.sh"
+    assert decide["run"].strip() == '"$DEPLOY_SCRIPTS/deploy_decide.sh"'
     assert decide["env"]["TARGET"] == "${{ steps.target.outputs.sha }}"
 
     script = _SCRIPT.read_text()
@@ -926,20 +931,28 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
 
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
-    assert len(later) == 32
+    assert len(later) == 37
+    v2_or_rollback = (
+        " && (inputs.environment == 'v2'"
+        " || (github.event_name == 'workflow_dispatch' && inputs.rollback))"
+    )
+    rollback = " && github.event_name == 'workflow_dispatch' && inputs.rollback"
     for step in later:
         if step.get("name") not in (
             "Follow the latest revision after a failure",
             _RETURN_JOBS,
+            "Resume the maintenance schedules",
+            "Name the maintenance schedules left paused",
         ):
-            guard = "steps.decide.outputs.deploy == 'true'"
-            if step.get("name") == "Point the datasets maintenance job at the new image":
-                guard += " && inputs.environment != 'v2'"
-            if step.get("name") == "Verify the datasets rollback again after the switch":
-                guard += (
-                    " && github.event_name == 'workflow_dispatch'"
-                    " && github.event.inputs.rollback == 'true'"
-                )
+            guard = "steps.decide.outputs.deploy == 'true'" + {
+                "Point the datasets maintenance job at the new image": (
+                    " && inputs.environment != 'v2'"
+                ),
+                "Verify the datasets rollback again after the switch": rollback,
+                "Refuse a rollback the store cannot take": rollback,
+                "Check the databases run": v2_or_rollback,
+                "Pause the maintenance schedules and wait for their executions": v2_or_rollback,
+            }.get(step.get("name"), "")
             assert step["if"] == guard, step
 
 
@@ -957,7 +970,7 @@ def test_the_scheduled_jobs_follow_the_serving_image_before_anything_moves():
     reconcile = _step("reconcile")
 
     assert steps.index(reconcile) == steps.index(decide) + 1
-    assert reconcile["run"].strip() == ".github/scripts/deploy_reconcile.sh"
+    assert reconcile["run"].strip() == '"$DEPLOY_SCRIPTS/deploy_reconcile.sh"'
     assert reconcile["env"] == {
         "SERVICE": "${{ vars.SERVICE_APIS }}",
         "JOBS": _SCHEDULED_JOBS,
@@ -1052,7 +1065,7 @@ def test_a_deploy_that_stops_before_traffic_moves_returns_both_jobs_to_the_servi
         " && steps.move.outcome != 'success'"
     )
     assert names.index(_RETURN_JOBS) > names.index(_MOVE)
-    assert restore["run"].strip() == ".github/scripts/deploy_reconcile.sh"
+    assert restore["run"].strip() == '"$DEPLOY_SCRIPTS/deploy_reconcile.sh"'
     assert (
         restore["env"]["JOBS"] == "${{ vars.JOB_GRAPH_RELEASE }} ${{ vars.JOB_SEARCH_CATALOGUE }}"
     )
@@ -1098,7 +1111,8 @@ def test_the_datasets_worker_moves_after_the_probe_and_before_traffic():
     assert (
         names.index("Fail on errors the candidate revision answered while warming") + 1
         == names.index("Point the datasets worker at the new image")
-        == names.index("Move traffic to the candidate revision") - 1
+        == names.index("Resume the maintenance schedules") - 1
+        == names.index("Move traffic to the candidate revision") - 2
     )
 
 
