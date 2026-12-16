@@ -21,15 +21,21 @@ transaction. No transaction spans the two stores.
 4. It keeps `target` for the slot (`keeping.keep`, with no spend: the card's component pin paid
    for the card's frame, and the pass has no caller to bill), and reads the card's stored
    revision.
-5. A dataset store transaction locks the dataset row `FOR SHARE` and reads `latest_version`
-   again. When the head has moved off `target` the transaction ends, the slot's `hold` row on
-   `target` ends and the switch stops. Otherwise, inside that transaction, one Presentation
-   transaction locks the share row, requires the share live and the slot to show the card
-   read, writes the check `current` on `target` while it is on the frame read, and records the
-   frame in `served_frame` (`ShareStore.switch_slot_check`). The row lock conflicts with the
-   one `v2_versions.observe_head` takes, so a head move commits before this read, which sees
-   it, or after the Presentation write, and then inserts a pass whose batch reads the slot's
-   `hold` row on `target`: no slot is written `current` on a superseded head. When the
+5. A dataset store transaction, the fence, takes the retention lock shared
+   (`v2_versions.lock_retention`), locks `target`'s row `FOR SHARE` and then the dataset row
+   `FOR SHARE` (`unservable`), and reads again that `target` has a row and no withdrawal, that
+   the slot has a live `hold` row on it, and that it is the dataset's `latest_version`. A
+   `target` withdrawn, gone or no longer held ends the transaction and the slot's `hold` row
+   on `target`, and the switch fails. A head moved off `target` does the same, and the switch
+   stops as moved.
+   Otherwise, inside that transaction, one Presentation transaction locks the share row,
+   requires the share live and the slot to show the card read, writes the check `current` on
+   `target` while it is on the frame read, and records the frame in `served_frame`
+   (`ShareStore.switch_slot_check`). Takedown takes the retention lock exclusive and the
+   dataset row lock conflicts with the one `v2_versions.observe_head` takes, so a withdrawal
+   or a head move commits before the fence, which reads it, or after the Presentation write.
+   A head move then inserts a pass whose batch reads the slot's `hold` row on `target`, so no
+   slot is written `current` on a superseded head or on a withdrawn version. When the
    Presentation transaction writes nothing, the slot's `hold` row on `target` ends unless the
    check names `target`, and the switch starts over once.
 6. It ends the slot's `hold` rows on every other version.
@@ -69,7 +75,7 @@ from __future__ import annotations
 import contextvars
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import Executor, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as DrawTimeout
 from dataclasses import dataclass, field
@@ -148,6 +154,7 @@ __all__ = [
     "settle_locked_slot",
     "settle_slot",
     "switch_slot",
+    "unservable",
 ]
 
 logger = logging.getLogger(__name__)
@@ -323,6 +330,28 @@ def _draw_failure(card: ShareCard, target: FrameRef, deps: PassDeps) -> Exceptio
     return None
 
 
+def unservable(tx: Transaction, held: Mapping[str, str]) -> set[str]:
+    """The holders of `held`, a version id by slot holder id, that may not commit their slot on
+    their version, read in `tx`, which keeps what it locks until it ends. It takes the retention
+    lock shared (`v2_versions.lock_retention`), then the versions' rows `FOR SHARE` in id order.
+    A version with no row or with a withdrawal, or on which its holder has no live `hold` row,
+    is not servable. Takedown takes the retention lock exclusive, so no withdrawal commits
+    while `tx` is open, and a slot committed in it never lands on a withdrawn version."""
+    v2_versions.lock_retention(tx)
+    versions = sorted(set(held.values()))
+    present = set(v2_versions.lock_input_versions(tx, versions))
+    withdrawn = {withdrawal.version_id for withdrawal in v2_versions.withdrawals_of(tx, versions)}
+    refused: set[str] = set()
+    for holder_id, version_id in held.items():
+        if (
+            version_id not in present
+            or version_id in withdrawn
+            or not any(hold.version_id == version_id for hold in holder_holds(tx, holder_id))
+        ):
+            refused.add(holder_id)
+    return refused
+
+
 def _fence_head(tx: Transaction, *, dataset_id: str, version_id: str) -> bool:
     """Whether `version_id` is the head of `dataset_id`, read with the dataset row locked
     `FOR SHARE` until `tx` ends. The lock conflicts with the `FOR NO KEY UPDATE` lock
@@ -405,7 +434,12 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
             )
             switched: bool | None = None
             with store.transaction() as fence_tx:
-                if _fence_head(fence_tx, dataset_id=read.frame.spec_id, version_id=target):
+                refused: Switch | None = None
+                if unservable(fence_tx, {holder.id: target}):
+                    refused = Switch.FAILED
+                elif not _fence_head(fence_tx, dataset_id=read.frame.spec_id, version_id=target):
+                    refused = Switch.MOVED
+                else:
                     switched = share_store.switch_slot_check(
                         share_id=share_id,
                         slot=slot,
@@ -419,9 +453,19 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
                         ),
                         rendering=record.frame_rendering,
                     )
-            if switched is None:
+            if refused is not None:
                 keeping.release(store, version_id=target, holder=holder)
-                return Switch.MOVED
+                if refused is Switch.FAILED:
+                    logger.warning(
+                        "Share %s slot %s cannot commit %s, withdrawn or no longer held; it "
+                        "stays on %s",
+                        share_id,
+                        slot,
+                        target_frame,
+                        read.on,
+                    )
+                return refused
+            assert switched is not None
             if switched:
                 _end_other_holds(holder, kept=target, deps=deps.slots)
                 return Switch.SWITCHED
