@@ -590,11 +590,14 @@ def under_recorded_periods(
     year the index elected, in place of the year the index elects today, and the exact period
     its rows had in that year (`RequestedWindow.pinned_period`, from `served_period`), so a
     newer month of the same year does not displace it. A `StatVar` the version recorded as
-    serving nothing pins the year its group served, with no period. Every other request, and
-    every request of a version that recorded no periods, stays as it is."""
+    serving nothing pins the year its group served, with no period, and is marked unserved
+    (`RequestedWindow.pinned_unserved`), so a rebuild that now reads rows for it refuses.
+    Every other request, and every request of a version that recorded no periods, stays as
+    it is."""
     recorded = resolved_periods.get("latest_years") if resolved_periods is not None else None
     pins: dict[str, tuple[int, str | None]] = {}
-    unserved: dict[str, int] = {}
+    unserved: set[str] = set()
+    elected_years: dict[str, int] = {}
     for entry in recorded if isinstance(recorded, list) else ():
         if not isinstance(entry, Mapping):
             continue
@@ -606,13 +609,17 @@ def under_recorded_periods(
         if isinstance(served, int):
             pins[stat_var] = (served, period if isinstance(period, str) else None)
         elif isinstance(elected := entry.get("elected"), int):
-            unserved[stat_var] = elected
+            unserved.add(stat_var)
+            elected_years[stat_var] = elected
     # A group serves one year, and a `StatVar` that served nothing took no part in it: it
     # reads the year the others served, not the year the index elected for it, which could
     # lead the group to a later year than the version recorded.
     group_year = max((year for year, _ in pins.values()), default=None)
-    for stat_var, elected in unserved.items():
-        pins[stat_var] = (group_year if group_year is not None else elected, None)
+    for stat_var in unserved:
+        pins[stat_var] = (
+            group_year if group_year is not None else elected_years[stat_var],
+            None,
+        )
     return tuple(
         replace(
             request,
@@ -620,6 +627,7 @@ def under_recorded_periods(
                 request.window,
                 pinned_year=pins[request.stat_var][0],
                 pinned_period=pins[request.stat_var][1],
+                pinned_unserved=request.stat_var in unserved,
             ),
         )
         if request.window.kind == "latest" and request.stat_var in pins

@@ -34,6 +34,7 @@ from dfo_data_tools.materialise.run.request import (
     MaterialisationResult,
 )
 from dfo_data_tools.materialise.vocabulary.errors import (
+    PinnedPeriodGoneError,
     UpstreamVersionChangedError,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
@@ -599,6 +600,23 @@ def test_a_pinned_member_the_graph_holds_no_series_of_is_refused():
             capability_version="cap-v1",
             coverage=coverage,
         )
+
+
+@pytest.mark.parametrize(("rows", "refused"), [(["2017-01"], True), ([], False)])
+def test_a_member_the_recorded_version_served_nothing_of_is_refused_rows(
+    rows: list[str], refused: bool
+):
+    """The recorded version served the member no row. Rows now read for it would not
+    reproduce that version; no rows reproduce it."""
+    window = RequestedWindow(kind="latest", pinned_year=2017, pinned_unserved=True)
+    request = _request(stat_var=_STAT_VAR_A, recipient="country/TGO", window=window)
+    table = pa.table({"TIME_PERIOD": pa.array(rows, pa.string())})
+
+    if refused:
+        with pytest.raises(PinnedPeriodGoneError):
+            require_pinned_period(request, table)
+    else:
+        require_pinned_period(request, table)
 
 
 def test_a_pinned_chunk_requests_its_pinned_periods_whatever_period_the_group_found():

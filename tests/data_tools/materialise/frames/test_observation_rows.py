@@ -172,6 +172,28 @@ def test_latest_keeps_each_series_newest_observation(graph: OriginGraphClient) -
     ]
 
 
+def test_a_period_list_keeps_the_observations_at_those_periods_and_the_cap_counts_only_them(
+    graph: OriginGraphClient,
+) -> None:
+    """A pinned read names 2008. The two series hold 2008 once each among seven rows, so a cap
+    of two holds, and a cap counting the whole history would not."""
+    with stream_observation_batches(
+        sdmx=sdmx_never_called(),
+        graph=graph,
+        variables=[UN_VARIABLE],
+        entities={"observationAbout": ["country/KEN", "country/GHA"]},
+        facet_ids=(UN_FACET_ID,),
+        time_period=["2008"],
+        max_rows=2,
+    ) as (_roles, batches):
+        table = pa.Table.from_batches(list(batches))
+
+    assert sorted((row["observationAbout"], row["TIME_PERIOD"]) for row in table.to_pylist()) == [
+        ("country/GHA", "2008"),
+        ("country/KEN", "2008"),
+    ]
+
+
 def test_only_the_dispatched_facets_are_kept(graph: OriginGraphClient) -> None:
     _roles, table = _table(graph, ["country/KEN"], facet_ids=("another-facet",))
 

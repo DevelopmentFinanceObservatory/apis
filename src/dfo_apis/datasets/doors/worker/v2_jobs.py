@@ -288,14 +288,24 @@ def job_problem(spec: ProblemSpec) -> Mapping[str, object]:
     return problem
 
 
+PERIOD_GONE_CAUSE = "upstream_version_changed"
+"""The `cause` of a problem a rebuild stores when upstream no longer reproduces the recorded
+version (`period_gone_problem`)."""
+
+
 def period_gone_problem(problem: Mapping[str, object], *, dataset_id: str) -> Mapping[str, object]:
-    """`problem`, the refusal of a rebuild whose recorded period upstream no longer holds
-    (`PinnedPeriodGoneError`), as a final one: action `fix`, so recovery starts no new
-    attempt, and a `next` naming the dataset's plain version request, which reads current
-    data."""
+    """The problem a rebuild of `dataset_id` stores when upstream no longer reproduces its
+    recorded version (`PinnedPeriodGoneError`): `410 version_replaced`, which the `/v2` code
+    registry renders with action `fix` and no `Retry-After`, caused by
+    `upstream_version_changed`, with a `next` naming the dataset's plain version request,
+    which reads current data. `problem`'s detail stays; its retry wait does not."""
+    kept = {key: value for key, value in problem.items() if key != "retry_after"}
     return {
-        **problem,
+        **kept,
+        "status": 410,
+        "code": "version_replaced",
         "action": "fix",
+        "cause": PERIOD_GONE_CAUSE,
         "next": [
             {
                 "tool": "get_data",
@@ -305,6 +315,11 @@ def period_gone_problem(problem: Mapping[str, object], *, dataset_id: str) -> Ma
             }
         ],
     }
+
+
+def is_period_gone(problem: Mapping[str, object]) -> bool:
+    """Whether `problem` is one `period_gone_problem` made."""
+    return problem.get("code") == "version_replaced" and problem.get("cause") == PERIOD_GONE_CAUSE
 
 
 def resolve_build_requests(
@@ -538,7 +553,12 @@ def _derived_outcome(
                 definition, job=job, job_store=job_store, deps=deps, services=services
             )
     except InputBuildFailed as failed:
-        job_store.fail(job.id, attempt=job.attempt_count, problem=failed.problem)
+        problem = failed.problem
+        if is_period_gone(problem):
+            # The input's `next` names the input; the derived dataset's caller asks for the
+            # derived dataset's own current data.
+            problem = period_gone_problem(problem, dataset_id=job.dataset)
+        job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return None
     except InputBuilding as building:
         _defer(job, building.input_job, job_store=job_store, services=services)

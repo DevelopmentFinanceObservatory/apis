@@ -751,13 +751,21 @@ def collect_surviving_batches(
 
 
 def require_pinned_period(request: MaterialisationRequest, served: pa.Table) -> None:
-    """Refuses a `latest` member whose window pins a period (`RequestedWindow.pinned_period`)
-    when no row it read has that period, a member the probe or the election leaves with nothing
-    to read included: the period the recorded version served is gone, and a later one is not
-    the same version. Raises
-    `PinnedPeriodGoneError`."""
-    pinned = request.window.pinned_period
-    if request.window.kind != "latest" or pinned is None:
+    """Refuses a `latest` member that no longer reproduces the recorded version's rows.
+    A window that pins a period (`RequestedWindow.pinned_period`) needs rows at that period
+    and no other, a member the probe or the election leaves with nothing to read included. A
+    window that marks the `StatVar` unserved (`RequestedWindow.pinned_unserved`) needs no row.
+    Either way a later period, or rows the version lacked, would not be the same version.
+    Raises `PinnedPeriodGoneError`."""
+    window = request.window
+    if window.kind != "latest":
+        return
+    if window.pinned_unserved and served.num_rows > 0:
+        raise PinnedPeriodGoneError(
+            f"{request.stat_var} now has observations, and the recorded version served none"
+        )
+    pinned = window.pinned_period
+    if pinned is None:
         return
     if served.num_rows == 0:
         raise PinnedPeriodGoneError(
