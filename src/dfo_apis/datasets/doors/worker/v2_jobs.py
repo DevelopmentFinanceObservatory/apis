@@ -31,13 +31,13 @@ its pass job too.
 
 A derived dataset's build (`analysis.builds.build.build_derived`) first checks its cost: each
 attempt recomputes the cost of its whole tree (`tree_estimate`, from the inputs a
-`rebuild:cv_...` job's named version recorded) and checks it against the limits that hold for
+`rebuild:cv_...` job's named version recorded) and checks it against the limits that apply to
 every caller, starting no input build when it fails them. Over the contract's ceiling
 (`ceiling_problem`) fails the job with `422 too_many_rows`. An inline attempt, one route 8
-started in its own process (`run_build_job`'s `inline`), past the synchronous budget or with a
+started in its process (`run_build_job`'s `inline`), past the synchronous budget or with a
 row of its tree uncounted fails it with a retryable `503 service_unavailable`
 (`OVER_SYNC_BUDGET`), so each caller comes back through route 8 and is admitted, or refused,
-under its own tier. A job holds no tier: callers of different tiers share it, and each is
+under its tier. A job has no tier: callers of different tiers share it, and each is
 checked against the tier limits at route 8 alone. A job resumed while it waits
 on an input's job (`waiting_on`) reads that job first: a failed one fails the job with its
 problem, a live one defers the job again, and any other outcome lets the attempt go on. The
@@ -330,7 +330,7 @@ def run_build_job(
 ) -> None:
     """Builds and publishes the version a claimed `build` job asks for, as the module
     docstring describes, then hands the jobs that wait on it to `BuildServices.dispatch` once
-    it has finished (`_dispatch_waiters`). `inline` says route 8 runs the attempt in its own
+    it has finished (`_dispatch_waiters`). `inline` says route 8 runs the attempt in its
     process, where a derived build past the synchronous budget does not run."""
     try:
         _run_build(job=job, job_store=job_store, deps=deps, services=services, inline=inline)

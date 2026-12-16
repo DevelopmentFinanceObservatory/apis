@@ -49,7 +49,7 @@
    `rebuild:` the named `cv_`) and the build-rule revision. A request that would insert a worker
    job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs, and one
    that joins a live job is never refused by that cap. A job stores no tier: callers of every
-   tier share it, and the worker's recheck holds it to the limits of every caller alone. A new
+   tier share it, and the worker's recheck checks it against the limits of every caller alone. A new
    inline job starts its build in
    a thread, under a copy of the request's context with the release and catalogue bound, as the
    worker binds them (`doors.worker.v2_jobs.run_build_job`, which writes progress under
