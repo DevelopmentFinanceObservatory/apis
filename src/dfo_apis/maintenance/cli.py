@@ -169,20 +169,33 @@ deletes nothing.
 `recover` finishes the keeps of v2 versions (`dfo_apis.datasets.serving.builds.keeping`): each
 version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no `kept_at` has
 its files copied to the pinned bucket and `kept_at` set, up to `keeping.RECOVER_BATCH` versions a
-run. A version whose working object has gone ends its `hold` rows. It then owns the file jobs
-of v2 versions, which no route writes: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed
-xlsx or bundle jobs, each the newest of its file, failed with action `retry` after fewer than
-`jobs.JOB_MAX_ATTEMPTS` attempts, and inserts a job for up to as many files of live versions
-that have no file job, or whose newest job failed with action `retry` at that cap at least
-`jobs.FILE_RESTART_BACKOFF` (a day) ago, and dispatches each. Then it recovers up to `dispatch.RECOVER_JOBS_BATCH`
-v2 jobs (`dispatch.recover_jobs`): a job whose lease lapsed is settled and dispatched again to
-the worker queue, and a queued job whose task create was lost or that was never claimed is
-dispatched again. Every job goes on the queue `dispatch.job_queue` names. v1 operations are
+run. A version whose working object has gone ends its `hold` rows. It then recovers v2 jobs
+(`dispatch.recover_jobs`) within one budget, `dispatch.RECOVER_JOBS_BUDGET` (two minutes), in
+this order. First, up to `dispatch.RECOVER_JOBS_BATCH` jobs whose lease lapsed or whose task
+create was lost: a lapsed job is settled and dispatched again, and a lost create is dispatched
+again under the same name. Second, up to as many queued jobs left unclaimed for
+`jobs.QUEUED_REDISPATCH_AFTER` (10 minutes), least recently asked first: it asks the queue
+for each job's task, and only a task found gone moves its job to a new submission that is
+dispatched. A lookup moves only the job's `updated_at`, so the next run starts with the jobs
+this one did not reach, and the operation deadline keeps counting from the dispatch. A queue
+that denies a lookup is asked nothing more in the run, goes on one
+`datasets_task_lookups_denied` `ERROR` line, and fails the run, so a missing grant fails
+loudly whatever the other lookups answered. Other failed lookups fail it, on
+one `datasets_task_lookups_failed` `ERROR` line, only when every lookup of the run failed;
+otherwise each is a warning. Reads and joins never look a task up, so this run is what
+recovers a lost task. The first two steps leave a quarter of the budget
+(`dispatch.RECOVER_FILE_JOBS_SHARE`) to the third. Third, the file jobs of v2 versions: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed xlsx or bundle jobs, each
+the newest of its file, failed with action `retry` after fewer than `jobs.JOB_MAX_ATTEMPTS`
+attempts, and inserts a job for up to as many files of live versions that have no file job, or
+whose newest job failed with action `retry` at that cap at least `jobs.FILE_RESTART_BACKOFF` (a
+day) ago, and dispatches each. Once less than a second of the budget is left it starts no further
+call, counts the file jobs it did not dispatch as skipped, and leaves the rest to the next run. Every job goes on the queue `dispatch.job_queue` names. v1 operations are
 left alone. It reads the worker queue from `DFO_TASKS_QUEUE`, `DFO_WORKER_URL` and
 `DFO_WORKER_INVOKER_SERVICE_ACCOUNT`, and the background queue from the optional
-`DFO_TASKS_BACKGROUND_QUEUE`. It writes one `datasets_recovered` line with the finished,
-expired and failed keeps, the dispatched, failed and undispatched jobs, and the restarted and
-inserted file jobs. It then completes any takedown cut short: each version with a row derived from a withdrawn
+`DFO_TASKS_BACKGROUND_QUEUE`; looking up tasks needs `cloudtasks.tasks.get` on both. It writes
+one `datasets_recovered` line with the finished, expired and failed keeps, the dispatched,
+failed and undispatched jobs, the restarted and inserted file jobs, the task lookups made,
+failed and denied, and whether the budget cut the run short. It then completes any takedown cut short: each version with a row derived from a withdrawn
 version that has no withdrawal is withdrawn as `admin takedown` would, with `withdrawn_by`
 `recover` and a reason naming the input, and named on one `datasets_withdrawals_completed`
 `WARNING` line with its input, the datasets it marked stale and the v1 pairs it revoked

@@ -184,9 +184,10 @@ def run_recover(
     job_store: LiveJobStore | None = None,
 ) -> int:
     """Finish the keeps of v2 versions whose `hold` rows have waited `KEEP_RETRY_AFTER` with no
-    `kept_at` (`keeping.recover_keeps`), then restart the failed file jobs that may run again,
-    insert the file jobs a live version lacks, and recover the v2 jobs whose lease lapsed or
-    whose dispatch was lost (`dispatch.recover_jobs`). While `DFO_V2_LIVE_SLOT_PASS` is on, it
+    `kept_at` (`keeping.recover_keeps`), then recover the v2 jobs whose lease lapsed or whose
+    dispatch was lost, ask the queues about the jobs left unclaimed, and restart the failed
+    file jobs that may run again and insert the file jobs a live version lacks, within one
+    budget (`dispatch.recover_jobs`). While `DFO_V2_LIVE_SLOT_PASS` is on, it
     then repairs each live share slot a stopped switch left with more than one `hold` row
     (`repair_slots`). It emits the counts on one line. Then it completes any takedown walk cut
     short, withdrawing each version derived from a withdrawn one that has no withdrawal
@@ -196,8 +197,9 @@ def run_recover(
     check covers each withdrawal with no purge row, and writes the row of each whose registered
     and listed names are all tombstones in both buckets, and lists again each version purged in
     the last `takedown.RELIST_AFTER_PURGE`. Return how many keeps failed again, plus how many
-    jobs were left undispatched, plus one when every queue lookup of the run failed
-    (`RecoveredJobs.lookups_all_failed`), plus how many slot repairs failed, plus how many
+    jobs were left undispatched, plus one when a queue denied a lookup (`RecoveredJobs.lookups_denied`), plus
+    one when the run made lookups and the queues answered none of them
+    (`RecoveredJobs.lookups_unavailable`), plus how many slot repairs failed, plus how many
     objects the check found under purged versions and how many listings or reads failed, plus
     how many withdrawals are overdue, plus one when completing the withdrawals raised, plus
     how many versions the revocation check found. v1 operations are left to the reads that
@@ -242,22 +244,32 @@ def run_recover(
         undispatched_jobs=jobs.undispatched,
         retried_file_jobs=jobs.retried,
         inserted_file_jobs=jobs.inserted,
+        skipped_file_jobs=jobs.skipped,
         repaired_slots=slots.repaired,
         ended_slot_holds=slots.ended,
         failed_slot_repairs=slots.failed,
-        redispatch_rule="queue_lookup" if jobs.queue_lookup else "unclaimed_after",
         task_lookups=jobs.lookups,
         failed_task_lookups=jobs.failed_lookups,
+        denied_task_lookups=jobs.denied_lookups,
+        job_recovery_cut_short=jobs.cut_short,
     )
-    if jobs.lookups_all_failed:
+    if jobs.lookups_denied:
+        emit(
+            "datasets_task_lookups_denied",
+            severity="ERROR",
+            denied_queues=list(jobs.denied_queues),
+            action=(
+                "grant cloudtasks.tasks.get on both task queues to the identity that runs "
+                "`recover`; until then no job left unclaimed in a refusing queue is re-dispatched"
+            ),
+        )
+    if jobs.lookups_unavailable:
         emit(
             "datasets_task_lookups_failed",
             severity="ERROR",
+            task_lookups=jobs.lookups,
             failed_task_lookups=jobs.failed_lookups,
-            action=(
-                "grant cloudtasks.tasks.get on both task queues to the identity that runs "
-                "`recover`, or turn DATASETS_JOB_QUEUE_LOOKUP off"
-            ),
+            action="Cloud Tasks answered none of the run's lookups; check the queues' health",
         )
     completed: list[Completed] = []
     completion_failed = False
@@ -344,7 +356,8 @@ def run_recover(
     return (
         recovered.failed
         + jobs.undispatched
-        + int(jobs.lookups_all_failed)
+        + int(jobs.lookups_denied)
+        + int(jobs.lookups_unavailable)
         + slots.failed
         + len(checked.late)
         + len(checked.failed)
