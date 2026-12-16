@@ -95,7 +95,9 @@ class RecordedTransaction:
         self.record = record
 
     def _note(self, sql: str, params: Sequence[object]) -> None:
-        if (lock := _lock_of(sql, params)) is not None:
+        lock = _lock_of(sql, params)
+        # The retention lock is one key: taking it again in the same transaction never waits.
+        if lock is not None and not (lock == "retention" and lock in self.record.locks):
             self.record.locks.append(lock)
 
     def execute(self, sql: str, params: Sequence[object] = ()) -> None:

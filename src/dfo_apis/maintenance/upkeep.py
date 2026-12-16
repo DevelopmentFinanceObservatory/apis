@@ -40,9 +40,7 @@ from dfo_apis.datasets.serving.builds.share_holds import (
 )
 from dfo_apis.datasets.serving.builds.takedown import (
     RELIST_AFTER_PURGE,
-    Completed,
     TakedownRefused,
-    complete_withdrawals,
     reconcile_withdrawn,
     take_down,
     unwithdrawn_revocations,
@@ -189,9 +187,8 @@ def run_recover(
     file jobs that may run again and insert the file jobs a live version lacks, within one
     budget (`dispatch.recover_jobs`). While `DFO_V2_LIVE_SLOT_PASS` is on, it
     then repairs each live share slot a stopped switch left with more than one `hold` row
-    (`repair_slots`). It emits the counts on one line. Then it completes any takedown walk cut
-    short, withdrawing each version derived from a withdrawn one that has no withdrawal
-    (`takedown.complete_withdrawals`), checks the objects of withdrawn versions
+    (`repair_slots`). It emits the counts on one line. Then it checks the objects of withdrawn
+    versions
     (`takedown.reconcile_withdrawn` in check mode), and checks for v1 revocations of pairs
     whose kept v2 version has no withdrawal (`takedown.unwithdrawn_revocations`). The object
     check covers each withdrawal with no purge row, and writes the row of each whose registered
@@ -201,15 +198,10 @@ def run_recover(
     one when the run made lookups and the queues answered none of them
     (`RecoveredJobs.lookups_unavailable`), plus how many slot repairs failed, plus how many
     objects the check found under purged versions and how many listings or reads failed, plus
-    how many withdrawals are overdue, plus one when completing the withdrawals raised, plus
-    how many versions the revocation check found. v1 operations are left to the reads that
+    how many withdrawals are overdue, plus how many versions the revocation check found. v1 operations are left to the reads that
     poll them and to `age-operations`.
 
-    The maintenance identity writes no object. It writes one `datasets_withdrawals_completed`
-    `WARNING` line naming each version it withdrew, its input, the datasets it marked stale and
-    the v1 pairs it revoked. When completing the withdrawals raises, it writes a
-    `datasets_maintenance_failed` line naming the step, with the withdrawals it wrote before
-    on the completed line, and runs the later checks. It writes one
+    The maintenance identity writes no object. It writes one
     `datasets_withdrawals_unpurged` line naming each version still without a purge row, its
     objects that are not tombstones, and as `overdue` those withdrawn more than
     `UNPURGED_ERROR_AFTER` ago on the database clock: `admin takedown` of each version
@@ -271,38 +263,6 @@ def run_recover(
             failed_task_lookups=jobs.failed_lookups,
             action="Cloud Tasks answered none of the run's lookups; check the queues' health",
         )
-    completed: list[Completed] = []
-    completion_failed = False
-    try:
-        complete_withdrawals(store, into=completed)
-    except Exception as exc:
-        completion_failed = True
-        emit(
-            "datasets_maintenance_failed",
-            severity="ERROR",
-            task="recover",
-            step="complete_withdrawals",
-            error=str(exc),
-            error_type=type(exc).__name__,
-            stack_trace=traceback.format_exc(),
-        )
-    if completed:
-        emit(
-            "datasets_withdrawals_completed",
-            severity="WARNING",
-            versions=[entry.version_id for entry in completed],
-            withdrawn_inputs=[entry.input_id for entry in completed],
-            stale_datasets=sorted({dataset for entry in completed for dataset in entry.stale}),
-            revoked_pairs=[
-                f"{pair.subject_id}@{pair.content_version}"
-                for entry in completed
-                for pair in entry.revoked
-            ],
-            action=(
-                "a takedown's walk was cut short; run `admin takedown` for each version, "
-                "which tombstones its objects"
-            ),
-        )
     checked = reconcile_withdrawn(
         store,
         {tier: artifact_store.named_objects(tier) for tier in Tier},
@@ -362,7 +322,6 @@ def run_recover(
         + len(checked.late)
         + len(checked.failed)
         + len(overdue)
-        + int(completion_failed)
         + len({pair.version_id for pair in unpaired})
     )
 

@@ -20,7 +20,6 @@ from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.publication import Refused
 from dfo_apis.datasets.serving.builds.takedown import (
     TakedownRefused,
-    complete_withdrawals,
     reconcile_withdrawn,
     take_down,
 )
@@ -253,10 +252,8 @@ def _republication(env: Env) -> object:
 
 
 def _recover(env: Env) -> object:
-    completed = complete_withdrawals(env.store)
     reconciled = reconcile_withdrawn(env.store, env.buckets, tombstone=False, verified_by="recover")
     return (
-        completed,
         reconciled,
         keeping.recover_keeps(env.store, env.copies, older_than=timedelta(0)),
     )

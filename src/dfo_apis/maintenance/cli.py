@@ -200,12 +200,7 @@ left alone. It reads the worker queue from `DFO_TASKS_QUEUE`, `DFO_WORKER_URL` a
 `DFO_TASKS_BACKGROUND_QUEUE`; looking up tasks needs `cloudtasks.tasks.get` on both. It writes
 one `datasets_recovered` line with the finished, expired and failed keeps, the dispatched,
 failed and undispatched jobs, the restarted and inserted file jobs, the task lookups made,
-failed and denied, and whether the budget cut the run short. It then completes any takedown cut short: each version with a row derived from a withdrawn
-version that has no withdrawal is withdrawn as `admin takedown` would, with `withdrawn_by`
-`recover` and a reason naming the input, and named on one `datasets_withdrawals_completed`
-`WARNING` line with its input, the datasets it marked stale and the v1 pairs it revoked
-(`takedown.complete_withdrawals`). A failure there goes on a `datasets_maintenance_failed` line
-and the checks after it still run. It then checks each withdrawal with no purge
+failed and denied, and whether the budget cut the run short. It then checks each withdrawal with no purge
 row (`takedown.reconcile_withdrawn`) and writes no object, since its identity has no write
 rights on either bucket: a version whose registered and listed names are all tombstones in
 both buckets gets its purge row, named on one `datasets_withdrawals_purged` line, and the

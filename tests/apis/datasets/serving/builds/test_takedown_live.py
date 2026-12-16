@@ -182,8 +182,8 @@ def test_a_takedown_withdraws_the_derived_chain_deletes_its_objects_and_marks_st
     assert (outcome.failed, outcome.withdrawing) == ([], [])
     assert [row[:4] for row in _withdrawals()] == [
         (_BASE, "ops", "licence withdrawn", _REPLACEMENT),
-        (_DERIVED, "ops", "licence withdrawn", None),
-        (_TWICE_DERIVED, "ops", "licence withdrawn", None),
+        (_DERIVED, f"lineage:{_BASE}", "licence withdrawn", None),
+        (_TWICE_DERIVED, f"lineage:{_BASE}", "licence withdrawn", None),
     ]
     assert _live(buckets) == {Tier.working: [f"{unrelated}/job.1/data.csv"], Tier.pinned: []}
     assert buckets[Tier.working].is_tombstone(f"{_BASE}/job.0/data.csv")
@@ -479,6 +479,40 @@ def test_a_refused_latest_build_of_a_withdrawn_cv_counts_as_the_check(store, job
     assert after.checked_at > before.checked_at
     assert after.checked_at == after.head_read_at
     assert after.latest_version == _BASE
+
+
+def test_a_refused_latest_build_of_an_inherited_withdrawal_leaves_the_head(store, jobs, buckets):
+    """A version that inherits its input's withdrawal says nothing about the sources a build
+    of it read, so a refused `latest` build of it leaves an available head, its check and its
+    stale mark as they were."""
+    deps = build_deps(store)
+    base_dataset = register_definition(deps)
+    derived_dataset = register_definition(deps, window={"kind": "latest"})
+    other_base, head = "cv_" + "5" * 32, "cv_" + "6" * 32
+    _publish(store, jobs, buckets, base_dataset, _BASE)
+    _publish(store, jobs, buckets, derived_dataset, _DERIVED, inputs={"x": _BASE})
+    _publish(store, jobs, buckets, base_dataset, other_base)
+    _publish(store, jobs, buckets, derived_dataset, head, inputs={"x": other_base})
+    _take_down(store, buckets)
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", derived_dataset)
+    before = _dataset(store, derived_dataset)
+
+    outcome = publish_registered(
+        store,
+        job=_claimed(jobs, derived_dataset),
+        built=_built(
+            derived_dataset,
+            version_id=_DERIVED,
+            read_at=datetime.now(UTC),
+            inputs={"x": _BASE},
+        ),
+        serving=None,
+    )
+
+    assert isinstance(outcome, Refused)
+    assert outcome.problem["code"] == "version_withdrawn"
+    assert _dataset(store, derived_dataset) == before
+    assert before.latest_version == head
 
 
 def test_a_replaced_cv_names_its_replacement_as_next(store, jobs, buckets):
@@ -863,6 +897,9 @@ def test_a_purge_needs_every_bucket(store, jobs, buckets):
 
     with pytest.raises(ValueError, match="pinned"):
         _take_down(store, working)
+    # The `lineage:` prefix marks an inherited withdrawal, so no operator takes it.
+    with pytest.raises(ValueError, match="inherited"):
+        take_down(store, buckets, version_id=_BASE, reason="r", withdrawn_by=f"lineage:{_BASE}")
     assert _withdrawals() == []
 
     with store.transaction() as tx:
@@ -872,9 +909,12 @@ def test_a_purge_needs_every_bucket(store, jobs, buckets):
     assert _purges() == []
 
 
-def test_a_takedown_killed_between_two_versions_is_completed_by_recover(
+def test_a_takedown_killed_inside_its_transaction_writes_nothing_and_a_rerun_withdraws_the_tree(
     store, jobs, buckets, recover, monkeypatch
 ):
+    """Takedown withdraws the named version and every version derived from it in one
+    transaction, so a process killed inside it leaves no withdrawal, and a rerun withdraws
+    the whole tree at once."""
     deps = build_deps(store)
     base_dataset = register_definition(deps)
     derived_dataset = register_definition(deps, window={"kind": "latest"})
@@ -893,9 +933,13 @@ def test_a_takedown_killed_between_two_versions_is_completed_by_recover(
         _take_down(store, buckets)
     monkeypatch.setattr(v2, "release_unkept_holds", release)
 
-    assert [row[0] for row in _withdrawals()] == [_BASE]
-    # From the commit of the named version's withdrawal, the versions the walk has not reached
-    # read as withdrawn, and a build over one of them is refused.
+    assert _withdrawals() == []
+
+    rerun = _take_down(store, buckets)
+
+    assert (rerun.withdrawn, rerun.already) == ([_BASE, _DERIVED, _TWICE_DERIVED], [])
+    # From the commit of the named version's withdrawal, every version derived from it reads
+    # as withdrawn, and a build over one of them is refused.
     with store.transaction() as tx:
         problems = [
             version_problem(
@@ -922,71 +966,11 @@ def test_a_takedown_killed_between_two_versions_is_completed_by_recover(
     )
     assert isinstance(grandchild, Refused)
     assert grandchild.problem["code"] == "version_withdrawn"
-
-    failures, lines = recover(buckets)
-
-    # The objects of both published versions wait for a takedown; the copy has none.
-    assert failures == 0
-    assert [(line["event"], line.get("severity"), line["versions"]) for line in lines] == [
-        ("datasets_withdrawals_completed", "WARNING", [_DERIVED, _TWICE_DERIVED]),
-        ("datasets_withdrawals_purged", None, [_TWICE_DERIVED]),
-        ("datasets_withdrawals_unpurged", "WARNING", [_BASE, _DERIVED]),
-    ]
-    assert (lines[0]["versions"], lines[0]["withdrawn_inputs"]) == (
-        [_DERIVED, _TWICE_DERIVED],
-        [_BASE, _DERIVED],
-    )
-    assert (lines[0]["stale_datasets"], lines[0]["revoked_pairs"]) == ([derived_dataset], [])
-    assert [row[:3] for row in _withdrawals()] == [
-        (_BASE, "ops", "licence withdrawn"),
-        (_DERIVED, "recover", f"input {_BASE} is withdrawn"),
-        (_TWICE_DERIVED, "recover", f"input {_DERIVED} is withdrawn"),
-    ]
-    assert _dataset(store, derived_dataset).stale_at is not None
-
-    rerun = _take_down(store, buckets)
-
-    assert (rerun.withdrawn, rerun.already) == ([], [_BASE, _DERIVED, _TWICE_DERIVED])
     assert _live(buckets) == _EMPTY
     assert _purges() == [
-        (_BASE, "admin takedown", True),
-        (_DERIVED, "admin takedown", True),
-        (_TWICE_DERIVED, "recover", True),
+        (version, "admin takedown", True) for version in (_BASE, _DERIVED, _TWICE_DERIVED)
     ]
     assert recover(buckets) == (0, [])
-
-
-def test_a_completion_that_raises_is_reported_and_the_checks_after_it_run(
-    store, jobs, buckets, recover, monkeypatch
-):
-    deps = build_deps(store)
-    base_dataset = register_definition(deps)
-    derived_dataset = register_definition(deps, window={"kind": "latest"})
-    _publish(store, jobs, buckets, base_dataset, _BASE)
-    _publish(store, jobs, buckets, derived_dataset, _DERIVED, inputs={"x": _BASE})
-    _copy_version(_TWICE_DERIVED, of=_DERIVED, inputs='{"y": "' + _DERIVED + '"}')
-    with store.transaction() as tx:
-        v2.insert_withdrawal(tx, version_id=_BASE, withdrawn_by="ops", reason="licence")
-    release = v2.release_unkept_holds
-
-    def fails_at_the_second(tx, version_id):
-        if version_id == _TWICE_DERIVED:
-            raise RuntimeError("connection lost")
-        return release(tx, version_id)
-
-    monkeypatch.setattr(v2, "release_unkept_holds", fails_at_the_second)
-
-    failures, lines = recover(buckets)
-
-    assert failures == 1
-    assert [(line["event"], line.get("severity")) for line in lines] == [
-        ("datasets_maintenance_failed", "ERROR"),
-        ("datasets_withdrawals_completed", "WARNING"),
-        ("datasets_withdrawals_unpurged", "WARNING"),
-    ]
-    assert lines[0]["step"] == "complete_withdrawals"
-    assert lines[1]["versions"] == [_DERIVED]
-    assert lines[2]["versions"] == [_BASE, _DERIVED]
 
 
 @pytest.mark.parametrize(
