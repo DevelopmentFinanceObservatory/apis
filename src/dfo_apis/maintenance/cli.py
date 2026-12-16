@@ -186,7 +186,8 @@ this one did not reach, and the operation deadline keeps counting from the dispa
 that denies a lookup is asked nothing more in the run, goes on one
 `datasets_task_lookups_denied` `ERROR` line, and fails the run, so a missing grant fails
 loudly whatever the other lookups answered. Other failed lookups fail it, on
-one `datasets_task_lookups_failed` `ERROR` line, only when every lookup of the run failed;
+one `datasets_task_lookups_failed` `ERROR` line, only when every lookup of the run failed
+and the run made more than one or one that did not time out;
 otherwise each is a warning. Reads and joins never look a task up, so this run is what
 recovers a lost task. Each step has its own share of the budget, `dispatch.RECOVER_LOOKUPS_SHARE`
 for the second and `dispatch.RECOVER_FILE_JOBS_SHARE` for the third, and time a step leaves

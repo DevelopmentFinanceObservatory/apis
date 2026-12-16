@@ -65,9 +65,11 @@ the file jobs no publication left live, each list under its own limit. Each clas
 of the budget that the classes before it cannot spend (`RECOVER_LOOKUPS_SHARE`,
 `RECOVER_FILE_JOBS_SHARE`, and the rest for the first), and the time a class leaves passes to
 the classes after it, so a backlog of failing creates never starves the lookups and a long
-queue never starves the file jobs. Within a class, a queue whose create or lookup times out is
-skipped for the rest of the class, as a queue that denies a lookup is for the rest of the run,
-so a failing queue never spends the time the healthy one needs. Each list rotates across runs:
+queue never starves the file jobs. The first two classes list each queue apart and take their
+jobs in turn. Within a class, a queue whose create or lookup times out gets no further Cloud
+Tasks call, as a queue that denies a lookup gets none for the rest of the run, so a failing
+queue never spends the time or the listing the healthy one needs. A trip stops Cloud Tasks
+calls only: a lapsed lease on a tripped queue is still settled. Each list rotates across runs:
 the store orders it by `updated_at`, which a claim, a settle and a lookup each move, so a job a
 run reached and could not recover goes behind those it did not reach. The file-job class
 restarts the newest failed job of a file when `jobs.recover_retries` allows, and inserts one
@@ -91,6 +93,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
+from itertools import zip_longest
 from typing import Literal
 
 from dfo_apis.datasets.serving.operations.jobs import (
@@ -457,7 +460,9 @@ def _recover_unclaimed(
     if (timeout := budget.call_timeout(job_queue(job))) is None:
         return job, None
     outcome = _look_up_task(job, task_client=task_client, timeout=timeout)
-    if outcome != "gone":
+    # A budget with no call left leaves the job on its submission, for the next run to ask
+    # again, so no claim moves it to a submission the run cannot dispatch.
+    if outcome != "gone" or budget.call_timeout(job_queue(job)) is None:
         return job, outcome
     return _redispatch(job, job_store=job_store, task_client=task_client, budget=budget), outcome
 
@@ -563,7 +568,10 @@ class RecoveredJobs:
     restarted or inserted file jobs it left undispatched because the budget ran out. `lookups`
     counts the queue lookups it made: `failed_lookups` those the queue could not answer, and
     `denied_lookups` those a queue refused (`TaskLookupDenied`), with the queues that refused
-    in `denied_queues`. `cut_short` says the budget ran out before the run finished."""
+    in `denied_queues`. `timed_out_lookups` counts the failed lookups that ran past their
+    timeout, each of which trips its queue, and `unasked` the jobs left unclaimed on a tripped
+    queue that the run therefore did not ask about. `cut_short` says the budget ran out before
+    the run finished."""
 
     dispatched: int
     failed: int
@@ -575,6 +583,8 @@ class RecoveredJobs:
     failed_lookups: int = 0
     denied_lookups: int = 0
     denied_queues: tuple[TaskQueue, ...] = ()
+    timed_out_lookups: int = 0
+    unasked: int = 0
     cut_short: bool = False
 
     @property
@@ -585,8 +595,38 @@ class RecoveredJobs:
 
     @property
     def lookups_unavailable(self) -> bool:
-        """Whether the run made lookups and the queues could answer none of them."""
-        return self.lookups > 0 and self.failed_lookups == self.lookups
+        """Whether the run made lookups and the queues could answer none of them, unless its
+        one lookup timed out. A timeout trips its queue, so a run with jobs waiting on one queue
+        alone makes a single lookup there; a single timeout is a warning, and the next run asks
+        again. Two lookups that all failed, or one that failed without timing out, fail the
+        run."""
+        return (
+            self.lookups > 0
+            and self.failed_lookups == self.lookups
+            and (self.lookups > 1 or self.timed_out_lookups == 0)
+        )
+
+
+def _by_queue(list_jobs: Callable[[TaskQueue], list[Job]], *, what: str) -> list[Job]:
+    """The jobs `list_jobs` lists for each queue, taken in turn, one of each queue's at a time,
+    so neither queue's backlog delays the other's jobs and a queue tripped by a failing call
+    leaves the other queue its whole listing. A listing the store cannot answer is logged and
+    leaves that queue's jobs to the next run."""
+    listings: list[list[Job]] = []
+    for queue in _QUEUES:
+        try:
+            listings.append(list_jobs(queue))
+        except DatasetsStoreUnavailable:
+            logger.warning(
+                "Listing the %s on the %s queue failed; they are recovered at the next recover run",
+                what,
+                queue,
+                exc_info=True,
+            )
+    return [job for row in zip_longest(*listings) for job in row if job is not None]
+
+
+_QUEUES: tuple[TaskQueue, ...] = ("default", "background")
 
 
 def recover_jobs(
@@ -598,31 +638,40 @@ def recover_jobs(
     monotonic: Callable[[], float] = time.monotonic,
 ) -> RecoveredJobs:
     """Recover, within `budget` read on `monotonic`, three classes in this order: up to
-    `limit` v2 jobs whose lease lapsed or whose create was lost
+    `limit` v2 jobs per queue whose lease lapsed or whose create was lost
     (`LiveJobStore.recoverable_jobs`), through `claim_and_dispatch_job` as a job read would;
-    then up to `limit` jobs left unclaimed in a queue (`LiveJobStore.unclaimed_jobs`, least
+    then up to `limit` jobs per queue left unclaimed (`LiveJobStore.unclaimed_jobs`, least
     recently asked first), each looked up (`TaskClient.exists`) and recorded
     (`LiveJobStore.note_lookup`), left on its submission while its task is there or the lookup
-    fails, and re-dispatched on a new submission once the task is gone; then up to `limit`
-    failed file jobs restarted (`LiveJobStore.retry_failed_file_jobs`) and up to `limit`
-    missing or replaced ones inserted (`LiveJobStore.insert_missing_file_jobs`), each
-    dispatched.
+    fails, and re-dispatched on a new submission once the task is gone, with at most `limit`
+    lookups a run; then up to `limit` failed file jobs restarted
+    (`LiveJobStore.retry_failed_file_jobs`) and up to `limit` missing or replaced ones inserted
+    (`LiveJobStore.insert_missing_file_jobs`), each dispatched.
 
     Each class runs on its own `CallBudget` that keeps the shares of the classes after it,
     `RECOVER_LOOKUPS_SHARE` and `RECOVER_FILE_JOBS_SHARE`, so a backlog in one class never
-    starves the next, and a class passes on what it leaves unspent. Within a class, a queue
-    whose create or lookup times out (`TaskCallTimedOut`) is asked nothing more, and a queue
-    that denies a lookup is asked nothing more in the run, so one failing queue never spends
-    the other queue's time. Each task create and lookup waits at most the budget left. A class
-    stops starting calls once less than `RECOVER_CALL_FLOOR_SECONDS` of its part is left, and
-    the run returns with `cut_short`. A file job restarted but not dispatched is counted as
+    starves the next, and a class passes on what it leaves unspent. The first two classes list
+    each queue apart and take the queues' jobs in turn (`_by_queue`), so a backlog on one queue
+    never hides the other queue's jobs. Within a class, a queue whose create or lookup times
+    out (`TaskCallTimedOut`) gets no further Cloud Tasks call, and a queue that denies a lookup
+    gets none for the rest of the run, so one failing queue never spends the other queue's
+    time. A trip stops Cloud Tasks calls only: the first class still settles the lapsed leases
+    on a tripped queue, fails those at their attempt cap and dispatches their waiters, and
+    counts a job it could not dispatch as undispatched. The lookups skip a tripped queue's jobs
+    and count them as `unasked`. Each task create and lookup waits at most the budget left. A
+    class stops starting calls once less than `RECOVER_CALL_FLOOR_SECONDS` of its part is left,
+    and the run returns with `cut_short`. A file job restarted but not dispatched is counted as
     skipped and is a lost create for the next run. A job left as it was, or another caller
-    recovered first, counts in none of the job totals."""
+    recovered first, counts in none of the job totals.
+
+    The run's lookups fail it (`RecoveredJobs.lookups_denied`,
+    `RecoveredJobs.lookups_unavailable`) when a queue denied one, or when every lookup failed,
+    unless the run made a single lookup and it timed out."""
     total = budget.total_seconds()
     run = CallBudget(total, monotonic=monotonic)
     lost = run.share(reserved=total * (RECOVER_LOOKUPS_SHARE + RECOVER_FILE_JOBS_SHARE))
     dispatched = failed = undispatched = skipped = 0
-    lookups = failed_lookups = 0
+    lookups = failed_lookups = timed_out_lookups = unasked = 0
     denied: list[TaskQueue] = []
     retried: list[Job] = []
     inserted: list[Job] = []
@@ -640,6 +689,8 @@ def recover_jobs(
             failed_lookups=failed_lookups,
             denied_lookups=len(denied),
             denied_queues=tuple(denied),
+            timed_out_lookups=timed_out_lookups,
+            unasked=unasked,
             cut_short=any(part.spent for part in parts),
         )
 
@@ -652,9 +703,11 @@ def recover_jobs(
         else:
             undispatched += 1
 
-    for job in job_store.recoverable_jobs(retry_after=_RECOVERY, limit=limit):
-        if job_queue(job) in lost.tripped:
-            continue
+    recoverable = _by_queue(
+        lambda queue: job_store.recoverable_jobs(retry_after=_RECOVERY, limit=limit, queue=queue),
+        what="v2 jobs to recover",
+    )
+    for job in recoverable:
         if lost.call_timeout() is None:
             break
         recovered = claim_and_dispatch_job(
@@ -663,58 +716,46 @@ def recover_jobs(
         if recovered is not job:
             count(recovered)
 
-    # A queue tripped by a denial or a timed-out call is asked nothing more, and the listing
-    # starts again on the other queue alone, so the tripped queue's backlog never hides the
-    # answering queue's jobs.
     asking = run.share(reserved=total * RECOVER_FILE_JOBS_SHARE)
     parts.append(asking)
-    listing = [] if asking.call_timeout() is None else job_store.unclaimed_jobs(limit=limit)
-    asked: set[str] = set()
-    while listing:
-        tripped = set(asking.tripped)
-        for job in listing:
-            queue = job_queue(job)
-            if job.id in asked or queue in asking.tripped:
-                continue
-            asked.add(job.id)
-            recovered, outcome = _recover_unclaimed(
-                job, job_store=job_store, task_client=task_client, budget=asking
-            )
-            if outcome is None:
-                break
-            lookups += 1
-            match outcome:
-                case "gone":
-                    if recovered is not job:
-                        count(recovered)
-                case "denied":
-                    denied.append(queue)
-                    asking.trip(queue)
-                case "timed_out":
-                    failed_lookups += 1
-                    asking.trip(queue)
-                    _note_lookup(job, job_store=job_store)
-                case "failed":
-                    failed_lookups += 1
-                    _note_lookup(job, job_store=job_store)
-                case "queued":
-                    _note_lookup(job, job_store=job_store)
-            if lookups >= limit:
-                break
-        queues: tuple[TaskQueue, ...] = ("default", "background")
-        open_queues = [queue for queue in queues if queue not in asking.tripped]
-        if asking.tripped == tripped or asking.spent or lookups >= limit or not open_queues:
+    unclaimed = (
+        []
+        if asking.call_timeout() is None
+        else _by_queue(
+            lambda queue: job_store.unclaimed_jobs(limit=limit, queue=queue),
+            what="unclaimed v2 jobs",
+        )
+    )
+    for job in unclaimed:
+        queue = job_queue(job)
+        if queue in asking.tripped:
+            unasked += 1
+            continue
+        if lookups >= limit:
             break
-        try:
-            listing = job_store.unclaimed_jobs(limit=limit, queue=open_queues[0])
-        except DatasetsStoreUnavailable:
-            logger.warning(
-                "Listing the unclaimed v2 jobs of the %s queue failed; they are asked about at "
-                "the next recover run",
-                open_queues[0],
-                exc_info=True,
-            )
+        recovered, outcome = _recover_unclaimed(
+            job, job_store=job_store, task_client=task_client, budget=asking
+        )
+        if outcome is None:
             break
+        lookups += 1
+        match outcome:
+            case "gone":
+                if recovered is not job:
+                    count(recovered)
+            case "denied":
+                denied.append(queue)
+                asking.trip(queue)
+            case "timed_out":
+                failed_lookups += 1
+                timed_out_lookups += 1
+                asking.trip(queue)
+                _note_lookup(job, job_store=job_store)
+            case "failed":
+                failed_lookups += 1
+                _note_lookup(job, job_store=job_store)
+            case "queued":
+                _note_lookup(job, job_store=job_store)
 
     files = run.share(reserved=0.0)
     parts.append(files)
