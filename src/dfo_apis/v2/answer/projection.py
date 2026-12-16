@@ -314,12 +314,13 @@ def _part(
         _put(out, "guides", res.get("skills"))
     assumed = {a["binding_ref"] for a in p.get("assumptions") or []}
     measure_asked = words_named_measure(res, (p.get("asked") or {}).get("measure"))
-    tokens = _tokens(plan, assumed, res, measure_asked=measure_asked)
+    unnamed = _unnamed_wholes(p)
+    tokens = _tokens(plan, assumed, res, measure_asked=measure_asked, unnamed=unnamed)
     # The tokens are the sentence. A part with no sentence plan has no tokens, and its
     # sentence is the engine's rendered words.
     joined = "".join(t["text"] for t in tokens)
     _put(out, "sentence", joined or own_sentence or res.get("rendered_sentence"))
-    names = _sentence_names(plan, tokens, res, measure_asked=measure_asked)
+    names = _sentence_names(plan, tokens, res, measure_asked=measure_asked, unnamed=unnamed)
     if status == "candidates":
         names += _asked_measure(index, top_plan, assumed, res, names, measure_asked=measure_asked)
     if flagged:
@@ -407,11 +408,13 @@ def _tokens(
     res: Mapping[str, Any],
     *,
     measure_asked: bool,
+    unnamed: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """The sentence's tokens, in order, each in its segment. Their texts concatenate to the
     part's sentence. A group's token reads the group's published total, the source token
-    of a report by the provider has the origin `provider_reported`, and the measure token
-    is `assumed` unless `measure_asked` (`words_named_measure`)."""
+    of a report by the provider has the origin `provider_reported`, the measure token is
+    `assumed` unless `measure_asked` (`words_named_measure`), and a token holding a total
+    of a side the question named nothing on (`unnamed`, `_unnamed_wholes`) is `assumed`."""
     totals = _totals(res)
     by_axis = res.get("facets") or {}
     reported = _reported(res)
@@ -437,6 +440,8 @@ def _tokens(
         if kind == "source" and reported:
             origin = "provider_reported"
         node = _entity_node(refs, totals, (res.get("entity_groups") or {}).get(tok.get("role")))
+        if node is not None and node in unnamed:
+            origin = "assumed"
         if node is None and kind in _FACET_AXES:
             node = (by_axis.get(_FACET_AXES[kind]) or {}).get("ref")
         if node is None and kind == "measure":
@@ -525,12 +530,26 @@ def _sentence_names(
     res: Mapping[str, Any],
     *,
     measure_asked: bool,
+    unnamed: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """A name for each token of the sentence other than its text, its label the token's words
     and its role the token's origin, except that the served source has the role `served`
-    (`provider_reported` for a report by the provider). The names `_unstated` gives follow.
-    The name of a group's published total states the group as `total_of` (`_total_of`)."""
+    (`provider_reported` for a report by the provider). A token whose words name a set of
+    entities ("Ghana and Kenya") holds the set's first member, and that member's name is
+    labelled by the entity, as each later member's is (`_unstated`). The names `_unstated`
+    gives follow. The name of a group's published total states the group as `total_of`
+    (`_total_of`)."""
     reported = _reported(res)
+    totals = _totals(res)
+    groups = res.get("entity_groups") or {}
+    firsts = {
+        refs[0]
+        for tok in plan or []
+        if len(refs := tok.get("entity_refs") or []) > 1
+        and refs[0] not in totals
+        and _entity_node(refs, totals, groups.get(tok.get("role"))) == refs[0]
+    }
+    labels = {e["ref"]: e.get("label") for e in res.get("entities") or [] if e.get("ref")}
     out = []
     for token in tokens:
         if token["kind"] == "text":
@@ -538,19 +557,31 @@ def _sentence_names(
         role = token["origin"]
         if token["kind"] == "source" and token.get("node"):
             role = _served_role(reported)
+        node = token.get("node")
+        label = (labels.get(node) or node) if node in firsts else token["text"]
         out.append(
-            _compact({"kind": token["kind"], "node": token.get("node"), "label": token["text"]})
+            _compact({"kind": token["kind"], "node": node, "label": label})
             | _compact({"role": role, "about": token.get("about")})
         )
     # A group's published total stands for every member its token names.
-    totals = _totals(res)
     named = {t["node"] for t in tokens if t.get("node")} | {
         ref
         for tok in plan or []
         if (refs := tok.get("entity_refs") or []) and refs[0] in totals
         for ref in refs
     }
-    return _total_of(out + _unstated(res, named, reported, measure_asked=measure_asked), res)
+    unstated = _unstated(res, named, reported, measure_asked=measure_asked, unnamed=unnamed)
+    return _total_of(out + unstated, res)
+
+
+def _unnamed_wholes(p: Mapping[str, Any]) -> frozenset[str]:
+    """The totals the part binds on each side it reads whole that the question named nothing
+    on (`AskedQuestion.whole_sides`): DFO chose them, so their tokens and names are
+    `assumed` ("No donor was named, so this shows official donors (DAC)")."""
+    question = (p.get("asked") or {}).get("question") or {}
+    return frozenset(
+        ref for side in question.get("whole_sides") or [] for ref in side.get("entities") or []
+    )
 
 
 def _total_of(names: list[dict[str, Any]], res: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -631,12 +662,18 @@ def _entity_node(
 
 
 def _unstated(
-    res: Mapping[str, Any], named: set[str], reported: bool, *, measure_asked: bool
+    res: Mapping[str, Any],
+    named: set[str],
+    reported: bool,
+    *,
+    measure_asked: bool,
+    unnamed: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     """A name for each entity, group, facet and the measure the part resolved whose node no
     sentence token holds: a token names one node, so the members of a group and the second
     and later members of a set its words name each have one here. Its label is the node's
-    label. A unit or method the question bound is asked, one DFO chose is assumed. The
+    label. A unit or method the question bound is asked, one DFO chose is assumed, and so is
+    a total of a side the question named nothing on (`unnamed`). The
     measure is asked when the question's words settle it (`words_named_measure`). The
     source is the one the part serves."""
     out: list[dict[str, Any]] = []
@@ -656,8 +693,9 @@ def _unstated(
             continue
         kind = _ROLE_KIND.get(entity.get("role") or "", "place")
         label = entity.get("label") or ref
+        role = "assumed" if ref in unnamed else "asked"
         out.append(
-            {"kind": kind, "node": ref, "label": label, "role": "asked"}
+            {"kind": kind, "node": ref, "label": label, "role": role}
             | _compact({"member_of": entity.get("member_of")})
         )
         named.add(ref)
