@@ -19,6 +19,7 @@ _ALLOWED_SEARCH_MODULES = frozenset(
         "dfo_apis.search.models.spec.spec",
         "dfo_apis.search.models.spec.trace",
         "dfo_apis.search.models.terms.base",
+        "dfo_apis.search.models.terms.dataset_ref",
         "dfo_apis.search.models.terms.definition",
         "dfo_apis.search.models.terms.entity",
         "dfo_apis.search.models.terms.grammar",
