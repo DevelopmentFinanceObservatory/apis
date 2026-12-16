@@ -96,6 +96,20 @@ old pair's canonical frame, `age-operations` does not mark the kept version for 
 reads the two bucket settings, the
 runtime database settings and Presentation's database settings.
 
+`admin backfill-cited-frames --ai-bucket BUCKET [--dry-run]` runs by hand, after `admin
+migrate-pins`, with identity version 2 on (`dfo_apis.maintenance.cited_frames`). For each live
+pin whose canonical frame is missing from the pinned bucket, it reads the frame `ai`'s frame
+bucket `BUCKET` keeps under the same pair, checks that its rows mint the old `cv_`, writes their
+canonical Parquet and CSV to the pinned bucket under `{cv}/kept/`, and keeps them as `migrate-pins`
+would: the version row with a file job for its xlsx and its bundle, a `hold` row for each holder
+and a `pinned_cv` id map row, in one transaction. It writes one `datasets_cited_frame_skipped`
+`WARNING` line per frame it cannot keep, with its outcome and evidence, and a frame whose backfill
+raises is logged and counted as `error` while the run goes on. It writes one
+`datasets_cited_frames_backfilled` line with the count of each outcome, and exits 1 when a keep
+failed or a frame raised. `--dry-run` writes nothing and counts the same outcomes, and a rerun writes
+nothing for a kept frame. It reads `BUCKET` and writes nothing to it, so its identity needs object
+read on that bucket.
+
 `recover` finishes the keeps of v2 versions (`dfo_apis.datasets.serving.builds.keeping`): each
 version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no `kept_at` has
 its files copied to the pinned bucket and `kept_at` set, up to `keeping.RECOVER_BATCH` versions a
@@ -849,6 +863,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from dfo_apis.datasets.serving.builds.takedown import VERSION_ID
+from dfo_apis.maintenance.cited_frames import backfill_cited_frames_command
 from dfo_apis.maintenance.descriptions import (
     backfill_descriptions,
     backfill_warnings,
@@ -927,7 +942,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ).set_defaults(run=age_operations)
     admin = tasks.add_parser(
         "admin",
-        help="maintain the Search memo and the id map, migrate pins, and take versions down",
+        help="maintain the Search memo and the id map, migrate pins, back-fill cited frames, "
+        "and take versions down",
     )
     admin_tasks = admin.add_subparsers(required=True)
     purge = admin_tasks.add_parser("purge", help="remove stored answers and readings")
@@ -962,6 +978,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     migrate_pins.add_argument("--dry-run", action="store_true")
     migrate_pins.set_defaults(run=migrate_pins_command)
+    cited_frames = admin_tasks.add_parser(
+        "backfill-cited-frames",
+        help="keep each cited frame whose pinned copy is lost from ai's copy, with a hold and an "
+        "id map row",
+    )
+    cited_frames.add_argument("--ai-bucket", required=True, metavar="BUCKET")
+    cited_frames.add_argument("--dry-run", action="store_true")
+    cited_frames.set_defaults(run=backfill_cited_frames_command)
     frame1 = tasks.add_parser(
         "backfill-frame1",
         help="link a canonical frame for every version a frame1 copy could serve once its "

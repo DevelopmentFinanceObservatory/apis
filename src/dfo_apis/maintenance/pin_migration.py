@@ -67,6 +67,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from enum import StrEnum
+from functools import partial
 from typing import cast
 
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
@@ -202,7 +203,9 @@ class PinMigration:
         return self.outcomes[Outcome.KEEP_FAILED] + self.outcomes[Outcome.ERROR]
 
 
-class _Skip(Exception):
+class PinSkipped(Exception):
+    """A pin left on the v1 path, with its outcome and evidence."""
+
     def __init__(self, outcome: Outcome, detail: str) -> None:
         super().__init__(detail)
         self.outcome = outcome
@@ -210,15 +213,25 @@ class _Skip(Exception):
 
 
 @dataclass(frozen=True)
-class _Planned:
-    """A pin's kept version and what keeping it writes: its files' bytes, by format, then its
-    rows."""
+class PinBasis:
+    """What a pin's kept version rests on: its v1 record and the record's manifest facts, the
+    v2 dataset it is kept under, the holders that exist and how many are gone."""
+
+    stored: StoredVersion
+    facts: ManifestFacts
+    dataset_id: str
+    holders: tuple[Holder, ...]
+    holders_gone: int
+
+
+@dataclass(frozen=True)
+class PlannedKeep:
+    """A pin's kept version and what keeping it writes."""
 
     version: Version
     holders: tuple[Holder, ...]
     mapping: IdMapping
     holders_gone: int
-    encoded: Mapping[FileFormat, bytes]
 
 
 def live_pins(store: DatasetStore) -> list[Pin]:
@@ -244,7 +257,8 @@ def live_pins(store: DatasetStore) -> list[Pin]:
     ]
 
 
-def _component_ids(pins: Iterable[Pin]) -> list[str]:
+def component_ids(pins: Iterable[Pin]) -> list[str]:
+    """The component ids `pins`' Presentation references name, sorted."""
     return sorted(
         {
             principal.removeprefix(PRESENTATION_PRINCIPAL_PREFIX)
@@ -270,24 +284,25 @@ def migrate_pins(
     per pin, and count each pin's outcome. A pin whose migration raises anything but a skip is
     logged with its traceback, counted as `error`, and the run goes on to the next pin.
     `snapshots` reads the v1 records, `pinned` and `pinned_writes` read and write the pinned
-    bucket's objects, `copies` copies a built version's objects for `keep`, and `missing_components` names the component ids
-    Presentation has no row of. With `dry_run` nothing is written."""
+    bucket's objects, `copies` copies a built version's objects for `keep`, and
+    `missing_components` names the component ids Presentation has no row of. With `dry_run`
+    nothing is written."""
     pins = live_pins(store)
-    gone = frozenset(missing_components(_component_ids(pins)))
+    gone = frozenset(missing_components(component_ids(pins)))
     migration = PinMigration()
     for pin in pins:
         try:
-            planned = _plan(store, pin, snapshots=snapshots, pinned=pinned, gone=gone)
-            outcome = _keep(
+            planned, encoded = _plan(store, pin, snapshots=snapshots, pinned=pinned, gone=gone)
+            outcome, placed = keep_planned(
                 store,
                 planned,
-                pinned=pinned,
-                pinned_writes=pinned_writes,
                 copies=copies,
                 dry_run=dry_run,
-                migration=migration,
+                place_files=partial(
+                    place_kept_files, pinned, pinned_writes, planned.version.files, encoded
+                ),
             )
-        except _Skip as skip:
+        except PinSkipped as skip:
             migration.outcomes[skip.outcome] += 1
             migration.skipped.append(
                 Skipped(pin.subject_id, pin.content_version, skip.outcome, skip.detail)
@@ -306,6 +321,7 @@ def migrate_pins(
             )
             continue
         migration.outcomes[outcome] += 1
+        migration.holds_placed += placed
         if outcome is Outcome.MIGRATED:
             migration.holders_gone += planned.holders_gone
     return migration
@@ -318,71 +334,21 @@ def _plan(
     snapshots: SnapshotReader,
     pinned: NamedReads,
     gone: Collection[str],
-) -> _Planned:
-    """The kept version of `pin` and what keeping it writes.
+) -> tuple[PlannedKeep, dict[FileFormat, bytes]]:
+    """The kept version of `pin` over its pinned canonical frame and what keeping it writes,
+    with its files' bytes (`kept_files`) under `{cv}/kept/` (`recorded_kept_files`).
 
     Raises:
-        _Skip: the pin is left on the v1 path, with its outcome and evidence.
+        PinSkipped: the pin is left on the v1 path, with its outcome and evidence.
     """
-    subject, old_id = pin.subject_id, pin.content_version
-    if not subject.startswith("spec_"):
-        raise _Skip(Outcome.DERIVED_FRAME, f"{subject} is not a dataset spec_ id")
-    stored = snapshots.read_version(subject, old_id)
-    if stored is None or not isinstance(stored.facts, ManifestFacts):
-        raise _Skip(Outcome.NO_MANIFEST_FACTS, "the version record stores no manifest facts")
-    if stored.base_content_version is not None:
-        raise _Skip(
-            Outcome.DERIVED_RENDERING,
-            f"a rendering derived from {stored.base_content_version}",
-        )
-    if snapshots.read_revocation(subject, old_id) is not None:
-        raise _Skip(Outcome.REVOKED, "the version is revoked")
-    dataset_id = _dataset_of(store, subject)
-    holders, holders_gone = _holders(pin, gone=gone)
-    if not holders:
-        raise _Skip(
-            Outcome.HOLDER_GONE, f"none of its {holders_gone} components has a component row"
-        )
-    location, data = _pinned_frame(snapshots.read_artifact_locations(subject, old_id), pinned)
-    try:
-        frame = read_canonical_frame(data)
-    except (FrameError, ArrowException, OSError) as exc:
-        raise _Skip(
-            Outcome.ROWS_UNPROVEN,
-            f"{location.object_name} does not read as a canonical frame: {type(exc).__name__}",
-        ) from None
-    rows_sha256 = frame_sha256(frame)
-    minted = mint_content_version(frame_sha256=rows_sha256)
-    if minted != old_id:
-        raise _Skip(
-            Outcome.ROWS_UNPROVEN,
-            f"the pinned rows hash to {rows_sha256}, which mints {minted}",
-        )
-    version_id = base_version_id(dataset_id=dataset_id, rows_sha256=rows_sha256)
+    basis = pin_basis(store, pin, snapshots=snapshots, gone=gone)
+    locations = snapshots.read_artifact_locations(pin.subject_id, pin.content_version)
+    location, data = pinned_frame(locations, pinned)
+    frame, rows_sha256 = proven_rows(data, old_id=pin.content_version, source=location.object_name)
     encoded = kept_files(frame)
+    version_id = base_version_id(dataset_id=basis.dataset_id, rows_sha256=rows_sha256)
     files = recorded_kept_files(version_id, encoded)
-    facts = stored.facts
-    version = Version(
-        version_id=version_id,
-        dataset_id=dataset_id,
-        built_at=facts.prepared_at,
-        read_at=facts.prepared_at,
-        release=None,
-        release_read_at=facts.prepared_at,
-        facts=pinned_facts(stored, frame, rows_sha256=rows_sha256, files=files),
-        files=files,
-        manifest=manifest_facts_document(facts),
-    )
-    mapping = IdMapping(
-        old_id=old_id, new_id=version.version_id, kind="pinned_cv", support="rows_equal"
-    )
-    return _Planned(
-        version=version,
-        holders=holders,
-        mapping=mapping,
-        holders_gone=holders_gone,
-        encoded=encoded,
-    )
+    return planned_keep(pin, basis, frame, rows_sha256=rows_sha256, files=files), encoded
 
 
 def kept_files(frame: Frame) -> dict[FileFormat, bytes]:
@@ -439,12 +405,108 @@ class KeptFileDiffers(Exception):
         self.object_name = object_name
 
 
+def pin_basis(
+    store: DatasetStore, pin: Pin, *, snapshots: SnapshotReader, gone: Collection[str]
+) -> PinBasis:
+    """What `pin`'s kept version rests on, read from its v1 record, the id map and the
+    registry, with `gone` the component ids Presentation has no row of.
+
+    Raises:
+        PinSkipped: `derived_frame`, `no_manifest_facts`, `derived_rendering`, `revoked`,
+            `dataset_unmapped` or `holder_gone`, with the evidence.
+    """
+    subject, old_id = pin.subject_id, pin.content_version
+    if not subject.startswith("spec_"):
+        raise PinSkipped(Outcome.DERIVED_FRAME, f"{subject} is not a dataset spec_ id")
+    stored = snapshots.read_version(subject, old_id)
+    if stored is None or not isinstance(stored.facts, ManifestFacts):
+        raise PinSkipped(Outcome.NO_MANIFEST_FACTS, "the version record stores no manifest facts")
+    if stored.base_content_version is not None:
+        raise PinSkipped(
+            Outcome.DERIVED_RENDERING,
+            f"a rendering derived from {stored.base_content_version}",
+        )
+    if snapshots.read_revocation(subject, old_id) is not None:
+        raise PinSkipped(Outcome.REVOKED, "the version is revoked")
+    dataset_id = _dataset_of(store, subject)
+    holders, holders_gone = _holders(pin, gone=gone)
+    if not holders:
+        raise PinSkipped(
+            Outcome.HOLDER_GONE, f"none of its {holders_gone} components has a component row"
+        )
+    return PinBasis(
+        stored=stored,
+        facts=stored.facts,
+        dataset_id=dataset_id,
+        holders=holders,
+        holders_gone=holders_gone,
+    )
+
+
+def proven_rows(data: bytes, *, old_id: str, source: str) -> tuple[Frame, str]:
+    """The canonical frame in `data` and its `rows_sha256`, which must mint `old_id`.
+    `source` names the object in the evidence.
+
+    Raises:
+        PinSkipped: `rows_unproven` for bytes that do not read as a canonical frame, or rows
+            that mint another `cv_`.
+    """
+    try:
+        frame = read_canonical_frame(data)
+    except (FrameError, ArrowException, OSError) as exc:
+        raise PinSkipped(
+            Outcome.ROWS_UNPROVEN,
+            f"{source} does not read as a canonical frame: {type(exc).__name__}",
+        ) from None
+    rows_sha256 = frame_sha256(frame)
+    minted = mint_content_version(frame_sha256=rows_sha256)
+    if minted != old_id:
+        raise PinSkipped(
+            Outcome.ROWS_UNPROVEN,
+            f"the rows of {source} hash to {rows_sha256}, which mints {minted}",
+        )
+    return frame, rows_sha256
+
+
+def planned_keep(
+    pin: Pin,
+    basis: PinBasis,
+    frame: Frame,
+    *,
+    rows_sha256: str,
+    files: Mapping[FileFormat, RecordedFile],
+) -> PlannedKeep:
+    """The kept version of `pin`'s proven `frame` with `files`, as the module docstring
+    states, and the `pinned_cv` map row from the old `cv_` to it."""
+    facts = basis.facts
+    version = Version(
+        version_id=base_version_id(dataset_id=basis.dataset_id, rows_sha256=rows_sha256),
+        dataset_id=basis.dataset_id,
+        built_at=facts.prepared_at,
+        read_at=facts.prepared_at,
+        release=None,
+        release_read_at=facts.prepared_at,
+        facts=pinned_facts(basis.stored, frame, rows_sha256=rows_sha256, files=files),
+        files=files,
+        manifest=manifest_facts_document(facts),
+    )
+    mapping = IdMapping(
+        old_id=pin.content_version,
+        new_id=version.version_id,
+        kind="pinned_cv",
+        support="rows_equal",
+    )
+    return PlannedKeep(
+        version=version, holders=basis.holders, mapping=mapping, holders_gone=basis.holders_gone
+    )
+
+
 def _dataset_of(store: DatasetStore, subject: str) -> str:
     """The v2 dataset the old `spec_` id is kept under: its `spec_v1` mapping, else the id
     itself when the registry records it at identity version 2.
 
     Raises:
-        _Skip: `dataset_unmapped` for any other id.
+        PinSkipped: `dataset_unmapped` for any other id.
     """
     with store.transaction() as tx:
         mapping = v2_versions.get_id_mapping(tx, subject)
@@ -452,7 +514,7 @@ def _dataset_of(store: DatasetStore, subject: str) -> str:
             return mapping.new_id
         if v2_versions.registered_identity_version(tx, subject) == "2":
             return subject
-    raise _Skip(
+    raise PinSkipped(
         Outcome.DATASET_UNMAPPED,
         f"{subject} has no spec_v1 mapping and no identity version 2 registration",
     )
@@ -474,13 +536,13 @@ def _holders(pin: Pin, *, gone: Collection[str]) -> tuple[tuple[Holder, ...], in
     return tuple(dict.fromkeys(holders)), missing
 
 
-def _pinned_frame(
+def pinned_frame(
     locations: Sequence[StoredArtifactLocation], pinned: NamedReads
 ) -> tuple[StoredArtifactLocation, bytes]:
     """The pinned canonical frame of a version and its bytes, checked against its digest.
 
     Raises:
-        _Skip: `frame1_only` for a version whose pinned frame is a frame1 document alone, and
+        PinSkipped: `frame1_only` for a version whose pinned frame is a frame1 document alone, and
             `objects_missing` for one with no pinned frame, whose object has gone or has
             other bytes.
     """
@@ -490,16 +552,16 @@ def _pinned_frame(
     )
     if canonical is None:
         if any(is_frame1_rendering(link.rendering) for link in in_pinned):
-            raise _Skip(Outcome.FRAME1_ONLY, "the pinned frame is a frame1 document alone")
-        raise _Skip(Outcome.OBJECTS_MISSING, "no canonical frame is in the pinned bucket")
+            raise PinSkipped(Outcome.FRAME1_ONLY, "the pinned frame is a frame1 document alone")
+        raise PinSkipped(Outcome.OBJECTS_MISSING, "no canonical frame is in the pinned bucket")
     try:
         data = pinned.read(canonical.object_name)
     except ObjectMissing:
-        raise _Skip(
+        raise PinSkipped(
             Outcome.OBJECTS_MISSING, f"gs://{pinned.bucket}/{canonical.object_name} has gone"
         ) from None
     if "sha256:" + hashlib.sha256(data).hexdigest() != canonical.artifact_digest:
-        raise _Skip(
+        raise PinSkipped(
             Outcome.OBJECTS_MISSING,
             f"gs://{pinned.bucket}/{canonical.object_name} has other bytes than its digest",
         )
@@ -544,22 +606,21 @@ def pinned_facts(
     return kept
 
 
-def _keep(
+def keep_planned(
     store: DatasetStore,
-    planned: _Planned,
+    planned: PlannedKeep,
     *,
-    pinned: NamedReads,
-    pinned_writes: NamedObjects,
     copies: NamedCopies,
     dry_run: bool,
-    migration: PinMigration,
-) -> Outcome:
-    """Keep `planned`, or with `dry_run` only judge it, and return the pin's outcome. A
-    version kept in place gets its files in the pinned bucket before its rows
-    (`place_kept_files`).
+    place_files: Callable[[], None] | None = None,
+) -> tuple[Outcome, int]:
+    """Keep `planned`, or with `dry_run` only judge it, and return the pin's outcome and how
+    many `hold` rows the keep placed. A version kept in place gets its files in the pinned
+    bucket from `place_files` before its rows. A built version of the same `cv_` is kept from
+    its files through `keeping.keep`.
 
     Raises:
-        _Skip: the kept `cv_` is withdrawn, the id map has the old id elsewhere, an object
+        PinSkipped: the kept `cv_` is withdrawn, the id map has the old id elsewhere, an object
             under a kept file's name has other bytes, or the keep of a built version failed.
     """
     version, mapping = planned.version, planned.mapping
@@ -572,38 +633,41 @@ def _keep(
         }
         mapped = v2_versions.get_id_mapping(tx, mapping.old_id)
     if withdrawal is not None:
-        raise _Skip(Outcome.WITHDRAWN, f"{version.version_id} is withdrawn")
+        raise PinSkipped(Outcome.WITHDRAWN, f"{version.version_id} is withdrawn")
     if mapped is not None and mapped != mapping:
-        raise _Skip(Outcome.MAPPING_CONFLICT, f"the id map has {mapping.old_id} as {mapped.new_id}")
+        raise PinSkipped(
+            Outcome.MAPPING_CONFLICT, f"the id map has {mapping.old_id} as {mapped.new_id}"
+        )
     if (
         row is not None
         and row.kept_at is not None
         and held.issuperset(planned.holders)
         and mapped is not None
     ):
-        return Outcome.ALREADY_MIGRATED
+        return Outcome.ALREADY_MIGRATED, 0
     if dry_run:
-        return Outcome.MIGRATED
+        return Outcome.MIGRATED, 0
+    placed = 0
     try:
         if row is None or (row.kept_at is not None and row.files == version.files):
-            place_kept_files(pinned, pinned_writes, version.files, planned.encoded)
+            if place_files is not None:
+                place_files()
             kept = keeping.keep_in_place(
                 store, version=version, holders=planned.holders, mapping=mapping
             )
-            migration.holds_placed += kept.placed
-            return Outcome.MIGRATED
+            return Outcome.MIGRATED, kept.placed
         for holder in planned.holders:
             kept_built = keeping.keep(store, copies, version_id=version.version_id, holder=holder)
-            migration.holds_placed += kept_built.placed
+            placed += kept_built.placed
         with store.transaction() as tx:
             if not v2_versions.insert_id_mapping(tx, mapping) and (
                 v2_versions.get_id_mapping(tx, mapping.old_id) != mapping
             ):
                 raise keeping.MappingConflict(mapping)
     except keeping.VersionWithdrawn:
-        raise _Skip(Outcome.WITHDRAWN, f"{version.version_id} is withdrawn") from None
+        raise PinSkipped(Outcome.WITHDRAWN, f"{version.version_id} is withdrawn") from None
     except keeping.MappingConflict:
-        raise _Skip(
+        raise PinSkipped(
             Outcome.MAPPING_CONFLICT, f"the id map has {mapping.old_id} elsewhere"
         ) from None
     except (
@@ -614,8 +678,8 @@ def _keep(
         KeptFileDiffers,
     ) as exc:
         logger.warning("the keep of %s failed", version.version_id, exc_info=True)
-        raise _Skip(Outcome.KEEP_FAILED, f"{type(exc).__name__}: {exc}") from None
-    return Outcome.MIGRATED
+        raise PinSkipped(Outcome.KEEP_FAILED, f"{type(exc).__name__}: {exc}") from None
+    return Outcome.MIGRATED, placed
 
 
 def migrate_pins_command(*, dry_run: bool) -> int:
@@ -686,13 +750,22 @@ __all__ = [
     "KeptFileDiffers",
     "Outcome",
     "Pin",
+    "PinBasis",
     "PinMigration",
+    "PinSkipped",
+    "PlannedKeep",
     "Skipped",
+    "component_ids",
+    "keep_planned",
     "kept_files",
     "live_pins",
     "migrate_pins",
     "migrate_pins_command",
+    "pin_basis",
     "pinned_facts",
+    "pinned_frame",
     "place_kept_files",
+    "planned_keep",
+    "proven_rows",
     "recorded_kept_files",
 ]
