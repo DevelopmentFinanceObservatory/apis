@@ -1089,11 +1089,13 @@ def route_7_lists(row: Mapping[str, str]) -> frozenset[str]:
 
 def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
     """Whether route 7 lists what the v1 part states, judged on `lists` alone
-    (`route_7_lists`): for `facet` and `slot`, whether each option menu of that kind the v1
-    part prefetched lists the same option ids, in order, as route 7's page for that role,
-    which is `role_items` over the part the definition describes (the recorded definite
-    part); for `conversion`, whether its unit conversion states what the `currency` and
-    `base_year` pages list (`_conversion_equal`). Options with no node count on the v1 side.
+    (`route_7_lists`): for `facet` and `slot`, whether route 7's page for the role of each
+    option menu of that kind the v1 part prefetched lists the menu's options in order, each
+    item stating the option's id, label and coverage, and for a slot its row count, whether
+    that count is exact, and its parent (`_stated_item`); the page is `role_items` over the
+    part the definition describes (the recorded definite part); for `conversion`, whether
+    its unit conversion states what the `currency` and `base_year` pages list
+    (`_conversion_equal`). Options with no node count on the v1 side.
     An `entity` list is not evidenced: route 7 lists an entity role through the options
     door over the dataset's identity and coverage (`options.entity_items`), which a
     recorded part does not hold."""
@@ -1110,28 +1112,50 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
         resolved = (raw.get("spec") or {}).get("resolved") or {}
         menus = []
         if "facet" in lists:
-            menus += [(facets.get(m.get("axis")), m) for m in resolved.get("facet_options") or []]
+            menus += [
+                ("facet", facets.get(m.get("axis")), m) for m in resolved.get("facet_options") or []
+            ]
         if "slot" in lists:
             menus += [
-                (((m.get("key") or {}).get("property") or {}).get("ref"), m)
+                ("slot", ((m.get("key") or {}).get("property") or {}).get("ref"), m)
                 for m in resolved.get("slot_options") or []
             ]
-        for role, menu in menus:
-            v1_ids = [
-                ((o.get("value") or {}).get("ref") or {}).get("ref")
-                for o in menu.get("options") or []
-            ]
+        for kind, role, menu in menus:
             if role is None:
                 outcomes.add("different")
                 continue
-            items = role_items(part, role, base_id=base_id or "", base=None)
-            page = [item["id"] for item in items]
-            outcomes.add("equal" if page == v1_ids else "different")
+            stated = [
+                _stated_item(o, with_counts=kind == "slot") for o in menu.get("options") or []
+            ]
+            page = role_items(part, role, base_id=base_id or "", base=None)
+            outcomes.add("equal" if page == stated else "different")
         if "conversion" in lists and (conversion := resolved.get("unit_conversion")):
             outcomes.add("equal" if _conversion_equal(part, conversion) else "different")
     if "different" in outcomes:
         return "different"
     return "equal" if outcomes else "not_evidenced"
+
+
+def _stated_item(option: Mapping[str, Any], *, with_counts: bool) -> dict[str, Any]:
+    """The route 7 item a v1 option states: `id` and `label` from its node, `coverage` from
+    its coverage window, and with `with_counts` (a constraint slot's option) `rows`,
+    `rows_exact` and `parent`, each where the option states it."""
+    ref = (option.get("value") or {}).get("ref") or {}
+    item: dict[str, Any] = {"id": ref.get("ref"), "label": ref.get("label")}
+    coverage = option.get("coverage") or {}
+    if coverage.get("window") is not None:
+        window = coverage["window"]
+        low, high = window.get("start_year"), window.get("end_year")
+        item["coverage"] = None if low is None or high is None else {"from": low, "to": high}
+    if with_counts:
+        for key, member in (
+            ("rows", "served_rows"),
+            ("rows_exact", "served_rows_exact"),
+            ("parent", "parent"),
+        ):
+            if option.get(member) is not None:
+                item[key] = option[member]
+    return item
 
 
 def _conversion_equal(part: Any, conversion: Mapping[str, Any]) -> bool:

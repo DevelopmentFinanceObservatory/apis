@@ -18,6 +18,7 @@ from scripts.replay_v1_v2 import (
     KEY_RELATIONS,
     CaseBank,
     Entry,
+    bound_requests,
     differences,
     failures,
     judge,
@@ -28,8 +29,9 @@ from scripts.replay_v1_v2 import (
     measure_named_check,
     replay,
     report,
+    row_counts,
 )
-from search.eval.bank import Bank
+from search.eval.bank import Bank, BankError
 from tests.apis.search.support._search_app import search_app
 
 _ENTRY = Entry(
@@ -1062,7 +1064,8 @@ def _result(**verdicts: str) -> dict:
     for verdict in verdicts.values():
         counts[verdict] = counts.get(verdict, 0) + 1
     cases = {case_id: {"verdict": verdict} for case_id, verdict in verdicts.items()}
-    return {"verdicts": counts, "cases": cases, "approved_by_entry": {}}
+    corpus = {"missing": [], "extra": [], "changed": []}
+    return {"verdicts": counts, "cases": cases, "approved_by_entry": {}, "corpus": corpus}
 
 
 @pytest.mark.parametrize(
@@ -1291,6 +1294,7 @@ def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_ca
     assert pairs["std-03"]["status"] == "unreplayable"
     assert pairs["std-03"]["misses"]
     assert pairs["long"]["v2_problem"] == "request_invalid"
+    assert {i: p["corpus_request"] for i, p in pairs.items()} == requests
     bank.check()
 
     result = report(pairs, load_approved())
@@ -1314,7 +1318,7 @@ def test_a_route_4_leg_that_misses_a_read_is_not_evidenced_and_never_a_match():
         "v2_problem": "upstream_unavailable",
         "v2_misses": ["GET /v2/observation"],
     }
-    result = report({"a": pair}, load_approved())
+    result = report({"a": pair}, load_approved(), corpus={"a": None})
 
     assert result["verdicts"] == {"not_evidenced": 1}
     assert result["cases"]["a"] == {"verdict": "not_evidenced", "misses": ["GET /v2/observation"]}
@@ -1710,3 +1714,81 @@ def test_every_compared_row_fails_the_pair_when_its_v2_value_changes():
     lines = UNPOPULATED.read_text(encoding="utf-8").splitlines()
     expected = [member for line in lines if (member := line.split("#")[0].strip())]
     assert sorted(unpopulated) == expected
+
+
+def _problem_pair(v1_status: int, retryable: bool, v2_status: int, action: str) -> dict:
+    return {
+        "status": v1_status,
+        "v1": {"status": v1_status, "code": "upstream_unavailable", "retryable": retryable},
+        "request": {"input": {"kind": "raw_text", "query": "GDP India"}},
+        "v2_status": v2_status,
+        "v2_problem": "upstream_unavailable",
+        "v2_action": action,
+    }
+
+
+@pytest.mark.parametrize(
+    ("pair", "differ"),
+    [
+        (_problem_pair(503, True, 503, "retry"), []),
+        (_problem_pair(400, False, 503, "retry"), ["status", "recovery"]),
+        (_problem_pair(503, False, 503, "retry"), ["recovery"]),
+        (_problem_pair(503, True, 502, "retry"), ["status"]),
+    ],
+    ids=["same", "v1-400-v2-503", "recovery", "status"],
+)
+def test_a_problem_with_one_code_matches_only_with_the_same_status_and_recovery(pair, differ):
+    with patch("scripts.replay_v1_v2.mapping", return_value={"kind": "mapped", "differences": []}):
+        result = report({"a": pair}, load_approved())
+
+    case = result["cases"]["a"]
+    assert case["verdict"] == ("unapproved" if differ else "problem")
+    assert [d["name"] for d in case["differences"]] == differ
+
+
+def test_a_pair_answering_another_request_under_its_id_fails_the_binding():
+    request = {"input": {"kind": "raw_text", "query": "GDP India"}}
+    pair = {"status": "unreplayable", "corpus_request": request}
+    changed = {"input": {"kind": "raw_text", "query": "GDP Kenya"}}
+    result = report({"a": pair, "b": pair}, load_approved(), corpus={"a": changed, "c": request})
+
+    assert result["corpus"] == {"missing": ["c"], "extra": ["b"], "changed": ["a"]}
+    assert failures(result, allow_unreplayable={"a", "b"}, required=()) == [
+        "missing cases: c",
+        "extra cases: b",
+        "changed cases: a",
+    ]
+
+
+@pytest.mark.parametrize(
+    "corpus",
+    [{"a": {"q": 2}}, {}],
+    ids=["changed-request", "case-left"],
+)
+def test_the_run_refuses_a_corpus_the_bank_did_not_record(monkeypatch, corpus):
+    from search.eval.bank import digest
+
+    metadata = {"answers": {"a": {}}, "requests_sha256": digest({"a": {"q": 1}})}
+    monkeypatch.setattr("search.eval.bank_cli.case_requests", lambda _ids: corpus)
+    with pytest.raises(BankError):
+        bound_requests(metadata, ())
+
+
+def test_a_full_run_fails_on_an_approval_no_pair_used():
+    entries = load_approved()
+    result = report({}, entries, corpus={}, full=True)
+
+    rows = sorted(e.id for e in entries if e.kind == "row")
+    assert result["unused"] == rows
+    assert failures(result, allow_unreplayable=(), required=()) == [
+        f"approved no pair: {', '.join(rows)}"
+    ]
+    assert report({}, entries, corpus={})["unused"] is None
+
+
+def test_the_route_7_rows_a_judged_pair_holds_are_compared_and_none_blocked():
+    route_7 = {r["member"] for r in load_register() if r["v2_path"] == "route 7"}
+    counts = row_counts([], route_7=route_7)
+
+    assert counts["blocked"] == sum(bool(r["blocked"]) for r in load_register())
+    assert counts["compared"] == len(route_7)

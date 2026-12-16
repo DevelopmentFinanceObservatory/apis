@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from dfo_apis.search.models.doors.response import DefinitePart
+from dfo_apis.search.models.spec.options import SlotOptions
 from dfo_apis.search.models.spec.resolved_facts import ConversionCurrency, UnitConversion
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from scripts.consumer_equality import ROUTE_7, load_register
@@ -119,3 +120,63 @@ def test_a_route_7_row_is_judged_on_the_list_it_reads(member: str, outcome: str)
 
 def test_every_route_7_row_reads_a_route_7_list():
     assert all(route_7_lists(r) for r in load_register() if r["v2_path"] == ROUTE_7)
+
+
+_MENU = {
+    "key": {
+        "axis": "how",
+        "property": {"ref": "crsCooperationModality", "label": "modality"},
+        "label": "modality",
+    },
+    "options": [
+        {
+            "value": {"ref": {"ref": "ModalityB", "label": "pooled"}, "value_kind": "enum_value"},
+            "relation": "root",
+            "served_rows": 7,
+            "served_rows_exact": True,
+        },
+        {
+            "value": {
+                "ref": {"ref": "ModalityB03", "label": "earmarked"},
+                "value_kind": "enum_value",
+            },
+            "relation": "child",
+            "parent": "ModalityB",
+            "served_rows": 1,
+            "served_rows_exact": True,
+        },
+    ],
+    "truncated": False,
+    "source": "observed",
+}
+
+
+@pytest.mark.parametrize(
+    ("member", "value", "outcome"),
+    [
+        pytest.param(None, None, "equal", id="as-recorded"),
+        pytest.param("served_rows", 8, "different", id="count"),
+        pytest.param("served_rows_exact", False, "different", id="exactness"),
+        pytest.param("parent", "ModalityC", "different", id="parent"),
+    ],
+)
+def test_a_slot_row_compares_each_option_count_exactness_and_parent(member, value, outcome):
+    """The page route 7 serves over the recorded part against the v1 menu, the option's
+    id unchanged and one of its other members replaced."""
+    (row,) = (r for r in load_register() if r["member"] == "SlotOption.served_rows")
+    menu = SlotOptions.model_validate(_MENU)
+    part = DefinitePart.model_construct(
+        spec=SimpleNamespace(
+            resolved=SimpleNamespace(slots=[], slot_options=[menu], facet_options=[])
+        )
+    )
+    stated = copy.deepcopy(_MENU)
+    if member is not None:
+        stated["options"][1][member] = value
+    pair = Pair(
+        id="p",
+        v1={"parts": [{"spec": {"resolved": {"slot_options": [stated]}}}]},
+        v2={"parts": [{"dataset": {"id": "spec_x"}}]},
+        response=SimpleNamespace(parts=[part]),
+    )
+    assert route_7_outcome(pair, route_7_lists(row)) == outcome

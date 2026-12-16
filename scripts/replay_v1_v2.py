@@ -14,8 +14,13 @@ definition rows and spend ledger are in-memory doubles (`tests/apis/v2/answer/do
         [--case-id ID ...] [--recorded-options] [--out report.json] [--pairs pairs.json]
 
 `--recorded-options` keeps each case's recorded v1 options, so only the cases that asked for
-observations read them on v1; route 4 always reads them. `--judge <pairs.json>` judges the
-pairs an earlier run wrote again, without replaying, after an edit to the approved list.
+observations read them on v1; route 4 always reads them. `--judge <pairs.json> --bank
+<extracted bank>` judges the pairs an earlier full run wrote again, without replaying, after
+an edit to the approved list.
+
+The run is bound to the bank's corpus: the eligible corpus must hold the case ids the bank
+recorded and, by digest, the same request under each (`bound_requests`), and every pair
+keeps the corpus request it answers, so a case lost, added or changed fails the check.
 
 A pair is compared through the consumer-equality register (`scripts/consumer_equality.py`):
 every register row a consumer compares (not blocked, with a v2 path) under its comparator.
@@ -23,7 +28,11 @@ Rows under `parts[]` are judged part by part. Each difference is checked against
 entries of `scripts/v1_v2_approved_differences.csv`, whose header documents its columns:
 every entry names a relation between the v1 and v2 values. A pair is `identical` with no
 difference, `approved` when every difference matches an entry, and `unapproved` otherwise.
-The command exits 1 on any unapproved pair. A dataset resubmit that changes its definition
+A pair where both sides answer a problem with one code is a `problem` only when the HTTP
+status and the recovery (v1's `retryable`, v2's `retry` action) agree too. Route 7 rows are
+judged on every compared pair by the fixture generator's route 7 comparator, which states
+each option's id, label, coverage, row count, exactness and parent. The command exits 1 on
+any unapproved pair, and on a full run on any row entry that approved no pair. A dataset resubmit that changes its definition
 runs through v1 alone and is `blocked` on route 5, which answers a structured edit. One
 posted back unchanged is the `base` body of its definition on route 4. The report gives each
 case's HTTP status on both routes, and counts the register's rows the pairs compared, the
@@ -2077,11 +2086,13 @@ async def replay(
     response cache or part memo. Route 4 writes its definition rows to a `Definitions`
     double and reserves from a `Ledger` double through its own `RequestSpend`. A `base`
     body reads its definition from a store holding the resubmit's identity. A pair keeps
-    v2's status (`v2_status`), its answer (`v2`) or problem code (`v2_problem`), the ids it
+    v2's status (`v2_status`), its answer (`v2`) or problem code and action (`v2_problem`,
+    `v2_action`), the ids it
     wrote (`v2_written`), its reservations (`v2_reserved`) and its re-asks (`reasks`). A
     resubmit that changes its definition posts to v1 alone. A case whose v1 leg misses a
     read is `unreplayable`. A case whose v2 leg alone misses keeps the reads it missed under
-    `v2_misses`.
+    `v2_misses`. Every pair keeps the corpus request it answers (`corpus_request`), which
+    `report` binds to the corpus the bank recorded.
     """
     from dfo_apis.v2.mount import mount_v2
     from search.engine.deps import SEARCH_DEPS_SLOT
@@ -2127,6 +2138,9 @@ async def replay(
             out[key] = {"status": "unreplayable", "misses": sorted(missed)}
         elif key.removesuffix(_V2_LEG) in out and "v2_misses" not in out[key.removesuffix(_V2_LEG)]:
             out[key.removesuffix(_V2_LEG)]["v2_misses"] = sorted(missed)
+    for case_id, row in out.items():
+        if case_id in requests:
+            row["corpus_request"] = requests[case_id]
     return out
 
 
@@ -2173,7 +2187,9 @@ async def _v2_leg(
     if reply.status_code == 200:
         out["v2"] = reply.json()
     else:
-        out["v2_problem"] = _v1_code(reply.json())
+        problem = reply.json()
+        out["v2_problem"] = _v1_code(problem)
+        out["v2_action"] = problem.get("action") if isinstance(problem, Mapping) else None
     return out
 
 
@@ -2188,7 +2204,7 @@ def run(
     given. Run in a fresh process, since Search reads its settings once."""
     import hashlib
 
-    from search.eval.bank_cli import case_requests, configure, replay_inputs, staged_inputs
+    from search.eval.bank_cli import configure, replay_inputs, staged_inputs
 
     metadata = json.loads((root / "manifest.json").read_text())
     if metadata["scope"] != "full":
@@ -2204,9 +2220,7 @@ def run(
     with replay_inputs(bank, metadata, recording=False):
         from dfo_data_tools.indexes.binding.release import bound_release_or_none
 
-        requests = case_requests(case_ids)
-        if requests.keys() - metadata["answers"].keys():
-            raise BankError("eligible corpus changed")
+        requests = bound_requests(metadata, case_ids)
         if bound_release_or_none() is None:
             raise BankError("no bound release")
         pairs = asyncio.run(
@@ -2220,7 +2234,35 @@ def run(
         bank.check()
     if pairs_out is not None:
         pairs_out.write_text(json.dumps(pairs, sort_keys=True) + "\n")
-    return report(pairs, entries)
+    return report(pairs, entries, corpus=requests, full=not case_ids)
+
+
+def bound_requests(
+    metadata: Mapping[str, Any], case_ids: tuple[str, ...]
+) -> dict[str, dict[str, Any]]:
+    """The corpus requests of `case_ids` (every eligible case when empty), once the whole
+    eligible corpus is the one the bank in `metadata` recorded: the same case ids and, by
+    digest, the same request under each.
+
+    Raises:
+        BankError: when a case id the bank recorded left the corpus or a new one joined it,
+            when a case's request changed, or when a case id is unknown or ineligible.
+    """
+    from search.eval.bank import digest
+    from search.eval.bank_cli import case_requests
+
+    corpus = case_requests(())
+    recorded = metadata["answers"].keys()
+    if corpus.keys() != recorded:
+        lost, added = sorted(recorded - corpus.keys()), sorted(corpus.keys() - recorded)
+        raise BankError(f"eligible corpus changed: left {lost}, joined {added}")
+    if digest(corpus) != metadata["requests_sha256"]:
+        raise BankError("eligible corpus changed: a case's request differs from the bank's")
+    if len(set(case_ids)) != len(case_ids):
+        raise BankError("duplicate case id")
+    if unknown := sorted(set(case_ids) - corpus.keys()):
+        raise BankError(f"unknown or ineligible cases: {', '.join(unknown)}")
+    return {case_id: corpus[case_id] for case_id in case_ids} if case_ids else corpus
 
 
 def top_up(
@@ -2233,7 +2275,7 @@ def top_up(
     one removes. Run in a fresh process with the graph and model credentials set."""
     import hashlib
 
-    from search.eval.bank_cli import case_requests, configure, replay_inputs, staged_inputs
+    from search.eval.bank_cli import configure, replay_inputs, staged_inputs
 
     manifest = root / "manifest.json"
     metadata = json.loads(manifest.read_text())
@@ -2252,9 +2294,7 @@ def top_up(
 
         if metadata["stages"] != stage_versions():
             raise BankError("model contract changed, re-record the bank")
-        requests = case_requests(case_ids)
-        if requests.keys() - metadata["answers"].keys():
-            raise BankError("eligible corpus changed")
+        requests = bound_requests(metadata, case_ids)
         asyncio.run(
             replay(
                 bank,
@@ -2285,16 +2325,20 @@ def _v1_code(body: object) -> str | None:
     return code if isinstance(code, str) else None
 
 
-def row_counts(v1_answers: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+def row_counts(
+    v1_answers: Sequence[Mapping[str, Any]], *, route_7: Collection[str] = ()
+) -> dict[str, int]:
     """The register's rows by what the judge did with them over `v1_answers`, the v1 sides
     of the judged pairs: `compared` a row with a v2 path some v1 answer holds, so a pair
-    compares it; `not_evidenced` a row with a v2 path no v1 answer holds; `blocked` a row
-    the register blocks or compares on route 7; `no_v2_path` a row whose home is outside the
-    answer."""
+    compares it, or a route 7 row in `route_7`, those some pair evidenced
+    (`route_7_differences`); `not_evidenced` any other row with a v2 path; `blocked` a row
+    the register blocks; `no_v2_path` a row whose home is outside the answer."""
     counts = Counter({"compared": 0, "not_evidenced": 0, "blocked": 0, "no_v2_path": 0})
     for row in eq.load_register():
-        if row["blocked"] or row["v2_path"] == eq.ROUTE_7:
+        if row["blocked"]:
             counts["blocked"] += 1
+        elif row["v2_path"] == eq.ROUTE_7:
+            counts["compared" if row["member"] in route_7 else "not_evidenced"] += 1
         elif not row["v2_path"]:
             counts["no_v2_path"] += 1
         elif any(eq.v1_holds(row, v1) for v1 in v1_answers):
@@ -2457,7 +2501,13 @@ def measure_named_check(v1: Mapping[str, Any], v2: Mapping[str, Any]) -> list[di
     return out
 
 
-def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> dict[str, Any]:
+def report(
+    pairs: Mapping[str, Mapping[str, Any]],
+    entries: Sequence[Entry],
+    *,
+    corpus: Mapping[str, Mapping[str, Any]] | None = None,
+    full: bool = False,
+) -> dict[str, Any]:
     """Counts by verdict, by approving row entry (every one, zero included), by mapping kind
     and of the register's rows (`row_counts` over the judged pairs); each unapproved,
     problem, not-evidenced or unreplayable case; each case's HTTP status on both routes
@@ -2466,15 +2516,24 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
     the count of parts that agree, and the approved and failing parts by case, as
     `measure_named_check` judges them).
 
+    `corpus` is the request of each case the run replayed, bound to the bank's recorded
+    corpus (`bound_requests`): `corpus` in the report lists the cases it holds that no pair
+    answers (`missing`), the pairs of cases it does not hold (`extra`), and the pairs whose
+    `corpus_request` is another request (`changed`); with no `corpus` it is None. With `full`,
+    the pairs answer the whole corpus, and `unused` lists every row entry that approved no
+    pair; otherwise it is None.
+
     A pair where either side answers a problem is a `problem` only when both answer one with
-    the same code, `approved` when v1 alone answers one and a row entry naming `code`
+    the same code, the same HTTP status and the same recovery (`_problem_differences`),
+    `approved` when v1 alone answers one and a row entry naming `code`
     approves it (`_problem_approved`), and `unapproved` otherwise. A case whose route 4
     request differs from its v1 request outside `MAPPING_DIFFERENCES`, or that no route 4
     body states, is `unapproved` too. A case whose route 4 leg missed a read the bank does
     not hold is `not_evidenced`, with the reads it missed, and is compared no further. A
     dataset resubmit that changes its definition is `blocked` on route 5, which answers a
     structured edit. One posted back unchanged is a `base` body on route 4 and is judged as
-    any other pair.
+    any other pair. A judged pair whose route 7 rows differ (`route_7_differences`) is
+    `unapproved`, and the register counts route 7 rows as it counts the answer's rows.
     """
     verdicts: Counter[str] = Counter()
     by_entry: Counter[str] = Counter({entry.id: 0 for entry in entries if entry.kind == "row"})
@@ -2483,6 +2542,7 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
     http: dict[str, dict[str, Any]] = {}
     resubmits: dict[str, list[str]] = {"base": [], "blocked": []}
     judged_v1: list[Mapping[str, Any]] = []
+    route_7_evidenced: set[str] = set()
     measure_named: dict[str, Any] = {"agree": 0, "approved": {}, "failing": {}}
     for case_id, pair in pairs.items():
         if pair["status"] == "unreplayable":
@@ -2527,6 +2587,8 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
                     cases[case_id] = {"verdict": "approved", "entries": [approved]}
                     continue
                 refused.append({"kind": "problem", "name": "code", "v1": v1_code, "v2": v2_code})
+            else:
+                refused += _problem_differences(pair)
             verdict = "unapproved" if refused else "problem"
             verdicts[verdict] += 1
             cases[case_id] = {"verdict": verdict, "code": v1_code, "differences": refused}
@@ -2535,6 +2597,9 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
             pair["v1"], pair["v2"], entries, reasks=pair.get("reasks"), base=kind == "base"
         )
         judged_v1.append(pair["v1"])
+        route_7, evidenced = route_7_differences(pair["v1"], pair["v2"])
+        route_7_evidenced |= evidenced
+        refused += route_7
         for entry in measure_named_check(pair["v1"], pair["v2"]):
             if entry["verdict"] == "agree":
                 measure_named["agree"] += 1
@@ -2550,13 +2615,115 @@ def report(pairs: Mapping[str, Mapping[str, Any]], entries: Sequence[Entry]) -> 
     return {
         "verdicts": dict(sorted(verdicts.items())),
         "approved_by_entry": dict(by_entry),
+        "unused": sorted(e for e, n in by_entry.items() if not n) if full else None,
+        "corpus": None if corpus is None else _binding(pairs, corpus),
         "mapping": dict(sorted(mappings.items())),
-        "register_rows": row_counts(judged_v1),
+        "register_rows": row_counts(judged_v1, route_7=route_7_evidenced),
         "resubmits": resubmits,
         "http": dict(sorted(http.items())),
         "cases": dict(sorted(cases.items())),
         "measure_named": measure_named,
     }
+
+
+def judged_corpus(
+    pairs: Mapping[str, Mapping[str, Any]], metadata: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The corpus requests a full run's `pairs` answer (`corpus_request`), once they are the
+    requests the bank in `metadata` recorded: the same case ids and the same digest.
+
+    Raises:
+        BankError: when the pairs answer another corpus.
+    """
+    from search.eval.bank import digest
+
+    corpus = {case_id: pair.get("corpus_request") for case_id, pair in pairs.items()}
+    if corpus.keys() != metadata["answers"].keys() or digest(corpus) != metadata["requests_sha256"]:
+        raise BankError("the pairs answer another corpus than the bank recorded")
+    return corpus
+
+
+def _binding(
+    pairs: Mapping[str, Mapping[str, Any]], corpus: Mapping[str, Mapping[str, Any]]
+) -> dict[str, list[str]]:
+    """The cases `corpus` holds that no pair answers, the pairs of cases it does not hold,
+    and the pairs whose `corpus_request` is not the corpus request of their case."""
+    return {
+        "missing": sorted(corpus.keys() - pairs.keys()),
+        "extra": sorted(pairs.keys() - corpus.keys()),
+        "changed": sorted(
+            case_id
+            for case_id in corpus.keys() & pairs.keys()
+            if canonical(pairs[case_id].get("corpus_request")) != canonical(corpus[case_id])
+        ),
+    }
+
+
+def _recovery(retry: object) -> str | None:
+    return None if retry is None else ("retry" if retry else "no_retry")
+
+
+def _problem_differences(pair: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Where a pair whose sides answer a problem with one code differs: its HTTP `status`,
+    and its `recovery`, `retry` where v1's problem is `retryable` and v2's action is `retry`,
+    `no_retry` where neither is. A side that states no recovery differs from every other."""
+    out: list[dict[str, Any]] = []
+    if pair["status"] != pair.get("v2_status"):
+        out.append(
+            {"kind": "problem", "name": "status", "v1": pair["status"], "v2": pair.get("v2_status")}
+        )
+    action = pair.get("v2_action")
+    v1, v2 = (
+        _recovery(_v1_retryable(pair["v1"])),
+        _recovery(None if action is None else action == "retry"),
+    )
+    if v1 is None or v1 != v2:
+        out.append({"kind": "problem", "name": "recovery", "v1": v1, "v2": v2})
+    return out
+
+
+def _v1_retryable(body: object) -> bool | None:
+    """Whether a v1 problem body is `retryable`, from its `retryable` or `error.retryable`."""
+    if not isinstance(body, Mapping):
+        return None
+    error = body.get("error")
+    found = body.get("retryable", error.get("retryable") if isinstance(error, Mapping) else None)
+    return found if isinstance(found, bool) else None
+
+
+def route_7_differences(
+    v1: Mapping[str, Any], v2: Mapping[str, Any]
+) -> tuple[list[dict[str, Any]], set[str]]:
+    """The route 7 rows on which a judged pair differs, as differences of kind `route_7`,
+    and the route 7 rows the pair evidences. A row is judged where the v1 answer holds its
+    member, by the fixture generator's route 7 comparator
+    (`project_consumer_fixtures.route_7_outcome`) over the parsed v1 answer; a v1 answer
+    that does not parse differs on every row it holds."""
+    from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
+    from scripts import project_consumer_fixtures as fixtures
+
+    rows = [
+        row for row in eq.load_register() if row["v2_path"] == eq.ROUTE_7 and eq.v1_holds(row, v1)
+    ]
+    if not rows:
+        return [], set()
+    try:
+        response = RESOLVE_RESPONSE_ADAPTER.validate_python(v1)
+    except ValueError:
+        response = None
+    out: list[dict[str, Any]] = []
+    evidenced: set[str] = set()
+    for row in rows:
+        if response is None:
+            result = "different"
+        else:
+            pair = fixtures.Pair(id="", v1=dict(v1), v2=dict(v2), response=response)
+            result = fixtures.route_7_outcome(pair, fixtures.route_7_lists(row))
+        if result != "not_evidenced":
+            evidenced.add(row["member"])
+        if result == "different":
+            out.append({"kind": "route_7", "name": row["member"]})
+    return out, evidenced
 
 
 def _problem_approved(pair: Mapping[str, Any], entries: Sequence[Entry]) -> str | None:
@@ -2582,10 +2749,17 @@ def _problem_approved(pair: Mapping[str, Any], entries: Sequence[Entry]) -> str 
 def failures(
     result: Mapping[str, Any], *, allow_unreplayable: Collection[str], required: Sequence[str]
 ) -> list[str]:
-    """Why a report fails the check: any unapproved pair, an unreplayable or not-evidenced
-    case outside `allow_unreplayable` (case ids), a part whose measure `measure_named_check`
-    judges `failing`, or a `required` entry that approved no pair."""
+    """Why a report fails the check: pairs not bound to the corpus (no binding, or a case
+    missing, extra or changed), any unapproved pair, an unreplayable or not-evidenced case
+    outside `allow_unreplayable` (case ids), a part whose measure `measure_named_check`
+    judges `failing`, a row entry a full run left unused, or a `required` entry that
+    approved no pair."""
     out: list[str] = []
+    binding = result.get("corpus")
+    if binding is None:
+        out.append("pairs not bound to the bank's corpus")
+    else:
+        out += [f"{name} cases: {', '.join(ids)}" for name, ids in binding.items() if ids]
     verdicts = result["verdicts"]
     if verdicts.get("unapproved"):
         out.append(f"{verdicts['unapproved']} unapproved")
@@ -2599,6 +2773,8 @@ def failures(
             out.append(f"{verdict.replace('_', '-')} and not allowed: {', '.join(unallowed)}")
     if failing := sorted((result.get("measure_named") or {}).get("failing") or {}):
         out.append(f"measure named differently on v2: {', '.join(failing)}")
+    if unused := result.get("unused"):
+        out.append(f"approved no pair: {', '.join(unused)}")
     by_entry = result["approved_by_entry"]
     for entry_id in required:
         if entry_id not in by_entry:
@@ -2618,6 +2794,11 @@ def main() -> None:
         "--judge",
         action="store_true",
         help="judge the pairs a previous run wrote with --pairs again, without replaying",
+    )
+    parser.add_argument(
+        "--bank",
+        type=Path,
+        help="with --judge: the extracted full bank whose corpus the pairs must answer",
     )
     parser.add_argument("--case-id", action="append", default=[], help="replay only this case")
     parser.add_argument(
@@ -2654,7 +2835,11 @@ def main() -> None:
         print(json.dumps(added, indent=1, sort_keys=True))
         return
     if args.judge:
-        result = report(json.loads(args.staged.read_text()), load_approved())
+        if args.bank is None:
+            parser.error("--judge needs --bank")
+        pairs = json.loads(args.staged.read_text())
+        corpus = judged_corpus(pairs, json.loads((args.bank / "manifest.json").read_text()))
+        result = report(pairs, load_approved(), corpus=corpus, full=True)
     else:
         result = run(
             args.staged,
