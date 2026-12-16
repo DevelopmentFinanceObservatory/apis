@@ -7,21 +7,27 @@ the stored body under its v2 code (`dfo_apis.v2.codes.stored_problem`), with its
 pointer, cause, wait and `next`, so its status and action are the registry's whatever the row
 stored, and it is the problem route 8 answers for the same refusal.
 
-Every row the route reads goes through the job's recovery
+The first row the route reads goes through the job's recovery
 (`operations.dispatch.claim_and_dispatch_job`): a running job whose lease lapsed is settled
 and dispatched to the worker, and a queued job whose dispatch was lost is dispatched again. That
 makes the read the one `GET` that writes.
 
 `Prefer: wait=N` (at most 60) reads the row every 250 ms until the job ends or the wait runs
-out. The wait runs to one monotonic deadline taken as the request arrives. The first read
-recovers the job once, before the wait starts. The Cloud Tasks calls the recovery makes, one
-for the job, or for a settle that fails it, one for each job waiting on it, share one budget of
-the enqueue timeout (`task_client.ENQUEUE_TIMEOUT_SECONDS`, `dispatch.CallBudget`). The polls
-read the row alone (`wait_for_job`): polls start only before the deadline, and one still reading at it
-leaves the job as last read. A recovery that ends at or past the deadline leaves a zero wait, and
-the route answers without `Preference-Applied`. The wait counts against the open waits of
-the caller and the instance (`runtime.OpenWaits`), as route 8's does, and on finding the waits full
-it answers at once without `Preference-Applied`. Without `Prefer`, or with `wait=0`, the route
+out. The wait runs to one monotonic deadline taken as the request arrives, and that deadline
+bounds the polls; admission, the first read's recovery and the body read after the wait have
+their own timeouts. The first read recovers the job once, before the wait starts. The Cloud
+Tasks calls a recovery makes, one for the job, or for a settle that fails it, one for each job
+waiting on it, share one budget of the enqueue timeout (`task_client.ENQUEUE_TIMEOUT_SECONDS`,
+`dispatch.CallBudget`). A poll reads the row (`wait_for_job`), and when the row is due a recovery
+(`dispatch.recovery_due`, the test the first read applies) and a full enqueue timeout plus
+`RECOVERY_MARGIN_SECONDS` fits before the deadline, it recovers the job once more, under its own
+full budget. A row that falls due later in the wait is left to the client's next request, or to
+the `recover` task when nobody asks. A healthy poll writes nothing, and no poll asks a queue
+whether a task exists. Polls start only before the deadline, and one still reading at it leaves
+the job as last read. A recovery that ends at or past the deadline leaves a zero wait, and the
+route answers without `Preference-Applied`. The wait counts against the open waits of the caller
+and the instance (`runtime.OpenWaits`), as route 8's does, and on finding the waits full it
+answers at once without `Preference-Applied`. Without `Prefer`, or with `wait=0`, the route
 answers at once, after the read's recovery. A job row created more than `JOB_READABLE_FOR` ago
 answers `404 not_found`, as one removed by the daily delete (`delete_terminal_operations`, run
 with `operation_retention_days`, 30) does.
@@ -39,8 +45,9 @@ from typing import Any
 
 from fastapi import APIRouter, Request, Response
 
-from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job
+from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job, recovery_due
 from dfo_apis.datasets.serving.operations.jobs import Job, ready_in
+from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import v2_caller
@@ -53,6 +60,8 @@ JOB_READABLE_FOR = timedelta(days=30)
 POLL_SECONDS = 0.25
 MAX_WAIT_SECONDS = 60
 REBUILD_PREFIX = "rebuild:"
+# What a poll's recovery leaves for its store statements beside its Cloud Tasks budget.
+RECOVERY_MARGIN_SECONDS = 2.0
 
 _JOB_ID = re.compile(r"job_[0-9A-HJKMNP-TV-Z]{26}")
 _WAIT = re.compile(r"(?:^|[,;\s])wait\s*=\s*(\d+)", re.IGNORECASE)
@@ -169,9 +178,14 @@ def wait_deadline(seconds: float) -> float:
 
 async def wait_for_job(runtime: DatasetsRuntime, job: Job, *, deadline: float) -> Job:
     """`job` as it stands once it ends or the `time.monotonic` `deadline` passes, its row read
-    every `POLL_SECONDS` with no recovery (`_readable`). No read starts at or past the
-    deadline, and a read still running at it leaves `job` as last read: the wait answers at
-    the deadline and the read's thread ends with its statement."""
+    every `POLL_SECONDS` (`_readable`). No read starts at or past the deadline, and a read still
+    running at it leaves `job` as last read: the wait answers at the deadline and the read's
+    thread ends with its statement.
+
+    A row due a recovery (`recovery_due`) is recovered (`claim_and_dispatch_job`) when the
+    enqueue timeout plus `RECOVERY_MARGIN_SECONDS` fits before the deadline, at most once a
+    wait. A row that falls due with less left is left to the next request."""
+    recovered = False
     while job.status in ("queued", "running"):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -186,8 +200,16 @@ async def wait_for_job(runtime: DatasetsRuntime, job: Job, *, deadline: float) -
             )
         except TimeoutError:
             break
-        if current is not None:
-            job = current
+        if current is None:
+            continue
+        job = current
+        if (
+            not recovered
+            and recovery_due(job)
+            and deadline - time.monotonic() >= ENQUEUE_TIMEOUT_SECONDS + RECOVERY_MARGIN_SECONDS
+        ):
+            recovered = True
+            job = await asyncio.to_thread(_recovered, runtime, job)
     return job
 
 
@@ -226,6 +248,7 @@ __all__ = [
     "JOB_READABLE_FOR",
     "MAX_WAIT_SECONDS",
     "POLL_SECONDS",
+    "RECOVERY_MARGIN_SECONDS",
     "job_body",
     "job_href",
     "job_problem",
