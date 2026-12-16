@@ -76,7 +76,7 @@ dataset, and a second run writes nothing. It writes one `datasets_id_map_loaded`
 different releases, identity version 2 off, or any refused mapping. An `ops_` id has no
 version 1 definition to import, so its mapping is written with kind `ops` only once the
 registry records the target at identity version 2, and is refused as `source_missing` before
-that. A mapping replaces any record of its old id as held. Each old id with a `held` reference
+that. A mapping replaces any set-aside record of its old id. Each old id with a `held` reference
 is written to `datasets.held_id` with the importer's reason and the digest of the rehearsal's
 taxonomy, in place of a record made under another taxonomy, which route 5's import form
 answers, and an old id the map has is refused there as conflicting.

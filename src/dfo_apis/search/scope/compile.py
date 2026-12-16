@@ -18,18 +18,18 @@ It reads its arguments and the bound code index, and does no I/O. The rules it f
   window) applies to an explicit entry, a switch or the request's words, over that entry's
   window. A included entry asking for it is dropped, since only the user may change the
   period asked for.
-- A held entry (`HeldEntry`) states the option a stored dataset holds on one axis. Held
+- A stored entry (`HeldEntry`) states the option a stored dataset has on one axis. Stored
   entries rank below every explicit and included entry and above defaults: one whose axis an
   entry settles, whose axis is absent or whose option the axis does not offer is left out,
   and one that conflicts with an applied entry on another axis is left out too, so its axis
-  is re-elected as a default would be. Any other held entry settles its axis on its option,
+  is re-elected as a default would be. Any other stored entry settles its axis on its option,
   whatever its availability, with default provenance, so a stored dataset compiled with its
-  held entries and no other compiles to itself.
+  stored entries and no other compiles to itself.
 - Every other axis takes its derived default: the first option of its preference that is
-  available and that no entry, held option, or default derived before it, conflicts with.
+  available and that no entry, stored option, or default derived before it, conflicts with.
 - An option that would conflict with an entry on another axis is unavailable, with
   `conflicts_with` naming the entry, which is the switch compile refuses. One that
-  conflicts only with a held option or a default stays available, since that option moves.
+  conflicts only with a stored option or a default stays available, since that option moves.
 - The identity is edited only on axes whose active option differs from the one the base
   is available, and takes its canonical form (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`), as the
   identity a resubmit of it serves does (`walked_members.canonicalise_identity`). A selection
@@ -100,7 +100,7 @@ class Refusal:
 
 @dataclass(frozen=True)
 class HeldEntry:
-    """The option `option_id` a stored dataset holds on `axis` (`AxisTable.held` of the
+    """The option `option_id` a stored dataset has on `axis` (`AxisTable.held` of the
     table read off it)."""
 
     axis: ScopeAxis
@@ -158,7 +158,7 @@ def compile(
     held: Sequence[HeldEntry] = (),
 ) -> Compiled | Refusal:
     """The selection `entries` make over `base`, under `facts`, or the refusal of it.
-    `held` are the options a stored `base` holds, which settle every axis no entry settles
+    `held` are the options a stored `base` has, which settle every axis no entry settles
     and no entry conflicts with."""
     tables = {table.axis: table for table in facts.axes}
     order = [table.axis for table in facts.axes]
@@ -282,7 +282,7 @@ def _kept(
     fixed: Mapping[ScopeAxis, _Settled],
     conflicts: Mapping[frozenset[str], str],
 ) -> dict[ScopeAxis, _Settled]:
-    """The held entries that settle their axis: each on an axis no entry settles, whose
+    """The stored entries that settle their axis: each on an axis no entry settles, whose
     table offers its option, and that conflicts with no applied entry."""
     kept: dict[ScopeAxis, _Settled] = {}
     for entry in held:
@@ -308,9 +308,9 @@ def _derived_default(
     conflicts: Mapping[frozenset[str], str],
 ) -> _Settled | Refusal:
     """The default of `table`'s axis: the first preferred option that is available and
-    that no settled option conflicts with. A default yields to an entry, then to a held
+    that no settled option conflicts with. A default yields to an entry, then to a stored
     option (`kept`), and not to another default derived earlier: when only defaults block
-    every option, the first one the entries and held options allow is taken, and when held
+    every option, the first one the entries and stored options allow is taken, and when stored
     options block every option too, the first one the entries allow. When entries block
     every option, the first blocking entry is refused. An axis whose every preferred option
     is unavailable keeps the option already selected by the base."""

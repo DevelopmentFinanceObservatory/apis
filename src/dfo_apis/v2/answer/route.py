@@ -36,13 +36,13 @@ v1's streams and from the version request's open waits.
 Before any work the route admits the request (`admission.Admission.admit`) as its metered
 class: `answer` for a question or parts, `read-heavy` for a base. Admission takes the
 per-minute token before the body is parsed. A base adds one to the caller's daily `read-heavy`
-count once its body passes the schema, so a malformed body takes no daily count. It then
+count once its body passes the schema, so a malformed body is not counted. It then
 refuses `skip_cache` from a caller without the Datasets publish principal with `403
 forbidden`, and maps the body to the engine's request
 (`mapped_request`, `400 request_invalid` with a pointer for a body the engine's request models
 refuse). The parts an answer asks are counted in the caller's daily `answer` count by the
 answer's first reservation, in the same statement (`RequestSpend`). Parts no reservation
-counted, those of an answer that made no model call and a question's parts past its first,
+counted, those of an answer that did not call a model and a question's parts past its first,
 are counted once the run ends, before the first `part` event. Every response has the bucket's
 `X-RateLimit-*` headers.
 """
@@ -405,7 +405,7 @@ class _Run:
 
 
 class OpenStreams:
-    """The answer streams open in this process, at most `instance_limit`. A stream holds its
+    """The answer streams open in this process, at most `instance_limit`. A stream has its
     slot from `try_open` until `close`; route 4 closes through `_Slot`, which closes once."""
 
     def __init__(self, instance_limit: int = OPEN_STREAMS_PER_INSTANCE) -> None:

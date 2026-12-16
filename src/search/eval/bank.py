@@ -145,7 +145,7 @@ class Bank:
 
     @property
     def added(self) -> list[str]:
-        """The keys this run recorded that the bank did not hold when it opened."""
+        """The keys this run recorded that the bank did not have when it opened."""
         with self._lock:
             return sorted(self._reads.keys() - self._recorded)
 

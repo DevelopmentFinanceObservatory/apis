@@ -76,8 +76,8 @@ posted one asking for the latest year reads the year its tables elect, as a comp
 A described dataset (`entry.describe.DescribeEntry`) takes the identity entry's promote with
 none of a fresh search's choices: its stored definition is read as stored
 (`_described_entry`), with no words or origin, and its Spec is minted as that definition
-(`ResubmitIdentityPayload.minted_as`). Its scope holds each axis on the option the
-definition holds and compiles to the definition (`_described_scope`).
+(`ResubmitIdentityPayload.minted_as`). Its scope sets each axis to the option the
+definition selects and compiles to the definition (`_described_scope`).
 
 A part whose answer stands on less than a later request may read
 (`RegionResult.degraded`) marks the `DoneEvent` `degraded_leg`, as the parsed door does.
@@ -249,7 +249,7 @@ class _Served:
     scope its scope entries compile to, the scope judging its record's stated entries where
     it posts none, the identity it answers, the origin it keeps and what it includes of its
     echoed `asked` where it is its origin (`_part_origin`). A described dataset
-    (`_described_entry`) has no entry or origin, and the scope it holds."""
+    (`_described_entry`) has no entry or origin, and the scope it has."""
 
     entry: ResubmitIdentityEntry | None
     scope: PartScope | None
@@ -323,7 +323,7 @@ def _served_entry(
 
 def _described_entry(entry: DescribeEntry, *, coverage: CoverageSnapshot) -> _Served:
     """A described dataset as stored: its definition answered with no fresh search's choice
-    of containing total, bilateral line or latest window, with the scope it holds
+    of containing total, bilateral line or latest window, with the scope it has
     (`_described_scope`) and no origin."""
     return _Served(
         entry=None,
@@ -358,12 +358,12 @@ class StoredScope:
 
     def compile(self, entries: Sequence[Entry] = ()) -> PartScope | Refusal:
         """The scope of the definition under `entries`, or the refusal of an entry. Each axis
-        holds the option the definition holds (`PartTables.held`) unless an entry settles it
+        takes the option the definition selects (`PartTables.held`) unless an entry settles it
         or conflicts with that option, so the definition compiles to itself with no entry, a
         dataset minted under an option other than its axis's first preference describes
         with that option active, and a switch of one axis keeps every other option it does
         not conflict with (`scope.compile.HeldEntry`). A definition asking for the latest
-        year keeps its `latest` window while its source stays the one it holds, and reads
+        year keeps its `latest` window while its source stays the one it selects, and reads
         the one year its tables both cover where `entries` switch it onto a composite,
         whose mint refuses `latest` (`scope.build.build_part_scope`)."""
         return build_part_scope(

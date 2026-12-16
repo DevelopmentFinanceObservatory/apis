@@ -25,7 +25,7 @@ its daily count, or answering `429` with `Retry-After`. Three forms store:
   the cutover rehearsal runs), so the definition gets the id it got, or would have got, at
   cutover. The imported definition is stored as a restore under that id. The version 1 id is
   looked up first: one the id map has answers `200` with the dataset it maps to, and one the
-  id-map load recorded as held (`datasets.held_id`) under the taxonomy this process imports
+  id-map load recorded as refused (`datasets.held_id`) under the taxonomy this process imports
   under answers `422` with the recorded reason as the code, `merge_unverified` among them.
   One recorded under another taxonomy is imported again (`_imported`). A definition the importer
   refuses answers `422` with its reason as the code, such as `no_family`, `pinned_variable`
@@ -33,10 +33,10 @@ its daily count, or answering `429` with `Retry-After`. Three forms store:
 
 A new or restored definition, and an edit's `set`, have their role members and facet values
 checked against the bound release's graph before anything is stored (`check_graph_refs`, with
-the role rule the Datasets mint and route 4 refuse by): a member the graph holds no node for,
+the role rule the Datasets mint and route 4 refuse by): a member the graph has no node for,
 such as a spoken name, under any role, or a node of a kind its flow role does not take answers
 `422 invalid_role_ref` at the member, such as `/set/roles/recipient/0`, and a facet value the
-graph holds no node for answers `422 requested_option_unavailable` at its axis, such as
+graph has no node for answers `422 requested_option_unavailable` at its axis, such as
 `/set/facets/unit`.
 
 Each form stores through `builds.store_definition`, the store and registry problems route 8's
@@ -262,17 +262,17 @@ def _stored_form(body: object) -> tuple[Mapping[str, Any], str | None]:
 
 def _imported(runtime: DatasetsRuntime, definition: object) -> tuple[Mapping[str, Any] | None, str]:
     """The identity version 2 definition the version 1 `definition` imports to under the
-    cutover taxonomy, and its id. A version 1 id the id map has gives no definition and the id
-    it maps to, before any import.
+    cutover taxonomy, and its id. A version 1 id the id map has comes back as the id
+    it maps to, without a definition, before any import.
 
-    A version 1 id recorded as held (`datasets.held_id`) under the taxonomy and aliases this
+    A version 1 id recorded as refused (`datasets.held_id`) under the taxonomy and aliases this
     process imports under (`import_v1.import_digest`) answers its recorded reason. One recorded
     under another taxonomy is imported again. A refusal replaces the record with its reason under
     this taxonomy, and an import removes the record, so the id-map load can map the id.
 
     Raises:
         ProblemError: as `v1_id` and `imported_v1` raise, and `422` with the recorded reason as
-            the code for a version 1 id held under this taxonomy.
+            the code for a version 1 id refused under this taxonomy.
     """
     old_id = v1_id(definition)
     assert isinstance(definition, dict)
@@ -342,7 +342,7 @@ def imported_v1(
 def imported_definition(definition: object, *, rules: IdentityRules) -> tuple[str, str, bytes]:
     """The version 1 id of `definition` and the id and canonical bytes of the identity
     version 2 dataset route 5's import form stores for it under `rules` (`enabled_rules`
-    while identity version 2 is on) where the id map and the held records have no entry for
+    while identity version 2 is on) where the id map and the refusal records have no entry for
     that id: `v1_id`, `imported_v1`, then the restore canonicaliser `_post` runs.
 
     Raises:
@@ -420,12 +420,12 @@ def check_graph_refs(
     request states under `pointer` (`/definition` or `/set`), that is no graph node, and the
     first role member the role rule refuses (`role_kinds.check_role_kinds`, the rule the
     Datasets mint and route 4 refuse by). A member of any role, `place` included, that the graph
-    holds no node for, such as a spoken name, is refused, and so is a node of a kind its flow
-    role does not take. A facet value, each of a `set` included, that the graph holds no node
+    has no node for, such as a spoken name, is refused, and so is a node of a kind its flow
+    role does not take. A facet value, each of a `set` included, that the graph has no node
     for, such as a frame's unit label `USD/constant/2024/donor`, is refused: no observation is
     published under it, so the engine cannot describe the dataset. A provenance the code index
     declares (a dataset, a member of one or a composite, such as the DFO layer's
-    `provenance/ONEDAC2aBilateral`, which has no graph node) is held, and so is a value the
+    `provenance/ONEDAC2aBilateral`, which has no graph node) is accepted, and so is a value the
     edit base already binds on that axis, among the facets `kept`. Refs are read under their
     node aliases, as the canonicaliser stores them, in one `typeOf` read of the bound release's
     graph. A party the code index lists and a group the membership policy knows are known

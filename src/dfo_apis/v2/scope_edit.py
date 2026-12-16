@@ -5,7 +5,7 @@ An option id is one declared option of a scope rule (`dfo_apis.search.scope.voca
 such as `provider:inclusive`, `measure_basis:gross` or `sector:120+130`.
 `options_definition` compiles the base's stored scope with those options switched on
 (`search.engine.entry.dataset_resubmit.StoredScope.compile`): every axis the options do not
-name keeps the option the base holds unless that option conflicts with a switched one, and
+name keeps the option the base has unless that option conflicts with a switched one, and
 then moves as a default does, and the identity the scope compiles to is the edited dataset.
 It reads the code index and coverage of the bound release and calls no model.
 

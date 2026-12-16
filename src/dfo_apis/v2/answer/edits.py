@@ -66,14 +66,14 @@ _STORED_SCOPES: ContextVar[dict[str, StoredScope] | None] = ContextVar(
 def public_of(identity_document: Mapping[str, Any]) -> dict[str, Any] | None:
     """The identity version 2 public definition an edit of the identity document applies to
     (`public_or_refusal`), or `None` for a document the identity rules refuse or the
-    importer holds."""
+    importer reads."""
     public = public_or_refusal(identity_document)
     return None if isinstance(public, EditRefused) else public
 
 
 @dataclass(frozen=True)
 class EditRefused:
-    """Why route 5 refuses the edit an alternative would carry: `code`, one route 5 lists, and
+    """Why route 5 refuses the edit an alternative makes: `code`, one route 5 lists, and
     `cause` where one names what refused it."""
 
     code: str
@@ -104,15 +104,15 @@ def edit_to(
     refuses it:
 
     - `base` itself where it is the refusal of the base (`public_or_refusal`), which route 5
-      answers every edit of that base with;
-    - the importer's reason, such as `no_family`, when the importer holds the target, and
+      answers every edit of that base with.
+    - the importer's reason, such as `no_family`, when the importer reads the target, and
       `placement_error`, with the identity error's category, when the identity rules do not
-      read it;
+      read it.
     - `edit_changes_shape`, cause `shape` or `family`, when the target has another measure
-      or family, which is a new question;
+      or family, which is a new question.
     - `request_invalid`, cause `no_change`, when the two are equal, and cause
       `<member>_not_clearable` when the target drops the unit or the party totals, which no
-      `clear` path removes;
+      `clear` path removes.
     - the code and cause route 5 answers the edit with (`v2.edits.edited_definition`).
     """
     if isinstance(base, EditRefused):
@@ -284,7 +284,7 @@ def _stored_scope(base_id: str, identity_document: Mapping[str, Any]) -> StoredS
 
     Raises:
         ProblemError: `scope_edit.not_applicable` where the base's identity cannot take an
-            option a record of it holds.
+            option a record of it has.
     """
     scopes = _STORED_SCOPES.get()
     if scopes is not None and (stored := scopes.get(base_id)) is not None:

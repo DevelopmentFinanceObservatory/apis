@@ -63,7 +63,7 @@ async def base_answer(
     Call inside `bound_search_deps`. `store` has the stored definitions. The describe runs
     under `budget`, the request's one budget, which route 4 builds and enforces.
 
-    A base the id map holds under an old id is answered for the id the map gives, so the
+    A base the id map lists under an old id is answered for the id the map gives, so the
     answer names the new id.
 
     Raises:
@@ -74,7 +74,7 @@ async def base_answer(
     try:
         await asyncio.to_thread(stored_dataset, store, request.base)
     except DatasetMoved as moved:
-        # An old id the id map holds answers for its identity version 2 id, with no redirect.
+        # An old id the id map lists answers for its identity version 2 id, with no redirect.
         request = replace(request, base=moved.new_id)
         await asyncio.to_thread(stored_dataset, store, request.base)
     try:
