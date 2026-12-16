@@ -784,9 +784,7 @@ def insert_missing_file_jobs(
     """Inserts a `pending` file job (`insert_file_job`) for up to `limit` files, oldest version
     first, inside the caller's transaction, and returns the live jobs: each a file of
     `FILE_KINDS` among `kinds` the version is due, as `retry_failed_file_jobs` reads it, that has no file job
-    at all, such as one of a version published before its file jobs existed, whose newest job
-    is done though the version records no such file, as after route 11 dropped the record of a
-    file whose object the bucket lost (`v2_versions.forget_file`), or whose newest
+    at all, such as one of a version published before its file jobs existed, or whose newest
     job failed with action `retry` at `JOB_MAX_ATTEMPTS` attempts at least
     `FILE_RESTART_BACKOFF` ago (`file_restart_at`). The fresh job starts a new attempt count.
     A file whose newest job failed for good keeps that job, so its refusal stands. `at`
@@ -802,7 +800,7 @@ def insert_missing_file_jobs(
         "AND o.fingerprint = v2_version.id || ':' || k.kind "
         "ORDER BY o.created_at DESC, o.id DESC LIMIT 1) AS newest ON TRUE, "
         f"{_CLOCK} WHERE {_file_wanted('v2_version.id', 'k.kind')} "
-        "AND (newest.state IS NULL OR newest.state = 'done' OR (newest.state = 'failed' "
+        "AND (newest.state IS NULL OR (newest.state = 'failed' "
         "AND COALESCE(newest.problem->>'action', 'retry') = 'retry' "
         f"AND newest.attempt_count >= {JOB_MAX_ATTEMPTS} "
         f"AND newest.updated_at <= {now_minus(FILE_RESTART_BACKOFF.total_seconds())})) "
