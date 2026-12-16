@@ -415,7 +415,7 @@ containers = dfo_apis.maintenance
 exhaustive = True
 layers =
     cli
-    render_ahead | references | recipes | frame_facts_backfills | pin_migration
+    render_ahead | references | recipes | frame_facts_backfills | pin_migration | slot_holds
     descriptions
     frame1_backfill
     upkeep
@@ -526,13 +526,13 @@ layers =
     admission | deps
 
 [importlinter:contract:presentation-shares-layers]
-name = Presentation shares: the door on top, its access checks, bodies and responses below it, the slot reads at the bottom
+name = Presentation shares: the door on top, its access checks, bodies, responses and slot pass below it, the slot reads at the bottom
 type = layers
 containers = dfo_apis.presentation.shares
 exhaustive = True
 layers =
     door
-    access | models | responses
+    access | models | responses | slot_pass
     slots
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.

@@ -47,13 +47,16 @@ __all__ = ["LiveFrames", "build_live_frame_store"]
 class LiveFrames:
     """A live frame store, the graph client to close at teardown, and the readers over the
     datasets pool the frame store was built on. `unmetered_frame_store` pins over the same
-    readers and spends no limit or budget, for the share import; it reads no graph."""
+    readers and spends no limit or budget, for the share import; it reads no graph.
+    `keeping` is what the frame stores keep v2 versions through, which the slot pass keeps
+    through too."""
 
     frame_store: LiveFrameStore
     unmetered_frame_store: LiveFrameStore
     graph: OriginGraphClient
     snapshot_reader: SnapshotReader
     recipe_reader: RecipeReader
+    keeping: KeepingDeps | None = None
 
 
 def build_live_frame_store(
@@ -131,4 +134,5 @@ def build_live_frame_store(
         graph=graph,
         snapshot_reader=snapshot_reader,
         recipe_reader=recipe_reader,
+        keeping=keeping,
     )

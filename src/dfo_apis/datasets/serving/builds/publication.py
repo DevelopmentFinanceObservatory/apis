@@ -52,7 +52,12 @@
    has another revision in the release the service now serves, and that release read the
    graph after the build's (`serving`). A derived version, one with inputs, does not take such
    a mark: its head is judged by its recorded inputs (`staleness.dataset_stale_reason`), so
-   `Published.stale` says whether an input moved or went stale while it built.
+   `Published.stale` says whether an input moved or went stale while it built. When a version
+   of the dataset has a live `hold` row of kind `share` (`v2_versions.has_live_share_holds`),
+   a pass job to the new head follows (`jobs.insert_pass_job`). The pass job's live row of
+   that key, if any, starts again from the first `hold` row, since the slots behind its cursor
+   may have moved to another head meanwhile. The caller dispatches it after the commit
+   (`Published.pass_job`).
 8. The file jobs, when this publication wrote, refreshed or completed the version row: one `pending`
    row per prepared file, xlsx and bundle (`jobs.insert_file_jobs`), which the caller
    dispatches after the commit (`Published.file_jobs`). Route 8 lists those files as
@@ -80,6 +85,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
     fail_live_file_jobs,
     fence_job,
     insert_file_jobs,
+    insert_pass_job,
 )
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.database import v2_versions
@@ -120,7 +126,9 @@ class Published:
     dataset's latest afterwards, and `stale` whether the dataset's head is stale afterwards
     (`staleness.dataset_stale_reason`), under the release the publishing process serves.
     `file_jobs` are the version's live file jobs when this publication wrote, refreshed or
-    completed the row, for the caller to dispatch, and empty otherwise."""
+    completed the row, for the caller to dispatch, and empty otherwise. `pass_job` is the pass
+    job to the version when this publication moved the head of a dataset that live share slots
+    keep a version of, for the caller to dispatch too, and `None` otherwise."""
 
     version_id: str
     inserted: bool
@@ -129,6 +137,7 @@ class Published:
     stale: bool
     job: Job
     file_jobs: tuple[Job, ...] = ()
+    pass_job: Job | None = None
     completed: bool = False
 
 
@@ -267,6 +276,7 @@ def _publish(
             observation=observation,
             sources=built.sources,
         )
+        pass_job = None
         if observed:
             v2_versions.clear_stale(tx, dataset_id=built.dataset_id, read_at=built.read_at)
             # A derived head is judged by its recorded inputs (`staleness`), which `stale`
@@ -277,6 +287,10 @@ def _publish(
                 serving=serving,
             ):
                 v2_versions.mark_stale(tx, built.dataset_id)
+            if v2_versions.has_live_share_holds(tx, built.dataset_id):
+                pass_job = insert_pass_job(
+                    tx, dataset=built.dataset_id, version_id=built.version_id
+                )
         dataset = v2_versions.get_dataset(tx, built.dataset_id)
         # The dataset row was inserted above when there was none.
         assert dataset is not None
@@ -293,6 +307,7 @@ def _publish(
             stale=_head_stale(tx, dataset, serving=serving, now=now),
             job=succeeded,
             file_jobs=tuple(file_jobs),
+            pass_job=pass_job,
             completed=completed,
         )
 
