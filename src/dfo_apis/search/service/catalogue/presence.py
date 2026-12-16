@@ -12,10 +12,10 @@ from __future__ import annotations
 
 from typing import Literal
 
+from dfo_apis.search.service.catalogue.examples import Example
 from dfo_data_tools.indexes.code_index.model.multilaterals import COUNTRY_PREFIX
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from search.catalogue.examples import Example
 
 type PresenceReason = Literal[
     "no_presence_source", "role_required", "role_without_coverage", "default_place_without_data"

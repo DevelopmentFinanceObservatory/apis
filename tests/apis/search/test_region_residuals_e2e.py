@@ -42,11 +42,11 @@ from dfo_apis.search.resolve.facets import scope_decision
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts import pipeline as pipeline_module
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
+from dfo_apis.search.service.entry import dataset_resubmit
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from search.engine.entry import dataset_resubmit
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve

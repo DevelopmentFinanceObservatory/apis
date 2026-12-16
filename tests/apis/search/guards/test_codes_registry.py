@@ -72,9 +72,9 @@ _REFUSAL_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset(
     {
         # Rewrites a caught EngineInputError's pointer onto this candidate's
         # own slot in the request; the code travels unchanged.
-        ("engine/entry/dataset_entries.py", "exc.code"),
+        ("dfo_apis/search/service/entry/dataset_entries.py", "exc.code"),
         # Same rewrite, for the dataset_resubmit door's own entries.
-        ("engine/entry/dataset_resubmit.py", "exc.code"),
+        ("dfo_apis/search/service/entry/dataset_resubmit.py", "exc.code"),
         # Re-wraps an EngineInputError this module already built, onto a
         # renamed pointer; the code travels unchanged.
         ("dfo_apis/search/resolve/facets/facet_refusals.py", "refusal.code"),

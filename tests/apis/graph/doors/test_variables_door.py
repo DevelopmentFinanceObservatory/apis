@@ -44,6 +44,7 @@ from dfo_apis.graph.reads.deps import (
     GraphDeps,
     new_check_executor,
 )
+from dfo_apis.search.service.catalogue.counts import catalogue_counts
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
@@ -58,9 +59,9 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import combine_classifiers, flatten
-from search.catalogue.counts import catalogue_counts
 from tests.apis.datasets._release_doubles import bound_index
 from tests.apis.graph.conftest import FakeGraphNodeReader, make_resolver
+from tests.apis.search.service.catalogue.support import origin_snapshot
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.indexes.origin_catalogue.support import (
     CRS,
@@ -81,7 +82,6 @@ from tests.data_tools.indexes.series_coverage.test_served_variables import (
     ledger_code_index,
 )
 from tests.data_tools.materialise._ledger import LEDGER
-from tests.search_catalogue.support import origin_snapshot
 
 pytestmark = pytest.mark.usefixtures("_register_dfo_graph_pack")
 
@@ -622,7 +622,7 @@ from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import UnTables
 from tests.apis.graph.doors.test_variables_door import _StaticCoverage
 from tests.data_tools.indexes.origin_catalogue.support import sample_un_mirror
-from tests.search_catalogue.support import origin_snapshot
+from tests.apis.search.service.catalogue.support import origin_snapshot
 from tests.data_tools.indexes.series_coverage.support import build_test_index
 
 try:

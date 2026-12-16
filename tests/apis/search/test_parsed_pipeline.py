@@ -27,16 +27,16 @@ from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
 from dfo_apis.search.retrieval.units.base_year import TABLE_PROVENANCES
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
+from dfo_apis.search.service.entry.parsed import (
+    _dedupe_parts_with_indices,
+    confirm_part_pins,
+    interpret_parts,
+)
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.entity_resolution.types import Resolution
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
 from search.engine.core import resolve_async, resolve_events
-from search.engine.entry.parsed import (
-    _dedupe_parts_with_indices,
-    confirm_part_pins,
-    interpret_parts,
-)
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
@@ -1231,7 +1231,7 @@ class TestPinnedDcidC2:
                 "node_labels_batch",
                 side_effect=GraphInfraError("labels unavailable"),
             ),
-            caplog.at_level(logging.WARNING, logger="search.engine.entry.parsed"),
+            caplog.at_level(logging.WARNING, logger="dfo_apis.search.service.entry.parsed"),
         ):
             [pins] = asyncio.run(
                 confirm_part_pins(

@@ -19,6 +19,7 @@ from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.errors import EngineInfraError
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.search.service.catalogue.service import SearchCatalogueService
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -31,7 +32,6 @@ from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.web.state import StateSlot
 from dfo_data_tools.platform.web.static_response import FrozenJSON
-from search.catalogue.service import SearchCatalogueService
 from search.engine.response_cache_memo import PartMemo
 
 

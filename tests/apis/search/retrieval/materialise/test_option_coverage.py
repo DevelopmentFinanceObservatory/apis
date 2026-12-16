@@ -832,8 +832,8 @@ def test_deadline_cancelled_probe_preserves_primary_completion(monkeypatch):
     from unittest.mock import patch
 
     from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_TIMED_OUT
+    from dfo_apis.search.service.entry import raw_text
     from search.engine.core import resolve_events
-    from search.engine.entry import raw_text
 
     real_option_coverage = standard_option_coverage
     real_stream_slot_options = raw_text._stream_slot_options

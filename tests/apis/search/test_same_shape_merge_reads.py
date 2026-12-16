@@ -58,7 +58,7 @@ def test_the_merge_reads_facet_options_only_for_a_non_streaming_response(
         reads.append(probe)
         return build(probe, **kwargs)
 
-    monkeypatch.setattr("search.engine.entry.multi._maybe_build_facet_options", _counted)
+    monkeypatch.setattr("dfo_apis.search.service.entry.multi._maybe_build_facet_options", _counted)
 
     async def _events():
         return [

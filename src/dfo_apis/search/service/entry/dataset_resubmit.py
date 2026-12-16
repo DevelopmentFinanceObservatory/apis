@@ -197,6 +197,22 @@ from dfo_apis.search.scope.build import build_part_scope, refusal_error
 from dfo_apis.search.scope.compile import Refusal
 from dfo_apis.search.scope.state import AxisRecord, ScopeState
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
+from dfo_apis.search.service.entry.dataset_entries import (
+    check_candidates_ceiling,
+    resolve_candidates_entry,
+    resolve_parsed_entries,
+    spec_resubmit_input_for_identity,
+)
+from dfo_apis.search.service.entry.multi import _stream_combined_regions
+from dfo_apis.search.service.entry.params import EntryParams
+from dfo_apis.search.service.entry.placeholder_replay import (
+    CHOICE_REASONS,
+    Replayed,
+    choice_region,
+    replayed_regions,
+    replays_form,
+    within_budget,
+)
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -210,22 +226,6 @@ from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.wire.named import cut
 from search.engine.codes import CODE_CATALOG
-from search.engine.entry.dataset_entries import (
-    check_candidates_ceiling,
-    resolve_candidates_entry,
-    resolve_parsed_entries,
-    spec_resubmit_input_for_identity,
-)
-from search.engine.entry.multi import _stream_combined_regions
-from search.engine.entry.params import EntryParams
-from search.engine.entry.placeholder_replay import (
-    CHOICE_REASONS,
-    Replayed,
-    choice_region,
-    replayed_regions,
-    replays_form,
-    within_budget,
-)
 from search.engine.response_cache_flow import PartMemoScope
 
 logger = logging.getLogger(__name__)

@@ -48,9 +48,9 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.resolve.answer.asked import QuestionInputs, asked_question
 from dfo_apis.search.resolve.resubmit import promote as resubmit_promote
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.service.entry import dataset_entries, dataset_resubmit
 from dfo_data_tools.indexes.entity_resolution.shared import shared_memberships
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from search.engine.entry import dataset_entries, dataset_resubmit
 from tests.apis.search import test_whole_total_bind_e2e as world
 from tests.apis.search.resolve.parts import test_first_answer_place_scenarios as scenarios
 from tests.apis.search.resolve.parts.test_same_shape import role_bound_region

@@ -132,7 +132,7 @@ def decision_reads(bank: Bank) -> Generator[None]:
 @contextmanager
 def finish_samples(bank: Bank | None = None) -> Generator[None]:
     """Join model work in the isolated bank process before request cleanup."""
-    from search.engine.entry.raw_text import _discarded_usage
+    from dfo_apis.search.service.entry.raw_text import _discarded_usage
 
     close = SecondSamples.aclose
 
@@ -165,6 +165,6 @@ def finish_samples(bank: Bank | None = None) -> Generator[None]:
 
     with (
         patch.object(SecondSamples, "aclose", settle),
-        patch("search.engine.entry.raw_text._discarded_usage", finish_extraction),
+        patch("dfo_apis.search.service.entry.raw_text._discarded_usage", finish_extraction),
     ):
         yield

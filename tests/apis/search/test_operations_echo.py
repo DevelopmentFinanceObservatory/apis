@@ -23,7 +23,7 @@ from dfo_apis.search.models.doors.response import (
 )
 from dfo_apis.search.reading.model_reads.extracted import MAX_OPERATIONS
 from dfo_apis.search.runtime.config import SearchSettings
-from search.engine.entry.parsed import _dedupe_parts_with_indices
+from dfo_apis.search.service.entry.parsed import _dedupe_parts_with_indices
 from search.engine.fanout import _placeholder_no_data
 from tests.apis.search.support._harness import offline_resolve
 

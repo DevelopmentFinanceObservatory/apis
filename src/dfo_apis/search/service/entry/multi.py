@@ -23,9 +23,9 @@ from dfo_apis.search.resolve.records.sentence_events import answer_events
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.runtime.budgets.deadline import await_bounded, cancel_and_await
 from dfo_apis.search.runtime.clients.llm_clients import sum_usage
+from dfo_apis.search.service.entry.params import EntryParams
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
-from search.engine.entry.params import EntryParams
 from search.engine.response_cache_flow import CacheScope
 
 

@@ -56,9 +56,9 @@ from dfo_apis.search.runtime.clients.llm_clients import (
 )
 from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
 from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
+from dfo_apis.search.service.entry import raw_text
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from search.engine.entry import raw_text
 from tests.apis.search.resolve.parts.test_qualifier_suppression_and_provenance import (
     E2E_QUERY,
     e2e_graph,

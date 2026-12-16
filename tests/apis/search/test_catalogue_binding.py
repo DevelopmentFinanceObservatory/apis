@@ -132,7 +132,7 @@ def test_a_place_less_search_reads_the_request_catalogue() -> None:
     reads: list[_Read] = []
     with (
         TestClient(_search_app(reads), raise_server_exceptions=True) as client,  # ty: ignore[invalid-argument-type]
-        patch("search.engine.entry.raw_text.extract", _place_less_extract),
+        patch("dfo_apis.search.service.entry.raw_text.extract", _place_less_extract),
     ):
         response = client.post(
             "/api/search/resolve",

@@ -125,6 +125,12 @@ from dfo_apis.search.runtime.errors import (
 )
 from dfo_apis.search.runtime.extraction_store import build_extraction_store
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.search.service.catalogue.response import (
+    CatalogueResponse,
+    catalogue_response,
+    place_catalogue_response,
+)
+from dfo_apis.search.service.catalogue.service import search_catalogue_service
 from dfo_data_tools.datacommons.graph.read_policy import interactive_graph_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
@@ -197,12 +203,6 @@ from dfo_data_tools.release.serving.service import (
     get_release_service,
     release_release_service,
 )
-from search.catalogue.response import (
-    CatalogueResponse,
-    catalogue_response,
-    place_catalogue_response,
-)
-from search.catalogue.service import search_catalogue_service
 from search.engine.capabilities import SearchCapabilities, build_capabilities
 from search.engine.codes import CODE_CATALOG, SEARCH_CODE_CATALOGUE
 from search.engine.core import (

@@ -27,10 +27,10 @@ from dfo_apis.search.resolve.records.events import DoneEvent
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.service.entry import dataset_resubmit
+from dfo_apis.search.service.entry.dataset_entries import _build_candidates_region
+from dfo_apis.search.service.entry.params import EntryParams
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
-from search.engine.entry import dataset_resubmit
-from search.engine.entry.dataset_entries import _build_candidates_region
-from search.engine.entry.params import EntryParams
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.test_entry_rate_cache import gdp_identity, stub_region
@@ -110,17 +110,20 @@ def _run(
 
     with (
         patch(
-            "search.engine.entry.dataset_resubmit.resolve_spec_resubmit",
+            "dfo_apis.search.service.entry.dataset_resubmit.resolve_spec_resubmit",
             _fake_resolve_spec_resubmit,
         ),
         patch(
-            "search.engine.entry.dataset_entries.resolve_spec_resubmit",
+            "dfo_apis.search.service.entry.dataset_entries.resolve_spec_resubmit",
             _fake_resolve_spec_resubmit,
         ),
         patch(
-            "search.engine.entry.dataset_resubmit._stream_slot_options", _fake_stream_slot_options
+            "dfo_apis.search.service.entry.dataset_resubmit._stream_slot_options",
+            _fake_stream_slot_options,
         ),
-        patch("search.engine.entry.multi._stream_slot_options", _fake_stream_slot_options),
+        patch(
+            "dfo_apis.search.service.entry.multi._stream_slot_options", _fake_stream_slot_options
+        ),
     ):
         done = asyncio.run(_drain())
     return trailing, done

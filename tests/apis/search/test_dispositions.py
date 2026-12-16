@@ -369,7 +369,7 @@ def test_a_failed_source_scan_keeps_the_answer_out_of_the_cache_without_degradin
     def _fail(*args: object, **kwargs: object) -> None:
         raise RuntimeError("scan failed")
 
-    monkeypatch.setattr("search.engine.entry.raw_text.scan_sources", _fail)
+    monkeypatch.setattr("dfo_apis.search.service.entry.raw_text.scan_sources", _fail)
     llm = ExtractOnlyLLM(extraction("catalogue", entities=["Kenya"]))
     cache = ResponseCache()
 

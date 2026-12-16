@@ -24,15 +24,15 @@ from typing import Final
 
 from pydantic import Field
 
-from dfo_data_tools.platform.publication.jobs import AliasOnlySettings
-from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from search.catalogue.artifact import (
+from dfo_apis.search.service.catalogue.artifact import (
     FORMAT_ROOT,
     FORMAT_VERSION,
     CatalogueArtifact,
     load_published,
     read_pointer,
 )
+from dfo_data_tools.platform.publication.jobs import AliasOnlySettings
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 
 logger = logging.getLogger(__name__)
 

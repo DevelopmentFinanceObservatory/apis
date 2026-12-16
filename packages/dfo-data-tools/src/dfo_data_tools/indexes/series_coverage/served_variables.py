@@ -1,7 +1,7 @@
 """The statistical variables Search serves, by origin group, and one row per `StatVar` with its label, origins,
 datasets and sources, read from the origin catalogue, the coverage index and the code index in memory.
 
-`served_variables` is the set `search.catalogue.counts.catalogue_counts` counts as
+`served_variables` is the set `dfo_apis.search.service.catalogue.counts.catalogue_counts` counts as
 `indicators`. Each origin group has the variables the catalogue lists under that origin and
 the coverage variables with a row, one with an observation, on a facet of an admitted provenance
 of that origin, less the catalogue's `withheld_variables`:
@@ -85,7 +85,7 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FACET_COLUMN, VARIABLE_COLUMN
 
 type OriginGroup = Literal["dfo", "data_commons", "un"]
-"""One origin's group of served StatVars, as `search.catalogue.artifact.OriginCounts` names it."""
+"""One origin's group of served StatVars, as `dfo_apis.search.service.catalogue.artifact.OriginCounts` names it."""
 
 ORIGIN_GROUPS: Final[tuple[OriginGroup, ...]] = ("dfo", "data_commons", "un")
 

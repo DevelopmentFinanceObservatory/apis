@@ -16,14 +16,8 @@ import pytest
 
 import dfo_data_tools.release.serving.service as release_service
 from dfo_apis.search.runtime.errors import EngineInputError
-from dfo_data_tools.indexes.binding.release import ReleaseNotBound, current_release
-from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest
-from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from dfo_data_tools.platform.publication.jobs import LEASE_FILE, Lease, acquire_lease, new_build_id
-from dfo_data_tools.release.serving.views import ViewRefused
-from search.catalogue import job
-from search.catalogue.artifact import (
+from dfo_apis.search.service.catalogue import job
+from dfo_apis.search.service.catalogue.artifact import (
     FORMAT_ROOT,
     FORMAT_VERSION,
     REFUSAL_FILE,
@@ -32,9 +26,9 @@ from search.catalogue.artifact import (
     load_published,
     read_refusal,
 )
-from search.catalogue.check import ROLE_KEYS
-from search.catalogue.examples import load_examples
-from search.catalogue.job import (
+from dfo_apis.search.service.catalogue.check import ROLE_KEYS
+from dfo_apis.search.service.catalogue.examples import load_examples
+from dfo_apis.search.service.catalogue.job import (
     FLOOR,
     LEASE_TTL_SECONDS,
     LEASE_WAIT_SECONDS,
@@ -45,15 +39,13 @@ from search.catalogue.job import (
     nothing_to_build,
     run,
 )
-from tests.data_tools.indexes.origin_catalogue.support import (
-    CENSUS_POVERTY,
-    CRS_VARIABLE,
-    GDP,
-    POPULATION,
-)
-from tests.data_tools.indexes.series_coverage.support import V1, V2, V3, build_test_index
-from tests.data_tools.release.support import build_fixture_index_release, build_view_release
-from tests.search_catalogue.support import (
+from dfo_data_tools.indexes.binding.release import ReleaseNotBound, current_release
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.platform.publication.jobs import LEASE_FILE, Lease, acquire_lease, new_build_id
+from dfo_data_tools.release.serving.views import ViewRefused
+from tests.apis.search.service.catalogue.support import (
     Elected,
     FakeEngine,
     definite,
@@ -63,6 +55,14 @@ from tests.search_catalogue.support import (
     sample_catalogue,
     timed_out,
 )
+from tests.data_tools.indexes.origin_catalogue.support import (
+    CENSUS_POVERTY,
+    CRS_VARIABLE,
+    GDP,
+    POPULATION,
+)
+from tests.data_tools.indexes.series_coverage.support import V1, V2, V3, build_test_index
+from tests.data_tools.release.support import build_fixture_index_release, build_view_release
 
 EXAMPLES = f"""
 [[example]]

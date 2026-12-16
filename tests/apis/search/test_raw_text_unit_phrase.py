@@ -25,8 +25,8 @@ from dfo_apis.search.reading.words.unit_text import (
     bind_unit_text,
 )
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.service.entry import raw_text
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
-from search.engine.entry import raw_text
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.test_raw_text_handle_close_order import (
     fake_combined_regions,
@@ -171,9 +171,12 @@ async def _legs_unit_texts(
 
     graph = FakeGraph()
     with (
-        patch("search.engine.entry.raw_text.extract", _extract),
+        patch("dfo_apis.search.service.entry.raw_text.extract", _extract),
         patch("search.engine.fanout.resolve_variable", _resolve_variable),
-        patch("search.engine.entry.raw_text._stream_combined_regions", fake_combined_regions([])),
+        patch(
+            "dfo_apis.search.service.entry.raw_text._stream_combined_regions",
+            fake_combined_regions([]),
+        ),
     ):
         async with scoped_concurrency():
             async for _ in raw_text.handle(

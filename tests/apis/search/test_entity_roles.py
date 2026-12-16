@@ -20,18 +20,20 @@ from dfo_apis.search.reading.model_reads.extracted import (
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole, Party, contradicts
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
-from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.entry import raw_text
-from search.engine.entry.dataset_entries import confirm_and_interpret as dataset_door_confirm
-from search.engine.entry.parsed import (
+from dfo_apis.search.service.entry import raw_text
+from dfo_apis.search.service.entry.dataset_entries import (
+    confirm_and_interpret as dataset_door_confirm,
+)
+from dfo_apis.search.service.entry.parsed import (
     _entity_roles_for_part,
     _role_query_for_part,
     confirm_and_interpret,
     interpret_parts,
 )
-from search.engine.entry.raw_text import _prepare_extraction
+from dfo_apis.search.service.entry.raw_text import _prepare_extraction
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from tests.apis.search.resolve.parts.test_role_bearing_pipeline_e2e import SV_DCID, declaring_arcs
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._entity_roles import linked, part_roles
