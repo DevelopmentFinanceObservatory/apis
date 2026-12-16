@@ -94,6 +94,7 @@ def stream_observation_batches(
     entities: Mapping[str, EntityFilter],
     facet_ids: Sequence[str] | None = None,
     time_period: Literal["LATEST"] | Sequence[str] | None = None,
+    exact_periods: bool = False,
     roles: Sequence[str] | None = None,
     max_rows: int | None = None,
     deadline: float | None = None,
@@ -106,8 +107,10 @@ def stream_observation_batches(
 
     Variables with no UN dcid stream through `sdmx` with every argument
     passed on, `time_period` as `LATEST` or a list of exact periods. A UN read takes
-    `LATEST` alone from the deployment and, for a list, keeps the observations at those
-    exact periods, as SDMX does, so the row cap counts the rows asked for. A subject
+    `LATEST` alone and returns every period for a list, which its caller filters, unless
+    `exact_periods` says the list names the periods wanted (a rebuild's pinned period): the
+    read then keeps only the observations at them, so the row cap counts the rows asked for.
+    A subject
     place list too long for one request's URL budget is read in slices (`dfo_data_tools.datacommons.sdmx.query.place_slices`) one after another, every
     slice under the first slice's roles and the rows of all of them counted
     against one `max_rows`. UN variables are read by `un_observation_batches` from
@@ -162,9 +165,9 @@ def stream_observation_batches(
                 entities=entities,
                 facet_ids=facet_ids,
                 latest=time_period == "LATEST",
-                periods=None
-                if time_period is None or time_period == "LATEST"
-                else frozenset(time_period),
+                periods=frozenset(time_period)
+                if exact_periods and time_period is not None and time_period != "LATEST"
+                else None,
                 max_rows=max_rows,
                 deadline=deadline,
             ),

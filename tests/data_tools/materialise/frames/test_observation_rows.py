@@ -60,6 +60,7 @@ from tests.data_tools.materialise.un_deployment import (
     UN_FACET_ID,
     UN_PROVENANCE,
     UN_SECOND_VARIABLE,
+    UN_SERIES,
     UN_UNIT,
     UN_VARIABLE,
     UnDeployments,
@@ -184,6 +185,7 @@ def test_a_period_list_keeps_the_observations_at_those_periods_and_the_cap_count
         entities={"observationAbout": ["country/KEN", "country/GHA"]},
         facet_ids=(UN_FACET_ID,),
         time_period=["2008"],
+        exact_periods=True,
         max_rows=2,
     ) as (_roles, batches):
         table = pa.Table.from_batches(list(batches))
@@ -192,6 +194,25 @@ def test_a_period_list_keeps_the_observations_at_those_periods_and_the_cap_count
         ("country/GHA", "2008"),
         ("country/KEN", "2008"),
     ]
+
+
+def test_a_year_read_returns_every_period_for_its_caller_to_filter(
+    graph: OriginGraphClient,
+) -> None:
+    """A list of a year read, which is not a pinned exact period, filters nothing at the read:
+    a list naming 2008 returns the series' other periods too, so a finer-dated observation
+    of the year (`2008-06`) is left for the caller's year reduction to keep."""
+    with stream_observation_batches(
+        sdmx=sdmx_never_called(),
+        graph=graph,
+        variables=[UN_VARIABLE],
+        entities={"observationAbout": ["country/KEN"]},
+        facet_ids=(UN_FACET_ID,),
+        time_period=["2008"],
+    ) as (_roles, batches):
+        table = pa.Table.from_batches(list(batches))
+
+    assert table.num_rows == len(UN_SERIES["country/KEN"])
 
 
 def test_only_the_dispatched_facets_are_kept(graph: OriginGraphClient) -> None:

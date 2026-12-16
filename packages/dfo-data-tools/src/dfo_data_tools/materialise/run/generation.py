@@ -314,6 +314,7 @@ def _fetch_member_batches(
             entities=entities,
             facet_ids=dispatch_ids,
             time_period=time_period_for_window(request.window, year=year, grains=grains),
+            exact_periods=request.window.pinned_period is not None,
             roles=dispatch_roles,
             max_rows=raw_guard,
             deadline=deadline,
@@ -1179,6 +1180,7 @@ def generate_chunk(
                 time_period=time_period_for_window(
                     member_requests[index].window, year=year, grains=grains
                 ),
+                exact_periods=member_requests[index].window.pinned_period is not None,
             ) as (_roles, sdmx_batches):
                 batches: list[pa.RecordBatch] = []
                 for batch in sdmx_batches:
@@ -1197,6 +1199,9 @@ def generate_chunk(
             variables=list(chunk.bare_stat_vars),
             facet_ids=chunk_facet_ids,
             time_period=time_period,
+            exact_periods=any(
+                member_requests[i].window.pinned_period is not None for i in chunk.member_indices
+            ),
         ) as (roles, sdmx_batches):
             for i in chunk.member_indices:
                 check_role_divergence(roles, member_requests[i])
