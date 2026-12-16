@@ -14,10 +14,10 @@ makes the read the one `GET` that writes.
 
 `Prefer: wait=N` (at most 60) reads the row every 250 ms until the job ends or the wait runs
 out. The wait runs to one monotonic deadline taken as the request arrives. The first read
-recovers the job once, before the wait starts. The enqueue timeout
-(`task_client.ENQUEUE_TIMEOUT_SECONDS`) bounds each Cloud Tasks call the recovery makes: one
-for the job, or for a settle that fails it, one for each job waiting on it. The polls read the
-row alone (`wait_for_job`): polls start only before the deadline, and one still reading at it
+recovers the job once, before the wait starts. The Cloud Tasks calls the recovery makes, one
+for the job, or for a settle that fails it, one for each job waiting on it, share one budget of
+the enqueue timeout (`task_client.ENQUEUE_TIMEOUT_SECONDS`, `dispatch.CallBudget`). The polls
+read the row alone (`wait_for_job`): polls start only before the deadline, and one still reading at it
 leaves the job as last read. A recovery that ends at or past the deadline leaves a zero wait, and
 the route answers without `Preference-Applied`. The wait counts against the open waits of
 the caller and the instance (`runtime.OpenWaits`), as route 8's does, and on finding the waits full

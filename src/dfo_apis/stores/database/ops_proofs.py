@@ -4,14 +4,16 @@ recipe, by its normal form, computes a version 2 dataset, and the `ops` mappings
 
 `datasets-maintenance admin prove-ops` writes the proofs (`analysis.builds.ops_proof`), and
 `admin load-id-map` writes an `ops` mapping only through `insert_proven_mapping`, which selects
-it from a proof. Rows are kept as written.
+it from a proof. A proof is keyed by normal form, which several stored recipes share, so the
+load reads an `ops_` id's recipes under a lock (`recipes_of` with `lock`), checks each one
+(`ops_proof.ineligible`), and passes the content versions that pass. Rows are kept as written.
 
 Every function runs inside a caller's `Transaction`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -71,23 +73,43 @@ def get_proof(tx: Transaction, normal_form_hash: str) -> OpsProof | None:
     return None if row is None else OpsProof(**cast("dict[str, Any]", row))
 
 
-def recipes_of(tx: Transaction, subject_ids: Sequence[str]) -> list[StoredRecipe]:
-    """Every stored recipe of the frames of `subject_ids`, by subject and content version."""
+def recipes_of(
+    tx: Transaction, subject_ids: Sequence[str], *, lock: bool = False
+) -> list[StoredRecipe]:
+    """Every stored recipe of the frames of `subject_ids`, by subject and content version.
+    With `lock`, each row is locked `FOR SHARE` until the transaction ends, so no rewrite of
+    a recipe (`maintenance normalise-recipes`) commits between the read and a write that
+    rests on it."""
     rows = tx.fetch_all(
         "SELECT subject_id, content_version, normal_form_hash, recipe AS body "
         "FROM datasets.frame_recipe WHERE subject_id = ANY(%s) "
-        "ORDER BY subject_id, content_version",
+        "ORDER BY subject_id, content_version" + (" FOR SHARE" if lock else ""),
         (list(subject_ids),),
     )
     return [StoredRecipe(**cast("dict[str, Any]", row)) for row in rows]
 
 
-def insert_proven_mapping(tx: Transaction, *, old_id: str, new_id: str) -> bool:
+def insert_proven_mapping(
+    tx: Transaction, *, old_id: str, new_id: str, eligible: Collection[str]
+) -> bool:
     """Write the `ops` mapping from the `ops_` id `old_id` to the dataset `new_id`, with
-    support `rows_equal`, when a proof ties every stored recipe of `old_id`'s frames, by its
-    normal form, to `new_id` and `new_id` is not quarantined. Return whether this call wrote
-    it. One statement reads the proofs and writes the row, so no `ops_` id maps without a
-    proof. An existing row stays as it was."""
+    support `rows_equal`, when every stored recipe of `old_id`'s frames has its content
+    version in `eligible` and a proof ties it, by its normal form, to `new_id`, `new_id` is
+    not quarantined, and `new_id` has its `v2_dataset` row, which a redirect routes to. Return
+    whether this call wrote it.
+
+    The caller reads `old_id`'s recipes with `recipes_of(lock=True)` in `tx` and passes the
+    content versions of those that pass `ops_proof.ineligible`. The dataset row is locked
+    `FOR SHARE` first, so the daily delete (`v2_versions.delete_definition`, which locks it
+    `FOR UPDATE` and keeps a dataset an `id_map` row names) either removed it before, and the
+    mapping is refused, or waits and finds the mapping. One statement then reads the proofs
+    and writes the row, so no `ops_` id maps without a proof. An existing row stays as it
+    was."""
+    target = tx.fetch_one(
+        "SELECT dataset_id FROM datasets.v2_dataset WHERE dataset_id = %s FOR SHARE", (new_id,)
+    )
+    if target is None:
+        return False
     row = tx.fetch_one(
         "INSERT INTO datasets.id_map (old_id, new_id, kind, support) "
         "SELECT DISTINCT r.subject_id, p.dataset_id, 'ops', 'rows_equal' "
@@ -95,12 +117,13 @@ def insert_proven_mapping(tx: Transaction, *, old_id: str, new_id: str) -> bool:
         "JOIN datasets.frame_recipe r ON r.normal_form_hash = p.normal_form_hash "
         "WHERE r.subject_id = %s AND p.dataset_id = %s "
         "AND NOT EXISTS (SELECT 1 FROM datasets.frame_recipe o "
-        "WHERE o.subject_id = r.subject_id AND NOT EXISTS (SELECT 1 FROM datasets.ops_proof q "
-        "WHERE q.normal_form_hash = o.normal_form_hash AND q.dataset_id = p.dataset_id)) "
+        "WHERE o.subject_id = r.subject_id AND (NOT o.content_version = ANY(%s) "
+        "OR NOT EXISTS (SELECT 1 FROM datasets.ops_proof q "
+        "WHERE q.normal_form_hash = o.normal_form_hash AND q.dataset_id = p.dataset_id))) "
         "AND NOT EXISTS (SELECT 1 FROM datasets.identity_quarantine x "
         "WHERE x.subject_id = p.dataset_id) "
         "ON CONFLICT (old_id) DO NOTHING RETURNING old_id",
-        (old_id, new_id),
+        (old_id, new_id, sorted(eligible)),
     )
     return row is not None
 

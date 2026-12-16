@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO
 from urllib.parse import parse_qs, urlsplit
@@ -64,7 +64,7 @@ from dfo_apis.stores.specs.errors import (
     SpecRegistryStoreError,
 )
 from dfo_apis.stores.specs.identity import recompute_identity
-from dfo_apis.stores.specs.registry import InputMissing
+from dfo_apis.stores.specs.registry import InputMissing, InputWithdrawn
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2 import builds
 from dfo_apis.v2 import datasets as datasets_routes
@@ -678,8 +678,31 @@ def _raise(exc: Exception):
             InputMissing(name="a", input_id="spec_" + "0" * 32),
             "dataset_unknown",
         ),
+        (
+            # A fixed input withdrawn after the checks, read under the store's lock on it.
+            (builds, "store_v2_definition"),
+            InputWithdrawn(
+                name="a",
+                input_id="cv_" + "0" * 32,
+                withdrawal=v2.Withdrawal(
+                    version_id="cv_" + "0" * 32,
+                    withdrawn_by="ops",
+                    reason="licence",
+                    withdrawn_at=datetime.now(UTC),
+                    replaced_by=None,
+                ),
+            ),
+            "version_withdrawn",
+        ),
     ],
-    ids=["quarantined", "collision", "registry-store", "pool-timeout", "input-missing"],
+    ids=[
+        "quarantined",
+        "collision",
+        "registry-store",
+        "pool-timeout",
+        "input-missing",
+        "input-withdrawn",
+    ],
 )
 def test_a_promotion_the_registry_refuses_answers_its_problem(
     store, tmp_path, v2_identity, monkeypatch, target, exc, code
@@ -857,7 +880,7 @@ def test_a_job_read_whose_recovery_outlasts_the_wait_answers_after_it_with_no_wa
     store, tmp_path, monkeypatch: pytest.MonkeyPatch
 ):
     """The job's task create was lost, so the read recovers it, and the create takes 1.3 s:
-    the recovery runs once at the full Cloud Tasks timeout and has ended when the route
+    the recovery runs once under the full Cloud Tasks budget and has ended when the route
     answers, which, past the wait, claims none."""
     rig = _rig(store, tmp_path, sync_budget_rows=1)
     job = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"}).json()
@@ -878,7 +901,9 @@ def test_a_job_read_whose_recovery_outlasts_the_wait_answers_after_it_with_no_wa
     assert read.json()["status"] == "queued"
     assert "preference-applied" not in read.headers
     assert running == 0
-    assert slow.timeouts == [ENQUEUE_TIMEOUT_SECONDS]
+    # One create, given what is left of the recovery's Cloud Tasks budget, well past the wait.
+    [timeout] = slow.timeouts
+    assert ENQUEUE_TIMEOUT_SECONDS - 1 < timeout <= ENQUEUE_TIMEOUT_SECONDS
     # The route 8 dispatch, then the recovery's create of the same submission.
     assert enqueued == [(job["id"], 0), (job["id"], 0)]
 
@@ -1425,11 +1450,25 @@ _REPLACEMENT = "cv_" + "1" * 32
         pytest.param("missing", "version_replaced", id="replacement-has-no-row"),
         pytest.param("withdrawn", "version_replaced", id="replacement-withdrawn"),
         pytest.param("expired", "version_replaced", id="replacement-expired"),
+        pytest.param("lineage", "version_withdrawn", id="input-lineage-withdrawn"),
     ],
 )
 def test_a_withdrawn_or_replaced_version_answers_its_410(store, tmp_path, replacement, code):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
+    if replacement == "lineage":
+        # A version whose input's withdrawal committed before the takedown walk reached it.
+        root = "cv_" + "3" * 32
+        _sql(
+            "UPDATE datasets.v2_version SET inputs = %s::jsonb WHERE id = %s",
+            f'{{"x": "{root}"}}',
+            cv,
+        )
+        _sql(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+            "VALUES (%s, 'test', 'test')",
+            root,
+        )
     if replacement in ("stored", "withdrawn", "expired"):
         # The replacement is a version of another dataset.
         other = register_definition(rig.deps, window={"kind": "latest"})
@@ -1457,13 +1496,19 @@ def test_a_withdrawn_or_replaced_version_answers_its_410(store, tmp_path, replac
             "UPDATE datasets.v2_version SET expires_at = now() - interval '1 second' WHERE id = %s",
             _REPLACEMENT,
         )
-    _sql(
-        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, replaced_by) "
-        "VALUES (%s, 'test', 'test', %s)",
-        cv,
-        None if replacement is None else _REPLACEMENT,
-    )
+    if replacement != "lineage":
+        _sql(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason, replaced_by) "
+            "VALUES (%s, 'test', 'test', %s)",
+            cv,
+            None if replacement is None else _REPLACEMENT,
+        )
 
+    # Route 6 leaves the withdrawn head out of `latest_version`, and route 9 lists none.
+    dataset = rig.client.get(f"/v2/datasets/{rig.dataset}").json()
+    listed = rig.client.get(f"/v2/datasets/{rig.dataset}/versions").json()
+    assert dataset.get("latest_version") is None
+    assert listed["items"] == []
     for path in ("", "/data?format=csv"):
         response = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}{path}")
 

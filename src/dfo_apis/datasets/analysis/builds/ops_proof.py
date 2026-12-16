@@ -6,34 +6,54 @@ first: each root names a dataset version (`replay_verdict.Replayable`), and its 
 the version 2 dataset `datasets.id_map` gives it with kind `spec_v1`, or to itself when the
 registry records it at identity version 2. Each mapped dataset must have a head that is not
 stale and was built under the release the proof runs on, read for the lines its definition
-gives (`build.input_lines`) and the role columns of its frame as the derived build reads it
-(`planning.role_columns`), summed over its slots as `tree.derived_request` states.
+gives (`build.input_lines`) and the columns of its frame as the derived build reads it, summed
+over its slots as `tree.derived_request` states: its role columns (`planning.role_columns`),
+which name each column a step states, and every column, which a rolling population binds.
 
 Two checks follow, and both must pass:
 
 1. Structure (`ops_decompile.structural_proof`): the decompiled definition, compiled again,
-   has the legacy tree's engine normal form with each root re-pointed.
+   has the legacy tree's engine normal form with each root and rolling population re-pointed,
+   so a later release counts the latest period over the same observation groups on both.
 2. Rows (`rows_digests`): the legacy tree, its roots and rolling populations re-pointed to the
    mapped datasets' heads, and the definition's tree over the same heads are both computed by
    the analysis runner (`computing.compute_analysis`), and their output digests (`out_`) must be
-   equal. This covers what check 1 leaves out: the roots' columns and enrichment, the rolling
-   populations and the order of the anchor roots.
+   equal on this release. This covers what check 1 leaves out: the roots' columns and
+   enrichment and the order of the anchor roots.
 
-`prove_ops` runs both over the stored recipes of a set of `ops_` ids and stores a proof per
-normal form, registering the proven definition first, since a proof names a registered
-dataset. It builds nothing and publishes nothing. An `ops_` id is proven when every stored
-recipe of its frames is proven to one dataset. A recipe the runner or the grouping refuses
-(a root rendering it does not reproduce, a missing, unsettled or frozen root recipe, a sum that
-sums nothing, or a reshape refusal) is unproven with its reason, and the run goes on.
+A proof is stored per normal form, and a normal form leaves out what makes one stored recipe
+eligible and its sibling not: whether it replays at all (`replay_verdict`), and the versions
+its roots read, so a compare of two versions of one dataset shares the normal form of a compare
+of one version with itself. So each stored recipe is checked first (`ineligible`): a recipe
+that does not replay or does not decompile (`ops_decompile.decompile`) is unproven with its
+reason, whatever proof its normal form has. `admin load-id-map` checks every recipe of an
+`ops_` id the same way, under a lock, before it writes the redirect
+(`ops_proofs.insert_proven_mapping`).
+
+`prove_ops` runs both checks over the stored recipes of a set of `ops_` ids and stores a proof
+per normal form, registering the proven definition first, since a proof names a registered
+dataset. Check 1 runs on every run, so a proof stored under other checks counts only for a
+recipe that passes this run's; one that does not is unproven with its reason, its outcome is
+`held`, and `admin load-id-map`, which maps only what the outcomes call `publishable`, writes
+no redirect for it. A stored proof whose dataset row the daily delete removed is proven again, which
+registers the definition and writes the row back when the proof names the dataset proven
+now. A stored proof naming another dataset stands, and the recipe is unproven as
+`proof_target_moved` with nothing registered, so an operator sees it. The run builds nothing and publishes
+nothing. An `ops_` id is proven when every stored recipe of its frames is proven to one
+dataset. A recipe the runner or the grouping refuses (a root rendering it does not reproduce, a
+missing, unsettled or frozen root recipe, a sum that sums nothing, a reshape refusal, or a tree,
+read or output past a ceiling) is unproven with its reason, and the run goes on.
 """
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+import rfc8785
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from dfo_spec_kit.identity import IdentityError
@@ -51,6 +71,7 @@ from dfo_apis.datasets.analysis.builds.ops_decompile import (
     HeldReason,
     MappedRoot,
     Proven,
+    decompile,
     structural_proof,
 )
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
@@ -60,6 +81,7 @@ from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.planning import role_columns
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRequest,
+    AnalysisTooLarge,
     DerivedRoot,
     LocatedRoot,
     RecipeFrozen,
@@ -79,6 +101,14 @@ from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+
+PROOF_CHECKS = "3"
+"""The version of the checks `OpsProver` runs, which `admin prove-ops` writes into its report
+(`proof_checks`) and `admin load-id-map` requires of a report mapping any `ops_` id. It changes
+whenever a check does: "2" compares rolling populations, holds inputs that map together, and
+checks each stored recipe before its normal form's proof counts; "3" also states, for each
+proven `ops_` id, the identity of the recipes it proved (`recipes_identity`)."""
 
 
 class ProofReason(StrEnum):
@@ -96,7 +126,9 @@ class ProofReason(StrEnum):
     DEFINITION_NOT_BUILDABLE = "definition_not_buildable"
     RESHAPE_REFUSED = "reshape_refused"
     ROWS_DIFFER = "rows_differ"
+    OVER_CEILING = "over_ceiling"
     TARGET_COLLIDED = "target_collided"
+    PROOF_TARGET_MOVED = "proof_target_moved"
     SEVERAL_TARGETS = "several_targets"
 
 
@@ -112,8 +144,15 @@ _REFUSALS: dict[type[Exception], ProofReason] = {
     ColumnUnknownError: ProofReason.RESHAPE_REFUSED,
     QueryOptionsInvalid: ProofReason.RESHAPE_REFUSED,
     CapabilityUnavailable: ProofReason.RESHAPE_REFUSED,
+    AnalysisTooLarge: ProofReason.OVER_CEILING,
+    OverCeilingError: ProofReason.OVER_CEILING,
 }
 _REFUSED = tuple(_REFUSALS)
+
+
+class _TargetMoved(Exception):
+    """The normal form's stored proof names another dataset than the one proven now, raised
+    to roll back the registration."""
 
 
 def _refusal_reason(exc: Exception) -> ProofReason:
@@ -145,6 +184,7 @@ class OpsOutcome:
     ops_id: str
     dataset_id: str | None = None
     unproven: Unproven | None = None
+    recipes: str | None = None
 
 
 @dataclass(kw_only=True)
@@ -177,6 +217,18 @@ type Compute = Callable[[AnalysisRequest, RootSource], str]
 
 def _computed_digest(request: AnalysisRequest, source: RootSource) -> str:
     return compute_analysis(request, source=source).output_digest
+
+
+def ineligible(recipe: StoredRecipe) -> Unproven | None:
+    """Why the stored `recipe` cannot share its normal form's proof, or `None` when it can:
+    it does not replay (`replay_verdict`), or it does not decompile (`decompile`), such as a
+    recipe reading one dataset at two versions."""
+    at = f"{recipe.subject_id}@{recipe.content_version}"
+    if not isinstance(replay_verdict(recipe.body), Replayable):
+        return Unproven(ProofReason.NOT_REPLAYABLE, at=at)
+    if isinstance(held := decompile(recipe.body), Held):
+        return Unproven(held.reason, at=held.at)
+    return None
 
 
 def repointed_recipe(body: Mapping[str, Any], inputs: Inputs) -> dict[str, Any]:
@@ -279,31 +331,57 @@ class OpsProver:
             return OpsOutcome(
                 ops_id=ops_id, unproven=Unproven(ProofReason.SEVERAL_TARGETS, at=ops_id)
             )
-        return OpsOutcome(ops_id=ops_id, dataset_id=targets.pop())
+        return OpsOutcome(
+            ops_id=ops_id, dataset_id=targets.pop(), recipes=recipes_identity(recipes)
+        )
 
     def recipe_proof(self, recipe: StoredRecipe) -> OpsProof | Unproven:
-        """The stored proof of `recipe`'s normal form, or one written now, or why none."""
+        """Why `recipe` is unproven when it is ineligible (`ineligible`), else its normal
+        form's proof, once check 1 passes on it now: the stored proof when it was made on this
+        run's graph release, names the dataset proven now and that dataset's row stands, or
+        one written now, or why none."""
+        if (refused := ineligible(recipe)) is not None:
+            return refused
         key = recipe.normal_form_hash
         if key not in self.proven:
-            with self.store.transaction() as tx:
-                stored = ops_proofs.get_proof(tx, key)
-            self.proven[key] = stored if stored is not None else self._proved(recipe)
+            self.proven[key] = self._proved(recipe)
         return self.proven[key]
 
     def _proved(self, recipe: StoredRecipe) -> OpsProof | Unproven:
+        """Check 1 over `recipe` now, so a proof stored under other checks is reused only
+        when this run's checks pass and it was made on this run's graph release, then the
+        stored proof (`_reusable`), or check 2 and a proof written now."""
         at = f"{recipe.subject_id}@{recipe.content_version}"
-        if not isinstance(replay_verdict(recipe.body), Replayable):
-            return Unproven(ProofReason.NOT_REPLAYABLE, at=at)
         inputs = self.inputs(recipe.body)
         if isinstance(inputs, Unproven):
             return inputs
         structure = structural_proof(recipe.body, inputs.roots, rules=self.rules)
         if isinstance(structure, Held):
             return Unproven(structure.reason, at=structure.at)
+        if (stored := self._reusable(recipe, structure)) is not None:
+            return stored
         proof = self._rows_proof(recipe, structure, inputs, at=at)
         if isinstance(proof, Unproven):
             return proof
         return self._stored(proof, structure, at=at)
+
+    def _reusable(self, recipe: StoredRecipe, structure: Proven) -> OpsProof | None:
+        """The stored proof of `recipe`'s normal form when it was made on this run's graph
+        release, names the dataset `structure` proves and that dataset's row stands, else
+        `None`."""
+        try:
+            dataset_id, _ = prepare_definition(structure.definition, rules=self.rules)
+        except IdentityError:
+            return None
+        with self.store.transaction() as tx:
+            stored = ops_proofs.get_proof(tx, recipe.normal_form_hash)
+            if stored is None or stored.release != self.release:
+                return None
+            if stored.dataset_id != dataset_id:
+                return None
+            if v2_versions.get_dataset(tx, dataset_id) is None:
+                return None
+        return stored
 
     def _rows_proof(
         self, recipe: StoredRecipe, structure: Proven, inputs: Inputs, *, at: str
@@ -339,21 +417,34 @@ class OpsProver:
         )
 
     def _stored(self, proof: OpsProof, structure: Proven, *, at: str) -> OpsProof | Unproven:
-        """Register the proven definition and store `proof`, in one transaction."""
+        """Register the proven definition and store `proof`, in one transaction. When the
+        normal form already has a proof, that proof stands, and the definition is registered
+        only when the proof names it: a proof naming another dataset, such as one proven under
+        other identity rules whose dataset row the daily delete removed, leaves the recipe
+        unproven as `proof_target_moved`, with nothing registered, since a stored proof is never
+        rewritten."""
         try:
             dataset_id, canonical = prepare_definition(structure.definition, rules=self.rules)
         except IdentityError:
             return Unproven(HeldReason.DEFINITION_INVALID, at=at)
-        with self.store.transaction() as tx:
-            stored = store_v2_definition(
-                tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
-            )
-            if stored is V2Stored.COLLIDED:
-                return Unproven(ProofReason.TARGET_COLLIDED, at=at)
-            if not ops_proofs.insert_proof(tx, proof):
+        try:
+            with self.store.transaction() as tx:
                 held = ops_proofs.get_proof(tx, proof.normal_form_hash)
-                assert held is not None
-                return held
+                if held is not None and held.dataset_id != dataset_id:
+                    raise _TargetMoved
+                stored = store_v2_definition(
+                    tx, dataset_id=dataset_id, canonical=canonical, schema_version=SCHEMA_VERSION
+                )
+                if stored is V2Stored.COLLIDED:
+                    return Unproven(ProofReason.TARGET_COLLIDED, at=at)
+                if not ops_proofs.insert_proof(tx, proof):
+                    held = ops_proofs.get_proof(tx, proof.normal_form_hash)
+                    assert held is not None
+                    if held.dataset_id != dataset_id:
+                        raise _TargetMoved
+                    return held
+        except _TargetMoved:
+            return Unproven(ProofReason.PROOF_TARGET_MOVED, at=at)
         return proof
 
     def inputs(self, body: Mapping[str, Any]) -> Inputs | Unproven:
@@ -375,12 +466,17 @@ class OpsProver:
                     return Unproven(ProofReason.INPUT_UNBUILT, at=at)
                 lines = input_lines(tx, {"inputs": {dataset_id: dataset_id}})[dataset_id]
             try:
-                columns = self._columns(head, lines, dataset_id)
+                frame = self._frame(head, lines, dataset_id)
             except InputUnreadable:
                 return Unproven(ProofReason.INPUT_UNREADABLE, at=at)
             except _REFUSED as exc:
                 return Unproven(_refusal_reason(exc), at=at)
-            roots[old] = MappedRoot(dataset_id=dataset_id, lines=lines, columns=columns)
+            roots[old] = MappedRoot(
+                dataset_id=dataset_id,
+                lines=lines,
+                columns=tuple(role_columns(frame)),
+                frame_columns=tuple(frame.columns),
+            )
             heads[dataset_id] = head.version_id
         return Inputs(roots=roots, heads=heads)
 
@@ -394,11 +490,9 @@ class OpsProver:
             return None
         return version
 
-    def _columns(
-        self, version: v2_versions.Version, lines: Lines, dataset_id: str
-    ) -> tuple[str, ...]:
-        """The role columns of `version`'s frame as the derived build reads it: summed over
-        its slots when its lines keep any (`tree.derived_request`)."""
+    def _frame(self, version: v2_versions.Version, lines: Lines, dataset_id: str) -> Frame:
+        """`version`'s frame as the derived build reads it: summed over its slots when its
+        lines keep any (`tree.derived_request`)."""
         frame = self.source.stored_frame(version)
         if lines.slots:
             if self.source.groupby_index is None:
@@ -407,7 +501,7 @@ class OpsProver:
             frame = grouped_frame(
                 frame, groupby=groupby, code_index=self.source.groupby_index, subject_id=dataset_id
             )
-        return tuple(role_columns(frame))
+        return frame
 
 
 def _mapped_dataset(tx: Transaction, spec_id: str) -> str | None:
@@ -421,10 +515,32 @@ def _mapped_dataset(tx: Transaction, spec_id: str) -> str | None:
     return None
 
 
+def recipes_identity(recipes: Iterable[StoredRecipe]) -> str:
+    """The identity of a set of stored recipes: the SHA-256 of the RFC 8785 form of each
+    recipe's content version, normal form and body digest, sorted. A recipe recorded,
+    rewritten or removed after `admin prove-ops` read the set changes it."""
+    entries = sorted(
+        [
+            recipe.content_version,
+            recipe.normal_form_hash,
+            hashlib.sha256(rfc8785.dumps(recipe.body)).hexdigest(),
+        ]
+        for recipe in recipes
+    )
+    return hashlib.sha256(rfc8785.dumps(entries)).hexdigest()
+
+
 def rehearsal_outcome(outcome: OpsOutcome) -> dict[str, str]:
-    """`outcome` as a rehearsal report gives a reference's (`id_map.reduce_outcomes`)."""
+    """`outcome` as a rehearsal report gives a reference's (`id_map.reduce_outcomes`), a
+    publishable one with the identity of the recipes it proved (`recipes`)."""
     if outcome.dataset_id is not None:
-        return {"status": "publishable", "support": "rows_equal", "candidate": outcome.dataset_id}
+        assert outcome.recipes is not None
+        return {
+            "status": "publishable",
+            "support": "rows_equal",
+            "candidate": outcome.dataset_id,
+            "recipes": outcome.recipes,
+        }
     assert outcome.unproven is not None
     return {"status": "held", "reason": str(outcome.unproven.reason)}
 
@@ -441,11 +557,14 @@ def stored_bodies(store: DatasetStore, ops_ids: Sequence[str]) -> list[Mapping[s
 
 
 __all__ = [
+    "PROOF_CHECKS",
     "Inputs",
     "OpsOutcome",
     "OpsProver",
     "ProofReason",
     "Unproven",
+    "ineligible",
+    "recipes_identity",
     "rehearsal_outcome",
     "repointed_recipe",
     "rows_digests",

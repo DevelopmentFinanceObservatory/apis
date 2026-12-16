@@ -418,7 +418,9 @@ def _keep(
             kept.copies,
             version_id=frame_ref.content_version,
             holder=holder,
-            spend=functools.partial(
+            spend=None
+            if deps.allowances is None
+            else functools.partial(
                 spend_keep_units, deps.allowances, caller=caller, clock=deps.now
             ),
         )

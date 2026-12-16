@@ -20,11 +20,14 @@ input fits reads that input first. The start's reservation ends before the tree'
 tree's reservation lasts until the version's files are written and its facts stated, so the
 frame is freed before its bytes go back. Publication runs after.
 
-The relative periods of the tree count from one latest period over every input, by the rule
-`half1`. The version records that period, the rule, each `growth` start it chose and the lines
-left out (`resolved_periods`), and a rebuild of a recorded version (`rebuild=cv_...`) reads its
-inputs, its period and its starts as recorded. A tree with a `growth` start the build chose and
-no relative period, such as a `growth` to a year, records the starts alone (`{"from": ...}`),
+The relative periods of the tree count from one latest period over every input a step with a
+relative period reads (`tree.derived_request`), by the rule `half1`. The version records that
+period, the rule, each `growth` start it chose and the lines left out (`resolved_periods`), and
+a rebuild of a recorded version (`rebuild=cv_...`) reads its inputs, its period and its starts
+as recorded, and records the rule and the lines left out as the version recorded them, since a
+run under a given period resolves none (`resolution`). A tree with a `growth` start the build
+chose and no relative period, such as a `growth` to a year, records the starts alone
+(`{"from": ...}`),
 and its facts state those starts alone as its `resolved_periods`. The `cv_` hashes the
 dataset, the rows, every input's `cv_` and the period, rule and starts
 (`version_id.derived_version_id`).
@@ -157,10 +160,12 @@ class InputUnreadable(RuntimeError):
 @dataclass(frozen=True, kw_only=True)
 class Recorded:
     """What a rebuild reads as its version recorded it: the latest period of its relative
-    periods and each `growth` start, or `None` and empty for a tree with none."""
+    periods and each `growth` start, or `None` and empty for a tree with none, and the
+    `resolved_periods` document they were read from, which `resolution` carries forward."""
 
     period: str | None = None
     growth_from: Mapping[str, str] = field(default_factory=dict)
+    document: Mapping[str, Any] = field(default_factory=dict)
 
     @classmethod
     def of(cls, resolved_periods: Mapping[str, Any] | None) -> Recorded:
@@ -169,7 +174,34 @@ class Recorded:
         return cls(
             period=resolved_periods.get("period"),
             growth_from=dict(resolved_periods.get("from") or {}),
+            document=dict(resolved_periods),
         )
+
+
+def resolution(
+    periods: Any,
+    *,
+    recorded: Recorded,
+    growth_from: Mapping[str, str],
+    left_out: list[dict[str, str]],
+) -> dict[str, Any] | None:
+    """The `resolved_periods` a derived version records: the latest period, rule and lines
+    left out (`left_out`) that its run resolved (`periods`), or, for a rebuild under a recorded
+    period, which resolves none, the period, rule and lines left out its version recorded;
+    with each `growth` start in `growth_from`. The starts alone for a tree with no relative
+    period, and `None` for a tree with neither."""
+    resolved: dict[str, Any] | None = None
+    if periods is not None:
+        resolved = {"period": periods.period, "rule": periods.rule, "left_out": left_out}
+    elif recorded.period is not None:
+        resolved = {
+            "period": recorded.period,
+            "rule": recorded.document.get("rule", HALF_RULE),
+            "left_out": list(recorded.document.get("left_out") or []),
+        }
+    if growth_from:
+        resolved = {**(resolved or {}), "from": dict(sorted(growth_from.items()))}
+    return resolved
 
 
 def derived_definition(stored: StoredDefinition | None) -> dict[str, Any] | None:
@@ -435,17 +467,12 @@ def build_derived(
         """The version's files and facts from the computed frame, inside the run's permit."""
         frame = computed.evaluation.frame
         periods = computed.evaluation.resolved_periods
-        resolved: dict[str, Any] | None = None
-        if periods is not None or recorded.period is not None:
-            resolved = {
-                "period": periods.period if periods is not None else recorded.period,
-                "rule": periods.rule if periods is not None else HALF_RULE,
-                "left_out": [] if periods is None else _left_out(periods, request, versions),
-            }
-            if growth_from:
-                resolved["from"] = dict(sorted(growth_from.items()))
-        elif growth_from:
-            resolved = {"from": dict(sorted(growth_from.items()))}
+        resolved = resolution(
+            periods,
+            recorded=recorded,
+            growth_from=growth_from,
+            left_out=[] if periods is None else _left_out(periods, request, versions),
+        )
 
         def chunks() -> Iterator[Frame]:
             yield frame
@@ -467,7 +494,7 @@ def build_derived(
             )
             sources = _input_sources(tx, inputs.values())
             continuing = input_continuations(
-                inputs.values(), read=lambda version: v2_versions.get_version(tx, version)
+                inputs.values(), read=lambda ids: v2_versions.get_versions(tx, ids)
             )
         if isinstance(grant, v2_versions.Withdrawal):
             return _Withdrawn(version_id=version_id, sources=sources)
@@ -674,27 +701,29 @@ def _input_sources(tx: Transaction, version_ids: Iterator[str] | Any) -> tuple[V
 
 
 def input_continuations(
-    version_ids: Iterable[str], *, read: Callable[[str], Version | None]
+    version_ids: Iterable[str], *, read: Callable[[Sequence[str]], Mapping[str, Version]]
 ) -> tuple[ContinuedSeries, ...]:
     """The continuations the base versions under `version_ids` recorded, each once, in input
     order: a version with a manifest by its trace (`continued_series_of_trace`), a derived one by
-    the versions it read, each read with `read`. A version with no row adds none."""
+    the versions it read. `read` gives the rows of a list of versions, and is called once per
+    depth with every version first met there, so a tree of derived inputs costs one read per
+    level. A version with no row adds none."""
     found: dict[ContinuedSeries, None] = {}
-    pending, seen = list(version_ids), set[str]()
-    while pending:
-        version_id = pending.pop(0)
-        if version_id in seen:
-            continue
-        seen.add(version_id)
-        version = read(version_id)
-        if version is None:
-            continue
-        if version.manifest is not None:
-            trace = version.manifest.get("trace")
-            if isinstance(trace, Mapping):
-                found.update(dict.fromkeys(continued_series_of_trace(trace)))
-        else:
-            pending.extend(version.inputs[name] for name in sorted(version.inputs))
+    level, seen = list(dict.fromkeys(version_ids)), set[str]()
+    while level:
+        seen.update(level)
+        rows = read(level)
+        below: list[str] = []
+        for version_id in level:
+            if (version := rows.get(version_id)) is None:
+                continue
+            if version.manifest is not None:
+                trace = version.manifest.get("trace")
+                if isinstance(trace, Mapping):
+                    found.update(dict.fromkeys(continued_series_of_trace(trace)))
+            else:
+                below.extend(version.inputs[name] for name in sorted(version.inputs))
+        level = [version_id for version_id in dict.fromkeys(below) if version_id not in seen]
     return tuple(found)
 
 
@@ -766,5 +795,6 @@ __all__ = [
     "input_continuations",
     "input_lines",
     "read_version_frame",
+    "resolution",
     "version_rows",
 ]

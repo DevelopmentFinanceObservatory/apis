@@ -11,13 +11,16 @@ import pyarrow.compute as pc
 import pytest
 
 from dfo_apis.datasets.analysis.builds.build import (
+    Recorded,
     derived_facts,
     half_start,
     input_continuations,
+    resolution,
 )
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.analysis.builds.test_tree import _Frames
@@ -111,9 +114,44 @@ def test_the_continuations_come_from_every_base_version_under_the_inputs():
         "cv_derived": SimpleNamespace(manifest=None, inputs={"x": "cv_plain", "y": "cv_base"}),
     }
 
-    found = input_continuations(["cv_derived", "cv_gone", "cv_base"], read=versions.get)
+    reads: list[list[str]] = []
+
+    def read(ids):
+        reads.append(sorted(ids))
+        return {version_id: versions[version_id] for version_id in ids if version_id in versions}
+
+    found = input_continuations(["cv_derived", "cv_gone", "cv_base"], read=read)
 
     assert found == (_ESTIMATED,)
+    # One read per depth, each ancestor once.
+    assert reads == [["cv_base", "cv_derived", "cv_gone"], ["cv_plain"]]
+
+
+_RECORDED = {
+    "period": "2020",
+    "rule": "half1",
+    "left_out": [{"input": "a", "label": "country/UGA"}],
+    "from": {"grown": "2017"},
+}
+
+
+def test_a_rebuild_under_a_recorded_period_keeps_its_resolution_and_its_version_id():
+    recorded = Recorded.of(_RECORDED)
+    # A rebuild reads under the recorded period, so its run resolves no latest period.
+    rebuilt = resolution(None, recorded=recorded, growth_from=recorded.growth_from, left_out=[])
+
+    assert rebuilt == _RECORDED
+    assert derived_version_id(
+        dataset_id="spec_" + "a" * 32,
+        rows_sha256="0" * 64,
+        inputs={"a": "cv_" + "a" * 32},
+        resolved_periods=rebuilt,
+    ) == derived_version_id(
+        dataset_id="spec_" + "a" * 32,
+        rows_sha256="0" * 64,
+        inputs={"a": "cv_" + "a" * 32},
+        resolved_periods=_RECORDED,
+    )
 
 
 def _half_start_by_rows(rows: list[dict], keys: list[str]) -> str | None:

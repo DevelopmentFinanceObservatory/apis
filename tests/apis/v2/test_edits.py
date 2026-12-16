@@ -150,6 +150,13 @@ def test_a_clear_matches_a_role_in_its_canonical_form():
         ({"clear": ["roles.provider", 5]}, "/clear/1"),
         ({"set": {"roles": {"provider": []}}, "clear": ["roles.provider"]}, "/clear/0"),
         ({"set": {"unit": {}}, "clear": ["facets.unit"]}, "/clear/0"),
+        (
+            {
+                "set": {"roles": {normalize("NFD", "Agence_fran\u00e7aise"): []}},
+                "clear": ["roles.Agence_fran\u00e7aise"],
+            },
+            "/clear/0",
+        ),
         ({"set": {"open_roles": []}, "clear": ["open_roles.provider"]}, "/clear/0"),
     ],
     ids=[
@@ -166,6 +173,7 @@ def test_a_clear_matches_a_role_in_its_canonical_form():
         "clear-path-not-string",
         "role-set-and-cleared",
         "unit-set-and-cleared",
+        "role-set-decomposed-and-cleared-composed",
         "open-roles-set-and-cleared",
     ],
 )

@@ -29,7 +29,10 @@ from dfo_data_tools.indexes.binding.release import bound_release, current_releas
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.run import dependencies
 from dfo_data_tools.release.format import SOURCE_REVISIONS_PART
-from tests.apis.datasets.serving.builds._support import build_deps
+from tests.apis.datasets.serving.builds._support import (
+    assert_expiry_within_working_objects,
+    build_deps,
+)
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -135,6 +138,8 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
         resolved_periods=resolved,
     )
     assert facts["coverage"]["rows"] == 1
+    for version_id in (facts["id"], input_cv):
+        assert_expiry_within_working_objects(rig.store, version_id)
     # The derived job built its input inside its own slot, as the input's own job.
     assert sorted(
         _sql("SELECT dataset, state FROM datasets.operation WHERE kind = 'build'")
@@ -213,6 +218,45 @@ def test_a_rebuild_of_a_derived_version_rebuilds_its_expired_recorded_input(rig)
         input_cv,
     )
     assert refreshed != parquet
+
+
+def test_a_rebuild_keeps_the_lines_left_out_its_version_recorded_and_its_id(rig):
+    """A version recorded under another rule, with a line left out: its rebuild reads under the
+    recorded period, which resolves neither, and records the rule and lines as the version
+    did, so it returns the same `cv_`."""
+    base = _base(rig)
+    derived = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    facts = _build(rig, derived).json()
+    [(inputs, resolved)] = _sql(
+        "SELECT inputs, resolved_periods FROM datasets.v2_version WHERE id = %s", facts["id"]
+    )
+    left_out = {
+        **resolved,
+        "rule": "half2",
+        "left_out": [{"input": "aid", "label": "country/UGA"}],
+    }
+    recorded = derived_version_id(
+        dataset_id=derived,
+        rows_sha256=facts["rows_sha256"],
+        inputs=inputs,
+        resolved_periods=left_out,
+    )
+    # The same version, as recorded by a build under the rule `half2` that left Uganda out.
+    _sql(
+        "INSERT INTO datasets.v2_version SELECT (jsonb_populate_record(NULL::datasets.v2_version, "
+        "to_jsonb(v) || jsonb_build_object('id', %s::text, 'resolved_periods', %s::jsonb))).* "
+        "FROM datasets.v2_version v WHERE id = %s",
+        recorded,
+        json.dumps(left_out),
+        facts["id"],
+    )
+
+    rebuilt = _build(rig, derived, f"?rebuild={recorded}")
+
+    assert rebuilt.status_code in (200, 201), rebuilt.text
+    assert rebuilt.json()["id"] == recorded
+    [(stored,)] = _sql("SELECT resolved_periods FROM datasets.v2_version WHERE id = %s", recorded)
+    assert stored == left_out
 
 
 _STALE_MARK = "UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s"

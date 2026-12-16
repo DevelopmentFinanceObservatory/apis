@@ -29,10 +29,13 @@ The steps become these verbs, every column named in the engine's words (`engine_
 - `filter`: `category_match` for `in`, `ordered_threshold` for a comparison, a number
   compared with `period` sent as the year it names.
 
-A relative period counts from one latest period over every input the tree reads
-(`anchor_roots`), as a
-`RelativeYear` the runner fills, unless `period` gives the latest period a version recorded, which
-a rebuild reads under, when each is that period moved by its offset.
+A relative period counts from one latest period over every input a step with a relative period
+reads, directly or through the steps under it (`anchor_roots`), as a `RelativeYear` the runner
+fills, unless `period` gives the latest period a version recorded, which a rebuild reads under,
+when each is that period moved by its offset. Those inputs are the roots the engine counts a
+rolling population over (`dfo_analysis_engine.spec.rolling.rolling_roots`). An input read
+beside such a step, such as a span joined to a `growth` of an annual input, has no period the
+anchor counts and stays out of it.
 """
 
 from __future__ import annotations
@@ -78,8 +81,9 @@ def derived_request(
     )
     last = definition["steps"][-1]["as"]
     body: dict[str, Any] = {"tree": builder.node(last), "latest": False}
-    if builder.relative and period is None:
-        body["anchor_roots"] = [builder.root(name) for name in sorted(builder.read)]
+    if builder.rolling and period is None:
+        anchored = set().union(*(builder.upstream(name) for name in builder.rolling))
+        body["anchor_roots"] = [builder.root(name) for name in sorted(anchored)]
     return AnalysisRequest.model_validate(body)
 
 
@@ -109,8 +113,8 @@ class _Builder:
     lines: Mapping[str, Lines]
     growth_from: Mapping[str, str]
     period: str | None
-    relative: bool = False
-    read: set[str] = field(default_factory=set)
+    # The steps with a relative period, which the engine computes as rolling op-specs.
+    rolling: set[str] = field(default_factory=set)
 
     @property
     def steps(self) -> dict[str, Mapping[str, Any]]:
@@ -118,7 +122,6 @@ class _Builder:
 
     def root(self, name: str, *, levels: Mapping[str, int] | None = None) -> dict[str, Any]:
         """The input `name` as a dataset root, its `groupby` stated."""
-        self.read.add(name)
         version = self.versions[name]
         root: dict[str, Any] = {
             "spec_id": version.dataset_id,
@@ -175,14 +178,21 @@ class _Builder:
         """The engine columns of every role column of `lines`, which name each member."""
         return sorted(self._column(word, lines) for word in lines.names)
 
-    def _bound(self, bound: object) -> object:
-        """A step period or bound as the engine reads it."""
+    def upstream(self, name: str) -> set[str]:
+        """The inputs the step or input `name` reads, directly or through the steps under it."""
+        if name in self.definition["inputs"]:
+            return {name}
+        step = self.steps[name]
+        return set().union(*(self.upstream(step[side]) for side in ("input", "of") if side in step))
+
+    def _bound(self, bound: object, *, step: str) -> object:
+        """A period or bound of the step `step` as the engine reads it."""
         offset = line_rules.offset(bound)
         if offset is None:
             return str(bound)
         if self.period is not None:
             return shift_period(self.period, offset)
-        self.relative = True
+        self.rolling.add(step)
         return {"anchor": "latest", "offset": offset}
 
     def _rank(self, step: Mapping[str, Any], source: Lines) -> dict[str, Any]:
@@ -194,12 +204,13 @@ class _Builder:
         period = step["period"]
         if source.kind == "span":
             return arguments
+        name = step["as"]
         if isinstance(period, dict) and "last" in period:
-            arguments["window_start"] = self._bound({"latest": 1 - period["last"]})
-            arguments["window_end"] = self._bound("latest")
+            arguments["window_start"] = self._bound({"latest": 1 - period["last"]}, step=name)
+            arguments["window_end"] = self._bound("latest", step=name)
             arguments["aggregation"] = "sum"
         else:
-            arguments["window_start"] = arguments["window_end"] = self._bound(period)
+            arguments["window_start"] = arguments["window_end"] = self._bound(period, step=name)
         return arguments
 
     def _growth(self, step: Mapping[str, Any], source: Lines) -> dict[str, Any]:
@@ -209,9 +220,11 @@ class _Builder:
             "entity_by": self._members(source),
             "change": "absolute" if step["operation"] == "difference" else "relative",
             "window_start": (
-                self._bound(start) if start is not None else self.growth_from[step["as"]]
+                self._bound(start, step=step["as"])
+                if start is not None
+                else self.growth_from[step["as"]]
             ),
-            "window_end": self._bound(period["to"]),
+            "window_end": self._bound(period["to"], step=step["as"]),
         }
 
     def _aggregate(self, step: Mapping[str, Any]) -> dict[str, Any]:

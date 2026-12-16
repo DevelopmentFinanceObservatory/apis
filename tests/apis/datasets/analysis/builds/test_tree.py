@@ -215,6 +215,60 @@ def test_rank_of_a_growth_ranks_each_members_whole_span(period):
 
 
 @pytest.mark.parametrize(
+    "period",
+    [{"from": 2019, "to": 2022}, {"from": {"latest": -3}, "to": "latest"}],
+    ids=["years", "relative"],
+)
+def test_a_relative_period_anchors_over_the_annual_inputs_beside_a_span(period):
+    # `a` is a span, each line one row over the whole span; `b` is annual, and its growth's
+    # relative period counts from `b`'s latest period alone.
+    frames = {
+        _A.version_id: _frame(
+            [("country/KEN", "2019/2022", 6.0), ("country/UGA", "2019/2022", -10.0)]
+        ),
+        _B.version_id: _frame(
+            [
+                (recipient, str(year), float(year - 2000 + shift))
+                for shift, recipient in enumerate(["country/KEN", "country/UGA"])
+                for year in range(2017, 2023)
+            ]
+        ),
+    }
+    grown = {"as": "g", "op": "growth", "input": "b", "operation": "difference", "period": period}
+    compared = {"as": "c", "op": "compare", "input": "g", "of": "a", "operation": "difference"}
+    span = Lines(keys=frozenset({"recipient"}), kind="span")
+
+    rows = _computed([grown, compared], frames, lines={"a": span, "b": _BY_RECIPIENT})
+
+    assert _cells(rows, "recipient", "time_period", "value") == [
+        ("country/KEN", "2019/2022", -3.0),
+        ("country/UGA", "2019/2022", 13.0),
+    ]
+
+
+def test_an_annual_input_beside_a_rolling_step_builds():
+    # A latest-period rank of `b`, compared with `a`, which no rolling step reads. The engine
+    # counts a population over `b` alone, so the anchor is `b`'s latest period.
+    annual = _frame(
+        [
+            (recipient, str(year), float(year - 2000 + shift))
+            for shift, recipient in enumerate(["country/KEN", "country/UGA"])
+            for year in range(2017, 2023)
+        ]
+    )
+    ranked = {"as": "r", "op": "rank", "input": "b", "by": "value", "limit": 5}
+    ranked |= {"order": "desc", "period": "latest"}
+    compared = {"as": "c", "op": "compare", "input": "r", "of": "a", "operation": "difference"}
+
+    rows = _computed([ranked, compared], {_A.version_id: annual, _B.version_id: annual})
+
+    assert _cells(rows, "recipient", "time_period", "value") == [
+        ("country/KEN", "2022", 0.0),
+        ("country/UGA", "2022", 0.0),
+    ]
+
+
+@pytest.mark.parametrize(
     ("match", "expected"),
     [
         ("keyed", [("country/KEN", 10 / 3), ("country/UGA", 30 / 5)]),
