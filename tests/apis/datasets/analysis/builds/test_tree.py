@@ -246,6 +246,28 @@ def test_a_relative_period_anchors_over_the_annual_inputs_beside_a_span(period):
     ]
 
 
+def test_an_annual_input_beside_a_rolling_step_builds():
+    # A latest-period rank of `b`, compared with `a`, which no rolling step reads. The engine
+    # counts a population over `b` alone, so the anchor is `b`'s latest period.
+    annual = _frame(
+        [
+            (recipient, str(year), float(year - 2000 + shift))
+            for shift, recipient in enumerate(["country/KEN", "country/UGA"])
+            for year in range(2017, 2023)
+        ]
+    )
+    ranked = {"as": "r", "op": "rank", "input": "b", "by": "value", "limit": 5}
+    ranked |= {"order": "desc", "period": "latest"}
+    compared = {"as": "c", "op": "compare", "input": "r", "of": "a", "operation": "difference"}
+
+    rows = _computed([ranked, compared], {_A.version_id: annual, _B.version_id: annual})
+
+    assert _cells(rows, "recipient", "time_period", "value") == [
+        ("country/KEN", "2022", 0.0),
+        ("country/UGA", "2022", 0.0),
+    ]
+
+
 @pytest.mark.parametrize(
     ("match", "expected"),
     [

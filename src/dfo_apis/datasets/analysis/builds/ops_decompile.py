@@ -19,6 +19,8 @@ the compiler does not write, a join on several keys, a period that is no four-di
 relative window the compiler writes, a root read with a rendering other than the `groupby` sum
 it writes, and two roots that read one dataset at two versions, since a definition names each
 input by its dataset alone and reads it at one version. Each such recipe stays on the v1 path.
+`structural_proof` also holds a recipe two of whose distinct legacy datasets map to one version
+2 dataset (`mapped_together`), since the definition would read that one dataset on both sides.
 
 Four readings of the compiler's output are not one-to-one, so the decompiler picks one form:
 a `growth` with no `from` compiles to the literal period the build was given and decompiles to
@@ -117,6 +119,7 @@ class HeldReason(StrEnum):
     ROOT_LEVELS = "root_levels"
     ROOT_UNMAPPED = "root_unmapped"
     SEVERAL_VERSIONS = "several_versions"
+    MAPPED_TOGETHER = "mapped_together"
     POPULATION = "population"
     DEFINITION_INVALID = "definition_invalid"
     COMPILE_FAILED = "compile_failed"
@@ -725,6 +728,8 @@ def structural_proof(
             return Held(reason=HeldReason.ROOT_UNMAPPED, at=f"roots.{index}")
     names = decompiled["inputs"]
     to = {old: mapped.dataset_id for old, mapped in root_map.items()}
+    if len({to[spec_id] for spec_id in names.values()}) < len(names):
+        return Held(reason=HeldReason.MAPPED_TOGETHER, at="inputs")
     repointed = {
         **decompiled,
         "inputs": {name: root_map[spec_id].dataset_id for name, spec_id in names.items()},

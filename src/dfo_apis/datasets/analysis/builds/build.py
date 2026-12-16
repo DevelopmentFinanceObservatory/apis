@@ -10,12 +10,14 @@ SHA-256. A `growth` that states no `from` starts at the oldest period at least h
 of its input have a value at (`half_start`), read from that input's rows before the tree is
 computed.
 
-The relative periods of the tree count from one latest period over every input, by the rule
-`half1`. The version records that period, the rule, each `growth` start it chose and the lines
-left out (`resolved_periods`), and a rebuild of a recorded version (`rebuild=cv_...`) reads its
-inputs, its period and its starts as recorded, and records the rule and the lines left out as
-the version recorded them, since a run under a given period resolves none (`resolution`). A tree with a `growth` start the build chose and
-no relative period, such as a `growth` to a year, records the starts alone (`{"from": ...}`),
+The relative periods of the tree count from one latest period over every input a step with a
+relative period reads (`tree.derived_request`), by the rule `half1`. The version records that
+period, the rule, each `growth` start it chose and the lines left out (`resolved_periods`), and
+a rebuild of a recorded version (`rebuild=cv_...`) reads its inputs, its period and its starts
+as recorded, and records the rule and the lines left out as the version recorded them, since a
+run under a given period resolves none (`resolution`). A tree with a `growth` start the build
+chose and no relative period, such as a `growth` to a year, records the starts alone
+(`{"from": ...}`),
 and its facts state those starts alone as its `resolved_periods`. The `cv_` hashes the
 dataset, the rows, every input's `cv_` and the period, rule and starts
 (`version_id.derived_version_id`).

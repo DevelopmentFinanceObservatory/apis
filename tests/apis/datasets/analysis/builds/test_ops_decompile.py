@@ -409,6 +409,15 @@ def test_a_compiled_tree_altered_by_one_argument_fails_check_1(definition, chang
     assert outcome == Held(reason=HeldReason.STRUCTURE_DIFFERS, at="tree")
 
 
+def test_two_legacy_datasets_mapped_to_one_dataset_are_held():
+    recipe = _compiled(_canonical(_COMPARE))
+    one = MappedRoot(dataset_id=A2, lines=SECTORS)
+
+    outcome = structural_proof(recipe, {A: one, B: one}, rules=RULES)
+
+    assert outcome == Held(reason=HeldReason.MAPPED_TOGETHER, at="inputs")
+
+
 def test_a_root_with_no_mapped_dataset_is_held():
     recipe = _compiled(_canonical(_COMPARE))
 
