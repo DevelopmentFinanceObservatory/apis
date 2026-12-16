@@ -1702,6 +1702,94 @@ def test_every_offer_id_a_switch_posts_is_named_and_minted_with_its_definition()
     assert offers <= minted.keys()
 
 
+@pytest.mark.parametrize("rows_on", [True, False], ids=["rows-on", "rows-off"])
+def test_a_posted_offer_this_run_did_not_mint_is_published_only_with_definition_rows_off(
+    rows_on: bool, monkeypatch: pytest.MonkeyPatch
+):
+    """With definition rows on, every offer an answer publishes, on its part's origin and
+    on each row's request, is an id this run minted, so the row writer finds a definition for
+    it and the answer is not refused; a posted id with no row is left out. With them off the
+    posted offers are kept."""
+    from search.engine import definition_rows
+    from search.engine.envelope import make_diagnostics, make_query_echo
+    from search.engine.events import ResponseEvent
+
+    monkeypatch.setenv("DFO_V2_DEFINITION_ROWS", "true" if rows_on else "false")
+    first = asked_part("ODA", IN_2024, (TO_KENYA,), DAC2A_NET_ODA, IATI_DISBURSEMENTS)
+    switch = _row(first, IATI).request
+    assert switch is not None
+    (entry,) = switch.entries
+    assert isinstance(entry, ResubmitIdentityEntry) and entry.origin is not None
+    stray = "spec_" + "9" * 32
+    posted = entry.origin.model_copy(update={"offers": [*entry.origin.offers, stray]})
+    request = DatasetResubmitInput(entries=[entry.model_copy(update={"origin": posted})])
+
+    with collecting_definitions() as minted:
+        (switched,) = _definite(_respond(request))
+
+    published: list[set[str]] = [set(switched.origin.offers) if switched.origin else set()]
+    for row in switched.sources:
+        if row.request is not None:
+            (posted_entry,) = row.request.entries
+            assert isinstance(posted_entry, ResubmitIdentityEntry)
+            if posted_entry.origin is not None:
+                published.append(set(posted_entry.origin.offers))
+    assert published[0]
+    if rows_on:
+        assert all(offers <= minted.keys() for offers in published)
+    else:
+        assert stray in published[0]
+
+    class _Unconfirming:
+        async def write(self, rows: Any) -> None: ...
+
+        async def confirm(self, dataset_ids: Any) -> set[str]:
+            return set()
+
+    event = ResponseEvent(
+        response=Resolution(
+            query_echo=make_query_echo("oda to kenya", extract_skipped=False),
+            diagnostics=make_diagnostics("test-build", [], {}, 5),
+            parts=[switched],
+        )
+    )
+    stored = definition_rows._store([event], _Unconfirming(), minted, set())
+    if rows_on:
+        asyncio.run(stored)
+    else:
+        with pytest.raises(definition_rows.DefinitionRowsUnavailable):
+            asyncio.run(stored)
+
+
+def test_with_definition_rows_on_an_origin_whose_rows_fail_to_mint_offers_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A source that can no longer be minted is left out of the offers: with the mint raising
+    the part keeps its origin with no offers, on the part and in its entry, so the offers it
+    posted are named nowhere in the answer."""
+    monkeypatch.setenv("DFO_V2_DEFINITION_ROWS", "true")
+    first = asked_part("ODA", IN_2024, (TO_KENYA,), DAC2A_NET_ODA, IATI_DISBURSEMENTS)
+    switch = _row(first, IATI).request
+    assert switch is not None
+    (entry,) = switch.entries
+    assert isinstance(entry, ResubmitIdentityEntry) and entry.origin is not None
+    assert entry.origin.offers
+
+    def raises(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("injected")
+
+    monkeypatch.setattr(wire_module, "mint_sources", raises)
+
+    (switched,) = _definite(_respond(switch))
+
+    assert switched.origin is not None and switched.origin.offers == []
+    assert isinstance(switched.entry, ResubmitIdentityEntry)
+    assert switched.entry.origin is not None and switched.entry.origin.offers == []
+    posted = set(entry.origin.offers) - {switched.spec.spec_id}
+    assert posted
+    assert posted.isdisjoint(dataset_refs(switched))
+
+
 def test_a_click_mints_its_origin_once(monkeypatch: pytest.MonkeyPatch):
     """A click on IATI mints the origin's rows once, in the part's listing: the door reads
     that the answer is one of the origin's sources from the offers the origin carries."""
