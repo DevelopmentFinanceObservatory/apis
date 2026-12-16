@@ -1,5 +1,7 @@
 """Import legacy references using the cutover taxonomy alone for placement."""
 
+import hashlib
+import json
 from collections.abc import Mapping
 
 from dfo_spec_kit import identity
@@ -38,8 +40,25 @@ class Held(Exception):
     """A reference cannot be safely placed."""
 
 
+def import_digest(frozen: Taxonomy, aliases: Mapping[str, str]) -> str:
+    """The SHA-256 of what an import reads beside the definition: the taxonomy `frozen` and
+    the role `aliases`, so two imports with one digest place every definition alike."""
+    digest = hashlib.sha256(frozen.model_dump_json().encode())
+    digest.update(json.dumps(dict(aliases), sort_keys=True).encode())
+    return digest.hexdigest()
+
+
 def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:
-    """Infer absent properties once, using the frozen family."""
+    """The version 2 draft of `ref`'s legacy definition, placed in one family of the frozen
+    taxonomy `frozen`, with each property of that family the definition omits written absent.
+
+    The family is the one holding the variables the definition reads (`select_family`): a
+    provenance it binds keeps the families publishing it; among several admitting families,
+    a slot, bound or unbound, that only one of their schemas holds names that family, as a
+    version 1 source row states each property of the dataset it reads; with no such slot,
+    an opt-in family is left out beside another. A definition no single family holds,
+    because its slots name several or its variables fall in several families or in none, is
+    held as `placement_error` and placed in no default family."""
     if ref.definition is None or identity.spec_id_from_value(ref.definition) != ref.spec_id:
         raise Held("placement_error")
     doc = project_v1(ref.definition, rules)
@@ -66,7 +85,9 @@ def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:
     families = frozen.families_for(doc["shape"])
     if families:
         try:
-            family = select_family(doc, families)
+            # A composite with a recorded anchor places as a fresh read of it places
+            # (`runtime.import_search_query`).
+            family = select_family(doc, families, allow_composite=True)
         except identity.IdentityError as error:
             raise Held("placement_error") from error
         import_v1_slots(doc, family)
@@ -82,6 +103,23 @@ def import_base(
     projection = canonical_projection(draft, rules=rules)
     doc = public_definition(projection)
     return canonicalize(doc, rules=rules)
+
+
+def import_publishable(ref: Reference, frozen: Taxonomy, aliases: dict[str, str]) -> bytes:
+    """The canonical bytes `ref` imports to under the cutover taxonomy `frozen`
+    (`import_base`), when they can be published.
+
+    Raises:
+        Held: `pinned_variable` for a definition pinned to one variable, `no_family` for one
+            whose shape has no family in `frozen`, and `placement_error` from `import_v1`.
+    """
+    data = import_base(ref, frozen, frozen, aliases)
+    stored = json.loads(data)
+    if "variable" in stored["shape"]:
+        raise Held("pinned_variable")
+    if "family" not in stored:
+        raise Held("no_family")
+    return data
 
 
 def grouped_definition(

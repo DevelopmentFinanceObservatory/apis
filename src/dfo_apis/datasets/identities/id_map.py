@@ -6,10 +6,11 @@ its key: `{"status": "publishable", "support", "candidate"}` or `{"status": "hel
 
 - A reference made with a rendering option (`party_totals`, `without_party_totals` or
   `groupby`) is skipped, since a bare id names none.
-- An old id with any reference of status `held` maps to nothing.
+- An old id with any reference of status `held` maps to nothing and is held, for the first of
+  its references' reasons in alphabetical order.
 - An old id whose publishable references name more than one target maps to nothing.
 
-Each kept mapping has its target's `support`.
+Each kept mapping has its target's `support`, and each held old id its reason.
 """
 
 from __future__ import annotations
@@ -22,8 +23,12 @@ from dfo_apis.datasets.identities.import_v1 import Reference
 from dfo_apis.datasets.wire.models.mint import fold_party_totals
 
 type Support = Literal["single", "bytes_equal", "rows_equal"]
+type HeldReason = Literal["no_family", "placement_error", "merge_unverified", "pinned_variable"]
 
 SUPPORTS: frozenset[str] = frozenset({"single", "bytes_equal", "rows_equal"})
+HELD_REASONS: frozenset[str] = frozenset(
+    {"no_family", "placement_error", "merge_unverified", "pinned_variable"}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,11 +50,11 @@ def _rendered(reference: Reference) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class Reduction:
-    """The outcome of `reduce_outcomes`: the kept mappings by old id, the old ids dropped for a
-    `held` reference, and those dropped for naming more than one target."""
+    """The outcome of `reduce_outcomes`: the kept mappings by old id, the reason of each old id
+    dropped for a `held` reference, and the old ids dropped for naming more than one target."""
 
     mapped: Mapping[str, MappedId]
-    held: frozenset[str]
+    held: Mapping[str, HeldReason]
     ambiguous: frozenset[str]
 
 
@@ -61,16 +66,21 @@ def reduce_outcomes(
 
     Raises:
         KeyError: `outcomes` has no outcome for a reference without rendering options.
-        ValueError: a publishable outcome names a support outside `SUPPORTS`.
+        ValueError: a publishable outcome names a support outside `SUPPORTS`, or a held one a
+            reason outside `HELD_REASONS`.
     """
     targets: dict[str, set[tuple[str, Support]]] = {}
-    held: set[str] = set()
+    held: dict[str, HeldReason] = {}
     for reference in references:
         if _rendered(reference):
             continue
         outcome = outcomes[reference.key]
         if outcome["status"] == "held":
-            held.add(reference.spec_id)
+            reason = outcome["reason"]
+            if reason not in HELD_REASONS:
+                raise ValueError(f"reference {reference.key!r} has an unknown reason {reason!r}")
+            known = held.get(reference.spec_id)
+            held[reference.spec_id] = min(reason, known or reason)
             continue
         support = outcome["support"]
         if support not in SUPPORTS:
@@ -85,7 +95,15 @@ def reduce_outcomes(
         for new_id, support in found
     }
     ambiguous = {old for old, found in targets.items() if len(found) > 1 and old not in held}
-    return Reduction(mapped=mapped, held=frozenset(held), ambiguous=frozenset(ambiguous))
+    return Reduction(mapped=mapped, held=held, ambiguous=frozenset(ambiguous))
 
 
-__all__ = ["SUPPORTS", "MappedId", "Reduction", "Support", "reduce_outcomes"]
+__all__ = [
+    "HELD_REASONS",
+    "SUPPORTS",
+    "HeldReason",
+    "MappedId",
+    "Reduction",
+    "Support",
+    "reduce_outcomes",
+]

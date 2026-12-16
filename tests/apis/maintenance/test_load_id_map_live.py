@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.datasets.identities.import_v1 import import_digest
 from dfo_apis.maintenance import upkeep
 from dfo_apis.maintenance.cli import main
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
@@ -104,7 +105,10 @@ def test_a_rehearsal_reduces_to_its_publishable_bare_ids(tmp_path: Path):
     assert {old: (m.new_id, m.support) for old, m in mapped.items()} == {
         _SOURCE: (_NEW, "bytes_equal")
     }
-    assert (rehearsal.reduction.held, rehearsal.reduction.ambiguous) == ({_HELD}, {_AMBIGUOUS})
+    assert (rehearsal.reduction.held, rehearsal.reduction.ambiguous) == (
+        {_HELD: "no_family"},
+        {_AMBIGUOUS},
+    )
     assert rehearsal.aliases == {}
 
 
@@ -176,13 +180,21 @@ def test_a_load_stores_each_target_so_the_redirect_answers_200_and_reruns_write_
         loaded=1,
         already_present=0,
         targets_registered=1,
+        held_loaded=1,
+        held_already_present=0,
         conflicting=0,
         source_missing=0,
-        skipped_held=1,
         skipped_ambiguous=1,
     )
-    assert second == first._replace(loaded=0, already_present=1, targets_registered=0)
+    assert second == first._replace(
+        loaded=0,
+        already_present=1,
+        targets_registered=0,
+        held_loaded=0,
+        held_already_present=1,
+    )
     assert _mappings() == [(source_id, dataset_id, "spec_v1", "bytes_equal")]
+    assert _sql("SELECT old_id, reason FROM datasets.held_id") == [(_HELD, "no_family")]
     assert _registered(dataset_id) == [("2",)]
     moved = rig.client.get(f"/v2/datasets/{source_id}")
     assert moved.status_code == 308
@@ -228,6 +240,80 @@ def test_a_mapping_the_map_has_elsewhere_rolls_back_its_target(
     # The target's registration shared the refused mapping's transaction.
     assert _registered(dataset_id) == []
     assert _sql("SELECT 1 FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id) == []
+
+
+@_live
+@pytest.mark.parametrize("already", ["mapped", "held"])
+def test_an_old_id_is_mapped_or_held_never_both(
+    store,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    already: str,
+):
+    rig = _rig(store, tmp_path)
+    _enable_v2_identity(monkeypatch, request)
+    source_id, dataset_id, _ = _imported(rig)
+    with store.transaction() as tx:
+        if already == "mapped":
+            # The held old id of the rehearsal already maps elsewhere.
+            assert v2.insert_id_mapping(
+                tx, v2.IdMapping(old_id=_HELD, new_id=_NEW, kind="spec_v1", support="single")
+            )
+        else:
+            # The mapped old id of the rehearsal is already held.
+            v2.put_held_id(tx, source_id, v2.HeldId("merge_unverified", "0" * 64))
+    rehearsal = upkeep.read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=dataset_id))
+
+    outcome = upkeep.load_id_map(store, rehearsal)
+
+    if already == "mapped":
+        assert (outcome.conflicting, outcome.loaded, outcome.held_loaded) == (1, 1, 0)
+        assert _sql("SELECT old_id FROM datasets.held_id") == []
+    else:
+        # The mapping the load imports replaces the held record.
+        assert (outcome.conflicting, outcome.loaded, outcome.held_loaded) == (0, 1, 1)
+        assert _mappings() == [(source_id, dataset_id, "spec_v1", "bytes_equal")]
+        assert _sql("SELECT old_id FROM datasets.held_id") == [(_HELD,)]
+
+
+@_live
+@pytest.mark.parametrize(
+    ("recorded", "outcome"),
+    [
+        pytest.param("taxonomy-a", "held_loaded", id="held-under-another-taxonomy"),
+        pytest.param("same-taxonomy", "conflicting", id="held-for-another-reason"),
+    ],
+)
+def test_a_held_record_made_under_another_taxonomy_is_replaced(
+    store,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    recorded: str,
+    outcome: str,
+):
+    """`_HELD` recorded as `merge_unverified` under taxonomy A, then held as `no_family` by a
+    load under taxonomy B: the load replaces the record with B's reason and digest. A record
+    made under B's own taxonomy for another reason is refused as conflicting."""
+    rig = _rig(store, tmp_path)
+    _enable_v2_identity(monkeypatch, request)
+    source_id, dataset_id, _ = _imported(rig)
+    rehearsal = upkeep.read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=dataset_id))
+    digest_b = import_digest(rehearsal.taxonomy, rehearsal.aliases)
+    digest_a = "0" * 64 if recorded == "taxonomy-a" else digest_b
+    with store.transaction() as tx:
+        v2.put_held_id(tx, _HELD, v2.HeldId("merge_unverified", digest_a))
+
+    loaded = upkeep.load_id_map(store, rehearsal)
+
+    assert getattr(loaded, outcome) == 1
+    expected = (
+        ("no_family", digest_b) if outcome == "held_loaded" else ("merge_unverified", digest_a)
+    )
+    assert _sql(
+        "SELECT reason, taxonomy_digest FROM datasets.held_id WHERE old_id = %s", _HELD
+    ) == [expected]
 
 
 @_live

@@ -7,7 +7,10 @@ frame (`formats.write_canonical_frame`): one column per axis, node ids and codes
 column, in row groups of at most `PARQUET_ROW_GROUP_ROWS` rows, so a JSON page of route 11
 decodes at most two small groups. The CSV has the same columns in the same order (`formats.write_csv`), a unit cell as
 its text, then the enrichment columns of every role in column order (`enriched_chunks`):
-`<role>_label`, `<role>_code` and, for a role on a flow axis, `<role>_party_kind`. Each file's
+`<role>_label`, `<role>_code`, for a role on a flow axis `<role>_party_kind`, and the
+columns v1's default enrichment (`default_enrichment.enrichment_columns`) gives the role's
+graph property (`graph_role`), such as `<role>_type`, `<role>_party_class` and
+`<role>_party_whole`, with v1's cells. Each file's
 size and SHA-256 come from the bytes written.
 
 A version `admin migrate-pins` keeps from a frame v1 pinned has the same two files, written by
@@ -20,11 +23,13 @@ from __future__ import annotations
 
 import hashlib
 import io
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
 from dfo_frame_grammar import Frame
 
+from dfo_analysis_engine.vocabulary.place_type import FLOW_ROLE_COLUMNS, TYPED_ROLES
+from dfo_apis.datasets.frames.default_enrichment import enrichment_columns
 from dfo_apis.stores.artifacts.named import NamedObjects
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -37,9 +42,15 @@ from dfo_data_tools.materialise.output.formats import (
     write_canonical_frame,
     write_csv,
 )
-from dfo_data_tools.materialise.output.reshape import Table, fill_lookup_columns
+from dfo_data_tools.materialise.output.pivot import parse_column_tokens
+from dfo_data_tools.materialise.output.reshape import (
+    SUPPORTED_ENRICHMENTS,
+    Table,
+    fill_lookup_columns,
+)
 from dfo_data_tools.materialise.reads.enrichment import PARTY_KIND_FIELD, is_party_role
 from dfo_data_tools.materialise.vocabulary.progress import RowProgress
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 PARQUET_FILE = "canonical.parquet"
 PARQUET_ROW_GROUP_ROWS = 10_000
@@ -51,6 +62,7 @@ KEPT_DIRECTORY = "kept"
 
 LABEL_FIELD = "label"
 CODE_FIELD = "code"
+TYPE_FIELD = "type"
 
 
 @dataclass(frozen=True)
@@ -78,27 +90,58 @@ def standard_code(ref: str, enrichment: CsvEnrichment) -> str | None:
     return enrichment.fields.get(ref, {}).get("iso3")
 
 
+def enrichment_requests(roles: Sequence[str]) -> list[tuple[str, str]]:
+    """The `(role, field)` enrichment columns of a frame with `roles`, grouped by role in
+    column order: its label, its standard code, its party kind on a flow axis, then the
+    columns v1's default enrichment gives the role's graph property (`graph_role`), as a v1
+    mint's `options.enrichment: "default"` parses them (`enrichment_columns`,
+    `parse_column_tokens`): the place type of a typed role and the party kind, class and whole
+    of a flow party role. A `recipient` column gets the columns of `financingRecipient`."""
+    requests: list[tuple[str, str]] = []
+    for role in roles:
+        requests += [(role, LABEL_FIELD), (role, CODE_FIELD)]
+        if is_party_role(role):
+            requests.append((role, PARTY_KIND_FIELD))
+        graph = graph_role(role)
+        default = parse_column_tokens(
+            enrichment_columns((graph,)),
+            table_columns=(),
+            entity_columns=(graph,),
+            supported_fields=SUPPORTED_ENRICHMENTS,
+        ).enrichments
+        requests += [(role, field) for _, field in default if (role, field) not in requests]
+    return requests
+
+
+def graph_role(role: str) -> str:
+    """The graph property v1's default enrichment keys `role` on: a typed role
+    (`TYPED_ROLES`) as it is, a role on a flow axis (`role_key_axis`, such as `recipient`)
+    as that axis's flow column (`FLOW_ROLE_COLUMNS`), any other role as it is."""
+    if role in TYPED_ROLES or (axis := role_key_axis(role)) is None:
+        return role
+    return FLOW_ROLE_COLUMNS[axis]
+
+
 def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Iterator[Table]:
-    """Each chunk with the enrichment columns of every role appended in column order: its
-    label, its standard code (`standard_code`) and, for a role on a flow axis, its party
-    kind (`party`, `total` or `residual`) for the row's dataset and year (`fill_lookup_columns`).
-    A cell the reads do not give is empty."""
+    """Each chunk with the enrichment columns of every role appended (`enrichment_requests`):
+    its label, its standard code (`standard_code`), its place type as the graph reads it, and
+    the party fields for the row's dataset and year (`fill_lookup_columns`), as a v1 mint
+    fills them. A cell the reads do not give is empty."""
     lookup: dict[str, dict[str, str]] = {}
     for chunk in chunks:
         roles = [column for column in chunk.columns if column not in FIXED_COLUMNS]
-        requests: list[tuple[str, str]] = []
-        for role in roles:
-            requests += [(role, LABEL_FIELD), (role, CODE_FIELD)]
-            if is_party_role(role):
-                requests.append((role, PARTY_KIND_FIELD))
+        requests = enrichment_requests(roles)
         for role in roles:
             for ref in chunk.table.column(role).unique().to_pylist():
                 if isinstance(ref, str) and ref not in lookup:
+                    read = enrichment.fields.get(ref, {})
                     cells = {}
-                    if label := enrichment.fields.get(ref, {}).get(LABEL_FIELD):
+                    if label := read.get(LABEL_FIELD):
                         cells[LABEL_FIELD] = label
                     if code := standard_code(ref, enrichment):
                         cells[CODE_FIELD] = code
+                    if place_type := read.get(TYPE_FIELD):
+                        cells[TYPE_FIELD] = place_type
                     lookup[ref] = cells
         table, _ = fill_lookup_columns(
             chunk,
@@ -205,6 +248,8 @@ __all__ = [
     "attempt_prefix",
     "encode_version_files",
     "enriched_chunks",
+    "enrichment_requests",
+    "graph_role",
     "kept_prefix",
     "recorded_file",
     "standard_code",

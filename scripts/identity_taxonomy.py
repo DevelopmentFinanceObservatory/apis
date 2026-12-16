@@ -1,19 +1,143 @@
-"""Export the indexed families from a release's code index for review before cutover."""
+"""Export the families of every five-tuple a graph release serves, for review before cutover.
+
+The code index gives the release's DFO rows with the datasets that publish them. The
+origin catalogue build of the same ingestion gives every other variable the graph serves,
+base and UN, with the `->*` arcs the graph answered for it, which the graph client serves
+again from that build. Both kinds of row go through one family builder
+(`dfo_data_tools.indexes.code_index.model.five_tuples.families_by_five_tuple`), so a
+five-tuple reads the same families from either source.
+"""
 
 import argparse
 import gzip
 import hashlib
 import json
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 
-from dfo_apis.stores.specs.v2 import FIVE_TUPLE_FIELDS, Taxonomy
+from dfo_apis.stores.specs.runtime import TAXONOMY_FILES
+from dfo_apis.stores.specs.v2 import FIVE_TUPLE_FIELDS, UNRESOLVED_MEMBER, Taxonomy
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.five_tuples import families_by_five_tuple
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
+from dfo_data_tools.indexes.origin_catalogue.tables.families import VariableArcs
+from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc
 from dfo_data_tools.release.format import Manifest
 
 
-def export_taxonomy(payload: dict, release: str) -> dict:
-    """Derive deterministic property and placement rules on one fixed graph release."""
+def served_rows(
+    arcs: Mapping[str, Sequence[UnArc]], provenances: Mapping[str, Sequence[str]]
+) -> list[StatVarRow]:
+    """Each variable of `arcs` as a code-index row, in dcid order: its five-tuple and
+    constraint properties read from its `->*` arcs as the catalogue's family keys read them
+    (`VariableArcs`), and its `provenances` as the datasets publishing it. An unresolved
+    denominator reads as `UNRESOLVED_MEMBER`, the key an identity shape stating it unresolved
+    looks up. A variable with no arcs is absent from the graph and has no row. A declared
+    constraint whose value the arcs do not resolve keeps its property with an empty value."""
+    rows = []
+    for dcid in sorted(arcs):
+        if not arcs[dcid]:
+            continue
+        read = VariableArcs(arcs[dcid])
+        rows.append(
+            StatVarRow(
+                dcid=dcid,
+                population_type=read.value("populationType"),
+                measured_property=read.value("measuredProperty") or "",
+                stat_type=read.value("statType"),
+                measurement_qualifier=read.qualifier(),
+                measurement_denominator=UNRESOLVED_MEMBER
+                if read.denominator_unresolved()
+                else read.value("measurementDenominator"),
+                observation_properties=tuple(
+                    arc.dcid for arc in read.rows("observationProperties") if arc.dcid
+                ),
+                constraint_properties={
+                    prop: read.value(prop) or "" for prop in read.declared_constraints()
+                },
+                datasets=tuple(sorted(set(provenances.get(dcid, ())))),
+            )
+        )
+    return rows
+
+
+def catalogue_rows(catalogue: CatalogueSnapshot) -> list[StatVarRow]:
+    """Every variable `catalogue` holds arcs for: its DFO and base arc tables and its
+    admitted UN variables. A base variable's datasets are the admitted base provenances
+    with data for it. DFO and UN variables carry none here, and `taxonomy_rows` gives a DFO
+    variable the datasets the code index lists for it."""
+    arcs: dict[str, Sequence[UnArc]] = {**catalogue.arcs.dfo, **catalogue.arcs.base}
+    for dcid, variable in catalogue.un.mirror.variables.items():
+        arcs.setdefault(dcid, variable.arcs)
+    provenances = {
+        dcid: variable.provenances for dcid, variable in catalogue.tables.base_variables.items()
+    }
+    return served_rows(arcs, provenances)
+
+
+def taxonomy_rows(index, served: Iterable[StatVarRow]) -> list[StatVarRow]:
+    """The code index's rows, then each served row of a variable they leave out. A served
+    variable the index lists (`listed_statvars`) takes the datasets the index gives it."""
+    rows = {row.dcid: row for row in index.statvars}
+    listed = {row.dcid: row.datasets for row in index.listed_statvars}
+    for row in served:
+        if row.dcid in rows:
+            continue
+        rows[row.dcid] = replace(row, datasets=listed[row.dcid]) if row.dcid in listed else row
+    return list(rows.values())
+
+
+def declared_datasets(index) -> frozenset[str]:
+    """The datasets the release declares: those of the code index's dataset declarations
+    and the listed datasets the index lists variables of (`listed_statvars`), such as World
+    Bank IDS. Their rows split into families by property set. Every other provenance's rows
+    form one family per five-tuple (`families_by_five_tuple`)."""
+    return frozenset(index.datasets) | {
+        dataset for row in index.listed_statvars for dataset in row.datasets
+    }
+
+
+def _key(row: StatVarRow) -> tuple[tuple[str, str], ...]:
+    return tuple(sorted(row.constraint_properties.items()))
+
+
+def _expansions(index, carried: set[tuple[str, str]]) -> dict[str, list[str]]:
+    """The `carried` codes, by property, a binding of each broader code reads
+    (`CodeIndex.expansion`), by that code. Codes reading only themselves are left out."""
+    expansions = {}
+    for code in index.codes:
+        read = sorted(
+            dcid
+            for dcid in index.expansion(code.dcid)
+            if dcid != code.dcid and (code.code_system, dcid) in carried
+        )
+        if read:
+            expansions[code.dcid] = read
+    return expansions
+
+
+def export_taxonomy(
+    payload: dict,
+    release: str,
+    *,
+    served: Iterable[StatVarRow] = (),
+    catalogue_build: str | None = None,
+) -> dict:
+    """Derive deterministic property and placement rules on one fixed graph release.
+
+    `served` adds the rows of the variables the release serves outside its code index
+    (`catalogue_rows`). Every five-tuple of the index or of `served` gets its families:
+    the rows of declared datasets (`declared_datasets`) split by property set, and all
+    other rows, base and UN, form one family whose properties are the union of theirs. A
+    five-tuple whose rows carry no constraint property gets one family with no
+    properties. Where a five-tuple has several families, each records the constraint
+    values of its variables (`Family.variables`), by position in the taxonomy's list of
+    them, and the taxonomy records the codes a broader code reads among them
+    (`Family.expansions`), which an election between the families reads."""
     if not release.strip():
         raise ValueError("A named release is required")
     index = parse_index(payload)
@@ -30,11 +154,13 @@ def export_taxonomy(payload: dict, release: str) -> dict:
         if len(tables) == 1:
             anchors[ref] = next(iter(tables))
     families: list[dict] = []
-    for shape, group in index.families_by_five_tuple.items():
+    recorded: dict[str, set[tuple[tuple[str, str], ...]]] = {}
+    declared = declared_datasets(index)
+    built = families_by_five_tuple(taxonomy_rows(index, served), index.datasets, declared=declared)
+    for shape, group in built.items():
         key = "|".join(getattr(shape, field) or "" for field in FIVE_TUPLE_FIELDS)
         for family in group:
             datasets = sorted(family.datasets)
-            # A family has at most one unpublished group per five-tuple.
             # An undeclared provenance cannot prove a fixed value.
             rules = {
                 name: dict(decl.invariants or {}) if (decl := index.datasets.get(name)) else {}
@@ -44,7 +170,9 @@ def export_taxonomy(payload: dict, release: str) -> dict:
             distinct = any(rule != common for rule in rules.values())
             families.append(
                 {
-                    "id": f"{datasets[0] if datasets else ''}@{key}",
+                    # The family of undeclared rows names no dataset, so a base provenance
+                    # joining a later release keeps its id.
+                    "id": f"{datasets[0] if datasets and datasets[0] in declared else ''}@{key}",
                     "five_tuple": key,
                     "properties": sorted(family.properties),
                     "datasets": datasets,
@@ -60,30 +188,82 @@ def export_taxonomy(payload: dict, release: str) -> dict:
                     "invariants": {} if distinct else common,
                     "dataset_invariants": rules if distinct else {},
                     "key_sets": sorted(sorted(keys) for keys in family.key_sets),
+                    "opt_in": bool(datasets)
+                    and all(
+                        (decl := index.datasets.get(name)) is not None and decl.opt_in
+                        for name in datasets
+                    ),
                 }
             )
+            if len(group) > 1:
+                recorded[families[-1]["id"]] = {_key(row) for row in family.rows}
+    # Each constraint map is listed once and families name theirs by position.
+    table = sorted(set().union(*recorded.values()))
+    position = {values: i for i, values in enumerate(table)}
+    for family in families:
+        if family["id"] in recorded:
+            family["variables"] = sorted(position[values] for values in recorded[family["id"]])
+    carried = {pair for values in table for pair in values}
     result = {
         "release": release,
         "content_hash": payload["stamp"]["content_hash"],
         "families": sorted(families, key=lambda item: item["id"]),
+        "variables": [dict(values) for values in table],
+        "expansions": _expansions(index, carried) if carried else {},
     }
+    if catalogue_build is not None:
+        result["catalogue_build"] = catalogue_build
     Taxonomy.model_validate(result)
     return result
 
 
-def export_release(index: Path, manifest: Path) -> dict:
-    """Verify the compressed code index against the named release before export."""
+def export_release(index: Path, manifest: Path, *, catalogue: str | None = None) -> dict:
+    """Verify the compressed code index against the named release before export.
+
+    `catalogue` is the base URI of the origin catalogue whose current build adds the
+    variables the release serves outside its code index. That build must have read the
+    release's ingestion."""
     release = Manifest.from_json(manifest.read_bytes())
     parts = [part for part in release.parts if part.name == "code_index_blocks"]
     raw = index.read_bytes()
     if len(parts) != 1 or hashlib.sha256(raw).hexdigest() != parts[0].sha256:
         raise ValueError("Code index does not match the release manifest")
-    return export_taxonomy(json.loads(gzip.decompress(raw)), release.release_id)
+    payload = json.loads(gzip.decompress(raw))
+    if catalogue is None:
+        return export_taxonomy(payload, release.release_id)
+    snapshot = load_catalogue(catalogue)
+    ingestion = snapshot.ingestion
+    if ingestion is None or ingestion.workflow_execution_id != release.import_execution_id:
+        raise ValueError("Catalogue build did not read the release's ingestion")
+    return export_taxonomy(
+        payload,
+        release.release_id,
+        served=catalogue_rows(snapshot),
+        catalogue_build=snapshot.build_id,
+    )
+
+
+def write_taxonomy(taxonomy: dict, directory: Path) -> None:
+    """Write `taxonomy` as both the cutover snapshot and the working taxonomy, gzipped with
+    no timestamp so equal taxonomies give equal bytes, and an empty alias table. These are
+    the files `dfo_apis.stores.specs.runtime.load_rules` reads."""
+    encoded = json.dumps(taxonomy, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
+    packed = gzip.compress(encoded.encode() + b"\n", compresslevel=9, mtime=0)
+    directory.mkdir(parents=True, exist_ok=True)
+    for name in TAXONOMY_FILES:
+        (directory / name).write_bytes(packed)
+    (directory / "aliases.json").write_text("{}\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("index", type=Path)
     parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--catalogue", help="origin catalogue base URI of the same ingestion")
+    parser.add_argument("--write", type=Path, help="write the three taxonomy files here")
     args = parser.parse_args()
-    print(json.dumps(export_release(args.index, args.manifest), indent=2, sort_keys=True))
+    exported = export_release(args.index, args.manifest, catalogue=args.catalogue)
+    if args.write is None:
+        print(json.dumps(exported, indent=2, sort_keys=True))
+    else:
+        write_taxonomy(exported, args.write)

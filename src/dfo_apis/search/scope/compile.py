@@ -18,11 +18,18 @@ It reads its arguments and the bound code index, and does no I/O. The rules it f
   window) applies to an explicit entry, a switch or the request's words, over that entry's
   window. A included entry asking for it is dropped, since only the user may change the
   period asked for.
+- A held entry (`HeldEntry`) states the option a stored dataset holds on one axis. Held
+  entries rank below every explicit and included entry and above defaults: one whose axis an
+  entry settles, whose axis is absent or whose option the axis does not offer is left out,
+  and one that conflicts with an applied entry on another axis is left out too, so its axis
+  is re-elected as a default would be. Any other held entry settles its axis on its option,
+  whatever its availability, with default provenance, so a stored dataset compiled with its
+  held entries and no other compiles to itself.
 - Every other axis takes its derived default: the first option of its preference that is
-  available and that no entry, and no default derived before it, conflicts with.
+  available and that no entry, held option, or default derived before it, conflicts with.
 - An option that would conflict with an entry on another axis is unavailable, with
   `conflicts_with` naming the entry, which is the switch compile refuses. One that
-  conflicts only with a default stays available, since the default moves.
+  conflicts only with a held option or a default stays available, since that option moves.
 - The identity is edited only on axes whose active option differs from the one the base
   is available, and takes its canonical form (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`), as the
   identity a resubmit of it serves does (`walked_members.canonicalise_identity`). A selection
@@ -92,6 +99,15 @@ class Refusal:
 
 
 @dataclass(frozen=True)
+class HeldEntry:
+    """The option `option_id` a stored dataset holds on `axis` (`AxisTable.held` of the
+    table read off it)."""
+
+    axis: ScopeAxis
+    option_id: str
+
+
+@dataclass(frozen=True)
 class _Settled:
     option_id: str
     provenance: ChoiceProvenance
@@ -135,9 +151,15 @@ def _first_conflict(
 
 
 def compile(
-    base: BaseIdentity, entries: Sequence[Entry], facts: CompileFacts
+    base: BaseIdentity,
+    entries: Sequence[Entry],
+    facts: CompileFacts,
+    *,
+    held: Sequence[HeldEntry] = (),
 ) -> Compiled | Refusal:
-    """The selection `entries` make over `base`, under `facts`, or the refusal of it."""
+    """The selection `entries` make over `base`, under `facts`, or the refusal of it.
+    `held` are the options a stored `base` holds, which settle every axis no entry settles
+    and no entry conflicts with."""
     tables = {table.axis: table for table in facts.axes}
     order = [table.axis for table in facts.axes]
     conflicts = _conflicts(facts.conflicts)
@@ -146,7 +168,7 @@ def compile(
     explicit_axes = {entry.axis for _, entry in explicit}
     fixed: dict[ScopeAxis, _Settled] = {}
     for i, entry in explicit:
-        if entry.origin.kind == "text" and (
+        if entry.read_from_text and (
             refusal := _admit_explicit(i, entry, fixed, tables, conflicts)
         ):
             return refusal
@@ -174,17 +196,21 @@ def compile(
         fixed[entry.axis] = _Settled(entry.option_id, "carried", i)
 
     for i, entry in explicit:
-        if entry.origin.kind == "choice" and (
-            refusal := _admit_explicit(i, entry, fixed, tables, conflicts)
-        ):
+        if entry.switched and (refusal := _admit_explicit(i, entry, fixed, tables, conflicts)):
             return refusal
 
+    kept = _kept(held, tables, fixed=fixed, conflicts=conflicts)
     active: dict[ScopeAxis, _Settled] = {}
     for axis in order:
         if axis in fixed:
             active[axis] = fixed[axis]
             continue
-        settled = _derived_default(tables[axis], fixed=fixed, derived=active, conflicts=conflicts)
+        if axis in kept:
+            active[axis] = kept[axis]
+            continue
+        settled = _derived_default(
+            tables[axis], fixed=fixed, kept=kept, derived=active, conflicts=conflicts
+        )
         if isinstance(settled, Refusal):
             return settled
         active[axis] = settled
@@ -249,19 +275,45 @@ def _admit_explicit(
     return None
 
 
+def _kept(
+    held: Sequence[HeldEntry],
+    tables: Mapping[ScopeAxis, AxisTable],
+    *,
+    fixed: Mapping[ScopeAxis, _Settled],
+    conflicts: Mapping[frozenset[str], str],
+) -> dict[ScopeAxis, _Settled]:
+    """The held entries that settle their axis: each on an axis no entry settles, whose
+    table offers its option, and that conflicts with no applied entry."""
+    kept: dict[ScopeAxis, _Settled] = {}
+    for entry in held:
+        table = tables.get(entry.axis)
+        if (
+            entry.axis in fixed
+            or entry.axis in kept
+            or table is None
+            or table.option(entry.option_id) is None
+            or _first_conflict(entry.option_id, fixed, conflicts, axis=entry.axis) is not None
+        ):
+            continue
+        kept[entry.axis] = _Settled(entry.option_id, "default", None)
+    return kept
+
+
 def _derived_default(
     table: AxisTable,
     *,
     fixed: Mapping[ScopeAxis, _Settled],
+    kept: Mapping[ScopeAxis, _Settled],
     derived: Mapping[ScopeAxis, _Settled],
     conflicts: Mapping[frozenset[str], str],
 ) -> _Settled | Refusal:
     """The default of `table`'s axis: the first preferred option that is available and
-        that no settled option conflicts with. A default derived earlier yields to an entry
-        but not to another default, so when only defaults block every option the first one an
-        entry allows is taken. When entries block every option, the first blocking entry is
-    refused. An axis whose every preferred option is unavailable keeps the option already
-        selected by the base."""
+    that no settled option conflicts with. A default yields to an entry, then to a held
+    option (`kept`), and not to another default derived earlier: when only defaults block
+    every option, the first one the entries and held options allow is taken, and when held
+    options block every option too, the first one the entries allow. When entries block
+    every option, the first blocking entry is refused. An axis whose every preferred option
+    is unavailable keeps the option already selected by the base."""
     servable = [
         option_id
         for option_id in table.preference
@@ -270,14 +322,13 @@ def _derived_default(
     ]
     if not servable:
         return _Settled(table.held, "default", None)
-    for option_id in servable:
-        if _first_conflict(option_id, derived, conflicts, axis=table.axis) is None and (
-            _first_conflict(option_id, fixed, conflicts, axis=table.axis) is None
-        ):
-            return _Settled(option_id, "default", None)
-    for option_id in servable:
-        if _first_conflict(option_id, fixed, conflicts, axis=table.axis) is None:
-            return _Settled(option_id, "default", None)
+    for yields_to in ((fixed, kept, derived), (fixed, kept), (fixed,)):
+        for option_id in servable:
+            if all(
+                _first_conflict(option_id, settled, conflicts, axis=table.axis) is None
+                for settled in yields_to
+            ):
+                return _Settled(option_id, "default", None)
     hit = _first_conflict(servable[0], fixed, conflicts, axis=table.axis)
     assert hit is not None
     blocker, cause = hit

@@ -26,6 +26,7 @@ type HolderKind = Literal["component", "page", "share", "version", "pin"]
 type KnownBy = Literal["release", "refresh_date", "age"]
 type MappingKind = Literal["spec_v1", "ops", "pinned_cv"]
 type MappingSupport = Literal["single", "bytes_equal", "rows_equal"]
+type HeldReason = Literal["no_family", "placement_error", "merge_unverified", "pinned_variable"]
 
 # The recorded file each format is written from. A file job writes the xlsx and the bundle from
 # the version's CSV (`later_files.write_later_file`).
@@ -742,6 +743,39 @@ def get_id_mapping(tx: Transaction, old_id: str) -> IdMapping | None:
         (old_id,),
     )
     return None if row is None else IdMapping(**cast("dict[str, Any]", row))
+
+
+@dataclass(frozen=True, slots=True)
+class HeldId:
+    """An old id the importer held: its `reason`, and the digest of the taxonomy and aliases
+    the import that held it ran under (`import_v1.import_digest`)."""
+
+    reason: HeldReason
+    taxonomy_digest: str
+
+
+def put_held_id(tx: Transaction, old_id: str, held: HeldId) -> None:
+    """Record that the importer held `old_id` as `held`, in place of any record of it."""
+    tx.execute(
+        "INSERT INTO datasets.held_id (old_id, reason, taxonomy_digest) VALUES (%s, %s, %s) "
+        "ON CONFLICT (old_id) DO UPDATE SET reason = EXCLUDED.reason, "
+        "taxonomy_digest = EXCLUDED.taxonomy_digest, created_at = now()",
+        (old_id, held.reason, held.taxonomy_digest),
+    )
+
+
+def get_held_id(tx: Transaction, old_id: str) -> HeldId | None:
+    """The record of the importer holding `old_id`, or `None` when it holds none."""
+    row = tx.fetch_one(
+        "SELECT reason, taxonomy_digest FROM datasets.held_id WHERE old_id = %s", (old_id,)
+    )
+    return None if row is None else HeldId(**cast("dict[str, Any]", row))
+
+
+def delete_held_id(tx: Transaction, old_id: str) -> bool:
+    """Remove the record of the importer holding `old_id`. Return whether one was removed."""
+    row = tx.fetch_one("DELETE FROM datasets.held_id WHERE old_id = %s RETURNING old_id", (old_id,))
+    return row is not None
 
 
 _LIVE_HOLD = (

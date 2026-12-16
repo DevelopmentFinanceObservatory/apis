@@ -257,7 +257,7 @@ def _stated_entry(entry: Entry) -> Entry:
     """`entry`, an entry the question's words stated: explicit, read from text."""
     if entry.provenance != "explicit":
         raise ValueError("a stated scope entry is explicit")
-    if entry.origin.kind != "text":
+    if not entry.read_from_text:
         raise ValueError("a stated scope entry has a text origin")
     return entry
 

@@ -9,7 +9,7 @@ posted id it serves in `datasets.spec_alias`, in one transaction. `store_v2_defi
 registers an identity version 2 definition inside a caller's transaction. Every registration
 of an identity version 2 definition, through any of the three, also writes its `v2_dataset`
 row when absent, so a registered identity version 2 id with no dataset row is one whose
-definition the daily delete removed (`dfo_apis.v2.known.resolve_dataset`).
+definition the daily delete removed (`dfo_apis.v2.known.dataset_stands`).
 SQL is schema-qualified. Async callers use a worker thread. Reading belongs to `SpecReader`.
 """
 

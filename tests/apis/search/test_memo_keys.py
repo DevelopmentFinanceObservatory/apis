@@ -119,7 +119,7 @@ def test_reading_answer_route_date_and_model_keys_are_distinct(
     with monkeypatch.context() as patch:
         patch.setattr(config.settings(), "bind_top_k", 99)
         assert _key(scope) != first
-    monkeypatch.setattr(memo_keys, "ANSWER_VERSION", 2)
+    monkeypatch.setattr(memo_keys, "ANSWER_VERSION", memo_keys.ANSWER_VERSION + 1)
     assert _key(scope) != first
 
 

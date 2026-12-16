@@ -7,6 +7,7 @@ Every compiled selection is then switched to each option of each axis.
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 from collections.abc import Iterator
 from typing import get_args
@@ -25,7 +26,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     ScopeReasonCode,
 )
-from dfo_apis.search.scope.compile import Compiled, Refusal, compile
+from dfo_apis.search.scope.compile import Compiled, HeldEntry, Refusal, compile
 from dfo_apis.search.scope.edits import ScopeTableError, apply_binding
 from dfo_apis.search.scope.tables import AxisTable, CompileFacts
 from tests.apis.search.scope._axes import (
@@ -213,6 +214,78 @@ def test_a_selection_the_base_holds_compiles_to_the_base_itself():
     assert isinstance(result, Compiled)
     assert result.identity is BASE
     assert result.spec_id == result.base_spec_id
+
+
+def _held_last() -> CompileFacts:
+    """Tables preferring other options than the ones the base holds, so defaults move a
+    selection with no entry off the base."""
+    return CompileFacts(
+        axes=tuple(
+            dataclasses.replace(table, preference=tuple(reversed(table.preference)))
+            for table in tables()
+        ),
+        conflicts=CONFLICTS,
+    )
+
+
+def _held(compile_facts: CompileFacts) -> tuple[HeldEntry, ...]:
+    return tuple(HeldEntry(table.axis, table.held) for table in compile_facts.axes)
+
+
+def test_a_base_kept_as_held_compiles_to_itself_where_its_defaults_would_move_it():
+    """Tables preferring other options than the ones the base holds move a selection with no
+    entry off the base, and the held entries a describe compiles with keep every held
+    option."""
+    held_last = _held_last()
+
+    defaulted = compile(BASE, (), held_last)
+    kept = compile(BASE, (), held_last, held=_held(held_last))
+
+    assert isinstance(defaulted, Compiled)
+    assert defaulted.spec_id != defaulted.base_spec_id
+    assert isinstance(kept, Compiled)
+    assert kept.identity is BASE
+    assert _active(kept) == {table.axis: (table.held, "default") for table in tables()}
+
+
+@pytest.mark.parametrize("compile_facts", [facts(), _held_last()], ids=["held-first", "held-last"])
+def test_a_held_option_that_conflicts_with_a_switch_is_re_elected(compile_facts):
+    """The base holds the residual region, which grant equivalents exclude. A switch to grant
+    equivalents over the held entries moves the region as a default would move, to members
+    only, and keeps the held sector."""
+    result = compile(BASE, (switch(GRANT_EQUIVALENT),), compile_facts, held=_held(compile_facts))
+
+    assert isinstance(result, Compiled)
+    assert _active(result) == {
+        "sector": (SECTOR_SET, "default"),
+        "region": (REGION_MEMBERS, "default"),
+        "measure_basis": (GRANT_EQUIVALENT, "explicit"),
+    }
+    assert result.identity.entities["destination"] == list(MEMBERS)
+
+
+@pytest.mark.parametrize("compile_facts", [facts(), _held_last()], ids=["held-first", "held-last"])
+def test_every_switch_over_held_options_keeps_each_one_it_does_not_conflict_with(compile_facts):
+    """Over a stored base's held entries, a switch to any available option applies it, moves
+    each held option that conflicts with it, keeps every other, and leaves no conflicting
+    pair active."""
+    held = _held(compile_facts)
+    for table in compile_facts.axes:
+        for option in table.options:
+            if option.availability.status != "available":
+                continue
+            result = compile(BASE, (switch(option.option_id),), compile_facts, held=held)
+            assert isinstance(result, Compiled), option.option_id
+            active = {axis: opt for axis, (opt, _) in _active(result).items()}
+            assert active[table.axis] == option.option_id
+            for entry in held:
+                if entry.axis != table.axis:
+                    moved = active[entry.axis] != entry.option_id
+                    assert moved == _conflict(entry.option_id, option.option_id), entry
+            assert not any(
+                _conflict(first, second)
+                for first, second in itertools.combinations(active.values(), 2)
+            ), active
 
 
 def test_a_default_moves_when_an_explicit_entry_blocks_it():

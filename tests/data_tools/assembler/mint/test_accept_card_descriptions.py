@@ -852,6 +852,8 @@ def test_a_card_whose_drawn_definitions_overrun_the_envelope_degrades_and_mints(
         declarations=base.index.declarations.values(),
         codes=base.index.codes,
         statvars=base.index.statvars,
+        datasets=base.index.datasets.values(),
+        dataset_members={d: base.index.provenances_of(d) for d in base.index.datasets},
         listed_statvars=[
             StatVarRow(
                 dcid=variable,

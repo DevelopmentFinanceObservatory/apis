@@ -29,6 +29,7 @@ from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
+from dfo_data_tools.indexes.code_index.views.members import identity_family_query, index_family
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.facets.group_facets import select_group_facets
@@ -936,41 +937,71 @@ def _person_identity(*slots: tuple[str, dict]) -> dict:
 _UNBOUND = {"state": "unbound"}
 
 
-def test_a_row_with_no_provenance_is_in_no_family():
-    code_index = CodeIndex(
-        stamp=_STAMP,
-        declarations=(),
-        codes=(),
-        statvars=(
-            _person_row("Covered_Male", {"gender": "Male"}, _PLAIN),
-            _person_row("Uncovered_Female", {"gender": "Female"}),
-        ),
-        datasets=(_dataset(_PLAIN),),
+def test_keys_fitting_a_published_family_and_unrecorded_rows_leave_membership_to_the_graph():
+    """A row with no recorded provenance joins the family of undeclared rows, which no
+    dataset of the index serves. Keys that fit it and a declared family alike select
+    neither, so the index does not decide the identity's members and the graph walk,
+    which knows every publisher, resolves them: the unrecorded row is a member, and an
+    identity naming only it resolves to it. Without the unrecorded row the index resolves
+    the declared family's rows itself."""
+    covered = _person_row("Covered_Male", {"gender": "Male"}, _PLAIN)
+    uncovered = _person_row("Uncovered_Female", {"gender": "Female"})
+
+    def index_of(*rows: StatVarRow) -> CodeIndex:
+        return CodeIndex(
+            stamp=_STAMP, declarations=(), codes=(), statvars=rows, datasets=(_dataset(_PLAIN),)
+        )
+
+    unbound = _person_identity(("gender", _UNBOUND))
+    female = _person_identity(("gender", {"state": "value", "ref": "Female"}))
+    both = index_of(covered, uncovered)
+    for identity in (unbound, female):
+        assert index_family(both, identity_family_query(both, identity)) is None
+
+    def arcs(gender: str) -> dict[str, tuple[str, ...]]:
+        return {
+            "typeOf": ("StatisticalVariable",),
+            "populationType": ("Person",),
+            "measuredProperty": ("count",),
+            "statType": ("measuredValue",),
+            "constraintProperties": ("gender",),
+            "observationProperties": ("recipient",),
+            "gender": (gender,),
+        }
+
+    graph = FakeMintGraphReader(
+        arcs={"Covered_Male": arcs("Male"), "Uncovered_Female": arcs("Female")}
     )
-    graph = FakeMintGraphReader(arcs={})
-
-    resolved = resolve_definition_members(
-        _person_identity(("gender", _UNBOUND)),
-        spec_id=_SPEC_ID,
-        graph=graph,
-        enumerator=MemberEnumerator(),
-        code_index=code_index,
-        bounds=mint_bounds(),
-    )
-
-    assert resolved.family == {"Covered_Male"}
-    assert [shape.stat_var for shape in resolved.shapes] == ["dcid:Covered_Male"]
-
-    only_uncovered = _person_identity(("gender", {"state": "value", "ref": "Female"}))
-    with pytest.raises(SpecNotExportable):
-        resolve_definition_members(
-            only_uncovered,
+    walked = {
+        name: resolve_definition_members(
+            identity,
             spec_id=_SPEC_ID,
             graph=graph,
             enumerator=MemberEnumerator(),
-            code_index=code_index,
+            code_index=both,
             bounds=mint_bounds(),
         )
+        for name, identity in (("unbound", unbound), ("female", female))
+    }
+    assert sum(graph.calls.values()) > 0
+    assert walked["unbound"].family == {"Covered_Male", "Uncovered_Female"}
+    assert sorted(shape.stat_var for shape in walked["unbound"].shapes) == [
+        "dcid:Covered_Male",
+        "dcid:Uncovered_Female",
+    ]
+    assert walked["female"].family == {"Uncovered_Female"}
+    assert [shape.stat_var for shape in walked["female"].shapes] == ["dcid:Uncovered_Female"]
+
+    alone = index_of(covered)
+    resolved = resolve_definition_members(
+        unbound,
+        spec_id=_SPEC_ID,
+        graph=FakeMintGraphReader(arcs={}),
+        enumerator=MemberEnumerator(),
+        code_index=alone,
+        bounds=mint_bounds(),
+    )
+    assert resolved.family == {"Covered_Male"}
 
 
 def _population_line_index() -> CodeIndex:

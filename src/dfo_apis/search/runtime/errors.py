@@ -72,6 +72,20 @@ class EngineInfraError(Exception):
     """
 
 
+class MintedQueryMismatch(Exception):
+    """An answer whose member query differs from that of the identity it is minted as
+    (`ResubmitIdentityPayload.minted_as`): the engine read another dataset than the one the
+    Spec would name, so it answers no Spec. `spec_id` is the dataset's id and `members` the
+    identity members whose reading differs. No refusal maps it, so it is an internal error."""
+
+    def __init__(self, spec_id: str, *, members: list[str]) -> None:
+        super().__init__(
+            f"Dataset {spec_id} was read as another member query: {', '.join(members)} differ"
+        )
+        self.spec_id = spec_id
+        self.members = members
+
+
 ENGINE_INFRA_ERROR_EVENT = "search_engine_infra_error"
 """The `event` field of the ERROR line a refused `EngineInfraError` logs, on the JSON routes
 and the stream alike. The apis stack's `search_engine_infra_error` log metric matches it."""

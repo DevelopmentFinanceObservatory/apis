@@ -32,12 +32,49 @@ from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope.axes.basis import SERVED_DIFFERS_RULE
 from dfo_apis.search.scope.axes.provider import elect_latest_window, unserved_provider_cause
-from dfo_apis.search.scope.compile import Compiled, Refusal, compile
+from dfo_apis.search.scope.compile import Compiled, HeldEntry, Refusal, compile
 from dfo_apis.search.scope.composite import composite_components
 from dfo_apis.search.scope.edits import applies_in_pass, apply_binding
 from dfo_apis.search.scope.rules import AxisRule
 from dfo_apis.search.scope.state import AxisRecord
 from dfo_apis.search.scope.tables import AxisTable, CompileFacts, Conflict, ScopeFacts
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class PartTables:
+    """The axis tables of a part, read once over its base: `base` with the options a binder
+    settled that set its source applied (`_with_recorded_composites`), the `records` it then
+    contains, and the table of every axis whose rule reads one off it, in `SCOPE_AXES`
+    order."""
+
+    base: BaseIdentity
+    records: Mapping[ScopeAxis, AxisRecord]
+    tables: Mapping[ScopeAxis, AxisTable]
+
+    @property
+    def held(self) -> tuple[HeldEntry, ...]:
+        """The option `base` holds on each axis (`AxisTable.held`), as held entries."""
+        return tuple(HeldEntry(axis, table.held) for axis, table in self.tables.items())
+
+
+def part_tables(
+    *,
+    base: BaseIdentity,
+    records: Mapping[ScopeAxis, AxisRecord],
+    facts: ScopeFacts,
+    rules: Mapping[ScopeAxis, AxisRule] | None = None,
+) -> PartTables:
+    """The axis tables of a part whose identity is `base`: each rule (`rules.AXIS_RULES`
+    unless `rules` is given) reads `base`, its axis's record and `facts`, and reads them
+    again off `base` with the composites its records settled applied, where they settled
+    one."""
+    rules = scope_rules.AXIS_RULES if rules is None else rules
+    tables = _tables(base, records, facts, rules)
+    composed, settled = _with_recorded_composites(base, records, tables)
+    if composed is not base or settled != records:
+        base, records = composed, settled
+        tables = _tables(base, records, facts, rules)
+    return PartTables(base=base, records=records, tables=tables)
 
 
 def build_part_scope(
@@ -50,6 +87,9 @@ def build_part_scope(
     rules: Mapping[ScopeAxis, AxisRule] | None = None,
     conflicts: tuple[Conflict, ...] | None = None,
     refuse: bool = True,
+    held: Sequence[HeldEntry] = (),
+    stored: bool = False,
+    prepared: PartTables | None = None,
 ) -> PartScope | Refusal:
     """The scope of a part whose identity is `base`, or the refusal of its entries.
 
@@ -83,15 +123,24 @@ def build_part_scope(
     headline per year) is applied to `base` first (`_with_recorded_composites`), so the
     scope's base is the identity the answer serves.
     A composite asking for the latest year compiles to the one year its tables both cover
-    (`provider.elect_latest_window`), while the base keeps the `latest` window. The scope's
-    id is the base identity's spec_id. The server does not keep any ledger, so the scope's is []."""
+    (`provider.elect_latest_window`), while the base keeps the `latest` window. `held` are
+    the options a stored `base` holds (`PartTables.held`), which compile ranks below every
+    entry and above defaults (`compile.HeldEntry`): a stored dataset compiled with its held
+    entries alone compiles to itself, and one that conflicts with an entry moves as a
+    default does. With `stored`, `base` is a stored dataset, which elects no year while its
+    source stays the one it holds, so a stored `latest` composite compiles to itself, and
+    elects one only where its entries switch it onto another source, such as a composite,
+    whose mint refuses a `latest` window. A posted base elects one whenever it compiles to a
+    `latest` composite, since a version 1 resubmit posts the scope's `latest` base.
+    `prepared` are the part's tables read once over `base`, `records`, `facts`
+    and `rules` (`part_tables`), read here when None. The scope's id is the base identity's
+    spec_id. The server does not keep any ledger, so the scope's is []."""
     rules = scope_rules.AXIS_RULES if rules is None else rules
     conflicts = scope_rules.CONFLICTS if conflicts is None else conflicts
-    tables = _tables(base, records, facts, rules)
-    composed, settled = _with_recorded_composites(base, records, tables)
-    if composed is not base or settled != records:
-        base, records = composed, settled
-        tables = _tables(base, records, facts, rules)
+    if prepared is None:
+        prepared = part_tables(base=base, records=records, facts=facts, rules=rules)
+    posted_base = base
+    base, records, tables = prepared.base, prepared.records, prepared.tables
     applied = [
         record.entry
         for record in records.values()
@@ -107,13 +156,18 @@ def build_part_scope(
             base,
             compiling,
             _compile_facts(base, compiling, tables, records, facts, rules, conflicts),
+            held=held,
         ),
         Refusal,
     ):
         if refuse:
             return compiled
         popped.append((compiling.pop(compiled.entry), compiled.cause))
-    served = elect_latest_window(compiled.identity, facts)
+    served = (
+        compiled.identity
+        if stored and compiled.identity.facets == posted_base.facets
+        else elect_latest_window(compiled.identity, facts)
+    )
     if served is not compiled.identity:
         compiled = dataclasses.replace(compiled, identity=served, spec_id=identity_spec_id(served))
     left = [entry for entry, _ in popped]
@@ -313,7 +367,7 @@ def _dropped(
     `cause`."""
     if _held_by_choice(entry, compiled):
         return None
-    if entry.axis == "provider" and entry.provenance == "explicit" and entry.origin.kind == "text":
+    if entry.axis == "provider" and entry.provenance == "explicit" and entry.read_from_text:
         active = next((c.active for c in compiled.choices if c.axis == entry.axis), None)
         judged = unserved_provider_cause(
             entry, compiled.identity, active=active, cause=cause, facts=facts

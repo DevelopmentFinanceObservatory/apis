@@ -412,9 +412,13 @@ def fixture_index(
     `parents` is hierarchical, each such code a child of its parent, and its parent rows
     are apart from their children's when `disjoint` (`disjoint_from_children`), else
     their totals. A code system in `defaults` declares that default. Each dataset declares
-    as invariants the values every one of its rows holds (`_invariants`)."""
+    as invariants the values every one of its rows holds (`_invariants`). Every provenance
+    a row carries is a declared dataset, as in an exported index: those `ranks` leaves out
+    rank after its own, in name order."""
     parents = parents or {}
     defaults = defaults or {}
+    unranked = sorted({p for row in rows for p in row.datasets} - ranks.keys())
+    ranks = {**ranks, **{p: len(ranks) + i for i, p in enumerate(unranked)}}
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="test",
@@ -3098,7 +3102,7 @@ def _axis_index(
         (_PARTIAL_ROWS + _FULL_ROWS, _PARTIAL, True),
         (_PARTIAL_ROWS, None, True),
         (_UNPUBLISHED_ROWS, None, False),
-        (_PARTIAL_ROWS + _UNPUBLISHED_ROWS, None, True),
+        (_PARTIAL_ROWS + _UNPUBLISHED_ROWS, None, False),
     ],
     ids=[
         "beside-a-full-publisher",
@@ -3116,9 +3120,10 @@ def test_a_shape_declares_the_recipient_when_a_table_the_part_reads_holds_it_on_
     part keeps the shape though `_PARTIAL`'s total lacks it. Alone, `_PARTIAL` holds it on
     one row only, and the shape lacks it, as DAC1's provider totals do. A part naming
     `_PARTIAL` reads that table alone (`_dataset_candidates`), so its shape lacks the
-    recipient beside `_FULL`, as the election of its identity finds. A family no dataset
-    publishes declares what its rows hold. Beside `_PARTIAL` those rows serve no part, so
-    the shape lacks the recipient as `_PARTIAL` alone does."""
+    recipient beside `_FULL`, as the election of its identity finds. Rows with no recorded
+    provenance form the family of undeclared rows, which declares what its rows hold.
+    Beside `_PARTIAL`'s family, on the same keys, the shape selects neither, so the index
+    does not decide and the shape declares its members' roles, the recipient among them."""
     _axis_index(monkeypatch, rows)
     shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, index_rows=rows, source=named)
     state = _repair_state(shape, {"Kenya": "destination"}, {})

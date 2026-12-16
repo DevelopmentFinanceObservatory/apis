@@ -251,6 +251,7 @@ def build_identity_projection(
     open_roles: Collection[RoleAxis],
     requested_window: RequestedWindow | None = None,
     explicit_facets: Mapping[str, IdentityFacetBinding] | None = None,
+    sources: Collection[str] = (),
 ) -> dict:
     """Build the canonical identity document without minting a hash.
 
@@ -259,7 +260,10 @@ def build_identity_projection(
     measurementMethod/unit bindings beside source-slot provenance. Each slot an invariant of
     the dataset the identity names fixes, left unbound, binds the invariant's value
     (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`). The
-    caller validates the completed projection when it becomes a document.
+    caller validates the completed projection when it becomes a document. An identity
+    version 2 document states the family of the variables read from ``sources``, the
+    datasets the engine elected, where the five-tuple has several
+    (`dfo_apis.stores.specs.runtime.import_search_query`).
     """
     projection: dict = {
         "identity_version": mint_version(),
@@ -274,7 +278,7 @@ def build_identity_projection(
     if facets:
         projection["facets"] = facets
     if projection["identity_version"] == 2:
-        return import_search_query(projection)
+        return import_search_query(projection, sources=sources)
     return dict(canonical_identity(get_index(), projection))
 
 
@@ -286,12 +290,14 @@ def compute_spec_id(
     open_roles: Collection[RoleAxis],
     requested_window: RequestedWindow | None = None,
     explicit_facets: Mapping[str, IdentityFacetBinding] | None = None,
+    sources: Collection[str] = (),
 ) -> str:
     """Build and hash the identity document.
 
     Slot order and duplicate entity dcids do not affect the hash. Identity-schema
     errors propagate as ``identity.IdentityError``. Adapter invariant failures raise
-    ``ValueError``. Returns a 37-character ``spec_`` id.
+    ``ValueError``. Returns a 37-character ``spec_`` id. ``sources`` are the datasets the
+    engine read the variables from (``build_identity_projection``).
     """
     projection = build_identity_projection(
         shape,
@@ -300,6 +306,7 @@ def compute_spec_id(
         open_roles=open_roles,
         requested_window=requested_window,
         explicit_facets=explicit_facets,
+        sources=sources,
     )
     if projection["identity_version"] == 2:
         return identity.mint_spec_id(engine_bytes(projection))
@@ -361,12 +368,14 @@ def build_spec_identity(
     open_roles: Collection[RoleAxis],
     requested_window: RequestedWindow | None = None,
     explicit_facets: Mapping[str, IdentityFacetBinding] | None = None,
+    sources: Collection[str] = (),
 ) -> tuple[str, BaseIdentity]:
     """Mint the id and return the ``BaseIdentity`` document it hashes.
 
     Both derive from one normalised projection through ``mint_identity``. The served
     document is in hash order, so clients can reproduce the id with JCS and SHA-256.
-    Use ``compute_spec_id`` when only the id is needed.
+    Use ``compute_spec_id`` when only the id is needed. ``sources`` are the datasets the
+    engine read the variables from (``build_identity_projection``).
     """
     projection = build_identity_projection(
         shape,
@@ -375,6 +384,7 @@ def build_spec_identity(
         open_roles=open_roles,
         requested_window=requested_window,
         explicit_facets=explicit_facets,
+        sources=sources,
     )
     return mint_identity(projection)
 

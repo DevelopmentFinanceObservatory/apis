@@ -343,7 +343,7 @@ def test_a_dataset_is_elected_without_a_declaration():
     assert _dcids(family.rows) == {"plain_a", "plain_b"}
 
 
-def test_a_row_with_no_provenance_joins_no_family():
+def test_no_dataset_is_elected_for_a_row_with_no_provenance():
     uncovered = statvar_row("uncovered", {"sector": "C"})
     index = code_index_of(*_PLAIN_ROWS, uncovered, datasets=_PLAIN_AND_LINES)
 

@@ -33,7 +33,7 @@ def test_a_publishable_bare_id_maps_to_its_candidate_with_its_support(support):
     )
 
     assert reduction.mapped == {_OLD: MappedId(new_id=_NEW, support=support)}
-    assert (reduction.held, reduction.ambiguous) == (frozenset(), frozenset())
+    assert (reduction.held, reduction.ambiguous) == ({}, frozenset())
 
 
 def test_a_held_reference_drops_its_old_id_and_leaves_the_others():
@@ -43,7 +43,20 @@ def test_a_held_reference_drops_its_old_id_and_leaves_the_others():
     )
 
     assert reduction.mapped == {_OTHER_OLD: MappedId(new_id=_OTHER_NEW, support="single")}
-    assert reduction.held == {_OLD}
+    assert reduction.held == {_OLD: "no_family"}
+
+
+def test_an_old_id_held_for_several_reasons_keeps_the_first_in_alphabetical_order():
+    reduction = reduce_outcomes(
+        [_ref("a"), _ref("b"), _ref("c")],
+        {
+            "a": {"status": "held", "reason": "pinned_variable"},
+            "b": {"status": "held", "reason": "merge_unverified"},
+            "c": _HELD,
+        },
+    )
+
+    assert reduction.held == {_OLD: "merge_unverified"}
 
 
 @pytest.mark.parametrize(
@@ -78,9 +91,17 @@ def test_an_old_id_with_two_targets_maps_to_nothing():
     assert reduction.ambiguous == {_OLD}
 
 
-def test_an_unknown_support_is_refused():
-    with pytest.raises(ValueError, match="unknown support"):
-        reduce_outcomes([_ref("a")], {"a": _publishable(support="graph_walk")})
+@pytest.mark.parametrize(
+    ("outcome", "match"),
+    [
+        (_publishable(support="graph_walk"), "unknown support"),
+        ({"status": "held", "reason": "graph_walk"}, "unknown reason"),
+    ],
+    ids=["support", "reason"],
+)
+def test_an_unknown_support_or_reason_is_refused(outcome, match):
+    with pytest.raises(ValueError, match=match):
+        reduce_outcomes([_ref("a")], {"a": outcome})
 
 
 def test_a_bare_reference_without_an_outcome_is_refused():

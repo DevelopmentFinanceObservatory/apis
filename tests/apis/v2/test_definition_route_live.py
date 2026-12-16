@@ -929,7 +929,7 @@ def test_startup_names_a_missing_taxonomy_file_with_identity_version_2_on(
     app = build_v2_app([RouteGroup.DATASETS], datasets=rig.runtime)
 
     with (
-        pytest.raises(RuntimeError, match=r"taxonomy file .*cutover\.json is missing"),
+        pytest.raises(RuntimeError, match=r"taxonomy file .*cutover\.json\.gz is missing"),
         TestClient(app),
     ):
         pass

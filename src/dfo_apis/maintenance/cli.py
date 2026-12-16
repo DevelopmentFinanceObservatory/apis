@@ -76,7 +76,10 @@ dataset, and a second run writes nothing. It writes one `datasets_id_map_loaded`
 different releases, identity version 2 off, or any refused mapping. An `ops_` id has no
 version 1 definition to import, so its mapping is written with kind `ops` only once the
 registry records the target at identity version 2, and is refused as `source_missing` before
-that.
+that. A mapping replaces any record of its old id as held. Each old id with a `held` reference
+is written to `datasets.held_id` with the importer's reason and the digest of the rehearsal's
+taxonomy, in place of a record made under another taxonomy, which route 5's import form
+answers, and an old id the map has is refused there as conflicting.
 
 `admin migrate-pins [--dry-run]` runs by hand, once, when Presentation switches to v2 ids,
 after `admin load-id-map` and with identity version 2 on. It keeps each version record with live `pin` or `presentation_draft` references as a v2
