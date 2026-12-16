@@ -325,7 +325,10 @@ def _fail() -> None:
     raise OSError("the pinned bucket did not answer")
 
 
-def test_a_keep_whose_copy_fails_leaves_its_hold_for_recover(store, working, copies):
+@pytest.mark.parametrize("expired", [False, True], ids=["unexpired", "expired-before-recover"])
+def test_a_keep_whose_copy_fails_leaves_its_hold_for_recover(store, working, copies, expired):
+    """`recover` finishes the keep, also when the row's `expires_at` passed after the keep
+    placed its `hold`: only an in-place claim's row is left to its claimer."""
     _publish(store, working)
 
     with pytest.raises(keeping.KeepUnfinished):
@@ -333,6 +336,13 @@ def test_a_keep_whose_copy_fails_leaves_its_hold_for_recover(store, working, cop
     version, holds = _read(store)
     assert version.kept_at is None
     assert len(holds) == 1
+    if expired:
+        with store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.v2_version SET expires_at = now() - interval '1 minute' "
+                "WHERE id = %s",
+                (_VERSION,),
+            )
 
     recovered = keeping.recover_keeps(store, copies, older_than=timedelta(0))
 
@@ -2150,7 +2160,8 @@ def test_an_in_place_claim_is_left_by_recover_and_kept_only_while_its_hold_stand
     its files come from the claimer, and the keep is refused once every `hold` the claim saw
     has ended, since a delete of the prefix may have run in between."""
     published = _publish(store, working)
-    in_place = dataclasses.replace(published, version_id="cv_" + "8" * 32)
+    # An in-place keep writes a build no graph release made, as the pin migration does.
+    in_place = dataclasses.replace(published, version_id="cv_" + "8" * 32, release=None)
     holder = Holder(kind="pin", id="migrated")
 
     claim = keeping.claim_in_place(store, version=in_place, holders=[holder])
@@ -2167,6 +2178,26 @@ def test_an_in_place_claim_is_left_by_recover_and_kept_only_while_its_hold_stand
         keeping.keep_in_place(store, claim=claim)
     with store.transaction() as tx:
         assert v2.get_version(tx, in_place.version_id).kept_at is None
+
+
+def test_an_ended_claim_on_a_kept_row_starts_its_expiry_again(store, working, copies):
+    """A claim on a kept row with the same files clears its `expires_at` while its `hold`
+    stands. Ending the claim after a failed placement starts the expiry again, as `release`
+    does, so the row never stays kept with no `hold` and no `expires_at`."""
+    _publish(store, working)
+    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
+    keeping.release(store, version_id=_VERSION, holder=_HOLDER)
+    kept, _ = _read(store)
+    assert kept.expires_at is not None
+
+    claim = keeping.claim_in_place(store, version=kept, holders=[Holder(kind="pin", id="migrated")])
+    claimed, _ = _read(store)
+    ended = keeping.end_claim(store, claim)
+
+    after, holds = _read(store)
+    assert claimed.expires_at is None
+    assert ended == 1 and holds == []
+    assert after.kept_at is not None and after.expires_at is not None
 
 
 def test_a_keep_in_place_charges_none_of_its_holders(store, working, copies):

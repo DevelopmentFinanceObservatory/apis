@@ -98,6 +98,7 @@ from dfo_apis.maintenance.conversation_export import (
     read_conversation_export,
 )
 from dfo_apis.maintenance.pin_migration import (
+    CITED_FRAMES_HOLDER,
     Pin,
     PinSkipped,
     component_ids,
@@ -128,11 +129,6 @@ type FramePair = tuple[str, str]
 
 AI_FRAME_PREFIX = "frames/v5"
 """The prefix under which `ai`'s frame bucket keeps a frame, as `{spec_id}/{content_version}.parquet`."""
-
-CITED_FRAMES_HOLDER = Holder(kind="pin", id="cited-frames")
-"""The holder that keeps a pair a live reference or the conversation export cites and no pin
-with a live holder does. A `pin` `hold` row is permanent until takedown: no door releases it,
-so the version has no `expires_at` while it stands."""
 
 READ_FORMATS: frozenset[FileFormat] = frozenset({"parquet", "csv", "codes"})
 """The recorded files a read of a cited frame needs: the canonical Parquet, the CSV and the

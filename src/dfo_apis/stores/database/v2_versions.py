@@ -1071,6 +1071,13 @@ def release_unkept_holds(tx: Transaction, version_id: str) -> int:
     return _end_holds(tx, "h.version_id = %s AND v.kept_at IS NULL", (version_id,))
 
 
+# A version, as `v`, an in-place claim holds (`claim_unkept`): unkept and marked, with no
+# `release`. An in-place keep writes a build no graph release made (`pin_migration.planned_keep`)
+# and marks it unkept; every build records its release, and a keep refuses the expired row a
+# mark stands on, so no other keep leaves a live `hold` on such a row.
+_CLAIMED = "v.kept_at IS NULL AND v.delete_marked_at IS NOT NULL AND v.release IS NULL"
+
+
 def claim_unkept(tx: Transaction, version_id: str) -> bool:
     """Record an in-place claim on the version (`keeping.claim_in_place`): clear its `kept_at`,
     since its pinned files are not yet verified, set `delete_marked_at` to now unless it has
@@ -1090,6 +1097,29 @@ def claim_unkept(tx: Transaction, version_id: str) -> bool:
     return row is not None
 
 
+def is_claimed(tx: Transaction, version_id: str) -> bool:
+    """Whether an in-place claim holds the version (`_CLAIMED`). The caller locks the version
+    row first."""
+    row = tx.fetch_one(
+        f"SELECT 1 FROM datasets.v2_version v WHERE v.id = %s AND {_CLAIMED}", (version_id,)
+    )
+    return row is not None
+
+
+def claimed_pairs(tx: Transaction) -> list[tuple[str, str, str]]:
+    """Each v1 pair the pinned map maps to a version an in-place claim holds (`_CLAIMED`) with
+    a live `hold` row, as (old dataset, old `cv_`, version), in order."""
+    rows = tx.fetch_all(
+        "SELECT m.old_dataset, m.old_version, v.id FROM datasets.pinned_version_map m "
+        f"JOIN datasets.v2_version v ON v.id = m.new_version WHERE {_CLAIMED} AND {_LIVE_HOLD} "
+        "ORDER BY 3, 1, 2"
+    )
+    return [
+        (cast(str, row["old_dataset"]), cast(str, row["old_version"]), cast(str, row["id"]))
+        for row in rows
+    ]
+
+
 def release_holds(tx: Transaction, hold_ids: Collection[int]) -> int:
     """End the live `hold` rows among `hold_ids`, refunding the charge of each on a version
     with no `kept_at` (`_end_holds`), and return how many. The caller locks the version row
@@ -1101,15 +1131,16 @@ def release_holds(tx: Transaction, hold_ids: Collection[int]) -> int:
 
 def unkept_versions(tx: Transaction, *, older_than: timedelta, limit: int) -> list[str]:
     """Up to `limit` versions with no `kept_at` and no withdrawal that have a live `hold` row placed
-    more than `older_than` ago, the oldest such `hold` row first. A row past its `expires_at`
-    is an in-place claim (`claim_unkept`), since `keeping.keep` refuses an unkept row past it:
-    its files come from the claimer, not the working bucket, so it is left to the claimer and
-    to a rerun of the command that claimed it."""
+    more than `older_than` ago, the oldest such `hold` row first. A row an in-place claim holds
+    (`_CLAIMED`) is left out: its files come from the claimer, not the working bucket, so it is
+    left to the claimer and to a rerun of the command that claimed it. A row past its
+    `expires_at` is listed like any other, so a keep that started before the row expired is
+    finished or ended."""
     rows = tx.fetch_all(
         "SELECT h.version_id FROM datasets.hold h "
         "JOIN datasets.v2_version v ON v.id = h.version_id "
         "WHERE h.released_at IS NULL AND v.kept_at IS NULL AND h.created_at < now() - %s::interval "
-        "AND (v.expires_at IS NULL OR v.expires_at > now()) "
+        f"AND NOT ({_CLAIMED}) "
         "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id) "
         "GROUP BY h.version_id ORDER BY min(h.created_at), h.version_id LIMIT %s",
         (older_than, limit),

@@ -184,6 +184,12 @@ FAILED = frozenset({Outcome.MAPPING_CONFLICT, Outcome.KEEP_FAILED, Outcome.ERROR
 inconsistency in the store, since one v1 pair keeps one version."""
 
 
+CITED_FRAMES_HOLDER = Holder(kind="pin", id="cited-frames")
+"""The holder that keeps a pair a live reference or the conversation export cites and no pin
+with a live holder does (`cited_gate`, `cited_frames`). A `pin` `hold` row is permanent until
+takedown: no door releases it, so the version has no `expires_at` while it stands."""
+
+
 @dataclass(frozen=True)
 class Pin:
     """A version record with live pin references: each reference's kind and principal."""
@@ -206,11 +212,13 @@ class Skipped:
 @dataclass
 class PinMigration:
     """What one run did: the pins per outcome, the `hold` rows it placed, the holders it found
-    gone beside a live one, and each skipped pin."""
+    gone beside a live one, the claim `hold` rows it ended for pins that went
+    (`_end_vanished_claims`), and each skipped pin."""
 
     outcomes: dict[Outcome, int] = field(default_factory=lambda: dict.fromkeys(Outcome, 0))
     holds_placed: int = 0
     holders_gone: int = 0
+    claims_ended: int = 0
     skipped: list[Skipped] = field(default_factory=list)
 
     @property
@@ -354,7 +362,36 @@ def migrate_pins(
         migration.outcomes[outcome] += 1
         if outcome is Outcome.MIGRATED:
             migration.holders_gone += planned.holders_gone
+    if not dry_run:
+        migration.claims_ended = _end_vanished_claims(store, pins)
     return migration
+
+
+def _end_vanished_claims(store: DatasetStore, pins: Sequence[Pin]) -> int:
+    """End the claim `hold` rows no live pin needs, and return how many it ended. An in-place
+    keep interrupted after its claim leaves `hold` rows on an unkept row that `recover` leaves
+    to the rerun (`v2_versions.claimed_pairs`). When the pins of every pair mapped to that
+    version have lost a holder, or gone, the rerun never takes the pair again, so the `hold`
+    rows of holders no live pin of those pairs has end here (`keeping.release_claims`), and
+    the delete removes what was placed. `CITED_FRAMES_HOLDER`, which the cited
+    frames backfill places for citers other than pins, stays."""
+    wanted = {(pin.subject_id, pin.content_version): pin_holders(pin, gone=())[0] for pin in pins}
+    with store.transaction() as tx:
+        claimed = v2_versions.claimed_pairs(tx)
+    needed: dict[str, set[Holder]] = {}
+    for old_dataset, old_version, version_id in claimed:
+        needed.setdefault(version_id, set()).update(wanted.get((old_dataset, old_version), ()))
+    ended = 0
+    for version_id, holders in needed.items():
+        with store.transaction() as tx:
+            live = {
+                Holder(kind=hold.holder_kind, id=hold.holder_id)
+                for hold in v2_versions.live_holds(tx, version_id)
+            }
+        vanished = live - holders - {CITED_FRAMES_HOLDER}
+        if vanished:
+            ended += keeping.release_claims(store, version_id, vanished)
+    return ended
 
 
 def _withdrawn_since(store: DatasetStore, version_id: str) -> bool:
@@ -439,10 +476,15 @@ def place_kept_files(
 
 
 class KeptFileDiffers(Exception):
-    """An object under a kept file's name has other bytes than the file."""
+    """An object under a kept file's name has other bytes than the file. A live v1 reference
+    keeps the version's pinned prefix from the delete pass, so the object stays until an
+    operator deletes it, and every rerun until then fails the same way."""
 
     def __init__(self, bucket: str, object_name: str) -> None:
-        super().__init__(f"gs://{bucket}/{object_name} has other bytes than the kept file")
+        super().__init__(
+            f"gs://{bucket}/{object_name} has other bytes than the kept file; an operator "
+            "deletes that object, then a rerun keeps the version"
+        )
         self.bucket = bucket
         self.object_name = object_name
 
@@ -927,6 +969,7 @@ def migrate_pins_command(*, dry_run: bool) -> int:
 
 
 __all__ = [
+    "CITED_FRAMES_HOLDER",
     "FAILED",
     "MIGRATED_REFERENCE_KINDS",
     "SKIPPED",

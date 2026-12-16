@@ -1023,8 +1023,9 @@ def test_an_expired_row_with_other_bytes_at_the_destination_is_a_failed_keep(sto
     assert _counts(migration) == {"keep_failed": 1}
     assert migration.failed == 1
     # The pair's map row comes first (`map_pair`), and the claim before the placement took the
-    # expired row, unkept and marked. The failed placement ended the claim's `hold` rows, so the
-    # second expiry pass clears the prefix, the other bytes included, and a rerun keeps it.
+    # expired row, unkept and marked. The failed placement ended the claim's `hold` rows. The
+    # live v1 reference keeps the prefix from the delete pass, so the other bytes stay until an
+    # operator deletes them, and each rerun until then fails the same way.
     after = _state()
     assert after[0] + after[3] + after[5] == before[0] + before[3] + before[5]
     assert [row[3] for row in after[4]] == [kept]
@@ -1107,6 +1108,67 @@ def test_a_failed_in_place_keep_leaves_no_map_row_to_a_missing_row_and_a_rerun_k
 
     assert _counts(rerun) == {"migrated": 1}
     assert _gate_class(store, rig, old) is GateClass.KEPT
+
+
+@pytest.mark.parametrize("failure", ["other_bytes", "mapping_conflict"])
+def test_a_failed_claim_on_a_kept_row_leaves_its_expiry_running(
+    store, tmp_path: Path, monkeypatch, failure
+):
+    """A rerun over a kept version whose `hold` rows ended claims the kept row, which clears its
+    `expires_at` while the claim's `hold` rows stand. A placement or map row that fails for
+    good ends them and starts the expiry again, so the row never stays kept with no `hold` and
+    no `expires_at`."""
+    rig = _rig(store, tmp_path)
+    _, kept = _pin(store, rig, target=_other_dataset(rig))
+    assert _counts(_migrate(store, rig)) == {"migrated": 1}
+    _sql("UPDATE datasets.hold SET released_at = now() WHERE version_id = %s", kept)
+    _sql(
+        "UPDATE datasets.v2_version SET released_at = now(), expires_at = now() + "
+        "interval '1 day' WHERE id = %s",
+        kept,
+    )
+    if failure == "other_bytes":
+        (rig.files.pinned.root / kept / "kept" / "data.csv").write_bytes(b"other bytes")
+    else:
+
+        def conflict(store, mapping):
+            raise keeping.MappingConflict(mapping)
+
+        monkeypatch.setattr(pin_migration, "map_pair", conflict)
+
+    failed = _migrate(store, rig)
+
+    assert _counts(failed) == {"keep_failed" if failure == "other_bytes" else "mapping_conflict": 1}
+    assert not _sql(
+        "SELECT 1 FROM datasets.hold WHERE version_id = %s AND released_at IS NULL", kept
+    )
+    assert _sql(
+        "SELECT kept_at IS NOT NULL, expires_at > now() FROM datasets.v2_version WHERE id = %s",
+        kept,
+    ) == [(True, True)]
+
+
+def test_a_claim_whose_pin_went_before_the_rerun_ends_its_holds(store, tmp_path: Path, monkeypatch):
+    """A transient failure after the claim leaves its `hold` rows for the rerun. When the pin's
+    references go first, the rerun never takes the pin again and ends those `hold` rows, so the
+    delete pass can clear what was placed."""
+    rig = _rig(store, tmp_path)
+    _, kept = _pin(store, rig, target=_other_dataset(rig))
+
+    def unavailable(*args, **kwargs):
+        raise ServiceUnavailable("pinned write failed")
+
+    monkeypatch.setattr(pin_migration, "place_kept_files", unavailable)
+    assert _counts(_migrate(store, rig)) == {"error": 1}
+    live = "SELECT 1 FROM datasets.hold WHERE version_id = %s AND released_at IS NULL"
+    assert len(_sql(live, kept)) == 2
+    monkeypatch.undo()
+    _sql("UPDATE datasets.artifact_reference SET removed_at = now()")
+
+    rerun = _migrate(store, rig)
+
+    assert rerun.claims_ended == 2
+    assert _sql(live, kept) == []
 
 
 def test_the_kept_series_fold_continuations_by_the_rule_the_stored_facts_use(

@@ -102,7 +102,7 @@ readable and its `hold` rows end after the setting is turned off.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import NamedTuple
@@ -285,11 +285,12 @@ class Kept:
 
 @dataclass(frozen=True)
 class Claim:
-    """An in-place claim (`claim_in_place`): the version as the caller will keep it, the ids of
-    its holders' live `hold` rows when it committed, the ids of those the claim placed, and
-    whether it wrote the version row or replaced the row's build."""
+    """An in-place claim (`claim_in_place`): the version as the caller will keep it, its
+    holders, the ids of their live `hold` rows when it committed, the ids of those the claim
+    placed, and whether it wrote the version row or replaced the row's build."""
 
     version: Version
+    holders: frozenset[Holder]
     hold_ids: frozenset[int]
     placed_ids: frozenset[int]
     written: bool
@@ -461,6 +462,7 @@ def claim_in_place(
         hold_ids = _hold_ids(tx, version.version_id, holders)
     return Claim(
         version=version,
+        holders=frozenset(holders),
         hold_ids=hold_ids,
         placed_ids=hold_ids - before,
         written=written,
@@ -479,12 +481,33 @@ def _hold_ids(tx: Transaction, version_id: str, holders: Sequence[Holder]) -> fr
 
 
 def end_claim(store: DatasetStore, claim: Claim) -> int:
-    """End the `hold` rows `claim` placed, for a caller whose placement failed for good, and
-    return how many it ended. `hold` rows the holders had before the claim stay. Once none is
-    live, the delete removes what the placement wrote."""
+    """End `claim`, for a caller whose placement failed for good, and return how many `hold`
+    rows it ended. On a row the claim left unkept (`v2_versions.is_claimed`), every live `hold`
+    of the claim's holders ends, an earlier interrupted claim's included, so the delete removes
+    what the placements wrote. On a kept row only the `hold` rows this claim placed end, and
+    when none is left the version's expiry starts again (`v2_versions.end_keep`), as
+    `release` does."""
+    version_id = claim.version.version_id
     with store.transaction() as tx:
-        v2_versions.lock_version(tx, claim.version.version_id)
-        return v2_versions.release_holds(tx, claim.placed_ids)
+        if v2_versions.lock_version(tx, version_id).row is None:
+            return 0
+        if v2_versions.is_claimed(tx, version_id):
+            return v2_versions.release_holds(tx, _hold_ids(tx, version_id, tuple(claim.holders)))
+        ended = v2_versions.release_holds(tx, claim.placed_ids)
+        v2_versions.end_keep(tx, version_id, lifetime=VERSION_LIFETIME)
+        return ended
+
+
+def release_claims(store: DatasetStore, version_id: str, holders: Collection[Holder]) -> int:
+    """End the live `hold` rows of `holders` on a version an in-place claim still holds
+    (`v2_versions.is_claimed`), for holders that no longer need it, and return how many it
+    ended. A version kept since, or no longer claimed, stays as it is."""
+    with store.transaction() as tx:
+        if v2_versions.lock_version(tx, version_id).row is None:
+            return 0
+        if not v2_versions.is_claimed(tx, version_id):
+            return 0
+        return v2_versions.release_holds(tx, _hold_ids(tx, version_id, tuple(holders)))
 
 
 def keep_in_place(
@@ -887,5 +910,6 @@ __all__ = [
     "keeping_enabled",
     "recover_keeps",
     "release",
+    "release_claims",
     "store_in_place",
 ]
