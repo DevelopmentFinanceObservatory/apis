@@ -15,6 +15,7 @@ from google.api_core.exceptions import NotFound, PermissionDenied
 
 from dfo_apis.datasets.doors.worker.runner import BACKGROUND_MARKERS
 from dfo_apis.datasets.serving.operations.dispatch import (
+    RECOVER_FILE_JOBS_SHARE,
     RECOVER_JOBS_BATCH,
     RECOVER_PERIOD,
     CallBudget,
@@ -420,13 +421,13 @@ def test_recover_asks_about_every_waiting_job_within_two_runs(store, jobs, clock
 
 
 def _row_unchanged(jobs: LiveJobStore, job: Job) -> bool:
-    """Whether `job`'s row still has the submission, dispatch and update it had."""
+    """Whether `job`'s row is still queued on the submission and dispatch it had."""
     current = jobs.get(job.id)
     assert current is not None
-    return (current.submission_count, current.dispatched_at, current.updated_at) == (
+    return (current.status, current.submission_count, current.dispatched_at) == (
+        "queued",
         job.submission_count,
         job.dispatched_at,
-        job.updated_at,
     )
 
 
@@ -1188,3 +1189,59 @@ def test_a_run_fails_only_when_every_lookup_fails(
         assert (reported, failures) == ([], 0)
     else:
         assert ([line["severity"] for line in reported], failures) == (["ERROR"], 1)
+
+
+class _SlowLookups(FakeTaskClient):
+    """A queue whose every lookup takes `per_lookup` seconds of `ticks`."""
+
+    def __init__(self, ticks: _Ticks, *, per_lookup: float) -> None:
+        super().__init__()
+        self._ticks = ticks
+        self._per_lookup = per_lookup
+
+    def exists(self, **kwargs) -> bool:
+        self._ticks.at += self._per_lookup
+        return super().exists(**kwargs)
+
+
+def test_runs_cut_short_reach_every_waiting_job_within_three_runs(store, jobs, clock):
+    """Each lookup puts its job behind the others, so 100 waiting jobs and a budget for 40
+    lookups a run are each asked about within three runs, whatever the count of due jobs."""
+    ticks = _Ticks(per_create=0)
+    tasks = _SlowLookups(ticks, per_lookup=1)
+    waiting = _dispatched_file_jobs(store, jobs, clock, tasks, count=100)
+    clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() + 1)
+    # The lookups may spend all but the file jobs' share, 40.5 seconds, and none starts with
+    # less than the call floor left: room for 40 one-second lookups and no 41st.
+    budget = timedelta(seconds=40.5 / (1 - RECOVER_FILE_JOBS_SHARE))
+
+    runs = []
+    for _ in range(3):
+        runs.append(recover_jobs(job_store=jobs, task_client=tasks, budget=budget, monotonic=ticks))
+        clock.advance(RECOVER_PERIOD.total_seconds())
+
+    assert [run.lookups for run in runs] == [40, 40, 40]
+    assert {job_id for job_id, _, _ in tasks.lookups} == {job.id for job in waiting}
+    for job in waiting:
+        assert _row_unchanged(jobs, job)
+
+
+def test_lookups_that_spend_their_share_leave_the_file_jobs_theirs(store, jobs, clock, monkeypatch):
+    """A backlog whose lookups would take the whole budget stops at the share the lookups may
+    spend, and the run still restarts a failed file job and inserts a missing one."""
+    ticks = _Ticks(per_create=0)
+    tasks = _SlowLookups(ticks, per_lookup=10)
+    _dispatched_file_jobs(store, jobs, clock, tasks, count=20)
+    clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() + 1)
+    restarted, _ = _create(jobs, inline=False, mode=rebuild_mode("cv_" + "e" * 32))
+    inserted, _ = _create(jobs, inline=False, mode=rebuild_mode("cv_" + "f" * 32))
+    monkeypatch.setattr(jobs, "retry_failed_file_jobs", lambda *, limit: [restarted])
+    monkeypatch.setattr(jobs, "insert_missing_file_jobs", lambda *, limit: [inserted])
+
+    run = recover_jobs(
+        job_store=jobs, task_client=tasks, budget=timedelta(seconds=100), monotonic=ticks
+    )
+
+    assert 0 < run.lookups < 20
+    assert (run.retried, run.inserted, run.dispatched, run.skipped) == (1, 1, 2, 0)
+    assert ticks.at <= 100

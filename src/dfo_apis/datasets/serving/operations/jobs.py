@@ -1381,33 +1381,38 @@ class LiveJobStore:
             action="listing the v2 jobs to recover",
         )
 
-    def unclaimed_jobs(self, *, limit: int, rotation: timedelta) -> list[Job]:
+    def unclaimed_jobs(self, *, limit: int) -> list[Job]:
         """Up to `limit` queued jobs of the store's kinds dispatched more than
         `QUEUED_REDISPATCH_AFTER` ago and never claimed: the jobs `dispatch.recover_jobs` asks
-        the queue about. The list reads the due jobs in id order as a ring, and starts at
-        position `slot * limit` modulo their count, where `slot` is the database clock's epoch
-        second divided by `rotation`. Runs `rotation` apart therefore take consecutive windows,
-        and two of them cover a backlog of up to `2 * limit` jobs, with nothing written to the
-        rows."""
-        clock = self._clock()
-        due = (
-            f"SELECT {_COLUMNS}, {_NOW} AS read_at, "
-            "row_number() OVER (ORDER BY id) - 1 AS position, count(*) OVER () AS due "
-            f"FROM datasets.operation, {_CLOCK} "
-            f"WHERE {_V2} AND kind = ANY(%s) AND state = 'pending' AND {_UNCLAIMED}"
+        the queue about. The least recently asked come first: each lookup moves the job's
+        `updated_at` (`note_lookup`), so successive runs reach every waiting job however few
+        lookups each run makes."""
+        return self._list_jobs(
+            f"state = 'pending' AND {_UNCLAIMED}",
+            limit=limit,
+            action="listing the unclaimed v2 jobs",
         )
-        start = f"mod(floor(extract(epoch FROM {_NOW}) / %s)::bigint * %s, due)"
 
-        def _run() -> list[Job]:
-            with self._store.transaction() as tx:
-                rows = tx.fetch_all(
-                    f"SELECT * FROM ({due}) AS ring, {_CLOCK} "
-                    f"ORDER BY mod(position - {start} + due, due), id LIMIT %s",
-                    (clock, self._kinds, clock, rotation.total_seconds(), limit, limit),
-                )
-            return [_job_from_row(row) for row in rows]
-
-        return _guarded("listing the unclaimed v2 jobs", _run)
+    def note_lookup(self, id: str, *, submission_count: int) -> Job | None:
+        """Records that `dispatch.recover_jobs` asked the queue about the task of this
+        submission: sets `updated_at` to the statement's instant, so the job goes behind the
+        others in `unclaimed_jobs`. Nothing else reads `updated_at` on a queued row with a
+        recorded dispatch: the operation deadline counts from `dispatched_at`, which stays.
+        Returns `None` when the job left `pending`, moved to another submission or records no
+        dispatch."""
+        return self._one(
+            f"recording the task lookup of job {id!r}",
+            lambda tx, clock: _update(
+                tx,
+                set_sql="dispatched_at = dispatched_at",
+                where_sql=(
+                    "id = %s AND submission_count = %s AND state = 'pending' "
+                    "AND dispatched_at IS NOT NULL AND kind = ANY(%s)"
+                ),
+                params=(_STATEMENT_CLOCK, id, submission_count, self._kinds),
+                clock=clock,
+            ),
+        )
 
     def _list_jobs(self, where: str, *, limit: int, action: str) -> list[Job]:
         clock = self._clock()
