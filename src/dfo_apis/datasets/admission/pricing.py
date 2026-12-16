@@ -191,14 +191,14 @@ def build(build_charge: int) -> Price:
     return Price(build_charge, PriceKind.build)
 
 
-# Peak bytes the party-totals cut of a v2 build holds a row of the frame it cuts
+# Peak bytes the party-totals cut of a v2 build needs for a row of the frame it cuts
 # (`builds.build.leave_party_totals_out`): a 2,000,000-row frame whose one total shares a cell
 # with almost every row peaked 2,105 MiB above its start, which this share covers.
 PARTY_TOTALS_CUT_BYTES_PER_ROW = 1_100
 
 
 def party_totals_cut_build(build_charge: int, *, rows: int, ledger: ByteLedger | None) -> Price:
-    """A v2 build of a definition that leaves party totals out, whose cut holds memory in
+    """A v2 build of a definition that leaves party totals out, whose cut uses memory in
     proportion to the frame: the larger of the build charge (`build`) and
     `PARTY_TOTALS_CUT_BYTES_PER_ROW` for each of the `rows` the build estimates.
 
