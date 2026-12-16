@@ -11,7 +11,7 @@ fields (`dataset_ref.dataset_refs`) that the request has not settled yet, and wr
 definitions the run minted for them in one statement. Free text, such as the question the
 answer echoes, names no dataset. An id in an `OfferedRef` field (`PartOrigin.offers`), which a
 client posts and the answer carries back as posted, is named only when this run's source listing
-put it on the wire (`spec_id.note_offers`; a listing past its deadline may note ids after the
+put it on the wire (`spec_id.note_offers`, and a listing past its deadline may note ids after the
 response went out, which are the run's own mints), so a posted id, and one the run merely hashed
 from a posted identity, passes through unchecked and decides the click that posts it
 (`sources.wire.keeps_origin`).
