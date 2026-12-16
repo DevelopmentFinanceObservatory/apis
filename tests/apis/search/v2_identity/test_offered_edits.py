@@ -24,6 +24,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_apis.v2.callers import Tier, V2Caller
+from dfo_apis.v2.limits.admission import Admitted
+from dfo_apis.v2.limits.ledger import Window
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests.apis.search.test_v2_dataset_options import (
@@ -44,8 +47,13 @@ from tests.apis.v2.options_support import StoredDatasets
 
 
 class _Admitted:
-    async def admit(self, request: object, kind: object) -> None:
-        return None
+    """An admission that admits every request, with a full per-minute window."""
+
+    async def admit(self, request: object, kind: object) -> Admitted:
+        return Admitted(
+            caller=V2Caller(tier=Tier.ANONYMOUS, key="unresolved"),
+            window=Window(limit=20, used=1, reset_seconds=3),
+        )
 
 
 def _app(rig: Rig, store: StoredDatasets) -> Any:

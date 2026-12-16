@@ -207,7 +207,7 @@ class Rig:
             callers=AnswerCallers.from_env(),
             ledger=lambda: self.ledger,
             # A frozen clock: no bucket refills while the reads run.
-            buckets=MinuteBuckets(clock=lambda: 1_000.0),
+            buckets=MinuteBuckets(clock=lambda: 1_000 * 10**9),
         )
         app = build_v2_app(
             groups,
