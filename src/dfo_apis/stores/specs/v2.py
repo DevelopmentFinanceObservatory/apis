@@ -352,7 +352,7 @@ def admitted_variables(
     bound or unbound, and whose value on each bound slot is one the slot reads: the code
     itself for an `exact` binding, and the code and the codes beneath it (`expansions`, as
     `Family.expansions` records them) for a `value` or `set` binding. A property the query
-    omits excludes every variable carrying it."""
+    omits excludes every variable that has it."""
     keys = {slot["property"] for slot in doc["slots"]}
     allowed: dict[str, set[str]] = {}
     for slot in doc["slots"]:
@@ -374,7 +374,7 @@ def admitted_variables(
 
 
 def admitting_families(doc: Mapping[str, Any], families: tuple[Family, ...]) -> tuple[Family, ...]:
-    """The families of `families` holding a variable the legacy query `doc` admits
+    """The families of `families` publishing a variable the legacy query `doc` admits
     (`admitted_variables`)."""
     return tuple(
         family
@@ -404,9 +404,9 @@ def select_family(
     A provenance the query binds keeps the families publishing it, and one no family
     publishes, such as a composite outside `allow_composite`, places nothing. Otherwise
     `sources`, the datasets an engine read the query's variables from, keep the families
-    publishing one of them, when some do. Among several, the family holding every variable
+    publishing one of them, when some do. Among several, the family publishing every variable
     the query admits (`admitting_families`) is elected. Where several admit it, a slot of the
-    query, bound or unbound, that only one admitting family's schema holds names that family
+    query, bound or unbound, that only one admitting family's schema has names that family
     (`_named_by_slots`), as a version 1 source row states each property of the dataset it
     reads. Slots naming several families place nothing. With no such slot, an opt-in family
     (`Family.opt_in`) a query naming no provenance admits beside another is left out. Raises
@@ -459,7 +459,7 @@ def select_family(
 
 
 def _named_by_slots(doc: Mapping[str, Any], families: tuple[Family, ...]) -> tuple[Family, ...]:
-    """The families of `families` whose schema alone, among them, holds a property the
+    """The families of `families` whose schema alone, among them, has a property the
     query `doc` states a slot for, bound or unbound."""
     stated = {slot["property"] for slot in doc["slots"]}
     return tuple(
