@@ -7,7 +7,6 @@ from typing import Annotated, Literal, get_args
 from pydantic import (
     Field,
     InstanceOf,
-    PrivateAttr,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -18,7 +17,7 @@ from dfo_apis.search.models.parts.assumption import Assumption
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.scope import Entry, OptionId
 from dfo_apis.search.models.terms.base import StrictModel
-from dfo_apis.search.models.terms.dataset_ref import DatasetRef
+from dfo_apis.search.models.terms.dataset_ref import OfferedRef
 from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import IdentityString, WireIdentity
 from dfo_apis.search.models.terms.vocab import (
@@ -780,7 +779,7 @@ class PartOrigin(StrictModel):
             "them lists again as its same_series sources. [] when it listed none"
         ),
     )
-    offers: list[Annotated[DatasetRef, Field(max_length=64)]] = Field(
+    offers: list[Annotated[OfferedRef, Field(max_length=64)]] = Field(
         default_factory=list,
         max_length=MAX_ORIGIN_OFFERS,
         description=(
@@ -793,21 +792,6 @@ class PartOrigin(StrictModel):
             "source"
         ),
     )
-    _posted_offers: tuple[str, ...] = PrivateAttr(default=())
-
-    @property
-    def posted_offers(self) -> tuple[str, ...]:
-        """The offers the client posted, which decide whether the part keeps this origin
-        (`sources.wire.keeps_origin`): `offers` as received, or as they stood before
-        `with_offers_cut` left out those with no definition row."""
-        return self._posted_offers or tuple(self.offers)
-
-    def with_offers_cut(self, kept: Collection[str]) -> PartOrigin:
-        """This origin with `offers` cut to those in `kept`, the ones the answer publishes,
-        and the offers as posted remembered for `posted_offers`."""
-        cut = self.model_copy(update={"offers": [offer for offer in self.offers if offer in kept]})
-        cut._posted_offers = self.posted_offers
-        return cut
 
 
 class ResubmitIdentityEntry(StrictModel):

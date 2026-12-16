@@ -152,29 +152,6 @@ def confirm_definitions(tx: Transaction, dataset_ids: Collection[str]) -> set[st
     return confirmed
 
 
-def existing_definitions(tx: Transaction, dataset_ids: Collection[str]) -> set[str]:
-    """The ids of `dataset_ids` that `confirm_definitions` would confirm, read without writing
-    anything: no row is renewed or written back and no `last_used_at` moves, so an id a
-    request merely names stays as it was."""
-    if not dataset_ids:
-        return set()
-    ids = sorted(dataset_ids)
-    rows = tx.fetch_all(
-        """
-        SELECT id FROM unnest(%s::text[]) AS named(id)
-         WHERE EXISTS (SELECT 1 FROM datasets.memo
-                        WHERE key_hash = id AND kind = %s AND expires_at > now())
-            OR EXISTS (SELECT 1 FROM datasets.spec_registry r
-                        WHERE r.spec_id = id
-                          AND (r.identity_version <> '2'
-                               OR EXISTS (SELECT 1 FROM datasets.v2_dataset d
-                                           WHERE d.dataset_id = id)))
-        """,
-        (ids, KIND),
-    )
-    return {cast(str, row["id"]) for row in rows}
-
-
 def _revive(tx: Transaction, unconfirmed: list[str]) -> set[str]:
     """Write the row of each registered identity version 2 id of `unconfirmed` from the
     registry's bytes, and return those ids."""
@@ -291,15 +268,6 @@ class DefinitionRows:
         """The ids of `dataset_ids` that have a definition (`confirm_definitions`). Raises
         whatever the store raises."""
         return await asyncio.to_thread(self._confirm, dataset_ids)
-
-    def _exist(self, dataset_ids: Collection[str]) -> set[str]:
-        with self._borrowed().transaction() as tx:
-            return existing_definitions(tx, dataset_ids)
-
-    async def exist(self, dataset_ids: Collection[str]) -> set[str]:
-        """The ids of `dataset_ids` that have a definition, read without renewing or touching
-        anything (`existing_definitions`). Raises whatever the store raises."""
-        return await asyncio.to_thread(self._exist, dataset_ids)
 
     async def aclose(self) -> None:
         with self._borrowing:

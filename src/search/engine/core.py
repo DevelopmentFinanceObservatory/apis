@@ -105,7 +105,7 @@ from search.engine.assemble import (
     build_no_data_part,
     skills_index_unavailable_warning,
 )
-from search.engine.definition_rows import DefinitionWriter, definitions_first, vetted_offers
+from search.engine.definition_rows import DefinitionWriter, definitions_first
 from search.engine.entry import dataset_resubmit, parsed, raw_text
 from search.engine.entry.params import EntryParams
 from search.engine.envelope import (
@@ -1139,7 +1139,6 @@ async def resolve_async(
     """
     response: ResolveResponse | None = None
     timed_out: bool = False
-    request = await vetted_offers(request, definition_rows)
     events = resolve_events(
         request,
         graph=graph,

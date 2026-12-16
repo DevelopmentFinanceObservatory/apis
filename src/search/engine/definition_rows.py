@@ -9,7 +9,10 @@ whose definition no event contains. At identity version 2 those bytes are the pu
 `/v2` reads. Before it passes an event on, it lists the `spec_` ids in the event's `DatasetRef`
 fields (`dataset_ref.dataset_refs`) that the request has not settled yet, and writes the
 definitions the run minted for them in one statement. Free text, such as the question the
-answer echoes, names no dataset.
+answer echoes, names no dataset. An id in an `OfferedRef` field (`PartOrigin.offers`), which a
+client posts and the answer carries back as posted, is named only when the run minted it, so
+a posted id the run did not mint passes through unchecked and decides the click that posts it
+(`sources.wire.keeps_origin`).
 
 An id the run named without minting it, such as one a cached answer or a posted entry
 contains, passes one batched read (`DefinitionWriter.confirm`): registered, or with an
@@ -35,14 +38,8 @@ from typing import TYPE_CHECKING, Protocol
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_apis.search.models.doors.request import (
-    DatasetResubmitInput,
-    ResolveRequest,
-    ResubmitIdentityEntry,
-    ResubmitPlaceholderEntry,
-)
 from dfo_apis.search.models.spec.spec_id import Minted, collecting_definitions
-from dfo_apis.search.models.terms.dataset_ref import dataset_refs
+from dfo_apis.search.models.terms.dataset_ref import dataset_refs, offered_refs
 from dfo_apis.search.runtime.errors import EngineInfraError
 from search.engine.events import Event, SentenceEvent
 
@@ -67,8 +64,6 @@ class DefinitionWriter(Protocol):
 
     async def confirm(self, dataset_ids: Collection[str]) -> set[str]: ...
 
-    async def exist(self, dataset_ids: Collection[str]) -> set[str]: ...
-
 
 class DefinitionRowsUnavailable(EngineInfraError):
     """The definition rows of an answer could not be stored, so the answer is not sent."""
@@ -92,6 +87,7 @@ async def _store(
     named: set[str] = set()
     for event in events:
         named |= dataset_refs(event)
+        named |= offered_refs(event) & minted.keys()
     pending = named - settled
     if not pending:
         return
@@ -107,51 +103,6 @@ async def _store(
         logger.error("definition_row_missing spec_ids=%s", ",".join(unknown))
         raise DefinitionRowsUnavailable("the answer names a dataset with no definition")
     settled |= pending
-
-
-async def vetted_offers(request: ResolveRequest, writer: DefinitionWriter | None) -> ResolveRequest:
-    """`request` with each posted origin's offers (`PartOrigin.offers`) cut to the ids that have a
-    definition row, read in one batch without renewing anything (`DefinitionWriter.exist`). A posted id is untrusted:
-    one with no row, such as a client's own or one whose row expired, would be named by the
-    answer with nothing to build it from, so it is left out and the count logged. Without a
-    writer, or for a request that is not a dataset_resubmit, `request` is returned as it is.
-
-    Raises:
-        DefinitionRowsUnavailable: The read failed.
-    """
-    if writer is None or not isinstance(request.input, DatasetResubmitInput):
-        return request
-    entries = request.input.entries
-    origins = [
-        entry.origin
-        for entry in entries
-        if isinstance(entry, ResubmitIdentityEntry | ResubmitPlaceholderEntry)
-        and entry.origin is not None
-    ]
-    posted = {offer for origin in origins for offer in origin.offers}
-    if not posted:
-        return request
-    try:
-        confirmed = await writer.exist(posted)
-    except Exception as exc:
-        raise DefinitionRowsUnavailable(
-            "reading the definition rows of posted offers failed"
-        ) from exc
-    if dropped := posted - confirmed:
-        logger.warning("posted_offers_without_definition count=%d", len(dropped))
-    else:
-        return request
-
-    cut_entries = [
-        entry.model_copy(update={"origin": entry.origin.with_offers_cut(confirmed)})
-        if isinstance(entry, ResubmitIdentityEntry | ResubmitPlaceholderEntry)
-        and entry.origin is not None
-        else entry
-        for entry in entries
-    ]
-    return request.model_copy(
-        update={"input": request.input.model_copy(update={"entries": cut_entries})}
-    )
 
 
 async def definitions_first(

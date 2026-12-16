@@ -727,7 +727,7 @@ def keeps_origin(origin: PartOrigin, identity: BaseIdentity) -> bool:
     offer. Nothing is minted, so the decision reads only what the request posts."""
     answered = {identity_spec_id(identity), identity_spec_id(_unpinned(identity))}
     own = {identity_spec_id(origin.identity), identity_spec_id(_unpinned(origin.identity))}
-    return not answered.isdisjoint(own | set(origin.posted_offers))
+    return not answered.isdisjoint(own | set(origin.offers))
 
 
 def _unpinned(identity: BaseIdentity) -> BaseIdentity:

@@ -201,7 +201,6 @@ from search.engine.definition_rows import (
     DefinitionWriter,
     definition_rows_enabled,
     definitions_first,
-    vetted_offers,
 )
 from search.engine.deps import (
     SEARCH_DEPS_SLOT,
@@ -684,19 +683,9 @@ async def resolve(
 
         # Constructing the async generator binds this request's clients. No work
         # starts until the producer advances it after the optional first frame.
-        async def vetted_stream() -> AsyncGenerator[Event]:
-            # The posted offers are read inside the stream, so a stalled read is bound by the
-            # hard deadline and logged with the request, as the buffered path's is.
-            vetted = await vetted_offers(body, deps.definition_rows)
-            async with aclosing(
-                resolve_events(
-                    vetted, stream_slot_options=True, budget=budget, record=record, **pipeline_deps
-                )
-            ) as events:
-                async for event in events:
-                    yield event
-
-        stream = vetted_stream()
+        stream = resolve_events(
+            body, stream_slot_options=True, budget=budget, record=record, **pipeline_deps
+        )
         if deps.definition_rows is not None:
             stream = definitions_first(stream, deps.definition_rows)
 
