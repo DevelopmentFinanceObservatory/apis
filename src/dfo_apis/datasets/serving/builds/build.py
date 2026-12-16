@@ -16,7 +16,7 @@ whose failure fails the attempt retryable, writes the attempt's files
 (`files.write_version_files`), where a name a takedown's tombstone took stops the build as
 withdrawn (`publication.fenced_withdrawal`), takes the preview rows, describes
 the build as v1 describes a version (`facts.describe_build`) and computes the version's facts
-(`facts.version_facts`). It returns a `BuiltVersion`, which holds no frame, so the frame is
+(`facts.version_facts`). It returns a `BuiltVersion`, which has no frame, so the frame is
 freed before the reservation's bytes go back to the ledger. Publication then runs on that
 value alone: `publication.refuse_withdrawn` for a withdrawn `cv_`, else
 `publication.publish_version` with the v1 manifest facts the description gives, encoded as
@@ -383,7 +383,7 @@ def _build_version(
     """Every step of `build_and_publish` that reads the frame, run under its reservation:
     materialise, cut the party totals, mint the `cv_`, refuse a withdrawn one, read the labels,
     write the files, take the preview, describe the build and compute its facts. The
-    `BuiltVersion` it returns holds no frame, so the frame is freed before the reservation's
+    `BuiltVersion` it returns has no frame, so the frame is freed before the reservation's
     bytes go back to the ledger."""
     serve = serve_deps(deps)
     materialised = materialise_definition(

@@ -24,7 +24,7 @@ the slot holds of that frame (its check's frame, else its card's) for the card's
 (`pins.pin` with the component holder), under the slot's lock, so the card keeps its frame as
 it does when a share is written with the setting off. A pin that fails counts as a failure and
 leaves the slot's `hold` rows as they were, for the next run. The frame store that pins is
-built at the first slot that holds a version to pin, so a run that finds none, as every run
+built at the first slot that has a version to pin, so a run that finds none, as every run
 does once the setting has been off for one, reads no Presentation settings and opens no graph
 client.
 
@@ -136,9 +136,9 @@ def _live_frames(presentation: DatasetStore) -> dict[tuple[str, int], LiveShareF
 def _pin_for_component(
     frame: LiveShareFrame, *, deps: SlotDeps, pins: Callable[[], ComponentPins]
 ) -> None:
-    """Pin, for the card's component, each version of `frame` the slot holds: its check's
+    """Pin, for the card's component, each version of `frame` the slot has: its check's
     frame and its card's, through the frame store `pins` returns, called only when the slot
-    holds one. Runs under the slot's lock, released before the settle takes it."""
+    has one. Runs under the slot's lock, released before the settle takes it."""
     holder = slot_holder(frame.share_id, frame.slot)
     card = FrameRef(spec_id=frame.spec_id, content_version=frame.content_version)
     refs = dict.fromkeys(ref for ref in (frame.checked, card) if ref is not None)
@@ -183,8 +183,8 @@ def run_reconcile_slot_holds(
     """Settle every slot, then build the stale datasets live shares keep, by the steps of the
     module docstring. `copies` copies a kept version to the pinned bucket, `presentation`
     is Presentation's database, and `pins` returns the frame store that pins a slot's frame for
-    its card's component while the setting is off, called only for a slot that holds a version
-    to pin; `None` is for a run with the setting on.
+    its card's component while the setting is off, called only for a slot that has a version
+    to pin. `None` is for a run with the setting on.
 
     Raises:
         ValueError: the setting is off and `pins` is `None`.
@@ -282,7 +282,7 @@ def reconcile_slot_holds_command() -> int:
     presentation = LiveDatasetStore(connections=presentation_shared_pool())
     # With the setting off a slot's frame is pinned for its component, through a frame store
     # that spends no limit or budget: the frame was paid for when the slot kept it.
-    # It is built at the first slot that holds a version to pin, and once per command.
+    # It is built at the first slot that has a version to pin, and once per command.
     live: LiveFrames | None = None
 
     def frame_store() -> ComponentPins:

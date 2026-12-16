@@ -206,7 +206,7 @@ class GraphGeneration:
     ) -> RegistrationHandle:
         """Only bounded caches keyed and prepared by catalogue build may survive its swap.
         `after_release_serve` defers a release-driven clear until the new release serves, for a
-        clear that starts a reload binding the served release; a token change clears it at
+        clear that starts a reload binding the served release. A token change clears it at
         once."""
         handle = self._registry.register(
             name,
