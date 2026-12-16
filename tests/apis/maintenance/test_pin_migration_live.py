@@ -553,6 +553,38 @@ def test_a_takedown_of_a_migrated_version_revokes_its_old_pair(store, tmp_path: 
     assert (rerun.already, rerun.revoked) == ([kept], [])
 
 
+def test_a_takedown_between_registration_and_placement_answers_withdrawn(
+    store, tmp_path: Path, monkeypatch
+):
+    """A built version past its expiry is kept in place. The takedown lands after the kept
+    names are registered and before they are written: its tombstones take the names, the
+    create-only write meets one, and the pin is `withdrawn` with no hold written."""
+    rig = _rig(store, tmp_path)
+    _, kept = _pin(store, rig, target=rig.dataset)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
+        kept,
+    )
+    buckets = {Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned}
+    place = pin_migration.place_kept_files
+
+    def taken_down_first(*args, **kwargs):
+        take_down(store, buckets, version_id=kept, reason="licence", withdrawn_by="test")
+        return place(*args, **kwargs)
+
+    monkeypatch.setattr(pin_migration, "place_kept_files", taken_down_first)
+
+    migration = _migrate(store, rig)
+
+    assert _counts(migration) == {"withdrawn": 1}
+    assert migration.failed == 0
+    assert rig.files.pinned.live_names(f"{kept}/") == []
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+        assert v2.live_holds(tx, kept) == []
+    assert version is not None and version.kept_at is None
+
+
 def test_recover_names_a_revoked_pair_whose_kept_version_is_not_withdrawn(
     store, tmp_path: Path, monkeypatch
 ):

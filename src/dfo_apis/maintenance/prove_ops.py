@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -34,6 +35,8 @@ from dfo_data_tools.indexes.binding.release import bound_served_release, current
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.release.serving.service import get_release_service
+
+logger = logging.getLogger(__name__)
 
 _REFERENCES = TypeAdapter(list[Reference])
 
@@ -91,8 +94,10 @@ def prove_ops_command(*, snapshot: Path, dry_run: bool) -> int:
     "references"}`, `release` being the snapshot's), whose entries `scripts/identity_pilot.py`
     merges into its report, and writes one `datasets_ops_proved` line with the count of each
     outcome. `--dry-run` runs check 1 alone, writes nothing, and writes the counts on one
-    `datasets_ops_counted` line. Exits 1 for a snapshot it cannot read or identity version 2
-    off."""
+    `datasets_ops_counted` line. A recipe the runner or the grouping refuses is an unproven
+    outcome (`ops_proof.ProofReason`). Exits 1 for a snapshot it cannot read, identity version 2
+    off, or any other failure of the run, with one `datasets_maintenance_failed` line and no
+    report."""
     try:
         data = snapshot.read_bytes()
         rehearsed, references = ops_references(data)
@@ -127,6 +132,15 @@ def prove_ops_command(*, snapshot: Path, dry_run: bool) -> int:
                 rules=enabled_rules(),
             )
             outcomes = prove_ops(prover, references)
+    except Exception as exc:
+        logger.exception("proving the ops_ references failed")
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="prove-ops",
+            error=f"{type(exc).__name__}: {exc}",
+        )
+        return 1
     finally:
         close_shared_pool()
     sys.stdout.write(

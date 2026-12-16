@@ -1353,7 +1353,7 @@
       "name": "rebuild",
       "in": "query",
       "required": false,
-      "description": "Rebuild this version. The window end and relative periods resolve as the version recorded them, so unchanged upstream data return the same cv_. Without rebuild they resolve at build time. A version whose row is gone answers 404 dataset_unknown. The next of 410 version_expired is this request. A rebuilt version never becomes the dataset's newest by being built, and the rebuild leaves checked_at and the stale mark as they are. A rebuild that returns another cv_ answers with requested, rows_changed and changed beside the new version's facts.",
+      "description": "Rebuild this version. The window end and relative periods resolve as the version recorded them, so unchanged upstream data return the same cv_. Without rebuild they resolve at build time. A version whose row is gone answers 404 dataset_unknown. The next of 410 version_expired is this request. A rebuilt version never becomes the dataset's newest by being built, and the rebuild leaves checked_at and the stale mark as they are. A rebuild of an expired version that returns the same cv_ rewrites its facts and files together, and built_at is the rebuild's time. A rebuild that returns another cv_ answers with requested, rows_changed and changed beside the new version's facts.",
       "schema": {
        "$ref": "#/components/schemas/VersionId"
       }

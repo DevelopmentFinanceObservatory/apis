@@ -22,7 +22,9 @@ Two checks follow, and both must pass:
 `prove_ops` runs both over the stored recipes of a set of `ops_` ids and stores a proof per
 normal form, registering the proven definition first, since a proof names a registered
 dataset. It builds nothing and publishes nothing. An `ops_` id is proven when every stored
-recipe of its frames is proven to one dataset.
+recipe of its frames is proven to one dataset. A recipe the runner or the grouping refuses
+(a root rendering it does not reproduce, a missing, unsettled or frozen root recipe, a sum that
+sums nothing, or a reshape refusal) is unproven with its reason, and the run goes on.
 """
 
 from __future__ import annotations
@@ -60,15 +62,23 @@ from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRequest,
     DerivedRoot,
     LocatedRoot,
+    RecipeFrozen,
+    RecipeNotMigrated,
     ResolvedRoot,
+    RootRecipeMissing,
+    RootRenderingUnreadable,
     RootSource,
 )
+from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
+from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
+from dfo_apis.datasets.wire.codes.materialise import CapabilityUnavailable
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.database import ops_proofs, v2_versions
 from dfo_apis.stores.database.ops_proofs import OpsProof, StoredRecipe
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
+from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 
 
 class ProofReason(StrEnum):
@@ -79,9 +89,35 @@ class ProofReason(StrEnum):
     INPUT_UNBUILT = "input_unbuilt"
     INPUT_UNREADABLE = "input_unreadable"
     RUN_REFUSED = "run_refused"
+    ROOT_RENDERING_UNREADABLE = "root_rendering_unreadable"
+    ROOT_RECIPE_MISSING = "root_recipe_missing"
+    RECIPE_NOT_MIGRATED = "recipe_not_migrated"
+    RECIPE_FROZEN = "recipe_frozen"
+    DEFINITION_NOT_BUILDABLE = "definition_not_buildable"
+    RESHAPE_REFUSED = "reshape_refused"
     ROWS_DIFFER = "rows_differ"
     TARGET_COLLIDED = "target_collided"
     SEVERAL_TARGETS = "several_targets"
+
+
+# The runner's and the grouping's refusals of one recipe, with the reason each leaves it
+# unproven. An engine refusal is `RUN_REFUSED`.
+_REFUSALS: dict[type[Exception], ProofReason] = {
+    RootRenderingUnreadable: ProofReason.ROOT_RENDERING_UNREADABLE,
+    RootRecipeMissing: ProofReason.ROOT_RECIPE_MISSING,
+    RecipeNotMigrated: ProofReason.RECIPE_NOT_MIGRATED,
+    RecipeFrozen: ProofReason.RECIPE_FROZEN,
+    DefinitionNotBuildable: ProofReason.DEFINITION_NOT_BUILDABLE,
+    RollupNotSummableError: ProofReason.RESHAPE_REFUSED,
+    ColumnUnknownError: ProofReason.RESHAPE_REFUSED,
+    QueryOptionsInvalid: ProofReason.RESHAPE_REFUSED,
+    CapabilityUnavailable: ProofReason.RESHAPE_REFUSED,
+}
+_REFUSED = tuple(_REFUSALS)
+
+
+def _refusal_reason(exc: Exception) -> ProofReason:
+    return next(reason for kind, reason in _REFUSALS.items() if isinstance(exc, kind))
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,6 +323,8 @@ class OpsProver:
             return Unproven(ProofReason.INPUT_UNREADABLE, at=at)
         except AnalysisRefused:
             return Unproven(ProofReason.RUN_REFUSED, at=at)
+        except _REFUSED as exc:
+            return Unproven(_refusal_reason(exc), at=at)
         if legacy != candidate:
             return Unproven(ProofReason.ROWS_DIFFER, at=at)
         dataset_id, _ = prepare_definition(definition, rules=self.rules)
@@ -340,6 +378,8 @@ class OpsProver:
                 columns = self._columns(head, lines, dataset_id)
             except InputUnreadable:
                 return Unproven(ProofReason.INPUT_UNREADABLE, at=at)
+            except _REFUSED as exc:
+                return Unproven(_refusal_reason(exc), at=at)
             roots[old] = MappedRoot(dataset_id=dataset_id, lines=lines, columns=columns)
             heads[dataset_id] = head.version_id
         return Inputs(roots=roots, heads=heads)

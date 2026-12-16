@@ -147,6 +147,11 @@ def _seed_versions(tx: Transaction) -> None:
         write_grants.register(tx, _VERSION, "working", [f"{_VERSION}/seed.csv"]),
         write_grants.WriteGrant,
     )
+    tx.execute(
+        "INSERT INTO datasets.memo (key_hash, kind, versions_hash, payload, datasets) "
+        "VALUES ('5eed', 'definition', '5eed', %s, %s)",
+        (b"{}", [_DATASET]),
+    )
 
 
 def _seed_jobs(store: LiveDatasetStore, jobs: ModuleType) -> None:

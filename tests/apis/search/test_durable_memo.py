@@ -510,6 +510,29 @@ def test_a_stamp_following_the_release_admits_the_memo_only_while_the_mixer_serv
         assert not rows.writes
 
 
+def test_a_mixer_read_older_than_one_poll_interval_admits_the_memo_after_an_awaited_poll():
+    """Requests more than a poll interval apart find an old read; the check polls the mixer and
+    waits for it."""
+    mixer = _Mixer("rev-a")
+    now = [0.0]
+    generation = GraphGeneration(source=mixer, release=_Release(), clock=lambda: now[0])
+    generation.refresh_now()
+    now[0] = 61.0
+    rows = Rows()
+    cache = ResponseCache()
+    cache.durable = Memo(rows)
+    llm = _SeededLLM(disagreeing=None, store=MemoryExtractionStore(max_bytes=1000000))
+    metrics = RequestMetrics()
+    token = current_metrics.set(metrics)
+    try:
+        run_resolve(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
+    finally:
+        current_metrics.reset(token)
+
+    assert metrics.fields.get("memo_result") == "miss"
+    assert rows.writes
+
+
 def test_a_mixer_change_under_an_unchanged_release_prevents_publication():
     mixer = _Mixer("rev-a")
     generation = _following_release(mixer)

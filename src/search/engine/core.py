@@ -126,7 +126,7 @@ from search.engine.resolve_trace import (
     part_specs,
     queue_resolve_trace,
 )
-from search.engine.response_cache_flow import CacheScope, PartMemoScope
+from search.engine.response_cache_flow import CacheScope, PartMemoScope, mixer_verified
 from search.engine.response_cache_memo import PartMemo
 from search.engine.sources.wire import with_entry
 
@@ -908,6 +908,13 @@ async def _resolve_pipeline_events(
             include_skills and skills_index is not None and skills_index.may_omit_published_skills
         ),
         studio_routing=studio_routing.key_document() if studio_routing is not None else None,
+        # Only a durable memo reads the check, which may await a mixer poll.
+        mixer_verified=(
+            response_cache is not None
+            and response_cache.durable is not None
+            and inp.kind == "raw_text"
+            and await mixer_verified(generation)
+        ),
     )
 
     params = EntryParams(

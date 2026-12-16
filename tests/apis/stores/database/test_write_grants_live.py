@@ -4,6 +4,7 @@ lock, so the names a withdrawn version can have are closed when the withdrawal c
 import os
 import threading
 from collections.abc import Callable, Iterator
+from datetime import timedelta
 
 import pytest
 
@@ -110,3 +111,22 @@ def test_a_derived_registration_is_found_by_its_input_and_refused_once_it_is_wit
 def test_a_name_outside_the_version_is_not_registered(store):
     with pytest.raises(ValueError, match="outside"), store.transaction() as tx:
         write_grants.register(tx, _BASE, "working", [f"{_DERIVED}/job_1.1/data.csv"])
+
+
+def test_renewing_a_stale_registration_as_the_runtime_role_registers_it_again(store):
+    derived_name = f"{_DERIVED}/job_2.1/data.csv"
+    with store.transaction() as tx:
+        write_grants.register(tx, _DERIVED, "working", [derived_name], inputs=[_BASE])
+        before = write_grants.earliest_registration(tx, _DERIVED, "working", [derived_name])
+    with store.transaction() as tx:
+        renewed = write_grants.renew_stale(
+            tx, _DERIVED, "working", [derived_name], older_than=timedelta(0)
+        )
+        after = write_grants.earliest_registration(tx, _DERIVED, "working", [derived_name])
+
+    assert renewed == [derived_name]
+    assert before is not None and after is not None and after > before
+    with store.transaction() as tx:
+        assert write_grants.registered_writes(tx, _DERIVED) == [
+            RegisteredWrite(_DERIVED, "working", derived_name, (_BASE,))
+        ]

@@ -515,6 +515,17 @@ def refresh_expired_version(tx: Transaction, version: Version) -> bool:
     return row is not None
 
 
+def set_unkept_expiry(tx: Transaction, version_id: str, expires_at: datetime) -> bool:
+    """Set the `expires_at` of the unkept row of `version_id`, and return whether it did. A
+    kept row stays as it was."""
+    row = tx.fetch_one(
+        "UPDATE datasets.v2_version SET expires_at = %s "
+        "WHERE id = %s AND kept_at IS NULL RETURNING id",
+        (expires_at, version_id),
+    )
+    return row is not None
+
+
 def complete_unbuilt_version(tx: Transaction, version: Version) -> bool:
     """Write the build `version` onto the row of the same `cv_` that no release built
     (`release` `None`, a version `admin migrate-pins` kept): every column the build wrote
@@ -796,6 +807,18 @@ def has_live_share_holds(tx: Transaction, dataset_id: str) -> bool:
         (dataset_id,),
     )
     return row is not None and bool(row["held"])
+
+
+def serves_cited(row: Version | None, *, withdrawn: bool, held: bool, now: datetime) -> bool:
+    """Whether `row`, the version a cited pair maps to, serves it at `now`, its objects aside:
+    the row exists with no withdrawal, and is kept with a live `hold` (`held`) or is not past
+    its `expires_at`. A kept row with no live `hold` past `expires_at` is one the expiry passes
+    mark and delete. The cited frames gate and backfill both judge a mapped pair by this rule."""
+    if row is None or withdrawn:
+        return False
+    if row.kept_at is not None and held:
+        return True
+    return row.expires_at is None or row.expires_at > now
 
 
 def live_holds(tx: Transaction, version_id: str) -> list[Hold]:

@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Literal, cast
 
 from dfo_apis.stores.database import v2_versions
@@ -140,6 +140,55 @@ def registered_writes(tx: Transaction, version_id: str) -> list[RegisteredWrite]
     ]
 
 
+def earliest_registration(
+    tx: Transaction, version_id: str, tier: WriteTier, names: Collection[str]
+) -> datetime | None:
+    """The earliest `registered_at` of `names` under `version_id` in `tier`, or `None` when
+    one of them has no registration. A writer registers a name before it creates the object,
+    and `renew_stale` moves the time only once the object under the name is deleted, so every
+    object under `names` was created at or after this."""
+    wanted = sorted(set(names))
+    row = tx.fetch_one(
+        "SELECT count(*) AS registered, min(registered_at) AS earliest "
+        "FROM datasets.version_write "
+        "WHERE version_id = %s AND tier = %s AND object_name = ANY (%s::text[])",
+        (version_id, tier, wanted),
+    )
+    if row is None or cast(int, row["registered"]) != len(wanted):
+        return None
+    return cast(datetime, row["earliest"])
+
+
+def renew_stale(
+    tx: Transaction,
+    version_id: str,
+    tier: WriteTier,
+    names: Collection[str],
+    *,
+    older_than: timedelta,
+) -> list[str]:
+    """Register again, at the database clock, each of `names` under `version_id` in `tier`
+    registered more than `older_than` ago, and return those names in order. Registrations are
+    inserted and deleted, never updated (`1017_v2_version_write.sql` revokes UPDATE from the
+    runtime role), so each stale row is deleted and inserted again with its inputs. The caller
+    has taken the version's advisory lock (`register`, in the same transaction) and deletes the
+    objects under the returned names before the transaction commits, so a later object under
+    one is created after its new `registered_at`."""
+    rows = tx.fetch_all(
+        "DELETE FROM datasets.version_write "
+        "WHERE version_id = %s AND tier = %s AND object_name = ANY (%s::text[]) "
+        "AND registered_at <= now() - %s::interval RETURNING object_name, inputs",
+        (version_id, tier, sorted(set(names)), older_than),
+    )
+    for row in rows:
+        tx.execute(
+            "INSERT INTO datasets.version_write (version_id, tier, object_name, inputs) "
+            "VALUES (%s, %s, %s, %s)",
+            (version_id, tier, row["object_name"], row["inputs"]),
+        )
+    return sorted(cast(str, row["object_name"]) for row in rows)
+
+
 # A registration, as `w`, no writer needs: its version has no row, neither it nor an input of it
 # is withdrawn, it was registered more than the statement's interval ago, and the attempt that
 # registered it lacks its job's claim. A build attempt's names sit under
@@ -192,8 +241,10 @@ __all__ = [
     "WriteNotGranted",
     "WriteTier",
     "delete_orphaned",
+    "earliest_registration",
     "lock_version_writes",
     "orphaned_versions",
     "register",
     "registered_writes",
+    "renew_stale",
 ]

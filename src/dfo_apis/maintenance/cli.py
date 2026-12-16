@@ -129,33 +129,32 @@ runtime database settings and Presentation's database settings.
 [--dry-run]` runs by hand, after `admin migrate-pins`, with identity version 2 on
 (`dfo_apis.maintenance.cited_frames`). It first reads `ai`'s conversation export `NAME` from
 `BUCKET` and refuses it, with exit 1, when its bytes do not hash to `HEX`, its header's pair
-count differs from its lines, or it was generated more than 24 hours ago. For each live
-pin whose canonical frame is missing from the pinned bucket, it reads the frame `ai`'s frame
-bucket `BUCKET` keeps under the same pair, checks that its rows mint the old `cv_`, writes their
-canonical Parquet and CSV to the pinned bucket under `{cv}/kept/`, and keeps them as `migrate-pins`
-would: the version row with a file job for its xlsx and its bundle, a `hold` row for each holder
-and a `pinned_version_map` row, in one transaction. It writes one `datasets_cited_frame_skipped`
-`WARNING` line per frame it cannot keep, with its outcome and evidence, and a frame whose backfill
-raises is logged and counted as `error` while the run goes on. It writes one
-`datasets_cited_frames_backfilled` line with the count of each outcome, then judges each pair a
-card head or live share slot names that no pin does. Each export pair no kept pin covers that
-the API can serve today is imported: its canonical Parquet and CSV go to the working bucket
-under `{cv}/kept/`, and one transaction writes an unkept version row expiring in 30 days, its
-file jobs and a `pinned_version_map` row, so a later chart write keeps it. A pair only a card's
-write requested, one apis never served and one that aged out are counted and excluded. It
-exits 1 while any pair is unresolved:
-missing objects, unproven rows, a map conflict, a pin `migrate-pins` has not kept, a failed keep,
-an error, or a referenced pair with no pin, map row or v2 version. A pair whose keyed v2 read
-fails stops the run with exit 1, naming the pair. `--dry-run` writes nothing and counts the same outcomes, and a rerun writes
-nothing for a kept frame. It reads `BUCKET` and writes nothing to it, so its identity needs object
+count differs from its lines, or it was generated more than 24 hours ago. It then classes each
+pair of live pins, live references (card heads and live share slots) and the export as
+`admin cited-frames-gate` does, acts on each pair it can repair, and classes that pair again.
+A pair a live holder's pin cites is kept from the frame `ai`'s frame bucket `BUCKET` keeps
+under the same pair once its rows mint the old `cv_`: its canonical Parquet and CSV go to the
+pinned bucket under `{cv}/kept/`, and it is kept as `migrate-pins` would, with the version row,
+a file job for its xlsx and its bundle, a `hold` row for each holder and a `pinned_version_map`
+row, in one transaction. Any other pair with no servable version is imported: its canonical
+Parquet and CSV go to the working bucket under `{cv}/kept/`, and one transaction writes an
+unkept version row expiring in 30 days, its file jobs and a `pinned_version_map` row, so a
+later chart write keeps it. It writes one `datasets_cited_frame_skipped` `WARNING` line per
+pair whose final class fails the gate or whose action was refused, with the action, the class
+and the evidence, then one `datasets_cited_frames_backfilled` line with the count of each
+class and each action. An action that raises is logged and reported as `error` while the run
+goes on. It exits 1 when any final class fails the gate or any action raised. `--dry-run`
+writes nothing and names the action each pair would take, and a rerun writes nothing for a
+pair that passes. It reads `BUCKET` and writes nothing to it, so its identity needs object
 read on that bucket.
 
 `admin cited-frames-gate --ai-bucket BUCKET --conversation-export NAME --sha256 HEX` runs by
 hand after `admin backfill-cited-frames`, before the cutover (`dfo_apis.maintenance.cited_gate`).
 It writes nothing. It refuses the export as the backfill does, then classes every pair of live
 pins, live references and the export: `kept`, `imported` or `v2_version` pass; `derived_frame`,
-`revoked`, `dataset_unmapped`, `aged_out`, `holder_gone`, `requested_only` and `never_served` are
-excluded by rule. Any other class fails. It writes one `datasets_cited_frame_failing` `WARNING`
+`revoked`, `dataset_unmapped` and `holder_gone` are excluded by rule, and so are
+`requested_only`, `never_served` and `aged_out` when only the export lists the pair. Any other
+class fails. It writes one `datasets_cited_frame_failing` `WARNING`
 line per failing pair, then one `datasets_cited_frames_gate` line with the count of each class
 and the passed, excluded and failed totals. It exits 1 when an input cannot be read, or when any
 pair fails or could not be judged, and 0 only with every pair passing or excluded. It reads the
