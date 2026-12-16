@@ -1679,6 +1679,38 @@ def _queue_of(rig: _Rig, job_id: str) -> str:
     return dict(zip(ids, rig.tasks.queues, strict=True))[job_id]
 
 
+@pytest.mark.parametrize("kept", [False, True], ids=["working", "kept"])
+@pytest.mark.parametrize("file_format", ["xlsx", "bundle"])
+def test_a_prepared_file_whose_object_is_gone_is_prepared_again(store, tmp_path, kept, file_format):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    _run_file_jobs(rig, cv)
+    if kept:
+        _keep_by_hand(store, rig, cv)
+    recorded = _version(store, cv).files[file_format]
+    tier = rig.files.pinned if kept else rig.files.objects
+    (tier.root / recorded.object_name).unlink()
+
+    gone = _data(rig, cv, file_format)
+
+    assert (gone.status_code, gone.json()["cause"]) == (503, "file_pending")
+    assert file_format not in _version(store, cv).files
+    recovered = recover_jobs(job_store=rig.runtime.job_store, task_client=rig.tasks)
+    assert recovered.inserted == 1
+    job_id, state = _newest_file_job(cv, file_format)
+    assert state == "pending"
+    job = rig.runtime.job_store.claim(job_id, submission_count=0)
+    assert job is not None
+    v2_jobs.run_file_job(
+        job=job,
+        job_store=rig.runtime.job_store,
+        deps=rig.deps,
+        services=rig.runtime.build_services,
+    )
+    assert _data(rig, cv, file_format).status_code == 302
+    assert _version(store, cv).files[file_format].object_name != recorded.object_name
+
+
 def test_route_11_writes_no_file_job(store, tmp_path):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]

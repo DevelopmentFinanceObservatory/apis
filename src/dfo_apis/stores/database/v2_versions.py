@@ -584,6 +584,21 @@ def record_file(
     return row is not None
 
 
+def forget_file(
+    tx: Transaction, *, version_id: str, file_format: FileFormat, file: RecordedFile
+) -> bool:
+    """Remove `file` from the version's `files` when it is still the recorded `file_format`
+    file, a file prepared after publication whose object the bucket lost, so a file job
+    records the file again (`record_file`). Return whether it did. A version that records
+    another file under `file_format` keeps it."""
+    row = tx.fetch_one(
+        "UPDATE datasets.v2_version SET files = files - %s "
+        "WHERE id = %s AND files -> %s ->> 'object' = %s RETURNING id",
+        (file_format, version_id, file_format, file.object_name),
+    )
+    return row is not None
+
+
 def lock_input_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
     """Lock the rows of the input versions a derived build recorded, `FOR SHARE`, until the
     transaction ends, and return the ids that have a row. Takedown locks the same rows `FOR
