@@ -2,10 +2,12 @@
 parsed-door cases and the re-asks the contract's recorded client scenarios hold."""
 
 import json
-from collections.abc import Iterator
+import random
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
+import jsonschema
 import pytest
 
 from dfo_apis.search.models.doors.request import (
@@ -17,6 +19,7 @@ from dfo_apis.search.models.doors.request import (
 )
 from dfo_apis.search.models.spec.scope import ChoiceOrigin
 from dfo_apis.search.reading.words.role_text import party_for_text
+from dfo_apis.v2 import contract
 from dfo_apis.v2.answer.request_map import (
     ENTITY_FIELDS,
     INPUT_FIELDS,
@@ -327,3 +330,139 @@ def test_an_entry_off_its_axis_refuses_at_the_context_member() -> None:
     with pytest.raises(RequestInvalid) as raised:
         to_resolve_request({"parts": [{"text": "aid"}], "context": {"carried_entries": [entry]}})
     assert raised.value.pointer == "/context/carried_entries/0"
+
+
+# ---------------------------------------------------------------- schema-valid bodies
+
+_CONTRACT = contract.document()
+_ANSWER_REQUEST = jsonschema.Draft202012Validator(
+    {**_CONTRACT, "$ref": "#/components/schemas/AnswerRequest"}
+)
+_CHARS = "aZ09 -/:.é"
+_EDGE_CHARS = ("\u00a0", "\n", "\u2028", "\x7f", " ")
+_PATTERN_SAMPLES = {
+    "^(sector|region|measure_basis|provider|donor|recipient):[A-Za-z0-9_+]+$": [
+        f"{axis}:{value}"
+        for axis in ("sector", "region", "measure_basis", "provider", "donor", "recipient")
+        for value in ("net", "a_1+")
+    ]
+}
+"""Strings for a pattern random text does not match. Text under any other pattern is
+drawn as usual, and the body's validation drops what the pattern refuses."""
+
+
+def _resolve(schema: Mapping[str, Any]) -> Mapping[str, Any]:
+    while "$ref" in schema:
+        target: Any = _CONTRACT
+        for step in schema["$ref"].removeprefix("#/").split("/"):
+            target = target[step]
+        schema = {**target, **{k: v for k, v in schema.items() if k != "$ref"}}
+    return schema
+
+
+def _string(schema: Mapping[str, Any], rng: random.Random) -> str:
+    if (samples := _PATTERN_SAMPLES.get(schema.get("pattern", ""))) is not None:
+        return rng.choice(samples)
+    low = schema.get("minLength", 0)
+    high = schema.get("maxLength", 300)
+    length = rng.choice([low, max(low, 1), high, rng.randint(low, high)])
+    text = "".join(rng.choice(_CHARS) for _ in range(length))
+    if text and rng.random() < 0.3:
+        at = rng.randrange(len(text))
+        text = text[:at] + rng.choice(_EDGE_CHARS) + text[at + 1 :]
+    if text and rng.random() < 0.1:
+        text = " " * len(text)
+    return text
+
+
+def _any_json(rng: random.Random) -> Any:
+    return rng.choice([2050, "2050", {"year": 2050}, [2050], None, True, 1.5])
+
+
+def _sample(schema: Mapping[str, Any], rng: random.Random) -> Any:
+    """A value the schema likely accepts, with bounds at their edges. Keywords that relate
+    members (`not`, `anyOf` beside properties, `if`) are left to the caller's validation."""
+    schema = _resolve(schema)
+    if "const" in schema:
+        return schema["const"]
+    if "enum" in schema:
+        return rng.choice(schema["enum"])
+    if "oneOf" in schema and "type" not in schema:
+        return _sample(rng.choice(schema["oneOf"]), rng)
+    kind = schema.get("type")
+    if kind == "object":
+        properties = schema.get("properties", {})
+        required = set(schema.get("required", ()))
+        return {
+            name: _sample(member, rng)
+            for name, member in properties.items()
+            if name in required or rng.random() < 0.5
+        }
+    if kind == "array":
+        low = schema.get("minItems", 0)
+        high = min(schema.get("maxItems", 3), 3) if rng.random() < 0.8 else schema["maxItems"]
+        return [_sample(schema["items"], rng) for _ in range(rng.randint(low, max(low, high)))]
+    if kind == "string":
+        return _string(schema, rng)
+    if kind == "integer":
+        low, high = schema.get("minimum", -5), schema.get("maximum", 3000)
+        return rng.choice([low, high, rng.randint(low, high)])
+    if kind == "boolean":
+        return rng.random() < 0.5
+    if kind is None and not schema.keys() - {"description", "x-provisional", "x-note"}:
+        return _any_json(rng)
+    raise AssertionError(f"the generator cannot sample {dict(schema)}")
+
+
+def _schema_valid_bodies(count: int) -> Iterator[dict[str, Any]]:
+    """`count` route 4 parts and question bodies the contract's `AnswerRequest` accepts, from a
+    fixed seed. Entity and source texts are numbered within a part, so two rows never share
+    words: one name under two texts is a rule between rows (`ParsedEntity.name`), which the
+    schema does not state."""
+    rng = random.Random(856)
+    branches = _resolve(_CONTRACT["components"]["schemas"]["AnswerRequest"])["oneOf"]
+    made = tried = 0
+    while made < count:
+        tried += 1
+        assert tried < count * 50, "the generator makes too few schema-valid bodies"
+        body = _sample(branches[0 if rng.random() < 0.1 else 1], rng)
+        for part in body.get("parts", ()):
+            for i, row in enumerate(part.get("entities", ())):
+                row["text"] = f"{i}{row['text']}"[:128]
+                if "name" in row:
+                    row["name"] = f"{i}{row['name']}"[:128]
+        if _ANSWER_REQUEST.is_valid(body):
+            made += 1
+            yield body
+
+
+def test_a_schema_valid_body_maps_without_a_refusal() -> None:
+    """Every body the advertised schema accepts reaches the engine: the mapper refuses only
+    what the schema refuses, so a client generated from the contract never meets a 400."""
+    refused = []
+    for body in _schema_valid_bodies(1000):
+        try:
+            to_resolve_request(body)
+        except RequestInvalid as exc:
+            refused.append((exc.pointer, str(exc), body))
+    assert not refused, refused[:3]
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        {"text": "aid", "sources": [{"text": "S" * 121}]},
+        {"text": "aid", "steps": [{"verb": "tabulate", "phrase": "tabulate it"}]},
+        {
+            "text": "aid",
+            "steps": [{"verb": "forecast", "phrase": "to 2050", "period": {"y": 2050}}],
+        },
+        {"text": "aid", "steps": [{"verb": "rank", "phrase": "top 5", "period": 2050}]},
+    ],
+    ids=["source_121", "verb", "period_object", "period_off_forecast"],
+)
+def test_the_schema_refuses_what_the_mapper_refuses(part: dict[str, Any]) -> None:
+    body = {"parts": [part]}
+    assert not _ANSWER_REQUEST.is_valid(body)
+    with pytest.raises(RequestInvalid):
+        to_resolve_request(body)
