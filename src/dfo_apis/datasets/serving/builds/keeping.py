@@ -5,8 +5,9 @@ replaced version (`VersionWithdrawn`) and a version past its `expires_at` (`Vers
 and inserts the holder's `hold` row. Then every object the
 version's `files` names is copied from the working bucket to the pinned bucket under the same
 name, create-only (`NamedCopies.copy`), so a repeat finds each copy and moves no bytes. A last
-transaction sets `kept_at` and, while a `hold` row is live, clears `expires_at` and `released_at`
-(`v2_versions.mark_kept`). The keep is acknowledged only when `keep` returns, after the objects
+transaction sets `kept_at`, clears `delete_marked_at`, so a keep placed between the two passes
+of the pinned delete wins (`expiry`), and, while a `hold` row is live, clears `expires_at` and
+`released_at` (`v2_versions.mark_kept`). The keep is acknowledged only when `keep` returns, after the objects
 are in the pinned bucket and `kept_at` is set. A version kept before skips the copy.
 The first transaction pays for the keep through its caller's `spend` (the pin budgets, through
 `retention_admission.spend_keep_units`) when it inserts the holder's `hold` row on a version with

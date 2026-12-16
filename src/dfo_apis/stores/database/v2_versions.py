@@ -350,16 +350,19 @@ def lock_version(tx: Transaction, version_id: str) -> LockedVersion:
 def refresh_expired_version(tx: Transaction, version: Version) -> bool:
     """Rewrite a version that expired at or before `version.built_at` with every column the
     new build wrote (`_BUILD_COLUMNS`): its files, facts, release, reads, window, periods,
-    inputs, manifest, `built_at` and `expires_at`, and clear its `kept_at`, `released_at` and
-    `delete_marked_at`, since the new files are unkept working objects. Return whether it did.
-    An unexpired version and a kept or cited one, which has no `expires_at`, stay as they were.
-    The caller replaces the version's sources with the same build's
-    (`record_version_sources`)."""
+    inputs, manifest, `built_at` and `expires_at`, and clear its `kept_at` and `released_at`,
+    since the new files are unkept working objects. A version kept before still has its old
+    build's copies in the pinned bucket, which no row names any more, so it gets a
+    `delete_marked_at` if it had none, and the delete of marked versions removes them unless a
+    keep clears the mark first. Return whether it did. An unexpired version and a kept or
+    cited one, which has no `expires_at`, stay as they were. The caller replaces the version's
+    sources with the same build's (`record_version_sources`)."""
     values = _build_values(version)
     row = tx.fetch_one(
         f"UPDATE datasets.v2_version SET ({_BUILD_COLUMNS}) = "
         f"ROW({', '.join(['%s'] * len(values))}), "
-        "kept_at = NULL, released_at = NULL, delete_marked_at = NULL "
+        "kept_at = NULL, released_at = NULL, "
+        "delete_marked_at = COALESCE(delete_marked_at, CASE WHEN kept_at IS NOT NULL THEN now() END) "
         "WHERE id = %s AND expires_at IS NOT NULL AND expires_at <= %s RETURNING id",
         (*values, version.version_id, version.built_at),
     )
@@ -643,12 +646,14 @@ _LIVE_HOLD = (
 
 
 def mark_kept(tx: Transaction, version_id: str) -> bool:
-    """Set the version's `kept_at` to now, keeping an earlier instant, and, while the version
-    has a live `hold` row, clear its `expires_at` and `released_at`. Return whether the version
+    """Set the version's `kept_at` to now, keeping an earlier instant, clear its
+    `delete_marked_at`, since its pinned objects are wanted again, and, while the version has a
+    live `hold` row, clear its `expires_at` and `released_at`. Return whether the version
     exists. The caller locks the version row first (`lock_version`), so the `hold` check reads
     after every release that committed before the lock."""
     row = tx.fetch_one(
         "UPDATE datasets.v2_version v SET kept_at = COALESCE(v.kept_at, now()), "
+        "delete_marked_at = NULL, "
         f"expires_at = CASE WHEN {_LIVE_HOLD} THEN NULL ELSE v.expires_at END, "
         f"released_at = CASE WHEN {_LIVE_HOLD} THEN NULL ELSE v.released_at END "
         "WHERE v.id = %s RETURNING v.id",
@@ -702,3 +707,163 @@ def unkept_versions(tx: Transaction, *, older_than: timedelta, limit: int) -> li
         (older_than, limit),
     )
     return [cast(str, row["version_id"]) for row in rows]
+
+
+def touch_dataset(tx: Transaction, dataset_id: str, *, throttle: timedelta) -> bool:
+    """Set the dataset's `last_used_at` to now when it is at least `throttle` old, in one
+    conditional statement, so a dataset used many times within `throttle` is written once.
+    Return whether it did. A dataset with no row stays without one."""
+    row = tx.fetch_one(
+        "UPDATE datasets.v2_dataset SET last_used_at = now() "
+        "WHERE dataset_id = %s AND last_used_at <= now() - %s::interval RETURNING dataset_id",
+        (dataset_id, throttle),
+    )
+    return row is not None
+
+
+_WITHDRAWN = "EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id)"
+
+
+def mark_expired_kept(tx: Transaction, *, limit: int) -> list[str]:
+    """Set `delete_marked_at` to now on up to `limit` versions whose pinned objects nothing
+    keeps: kept once, past `expires_at`, with no live `hold`, no mark and no withdrawal, the
+    earliest expiry first. Return their ids. A cited version has no `expires_at`, so it is never
+    marked, and a withdrawn version's objects are takedown's to delete. Rows another
+    transaction has locked are left for the next run."""
+    rows = tx.fetch_all(
+        "UPDATE datasets.v2_version SET delete_marked_at = now() WHERE id IN ("
+        "SELECT v.id FROM datasets.v2_version v "
+        "WHERE v.expires_at <= now() AND v.kept_at IS NOT NULL AND v.delete_marked_at IS NULL "
+        f"AND NOT {_LIVE_HOLD} AND NOT {_WITHDRAWN} "
+        "ORDER BY v.expires_at, v.id LIMIT %s FOR UPDATE SKIP LOCKED) RETURNING id",
+        (limit,),
+    )
+    return sorted(cast(str, row["id"]) for row in rows)
+
+
+# A marked version whose pinned objects may go: marked at least the given interval ago, not
+# cited and with no live `hold`. A keep clears the mark (`mark_kept`), so a keep placed after the
+# mark wins.
+_DELETABLE = (
+    f"v.delete_marked_at <= now() - %s::interval AND v.cited_at IS NULL AND NOT {_LIVE_HOLD}"
+)
+
+
+def deletable_marked(tx: Transaction, *, marked_before: timedelta, limit: int) -> list[str]:
+    """Up to `limit` versions whose pinned objects may be deleted (`_DELETABLE`), marked at
+    least `marked_before` ago, the oldest mark first."""
+    rows = tx.fetch_all(
+        f"SELECT v.id FROM datasets.v2_version v WHERE {_DELETABLE} "
+        "ORDER BY v.delete_marked_at, v.id LIMIT %s",
+        (marked_before, limit),
+    )
+    return [cast(str, row["id"]) for row in rows]
+
+
+def still_deletable(tx: Transaction, version_id: str, *, marked_before: timedelta) -> bool:
+    """Whether the version's pinned objects may still be deleted (`_DELETABLE`). The caller
+    locks the version row first (`lock_version`), so a keep that committed before the lock has
+    cleared the mark or placed a live `hold`, and one that comes later waits."""
+    row = tx.fetch_one(
+        f"SELECT 1 FROM datasets.v2_version v WHERE v.id = %s AND {_DELETABLE}",
+        (version_id, marked_before),
+    )
+    return row is not None
+
+
+def end_pinned(tx: Transaction, version_id: str) -> bool:
+    """Record that the version's pinned objects are deleted: clear its `kept_at` and
+    `delete_marked_at`, so its row stays as an unkept version's does. Return whether the
+    version exists. The caller locks the version row first."""
+    row = tx.fetch_one(
+        "UPDATE datasets.v2_version SET kept_at = NULL, delete_marked_at = NULL "
+        "WHERE id = %s RETURNING id",
+        (version_id,),
+    )
+    return row is not None
+
+
+# A stored derived definition whose dataset row stands names the dataset `d` or one of its
+# versions among its `inputs`: a dataset id, or a fixed input `{"dataset", "version"}`. The
+# registry stores each canonical definition under `identity` in `spec_definition`.
+_INPUT_OF_LIVE_DERIVE = (
+    "EXISTS (SELECT 1 FROM datasets.v2_dataset u "
+    "JOIN datasets.spec_definition s ON s.spec_id = u.dataset_id "
+    "CROSS JOIN LATERAL jsonb_each(s.definition -> 'identity' -> 'inputs') AS i(name, value) "
+    "WHERE i.value = to_jsonb(d.dataset_id) OR i.value ->> 'dataset' = d.dataset_id "
+    "OR i.value ->> 'version' IN "
+    "(SELECT v.id FROM datasets.v2_version v WHERE v.dataset_id = d.dataset_id))"
+)
+
+# A dataset whose definition may be deleted, with the dataset row as `d`: unused for the
+# given interval, with no version that keeps it, no id map row naming it or one of its
+# versions, no unexpired definition row in the memo (an answer named it), no v2 job row and no
+# live derived definition taking it as an input (`_INPUT_OF_LIVE_DERIVE`). A version keeps it
+# while it is kept, cited, marked (its pinned objects are not deleted yet) or has a `hold`,
+# unless it is withdrawn: takedown deleted a withdrawn version's objects, and its withdrawal row
+# answers for its `cv_` without the version row.
+_DEFINITION_UNUSED = (
+    "d.last_used_at < now() - %s::interval "
+    "AND NOT EXISTS (SELECT 1 FROM datasets.v2_version v WHERE v.dataset_id = d.dataset_id "
+    f"AND NOT {_WITHDRAWN} AND (v.kept_at IS NOT NULL OR v.cited_at IS NOT NULL "
+    f"OR v.delete_marked_at IS NOT NULL OR {_LIVE_HOLD})) "
+    "AND NOT EXISTS (SELECT 1 FROM datasets.id_map m WHERE m.new_id = d.dataset_id "
+    "OR m.new_id IN (SELECT v.id FROM datasets.v2_version v WHERE v.dataset_id = d.dataset_id)) "
+    "AND NOT EXISTS (SELECT 1 FROM datasets.memo m WHERE m.key_hash = d.dataset_id "
+    "AND m.kind = 'definition' AND m.expires_at > now()) "
+    "AND NOT EXISTS (SELECT 1 FROM datasets.operation o WHERE o.dataset = d.dataset_id "
+    "AND o.fingerprint IS NOT NULL) "
+    f"AND NOT {_INPUT_OF_LIVE_DERIVE}"
+)
+
+
+def unused_definitions(tx: Transaction, *, unused_for: str, limit: int) -> list[str]:
+    """Up to `limit` datasets whose definition may be deleted (`_DEFINITION_UNUSED`), unused for
+    `unused_for`, a Postgres interval, the longest unused first."""
+    rows = tx.fetch_all(
+        f"SELECT d.dataset_id FROM datasets.v2_dataset d WHERE {_DEFINITION_UNUSED} "
+        "ORDER BY d.last_used_at, d.dataset_id LIMIT %s",
+        (unused_for, limit),
+    )
+    return [cast(str, row["dataset_id"]) for row in rows]
+
+
+def delete_definition(tx: Transaction, dataset_id: str, *, unused_for: str) -> int | None:
+    """Delete the dataset row and its version rows, with their `hold` and `version_source`
+    rows, when the definition may still be deleted (`_DEFINITION_UNUSED`). Return how many
+    version rows went, or `None` when it stays. The registry row and the version rows'
+    withdrawals stay.
+
+    The version rows are locked before the dataset row, the order a keep, a release and
+    takedown take, so a keep that commits first is found and one that comes later does not find a
+    row."""
+    tx.fetch_all(
+        "SELECT id FROM datasets.v2_version WHERE dataset_id = %s ORDER BY id FOR UPDATE",
+        (dataset_id,),
+    )
+    tx.fetch_one(
+        "SELECT dataset_id FROM datasets.v2_dataset WHERE dataset_id = %s FOR UPDATE",
+        (dataset_id,),
+    )
+    found = tx.fetch_one(
+        f"SELECT d.dataset_id FROM datasets.v2_dataset d WHERE d.dataset_id = %s "
+        f"AND {_DEFINITION_UNUSED}",
+        (dataset_id, unused_for),
+    )
+    if found is None:
+        return None
+    tx.execute(
+        "UPDATE datasets.v2_dataset SET latest_version = NULL WHERE dataset_id = %s",
+        (dataset_id,),
+    )
+    for table in ("hold", "version_source"):
+        tx.execute(
+            f"DELETE FROM datasets.{table} WHERE version_id IN "
+            "(SELECT id FROM datasets.v2_version WHERE dataset_id = %s)",
+            (dataset_id,),
+        )
+    deleted = tx.fetch_all(
+        "DELETE FROM datasets.v2_version WHERE dataset_id = %s RETURNING id", (dataset_id,)
+    )
+    tx.execute("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", (dataset_id,))
+    return len(deleted)

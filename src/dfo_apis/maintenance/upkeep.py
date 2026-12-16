@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import traceback
 from collections.abc import Callable
 from datetime import timedelta
 from functools import partial
@@ -19,6 +20,11 @@ from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base
 from dfo_apis.datasets.runtime.config import (
     DEFAULT_OPERATION_DEADLINE_SECONDS,
     DatasetsConfigError,
+)
+from dfo_apis.datasets.serving.builds.expiry import (
+    delete_marked,
+    delete_unused_definitions,
+    mark_expired,
 )
 from dfo_apis.datasets.serving.builds.keeping import recover_keeps
 from dfo_apis.datasets.serving.builds.takedown import (
@@ -320,9 +326,69 @@ def age_operations() -> int:
             emit("datasets_memo_cleanup_failed", severity="ERROR", error=type(exc).__name__)
         else:
             emit("datasets_memo_aged", deleted_memos=removed)
+        # The v2 retention is independent of the operation ledger too, and acts only on v2
+        # rows: its failure is logged at ERROR and leaves the task's result as it was.
+        run_v2_retention(store=store)
         return status
     finally:
         close_shared_pool()
+
+
+def run_v2_retention(*, store: DatasetStore) -> int:
+    """Mark the expired kept v2 versions nothing keeps (`expiry.mark_expired`), then delete
+    the unused definitions and the expired memo definition rows
+    (`expiry.delete_unused_definitions`), and emit one `datasets_v2_retention` line with the
+    counts. A database without the v2 tables is skipped. Return 1 when a step failed, after
+    one `datasets_maintenance_failed` line at ERROR naming the step, with the exception's type,
+    message and traceback, else 0."""
+    step = "mark_expired"
+    try:
+        with store.transaction() as tx:
+            present = tx.fetch_one("SELECT 1 WHERE to_regclass('datasets.v2_dataset') IS NOT NULL")
+        if present is None:
+            return 0
+        marked = mark_expired(store)
+        step = "delete_unused_definitions"
+        deleted = delete_unused_definitions(store)
+    except Exception as exc:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="age-operations",
+            step=step,
+            error=str(exc),
+            error_type=type(exc).__name__,
+            stack_trace=traceback.format_exc(),
+        )
+        return 1
+    emit(
+        "datasets_v2_retention",
+        marked_versions=marked,
+        deleted_definitions=deleted.definitions,
+        deleted_versions=deleted.versions,
+        deleted_definition_rows=deleted.definition_rows,
+    )
+    return 0
+
+
+def run_delete_expired_pinned(*, store: DatasetStore, artifact_store: ArtifactStore) -> int:
+    """Delete the pinned objects of every v2 version marked at least a day ago and still not
+    kept (`expiry.delete_marked`), write one `datasets_expired_pinned_deleted` line, and return
+    how many listings or deletes failed."""
+    assert isinstance(artifact_store, LiveArtifactStore)
+    outcome = delete_marked(store, artifact_store.named_objects(Tier.pinned))
+    emit(
+        "datasets_expired_pinned_deleted",
+        severity="ERROR" if outcome.failed else "INFO",
+        versions=outcome.versions,
+        deleted_objects=len(outcome.objects),
+        failed_deletes=outcome.failed,
+    )
+    return len(outcome.failed)
+
+
+def delete_expired_pinned_command() -> int:
+    return run_over_artifacts("delete-expired-pinned", run_delete_expired_pinned)
 
 
 def purge_memo(*, question: str | None, dataset: str | None) -> int:

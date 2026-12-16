@@ -9,10 +9,14 @@
    `404 dataset_unknown` with `next` naming `POST /v2/datasets`. For `rebuild=cv_...` the
    named version must have a row of this dataset, else `404 dataset_unknown`, and a withdrawn
    or replaced one answers its `410`.
-2. Without `rebuild`, the dataset's latest version is served at once (`Served`) while its
-   head is fresh (`staleness.dataset_stale_reason`, the rule route 6's `stale` reads) and the
-   version has not expired. The check writes nothing. A withdrawn or replaced latest version answers
-   its `410` while the head is fresh, expired or not. Otherwise the
+2. The dataset's `last_used_at` moves to now when it is a day or more old
+   (`v2_versions.touch_dataset`, `expiry.LAST_USED_THROTTLE`), whether the request is served or
+   builds, in a separate transaction, so a request answered with a `410` records it too and a
+   dataset requested daily keeps its definition. Without `rebuild`, the dataset's
+   latest version is served at once (`Served`) while its head is fresh
+   (`staleness.dataset_stale_reason`, the rule route 6's `stale` reads) and the version has not
+   expired. The check writes nothing else. A withdrawn or replaced latest version answers its
+   `410` while the head is fresh, expired or not. Otherwise the
    dataset builds: a takedown marks stale every dataset whose latest version it withdraws, and
    a build of the same bytes is refused, observes the head, clears the mark and answers that
    `410` (`builds.publication.publish_version`), so each stale mark costs one build.
@@ -66,6 +70,7 @@ from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
 )
+from dfo_apis.datasets.serving.builds.expiry import LAST_USED_THROTTLE
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.operations.dispatch import (
     claim_and_dispatch_job,
@@ -378,10 +383,13 @@ def _stored_state(
     runtime: DatasetsRuntime, *, dataset_id: str, rebuild: str | None
 ) -> Served | Version | None:
     """Step 1 and 2: the served latest version, the version a rebuild names, or `None` when
-    the request builds the latest version. The serving release is read before the store
-    transaction opens, so no release binding runs while the transaction has a connection
-    checked out."""
+    the request builds the latest version. The dataset's use is committed in a separate
+    transaction first, so the use is recorded even for a request answered with a `410` or
+    `404`. The serving release is read before the store transaction opens, so no release
+    binding runs while the transaction has a connection checked out."""
     stored_dataset(runtime, dataset_id)
+    with runtime.store.transaction() as tx:
+        v2_versions.touch_dataset(tx, dataset_id, throttle=LAST_USED_THROTTLE)
     serving = serving_release(runtime)
     with runtime.store.transaction() as tx:
         if rebuild is not None:

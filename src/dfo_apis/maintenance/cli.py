@@ -44,6 +44,17 @@ or derived from the `cv_`. The identity that runs it needs `storage.objects.dele
 pages drawn on the versions, and cached copies at the edge, are left as they are, as the line
 says. `--by` names who took it down, `datasets-maintenance` when not given.
 
+`admin delete-expired-pinned` runs by hand. It deletes the pinned objects of every v2 version
+that `age-operations` marked at least `expiry.DELETE_AFTER_MARK` (24 hours) earlier and that is
+still marked, not cited and without a live `hold` row (`dfo_apis.datasets.serving.builds.expiry`),
+each under the version's row lock: every object under the version's `{cv}/` prefix in the
+pinned bucket. It then clears the version's `kept_at` and mark, so its row stays as an unkept
+version's does. A keep placed after the mark clears it, so the version is left alone. It writes
+one `datasets_expired_pinned_deleted` line with the versions done, the count of objects
+deleted and each failed listing or delete, and exits 1 when one failed, leaving that version
+marked for a second run. The identity that runs it needs `storage.objects.delete` on the
+pinned bucket. It reads the settings `sweep` reads.
+
 `admin load-id-map REPORT SNAPSHOT` runs by hand. It reduces an identity rehearsal
 (`scripts/identity_pilot.py`'s report over the snapshot it rehearsed) to the bare v1 `spec_`
 and `ops_` ids with one publishable target and no `held` reference, skipping references made
@@ -96,7 +107,15 @@ list a prefix. dfo-infra's Cloud Scheduler runs it every five minutes
 older than `move_facts_sweep.FILE_READ_RETENTION`, the move facts sweep's window and a day
 (`version_store.delete_aged_file_reads`), and writes one `datasets_operations_aged` line with
 the four counts. When deleting the refusals or the reads fails it writes the line with that
-count null, writes a `datasets_maintenance_failed` line naming the step and exits 1. It reads
+count null, writes a `datasets_maintenance_failed` line naming the step and exits 1. It then
+deletes expired memo rows, and runs the v2 retention (`expiry.mark_expired`,
+`expiry.delete_unused_definitions`): it marks each v2 version kept once whose `expires_at` has
+passed and that has no live `hold` row and no withdrawal, for `admin delete-expired-pinned`,
+and deletes the dataset row and version rows of every v2 definition unused for 12 months and a
+day that nothing keeps, with the expired definition rows of the memo. It writes one
+`datasets_v2_retention` line with the marked versions, deleted definitions, deleted versions
+and deleted definition rows. A failed step writes a `datasets_maintenance_failed` line naming
+it and leaves the exit status as the operation steps set it. It reads
 the runtime database settings and `DATASETS_OPERATION_DEADLINE_SECONDS`, whose default is the
 API's settings.
 
@@ -834,6 +853,7 @@ from dfo_apis.maintenance.references import (
 from dfo_apis.maintenance.render_ahead import render_ahead_command
 from dfo_apis.maintenance.upkeep import (
     age_operations,
+    delete_expired_pinned_command,
     load_id_map_command,
     purge_memo,
     recover_command,
@@ -888,6 +908,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     takedown.add_argument("--replaced-by", type=_version_id, metavar="cv_...")
     takedown.add_argument("--by", default="datasets-maintenance")
     takedown.set_defaults(run=takedown_command)
+    admin_tasks.add_parser(
+        "delete-expired-pinned",
+        help="delete the pinned objects of v2 versions marked a day ago that nothing keeps",
+    ).set_defaults(run=delete_expired_pinned_command)
     load_id_map = admin_tasks.add_parser(
         "load-id-map",
         help="load an identity rehearsal's publishable bare-id mappings into the id map",

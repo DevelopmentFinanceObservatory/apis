@@ -349,6 +349,55 @@ def test_an_inline_build_answers_201_then_the_stored_version_200(store, tmp_path
     assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
 
 
+def _last_used(dataset_id: str):
+    [(last_used,)] = _sql(
+        "SELECT last_used_at FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id
+    )
+    return last_used
+
+
+def _unused_for_two_days(dataset_id: str) -> None:
+    _sql(
+        "UPDATE datasets.v2_dataset SET last_used_at = now() - interval '2 days' "
+        "WHERE dataset_id = %s",
+        dataset_id,
+    )
+
+
+def test_a_version_request_writes_last_used_at_at_most_once_a_day(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    _built(rig)
+    _unused_for_two_days(rig.dataset)
+    _sql("UPDATE datasets.v2_dataset SET stale_at = now() WHERE dataset_id = %s", rig.dataset)
+
+    built = rig.post()
+    after_build = _last_used(rig.dataset)
+    _unused_for_two_days(rig.dataset)
+    served = rig.post()
+    after_serve = _last_used(rig.dataset)
+    again = rig.post()
+
+    assert built.status_code in (200, 201), built.text
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(2,)]
+    assert served.status_code == again.status_code == 200
+    now = _sql("SELECT now()")[0][0]
+    assert now - after_build < timedelta(minutes=1)
+    assert now - after_serve < timedelta(minutes=1)
+    assert _last_used(rig.dataset) == after_serve
+
+    # A request answered with the latest version's 410 is a use too.
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "SELECT latest_version, 'test', 'test' FROM datasets.v2_dataset WHERE dataset_id = %s",
+        rig.dataset,
+    )
+    _unused_for_two_days(rig.dataset)
+    withdrawn = rig.post()
+
+    assert withdrawn.status_code == 410, withdrawn.text
+    assert _sql("SELECT now()")[0][0] - _last_used(rig.dataset) < timedelta(minutes=1)
+
+
 def test_format_answers_303_to_the_data_link(store, tmp_path):
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]

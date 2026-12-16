@@ -11,7 +11,9 @@ statement.
 
 An id the run named without minting it, such as one a cached answer or a posted entry
 contains, passes one batched read (`DefinitionWriter.confirm`): registered, or with an
-unexpired row, which the read renews. An id with neither ends the request with
+unexpired row, which the read renews. A registered identity version 2 id whose dataset the
+daily delete removed gets its row back from the registry's bytes, since the answer is a use.
+An id with neither ends the request with
 `DefinitionRowsUnavailable` before the event is sent, and so does a failed write or read: a
 retryable 503 `service_unavailable`, since a client would otherwise have an id that `/v2`
 cannot build.

@@ -466,10 +466,16 @@ def test_age_operations_runs_from_the_job_environment_alone(monkeypatch, capsys)
     monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: closed.append(True))
     monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: closed.append(True))
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: closed.append(True))
+    # The v2 retention runs on the same store; its SQL is covered against Postgres
+    # (`test_expiry_live`).
+    retained: list[object] = []
+    monkeypatch.setattr(upkeep, "run_v2_retention", lambda *, store: retained.append(store))
     try:
         assert maintenance.main(["age-operations"]) == 0
     finally:
         fake.close()
+
+    assert retained == [fake]
 
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [
@@ -507,6 +513,7 @@ def test_age_operations_counts_the_operations_it_aged_when_the_refusal_delete_fa
     monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
     monkeypatch.setattr(upkeep, "delete_aged_sum_refusals", failing)
+    monkeypatch.setattr(upkeep, "run_v2_retention", lambda *, store: 0)
     try:
         assert maintenance.main(["age-operations"]) == 1
     finally:
@@ -527,6 +534,38 @@ def test_age_operations_counts_the_operations_it_aged_when_the_refusal_delete_fa
         for line in lines
         if line["event"] == "datasets_maintenance_failed"
     ] == [("age-operations", "delete_aged_sum_refusals")]
+
+
+class _V2TablesStore:
+    """A store whose database has the v2 tables."""
+
+    @contextmanager
+    def transaction(self):
+        class _Transaction:
+            def fetch_one(self, sql: str, params: object = ()) -> dict:
+                return {"?column?": 1}
+
+        yield _Transaction()
+
+
+def test_a_failed_v2_retention_step_logs_its_message_and_traceback(monkeypatch, capsys):
+    def failing(store: object) -> int:
+        raise RuntimeError("the mark lost its connection")
+
+    monkeypatch.setattr(upkeep, "mark_expired", failing)
+
+    assert upkeep.run_v2_retention(store=_V2TablesStore()) == 1
+
+    [line] = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert {key: line[key] for key in ("event", "severity", "step", "error", "error_type")} == {
+        "event": "datasets_maintenance_failed",
+        "severity": "ERROR",
+        "step": "mark_expired",
+        "error": "the mark lost its connection",
+        "error_type": "RuntimeError",
+    }
+    assert line["stack_trace"].startswith("Traceback")
+    assert "in failing" in line["stack_trace"]
 
 
 @pytest.mark.usefixtures("job_env")

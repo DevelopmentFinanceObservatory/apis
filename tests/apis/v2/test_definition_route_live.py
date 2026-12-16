@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.definition_rows import confirm_definitions
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
@@ -23,6 +24,8 @@ from dfo_apis.stores.specs.errors import (
     IdentityQuarantined,
     SpecRegistryStoreError,
 )
+from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_apis.stores.specs.v2 import canonicalize
 from dfo_apis.v2 import builds
 from dfo_apis.v2.contract import code_rules, input_bounds, minute_rates
@@ -136,6 +139,59 @@ def test_a_new_definition_answers_201_then_200(client: TestClient):
     assert again.status_code == 200, again.text
     assert "location" not in again.headers
     assert again.json() == body
+
+    # The daily delete removes the dataset row of an unused definition and keeps the registry
+    # row: the id is unknown until the definition is posted again, which stores it now.
+    _sql("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id)
+    unknown = _problem(client.get(f"/v2/datasets/{dataset_id}"), 404, "dataset_unknown")
+    restored = client.post("/v2/datasets", json={"id": dataset_id, "definition": canonical})
+
+    assert unknown["next"] == [{"method": "POST", "href": "/v2/datasets"}]
+    assert restored.status_code == 201, restored.text
+    assert restored.json() == body
+
+
+def test_an_answer_naming_a_deleted_definition_makes_it_known_again(
+    client: TestClient, store: LiveDatasetStore
+):
+    dataset_id, canonical = _canonical(_V2_DEFINITION)
+    assert client.post("/v2/datasets", json={"definition": _V2_DEFINITION}).status_code == 201
+    # The daily delete removes the dataset row of an unused definition and keeps the registry
+    # row.
+    _sql("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id)
+    _problem(client.get(f"/v2/datasets/{dataset_id}"), 404, "dataset_unknown")
+
+    with store.transaction() as tx:
+        confirmed = confirm_definitions(tx, [dataset_id])
+    response = client.get(f"/v2/datasets/{dataset_id}")
+
+    assert confirmed == {dataset_id}
+    assert response.status_code == 200, response.text
+    assert response.json()["definition"] == canonical
+
+
+@pytest.mark.parametrize("door", ["register_definition", "register_served_definition"])
+def test_an_identity_version_2_definition_a_version_1_door_registers_is_known_on_v2(
+    client: TestClient, store: LiveDatasetStore, door: str
+):
+    dataset_id, canonical = _canonical(_V2_DEFINITION)
+    registry = LiveSpecRegistry(store=store)
+    if door == "register_definition":
+        registry.register_definition(
+            identity_definition=canonical, schema_version=1, supplied_spec_id=dataset_id
+        )
+    else:
+        registry.register_served_definition(
+            served=recompute_identity(canonical), schema_version=1, posted_spec_id=None
+        )
+
+    response = client.get(f"/v2/datasets/{dataset_id}")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["id"] == dataset_id
+    assert _sql(
+        "SELECT identity_version FROM datasets.v2_dataset WHERE dataset_id = %s", dataset_id
+    ) == [("2",)]
 
 
 def test_a_definition_without_party_totals_is_stored_left_out(client: TestClient):
