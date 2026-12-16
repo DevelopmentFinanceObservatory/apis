@@ -1706,3 +1706,48 @@ def test_a_read_drawing_an_older_frame_after_the_slot_moved_leaves_the_history_o
     if slot_pass_on or not raced:
         check = store.slot_check(share_id=share["id"], slot=1, card=card)
         assert check is not None and check.frame == newest
+
+
+def test_a_read_whose_slot_moves_twice_during_it_answers_retryable_503(door: Door, monkeypatch):
+    """While the slot pass runs, a live slot read whose check another writer moves off the
+    frame it drew, on its first read and on its second, answers no frame: retryable 503 with
+    `Retry-After`, and the history's newest entry is the check's frame."""
+    monkeypatch.setenv("DFO_V2_KEEPING", "1")
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+    share = door.share(door.card(), latest=True)
+    assert door.data(share["id"]).status_code == 200
+    store = getattr(door.client.app.state, SHARES_DEPS_SLOT.name).share_store
+    real = store.record_served
+    card = store.read_share(share_id=share["id"]).slots[0].card
+
+    def moved_off(**kwargs):
+        drawn = kwargs["frame"]
+        moved = MOVED if drawn == STORED else STORED
+        now = datetime.now(UTC)
+        store.set_slot_check(
+            share_id=share["id"],
+            slot=1,
+            card=card,
+            check=SlotCheck(
+                frame=moved,
+                freshness="current",
+                checked_at=now,
+                next_check_at=now + timedelta(hours=1),
+            ),
+            read=drawn,
+        )
+        real(**{**kwargs, "frame": moved})
+        return real(**kwargs)
+
+    monkeypatch.setattr(store, "record_served", moved_off)
+
+    resp = door.data(share["id"])
+
+    assert resp.status_code == 503
+    assert resp.json()["code"] == "service_unavailable"
+    assert resp.headers["retry-after"] == "1"
+    monkeypatch.setattr(store, "record_served", real)
+    check = store.slot_check(share_id=share["id"], slot=1, card=card)
+    served = door.client.get(f"/api/presentation/shares/{share['id']}/history").json()["served"]
+    assert check is not None
+    assert served[0]["frame"]["content_version"] == check.frame.content_version

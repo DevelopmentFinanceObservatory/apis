@@ -121,7 +121,10 @@ drawing the body while the slot does not need any check: a snapshot, or a live s
 not yet due. A live slot over a v2 frame, while `DFO_V2_LIVE_SLOT_PASS` is on, serves the
 check the slot pass stored and runs none (`slots.kept_slot_check`). A live slot's reply is
 `no-cache`, so a cache revalidates it, and a snapshot's is `public, max-age=300`. A slot number the share has not had, or a slot a
-replacement left empty, answers 404 `not_found`, and so does a note's slot.
+replacement left empty, answers 404 `not_found`, and so does a note's slot. While
+`DFO_V2_LIVE_SLOT_PASS` is on, a read during which another writer moves the slot's check off the
+frame it drew twice answers retryable 503 `service_unavailable` with `Retry-After: 1`, so no
+reply names a frame the slot's history lacks.
 
 `GET /api/presentation/shares/{share_id}/slots/{slot}` is public and allows any origin. It
 answers the slot's card as `GET /api/presentation/components/{component_id}` reads it, plus
@@ -315,6 +318,7 @@ from dfo_apis.presentation.shares.slots import (
     FrameNotServed,
     RetentionUnavailable,
     ShareSlotEmpty,
+    SlotCheckMoving,
     SlotFormat,
     history_document,
     history_position,
@@ -1407,6 +1411,8 @@ def classify_shares_exception(exc: BaseException) -> ProblemSpec | None:
         return refused("frame_expired", detail=str(exc), retryable=False)
     if isinstance(exc, RetentionUnavailable):
         return refused("service_unavailable", detail=str(exc), retryable=True)
+    if isinstance(exc, SlotCheckMoving):
+        return refused("service_unavailable", detail=str(exc), retryable=True, headers=exc.headers)
     if isinstance(
         exc, PinBudgetExhausted | OpenPinBudgetExhausted | PinUnitHeld | CopyClaimUnsettled
     ):
@@ -1740,6 +1746,7 @@ def build_shares_door(
             FrameNotServed,
             FrameExpired,
             RetentionUnavailable,
+            SlotCheckMoving,
             SharePayloadTooLarge,
             ComponentHoldsNoData,
             ComponentExportMismatch,
@@ -1797,6 +1804,7 @@ def build_shares_door(
                 FrameNotServed(share_id="Ab3dEf7h", slot=1, frame=_EXEMPLAR_FRAME),
                 FrameExpired(share_id="Ab3dEf7h", slot=1, frame=_EXEMPLAR_FRAME, reason="exemplar"),
                 RetentionUnavailable(),
+                SlotCheckMoving(share_id="Ab3dEf7h", slot=1),
                 SharePayloadTooLarge("exemplar"),
                 SharesUnavailable(),
                 AllowanceExhausted(

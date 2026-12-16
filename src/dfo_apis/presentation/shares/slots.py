@@ -72,6 +72,7 @@ import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
 import pyarrow.parquet as pq
@@ -244,6 +245,22 @@ class RetentionUnavailable(Exception):
         super().__init__("this deployment cannot read frame retention; retry")
 
 
+class SlotCheckMoving(Exception):
+    """A live slot's check moved off the frame a read drew on twice during that read, so the
+    read has no frame both the check and the slot's history name. Maps to retryable 503
+    `service_unavailable` with `Retry-After` of `RETRY_AFTER_S`."""
+
+    RETRY_AFTER_S = 1
+
+    def __init__(self, *, share_id: str, slot: int) -> None:
+        self.share_id = share_id
+        self.slot = slot
+        self.headers = MappingProxyType({"Retry-After": str(self.RETRY_AFTER_S)})
+        super().__init__(
+            f"share {share_id!r} slot {slot} moved to newer data during the read; retry"
+        )
+
+
 @dataclass(frozen=True)
 class NamedFrame:
     """A frame a read names that the slot served its card on (`named_frame`): the frame, its
@@ -329,9 +346,10 @@ def serve_on_slot_frame[T](
     While the slot pass runs, a live slot read whose frame the slot's check has moved off by
     the time it records (`ShareStore.record_served` with `follow_check`) reads the slot once
     more by these rules, so the frame it answers on is the one the history's newest entry and
-    the check name.
+    the check name. When the check moves off that read's frame too, it answers no frame.
 
     Raises:
+        SlotCheckMoving: The check moved off the frame of both reads.
         Any refusal of `draw` on the card's frame.
     """
     assert card.frame is not None
@@ -341,9 +359,11 @@ def serve_on_slot_frame[T](
     )
     if recorded:
         return served
-    served, _ = _serve_on_slot_frame_once(
+    served, recorded = _serve_on_slot_frame_once(
         share=share, slot=slot, card=card, record=record, deps=deps, draw=draw
     )
+    if not recorded:
+        raise SlotCheckMoving(share_id=share.id, slot=slot)
     return served
 
 
