@@ -52,7 +52,8 @@ lookup fails reports it (`RecoveredJobs.lookups_all_failed`).
 It also owns the file jobs no publication left live: it restarts the newest failed job of a file
 when `jobs.recover_retries` allows, and inserts one for a file of a live version that has no
 file job or whose newest job failed with action `retry` at the attempt cap at least
-`jobs.FILE_RESTART_BACKOFF` ago, then dispatches both. No route writes a file job.
+`jobs.FILE_RESTART_BACKOFF` ago, then dispatches both. Route 11 queues and dispatches a file job itself only for a prepared file
+whose recorded object the bucket lost.
 
 Every v2 job's task goes to the queue `job_queue` names: a build at `background` priority to
 the background queue, which dispatches one task at a time, and every other job, file and pass

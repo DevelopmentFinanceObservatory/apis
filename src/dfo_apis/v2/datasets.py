@@ -560,6 +560,10 @@ def _requeued_lost_file(
         return False
     try:
         with runtime.store.transaction() as tx:
+            # Takedown writes a withdrawal under this lock, so a withdrawn version answers its
+            # problem here and forgets nothing, and a takedown after it waits for this commit.
+            v2_versions.lock_version(tx, version.version_id)
+            available_version(tx, dataset_id=version.dataset_id, version_id=version.version_id)
             if not v2_versions.forget_file(
                 tx, version_id=version.version_id, file_format=file_format, file=recorded
             ):

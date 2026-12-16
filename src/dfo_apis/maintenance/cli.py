@@ -170,7 +170,7 @@ deletes nothing.
 version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no `kept_at` has
 its files copied to the pinned bucket and `kept_at` set, up to `keeping.RECOVER_BATCH` versions a
 run. A version whose working object has gone ends its `hold` rows. It then owns the file jobs
-of v2 versions, which no route writes: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed
+of v2 versions, apart from the one route 11 queues for a prepared file whose object the bucket lost: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed
 xlsx or bundle jobs, each the newest of its file, failed with action `retry` after fewer than
 `jobs.JOB_MAX_ATTEMPTS` attempts, and inserts a job for up to as many files of live versions
 that have no file job, or whose newest job failed with action `retry` at that cap at least
