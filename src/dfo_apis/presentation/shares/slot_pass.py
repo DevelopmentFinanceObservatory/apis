@@ -52,7 +52,9 @@ version is left alone and logged at ERROR.
 
 `run_pass_job` is the worker's entry point for a `pass` job. It reads 100 `hold` rows at a time
 (`share_holds.pass_batch`), from the job's cursor, switches each slot, then moves the cursor
-past the batch and renews the lease (`jobs.advance_pass`). A slot whose switch fails stays
+past the batch and renews the lease (`jobs.advance_pass`). In that transaction, with the job
+row locked, it reads the batch's span again, and a `hold` row there that committed after the
+batch was read moves the cursor back behind it. A slot whose switch fails stays
 behind the cursor, and the job succeeds. An empty batch, or a head other than the job's
 version, completes the job, in the transaction that locked the job row (`jobs.fence_job`), read
 its cursor and read the batch. `settle_slot` commits a slot's `hold` row before it inserts its
@@ -74,7 +76,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.serving.builds import keeping, share_holds
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.keeping import (
     Holder,
@@ -86,6 +88,7 @@ from dfo_apis.datasets.serving.builds.keeping import (
 )
 from dfo_apis.datasets.serving.builds.share_holds import (
     PASS_BATCH,
+    ShareHold,
     holder_holds,
     holder_slot,
     live_slot_pass_enabled,
@@ -613,8 +616,39 @@ def run_pass_job(*, job: Job, job_store: JobStore, deps: PassDeps) -> PassRun:
                 expected=cursor,
                 cursor=batch[-1].hold_id,
             )
+            missed = None if advanced is None else _missed(tx, job, batch, after=cursor)
+            if advanced is not None and missed is not None and missed - 1 < advanced:
+                advanced = advance_pass(
+                    tx,
+                    job_id=job.id,
+                    attempt=job.attempt_count,
+                    expected=advanced,
+                    cursor=missed - 1,
+                )
         if advanced is None:
             return _lost(job, outcomes)
+
+
+def _missed(tx: Transaction, job: Job, batch: list[ShareHold], *, after: int) -> int | None:
+    """The lowest id of a live `hold` row the pass has to visit that lies within the batch's
+    span, above `after` and up to its last id, and is not in `batch`: a row whose insert
+    committed after the batch was read. Read after `advance_pass` locked the job row, so a
+    settle that commits such a row later rewinds the cursor behind it (`insert_pass_job`).
+    Every row of `batch` still live is a slot whose switch failed, so the first
+    `len(batch) + 1` rows include any such row."""
+    assert job.pass_version is not None
+    visited = {hold.hold_id for hold in batch}
+    rows = share_holds.pass_batch(
+        tx, dataset_id=job.dataset, target=job.pass_version, after=after, limit=len(batch) + 1
+    )
+    return next(
+        (
+            hold.hold_id
+            for hold in rows
+            if hold.hold_id <= batch[-1].hold_id and hold.hold_id not in visited
+        ),
+        None,
+    )
 
 
 def _lost(job: Job, outcomes: dict[Switch, int]) -> PassRun:

@@ -1454,3 +1454,65 @@ def test_a_switch_racing_a_rollback_reconcile_leaves_the_slots_version_held(worl
         if component == world.component(holder)
     }
     assert check.frame.content_version in held
+
+
+def test_a_hold_committed_below_the_batch_after_its_read_is_still_switched(world, monkeypatch):
+    """A slot's `hold` row whose id is below the batch's last but that commits after the pass
+    read the batch, so the settle's rewind leaves the cursor where it was, is switched before
+    the pass completes."""
+    world.live_slots(1)
+    pass_a = world.publish(_A, minutes=1).pass_job
+    assert pass_a is not None
+    card = world.card("Malaria grants, committed late")
+    late = world.shares.create_share(
+        kind="card",
+        mode="live",
+        title=None,
+        write_token_sha256=None,
+        cards=[card],
+        renderings={(card.component_id, 1): _frame(STORED).rendering},
+    )
+    late_holder = slot_holder(late.id, 1).id
+    pending = connect_live()
+    cursor = pending.cursor()
+    cursor.execute(
+        "INSERT INTO datasets.hold (version_id, holder_kind, holder_id) "
+        "VALUES (%s, 'share', %s) RETURNING id",
+        (_O, late_holder),
+    )
+    ((late_hold,),) = cursor.fetchall()
+    above = world.card("Malaria grants, settled after")
+    after = world.shares.create_share(
+        kind="card",
+        mode="live",
+        title=None,
+        write_token_sha256=None,
+        cards=[above],
+        renderings={(above.component_id, 1): _frame(STORED).rendering},
+    )
+    joined = settle_slot(after.id, 1, world.deps.slots)
+    assert joined is not None and joined.id == pass_a.id
+    world.holders.extend([slot_holder(after.id, 1).id, late_holder])
+    real = slot_pass.switch_slot
+    switched: list[str] = []
+
+    def commit_at_the_first_switch(share_id, slot, target, deps):
+        # The first switch runs once the pass has read its first batch.
+        if not switched:
+            pending.commit()
+            with world.store.transaction() as tx:
+                insert_pass_job(tx, dataset=_DATASET, version_id=_A, rewind_to=late_hold - 1)
+        switched.append(share_id)
+        return real(share_id, slot, target, deps)
+
+    monkeypatch.setattr(slot_pass, "switch_slot", commit_at_the_first_switch)
+    try:
+        assert run_pass_job(
+            job=world.jobs.claim(pass_a.id, submission_count=pass_a.submission_count),
+            job_store=world.jobs,
+            deps=PassDeps(**{**world.deps.__dict__, "batch": 10}),
+        ).completed
+    finally:
+        pending.close()
+
+    _all_on(world, _A)
