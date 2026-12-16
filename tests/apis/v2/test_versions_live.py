@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO
 from urllib.parse import parse_qs, urlsplit
@@ -61,7 +61,7 @@ from dfo_apis.stores.specs.errors import (
     SpecRegistryStoreError,
 )
 from dfo_apis.stores.specs.identity import recompute_identity
-from dfo_apis.stores.specs.registry import InputMissing
+from dfo_apis.stores.specs.registry import InputMissing, InputWithdrawn
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2 import builds
 from dfo_apis.v2 import datasets as datasets_routes
@@ -649,8 +649,31 @@ def _raise(exc: Exception):
             InputMissing(name="a", input_id="spec_" + "0" * 32),
             "dataset_unknown",
         ),
+        (
+            # A fixed input withdrawn after the checks, read under the store's lock on it.
+            (builds, "store_v2_definition"),
+            InputWithdrawn(
+                name="a",
+                input_id="cv_" + "0" * 32,
+                withdrawal=v2.Withdrawal(
+                    version_id="cv_" + "0" * 32,
+                    withdrawn_by="ops",
+                    reason="licence",
+                    withdrawn_at=datetime.now(UTC),
+                    replaced_by=None,
+                ),
+            ),
+            "version_withdrawn",
+        ),
     ],
-    ids=["quarantined", "collision", "registry-store", "pool-timeout", "input-missing"],
+    ids=[
+        "quarantined",
+        "collision",
+        "registry-store",
+        "pool-timeout",
+        "input-missing",
+        "input-withdrawn",
+    ],
 )
 def test_a_promotion_the_registry_refuses_answers_its_problem(
     store, tmp_path, v2_identity, monkeypatch, target, exc, code
