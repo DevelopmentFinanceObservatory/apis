@@ -371,52 +371,90 @@ def test_a_derived_rebuild_names_its_own_versions_request_when_an_input_period_i
     assert [request["href"] for request in rebased["next"]] == ["/v2/datasets/ds_derived/versions"]  # ty: ignore[invalid-argument-type, not-subscriptable]
 
 
-@pytest.mark.parametrize(
-    ("value", "href"),
-    [
-        pytest.param("ds_input", "/v2/datasets/ds_derived/versions", id="follows"),
-        pytest.param({"dataset": "ds_input", "version": "cv_1"}, None, id="fixes"),
-    ],
-)
-def test_a_derived_job_ends_the_input_period_refusal_where_its_definition_allows(
-    monkeypatch, value, href
-):
-    """A derived dataset that follows the input names its own versions request. One that
-    fixes the input's version has no `next`, which a plain build would only meet again."""
+def _derived_job_over_gone_input(monkeypatch, *, inputs):
+    """Runs `_derived_outcome` of a rebuild whose only input's fixed version cannot be
+    reproduced, with the input read left to `_recorded_versions`, and returns the stored
+    problems."""
+    from contextlib import nullcontext
+
     from dfo_apis.datasets.doors.worker import v2_jobs
 
     def input_gone(*_args, **_kwargs):
-        raise v2_jobs.InputBuildFailed(_gone_problem("ds_input"), input_name="a")
+        raise v2_jobs.InputBuildFailed(_gone_problem("ds_input"))
 
+    row = SimpleNamespace(dataset_id="ds_input", version_id="cv_1")
+    store = SimpleNamespace(transaction=lambda: nullcontext(None))
     monkeypatch.setattr(v2_jobs, "_estimated_inputs", lambda *_: {})
     monkeypatch.setattr(
         v2_jobs, "_inputs_estimate", lambda *_args, **_kwargs: SimpleNamespace(estimate=None)
     )
     monkeypatch.setattr(v2_jobs, "ceiling_problem", lambda _estimate: None)
-    monkeypatch.setattr(v2_jobs, "_recorded_versions", input_gone)
+    monkeypatch.setattr(v2_jobs.v2_versions, "get_version", lambda *_: row)
+    monkeypatch.setattr(v2_jobs, "_fixed_version", input_gone)
     jobs = _RecordingJobs()
     job = SimpleNamespace(id="job_d", dataset="ds_derived", attempt_count=1, waiting_on=None)
 
     outcome = v2_jobs._derived_outcome(
         job,  # ty: ignore[invalid-argument-type]
-        {"inputs": {"a": value}},
-        recorded=object(),  # ty: ignore[invalid-argument-type]
+        {"inputs": inputs},
+        recorded=SimpleNamespace(inputs={"a": "cv_1"}),  # ty: ignore[invalid-argument-type]
         job_store=jobs,  # ty: ignore[invalid-argument-type]
         deps=None,  # ty: ignore[invalid-argument-type]
-        services=SimpleNamespace(store=None),  # ty: ignore[invalid-argument-type]
+        services=SimpleNamespace(store=store),  # ty: ignore[invalid-argument-type]
         progress=None,  # ty: ignore[invalid-argument-type]
         lost=None,
         inline=False,
     )
+    assert outcome is None
+    return jobs.problems
+
+
+@pytest.mark.parametrize(
+    "inputs",
+    [
+        pytest.param({"a": "ds_input"}, id="follows"),
+        pytest.param({"a": {"dataset": "ds_input", "version": "cv_1"}}, id="fixes"),
+    ],
+)
+def test_a_derived_job_ends_the_input_period_refusal_with_no_next_naming_the_input(
+    monkeypatch, inputs
+):
+    """The derived job's problem is the 410 `version_replaced` with action `fix`, no `next`,
+    and a detail naming the input by its name in the definition, which the read of the
+    input's version sets."""
+    (problem,) = _derived_job_over_gone_input(monkeypatch, inputs=inputs)
+
+    assert (problem["code"], problem["action"]) == ("version_replaced", "fix")
+    assert "next" not in problem
+    assert "'a'" in str(problem["detail"])
+
+
+def test_a_derived_job_resumed_after_a_gone_input_period_ends_the_same_way() -> None:
+    """The input's job, which the derived job waited on, failed with the input's own problem
+    (`next` naming the input dataset); the resumed derived job stores it with no `next`,
+    naming the input of its definition on that dataset."""
+    from dfo_apis.datasets.doors.worker import v2_jobs
+
+    waited = SimpleNamespace(status="failed", dataset="ds_input", problem=_gone_problem("ds_input"))
+
+    class _Store(_RecordingJobs):
+        def get(self, _job_id):
+            return waited
+
+    jobs = _Store()
+    job = SimpleNamespace(id="job_d", attempt_count=1, waiting_on="job_in")
+
+    settled = v2_jobs._waited_job_settled(
+        job,  # ty: ignore[invalid-argument-type]
+        definition={"inputs": {"a": "ds_other", "b": {"dataset": "ds_input", "version": "cv_1"}}},
+        job_store=jobs,  # ty: ignore[invalid-argument-type]
+        services=None,  # ty: ignore[invalid-argument-type]
+    )
 
     (problem,) = jobs.problems
-    assert outcome is None
-    assert (problem["code"], problem["action"]) == ("version_replaced", "fix")
-    if href is None:
-        assert "next" not in problem
-        assert "definition must name another version" in str(problem["detail"])
-    else:
-        assert [request["href"] for request in problem["next"]] == [href]  # ty: ignore[invalid-argument-type, not-subscriptable]
+    assert settled is False
+    assert (problem["code"], "next" in problem) == ("version_replaced", False)
+    assert "'b'" in str(problem["detail"])
 
 
 @dataclass(frozen=True)

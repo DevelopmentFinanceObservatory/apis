@@ -317,28 +317,29 @@ def period_gone_problem(problem: Mapping[str, object], *, dataset_id: str) -> Ma
     }
 
 
-def _derived_period_gone(
-    problem: Mapping[str, object],
-    *,
-    definition: Mapping[str, Any],
-    input_name: str | None,
-    dataset_id: str,
+def derived_period_gone_problem(
+    problem: Mapping[str, object], *, input_name: str | None
 ) -> Mapping[str, object]:
-    """The problem a derived job stores when an input's recorded period is gone. A derived
-    dataset that follows the input reads its current data on a plain request, so its `next`
-    is its own versions request. One whose definition fixes the input's version meets the
-    same refusal on any build, so it has no `next` and its detail says the definition must
-    change."""
-    value = definition.get("inputs", {}).get(input_name) if input_name is not None else None
-    if isinstance(value, str):
-        return period_gone_problem(problem, dataset_id=dataset_id)
+    """The problem a derived job stores when an input's recorded period is gone: the input's
+    `410 version_replaced` with no `next`, since a plain build of the derived dataset reads
+    the same input version or a followed input that fixes it, and its detail names the input
+    by its name in the definition."""
+    named = f"input {input_name!r}" if input_name is not None else "an input"
     return {
-        **{key: item for key, item in problem.items() if key != "next"},
+        **{key: value for key, value in problem.items() if key != "next"},
         "detail": (
-            "An input version this dataset's definition fixes no longer reproduces upstream; "
-            "the definition must name another version."
+            f"The recorded period of {named} of this dataset's definition is no longer "
+            "held upstream, so the version cannot be rebuilt."
         ),
     }
+
+
+def _input_named_for(definition: Mapping[str, Any], dataset_id: str) -> str | None:
+    """The name, in the derived `definition`, of its first input on `dataset_id`."""
+    for name, value in sorted(definition.get("inputs", {}).items()):
+        if (value if isinstance(value, str) else value.get("dataset")) == dataset_id:
+            return name
+    return None
 
 
 def is_period_gone(problem: Mapping[str, object]) -> bool:
@@ -556,7 +557,7 @@ def _derived_outcome(
     on the job and build the derived version, as the module docstring describes, repairing the
     row whose files are `lost`. `None` when the job failed or went back on the queue."""
     if job.waiting_on is not None and not _waited_job_settled(
-        job, job_store=job_store, services=services
+        job, definition=definition, job_store=job_store, services=services
     ):
         return None
     cost = _inputs_estimate(
@@ -580,9 +581,7 @@ def _derived_outcome(
     except InputBuildFailed as failed:
         problem = failed.problem
         if is_period_gone(problem):
-            problem = _derived_period_gone(
-                problem, definition=definition, input_name=failed.input_name, dataset_id=job.dataset
-            )
+            problem = derived_period_gone_problem(problem, input_name=failed.input_name)
         job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return None
     except InputBuilding as building:
@@ -630,7 +629,9 @@ def _estimated_inputs(
     return {name: {"version": cv} for name, cv in recorded.inputs.items()}
 
 
-def _waited_job_settled(job: Job, *, job_store: JobStore, services: BuildServices) -> bool:
+def _waited_job_settled(
+    job: Job, *, definition: Mapping[str, Any], job_store: JobStore, services: BuildServices
+) -> bool:
     """Whether the attempt of `job`, resumed while it waits on `job.waiting_on`, goes on. A
     failed waited job fails `job` with its problem and a live one defers `job` again, and
     both answer `False`. A succeeded or absent one answers `True`."""
@@ -639,7 +640,12 @@ def _waited_job_settled(job: Job, *, job_store: JobStore, services: BuildService
     if waited is None or waited.status == "succeeded":
         return True
     if waited.status == "failed":
-        job_store.fail(job.id, attempt=job.attempt_count, problem=waited.problem or INTERNAL_ERROR)
+        problem = waited.problem or INTERNAL_ERROR
+        if is_period_gone(problem):
+            problem = derived_period_gone_problem(
+                problem, input_name=_input_named_for(definition, waited.dataset)
+            )
+        job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return False
     _defer(job, waited.id, job_store=job_store, services=services)
     return False
