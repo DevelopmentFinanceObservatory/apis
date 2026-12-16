@@ -137,11 +137,13 @@ class Takedown:
 
 @dataclass(frozen=True)
 class Completed:
-    """A withdrawal `complete_withdrawals` wrote: the version and the withdrawn input it was
-    derived from."""
+    """A withdrawal `complete_withdrawals` wrote: the version, the withdrawn input it was
+    derived from, the datasets it marked stale and the v1 pairs it revoked."""
 
     version_id: str
     input_id: str
+    stale: tuple[str, ...] = ()
+    revoked: tuple[pinned_map.PinnedPair, ...] = ()
 
 
 def take_down(
@@ -284,12 +286,16 @@ def _decide(
                 queue.append(child)
 
 
-def complete_withdrawals(store: DatasetStore) -> list[Completed]:
+def complete_withdrawals(
+    store: DatasetStore, *, into: list[Completed] | None = None
+) -> list[Completed]:
     """Withdraw every version with a row derived from a withdrawn version that has no
     withdrawal (`withdrawals.withdrawn_inputs`), each in a separate transaction as the walk does,
     with `withdrawn_by` `recover` and a reason naming the input, until none is left. Return
-    the withdrawals it wrote. It writes no tombstone: `admin takedown` of each version does."""
-    completed: list[Completed] = []
+    the withdrawals it wrote, each appended to `into` as it commits, so a caller that catches
+    a later failure still has them. It writes no tombstone: `admin takedown` of each version
+    does."""
+    completed: list[Completed] = [] if into is None else into
     while True:
         with store.transaction() as tx:
             missing = withdrawals.withdrawn_inputs(tx)
@@ -306,7 +312,14 @@ def complete_withdrawals(store: DatasetStore) -> list[Completed]:
                     withdrawn_by="recover",
                 )
             if outcome.withdrawn:
-                completed.append(Completed(found.version_id, found.input_id))
+                completed.append(
+                    Completed(
+                        found.version_id,
+                        found.input_id,
+                        stale=tuple(outcome.stale),
+                        revoked=tuple(outcome.revoked),
+                    )
+                )
                 progressed = True
         if not progressed:
             return completed

@@ -16,8 +16,9 @@ creates the object, and answers a name a takedown's tombstone took as withdrawn
 (`publication.fenced_withdrawal`). `record_later_file` reads it under the version's row lock
 (`v2_versions.lock_version`), the lock takedown keeps while it writes the withdrawal and fails
 the version's live file jobs. When the withdrawal commits first, the record finds the job failed
-or the withdrawal, and records nothing; takedown deletes the object it finds under `{cv}/`.
-When the record commits first, takedown finds the recorded file there and deletes it.
+or the withdrawal, and records nothing; takedown writes a tombstone over the object it finds
+under `{cv}/` and over the name the job registered (`takedown.reconcile_withdrawn`). When the
+record commits first, takedown finds the recorded file there and writes a tombstone over it.
 
 The xlsx has the CSV's columns: the canonical Parquet's, read typed, then the CSV's
 enrichment columns, the labels, codes and party kinds the build read and froze

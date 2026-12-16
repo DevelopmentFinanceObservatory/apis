@@ -23,6 +23,7 @@ from dfo_apis.datasets.runtime.config import (
 )
 from dfo_apis.datasets.serving.builds.expiry import (
     delete_marked,
+    delete_orphaned_registrations,
     delete_unused_definitions,
     mark_expired,
 )
@@ -33,6 +34,7 @@ from dfo_apis.datasets.serving.builds.share_holds import (
 )
 from dfo_apis.datasets.serving.builds.takedown import (
     RELIST_AFTER_PURGE,
+    Completed,
     TakedownRefused,
     complete_withdrawals,
     reconcile_withdrawn,
@@ -67,6 +69,7 @@ from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
+from dfo_apis.stores.database import withdrawals
 from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
@@ -161,6 +164,11 @@ def sweep_copy_claims_command() -> int:
     return run_over_artifacts("sweep-export-claims", run_copy_claim_sweep)
 
 
+UNPURGED_ERROR_AFTER = timedelta(hours=24)
+"""How long after its `withdrawn_at` a withdrawal with no purge row stays a `WARNING` in
+`recover`, before it is an `ERROR` that fails the run. Alerting only: no purge reads it."""
+
+
 def run_recover(
     *,
     store: DatasetStore,
@@ -184,15 +192,20 @@ def run_recover(
     jobs were left undispatched, plus one when every queue lookup of the run failed
     (`RecoveredJobs.lookups_all_failed`), plus how many slot repairs failed, plus how many
     objects the check found under purged versions and how many listings or reads failed, plus
+    how many withdrawals are overdue, plus one when completing the withdrawals raised, plus
     how many versions the revocation check found. v1 operations are left to the reads that
     poll them and to `age-operations`.
 
     The maintenance identity writes no object. It writes one `datasets_withdrawals_completed`
-    `WARNING` line naming each version it withdrew and its input, and one
-    `datasets_withdrawals_unpurged` `WARNING` line naming each version still without a purge
-    row and its objects that are not tombstones: `admin takedown` of each version tombstones
-    them. A version stays `withdrawing` for as long as that takes, which fails no run. An
-    object under a purged version was written by a writer that registered nothing, an
+    `WARNING` line naming each version it withdrew, its input, the datasets it marked stale and
+    the v1 pairs it revoked. When completing the withdrawals raises, it writes a
+    `datasets_maintenance_failed` line naming the step, with the withdrawals it wrote before
+    on the completed line, and runs the later checks. It writes one
+    `datasets_withdrawals_unpurged` line naming each version still without a purge row, its
+    objects that are not tombstones, and as `overdue` those withdrawn more than
+    `UNPURGED_ERROR_AFTER` ago on the database clock: `admin takedown` of each version
+    tombstones them. The line is a `WARNING` while none is overdue, and an `ERROR` that fails
+    the run once one is. An object under a purged version was written by a writer that registered nothing, an
     instance of an image older than the write grants: it goes on one
     `datasets_withdrawn_objects_found` `ERROR` line with the failed listings, and fails the
     run. It writes one `datasets_withdrawals_purged` line naming the versions it proved
@@ -239,13 +252,33 @@ def run_recover(
                 "`recover`, or turn DATASETS_JOB_QUEUE_LOOKUP off"
             ),
         )
-    completed = complete_withdrawals(store)
+    completed: list[Completed] = []
+    completion_failed = False
+    try:
+        complete_withdrawals(store, into=completed)
+    except Exception as exc:
+        completion_failed = True
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="recover",
+            step="complete_withdrawals",
+            error=str(exc),
+            error_type=type(exc).__name__,
+            stack_trace=traceback.format_exc(),
+        )
     if completed:
         emit(
             "datasets_withdrawals_completed",
             severity="WARNING",
             versions=[entry.version_id for entry in completed],
             withdrawn_inputs=[entry.input_id for entry in completed],
+            stale_datasets=sorted({dataset for entry in completed for dataset in entry.stale}),
+            revoked_pairs=[
+                f"{pair.subject_id}@{pair.content_version}"
+                for entry in completed
+                for pair in entry.revoked
+            ],
             action=(
                 "a takedown's walk was cut short; run `admin takedown` for each version, "
                 "which tombstones its objects"
@@ -274,11 +307,15 @@ def run_recover(
         )
     if checked.purged:
         emit("datasets_withdrawals_purged", versions=checked.purged)
+    overdue: list[str] = []
     if checked.unpurged:
+        with store.transaction() as tx:
+            overdue = withdrawals.withdrawn_before(tx, checked.unpurged, UNPURGED_ERROR_AFTER)
         emit(
             "datasets_withdrawals_unpurged",
-            severity="WARNING",
+            severity="ERROR" if overdue else "WARNING",
             versions=checked.unpurged,
+            overdue=overdue,
             objects=checked.found,
             action=(
                 "run `admin takedown` for each version with its stored --replaced-by, which "
@@ -304,6 +341,8 @@ def run_recover(
         + slots.failed
         + len(checked.late)
         + len(checked.failed)
+        + len(overdue)
+        + int(completion_failed)
         + len({pair.version_id for pair in unpaired})
     )
 
@@ -483,10 +522,11 @@ def age_operations() -> int:
 
 
 def run_v2_retention(*, store: DatasetStore) -> int:
-    """Mark the expired kept v2 versions nothing keeps (`expiry.mark_expired`), then delete
+    """Mark the expired kept v2 versions nothing keeps (`expiry.mark_expired`), delete
     the unused definitions and the expired memo definition rows
-    (`expiry.delete_unused_definitions`), and emit one `datasets_v2_retention` line with the
-    counts. A database without the v2 tables is skipped. Return 1 when a step failed, after
+    (`expiry.delete_unused_definitions`), then the object name registrations no writer needs
+    (`expiry.delete_orphaned_registrations`), and emit one `datasets_v2_retention` line with
+    the counts. A database without the v2 tables is skipped. Return 1 when a step failed, after
     one `datasets_maintenance_failed` line at ERROR naming the step, with the exception's type,
     message and traceback, else 0."""
     step = "mark_expired"
@@ -498,6 +538,8 @@ def run_v2_retention(*, store: DatasetStore) -> int:
         marked = mark_expired(store)
         step = "delete_unused_definitions"
         deleted = delete_unused_definitions(store)
+        step = "delete_orphaned_registrations"
+        registrations = delete_orphaned_registrations(store)
     except Exception as exc:
         emit(
             "datasets_maintenance_failed",
@@ -515,6 +557,7 @@ def run_v2_retention(*, store: DatasetStore) -> int:
         deleted_definitions=deleted.definitions,
         deleted_versions=deleted.versions,
         deleted_definition_rows=deleted.definition_rows,
+        deleted_registrations=registrations,
     )
     return 0
 

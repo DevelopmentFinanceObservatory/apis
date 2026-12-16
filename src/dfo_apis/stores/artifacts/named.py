@@ -15,7 +15,10 @@ takes the same lock as the registration, knows every name a withdrawn version ca
 `NamedReads.read` returns one object's bytes, for a read that renders from a recorded file, and
 raises `ObjectMissing` when the bucket has no object under the name (`GcsNamedObjects.read`).
 `GcsNamedObjects.open_reader` opens a seekable reader that downloads byte ranges, so a reader
-of a Parquet file fetches the footer and the row groups it needs.
+of a Parquet file fetches the footer and the row groups it needs. Every read treats a tombstone
+as no object: `exists` answers `False`, and `read` and `open_reader` raise `ObjectMissing`. Each
+reads the object's metadata first and downloads only the generation it found, so a tombstone
+written between the two reads makes the download miss too.
 `GcsNamedObjects` writes through the artefact store's GCS client to one bucket
 (`LiveArtifactStore.named_objects`).
 
@@ -81,14 +84,14 @@ class NamedReads(Protocol):
     def bucket(self) -> str: ...
 
     def exists(self, object_name: str) -> bool:
-        """Whether the bucket has an object under `object_name`."""
+        """Whether the bucket has an object under `object_name` that is not a tombstone."""
         ...
 
     def read(self, object_name: str) -> bytes:
         """The bytes of the object `object_name`.
 
         Raises:
-            ObjectMissing: The bucket has no object under the name.
+            ObjectMissing: The bucket has no object under the name, or a tombstone.
         """
         ...
 
@@ -97,7 +100,7 @@ class NamedReads(Protocol):
         reads ask for.
 
         Raises:
-            ObjectMissing: The bucket has no object under the name.
+            ObjectMissing: The bucket has no object under the name, or a tombstone.
         """
         ...
 
@@ -197,17 +200,25 @@ class GcsNamedObjects:
             raise ObjectNameTaken(bucket=self._bucket, object_name=object_name) from exc
 
     def exists(self, object_name: str) -> bool:
-        """Whether the bucket has an object under `object_name`, by one metadata read."""
-        return self._client.bucket(self._bucket).get_blob(object_name) is not None
+        """Whether the bucket has an object under `object_name` that is not a tombstone, by one
+        metadata read."""
+        found = self._client.bucket(self._bucket).get_blob(object_name)
+        return found is not None and not _is_tombstone(found)
 
     def read(self, object_name: str) -> bytes:
-        """The bytes of the object `object_name`.
+        """The bytes of the object `object_name`: one metadata read, then a download of the
+        generation it found.
 
         Raises:
-            ObjectMissing: The bucket has no object under the name.
+            ObjectMissing: The bucket has no object under the name, a tombstone, or the
+                generation found went before the download.
         """
+        bucket = self._client.bucket(self._bucket)
         try:
-            return self._client.bucket(self._bucket).blob(object_name).download_as_bytes()
+            found = bucket.get_blob(object_name)
+            if found is None or _is_tombstone(found):
+                raise ObjectMissing(bucket=self._bucket, object_name=object_name)
+            return bucket.blob(object_name, generation=found.generation).download_as_bytes()
         except NotFound as exc:
             raise ObjectMissing(bucket=self._bucket, object_name=object_name) from exc
 
@@ -218,11 +229,12 @@ class GcsNamedObjects:
         generation it found.
 
         Raises:
-            ObjectMissing: The bucket has no object under the name, or it went in the block.
+            ObjectMissing: The bucket has no object under the name, a tombstone, or the object
+                went in the block.
         """
         try:
             blob = self._client.bucket(self._bucket).get_blob(object_name)
-            if blob is None:
+            if blob is None or _is_tombstone(blob):
                 raise ObjectMissing(bucket=self._bucket, object_name=object_name)
             with blob.open("rb", chunk_size=_READ_CHUNK_BYTES) as reader:
                 yield cast("BinaryIO", reader)

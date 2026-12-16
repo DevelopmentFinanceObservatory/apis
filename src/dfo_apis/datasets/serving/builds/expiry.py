@@ -1,16 +1,19 @@
-"""The daily delete of v2 retention: expired pinned objects in two passes, and unused dataset
-definitions.
+"""The daily delete of v2 retention: expired pinned objects in two passes, object name
+registrations no writer needs, and unused dataset definitions.
 
 Pinned objects go in two passes, a day apart at least.
 
 1. `mark_expired` sets `delete_marked_at` on every version kept once whose `expires_at` has
    passed and that nothing keeps: no live `hold` row and no withdrawal. A cited version has no
-   `expires_at`, so it is never marked, and takedown deletes a withdrawn version's objects
-   itself. The daily `age-operations` task runs it.
+   `expires_at`, so it is never marked, and takedown writes tombstones over a withdrawn
+   version's objects itself (`takedown.reconcile_withdrawn`). The daily `age-operations` task
+   runs it.
 2. `delete_marked` takes every version marked `DELETE_AFTER_MARK` or more earlier and locks
-   its row. If the version is marked, not cited and has no live `hold` row, it deletes every
-   object under the version's `{cv}/` prefix in the pinned bucket. It then clears the version's
-   `kept_at` and mark, so the row stays as an unkept version's does. Every object a build or a
+   its row. If the version is marked, not cited, not withdrawn and has no live `hold` row, it
+   deletes every object under the version's `{cv}/` prefix in the pinned bucket. It then
+   clears the version's `kept_at` and mark, so the row stays as an unkept version's does. A
+   withdrawal voids a mark made before it: each pinned name of a withdrawn version has a
+   tombstone, which fails any create-only write still in flight, so the pass leaves it. Every object a build or a
    keep writes for a version is named under that prefix (`files.attempt_prefix`), so the
    copies of an earlier build go too. A version whose listing or delete failed keeps its mark
    and row, and the next run deletes what is left. `admin delete-expired-pinned` runs it by
@@ -23,6 +26,14 @@ pass leaves the version alone. A keep after the second pass finds the version ex
 version that was kept rewrites its row with new working files and marks it
 (`v2_versions.refresh_expired_version`). The old build's pinned copies, which no row names, then
 go in the second pass unless a keep comes first.
+
+`delete_orphaned_registrations` deletes the object name registrations (`datasets.version_write`)
+of every `cv_` with no version row and no withdrawal of it or of an input, registered more than
+`WORKING_LIFECYCLE_AGE` and a run's deadline ago, once the attempt that registered each name lacks
+its job's claim (`write_grants.delete_orphaned`). A build attempt that never
+published, and the versions `delete_unused_definitions` deleted, leave them. Until the bucket
+has deleted a finished derived attempt's objects, a takedown of its input still finds its names
+and tombstones them.
 
 `delete_unused_definitions` deletes the dataset row of every definition whose `last_used_at` is
 more than `DEFINITION_LIFETIME` and `LAST_USED_THROTTLE` old. Its version rows go with it, with
@@ -41,8 +52,8 @@ is true:
 - A stored derived definition whose dataset row stands names it, or one of its versions, in
   its `inputs`.
 
-A withdrawn version keeps nothing: takedown deleted its objects, and its withdrawal row, which
-outlives the version row, answers for its `cv_`. The registry row stays, as registry rows
+A withdrawn version keeps nothing: takedown wrote tombstones over its objects, and its
+withdrawal row, which outlives the version row, answers for its `cv_`. The registry row stays, as registry rows
 always do. The id answers `404 dataset_unknown` (`dfo_apis.v2.known.resolve_dataset`) until its
 definition is posted again, which answers `201` with the same id, or an answer names it.
 """
@@ -55,8 +66,9 @@ from datetime import timedelta
 
 from google.api_core.exceptions import GoogleAPICallError
 
+from dfo_apis.datasets.serving.operations.lease import RUN_DEADLINE_SECONDS
 from dfo_apis.stores.artifacts.named import NamedDeletes
-from dfo_apis.stores.database import definition_rows, v2_versions
+from dfo_apis.stores.database import definition_rows, v2_versions, write_grants
 from dfo_apis.stores.database.definition_rows import LAST_USED_THROTTLE
 from dfo_apis.stores.database.store import DatasetStore
 
@@ -64,6 +76,12 @@ logger = logging.getLogger(__name__)
 
 DELETE_AFTER_MARK = timedelta(hours=24)
 """How long a version stays marked before the second pass may delete its pinned objects."""
+
+WORKING_LIFECYCLE_AGE = timedelta(days=30)
+"""The age at which the working bucket's lifecycle rule deletes an object. The rule in dfo-infra
+must match it: `delete_orphaned_registrations` keeps a registration this long, plus
+`RUN_DEADLINE_SECONDS` for an attempt that writes after it registers, so a takedown of an input
+still finds the names of a finished derived attempt while the bucket can hold its objects."""
 
 DEFINITION_LIFETIME = "12 months"
 """How long a definition outlives its `last_used_at`, as a Postgres interval."""
@@ -168,6 +186,27 @@ def _delete_pinned(
     into.versions.append(version_id)
 
 
+def delete_orphaned_registrations(store: DatasetStore) -> int:
+    """Delete the object name registrations no writer needs (`write_grants.delete_orphaned`)
+    registered more than `WORKING_LIFECYCLE_AGE` and `RUN_DEADLINE_SECONDS` ago, each version's
+    in a separate transaction, and return how many it deleted."""
+    older_than = WORKING_LIFECYCLE_AGE + timedelta(seconds=RUN_DEADLINE_SECONDS)
+    deleted = 0
+    seen: set[str] = set()
+    while True:
+        with store.transaction() as tx:
+            listed = write_grants.orphaned_versions(
+                tx, older_than=older_than, limit=_BATCH + len(seen)
+            )
+        batch = [version_id for version_id in listed if version_id not in seen]
+        if not batch:
+            return deleted
+        for version_id in batch:
+            seen.add(version_id)
+            with store.transaction() as tx:
+                deleted += write_grants.delete_orphaned(tx, version_id, older_than=older_than)
+
+
 def delete_unused_definitions(store: DatasetStore) -> DefinitionsDeleted:
     """Delete every unused definition and every expired memo definition row, as the module
     docstring describes, each definition in a separate transaction."""
@@ -204,9 +243,11 @@ __all__ = [
     "DEFINITION_LIFETIME",
     "DELETE_AFTER_MARK",
     "LAST_USED_THROTTLE",
+    "WORKING_LIFECYCLE_AGE",
     "DefinitionsDeleted",
     "PinnedDeletes",
     "delete_marked",
+    "delete_orphaned_registrations",
     "delete_unused_definitions",
     "mark_expired",
     "unused_for",
