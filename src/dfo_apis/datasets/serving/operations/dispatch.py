@@ -36,22 +36,21 @@ again under the same name. The `recover` maintenance task runs the same recovery
 job due one (`recover_jobs`), so a job nobody reads is recovered too.
 
 A job with a recorded dispatch belongs to its queue: the background queue runs one task at a
-time, so a healthy task can wait behind a long build for longer than any fixed bound. Nothing
-re-dispatches it on time alone. A read, a join or `recover_jobs` that finds it left unclaimed
-`QUEUED_REDISPATCH_AFTER` asks the queue once (`TaskClient.exists`). A task still there, or a
-lookup that fails, leaves the job as it is: a lookup writes nothing to the row, so the operation
-deadline keeps counting from the dispatch. A task gone (delivered and answered, or deleted)
-moves the job to a new submission that is dispatched, so the old task's delivery finds itself
-superseded. A lost task is therefore recovered by the next read of its job, and by `recover`
-for a job nobody reads. Each `recover` run asks about a window of the due jobs that starts
-where the previous `RECOVER_PERIOD`'s window ended (`LiveJobStore.unclaimed_jobs`), so
-successive runs rotate through a backlog longer than one batch whatever the lookups answered.
-The lookup needs `cloudtasks.tasks.get` on both queues for every identity that reads jobs or
-runs `recover`. In a `recover` run, a queue that denies a lookup (`TaskLookupDenied`) is asked
-nothing more, and the run fails (`RecoveredJobs.lookups_denied`). Any other failed lookup leaves
-the job for later, and fails the run when it was of a job dispatched more than
-`LOOKUP_OUTAGE_AFTER` ago, or when every one of at least `LOOKUPS_UNAVAILABLE_MIN` lookups
-failed (`RecoveredJobs.lookups_unavailable`).
+time, so a healthy task can wait behind a long build for longer than any fixed bound. A read or
+a join never re-dispatches it, so it never pushes a waiting task to the back of its queue. Only
+`recover_jobs` acts on a job left unclaimed `QUEUED_REDISPATCH_AFTER`, so the `recover` schedule
+is what recovers a lost task. It asks the queue first (`TaskClient.exists`). A task still there,
+or a lookup that fails, leaves the job as it is: a lookup writes nothing to the row, so the
+operation deadline keeps counting from the dispatch. A task gone (delivered and answered, or
+deleted) moves the job to a new submission that is dispatched, so the old task's delivery finds
+itself superseded. Each run asks about a window of the due jobs that starts where the previous
+`RECOVER_PERIOD`'s window ended (`LiveJobStore.unclaimed_jobs`), so successive runs rotate
+through a backlog longer than one batch whatever the lookups answered. The lookup needs
+`cloudtasks.tasks.get` on both queues for the identity that runs `recover`. A queue that denies a
+lookup (`TaskLookupDenied`) is asked nothing more in that run, and the run fails
+(`RecoveredJobs.lookups_denied`). Any other failed lookup is a warning that leaves the job for a
+later run, and the run fails only when every lookup it made failed
+(`RecoveredJobs.lookups_unavailable`).
 
 Every Cloud Tasks call a recovery makes waits at most what is left of its caller's budget
 (`CallBudget`): a read's `timeout`, or `RECOVER_JOBS_BUDGET` for a `recover` run, shared by the
@@ -243,10 +242,7 @@ def claim_and_dispatch_job(
     job again when the settle leaves it queued, or dispatches the jobs waiting on it when the
     settle fails it (`dispatch_waiters`). A queued job whose create was lost is claimed for
     re-dispatch (`LiveJobStore.claim_dispatch_retry`) and dispatched under the same name. A job
-    dispatched and left unclaimed `QUEUED_REDISPATCH_AFTER` has its task looked up once
-    (`TaskClient.exists`), and moves to a new submission that is dispatched only when the task
-    is gone; a task still queued, or a lookup that fails, leaves the row as it was. Every
-    Cloud Tasks call waits at most what is left of `budget`, by default `timeout` seconds for
+    with a recorded dispatch is its queue's (`recover_jobs`). Every Cloud Tasks call waits at most what is left of `budget`, by default `timeout` seconds for
     the whole recovery, and none starts once it is spent (`CallBudget`). Returns the row as it
     now stands, or `job` when there was nothing to recover or another caller won the claim. A
     store that cannot answer is logged and leaves the job to the next caller."""
@@ -262,10 +258,6 @@ def claim_and_dispatch_job(
             recovered = job_store.claim_dispatch_retry(
                 job.id, submission_count=job.submission_count, retry_after=_RECOVERY
             )
-        elif _left_unclaimed(job, now=now):
-            return _recover_unclaimed(
-                job, job_store=job_store, task_client=task_client, budget=budget
-            )[0]
         else:
             return job
     except DatasetsStoreUnavailable:
@@ -291,16 +283,6 @@ def claim_and_dispatch_job(
         return recovered
     return dispatch_job_if_due(
         recovered, job_store=job_store, task_client=task_client, timeout=call_timeout
-    )
-
-
-def _left_unclaimed(job: Job, *, now: datetime) -> bool:
-    """A queued job dispatched more than `QUEUED_REDISPATCH_AFTER` before `now` that no
-    delivery claimed."""
-    return (
-        job.state == "pending"
-        and job.dispatched_at is not None
-        and job.dispatched_at < now - QUEUED_REDISPATCH_AFTER
     )
 
 
@@ -482,14 +464,6 @@ RECOVER_PERIOD = timedelta(minutes=5)
 # spent, so no call gets a timeout too short to answer in.
 RECOVER_JOBS_BUDGET = timedelta(minutes=2)
 
-# A run whose lookups all failed, none denied, fails when it made at least this many, so one
-# or two lookups lost to a timeout fail no run.
-LOOKUPS_UNAVAILABLE_MIN = 5
-
-# A failed lookup of a job dispatched longer ago than this fails the run whatever the count,
-# so an outage of the queue fails runs even when few jobs wait.
-LOOKUP_OUTAGE_AFTER = timedelta(hours=1)
-
 
 @dataclass(frozen=True)
 class RecoveredJobs:
@@ -500,8 +474,7 @@ class RecoveredJobs:
     restarted or inserted file jobs it left undispatched because the budget ran out. `lookups`
     counts the queue lookups it made: `failed_lookups` those the queue could not answer, and
     `denied_lookups` those a queue refused (`TaskLookupDenied`), with the queues that refused
-    in `denied_queues`. `outage_lookups` counts the failed lookups of jobs dispatched more than
-    `LOOKUP_OUTAGE_AFTER` ago. `cut_short` says the budget ran out before the run finished."""
+    in `denied_queues`. `cut_short` says the budget ran out before the run finished."""
 
     dispatched: int
     failed: int
@@ -513,7 +486,6 @@ class RecoveredJobs:
     failed_lookups: int = 0
     denied_lookups: int = 0
     denied_queues: tuple[TaskQueue, ...] = ()
-    outage_lookups: int = 0
     cut_short: bool = False
 
     @property
@@ -524,12 +496,8 @@ class RecoveredJobs:
 
     @property
     def lookups_unavailable(self) -> bool:
-        """Whether a lookup of a job dispatched more than `LOOKUP_OUTAGE_AFTER` ago failed, or
-        the run made at least `LOOKUPS_UNAVAILABLE_MIN` lookups and the queues could answer none
-        of them."""
-        return self.outage_lookups > 0 or (
-            self.lookups >= LOOKUPS_UNAVAILABLE_MIN and self.failed_lookups == self.lookups
-        )
+        """Whether the run made lookups and the queues could answer none of them."""
+        return self.lookups > 0 and self.failed_lookups == self.lookups
 
 
 def recover_jobs(
@@ -555,7 +523,7 @@ def recover_jobs(
     caller recovered first, counts in none of the job totals."""
     calls = CallBudget(budget.total_seconds(), monotonic=monotonic)
     dispatched = failed = undispatched = skipped = 0
-    lookups = failed_lookups = outage_lookups = 0
+    lookups = failed_lookups = 0
     denied: list[TaskQueue] = []
     retried: list[Job] = []
     inserted: list[Job] = []
@@ -572,7 +540,6 @@ def recover_jobs(
             failed_lookups=failed_lookups,
             denied_lookups=len(denied),
             denied_queues=tuple(denied),
-            outage_lookups=outage_lookups,
             cut_short=calls.spent,
         )
 
@@ -611,9 +578,6 @@ def recover_jobs(
                 denied.append(job_queue(job))
             case "failed":
                 failed_lookups += 1
-                assert job.dispatched_at is not None
-                if job.dispatched_at < job.read_at - LOOKUP_OUTAGE_AFTER:
-                    outage_lookups += 1
             case "queued":
                 pass
 
@@ -633,8 +597,6 @@ def recover_jobs(
 
 __all__ = [
     "ENQUEUE_RECOVERY_SECONDS",
-    "LOOKUPS_UNAVAILABLE_MIN",
-    "LOOKUP_OUTAGE_AFTER",
     "RECOVER_CALL_FLOOR_SECONDS",
     "RECOVER_JOBS_BATCH",
     "RECOVER_JOBS_BUDGET",

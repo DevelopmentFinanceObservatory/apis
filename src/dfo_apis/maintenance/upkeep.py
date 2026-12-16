@@ -192,8 +192,7 @@ def run_recover(
     and listed names are all tombstones in both buckets, and lists again each version purged in
     the last `takedown.RELIST_AFTER_PURGE`. Return how many keeps failed again, plus how many
     jobs were left undispatched, plus one when a queue denied a lookup (`RecoveredJobs.lookups_denied`), plus
-    one when a lookup of a job dispatched over `dispatch.LOOKUP_OUTAGE_AFTER` ago failed or the
-    queues answered none of at least `dispatch.LOOKUPS_UNAVAILABLE_MIN` lookups
+    one when the run made lookups and the queues answered none of them
     (`RecoveredJobs.lookups_unavailable`), plus how many slot repairs failed, plus how many
     objects the check found under purged versions and how many listings or reads failed, plus
     how many withdrawals are overdue, plus one when completing the withdrawals raised, plus
@@ -264,11 +263,7 @@ def run_recover(
             severity="ERROR",
             task_lookups=jobs.lookups,
             failed_task_lookups=jobs.failed_lookups,
-            outage_task_lookups=jobs.outage_lookups,
-            action=(
-                "Cloud Tasks could not answer the lookups of jobs waiting over an hour, or any "
-                "of the run's lookups; check the queues' health"
-            ),
+            action="Cloud Tasks answered none of the run's lookups; check the queues' health",
         )
     completed: list[Completed] = []
     completion_failed = False

@@ -179,9 +179,9 @@ again under the same name. Second, up to as many queued jobs left unclaimed for
 moves its job to a new submission that is dispatched; a lookup writes nothing to the row. A
 queue that denies a lookup is asked nothing more in the run, goes on one
 `datasets_task_lookups_denied` `ERROR` line, and fails the run. Other failed lookups fail it, on
-one `datasets_task_lookups_failed` `ERROR` line, when one was of a job dispatched more than
-`dispatch.LOOKUP_OUTAGE_AFTER` (an hour) ago, or when the queues answered none of at least
-`dispatch.LOOKUPS_UNAVAILABLE_MIN` (five). Third, the file jobs of v2 versions: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed xlsx or bundle jobs, each
+one `datasets_task_lookups_failed` `ERROR` line, only when every lookup of the run failed;
+otherwise each is a warning. Reads and joins never look a task up, so this run is what
+recovers a lost task. Third, the file jobs of v2 versions: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed xlsx or bundle jobs, each
 the newest of its file, failed with action `retry` after fewer than `jobs.JOB_MAX_ATTEMPTS`
 attempts, and inserts a job for up to as many files of live versions that have no file job, or
 whose newest job failed with action `retry` at that cap at least `jobs.FILE_RESTART_BACKOFF` (a

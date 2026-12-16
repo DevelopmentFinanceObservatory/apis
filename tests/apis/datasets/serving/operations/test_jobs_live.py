@@ -15,7 +15,6 @@ from google.api_core.exceptions import NotFound, PermissionDenied
 
 from dfo_apis.datasets.doors.worker.runner import BACKGROUND_MARKERS
 from dfo_apis.datasets.serving.operations.dispatch import (
-    LOOKUP_OUTAGE_AFTER,
     RECOVER_JOBS_BATCH,
     RECOVER_PERIOD,
     CallBudget,
@@ -248,12 +247,12 @@ def test_a_read_redispatches_a_lapsed_job_and_recover_one_whose_task_is_gone(job
     _recover(job, jobs=jobs, tasks=tasks)
     assert tasks.enqueued == [(job.id, 1)]
 
-    # The task left the queue without reaching a worker. A read finds the task gone and
-    # dispatches a new submission, so `recover` finds nothing left to do.
+    # The task left the queue without reaching a worker. A read leaves the dispatched job to
+    # the queue, and `recover` finds the task gone and dispatches a new submission.
     tasks.queued.clear()
     clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() + 1)
-    assert _recover(job, jobs=jobs, tasks=tasks).submission_count == 2
-    assert recover_jobs(job_store=jobs, task_client=tasks).dispatched == 0
+    assert _recover(job, jobs=jobs, tasks=tasks).submission_count == 1
+    assert recover_jobs(job_store=jobs, task_client=tasks).dispatched == 1
     assert tasks.lookups == [(job.id, 1, "default")]
     assert tasks.enqueued == [(job.id, 1), (job.id, 2)]
     # The superseded task's delivery claims nothing.
@@ -292,8 +291,8 @@ class _LookupFails(FakeTaskClient):
 def test_a_job_behind_a_long_build_keeps_its_submission(jobs, clock, lookup_fails):
     """The background queue runs one task at a time, so a dispatched build can wait behind a
     long one. Neither a read, a join nor `recover` moves it while its task is queued, or while
-    the queue cannot say. A lookup writes nothing to the row, and one failed lookup fails no
-    run."""
+    the queue cannot say. A lookup writes nothing to the row, and a run whose only lookup
+    failed reports the queues unavailable."""
     tasks = _LookupFails() if lookup_fails else FakeTaskClient()
     job = dispatch_job_if_due(_background_build(jobs), job_store=jobs, task_client=tasks)
     assert (job.submission_count, tasks.queued) == (0, {(job.id, 0, "background")})
@@ -313,7 +312,7 @@ def test_a_job_behind_a_long_build_keeps_its_submission(jobs, clock, lookup_fail
 
     assert (read.submission_count, joined.id, created) == (0, job.id, False)
     assert recovered == RecoveredJobs(0, 0, 0, lookups=1, failed_lookups=int(lookup_fails))
-    assert not (recovered.lookups_denied or recovered.lookups_unavailable)
+    assert (recovered.lookups_denied, recovered.lookups_unavailable) == (False, lookup_fails)
     assert tasks.enqueued == [(job.id, 0)]
     assert _row_unchanged(jobs, job)
     claimed = jobs.claim(job.id, submission_count=0)
@@ -1127,33 +1126,6 @@ def test_a_denied_lookup_redispatches_nothing_and_fails_the_run(
     assert failures == 1
 
 
-@pytest.mark.parametrize("task", ["gone", "queued", "lookup-fails"])
-def test_a_read_asks_the_queue_about_a_job_left_unclaimed(jobs, clock, task):
-    """A read of a job left unclaimed `QUEUED_REDISPATCH_AFTER` looks up its task once, and
-    re-dispatches the job on a new submission only when the task is gone, so a lost task is
-    recovered whether or not `recover` runs. A queued task or a failed lookup leaves the row
-    as it was."""
-    tasks = _LookupFails() if task == "lookup-fails" else FakeTaskClient()
-    job = dispatch_job_if_due(_background_build(jobs), job_store=jobs, task_client=tasks)
-    if task == "gone":
-        tasks.queued.clear()
-    clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() - 1)
-    assert _recover(job, jobs=jobs, tasks=tasks).submission_count == 0
-    assert tasks.lookups == []
-
-    clock.advance(2)
-    read = _recover(job, jobs=jobs, tasks=tasks)
-
-    assert tasks.lookups == [(job.id, 0, "background")]
-    if task == "gone":
-        assert (read.submission_count, read.dispatched_at) == (1, clock.at)
-        assert tasks.enqueued == [(job.id, 0), (job.id, 1)]
-        assert jobs.claim(job.id, submission_count=0) is None
-    else:
-        assert tasks.enqueued == [(job.id, 0)]
-        assert _row_unchanged(jobs, job)
-
-
 def test_the_waiters_of_a_failed_job_are_dispatched_within_the_callers_budget(store, clock):
     """A settle that fails a job dispatches the jobs waiting on it, each create under what is
     left of the caller's budget, and stops once less than a second is left. The waiters it
@@ -1189,21 +1161,30 @@ def test_the_waiters_of_a_failed_job_are_dispatched_within_the_callers_budget(st
     )
 
 
-def test_failed_lookups_on_jobs_waiting_over_an_hour_fail_the_run(
-    store, jobs, clock, monkeypatch, tmp_path
+@pytest.mark.parametrize("answered", [0, 1], ids=["none-answers", "one-answers"])
+def test_a_run_fails_only_when_every_lookup_fails(
+    store, jobs, clock, monkeypatch, tmp_path, answered
 ):
-    """Three jobs left unclaimed over `LOOKUP_OUTAGE_AFTER` whose lookups fail fail the run,
-    fewer than `LOOKUPS_UNAVAILABLE_MIN` though they are."""
-    tasks = _LookupFails()
+    """Three jobs left unclaimed whose lookups all fail fail the run on one `ERROR` line. Once
+    one lookup answers, the failed ones are warnings and the run passes."""
+
+    class _SomeFail(FakeTaskClient):
+        def exists(self, **kwargs) -> bool:
+            queued = super().exists(**kwargs)
+            if len(self.lookups) > answered:
+                raise TimeoutError("the lookup timed out")
+            return queued
+
+    tasks = _SomeFail()
     _dispatched_file_jobs(store, jobs, clock, tasks, count=3)
-    clock.advance(LOOKUP_OUTAGE_AFTER.total_seconds() + 1)
+    clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() + 1)
 
     failures, lines = _run_recover(store, jobs, tasks, monkeypatch, tmp_path)
 
-    (failed,) = [line for line in lines if line["event"] == "datasets_task_lookups_failed"]
-    assert (failed["severity"], failed["task_lookups"], failed["failed_task_lookups"]) == (
-        "ERROR",
-        3,
-        3,
-    )
-    assert failures == 1
+    (recovered,) = [line for line in lines if line["event"] == "datasets_recovered"]
+    assert (recovered["task_lookups"], recovered["failed_task_lookups"]) == (3, 3 - answered)
+    reported = [line for line in lines if line["event"] == "datasets_task_lookups_failed"]
+    if answered:
+        assert (reported, failures) == ([], 0)
+    else:
+        assert ([line["severity"] for line in reported], failures) == (["ERROR"], 1)
