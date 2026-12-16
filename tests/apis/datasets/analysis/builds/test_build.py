@@ -4,13 +4,16 @@ continuations a derived build reads from the versions under its inputs
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 
+import pyarrow.compute as pc
 import pytest
 
 from dfo_apis.datasets.analysis.builds.build import (
     Recorded,
     derived_facts,
+    half_start,
     input_continuations,
     resolution,
 )
@@ -149,3 +152,73 @@ def test_a_rebuild_under_a_recorded_period_keeps_its_resolution_and_its_version_
         inputs={"a": "cv_" + "a" * 32},
         resolved_periods=_RECORDED,
     )
+
+
+def _half_start_by_rows(rows: list[dict], keys: list[str]) -> str | None:
+    """`half_start`'s rule over Python rows, the form it had before it counted in Arrow."""
+    series: dict[tuple, set[str]] = {}
+    for row in rows:
+        series.setdefault(tuple(row[key] for key in keys), set()).add(row["time_period"])
+    if not series:
+        return None
+    periods = sorted({period for held in series.values() for period in held})
+    need = (len(series) + 1) // 2
+    return next(
+        period for period in periods if sum(period in held for held in series.values()) >= need
+    )
+
+
+@pytest.mark.parametrize("keys", [["recipient"], ["recipient", "measurementMethod"], []])
+@pytest.mark.parametrize(
+    "rows",
+    [
+        pytest.param([], id="empty"),
+        pytest.param(
+            [
+                ("country/KEN", "2018", "Reported"),
+                ("country/KEN", "2019", "Reported"),
+                ("country/UGA", "2019", "Estimated"),
+                ("country/TZA", "2020", "Reported"),
+                ("country/TZA", "2021", "Reported"),
+                ("country/RWA", "2020", "Reported"),
+                ("country/RWA", "2021", "Reported"),
+                ("country/UGA", "2020", "Estimated"),
+                ("country/BDI", "2017", None),
+            ],
+            id="staggered-with-a-null-key",
+        ),
+        pytest.param(
+            [("country/KEN", "2020", "Reported"), ("country/UGA", "2021", "Reported")],
+            id="half-of-two",
+        ),
+    ],
+)
+@pytest.mark.parametrize("encoded", [False, True], ids=["plain", "dictionary-periods"])
+def test_half_start_counts_in_arrow_as_the_row_rule_does(rows, keys, encoded):
+    frame = frame_of_rows(
+        _COLUMNS,
+        [("dcid:SV", recipient, year, 1.0, method, "USD") for recipient, year, method in rows],
+    )
+    if encoded:
+        table = frame.table
+        index = table.schema.get_field_index("time_period")
+        periods = pc.dictionary_encode(table.column("time_period"))
+        frame = replace(frame, table=table.set_column(index, "time_period", periods))
+
+    assert half_start(frame, keys) == _half_start_by_rows(frame.table.to_pylist(), keys)
+
+
+def test_half_start_is_none_when_no_period_has_half_the_lines():
+    frame = frame_of_rows(
+        _COLUMNS,
+        [
+            ("dcid:SV", recipient, year, 1.0, "Reported", "USD")
+            for recipient, year in (
+                ("country/KEN", "2019"),
+                ("country/UGA", "2020"),
+                ("country/TZA", "2021"),
+            )
+        ],
+    )
+
+    assert half_start(frame, ["recipient"]) is None

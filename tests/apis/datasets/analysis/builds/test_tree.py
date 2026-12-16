@@ -308,12 +308,20 @@ def test_aggregate_sums_over_the_columns_its_by_leaves_out():
 class _Stored(StoredVersions):
     """`StoredVersions` over frames by version id, with no store."""
 
-    def __init__(self, frames: Mapping[str, Frame], index) -> None:
+    def __init__(
+        self, frames: Mapping[str, Frame], index, rows: Mapping[str, int] | None = None
+    ) -> None:
         super().__init__(store=None, reads={}, groupby_index=index)  # ty: ignore[invalid-argument-type]
         self.frames = frames
+        self.recorded = rows or {}
 
     def version(self, version_id: str):
-        return SimpleNamespace(dataset_id=_A.dataset_id, version_id=version_id)
+        # A stored version's facts record its rows, which price its read: the frame's, or
+        # those `rows` states.
+        rows = self.recorded.get(version_id, self.frames[version_id].num_rows)
+        return SimpleNamespace(
+            dataset_id=_A.dataset_id, version_id=version_id, facts={"coverage": {"rows": rows}}
+        )
 
     def stored_frame(self, version) -> Frame:
         return self.frames[version.version_id]
@@ -352,3 +360,71 @@ def test_an_aggregate_by_level_gives_the_rows_of_v1s_groupby_with_that_level(lev
     v1_rows = _cells(v1.table.to_pylist(), *wanted)
     assert len(v1_rows) > 1
     assert _cells(derived.evaluation.frame.table.to_pylist(), *wanted) == v1_rows
+
+
+def _summed_by_level_and_slot() -> tuple[dict, Frame, object]:
+    """A definition that reads one version through two groupbys, a level's and a slot's, its
+    frame and the code index they sum by."""
+    from tests.apis.datasets.frames import test_groupby_codes_refusal_order as fixture
+
+    index = fixture._index(extra=(), bare=False, absent_zero=False)
+    rows = [
+        row
+        for row in fixture._base().rows.values()
+        if (row["financingProvider"], row["financingRecipient"]) == ("country/FRA", "country/KEN")
+    ]
+    frame = Frame.build(role_keys=fixture._ROLES, rows=rows)
+    steps = [
+        {
+            "as": "t",
+            "op": "aggregate",
+            "input": "a",
+            "by": [{"role": "crsPurpose", "level": 0}],
+            "operation": "sum",
+        },
+        {"as": "c", "op": "compare", "input": "t", "of": "b", "operation": "sum"},
+    ]
+    definition = {
+        "identity_version": 2,
+        "inputs": {"a": _A.dataset_id, "b": _A.dataset_id},
+        "steps": steps,
+    }
+    return definition, frame, index
+
+
+_SLOTTED = Lines(keys=frozenset({"crsPurpose"}), slots=frozenset({"crsPurpose"}), base=True)
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["two-inputs-of-1.2m", "one-input-of-1.5m-named-twice", "one-input-of-1.5m-summed-twice"],
+)
+def test_inputs_recording_more_rows_together_than_the_root_cap_still_compute(case):
+    """The rows the input versions record price their reads and leave the row cap to the rows
+    read, which these frames keep under it, as a derive computed before it priced them."""
+    compare = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": "sum"}
+    if case == "two-inputs-of-1.2m":
+        definition = {
+            "identity_version": 2,
+            "inputs": {"a": _A.dataset_id, "b": _B.dataset_id},
+            "steps": [compare],
+        }
+        versions, lines = {"a": _A, "b": _B}, {"a": _BY_RECIPIENT, "b": _BY_RECIPIENT}
+        source = _Stored(_KEN_UGA, None, rows={_A.version_id: 1_200_000, _B.version_id: 1_200_000})
+    elif case == "one-input-of-1.5m-named-twice":
+        definition = {
+            "identity_version": 2,
+            "inputs": {"a": _A.dataset_id, "b": _A.dataset_id},
+            "steps": [compare],
+        }
+        versions, lines = {"a": _A, "b": _A}, {"a": _BY_RECIPIENT, "b": _BY_RECIPIENT}
+        source = _Stored(_KEN_UGA, None, rows={_A.version_id: 1_500_000})
+    else:
+        definition, frame, index = _summed_by_level_and_slot()
+        versions, lines = {"a": _A, "b": _A}, {"a": _SLOTTED, "b": _SLOTTED}
+        source = _Stored({_A.version_id: frame}, index, rows={_A.version_id: 1_500_000})
+    request = derived_request(definition, versions=versions, lines=lines)
+
+    computed = compute_analysis(request, source=source)
+
+    assert computed.evaluation.frame.num_rows > 0

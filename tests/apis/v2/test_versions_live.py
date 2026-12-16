@@ -44,7 +44,10 @@ from dfo_apis.datasets.serving.builds.engine_query import (
 from dfo_apis.datasets.serving.operations import jobs as jobs_module
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD, recover_jobs
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
-from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.operations.task_client import (
+    ENQUEUE_TIMEOUT_SECONDS,
+    FakeTaskClient,
+)
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
@@ -176,13 +179,35 @@ class _Rig:
         return final
 
 
+# The longest a test's inline builds may run on once it ends.
+_INLINE_BUILD_JOIN_SECONDS = 10.0
+
+
+def inline_builds_left(timeout: float = _INLINE_BUILD_JOIN_SECONDS) -> list[str]:
+    """Join the inline build threads route 8 started (`builds._start_inline`, named
+    `build-<job id>`) for up to `timeout` seconds in all, and return the names of those
+    still running, so a test that leaves one is named at its own teardown, before the thread
+    reads the database of the next test."""
+    deadline = time.monotonic() + timeout
+    for thread in threading.enumerate():
+        if thread.name.startswith("build-"):
+            thread.join(max(0.0, deadline - time.monotonic()))
+    return [
+        thread.name
+        for thread in threading.enumerate()
+        if thread.name.startswith("build-") and thread.is_alive()
+    ]
+
+
 @pytest.fixture
 def store() -> Iterator[LiveDatasetStore]:
     pool = ConnectionPool(connect=connect_live_as(_RUNTIME) if _RUNTIME else connect_live, size=6)
     try:
         yield LiveDatasetStore(connections=pool)
+        left = inline_builds_left()
     finally:
         pool.close_all()
+    assert not left, f"inline builds still running after the test: {left}"
 
 
 def _rig(
@@ -452,6 +477,10 @@ def test_format_answers_303_to_the_data_link(store, tmp_path):
     assert response.headers["location"] == (
         f"/v2/datasets/{rig.dataset}/versions/{cv}/data?format=parquet"
     )
+    # The redirect is the request's second counted build request.
+    assert tuple(
+        response.headers.get(f"x-ratelimit-{name}") for name in ("limit", "remaining", "reset")
+    ) == ("10", "8", "12")
 
 
 @pytest.mark.parametrize(
@@ -751,8 +780,12 @@ def test_a_worker_build_answers_202_and_the_job_read_waits_for_its_success(store
     rig = _rig(store, tmp_path, sync_budget_rows=1)
 
     accepted = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"})
+    at_once = rig.client.get(accepted.headers["location"], headers={"Prefer": "wait=0"})
 
     assert accepted.status_code == 202, accepted.text
+    # `wait=0` asks for no wait: route 8 says it applied it, route 12 says nothing.
+    assert accepted.headers["preference-applied"] == "wait=0"
+    assert "preference-applied" not in at_once.headers
     job = accepted.json()
     assert job["status"] == "queued"
     assert accepted.headers["location"] == f"/v2/jobs/{job['id']}"
@@ -810,6 +843,90 @@ def test_a_full_instance_answers_both_waits_at_once(store, tmp_path):
     assert read.json()["status"] == "queued"
     assert "preference-applied" not in accepted.headers
     assert "preference-applied" not in read.headers
+
+
+@dataclass
+class _SlowEnqueue:
+    """A Cloud Tasks create that takes `seconds`, or times out at the timeout it is given."""
+
+    seconds: float
+    timeouts: list[float]
+    running: int = 0
+
+
+def _slow_enqueue(
+    monkeypatch: pytest.MonkeyPatch, tasks: FakeTaskClient, seconds: float
+) -> _SlowEnqueue:
+    slow = _SlowEnqueue(seconds=seconds, timeouts=[])
+    enqueue = tasks.enqueue
+
+    def slowed(**kwargs):
+        timeout = kwargs.get("timeout", seconds)
+        slow.timeouts.append(timeout)
+        slow.running += 1
+        try:
+            time.sleep(min(seconds, timeout))
+            if timeout < seconds:
+                raise TimeoutError("the task create timed out")
+            return enqueue(**kwargs)
+        finally:
+            slow.running -= 1
+
+    monkeypatch.setattr(tasks, "enqueue", slowed)
+    return slow
+
+
+def test_a_job_read_whose_recovery_outlasts_the_wait_answers_after_it_with_no_wait_claimed(
+    store, tmp_path, monkeypatch: pytest.MonkeyPatch
+):
+    """The job's task create was lost, so the read recovers it, and the create takes 1.3 s:
+    the recovery runs once under the full Cloud Tasks budget and has ended when the route
+    answers, which, past the wait, claims none."""
+    rig = _rig(store, tmp_path, sync_budget_rows=1)
+    job = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"}).json()
+    _sql(
+        "UPDATE datasets.operation SET dispatched_at = NULL, "
+        "updated_at = now() - interval '1 hour' WHERE id = %s",
+        job["id"],
+    )
+    slow = _slow_enqueue(monkeypatch, rig.tasks, 1.3)
+
+    # One event loop for the request, as a served instance has.
+    with rig.client:
+        read = rig.client.get(f"/v2/jobs/{job['id']}", headers={"Prefer": "wait=1"})
+        running = slow.running
+        enqueued = list(rig.tasks.enqueued)
+
+    assert read.status_code == 200, read.text
+    assert read.json()["status"] == "queued"
+    assert "preference-applied" not in read.headers
+    assert running == 0
+    # One create, given what is left of the recovery's Cloud Tasks budget, well past the wait.
+    [timeout] = slow.timeouts
+    assert ENQUEUE_TIMEOUT_SECONDS - 1 < timeout <= ENQUEUE_TIMEOUT_SECONDS
+    # The route 8 dispatch, then the recovery's create of the same submission.
+    assert enqueued == [(job["id"], 0), (job["id"], 0)]
+
+
+def test_a_build_request_whose_dispatch_outlasts_the_wait_answers_once_dispatched(
+    store, tmp_path, monkeypatch: pytest.MonkeyPatch
+):
+    """The dispatch finishes before the route answers, and having ended past the wait's
+    deadline, the answer claims no wait."""
+    rig = _rig(store, tmp_path, sync_budget_rows=1)
+    slow = _slow_enqueue(monkeypatch, rig.tasks, 1.3)
+
+    with rig.client:
+        accepted = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=1"})
+        running = slow.running
+        enqueued = list(rig.tasks.enqueued)
+
+    assert accepted.status_code == 202, accepted.text
+    job = accepted.json()
+    assert job["status"] == "queued"
+    assert "preference-applied" not in accepted.headers
+    assert running == 0
+    assert enqueued == [(job["id"], 0)]
 
 
 def test_two_concurrent_requests_join_one_job(store, tmp_path):
