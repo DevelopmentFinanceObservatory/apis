@@ -76,6 +76,7 @@ from tests.apis.datasets.serving.builds._support import (
     build_deps,
     register_definition,
 )
+from tests.apis.search.test_definition_rows_v2 import run_at_identity_version_2
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -516,6 +517,29 @@ def test_a_stored_definition_row_is_promoted_and_built_like_its_version_1_source
     # The v1 doors still refuse the version 2 id.
     with pytest.raises(SpecNotExportable, match="v2 data path"):
         resolve_spec_requests(spec_id=dataset_id, deps=rig.deps)
+
+
+def test_the_row_search_writes_for_a_minted_spec_is_built_by_route_8(store, tmp_path, v2_identity):
+    """Search mints an identity version 2 Spec and `definitions_first` writes its row, in a
+    child process with the setting on. Route 8 on the Spec's id promotes the row and builds
+    it."""
+    rig = _rig(store, tmp_path)
+    v2_identity()
+    dataset_id, _ = _promotable()
+    rows = run_at_identity_version_2(
+        "test_the_rows_of_a_minted_spec", tmp_path / "rows", definition=_V2_DEFINITION
+    )
+    assert rows.keys() == {dataset_id}
+    with store.transaction() as tx:
+        write_definition_rows(tx, rows)
+
+    created = rig.client.post(f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_JSON)
+
+    assert created.status_code == 201, created.text
+    assert created.json()["dataset"] == dataset_id
+    assert _sql(
+        "SELECT identity_version FROM datasets.spec_registry WHERE spec_id = %s", dataset_id
+    ) == [("2",)]
 
 
 def test_a_definition_the_build_cannot_read_refuses_at_the_estimate(store, tmp_path, v2_identity):
