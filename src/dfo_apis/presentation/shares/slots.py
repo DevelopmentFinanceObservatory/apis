@@ -72,6 +72,7 @@ import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
 import pyarrow.parquet as pq
@@ -80,7 +81,7 @@ from dfo_apis.datasets.doors.computed.export_files import resolve_endpoint
 from dfo_apis.datasets.doors.surface import classify_datasets_exception
 from dfo_apis.datasets.render.retention import RetentionUnreadable
 from dfo_apis.datasets.serving.builds.frame_record import V2RecordUnreadable
-from dfo_apis.datasets.serving.builds.share_holds import slot_pass_keeps
+from dfo_apis.datasets.serving.builds.share_holds import live_slot_pass_enabled, slot_pass_keeps
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from dfo_apis.presentation.doors.components import classify_components_exception
 from dfo_apis.presentation.reads import retention as frame_retentions
@@ -244,6 +245,22 @@ class RetentionUnavailable(Exception):
         super().__init__("this deployment cannot read frame retention; retry")
 
 
+class SlotCheckMoving(Exception):
+    """A live slot's check moved off the frame a read drew on twice during that read, so the
+    read has no frame both the check and the slot's history name. Maps to retryable 503
+    `service_unavailable` with `Retry-After` of `RETRY_AFTER_S`."""
+
+    RETRY_AFTER_S = 1
+
+    def __init__(self, *, share_id: str, slot: int) -> None:
+        self.share_id = share_id
+        self.slot = slot
+        self.headers = MappingProxyType({"Retry-After": str(self.RETRY_AFTER_S)})
+        super().__init__(
+            f"share {share_id!r} slot {slot} moved to newer data during the read; retry"
+        )
+
+
 @dataclass(frozen=True)
 class NamedFrame:
     """A frame a read names that the slot served its card on (`named_frame`): the frame, its
@@ -326,15 +343,46 @@ def serve_on_slot_frame[T](
     revision's stored intent, so a refusal of it leaves as `StoredIntentRefused`
     (`replaying_stored_intent`), since the share's reader cannot change the intent.
 
+    While the slot pass runs, a live slot read whose frame the slot's check has moved off by
+    the time it records (`ShareStore.record_served` with `follow_check`) reads the slot once
+    more by these rules, so the frame it answers on is the one the history's newest entry and
+    the check name. When the check moves off that read's frame too, it answers no frame.
+
     Raises:
+        SlotCheckMoving: The check moved off the frame of both reads.
         Any refusal of `draw` on the card's frame.
     """
     assert card.frame is not None
     draw = _replaying(draw)
+    served, recorded = _serve_on_slot_frame_once(
+        share=share, slot=slot, card=card, record=record, deps=deps, draw=draw
+    )
+    if recorded:
+        return served
+    served, recorded = _serve_on_slot_frame_once(
+        share=share, slot=slot, card=card, record=record, deps=deps, draw=draw
+    )
+    if not recorded:
+        raise SlotCheckMoving(share_id=share.id, slot=slot)
+    return served
+
+
+def _serve_on_slot_frame_once[T](
+    *,
+    share: ShareRecord,
+    slot: int,
+    card: ShareCard,
+    record: RevisionRecord,
+    deps: SharesDeps,
+    draw: Callable[[FrameRef], T],
+) -> tuple[SlotServed[T], bool]:
+    """One read of `serve_on_slot_frame`, and whether its record of the frame served was not
+    declined."""
+    assert card.frame is not None
     if share.mode == "live" and (
         kept := kept_slot_check(share=share, slot=slot, card=card, deps=deps)
     ):
-        return _serve_kept(kept, share=share, slot=slot, card=card, draw=draw)
+        return _serve_kept(kept, share=share, slot=slot, card=card, draw=draw), True
     if share.mode == "snapshot":
         frame, freshness, checked_at = card.frame, "current", None
         drawn = draw(frame)
@@ -416,15 +464,17 @@ def serve_on_slot_frame[T](
                 },
             )
         frame, freshness, checked_at = check.frame, check.freshness, check.checked_at
-    deps.share_store.record_served(
+    recorded = deps.share_store.record_served(
         share_id=share.id,
         revision=share.revision,
         slot=slot,
         card=card,
         frame=frame,
         rendering=record.frame_rendering,
+        follow_check=share.mode == "live" and live_slot_pass_enabled(),
     )
-    return SlotServed(drawn=drawn, frame=frame, freshness=freshness, checked_at=checked_at)
+    served = SlotServed(drawn=drawn, frame=frame, freshness=freshness, checked_at=checked_at)
+    return served, recorded
 
 
 def kept_slot_check(

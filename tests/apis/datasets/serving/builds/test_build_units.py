@@ -10,12 +10,18 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import mint_content_version, stream_frame_sha256
 
-from dfo_apis.datasets.doors.worker.v2_jobs import job_problem
+from dfo_apis.datasets.doors.worker.v2_jobs import (
+    _fail,
+    is_period_gone,
+    job_problem,
+    period_gone_problem,
+)
 from dfo_apis.datasets.serving.builds.build import (
     JobProgress,
     under_recorded_periods,
@@ -26,12 +32,15 @@ from dfo_apis.datasets.serving.builds.files import CsvEnrichment, attempt_names,
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.stores.artifacts.named import GcsNamedObjects, ObjectMissing, ObjectNameTaken
+from dfo_apis.v2.codes import error_body, stored_problem
+from dfo_apis.v2.problems import problem_response
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.run.dependencies import Dependencies
+from dfo_data_tools.materialise.vocabulary.errors import PinnedPeriodGoneError
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
@@ -311,6 +320,143 @@ class TestJobProblem:
         assert job_problem(spec)["action"] == "fix"
 
 
+class _RecordingJobs:
+    """A job store that keeps the problem a job failed with."""
+
+    def __init__(self) -> None:
+        self.problems: list[Mapping[str, object]] = []
+
+    def fail(self, job_id: str, *, attempt: int, problem: Mapping[str, object]) -> None:
+        self.problems.append(problem)
+
+
+def _gone_problem(dataset: str) -> Mapping[str, object]:
+    jobs = _RecordingJobs()
+    job = SimpleNamespace(id="job_1", dataset=dataset, attempt_count=1)
+
+    _fail(job, job_store=jobs, exc=PinnedPeriodGoneError("gone"))  # ty: ignore[invalid-argument-type]
+
+    (problem,) = jobs.problems
+    return problem
+
+
+def test_a_rebuild_whose_recorded_period_is_gone_renders_as_a_fix_with_no_wait():
+    """The stored problem answers under a code the registry renders as `fix`: no
+    `Retry-After`, and a `next` that is the dataset's plain version request."""
+    problem = _gone_problem("ds_1")
+
+    answered = stored_problem(problem)
+    response = problem_response(
+        answered.code, detail=answered.detail, next_requests=answered.next_requests
+    )
+
+    body = error_body(answered)
+    assert (body["code"], body["action"], body["status"]) == ("version_replaced", "fix", 410)
+    assert "retry_after" not in body
+    assert "Retry-After" not in response.headers
+    assert body["next"] == [
+        {"tool": "get_data", "method": "POST", "href": "/v2/datasets/ds_1/versions", "body": {}}
+    ]
+
+
+def test_a_derived_rebuild_names_its_own_versions_request_when_an_input_period_is_gone():
+    """The input's problem names the input dataset; the derived job's names the derived one,
+    and a replaced-version problem of another cause keeps the `next` it has."""
+    from_input = _gone_problem("ds_input")
+    other = {"status": 410, "code": "version_replaced", "action": "fix", "next": [{"href": "/x"}]}
+
+    rebased = period_gone_problem(from_input, dataset_id="ds_derived")
+
+    assert is_period_gone(from_input) and not is_period_gone(other)
+    assert [request["href"] for request in rebased["next"]] == ["/v2/datasets/ds_derived/versions"]  # ty: ignore[invalid-argument-type, not-subscriptable]
+
+
+def _derived_job_over_gone_input(monkeypatch, *, inputs):
+    """Runs `_derived_outcome` of a rebuild whose only input's fixed version cannot be
+    reproduced, with the input read left to `_recorded_versions`, and returns the stored
+    problems."""
+    from contextlib import nullcontext
+
+    from dfo_apis.datasets.doors.worker import v2_jobs
+
+    def input_gone(*_args, **_kwargs):
+        raise v2_jobs.InputBuildFailed(_gone_problem("ds_input"))
+
+    row = SimpleNamespace(dataset_id="ds_input", version_id="cv_1")
+    store = SimpleNamespace(transaction=lambda: nullcontext(None))
+    monkeypatch.setattr(v2_jobs, "_estimated_inputs", lambda *_: {})
+    monkeypatch.setattr(
+        v2_jobs, "_inputs_estimate", lambda *_args, **_kwargs: SimpleNamespace(estimate=None)
+    )
+    monkeypatch.setattr(v2_jobs, "ceiling_problem", lambda _estimate: None)
+    monkeypatch.setattr(v2_jobs.v2_versions, "get_version", lambda *_: row)
+    monkeypatch.setattr(v2_jobs, "_fixed_version", input_gone)
+    jobs = _RecordingJobs()
+    job = SimpleNamespace(id="job_d", dataset="ds_derived", attempt_count=1, waiting_on=None)
+
+    outcome = v2_jobs._derived_outcome(
+        job,  # ty: ignore[invalid-argument-type]
+        {"inputs": inputs},
+        recorded=SimpleNamespace(inputs={"a": "cv_1"}),  # ty: ignore[invalid-argument-type]
+        job_store=jobs,  # ty: ignore[invalid-argument-type]
+        deps=None,  # ty: ignore[invalid-argument-type]
+        services=SimpleNamespace(store=store),  # ty: ignore[invalid-argument-type]
+        progress=None,  # ty: ignore[invalid-argument-type]
+        lost=None,
+        inline=False,
+    )
+    assert outcome is None
+    return jobs.problems
+
+
+@pytest.mark.parametrize(
+    "inputs",
+    [
+        pytest.param({"a": "ds_input"}, id="follows"),
+        pytest.param({"a": {"dataset": "ds_input", "version": "cv_1"}}, id="fixes"),
+    ],
+)
+def test_a_derived_job_ends_the_input_period_refusal_with_no_next_naming_the_input(
+    monkeypatch, inputs
+):
+    """The derived job's problem is the 410 `version_replaced` with action `fix`, no `next`,
+    and a detail naming the input by its name in the definition, which the read of the
+    input's version sets."""
+    (problem,) = _derived_job_over_gone_input(monkeypatch, inputs=inputs)
+
+    assert (problem["code"], problem["action"]) == ("version_replaced", "fix")
+    assert "next" not in problem
+    assert "'a'" in str(problem["detail"])
+
+
+def test_a_derived_job_resumed_after_a_gone_input_period_ends_the_same_way() -> None:
+    """The input's job, which the derived job waited on, failed with the input's own problem
+    (`next` naming the input dataset); the resumed derived job stores it with no `next`,
+    naming the input of its definition on that dataset."""
+    from dfo_apis.datasets.doors.worker import v2_jobs
+
+    waited = SimpleNamespace(status="failed", dataset="ds_input", problem=_gone_problem("ds_input"))
+
+    class _Store(_RecordingJobs):
+        def get(self, _job_id):
+            return waited
+
+    jobs = _Store()
+    job = SimpleNamespace(id="job_d", attempt_count=1, waiting_on="job_in")
+
+    settled = v2_jobs._waited_job_settled(
+        job,  # ty: ignore[invalid-argument-type]
+        definition={"inputs": {"a": "ds_other", "b": {"dataset": "ds_input", "version": "cv_1"}}},
+        job_store=jobs,  # ty: ignore[invalid-argument-type]
+        services=None,  # ty: ignore[invalid-argument-type]
+    )
+
+    (problem,) = jobs.problems
+    assert settled is False
+    assert (problem["code"], "next" in problem) == ("version_replaced", False)
+    assert "'b'" in str(problem["detail"])
+
+
 @dataclass(frozen=True)
 class _Request:
     """The one field of a `MaterialisationRequest` `under_recorded_window` reads."""
@@ -381,6 +527,37 @@ def test_a_rebuild_pins_the_latest_year_its_statvar_recorded(window, recorded, p
         {"latest_years": [recorded]},
     )
     assert (rebuilt.window.pinned_year, rebuilt.window.pinned_period) == pinned
+
+
+def test_a_statvar_that_served_nothing_and_elected_no_year_is_marked_unserved() -> None:
+    """A read with no coverage elects no year and, serving nothing, has none to pin. It is
+    still marked, so a rebuild that now reads rows for it refuses."""
+    (rebuilt,) = under_recorded_periods(
+        [_StatVarRequest("dcid:A", RequestedWindow("latest"))],  # ty: ignore[invalid-argument-type]
+        {"latest_years": [{"stat_var": "dcid:A", "elected": None, "served": None}]},
+    )
+
+    window = rebuilt.window
+    assert (window.pinned_year, window.pinned_period, window.pinned_unserved) == (None, None, True)
+
+
+def test_a_statvar_that_served_nothing_pins_the_year_its_group_served() -> None:
+    """The index elected 2018 for a member that served no row, and the group served 2017-12.
+    The member pins 2017, so the rebuild's group year stays the recorded one."""
+    window = RequestedWindow("latest")
+    recorded = [
+        {"stat_var": "dcid:A", "elected": 2017, "served": 2017, "served_period": "2017-12"},
+        {"stat_var": "dcid:B", "elected": 2018, "served": None},
+    ]
+
+    rebuilt = under_recorded_periods(
+        [_StatVarRequest("dcid:A", window), _StatVarRequest("dcid:B", window)],  # ty: ignore[invalid-argument-type]
+        {"latest_years": recorded},
+    )
+
+    assert [
+        (r.window.pinned_year, r.window.pinned_period, r.window.pinned_unserved) for r in rebuilt
+    ] == [(2017, "2017-12", False), (2017, None, True)]
 
 
 @pytest.mark.parametrize(

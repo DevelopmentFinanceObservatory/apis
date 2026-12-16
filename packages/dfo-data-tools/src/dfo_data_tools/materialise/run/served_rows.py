@@ -149,7 +149,9 @@ YEAR_GRAIN: Grains = frozenset({"year"})
 def time_period_for_window(
     window: RequestedWindow, *, year: int | None = None, grains: Grains = YEAR_GRAIN
 ) -> Literal["LATEST"] | list[str] | None:
-    """Uses server-side `LATEST` for latest windows and no time filter otherwise. With
+    """Uses server-side `LATEST` for latest windows and no time filter otherwise. A latest
+    window that pins a period (`RequestedWindow.pinned_period`) asks for that period alone,
+    whatever `year` is, so upstream never returns a later one. With
     `year`, a year a latest read's member reads again, every period of that year at each of
     `grains`: its four digits, its twelve months, its days.
 
@@ -160,6 +162,8 @@ def time_period_for_window(
     alone. A partial cut reads a sub-annual observation group's year at its grain
     (`without_held_back`).
     """
+    if window.kind == "latest" and window.pinned_period is not None:
+        return [window.pinned_period]
     if year is not None:
         periods = [str(year)] if "year" in grains else []
         if "month" in grains:
