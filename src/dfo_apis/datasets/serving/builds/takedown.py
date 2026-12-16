@@ -7,7 +7,7 @@ takedown`), and proving its objects gone (`recover`).
    again. It locks the named version's row as every writer of its objects does
    (`v2_versions.lock_version`) and inserts its `withdrawal` row. The stored row is the
    decision: when the insert wrote nothing, the run goes on only when the stored
-   `replaced_by` equals its own, and refuses (`TakedownRefused`) naming the stored one
+   `replaced_by` equals the run's, and refuses (`TakedownRefused`) naming the stored one
    otherwise. A concurrent run waits on the row lock or the unique key and compares against
    the committed row. The run that inserts the row checks the replacement, locked `FOR
    SHARE`: it must have a version row, no withdrawal, and not be derived from the named
@@ -213,7 +213,7 @@ def _walk(tx: Transaction, outcome: Takedown, *, reason: str, withdrawn_by: str)
 def _decide(
     tx: Transaction, outcome: Takedown, *, stored: v2_versions.Withdrawal, inserted: bool
 ) -> None:
-    """Hold the run to the stored withdrawal of the named version: refuse a `replaced_by` other
+    """Check the run against the stored withdrawal of the named version: refuse a `replaced_by` other
     than the stored one, and check the replacement only when this run inserted the row."""
     root, replaced_by = outcome.version_id, outcome.replaced_by
     if not inserted:
