@@ -21,7 +21,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 
 _REPO = Path(__file__).resolve().parents[5]
 _ROOTS = (
-    _REPO / "src" / "search" / "engine",
     _REPO / "src" / "dfo_apis" / "search" / "resolve",
     _REPO / "src" / "dfo_apis" / "search" / "service",
     _REPO / "src" / "dfo_apis" / "datasets",

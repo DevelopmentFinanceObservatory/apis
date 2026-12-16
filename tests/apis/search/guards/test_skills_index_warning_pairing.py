@@ -20,9 +20,7 @@ pytestmark = pytest.mark.usefixtures(
 
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]
-_SEARCH_SRC = _REPO_ROOT / "src" / "search"
-# Search's source sits in both trees while it moves into dfo_apis.search; the sweep walks both.
-_SEARCH_SRCS = (_SEARCH_SRC, _REPO_ROOT / "src" / "dfo_apis" / "search")
+_SEARCH_SRC = _REPO_ROOT / "src" / "dfo_apis" / "search"
 
 _UNAVAILABLE = "skills_index_unavailable_warning"
 _INCOMPLETE = "skills_index_incomplete_warning"
@@ -67,17 +65,17 @@ class _EnclosingFunctionCallCollector(ast.NodeVisitor):
 
 
 def _sweep_paired_skills_warning_calls() -> dict[str, set[str]]:
-    """Every "relpath::qualname" function anywhere under src/search or src/dfo_apis/search that
+    """Every "relpath::qualname" function anywhere under src/dfo_apis/search that
     calls skills_index_unavailable_warning and/or
     skills_index_incomplete_warning directly, mapped to the subset of
     {_UNAVAILABLE, _INCOMPLETE} it calls. A function calling neither is
     absent from the map."""
     calls_by_site: dict[str, set[str]] = {}
-    for path in sorted(path for root in _SEARCH_SRCS for path in root.rglob("*.py")):
+    for path in sorted(_SEARCH_SRC.rglob("*.py")):
         tree = ast.parse(path.read_text(), filename=str(path))
         collector = _EnclosingFunctionCallCollector()
         collector.visit(tree)
-        rel_path = path.relative_to(_REPO_ROOT / "src").as_posix().removeprefix("search/")
+        rel_path = path.relative_to(_REPO_ROOT / "src").as_posix()
         for qualname, names in collector.calls_by_function.items():
             calls_by_site[f"{rel_path}::{qualname}"] = names
     return calls_by_site

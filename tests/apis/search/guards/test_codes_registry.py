@@ -1,4 +1,4 @@
-"""AST sweeps of ``src/search`` check every Warning and EngineInputError code against the registry.
+"""AST sweeps of ``src/dfo_apis/search`` check every Warning and EngineInputError code against the registry.
 They cover unexecuted branches. Unsupported dynamic imports and lookups fail loudly.
 The refusal scan includes reserved codes without an EngineInputError raise site.
 """
@@ -30,19 +30,17 @@ pytestmark = pytest.mark.usefixtures(
 
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]
-_SEARCH_SRC = _REPO_ROOT / "src" / "search"
-# Search's source sits in both trees while it moves into dfo_apis.search; the sweeps walk both.
-_SEARCH_SRCS = (_SEARCH_SRC, _REPO_ROOT / "src" / "dfo_apis" / "search")
+_SEARCH_SRC = _REPO_ROOT / "src" / "dfo_apis" / "search"
 
 
 def _search_source_paths() -> list[pathlib.Path]:
-    """Every Search source file, in both trees."""
-    return sorted(path for root in _SEARCH_SRCS for path in root.rglob("*.py"))
+    """Every Search source file."""
+    return sorted(_SEARCH_SRC.rglob("*.py"))
 
 
 def _search_rel_path(path: pathlib.Path) -> str:
-    """A source file's key: its path under src/search, or under src for the moved tree."""
-    return path.relative_to(_REPO_ROOT / "src").as_posix().removeprefix("search/")
+    """A source file's key: its path under src."""
+    return path.relative_to(_REPO_ROOT / "src").as_posix()
 
 
 # Every unresolved `code=` shape either sweep below finds is a hard failure
@@ -55,7 +53,7 @@ _WARNING_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset(
     {
         # Restates a reading warning a part's `asked` carried
         # (`asked.restated_warnings`, `restated_response_warnings`); its code is a
-        # `ReadingWarningCode` literal, each minted elsewhere in src/search.
+        # `ReadingWarningCode` literal, each minted elsewhere in src/dfo_apis/search.
         ("dfo_apis/search/resolve/answer/asked.py", "item.code"),
     }
 )
@@ -64,7 +62,7 @@ _WARNING_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset(
 # sweep cannot resolve to a string, but that mints no new code: a rewritten
 # re-raise of an already-caught EngineInputError (its own code was already
 # resolved, and registered, at its original raise site), or a code fixed
-# inside another exception class's own __init__ outside src/search
+# inside another exception class's own __init__ outside src/dfo_apis/search
 # (dfo_data_tools.materialise.rates.recipes' NonCurrencyUnitError/RecipeNotDeclaredError/
 # RateCoverageGapError, whose literal `code=` this sweep's own directory
 # scope cannot see).
@@ -80,7 +78,7 @@ _REFUSAL_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset(
         ("dfo_apis/search/resolve/facets/facet_refusals.py", "refusal.code"),
         # Carries the code fixed in NonCurrencyUnitError's/
         # RecipeNotDeclaredError's/RateCoverageGapError's own __init__
-        # (dfo_data_tools.materialise.rates.recipes, outside src/search).
+        # (dfo_data_tools.materialise.rates.recipes, outside src/dfo_apis/search).
         ("dfo_apis/search/resolve/options/surface.py", "exc.code"),
         # Same as above, for the resubmit promote door.
         ("dfo_apis/search/resolve/resubmit/ground.py", "exc.code"),
@@ -116,13 +114,13 @@ def _module_string_constants(tree: ast.Module) -> dict[str, str]:
     return constants
 
 
-# Warning is imported only from its defining module. The `search`, `dfo_apis.search`,
+# Warning is imported only from its defining module. The `dfo_apis.search`,
 # `dfo_apis.search.models` and `dfo_apis.search.models.parts` hubs re-export nothing, so a hub
 # form (Warning imported from a hub, or read as an attribute of one) names no class and is rejected.
 _WARNING_MODULE = "dfo_apis.search.models.parts.envelope"
 _WARNING_CLASS_TARGETS = frozenset({f"{_WARNING_MODULE}.Warning"})
 _WARNING_HUBS = frozenset(
-    {"search", "dfo_apis.search", "dfo_apis.search.models", "dfo_apis.search.models.parts"}
+    {"dfo_apis.search", "dfo_apis.search.models", "dfo_apis.search.models.parts"}
 )
 _WARNING_HUB_TARGETS = frozenset(f"{hub}.Warning" for hub in _WARNING_HUBS)
 
@@ -147,7 +145,7 @@ def _warning_import_bindings(tree: ast.Module) -> dict[str, str] | None:
                 if alias.name in ("*", "Warning"):
                     # A wildcard cannot be traced, and the hubs no longer serve Warning.
                     return None
-                # `from search import models`, `from dfo_apis.search.models.parts import envelope`.
+                # `from dfo_apis.search import models`, `from dfo_apis.search.models.parts import envelope`.
                 bindings[alias.asname or alias.name] = f"{node.module}.{alias.name}"
         elif isinstance(node, ast.Import):
             for alias in node.names:
@@ -218,7 +216,7 @@ class _RuntimeNodeCollector(ast.NodeVisitor):
     subtrees reachable only through a type annotation (`AnnAssign.
     annotation`, a parameter's `arg.annotation`, a function's `returns`) or
     an `except` clause's own type expression (`ExceptHandler.type`). Every
-    module under src/search opens with `from __future__ import
+    module under src/dfo_apis/search opens with `from __future__ import
     annotations`, so annotations are stored as strings and never evaluated
     -- an ordinary `list[Warning]` field type or `-> EngineInputError`
     return annotation can never construct anything and must not be flagged
@@ -360,8 +358,8 @@ def _sweep_minted_warning_codes() -> tuple[frozenset[str], tuple[str, ...]]:
         if bindings is None:
             failures.append(
                 f"{rel_path}: a wildcard import (`from dfo_apis.search.models import *` "
-                "or `from search import *`) cannot be traced statically, and a "
-                "hub form of Warning (imported from `search`, `dfo_apis.search`, "
+                "or `from dfo_apis.search import *`) cannot be traced statically, and a "
+                "hub form of Warning (imported from `dfo_apis.search`, "
                 "`dfo_apis.search.models` or `dfo_apis.search.models.parts`, or read as an "
                 "attribute of one) names no class -- import Warning from "
                 "dfo_apis.search.models.parts.envelope"
@@ -611,7 +609,7 @@ def test_warning_sweep_found_a_plausible_number_of_mint_sites():
     assert len(_MINTED_WARNING_CODES) >= 20, (
         f"only found {len(_MINTED_WARNING_CODES)} minted warning codes -- far "
         "fewer than expected; check that _SEARCH_SRC resolves to the real "
-        "src/search directory"
+        "src/dfo_apis/search directory"
     )
 
 
@@ -622,7 +620,7 @@ def test_refusal_sweep_found_a_plausible_number_of_mint_sites():
     assert len(_SWEPT_REFUSAL_CODES) >= 15, (
         f"only found {len(_SWEPT_REFUSAL_CODES)} minted refusal codes -- far "
         "fewer than expected; check that _SEARCH_SRC resolves to the real "
-        "src/search directory"
+        "src/dfo_apis/search directory"
     )
 
 

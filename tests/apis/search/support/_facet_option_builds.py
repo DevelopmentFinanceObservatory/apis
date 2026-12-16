@@ -29,7 +29,7 @@ def wrap_facet_option_builds(
     modules = [
         module
         for name, module in list(sys.modules.items())
-        if name.startswith(("search.engine", "dfo_apis.search"))
+        if name.startswith("dfo_apis.search")
         and getattr(module, "_maybe_build_facet_options", None) is original
     ]
     assert modules, "no engine module binds _maybe_build_facet_options"

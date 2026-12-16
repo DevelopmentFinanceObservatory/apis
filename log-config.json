@@ -44,9 +44,6 @@
     "dfo_data_tools.indexes.origin_catalogue": {
       "level": "INFO"
     },
-    "search": {
-      "level": "INFO"
-    },
     "dfo_apis.search": {
       "level": "INFO"
     },
