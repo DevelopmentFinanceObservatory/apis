@@ -108,8 +108,8 @@ def test_only_transport_or_rollback_failure_discards_the_connection(monkeypatch,
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("stage", ["in_budget", "model_lock", "insert"])
-def test_publication_spends_one_budget_on_observation_and_write(monkeypatch, stage):
+@pytest.mark.parametrize("stage", ["in_budget", "purge_lock", "insert"])
+def test_publication_spends_one_budget_on_purge_lock_and_write(monkeypatch, stage):
     from dfo_apis.search.runtime import durable_memo
 
     now = 0.0
@@ -121,12 +121,7 @@ def test_publication_spends_one_budget_on_observation_and_write(monkeypatch, sta
         nonlocal now
         if "pg_try_advisory" in sql:
             conn.description = [("locked",)]
-        elif "WITH ready" in sql:
-            conn.description = [("valid",)]
-            if conn.commits == 0:
-                now = 0.6
-            elif stage == "model_lock":
-                now = 1.01
+            now = 1.01 if stage == "purge_lock" else 0.6
         elif "INSERT" in sql and now < 1:
             now = 1.01 if stage == "insert" else 0.99
 
@@ -140,11 +135,10 @@ def test_publication_spends_one_budget_on_observation_and_write(monkeypatch, sta
         async with aclosing(answer_memo.AnswerMemo()) as store:
             memo = durable_memo.Memo(store, timeout=1.0)
             request = durable_memo.MemoRequest(memo, {}, "query", "2026-01-01")
-            request.note_model("engine", "v1")
             await request.publish(b"{}")
-            assert conn.commits == (2 if stage == "in_budget" else 1)
+            assert conn.commits == (1 if stage == "in_budget" else 0)
             assert conn.rollbacks == memo.failures == (0 if stage == "in_budget" else 1)
-            assert any("INSERT" in sql for sql, _ in conn.executed) is (stage != "model_lock")
+            assert any("INSERT" in sql for sql, _ in conn.executed) is (stage != "purge_lock")
             # A later operation in the caller's task inherits no spent publication budget.
             now = 2.0
             await store.put("other", b"answer", question="other", datasets=())
