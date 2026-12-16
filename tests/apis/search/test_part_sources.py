@@ -66,7 +66,12 @@ from dfo_apis.search.models.spec.options import (
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from dfo_apis.search.models.spec.spec_id import collecting_definitions, identity_spec_id
+from dfo_apis.search.models.spec.spec_id import (
+    collecting_definitions,
+    collecting_offers,
+    identity_spec_id,
+    note_offers,
+)
 from dfo_apis.search.models.terms.dataset_ref import dataset_refs, offered_fields, offered_refs
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
@@ -85,6 +90,7 @@ from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.runtime.config import settings as search_settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine import core as search_core
 from search.engine import enrichment
 from search.engine.asked import measure_id, noting_left_out_once
@@ -1309,6 +1315,42 @@ def test_a_streamed_rebuild_that_raises_or_runs_past_the_deadline_leaves_the_eve
     assert rebuilt(time.monotonic() - 1) is event
 
 
+@pytest.mark.parametrize("fate", ["sent", "past_the_deadline", "raises"])
+def test_a_streamed_rebuild_notes_its_offers_only_when_its_event_is_sent(
+    fate: str, monkeypatch: pytest.MonkeyPatch
+):
+    """The provenance event's rebuild notes the offers it lists for the run only when the
+    rebuilt event is the one sent: a rebuild that finishes past the deadline, or raises after
+    its listing noted them, names none, so a posted origin carrying one passes unchecked."""
+    event = FacetOptionsEvent(spec_id="s-gdp", axis="provenance", options=[], truncated=False)
+    offer = "spec_" + "7" * 32
+
+    def rebuild(*_args: object, **_kwargs: object) -> FacetOptionsEvent:
+        note_offers([offer])
+        if fate == "raises":
+            raise KeyError("injected")
+        return event.model_copy(update={"truncated": True})
+
+    async def past_the_deadline(awaitable: Any, **_: Any) -> Any:
+        await awaitable
+        raise TimeoutError
+
+    monkeypatch.setattr(enrichment, "_with_part_sources", rebuild)
+    if fate == "past_the_deadline":
+        monkeypatch.setattr(enrichment, "await_bounded", past_the_deadline)
+
+    async def rebuilt() -> FacetOptionsEvent:
+        return await enrichment._bounded_part_sources(
+            event, response=None, answered=[], coverage=None, deadline=time.monotonic() + 5
+        )
+
+    with collecting_offers() as listed:
+        sent = asyncio.run(rebuilt())
+
+    assert listed == ({offer} if fate == "sent" else set())
+    assert (sent is event) is (fate != "sent")
+
+
 @pytest.mark.parametrize("case", ["timed-out", "past-deadline", "runs-past", "in-time"])
 def test_sources_list_only_within_the_requests_deadline(case: str, monkeypatch: pytest.MonkeyPatch):
     """A door lists sources only for a run that did not time out, before its deadline, and
@@ -1925,6 +1967,40 @@ def test_a_cached_answer_confirms_the_offers_it_carries_as_the_leader_named_them
     with pytest.raises(DefinitionRowsUnavailable):
         asyncio.run(_replayed(served, response, _Rows(*(named - offers))))
     assert named <= minted.keys()
+
+
+def test_an_invalidated_answer_is_not_replayed_and_a_fresh_run_writes_its_offers():
+    """After the stamp an answer was stored under moves on, the next request misses, so no
+    offer is replayed; its fresh run lists the offers again and writes their rows as listed,
+    and a writer refusing them withholds the answer as a 503, as a hit's confirm does."""
+    query = "ODA to Kenya"
+
+    def fresh(writer: _Rows) -> Any:
+        return offline_resolve(
+            make_request(query),
+            definition_rows=writer,
+            graph=minted_graph("ODA", DAC2A_NET_ODA, IATI_DISBURSEMENTS),
+            llm=DefaultSeatLLM("ODA", date=IN_2024, entities=(TO_KENYA,)),
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+        )
+
+    recorder = _Written()
+    response = fresh(recorder)
+    offers = offered_refs(response)
+    assert offers
+    assert offers <= recorder.written
+
+    async def after_the_stamp_moved() -> Any:
+        cache = _new_cache()
+        leader = make_scope(cache, generation=FakeGeneration(token="gen-a"))
+        assert await leader.lookup_raw(query) is None
+        await observe_answer(leader, response)
+        assert await make_scope(cache, generation=FakeGeneration(token="gen-a")).lookup_raw(query)
+        return await make_scope(cache, generation=FakeGeneration(token="gen-b")).lookup_raw(query)
+
+    assert asyncio.run(after_the_stamp_moved()) is None
+    with pytest.raises(DefinitionRowsUnavailable):
+        fresh(_Refusing(offers))
 
 
 def test_no_cached_door_takes_a_posted_offer():
