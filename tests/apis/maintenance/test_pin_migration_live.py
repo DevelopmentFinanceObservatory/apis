@@ -565,7 +565,8 @@ def test_a_takedown_after_the_keep_and_before_the_map_row_revokes_the_pair(
 ):
     """The keep of a built version finishes, and then a takedown of the version, or of a
     version it is derived from, commits. The migration wrote the pinned map row before the
-    keep (`map_pair`), so the takedown finds it and revokes the pair."""
+    keep (`map_pair`), so the takedown finds it and revokes the pair, and the pin is counted
+    `withdrawn`."""
     rig = _rig(store, tmp_path)
     old, kept = _pin(store, rig, target=rig.dataset)
     buckets = {Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned}
@@ -587,7 +588,7 @@ def test_a_takedown_after_the_keep_and_before_the_map_row_revokes_the_pair(
 
     migration = _migrate(store, rig)
 
-    assert _counts(migration) == {"migrated": 1}
+    assert _counts(migration) == {"withdrawn": 1}
     assert migration.failed == 0
     with store.transaction() as tx:
         mapping = pinned_map.get_pinned_mapping(tx, _OLD, old)
