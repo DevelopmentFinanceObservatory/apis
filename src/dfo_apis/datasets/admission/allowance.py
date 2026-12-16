@@ -82,6 +82,7 @@ from uuid import uuid4
 
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.database.allowance_units import LOCK_ORDER, refund_units
 from dfo_apis.stores.database.bounds import (
     TransactionBounds,
 )
@@ -320,22 +321,14 @@ class SharedAllowanceLedger(AllowanceLedger, Protocol):
 
     def spend_units_in(self, tx: Transaction, spends: Sequence[Spend], *, clock: Clock) -> datetime:
         """Spend one unit of each of `spends` in `tx`, a transaction of the ledger's database,
-        with no claim, for the UTC day of a read of `clock`, and return that read for
-        `refund_units`. The units commit or roll back with `tx`. A keep of a v2 version spends
-        this way, in the transaction that writes its `hold` row
-        (`retention_admission.spend_keep_units`).
+        with no claim, for the UTC day of a read of `clock`, and return that read. The units
+        commit or roll back with `tx`. A keep of a v2 version spends this way, in the
+        transaction that writes its `hold` row, which records the units and that read as its
+        charge (`retention_admission.spend_keep_units`).
 
         Raises:
             AllowanceExhausted: The first of `spends` whose day's limit is reached. Raised out
                 of `tx`, it rolls the units back with it.
-        """
-        ...
-
-    def refund_units(self, spends: Sequence[Spend], spent_at: datetime) -> None:
-        """Give back one unit of each of `spends` spent for the UTC day of `spent_at`.
-
-        Raises:
-            DatasetsStoreUnavailable: The units could not be written.
         """
         ...
 
@@ -372,18 +365,7 @@ class _ClaimLost(Exception):
     """Rolls back a transition whose generation or state has gone."""
 
 
-_LOCK_ORDER = {
-    kind: rank
-    for rank, kind in enumerate(
-        (
-            AllowanceKind.pin_budget,
-            AllowanceKind.open_pin_budget,
-            AllowanceKind.pin,
-            AllowanceKind.share,
-            AllowanceKind.card,
-        )
-    )
-}
+_LOCK_ORDER = {AllowanceKind(kind): rank for rank, kind in enumerate(LOCK_ORDER)}
 
 
 def _in_lock_order(spends: Iterable[Spend]) -> list[Spend]:
@@ -506,29 +488,7 @@ class LiveAllowanceLedger:
             self._refund_in(tx, [Spend(caller.key, kind)], now)
 
     def _refund_in(self, tx: Transaction, spends: Sequence[Spend], now: datetime) -> None:
-        for spend in _in_lock_order(spends):
-            params = (spend.key, spend.kind.value, utc_day(now))
-            # The row has a positive count, so the last unit deletes it. The lock has the
-            # count read here until commit, so a racing spend waits.
-            row = tx.fetch_one(
-                "SELECT count FROM datasets.caller_allowance "
-                "WHERE caller_key = %s AND kind = %s AND day = %s FOR UPDATE",
-                params,
-            )
-            if row is None:
-                continue
-            if row["count"] == 1:
-                tx.execute(
-                    "DELETE FROM datasets.caller_allowance "
-                    "WHERE caller_key = %s AND kind = %s AND day = %s",
-                    params,
-                )
-            else:
-                tx.execute(
-                    "UPDATE datasets.caller_allowance SET count = count - 1 "
-                    "WHERE caller_key = %s AND kind = %s AND day = %s",
-                    params,
-                )
+        refund_units(tx, [(spend.key, spend.kind.value) for spend in spends], now)
 
     def _refund_row(self, tx: Transaction, row: Mapping[str, Any]) -> None:
         """Refund the units in the claim row read by this transaction."""
@@ -669,10 +629,6 @@ class LiveAllowanceLedger:
         except _LimitReached as reached:
             raise self._exhausted(reached) from None
         return now
-
-    def refund_units(self, spends: Sequence[Spend], spent_at: datetime) -> None:
-        with self._transaction("refunding pin units") as tx:
-            self._refund_in(tx, spends, spent_at)
 
     def settle_copy(
         self, claim: CopyClaim, *, landed: bool, expires_at: datetime

@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal, NamedTuple, cast
 
+from dfo_apis.stores.database.allowance_units import refund_units
 from dfo_apis.stores.database.store import Transaction
 
 type FileFormat = Literal["parquet", "csv", "codes", "xlsx", "bundle"]
@@ -151,13 +152,27 @@ class VersionCursor(NamedTuple):
 
 
 @dataclass(frozen=True)
+class HoldCharge:
+    """The units a keep spent in the transaction that inserted its `hold` row
+    (`1013_v2_hold_charge.sql`): each limit kind spent, mapped to the key it is kept under,
+    and the instant whose UTC day they were spent for."""
+
+    units: Mapping[str, str]
+    charged_at: datetime
+
+
+@dataclass(frozen=True)
 class Hold:
+    """A `hold` row. `charge` is the charge it still has: the units its keep spent, until
+    the row ends on a version with no `kept_at` and they are refunded."""
+
     hold_id: int
     version_id: str
     holder_kind: HolderKind
     holder_id: str
     created_at: datetime
     released_at: datetime | None
+    charge: HoldCharge | None = None
 
 
 @dataclass(frozen=True)
@@ -201,7 +216,9 @@ _BUILD_COLUMNS = (
 _VERSION_COLUMNS = (
     f"id, dataset_id, {_BUILD_COLUMNS}, kept_at, released_at, cited_at, delete_marked_at"
 )
-_HOLD_COLUMNS = "id, version_id, holder_kind, holder_id, created_at, released_at"
+_HOLD_COLUMNS = (
+    "id, version_id, holder_kind, holder_id, created_at, released_at, charge, charged_at"
+)
 
 
 def database_now(tx: Transaction) -> datetime:
@@ -675,17 +692,64 @@ def insert_hold(
     return row is not None
 
 
+def charge_hold(
+    tx: Transaction,
+    *,
+    version_id: str,
+    holder_kind: HolderKind,
+    holder_id: str,
+    charge: HoldCharge,
+) -> None:
+    """Record `charge` on the holder's live `hold` on the version, in the transaction that
+    inserted the row and spent the units, so the charge commits with both."""
+    tx.execute(
+        "UPDATE datasets.hold SET charge = %s, charged_at = %s "
+        "WHERE version_id = %s AND holder_kind = %s AND holder_id = %s AND released_at IS NULL",
+        (dict(charge.units), charge.charged_at, version_id, holder_kind, holder_id),
+    )
+
+
 def release_hold(
     tx: Transaction, *, version_id: str, holder_kind: HolderKind, holder_id: str
 ) -> bool:
-    """End the holder's live `hold` on the version. Return whether there was one."""
-    row = tx.fetch_one(
-        "UPDATE datasets.hold SET released_at = now() "
-        "WHERE version_id = %s AND holder_kind = %s AND holder_id = %s "
-        "AND released_at IS NULL RETURNING id",
-        (version_id, holder_kind, holder_id),
+    """End the holder's live `hold` on the version, refunding its charge when the version has
+    no `kept_at` (`_end_holds`). Return whether there was one. The caller locks the version row
+    first (`lock_version`)."""
+    return bool(
+        _end_holds(
+            tx,
+            "h.version_id = %s AND h.holder_kind = %s AND h.holder_id = %s",
+            (version_id, holder_kind, holder_id),
+        )
     )
-    return row is not None
+
+
+def _end_holds(tx: Transaction, where: str, params: tuple[object, ...]) -> int:
+    """End the live `hold` rows `where` selects, as `h`, and return how many. Each one on a
+    version with no `kept_at` gives back its charge in this transaction and keeps none, since
+    no keep it paid for stood: a `hold` row ends once, under its row lock, so its units come back
+    once, whichever process ends it. A charge on a kept version's `hold` row paid for the copy that
+    stands and stays recorded."""
+    rows = tx.fetch_all(
+        "SELECT h.id, h.charge, h.charged_at, v.kept_at IS NULL AS unkept "
+        "FROM datasets.hold h JOIN datasets.v2_version v ON v.id = h.version_id "
+        f"WHERE h.released_at IS NULL AND {where} ORDER BY h.id FOR UPDATE OF h",
+        params,
+    )
+    for row in rows:
+        refund = bool(row["unkept"]) and row["charge"] is not None
+        tx.execute(
+            "UPDATE datasets.hold SET released_at = now()"
+            + (", charge = NULL, charged_at = NULL" if refund else "")
+            + " WHERE id = %s",
+            (row["id"],),
+        )
+        if refund:
+            charge = cast("Mapping[str, str]", row["charge"])
+            refund_units(
+                tx, [(key, kind) for kind, key in charge.items()], cast(datetime, row["charged_at"])
+            )
+    return len(rows)
 
 
 def has_live_share_holds(tx: Transaction, dataset_id: str) -> bool:
@@ -714,6 +778,12 @@ def live_holds(tx: Transaction, version_id: str) -> list[Hold]:
             holder_id=cast(str, row["holder_id"]),
             created_at=cast(datetime, row["created_at"]),
             released_at=cast("datetime | None", row["released_at"]),
+            charge=None
+            if row["charge"] is None
+            else HoldCharge(
+                units=cast("Mapping[str, str]", row["charge"]),
+                charged_at=cast(datetime, row["charged_at"]),
+            ),
         )
         for row in rows
     ]
@@ -833,15 +903,10 @@ def end_keep(tx: Transaction, version_id: str, *, lifetime: timedelta) -> bool:
 
 
 def release_unkept_holds(tx: Transaction, version_id: str) -> int:
-    """End every live `hold` row on a version with no `kept_at`, and return how many. A kept
-    version's `hold` rows stay. The caller locks the version row first (`lock_version`)."""
-    rows = tx.fetch_all(
-        "UPDATE datasets.hold h SET released_at = now() FROM datasets.v2_version v "
-        "WHERE h.version_id = v.id AND v.id = %s AND v.kept_at IS NULL "
-        "AND h.released_at IS NULL RETURNING h.id",
-        (version_id,),
-    )
-    return len(rows)
+    """End every live `hold` row on a version with no `kept_at`, refunding each one's charge
+    (`_end_holds`), and return how many. A kept version's `hold` rows stay. The caller locks
+    the version row first (`lock_version`)."""
+    return _end_holds(tx, "h.version_id = %s AND v.kept_at IS NULL", (version_id,))
 
 
 def unkept_versions(tx: Transaction, *, older_than: timedelta, limit: int) -> list[str]:
@@ -894,7 +959,13 @@ def mark_expired_kept(tx: Transaction, *, limit: int) -> list[str]:
     v1 reference to the canonical frame of a pair the pinned map maps to them (`_V1_REFERENCED`),
     the earliest expiry first. Return their ids. A cited version has no `expires_at`, so it is
     never marked, and a withdrawn version's objects are takedown's to delete. Rows another
-    transaction has locked are left for the next run."""
+    transaction has locked are left for the next run.
+
+    The rows are locked `FOR UPDATE`, which conflicts with the `KEY SHARE` lock a `hold`
+    insert's foreign key takes on its version. A `hold` row being inserted while the mark runs is
+    one this statement's snapshot cannot see, so the mark skips that version, and a `hold` row
+    inserted after the mark waits for it to commit. `FOR NO KEY UPDATE` would mark a version
+    that ends the run with a live `hold`."""
     rows = tx.fetch_all(
         "UPDATE datasets.v2_version SET delete_marked_at = now() WHERE id IN ("
         "SELECT v.id FROM datasets.v2_version v "
