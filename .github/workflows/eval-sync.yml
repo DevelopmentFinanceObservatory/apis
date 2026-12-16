@@ -2,7 +2,7 @@ name: Eval sync
 
 # Mirrors corpus/ to Langfuse after a push to dev: one dataset per case file,
 # search-<stem>, with one item per case and the items of removed cases archived
-# (python -m search.eval.sync). Only the items Langfuse lacks or holds
+# (python -m dfo_apis.search.eval.sync). Only the items Langfuse lacks or holds
 # differently are written. An item's input is the case's request as its file
 # authors it, so the sync reads no graph release and needs no Google Cloud
 # credentials.
@@ -51,7 +51,7 @@ jobs:
       - name: Install dependencies
         run: uv sync ${{ env.UV_SYNC_ARGS }} --no-default-groups
 
-      # search.eval.sync loads the engine, whose settings require
+      # dfo_apis.search.eval.sync loads the engine, whose settings require
       # SEARCH_GRAPH_BASE.
       - name: Sync the case files to Langfuse
         env:
@@ -61,4 +61,4 @@ jobs:
           LANGFUSE_BASE_URL: ${{ secrets.LANGFUSE_BASE_URL }}
           # The project the Langfuse keys must name; the sync refuses any other.
           LANGFUSE_PROJECT_ID: ${{ vars.LANGFUSE_PROJECT_ID }}
-        run: uv run python -m search.eval.sync
+        run: uv run python -m dfo_apis.search.eval.sync

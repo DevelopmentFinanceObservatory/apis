@@ -12,7 +12,7 @@ refresh capacity free during large options enumerations. `node_arc_total_concurr
 by `SEARCH_NODE_ARC_TOTAL_CONCURRENCY`, bounds role refreshes and `node_arcs_batch`.
 `node_arc_many_total_concurrency` bounds `node_arcs_many` and `node_names_many` at the graph
 client's default. The adapter also satisfies the eval graph protocol. This module must not import
-`search.eval`.
+`dfo_apis.search.eval`.
 """
 
 from __future__ import annotations

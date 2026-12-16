@@ -197,8 +197,8 @@ class _SeatLines(logging.Handler):
 
 
 def _request_body(case: dict[str, Any], corpus: Mapping[str, Any]) -> dict:
+    from dfo_apis.search.eval.runner import build_request
     from dfo_apis.search.models.doors.request import ResolveRequest
-    from search.eval.runner import build_request
 
     if case.get("corpus"):
         return build_request(corpus[case["corpus"]])
@@ -243,8 +243,8 @@ def run(args: argparse.Namespace) -> None:
     from fastapi.testclient import TestClient
 
     from dfo_apis.app import create_app
+    from dfo_apis.search.eval.cases import load_cases
     from dfo_apis.search.runtime import config
-    from search.eval.cases import load_cases
 
     if args.arm.startswith("g"):
         model = "" if args.arm == "gplain" else "gemini-decision-1"

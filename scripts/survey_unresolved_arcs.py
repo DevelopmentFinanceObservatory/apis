@@ -20,10 +20,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, NamedTuple
 
+from dfo_apis.search.eval.cases import CandidatesExpect, load_cases
+from dfo_apis.search.eval.live_clients import bind_run_catalogue
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_data_tools.datacommons.graph.transport import NODE_PATH
-from search.eval.cases import CandidatesExpect, load_cases
-from search.eval.live_clients import bind_run_catalogue
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _FIXTURE_NODES_PATH = _REPO_ROOT / "tests" / "fixtures" / "graph_nodes.json"

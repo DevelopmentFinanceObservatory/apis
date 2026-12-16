@@ -5,14 +5,14 @@
 schema error (a tag outside its axis's vocabulary among them), duplicate id, unknown family,
 `why` over 200 characters, `known_failure` naming an unknown check, intent whose variants
 expect different answers without an `intent_delta`, or required warning code outside the
-allowlist for the case's door (`search.eval.assertable_warnings`). It prints each ineligible case with its reasons; ineligibility
+allowlist for the case's door (`dfo_apis.search.eval.assertable_warnings`). It prints each ineligible case with its reasons; ineligibility
 alone does not fail, except on a `core` case, which the eval gate would silently skip.
 It warns, without failing, on core cases other core cases already cover three times over
-(`search.eval.coverage.redundant_core`) and when one eval gate shard's estimated run time
-passes half the job's timeout. `tests/eval/test_corpus_tiers.py` fails on a coverage gap.
+(`dfo_apis.search.eval.coverage.redundant_core`) and when one eval gate shard's estimated run time
+passes half the job's timeout. `tests/apis/search/eval/test_corpus_tiers.py` fails on a coverage gap.
 `--corpus-dir` points it at another corpus.
 
-`schema` prints the JSON schema of one case file, generated from `search.eval.cases.Case`.
+`schema` prints the JSON schema of one case file, generated from `dfo_apis.search.eval.cases.Case`.
 
 Requires the eval extra (`uv sync --extra eval`). `just corpus-check` and
 `just corpus-schema` wrap the two commands.
@@ -27,14 +27,14 @@ from pathlib import Path
 
 import yaml
 
-from search.eval.assertable_warnings import check_cases_assertable_warnings
-from search.eval.cases import (
+from dfo_apis.search.eval.assertable_warnings import check_cases_assertable_warnings
+from dfo_apis.search.eval.cases import (
     CorpusError,
     corpus_schema,
     ineligibility,
     load_cases,
 )
-from search.eval.coverage import redundant_core
+from dfo_apis.search.eval.coverage import redundant_core
 
 REPO = Path(__file__).parent.parent
 CORPUS_DIR = REPO / "corpus"
@@ -49,11 +49,11 @@ a pull request changes."""
 
 
 def implemented_checks() -> frozenset[str]:
-    """The check names `search.eval.checks.CHECKS` registers, or none before it exists."""
+    """The check names `dfo_apis.search.eval.checks.CHECKS` registers, or none before it exists."""
     try:
-        checks = importlib.import_module("search.eval.checks")
+        checks = importlib.import_module("dfo_apis.search.eval.checks")
     except ModuleNotFoundError as exc:
-        if exc.name != "search.eval.checks":
+        if exc.name != "dfo_apis.search.eval.checks":
             raise
         return frozenset()
     return frozenset(checks.CHECKS)

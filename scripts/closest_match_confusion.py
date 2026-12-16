@@ -15,7 +15,7 @@ every Spec the responses show. A run without the flag reads the snapshot and tou
 network beyond the graph release at `GRAPH_RELEASE_URI`, whose code and measure indexes the
 rule and the heading read, so it reruns to the same output on one release.
 
-`search.eval.apis_auth` adds the Cloud Run ID token an `https` base URL needs. Set
+`dfo_apis.search.eval.apis_auth` adds the Cloud Run ID token an `https` base URL needs. Set
 `DFO_APIS_ID_TOKEN`, or point the base URL at `gcloud run services proxy` on localhost.
 
 The labels file maps a query id to `{"closest_match": bool, "basis": "assessment" | "own",
@@ -37,6 +37,7 @@ from pathlib import Path
 
 import httpx
 
+from dfo_apis.search.eval.apis_auth import apis_auth
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.statvar import SentenceFacts
@@ -49,7 +50,6 @@ from dfo_apis.search.resolve.readings.closest_match import (
 )
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.release.serving.service import get_release_service
-from search.eval.apis_auth import apis_auth
 
 _DCID_PREFIX = "dcid:"
 DEFAULT_BASE = "https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app"

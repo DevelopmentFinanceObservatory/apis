@@ -6,7 +6,7 @@ JSON object:
 
 - ``deployed``: the commit the service at ``URL`` runs, from the ``x-dfo-commit`` header
   on ``GET /api/search/capabilities``. The request carries the eval reader's Cloud Run ID
-  token (``search.eval.apis_auth``).
+  token (``dfo_apis.search.eval.apis_auth``).
 - ``release``: the release id of the graph release pointer at ``GRAPH_RELEASE_URI``, for the
   release format this tree reads.
 - ``catalogue``: the build id of the origin catalogue pointer under ``ORIGIN_CATALOGUE_URI``,
@@ -29,12 +29,12 @@ from collections.abc import Callable, Sequence
 
 import httpx
 
+from dfo_apis.search.eval.apis_auth import apis_auth
 from dfo_data_tools.indexes.origin_catalogue.tables.schema import FORMAT_ROOT
 from dfo_data_tools.platform.publication import POINTER_FILE
 from dfo_data_tools.platform.publication.uri import join_uri, read_uri_bytes
 from dfo_data_tools.platform.web.app import COMMIT_HEADER
 from dfo_data_tools.release.format import read_pointer
-from search.eval.apis_auth import apis_auth
 
 RELEASE_ENV = "GRAPH_RELEASE_URI"
 CATALOGUE_ENV = "ORIGIN_CATALOGUE_URI"

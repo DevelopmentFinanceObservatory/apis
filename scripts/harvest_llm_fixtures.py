@@ -6,7 +6,7 @@ so the fixture keys differ.
 
 Two collectors find keys: the offline pytest suite and extraction over the 35 distinct
 role-direction queries. The suite runs every corpus case through
-`tests/eval/test_corpus_offline.py`, so its run reaches the corpus keys too. It runs in a
+`tests/apis/search/eval/test_corpus_offline.py`, so its run reaches the corpus keys too. It runs in a
 subprocess because pytest blocks outbound HTTP. The extraction pass uses FakeLLM and runs
 in-process.
 

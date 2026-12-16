@@ -573,7 +573,7 @@ def test_check_pytest_outcome_refuses_every_unrelated_failure_in_one_error(tmp_p
             "fixture_key": "Extraction:aaa",
         },
         {
-            "nodeid": "tests/eval/test_corpus_offline.py::test_corpus_case_resolves_offline[dq-weo-015]",
+            "nodeid": "tests/apis/search/eval/test_corpus_offline.py::test_corpus_case_resolves_offline[dq-weo-015]",
             "when": "call",
             "exception_type": "EngineInfraError",
             "fixture_key": None,

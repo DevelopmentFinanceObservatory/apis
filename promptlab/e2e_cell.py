@@ -4,7 +4,7 @@ Both composed prompts pass through `LadderLLM`. The real guard, neighbour check,
 repair, and twin diversion run. Captures supply raw-text cases and the original
 `[[TODAY]]` date and `[[YEAR]]`, while `GraphCache` serves captured graph reads. Live runs make
 new LLM calls. Offline tests use `FakeLLM`. Each response is scored by the eval checks
-(`search.eval.checks`) against the case, as the paired gate scores it. Only raw-text cases
+(`dfo_apis.search.eval.checks`) against the case, as the paired gate scores it. Only raw-text cases
 exercise the ladder. Dataset-resubmit cases bypass extract and bind.
 """
 
@@ -18,6 +18,9 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 from unittest.mock import patch
 
+from dfo_apis.search.eval.cases import CHECK_NAMES, Case
+from dfo_apis.search.eval.checks import ScoreContext, Verdict, WireSchema, score_results
+from dfo_apis.search.eval.graph import GraphClient
 from dfo_apis.search.models.doors.request import ResolveRequest
 from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -33,9 +36,6 @@ from promptlab.llm import CallRecord, LadderLLM
 from promptlab.manifest import Rung
 from promptlab.scoring import seed_flip_rate
 from promptlab.store import CaptureStore, CellStore
-from search.eval.cases import CHECK_NAMES, Case
-from search.eval.checks import ScoreContext, Verdict, WireSchema, score_results
-from search.eval.graph import GraphClient
 
 _TODAY_PLACEHOLDER = "[[TODAY]]"
 _YEAR_PLACEHOLDER = "[[YEAR]]"

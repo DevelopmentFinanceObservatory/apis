@@ -3,7 +3,7 @@
 The nightly writes its run record under ``$RUNNER_TEMP/eval-records`` and uploads it
 to the private eval runs bucket as the eval runs writer, whatever the run's exit
 code. The upload step's shell runs here under bash, with ``uv`` stubbed; the upload itself
-is ``search.eval.record_upload``, tested in ``tests/eval/test_record_upload.py``.
+is ``dfo_apis.search.eval.record_upload``, tested in ``tests/apis/search/eval/test_record_upload.py``.
 
 A scheduled run skips the eval when its fingerprint matches the last judged run's. The
 decide step runs here under bash in a scratch git repository, with ``uv`` stubbed to print
@@ -115,7 +115,7 @@ def test_the_upload_hands_the_records_root_to_the_create_only_uploader(tmp_path)
     root = tmp_path / "runner" / "eval-records"
 
     assert done.returncode == 0, done.stderr
-    assert calls == [f"run python -m search.eval.record_upload --bucket eval-runs {root}"]
+    assert calls == [f"run python -m dfo_apis.search.eval.record_upload --bucket eval-runs {root}"]
     summary = (tmp_path / "summary.md").read_text()
     assert "gs://eval-runs/apis-search/nightly-20261125T041700Z/" in summary
     assert "gcloud" not in _step("Upload the run record")["run"]

@@ -27,6 +27,8 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.search.eval.cases import Case, load_cases
+from dfo_apis.search.eval.runner import build_request
 from dfo_apis.search.models.doors.request import (
     ParsedEntity,
     ParsedInput,
@@ -60,8 +62,6 @@ from dfo_apis.search.service.surface.app import create_app
 from dfo_apis.search.service.surface.deps import SEARCH_DEPS_SLOT
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.eval.cases import Case, load_cases
-from search.eval.runner import build_request
 from tests.apis.search.service.surface.test_place_options_trailing import (
     fertility_kenya_materialise_with_population,
 )

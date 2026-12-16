@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from search.eval.cases import load_cases
+from dfo_apis.search.eval.cases import load_cases
 from tests.data_tools.indexes.series_coverage.support import slice_index
 
 

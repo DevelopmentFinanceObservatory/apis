@@ -1977,12 +1977,15 @@ _MANIFEST_MODELS = (Manifest, OperationResource)
 
 
 def _sources() -> list[tuple[str, ast.Module]]:
-    """Each module of the API surfaces, by its path under `src`, parsed."""
+    """Each module of the API surfaces, by its path under `src`, parsed. The Search eval
+    harness under dfo_apis/search/eval is not one: its own `record_manifest` records an eval run.
+    """
     src = Path(move_facts_refill.__file__).parents[4]
     return [
-        (path.relative_to(src).as_posix(), ast.parse(path.read_text()))
+        (relative, ast.parse(path.read_text()))
         for package in ("dfo_apis",)
         for path in sorted((src / package).rglob("*.py"))
+        if not (relative := path.relative_to(src).as_posix()).startswith("dfo_apis/search/eval/")
     ]
 
 

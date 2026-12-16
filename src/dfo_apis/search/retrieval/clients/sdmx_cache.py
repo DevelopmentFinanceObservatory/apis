@@ -4,7 +4,7 @@ Search wraps its shared ``EngineSdmxClient`` here. The cache stores real
 Facets per ``(variable, facet_id)`` and keys requests by role entities,
 periods, and row/byte caps. Hits require an unchanged graph generation and
 an unexpired entry. ``availability_values`` and ``subject_observations``
-pass through uncached. This module must not import ``search.eval``.
+pass through uncached. This module must not import ``dfo_apis.search.eval``.
 
 Misses read on ``_SERIES_FLIGHTS`` under the flight's deadline,
 ``resubmit_full_read_timeout_s + finalise_grace_s`` from when it starts. That

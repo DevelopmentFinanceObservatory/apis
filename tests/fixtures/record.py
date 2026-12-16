@@ -38,9 +38,9 @@ from tests.fixtures import PINNED_DATE, _arc_type_of, detect_legs_to_json
 from tests.fixtures.keys import fixture_key
 
 if TYPE_CHECKING:
+    from dfo_apis.search.eval.cases import Case
     from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnAvailabilityClient
     from dfo_data_tools.platform.generation.stamp import GenerationStamp
-    from search.eval.cases import Case
 
 _FIXTURES_DIR = Path(__file__).parent
 
@@ -847,12 +847,12 @@ def failure_report(failures: Mapping[str, Exception]) -> str:
 def main() -> None:
     import argparse
 
+    from dfo_apis.search.eval.cases import load_case_files
+    from dfo_apis.search.eval.live_clients import bind_run_catalogue
+    from dfo_apis.search.eval.runner import build_request
     from dfo_apis.search.models.doors.request import ResolveRequest
     from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
     from dfo_apis.search.runtime.clients.llm import LLM
-    from search.eval.cases import load_case_files
-    from search.eval.live_clients import bind_run_catalogue
-    from search.eval.runner import build_request
 
     parser = argparse.ArgumentParser(description="Search fixture recorder")
     parser.add_argument(

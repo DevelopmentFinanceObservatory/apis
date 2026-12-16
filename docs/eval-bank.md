@@ -18,7 +18,7 @@ export DATASETS_SDMX_BASE_URL="$DATASETS_GRAPH_BASE_URL"
 export DATASETS_GRAPH_TOKEN="$SEARCH_GRAPH_TOKEN"
 bank="$(mktemp -d)"
 .venv/bin/python scripts/stage_eval_data.py --head . --base . --dest "$bank"
-.venv/bin/python -m search.eval.bank_cli record "$bank"
+.venv/bin/python -m dfo_apis.search.eval.bank_cli record "$bank"
 ```
 
 Staging rebuilds the DFO layer. Keep `graph-release-head/`,
@@ -50,8 +50,8 @@ record command with the following pair. Repeat `--case-id` for more cases.
 An unknown, duplicate or ineligible identifier fails the pilot.
 
 ```sh
-.venv/bin/python -m search.eval.bank_cli record "$bank" --case-id std-02 --concurrency 1
-.venv/bin/python -m search.eval.bank_cli replay "$bank" --pilot
+.venv/bin/python -m dfo_apis.search.eval.bank_cli record "$bank" --case-id std-02 --concurrency 1
+.venv/bin/python -m dfo_apis.search.eval.bank_cli replay "$bank" --pilot
 ```
 
 Pilot replay reads the selected identifiers from the manifest. The full gate
@@ -67,8 +67,8 @@ and concurrency from the manifest. It does not need cloud credentials or graph
 environment variables. Override `--concurrency` to test a different limit.
 
 ```sh
-PYTHONHASHSEED=0 .venv/bin/python -m search.eval.bank_cli replay "$bank"
-PYTHONHASHSEED=987654 .venv/bin/python -m search.eval.bank_cli replay "$bank"
+PYTHONHASHSEED=0 .venv/bin/python -m dfo_apis.search.eval.bank_cli replay "$bank"
+PYTHONHASHSEED=987654 .venv/bin/python -m dfo_apis.search.eval.bank_cli replay "$bank"
 ```
 
 Recording and replay wait for each second model sample once its first

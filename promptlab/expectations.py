@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 
-from search.eval.cases import (
+from dfo_apis.search.eval.cases import (
     CandidatesExpect,
     Case,
     Expect,

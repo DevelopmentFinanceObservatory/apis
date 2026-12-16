@@ -6,7 +6,7 @@ reads the token from ``X-Serverless-Authorization: Bearer <token>``, checks it, 
 header, so the service's container never sees it.
 
 ``IdTokenMinter`` has one token per audience. ``id_token_minter()`` is the process's one
-minter, shared by ``CloudRunIdTokenAuth`` here and ``search.eval.apis_auth.ApisAuth``. By
+minter, shared by ``CloudRunIdTokenAuth`` here and ``dfo_apis.search.eval.apis_auth.ApisAuth``. By
 default it mints from Application Default Credentials, by their kind:
 
 - the metadata server (Cloud Run, Compute Engine) answers from its identity endpoint;

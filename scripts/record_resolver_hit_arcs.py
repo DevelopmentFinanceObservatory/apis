@@ -38,6 +38,7 @@ from typing import Final
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO_ROOT))
 
+from dfo_apis.search.eval.cases import load_cases  # noqa: E402
 from dfo_apis.search.retrieval.clients.graph import cut_hits  # noqa: E402
 from dfo_apis.search.retrieval.clients.graph_client import parse_detect_candidates  # noqa: E402
 from dfo_apis.search.runtime.config import settings  # noqa: E402
@@ -49,7 +50,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (  # n
     duplicate_lone_node_reads_from_env,
 )
 from scripts.stage_origin_catalogue_fixture import stage_fixture  # noqa: E402
-from search.eval.cases import load_cases  # noqa: E402
 
 EVAL_FIXTURE_DIR: Final = _REPO_ROOT / "tests" / "fixtures" / "origin_catalogue_eval"
 RECORDING: Final = _REPO_ROOT / "tests" / "fixtures" / "recorded_resolver_hit_arcs.json"
