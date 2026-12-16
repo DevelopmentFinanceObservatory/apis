@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from dfo_apis.graph.doors import members
+from dfo_apis.search.service.catalogue.counts import catalogue_counts
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -31,7 +32,7 @@ from dfo_data_tools.indexes.series_coverage.served_variables import (
     served_variables,
     variable_rows,
 )
-from search.catalogue.counts import catalogue_counts
+from tests.apis.search.service.catalogue.support import origin_snapshot
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import provenance_row
 from tests.data_tools.indexes.origin_catalogue.support import (
     CRS,
@@ -57,7 +58,6 @@ from tests.data_tools.materialise._ledger import (
     ledger_index,
 )
 from tests.data_tools.release.support import origin_release
-from tests.search_catalogue.support import origin_snapshot
 
 
 def _snapshot(base: Path) -> CatalogueSnapshot:

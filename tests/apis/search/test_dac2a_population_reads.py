@@ -45,6 +45,7 @@ from dfo_apis.search.resolve.options.resolve import resolve_options_target
 from dfo_apis.search.resolve.options.surface import compute_options
 from dfo_apis.search.retrieval.clients.materialise_sdmx_cache import entities_key
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.service.entry import dataset_entries
 from dfo_data_tools.datacommons.sdmx.query import Among
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
 from dfo_data_tools.indexes.code_index.model.composites import (
@@ -56,7 +57,6 @@ from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
-from search.engine.entry import dataset_entries
 from search.engine.response_cache_keys import part_memo_key
 from tests.apis.search.resolve.parts.test_dac2a_destination_populations import (
     AGENCY,

@@ -198,7 +198,7 @@ class TestPreResolvedDedup:
         )
         req = ResolveRequest(input=RawTextInput(query="test"))
         with (
-            patch("search.engine.entry.raw_text.extract", fake_extraction),
+            patch("dfo_apis.search.service.entry.raw_text.extract", fake_extraction),
             patch("search.engine.fanout.resolve_variable", new=_stub_resolve),
         ):
             asyncio.run(
@@ -253,7 +253,7 @@ class TestPreResolvedDedup:
         )
         req = ResolveRequest(input=RawTextInput(query="test"))
         with (
-            patch("search.engine.entry.raw_text.extract", fake_extraction),
+            patch("dfo_apis.search.service.entry.raw_text.extract", fake_extraction),
             patch("search.engine.fanout.resolve_variable", new=_stub_resolve),
         ):
             asyncio.run(

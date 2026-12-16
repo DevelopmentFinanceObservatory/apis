@@ -98,10 +98,10 @@ from dfo_apis.search.resolve.places.wholes.whole_totals import covers_unpublishe
 from dfo_apis.search.retrieval.units.departures import OPERATIONS_NOT_RUN
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.basis import BASIS_RULE, identity_basis_record
+from dfo_apis.search.service.entry import parsed as parsed_entry
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from search.engine.entry import parsed as parsed_entry
 from tests.apis.search.support._alternate_replay import bound_slots
 from tests.apis.search.support._binders import FixedBinder, ReplyBinder, elected_reply
 from tests.apis.search.support._fake_coverage import patch_coverage

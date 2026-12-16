@@ -13,9 +13,9 @@ from dfo_apis.search.models.doors.request import RawTextInput
 from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.service.entry import raw_text
+from dfo_apis.search.service.entry.params import EntryParams
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
-from search.engine.entry import raw_text
-from search.engine.entry.params import EntryParams
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
@@ -115,10 +115,10 @@ def _drive(log: list[str]) -> None:
 def test_handle_close_finishes_combiner_cleanup_before_aclose_returns():
     log: list[str] = []
     with (
-        patch("search.engine.entry.raw_text.extract", _fake_extract),
+        patch("dfo_apis.search.service.entry.raw_text.extract", _fake_extract),
         patch("search.engine.fanout.resolve_variable", _fake_resolve_variable),
         patch(
-            "search.engine.entry.raw_text._stream_combined_regions",
+            "dfo_apis.search.service.entry.raw_text._stream_combined_regions",
             fake_combined_regions(log),
         ),
     ):

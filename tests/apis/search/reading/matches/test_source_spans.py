@@ -37,8 +37,8 @@ from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.clients.llm_clients import FixedAgreement
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.search.service.entry import raw_text
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
-from search.engine.entry import raw_text
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.test_raw_text_handle_close_order import params, stub_region
 from tests.apis.search.test_response_cache_flow import make_scope
@@ -327,10 +327,10 @@ async def _legs_unclaimed(
 
     graph = FakeGraph()
     with (
-        patch("search.engine.entry.raw_text.extract", _extract),
-        patch("search.engine.entry.raw_text.read_exclusions", _read_exclusions),
+        patch("dfo_apis.search.service.entry.raw_text.extract", _extract),
+        patch("dfo_apis.search.service.entry.raw_text.read_exclusions", _read_exclusions),
         patch("search.engine.fanout.resolve_variable", _resolve_variable),
-        patch("search.engine.entry.raw_text._stream_combined_regions", _combiner),
+        patch("dfo_apis.search.service.entry.raw_text._stream_combined_regions", _combiner),
     ):
         async with scoped_concurrency():
             async for _ in raw_text.handle(
@@ -435,9 +435,9 @@ async def _handle(query: str, variables: list[str], scope: _RecordingScope) -> l
 
     graph = FakeGraph()
     with (
-        patch("search.engine.entry.raw_text.extract", _extract),
+        patch("dfo_apis.search.service.entry.raw_text.extract", _extract),
         patch("search.engine.fanout.resolve_variable", _resolve_variable),
-        patch("search.engine.entry.raw_text._stream_combined_regions", _combiner),
+        patch("dfo_apis.search.service.entry.raw_text._stream_combined_regions", _combiner),
     ):
         async with scoped_concurrency():
             async for _ in raw_text.handle(

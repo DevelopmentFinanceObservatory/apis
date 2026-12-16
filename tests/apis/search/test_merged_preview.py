@@ -66,8 +66,8 @@ from dfo_apis.search.runtime.budgets.deadline import cancel_and_await
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import EngineInputError, GraphDeadlineFailure, GraphInfraError
+from dfo_apis.search.service.entry import dataset_resubmit
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, note_un_blocked_places
-from search.engine.entry import dataset_resubmit
 from tests.apis.search import test_dataset_resubmit as resubmit
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_events

@@ -67,13 +67,13 @@ from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
 from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
 from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope.tables import AxisTable
+from dfo_apis.search.service.entry import dataset_resubmit as _dataset_resubmit_mod
+from dfo_apis.search.service.entry.dataset_entries import _build_candidates_region
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from search.engine.app import DEGRADED_LEG_HEADER
 from search.engine.core import resolve_events
-from search.engine.entry import dataset_resubmit as _dataset_resubmit_mod
-from search.engine.entry.dataset_entries import _build_candidates_region
 from tests.apis.search.support._axis_doubles import (
     TOTAL_POPULATION_INDIA_FAMILY,
     axis_confirming_reader,
@@ -1698,7 +1698,7 @@ def test_region_assembly_failure_still_cancels_live_parsed_trailing_tasks(monkey
     def _boom(entry, index):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr("search.engine.entry.dataset_resubmit._placeholder_region", _boom)
+    monkeypatch.setattr("dfo_apis.search.service.entry.dataset_resubmit._placeholder_region", _boom)
 
     slot_tasks: list[asyncio.Task] = []
     obs_tasks: list[asyncio.Task] = []
@@ -2010,7 +2010,7 @@ def test_request_scope_cleanup_survives_a_self_cancellation_landing_on_the_first
         raise RuntimeError("boom")
 
     monkeypatch.setattr(
-        "search.engine.entry.dataset_resubmit._stream_combined_regions",
+        "dfo_apis.search.service.entry.dataset_resubmit._stream_combined_regions",
         _boom_stream_combined_regions,
     )
 

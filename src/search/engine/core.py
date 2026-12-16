@@ -89,6 +89,8 @@ from dfo_apis.search.runtime.clients.llm_clients import (
 )
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.search.service.entry import dataset_resubmit, parsed, raw_text
+from dfo_apis.search.service.entry.params import EntryParams
 from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -118,8 +120,6 @@ from dfo_data_tools.platform.telemetry.trace import (
 )
 from dfo_data_tools.platform.web import refusal
 from dfo_data_tools.platform.wire.caller import DeliveryIdentity, current_delivery_identity
-from search.engine.entry import dataset_resubmit, parsed, raw_text
-from search.engine.entry.params import EntryParams
 from search.engine.parser_replay import ReplayRecord
 from search.engine.resolve_trace import (
     TraceOutcome,

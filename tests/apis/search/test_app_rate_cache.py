@@ -70,7 +70,7 @@ def test_buffered_resolve_forwards_injected_rate_cache_to_resolve_variable():
 
     client = _client(rate_cache=sentinel)
     with (
-        patch("search.engine.entry.raw_text.extract", _fake_extract),
+        patch("dfo_apis.search.service.entry.raw_text.extract", _fake_extract),
         patch("search.engine.fanout.resolve_variable", _fake_resolve_variable),
     ):
         resp = client.post(
@@ -92,7 +92,7 @@ def test_sse_resolve_forwards_injected_rate_cache_to_resolve_variable():
 
     client = _client(rate_cache=sentinel)
     with (
-        patch("search.engine.entry.raw_text.extract", _fake_extract),
+        patch("dfo_apis.search.service.entry.raw_text.extract", _fake_extract),
         patch("search.engine.fanout.resolve_variable", _fake_resolve_variable),
     ):
         resp = client.post(
@@ -116,7 +116,7 @@ def test_surface_with_no_rate_cache_still_serves():
 
     client = _client(rate_cache=None)
     with (
-        patch("search.engine.entry.raw_text.extract", _fake_extract),
+        patch("dfo_apis.search.service.entry.raw_text.extract", _fake_extract),
         patch("search.engine.fanout.resolve_variable", _fake_resolve_variable),
     ):
         resp = client.post(
@@ -147,7 +147,7 @@ def test_deployed_lifespan_builds_and_reuses_one_shared_rate_cache(search_settin
         sdmx=FakeSdmxClient(),
     )
     with (
-        patch("search.engine.entry.raw_text.extract", _fake_extract),
+        patch("dfo_apis.search.service.entry.raw_text.extract", _fake_extract),
         patch("search.engine.fanout.resolve_variable", _fake_resolve_variable),
         TestClient(app) as client,
     ):

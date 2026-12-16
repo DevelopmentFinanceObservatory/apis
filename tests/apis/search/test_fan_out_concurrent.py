@@ -113,7 +113,7 @@ def test_fan_out_runs_concurrently():
     )
 
     with (
-        patch("search.engine.entry.raw_text.extract", fake_extraction),
+        patch("dfo_apis.search.service.entry.raw_text.extract", fake_extraction),
         patch("search.engine.fanout.resolve_variable", new=_leg_stub(legs)),
     ):
         response = _run(
@@ -154,7 +154,7 @@ def test_semaphore_caps_max_concurrent_legs(search_settings):
 
     search_settings(max_variables=_CAP, max_variable_concurrency=_CAP)
     with (
-        patch("search.engine.entry.raw_text.extract", fake_extraction),
+        patch("dfo_apis.search.service.entry.raw_text.extract", fake_extraction),
         patch("search.engine.fanout.resolve_variable", new=_leg_stub(legs)),
     ):
         _run(
@@ -217,7 +217,7 @@ def test_entity_pre_resolution_precedes_fan_out_with_deduplicated_entities():
     )
 
     with (
-        patch("search.engine.entry.raw_text.extract", fake_extraction),
+        patch("dfo_apis.search.service.entry.raw_text.extract", fake_extraction),
         patch("search.engine.fanout.resolve_variable", new=_ordering_stub_resolve_variable),
     ):
         _run(
@@ -271,7 +271,7 @@ def test_soft_deadline_logs_the_phase_of_each_unfinished_leg(caplog):
     )
 
     with (
-        patch("search.engine.entry.raw_text.extract", fake_extraction),
+        patch("dfo_apis.search.service.entry.raw_text.extract", fake_extraction),
         patch("search.engine.fanout.resolve_variable", new=_stub),
         patch("search.engine.fanout.time", SimpleNamespace(monotonic=_clock)),
         caplog.at_level(logging.WARNING, logger="search.engine.fanout"),

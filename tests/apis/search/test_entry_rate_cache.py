@@ -27,10 +27,10 @@ from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionRe
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.config import settings
+from dfo_apis.search.service.entry import dataset_resubmit, parsed, raw_text
+from dfo_apis.search.service.entry.params import EntryParams
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.entry import dataset_resubmit, parsed, raw_text
-from search.engine.entry.params import EntryParams
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -168,7 +168,7 @@ def test_raw_text_handle_forwards_rate_cache_to_resolve_variable():
     graph = FakeGraph()
     inp_query = "gdp"
     with (
-        patch("search.engine.entry.raw_text.extract", _fake_extract),
+        patch("dfo_apis.search.service.entry.raw_text.extract", _fake_extract),
         patch("search.engine.fanout.resolve_variable", _fake_resolve_variable),
     ):
         _drain(
@@ -214,7 +214,8 @@ def test_identity_entry_forwards_rate_cache_and_full_read_deadline_to_resolve_sp
     graph = FakeGraph()
     deadline = time.monotonic() + 30
     with patch(
-        "search.engine.entry.dataset_resubmit.resolve_spec_resubmit", _fake_resolve_spec_resubmit
+        "dfo_apis.search.service.entry.dataset_resubmit.resolve_spec_resubmit",
+        _fake_resolve_spec_resubmit,
     ):
         _drain_scoped(
             dataset_resubmit.handle(
@@ -286,11 +287,12 @@ def test_dataset_resubmit_handle_forwards_rate_cache_to_every_entry_kind():
     graph = FakeGraph()
     with (
         patch(
-            "search.engine.entry.dataset_resubmit.resolve_spec_resubmit",
+            "dfo_apis.search.service.entry.dataset_resubmit.resolve_spec_resubmit",
             _fake_resolve_spec_resubmit,
         ),
         patch(
-            "search.engine.entry.dataset_entries.resolve_spec_resubmit", _fake_resolve_spec_resubmit
+            "dfo_apis.search.service.entry.dataset_entries.resolve_spec_resubmit",
+            _fake_resolve_spec_resubmit,
         ),
         patch("search.engine.fanout.resolve_variable", _fake_resolve_variable),
     ):

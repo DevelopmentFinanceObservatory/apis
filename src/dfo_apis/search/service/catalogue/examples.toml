@@ -1,5 +1,5 @@
-# The example sentences a catalogue answer offers. `search.catalogue.examples`
-# loads this file, and `python -m search.catalogue.job` publishes the lines
+# The example sentences a catalogue answer offers. `dfo_apis.search.service.catalogue.examples`
+# loads this file, and `python -m dfo_apis.search.service.catalogue.job` publishes the lines
 # that pass its check.
 #
 # Each line is a template with one `{place}` slot, the StatVar search must

@@ -6,7 +6,7 @@ generation-conditional write. It reads Spanner through BigQuery
 `EXTERNAL_QUERY`, keys each build on the import workflow's `IngestionHistory`
 and `IngestionLock` rows (`ImportKey`), prunes builds nothing can still be
 reading, and alerts when publication falls behind. `dfo_data_tools.release` and
-`search.catalogue` share its build lease, build ids and events, and
+`dfo_apis.search.service.catalogue` share its build lease, build ids and events, and
 `dfo_data_tools.release.parts.reads` keys a release on `read_import_key`.
 """
 

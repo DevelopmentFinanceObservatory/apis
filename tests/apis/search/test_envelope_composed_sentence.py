@@ -180,7 +180,7 @@ def test_no_variables_extracted_no_data_envelope_sentence(monkeypatch):
             None,
         )
 
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _empty_extraction)
+    monkeypatch.setattr("dfo_apis.search.service.entry.raw_text.extract", _empty_extraction)
     client = _client()
     request = {"input": {"kind": "raw_text", "query": "asdf qwerty"}}
     _assert_envelope_sentence(client, request)

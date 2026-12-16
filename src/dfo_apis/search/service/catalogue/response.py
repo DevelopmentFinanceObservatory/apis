@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from search.catalogue.artifact import CatalogueArtifact, Counts, PlaceCounts
-from search.catalogue.examples import PLACE_SLOT
+from dfo_apis.search.service.catalogue.artifact import CatalogueArtifact, Counts, PlaceCounts
+from dfo_apis.search.service.catalogue.examples import PLACE_SLOT
 
 
 class CatalogueExampleSentence(BaseModel):

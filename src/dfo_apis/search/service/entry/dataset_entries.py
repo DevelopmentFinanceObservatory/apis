@@ -58,6 +58,7 @@ from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.provider import elect_latest_window
 from dfo_apis.search.scope.tables import ScopeFacts
+from dfo_apis.search.service.entry.parsed import confirm_and_interpret, resolve_entities
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -65,7 +66,6 @@ from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.entry.parsed import confirm_and_interpret, resolve_entities
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
 
 

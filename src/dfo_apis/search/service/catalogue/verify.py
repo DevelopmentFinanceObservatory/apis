@@ -1,4 +1,4 @@
-"""`python -m search.catalogue.verify` checks that the search catalogue build published at this
+"""`python -m dfo_apis.search.service.catalogue.verify` checks that the search catalogue build published at this
 image's format root under `SEARCH_CATALOGUE_URI` loads and was built against the graph release
 this image serves.
 
@@ -33,16 +33,16 @@ from __future__ import annotations
 import sys
 from typing import Final
 
-from dfo_data_tools.platform.publication.jobs import emit
-from dfo_data_tools.platform.publication.uri import ArtifactUriError
-from search.catalogue.artifact import (
+from dfo_apis.search.service.catalogue.artifact import (
     FORMAT_ROOT,
     CatalogueArtifactError,
     load_published,
     read_pointer,
 )
-from search.catalogue.job import ReleaseUnavailable, pointed_release_id
-from search.catalogue.service import SearchCatalogueSettings
+from dfo_apis.search.service.catalogue.job import ReleaseUnavailable, pointed_release_id
+from dfo_apis.search.service.catalogue.service import SearchCatalogueSettings
+from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.publication.uri import ArtifactUriError
 
 OPENED: Final[int] = 0
 REFUSED: Final[int] = 1

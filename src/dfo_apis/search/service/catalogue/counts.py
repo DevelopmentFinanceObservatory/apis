@@ -51,6 +51,15 @@ from typing import Final, cast
 import numpy as np
 import pyarrow as pa
 
+from dfo_apis.search.service.catalogue.artifact import (
+    AidCounts,
+    Counts,
+    OriginCounts,
+    OriginProvenances,
+    OriginSplit,
+    PlaceCounts,
+    YearRange,
+)
 from dfo_data_tools.indexes.code_index.model.multilaterals import COUNTRY_PREFIX
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
@@ -72,15 +81,6 @@ from dfo_data_tools.indexes.series_coverage.served_variables import (
     ORIGIN_GROUPS,
     OriginGroup,
     served_variables,
-)
-from search.catalogue.artifact import (
-    AidCounts,
-    Counts,
-    OriginCounts,
-    OriginProvenances,
-    OriginSplit,
-    PlaceCounts,
-    YearRange,
 )
 
 _ROLES: Final[tuple[Role, ...]] = ("donor", "recipient")
