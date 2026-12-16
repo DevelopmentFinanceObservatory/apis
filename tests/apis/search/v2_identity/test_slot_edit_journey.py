@@ -8,9 +8,8 @@ stored at identity version 2 as minted, with `crsPurpose` bound to the set of he
 infrastructure (`CRSPurposeCode100`). Its coverage holds CRS rows and imputed multilateral
 rows, two facets of two provenances, of which the CRS dataset reads only the CRS facet.
 
-An exact slot binding (`{"exact": code}`) stores on route 5 and reads on route 6, and no
-Search door reads it, so route 4 answers it `description_unavailable`. Not covered offline:
-route 8, whose build reads the live dataset store
+Route 5 refuses an exact slot binding (`{"exact": code}`), which no Search door reads. Not
+covered offline: route 8, whose build reads the live dataset store
 (`tests/apis/v2/test_versions_live.py` builds a stored definition), and a multi-part answer,
 since a first route 4 answer of several parts needs the extraction model and this app has
 none to call.
@@ -18,7 +17,6 @@ none to call.
 
 from __future__ import annotations
 
-import asyncio
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
@@ -45,7 +43,7 @@ from tests.apis.search.v2_identity.test_scope_option_journey import (
     _Admitted,
     _described,
 )
-from tests.apis.v2.answer.test_route import _SKILLS, Definitions, Ledger, _services, call
+from tests.apis.v2.answer.test_route import _SKILLS, Definitions, Ledger, _services
 from tests.apis.v2.options_support import FailingLLM, StoredDatasets
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -169,18 +167,14 @@ def test_a_slot_item_edit_stores_on_route_5_and_reads_on_routes_6_4_and_7(first:
     # The same edit names the same dataset.
     assert _posted(client, health_edit, 200)["id"] == health["id"]
 
-    # The exact form of the same code is another dataset, health alone with no descendant,
-    # which route 6 serves. No Search door reads an exact slot binding, so route 4 answers it
-    # description_unavailable and route 7 lists no item with that form.
+    # Route 5 refuses the exact form of a code, which no Search door reads, and stores
+    # nothing for it.
     exact = {"base": stored.spec_id, "set": {"slots": {_PURPOSE: {"exact": _HEALTH}}}}
-    health_exact = _posted(client, exact, 201)
-    assert health_exact["id"] not in (stored.spec_id, health["id"])
-    assert _read(client, health_exact["id"])["definition"]["shape"]["slots"][_PURPOSE] == {
-        "exact": _HEALTH
-    }
-    reply = asyncio.run(call(app, {"base": health_exact["id"]}))
-    (unread,) = reply.json()["parts"]
-    assert unread["refusal"]["code"] == "description_unavailable"
+    held = set(store.stored)
+    refused = client.post("/v2/datasets", json=exact)
+    assert refused.status_code == 400, refused.text
+    assert (refused.json()["code"], refused.json()["pointer"]) == ("request_invalid", "/set/slots")
+    assert set(store.stored) == held
     assert all(
         isinstance(item["edit"]["set"]["slots"][_PURPOSE], str) for item in purposes.values()
     )

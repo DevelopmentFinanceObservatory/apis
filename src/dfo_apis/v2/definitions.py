@@ -564,16 +564,9 @@ def check_slot_codes(runtime: DatasetsRuntime, slots: object) -> None:
 
 
 def _slot_codes(binding: object) -> list[str]:
-    """The codes the public slot binding `binding` names: its node, each of its `set`, or its
-    `exact` node. `null` and `{"absent": true}` name none."""
-    if isinstance(binding, str):
-        return [binding]
-    if isinstance(binding, dict):
-        if isinstance(refs := binding.get("set"), list):
-            return [ref for ref in refs if isinstance(ref, str)]
-        if isinstance(exact := binding.get("exact"), str):
-            return [exact]
-    return []
+    """The code an edit's slot binding `binding` names. A binding of another form names none,
+    and `edits.apply_edit` refuses it."""
+    return [binding] if isinstance(binding, str) else []
 
 
 def _types_once(read: TypesRead, *, also: list[str]) -> TypesRead:
