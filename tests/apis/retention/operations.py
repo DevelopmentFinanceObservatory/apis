@@ -307,7 +307,9 @@ OPERATIONS: dict[str, Operation] = {
 # The slot operations: a slot switch and a share replace, run over the slot pass world of
 # `test_slot_pass_live` (one dataset with versions O, A and B, a live one-card share whose
 # slot the pass keeps), with the dataset store each one keeps and fences through stepped.
-# A settle, a takedown of the head and a publication of C run beside them.
+# A settle, a takedown of the head or of the version the slot serves, and a publication of
+# C run beside them. A switch whose draw on B fails and a replace with a new card are two
+# more slot operations.
 
 
 class _SlotLocks:
@@ -394,12 +396,13 @@ def _slot_switch(env: SlotEnv) -> object:
     return switch_slot(env.share_id, 1, SLOT_B, env.deps)
 
 
-def _share_replace(env: SlotEnv) -> object:
-    """Replace the share with the card it shows, as the shares door's `replace_share` does
-    while the slot pass keeps the slot: keep under the slot's lock, write, then settle."""
+def _replace(env: SlotEnv, *, new_card: bool) -> object:
+    """Replace the share, as the shares door's `replace_share` does while the slot pass keeps
+    the slot: keep under the slot's lock, write, then settle. The share keeps the card it
+    shows, or with `new_card` shows a new card on O in its place."""
     shares, deps = env.world.shares, env.shares_deps
     current = shares.read_share(share_id=env.share_id)
-    card = current.slots[0].card
+    card = env.world.card("Malaria grants, replaced") if new_card else current.slots[0].card
     assert card is not None
 
     def write(held: Mapping[int, FrameRef]) -> object:
@@ -426,6 +429,34 @@ def _share_replace(env: SlotEnv) -> object:
     return replaced
 
 
+def _share_replace(env: SlotEnv) -> object:
+    return _replace(env, new_card=False)
+
+
+def _share_replace_new_card(env: SlotEnv) -> object:
+    return _replace(env, new_card=True)
+
+
+class _RefusingFrames:
+    """The world's frame store, failing every load of B, so a draw of a card on B fails."""
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+
+    def load(self, *, frame_ref: FrameRef) -> Any:
+        if frame_ref.content_version == SLOT_B:
+            raise ValueError("the card's intent does not bind B")
+        return self._inner.load(frame_ref=frame_ref)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+def _slot_switch_failing_draw(env: SlotEnv) -> object:
+    deps = replace(env.deps, frame_store=_RefusingFrames(env.deps.frame_store))
+    return switch_slot(env.share_id, 1, SLOT_B, deps)
+
+
 def _slot_settle(env: SlotEnv) -> object:
     return settle_slot(env.share_id, 1, env.deps.slots)
 
@@ -450,6 +481,26 @@ def _slot_takedown(env: SlotEnv) -> object:
     )
 
 
+def _slot_takedown_served(env: SlotEnv) -> object:
+    """Take down the version the slot serves: its check's, else its card's."""
+    shares = env.world.shares
+    card = shares.read_share(share_id=env.share_id).slots[0].card
+    assert card is not None and card.frame is not None
+    check = shares.slot_check(share_id=env.share_id, slot=1, card=card)
+    served = check.frame if check is not None else card.frame
+    pinned = DirectoryObjects(env.world.copies.target.root, tier="pinned")
+    try:
+        return take_down(
+            env.deps.slots.keeping.store,
+            {Tier.working: env.world.working, Tier.pinned: pinned},
+            version_id=served.content_version,
+            reason="licence withdrawn",
+            withdrawn_by="harness",
+        )
+    except TakedownRefused as refused:
+        return Refusal(refused)
+
+
 def _slot_publication(env: SlotEnv) -> object:
     return env.world.publish(SLOT_C, minutes=3)
 
@@ -467,9 +518,12 @@ SLOT_OPERATIONS: dict[str, SlotOperation] = {
     op.name: op
     for op in (
         SlotOperation("switch", _slot_switch, locks_slot=True),
+        SlotOperation("switch_failing_draw", _slot_switch_failing_draw, locks_slot=True),
         SlotOperation("replace", _share_replace, locks_slot=True),
+        SlotOperation("replace_new_card", _share_replace_new_card, locks_slot=True),
         SlotOperation("settle", _slot_settle, locks_slot=True),
         SlotOperation("takedown", _slot_takedown, locks_slot=False),
+        SlotOperation("takedown_served", _slot_takedown_served, locks_slot=False),
         SlotOperation("publication", _slot_publication, locks_slot=False),
     )
 }

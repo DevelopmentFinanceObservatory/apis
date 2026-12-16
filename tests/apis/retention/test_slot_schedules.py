@@ -269,19 +269,79 @@ def test_settle_paused_before_its_check_write_then_takedown(world: World):
     assert world.holds()[holder] == [_O], outcome.trace()
 
 
+def after_the_replace_write(env: SlotEnv, steps: list[Step]) -> bool:
+    """The open of the first transaction after the replace's fenced write committed: the
+    settle that follows it has not yet kept anything."""
+    commits = [s for s in steps if s.kind == "commit"]
+    return steps[-1].kind == "open" and any("retention" in s.detail for s in commits)
+
+
+def test_replace_with_a_new_card_whose_frame_is_taken_down_before_its_settle(world: World):
+    """Finding M1: the slot holds A; a replace puts a new card on O there and commits, and O
+    is taken down before the replace's settle. The settle's keep of O is refused, and it still
+    ends the slot's hold on A: the slot holds O alone, the frame its card names."""
+    holder = _on_a_head_b(world)
+
+    outcome = run_slot_schedule(
+        world,
+        holder,
+        "replace_new_card",
+        "takedown_served",
+        park_when=after_the_replace_write,
+        schedule="replace_new_card/takedown_served",
+    )
+
+    assert outcome.parked is not None, outcome.trace()
+    assert not outcome.violations, outcome.trace()
+    assert world.holds()[holder] == [_O], outcome.trace()
+
+
+def test_a_switch_whose_draw_fails_writes_no_check_on_a_withdrawn_frame(world: World):
+    """Finding M2: the slot serves A, A is taken down, and a switch to B whose draw fails
+    writes no stale check on A: the slot keeps the check it had, from before the takedown."""
+    holder = _on_a_head_b(world)
+    before = world.check(holder)
+
+    takedown = run_slot_schedule(world, holder, "takedown_served", None, schedule="takedown")
+    outcome = run_slot_schedule(
+        world, holder, "switch_failing_draw", None, schedule="switch_failing_draw"
+    )
+
+    assert not takedown.violations, takedown.trace()
+    assert outcome.results["switch_failing_draw"] == Switch.FAILED, outcome.trace()
+    assert not outcome.violations, outcome.trace()
+    assert world.check(holder) == before, outcome.trace()
+
+
 # Past every transaction a slot operation opens in these states, which `a-first` checks. A
 # point where A opens none skips.
 _MAX_POINT = 16
 _POINTS = ["b-first", "a-first", *range(1, _MAX_POINT + 1)]
 
 
+# The operations that meet a takedown only: each pairs with the two takedowns alone.
+_TAKEDOWN_ONLY = {"switch_failing_draw", "replace_new_card", "takedown_served"}
+
+
+def _pairs(state: str) -> list[tuple[str, str]]:
+    pairs = []
+    for a, op in SLOT_OPERATIONS.items():
+        if not op.locks_slot or (state == "unsettled" and a != "settle"):
+            continue
+        for b in SLOT_OPERATIONS:
+            if a in _TAKEDOWN_ONLY and not b.startswith("takedown"):
+                continue
+            if b in _TAKEDOWN_ONLY and b != "takedown_served":
+                continue
+            pairs.append((a, b))
+    return pairs
+
+
 def _family() -> list:
     return [
         pytest.param(state, a, b, point, id=f"{state}/{a}/{b}@{point}")
         for state in STATES
-        for a, op in SLOT_OPERATIONS.items()
-        if op.locks_slot and (state != "unsettled" or a == "settle")
-        for b in SLOT_OPERATIONS
+        for a, b in _pairs(state)
         for point in _POINTS
     ]
 
@@ -297,7 +357,8 @@ def test_slot_family(world: World, state: str, a: str, b: str, point: str | int)
     elif point == "a-first":
         outcome = run_slot_schedule(world, holder, a, b, schedule=schedule)
         opens = [s.index for s in outcome.steps if s.actor == a and s.kind == "open"]
-        assert max(opens) <= _MAX_POINT, f"{a} opens a transaction at {max(opens)}; raise it"
+        last = max(opens, default=0)
+        assert last <= _MAX_POINT, f"{a} opens a transaction at {last}; raise _MAX_POINT"
     else:
         locks_slot = SLOT_OPERATIONS[b].locks_slot
 
