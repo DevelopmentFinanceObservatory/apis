@@ -2,7 +2,9 @@
 definition's.
 
 A version 1 definition is the query (`legacy_build_definition` returns it unchanged). A version
-2 definition is translated once, at the build boundary, by `legacy_member_document`: the
+2 definition is read through its definition plan
+(`stores.specs.definition_plan.definition_plan`), the plan its describe reads too, whose query
+`legacy_member_document` translates once: the
 family's fixed bindings become value slots, every family property the definition omits becomes
 an unbound slot, `absent` slots are dropped and `family` and `party_totals` are removed. The
 result is a version 1 shaped identity under the version 2 id, so the build core reads the
@@ -19,9 +21,10 @@ A version 2 definition the translation cannot express refuses with `DefinitionNo
 one whose registry form is its public document (`registry_projection` keeps `inputs`, `steps`,
 an open role beyond provider and recipient, or a null provenance facet public), and one whose
 family the working taxonomy does not state. After member resolution, `scope_to_family` refuses
-a build whose members the build core elected from a dataset outside the definition's family,
+a build whose members the build core elected from a dataset its definition plan does not admit (the
+family's datasets, and the component datasets of a declared composite the definition pins),
 and limits each member read from the graph, which elects no dataset before facet selection, to
-facets of the family's datasets.
+facets of those datasets.
 """
 
 from __future__ import annotations
@@ -31,9 +34,8 @@ from dataclasses import replace
 
 from dfo_spec_kit.identity import IdentityError
 
+from dfo_apis.stores.specs.definition_plan import DefinitionPlan, definition_plan
 from dfo_apis.stores.specs.reader import StoredDefinition
-from dfo_apis.stores.specs.runtime import enabled_rules, legacy_member_document
-from dfo_apis.stores.specs.v2 import Family
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 
@@ -70,72 +72,59 @@ def legacy_build_definition(stored: StoredDefinition) -> StoredDefinition:
             f"Dataset {stored.spec_id} uses inputs and steps, an open role other than provider "
             "and recipient, or a null provenance, which versions cannot build yet."
         )
+    query = _plan(stored).query
+    return replace(stored, identity=query)
+
+
+def _plan(stored: StoredDefinition) -> DefinitionPlan:
+    """The definition plan of `stored` (`definition_plan.definition_plan`).
+
+    Raises:
+        DefinitionNotBuildable: the working taxonomy states no family `stored` names, or
+            `stored` cannot be read as a member query.
+    """
     try:
-        if identity.get("family") is not None:
-            _stated_family(stored)
-        query = legacy_member_document(identity)
+        return definition_plan(stored.identity)
     except IdentityError as exc:
         raise DefinitionNotBuildable(
             f"Dataset {stored.spec_id} cannot be read as a member query: {exc}"
         ) from exc
-    return replace(stored, identity=query)
-
-
-def _stated_family(stored: StoredDefinition) -> Family:
-    """The working taxonomy's family that `stored`'s definition names.
-
-    Raises:
-        DefinitionNotBuildable: the working taxonomy states no such family for its shape.
-    """
-    family_id = stored.identity["family"]
-    shape = stored.identity["shape"]
-    assert isinstance(shape, Mapping)
-    family = next(
-        (f for f in enabled_rules().working.families_for(shape) if f.id == family_id), None
-    )
-    if family is None:
-        raise DefinitionNotBuildable(
-            f"Dataset {stored.spec_id} states family {family_id}, which the current taxonomy "
-            "no longer holds."
-        )
-    return family
 
 
 def scope_to_family(
     stored: StoredDefinition, requests: Sequence[MaterialisationRequest]
 ) -> Sequence[MaterialisationRequest]:
     """`requests`, the resolved members of a version 2 build of `stored`, each reading only
-    the datasets of the family the definition states.
+    the datasets its definition plan admits (`definition_plan.DefinitionPlan`): the family's
+    datasets, and the component datasets of a declared composite the definition pins.
 
     A member the code index resolved names its elected dataset
-    (`MaterialisationRequest.dataset`), which must be one of the family's `datasets` in the
-    taxonomy. A member read from the graph names none: its dataset is the provenance of the
-    facet selection elects. Each such member of a family with datasets gets a facet filter
-    admitting only facets whose provenance is, or is a member provenance of
-    (`Family.members`), one of the family's datasets, so the build reads no facet outside
-    the family. A family with no datasets admits graph reads alone. A definition with no
-    family is returned unchanged.
+    (`MaterialisationRequest.dataset`), which the plan must admit
+    (`DefinitionPlan.admits_dataset`). A member read from the graph names none: its dataset is
+    the provenance of the facet selection elects. Each such member of a family with datasets
+    gets a facet filter admitting only the facets the plan admits (`DefinitionPlan.admits_facet`),
+    so the build reads no facet outside the plan. A family with no datasets admits graph
+    reads alone. A definition with no family is returned unchanged.
 
     Raises:
-        DefinitionNotBuildable: an elected dataset is outside the family, or the working
+        DefinitionNotBuildable: an elected dataset is outside the plan, or the working
             taxonomy does not state the family.
     """
-    family_id = stored.identity.get("family")
-    if stored.identity_version != "2" or family_id is None:
+    if stored.identity_version != "2" or stored.identity.get("family") is None:
         return requests
-    family = _stated_family(stored)
+    plan = _plan(stored)
     scoped: list[MaterialisationRequest] = []
     for request in requests:
         if request.dataset is not None:
-            if request.dataset.provenance not in family.datasets:
+            if not plan.admits_dataset(request.dataset.provenance):
                 raise DefinitionNotBuildable(
-                    f"Dataset {stored.spec_id} states family {family_id}, and its members "
-                    f"resolve from {request.dataset.provenance}, outside that family."
+                    f"Dataset {stored.spec_id} states family {stored.identity['family']}, and "
+                    f"its members resolve from {request.dataset.provenance}, outside that family."
                 )
             scoped.append(request)
-        elif family.datasets:
+        elif plan.scopes_facets:
             scoped.append(
-                replace(request, candidate_filter=_within(family, request.candidate_filter))
+                replace(request, candidate_filter=_within(plan, request.candidate_filter))
             )
         else:
             scoped.append(request)
@@ -143,17 +132,13 @@ def scope_to_family(
 
 
 def _within(
-    family: Family, candidate_filter: Callable[[Facet], bool] | None
+    plan: DefinitionPlan, candidate_filter: Callable[[Facet], bool] | None
 ) -> Callable[[Facet], bool]:
-    """A facet filter admitting what `candidate_filter` admits, if any, from `family`'s
-    datasets only."""
+    """A facet filter admitting what `candidate_filter` admits, if any, that `plan` admits."""
 
     def admits(facet: Facet) -> bool:
-        provenance = facet.provenance_id
-        return (
-            provenance is not None
-            and family.members.get(provenance, provenance) in family.datasets
-            and (candidate_filter is None or candidate_filter(facet))
+        return plan.admits_facet(facet.provenance_id) and (
+            candidate_filter is None or candidate_filter(facet)
         )
 
     return admits

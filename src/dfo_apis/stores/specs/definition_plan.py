@@ -1,0 +1,118 @@
+"""The definition plan of a stored definition: the one statement of what every reader of it reads.
+
+A build (`dfo_apis.datasets.serving.builds.engine_query`), a describe and the options it
+lists (`search.engine.region.resubmit`), and the describe's stored-id mint check
+(`search.engine.region.promote_ground.minted_answer`) all read a version 2 definition through
+`read_plan`, so a facet one of them admits is one every other admits:
+
+- `query`, the member query the legacy engine reads (`runtime.legacy_member_document`),
+- `datasets`, the provenances the definition's family admits, namely the family's `datasets`, and
+  where the definition pins a declared composite the family lists in `composite_sources`,
+  the dataset of each of the composite's component recipes (`DECLARED_COMPOSITES`), since a
+  composite reads its components' tables, which may lie outside the family's datasets
+  (the CRS-inclusive composite reads ONE's imputed multilateral table beside the CRS), and
+- `party_totals_left_out`, whether a read leaves the group totals of the open party roles out
+  (`dfo_apis.datasets.frames.party_totals`).
+
+A definition with no family, and every spec1 definition, has the plan of its identity as
+stored, which admits every provenance.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from dfo_spec_kit import identity
+
+from dfo_apis.stores.specs.runtime import enabled_rules, legacy_member_document
+from dfo_apis.stores.specs.v2 import Family, provenance_refs
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+
+__all__ = ["DefinitionPlan", "definition_plan"]
+
+
+@dataclass(frozen=True, slots=True)
+class DefinitionPlan:
+    """What a read of one stored definition reads. `family` is the working taxonomy's family
+    the definition states, `None` for one stating none. `composite_datasets` are the datasets
+    of the components of the declared composite the definition pins, where its family lists
+    that composite."""
+
+    query: Mapping[str, Any]
+    family: Family | None
+    composite_datasets: frozenset[str]
+    party_totals_left_out: bool
+
+    @property
+    def datasets(self) -> frozenset[str] | None:
+        """The datasets a read may elect, `None` when the plan admits every one."""
+        if self.family is None:
+            return None
+        return self.family.datasets | self.composite_datasets
+
+    @property
+    def scopes_facets(self) -> bool:
+        """Whether a graph read's facets are limited to `datasets`: a family with no datasets
+        admits graph reads alone, so it limits none."""
+        return self.family is not None and bool(self.family.datasets)
+
+    def admits_dataset(self, provenance: str) -> bool:
+        """Whether the plan admits a member the code index elected from `provenance`."""
+        datasets = self.datasets
+        return datasets is None or provenance in datasets
+
+    def admits_facet(self, provenance: str | None) -> bool:
+        """Whether the plan admits a graph facet of `provenance`: one of `datasets` or a member
+        provenance of one (`Family.members`). A facet with no provenance is admitted only by a
+        plan that limits no facet."""
+        if not self.scopes_facets:
+            return True
+        if provenance is None:
+            return False
+        assert self.family is not None
+        return self.admits_dataset(self.family.members.get(provenance, provenance))
+
+
+def definition_plan(document: Mapping[str, Any]) -> DefinitionPlan:
+    """The definition plan of the stored base identity `document`, at either identity version.
+
+    Raises:
+        dfo_spec_kit.identity.IdentityError: `schema_violation` when the working taxonomy
+            states no family `document` names for its shape, and what
+            `legacy_member_document` raises.
+    """
+    if document.get("identity_version") != 2:
+        return DefinitionPlan(
+            query=document, family=None, composite_datasets=frozenset(), party_totals_left_out=False
+        )
+    family = _stated_family(document)
+    return DefinitionPlan(
+        query=legacy_member_document(document),
+        family=family,
+        composite_datasets=_composite_datasets(document, family),
+        party_totals_left_out=document.get("party_totals") == "left_out",
+    )
+
+
+def _stated_family(document: Mapping[str, Any]) -> Family | None:
+    family_id = document.get("family")
+    if family_id is None:
+        return None
+    families = enabled_rules().working.families_for(document["shape"])
+    family = next((f for f in families if f.id == family_id), None)
+    if family is None:
+        raise identity.IdentityError("schema_violation", "Unknown family for member read")
+    return family
+
+
+def _composite_datasets(document: Mapping[str, Any], family: Family | None) -> frozenset[str]:
+    if family is None:
+        return frozenset()
+    return frozenset(
+        recipe.dataset
+        for ref in provenance_refs(document) & family.composite_sources
+        if (composite := DECLARED_COMPOSITES.get(ref)) is not None
+        for recipe in composite.components
+    )

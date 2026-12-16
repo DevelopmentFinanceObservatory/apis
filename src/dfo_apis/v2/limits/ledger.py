@@ -8,8 +8,10 @@ reservations cannot overrun one. With `parts` the same statement adds an answer'
 caller's daily `answer` count, so the count and the reservation are written together or not at
 all. After the call `SpendLedger.settle` corrects the rows once, to the actual cost, in the
 day and hour the reservation names, so a call that spans midnight is corrected in the day it
-reserved. A call whose outcome is unknown stays unsettled and keeps its full reservation. A
-retry reserves again.
+reserved. A correction charges at most the amount reserved, so a settlement never takes a row
+past its ceiling; a cost above it is a broken bound, which the spend scope logs as an
+overshoot. A call whose outcome is unknown stays unsettled and keeps its full reservation. A
+retry reserves again, when it is sent, in the day and hour it is sent.
 
 | Tier         | Spend rows                         | Ceiling                                     |
 | :----------- | :--------------------------------- | :------------------------------------------ |
@@ -300,14 +302,11 @@ class SpendLedger:
         return Reservation(share=share, day=day, hour=hour, amount_micros=max_cost_micros)
 
     def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
-        """Correct the reservation's rows once, from the amount reserved to `actual_cost_micros`.
-        A store fault skips the correction, which keeps the full reservation."""
-        if actual_cost_micros > reservation.amount_micros:
-            logger.warning(
-                "model call cost %d micro-USD over its reservation of %d",
-                actual_cost_micros - reservation.amount_micros,
-                reservation.amount_micros,
-            )
+        """Correct the reservation's rows once, from the amount reserved to `actual_cost_micros`,
+        charging at most the amount reserved, so no correction takes a row past the ceiling
+        its reservation was admitted under. A store fault skips the correction, which keeps the
+        full reservation."""
+        charged = min(actual_cost_micros, reservation.amount_micros)
         try:
             with self._transaction("settling a reservation") as tx:
                 tx.execute(
@@ -317,7 +316,7 @@ class SpendLedger:
                         reservation.day,
                         reservation.hour,
                         reservation.amount_micros,
-                        actual_cost_micros,
+                        charged,
                     ),
                 )
         except _StoreFailed:

@@ -329,7 +329,9 @@ async def _generate_structured[SchemaT: BaseModel](
 
     memo = llm._memo
     config_obj = llm._resolve_config(system=system, schema=schema)
-    key = memo_key(model=llm._model, prompt=prompt, schema=schema, config=config_obj)
+    key = memo_key(
+        model=llm._model, prompt=prompt, schema=schema, **_sent_config(llm._model, config_obj)
+    )
 
     if request is not None:
         key = f"durable:{request.local_generation}:{key}"
@@ -368,6 +370,23 @@ async def _generate_structured[SchemaT: BaseModel](
     # Followers report zero usage. The leader's live call reports its token cost.
     logger.info("LLM memo hit: schema=%s", schema.__name__)
     return served(published.value, schema, model=llm._model)
+
+
+def _sent_config(model: str, config: GenerateContentConfig) -> dict[str, Any]:
+    """The `memo_key` arguments of a call's flight: the configuration it is sent with, with
+    the output-token cap its request's spend scope sends (`SpendScope.output_cap`), and
+    whether it is metered. A request with no scope keys as unmetered; its call raises
+    `NoSpendScope` before it is sent."""
+    try:
+        scope = spend.active_scope()
+    except spend.NoSpendScope:
+        scope = None
+    if scope is None:
+        return {"config": config}
+    cap = scope.output_cap(model)
+    if cap is not None:
+        config = config.model_copy(update={"max_output_tokens": cap})
+    return {"config": config, "metered": True}
 
 
 async def _lead[SchemaT: BaseModel](
@@ -595,9 +614,11 @@ class LLM:
         `NoSpendScope` unsent outside one. Under a metered scope the call first reserves its
         maximum cost, is sent with the reservation's output-token limit as its
         `max_output_tokens`, and settles to its prompt, answer and thinking tokens. The limit
-        is set on a copy of `config` here, after the memo key was taken from it. A call that
-        fails once sent keeps its reservation, and so do an answer the limit cut short, which
-        raises `LLMInfraError`, and an answer whose reply reports no usage. A refused
+        is set on a copy of `config` here; the memo key names the same limit
+        (`_sent_config`). A call that fails or is cancelled before any request began to send
+        its headers (`CallTiming.headers_sent`) was never sent and releases its reservation. A
+        call that fails once sent keeps its reservation, and so do an answer the limit cut
+        short, which raises `LLMInfraError`, and an answer whose reply reports no usage. A refused
         reservation is marked on the call's `CallTiming`, so a memo leader's followers know the
         call was never sent."""
         client = self._client()
@@ -614,14 +635,28 @@ class LLM:
                 raise
             if hold.max_output_tokens is not None:
                 config = config.model_copy(update={"max_output_tokens": hold.max_output_tokens})
+        timing = CALL_TIMING.get()
+        token = None
+        if timing is None:
+            timing = CallTiming()
+            token = CALL_TIMING.set(timing)
         try:
             response = await client.aio.models.generate_content(
                 model=self._model,
                 contents=prompt,
                 config=config,
             )
-        except Exception as exc:
-            raise LLMInfraError(f"Gemini API error: {exc}") from exc
+        except BaseException as exc:
+            if scope is not None and hold is not None and not timing.headers_sent:
+                # No request began to send its headers, so the call was never billed.
+                # Shielded, so a cancellation that ended the call still releases it.
+                await asyncio.shield(spend.release(scope, hold))
+            if isinstance(exc, Exception):
+                raise LLMInfraError(f"Gemini API error: {exc}") from exc
+            raise
+        finally:
+            if token is not None:
+                CALL_TIMING.reset(token)
         if scope is not None and hold is not None:
             if (
                 hold.max_output_tokens is not None

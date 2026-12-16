@@ -45,7 +45,6 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
-    legacy_read_identity,
 )
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
@@ -142,6 +141,7 @@ from search.engine.region.resubmit_request import (
     _rebind_source_slot,
     _requested_window_for_id,
     _unit_request_basis_from_facets,
+    posted_definition_plan,
     resubmit_named_groups,
     unit_hold_emptied,
 )
@@ -296,6 +296,7 @@ def _narrow_ground_facets(state: _PromoteState, mat_result: Materialised) -> Non
         state.inp.identity.facets,
         elected_units=_elected_units,
         deadline=state.deadline,
+        plan=state.definition_plan,
     )
     unit = (state.inp.identity.facets or {}).get("unit")
     try:
@@ -511,9 +512,15 @@ def _converted_by(state: _PromoteState) -> IdentityUnitRequest | None:
 
 
 def _member_query(definition: BaseIdentity) -> dict:
-    """The spec1 member query `definition` reads (`legacy_read_identity`), in the identity
+    """The spec1 member query `definition` reads (its definition plan's `query`), in the identity
     core's normal form, with no empty facet map or open-role list."""
-    document = legacy_read_identity(definition).model_dump(mode="json", exclude_none=True)
+    document = (
+        BaseIdentity.model_validate(posted_definition_plan(definition).query).model_dump(
+            mode="json", exclude_none=True
+        )
+        if definition.identity_version == 2
+        else definition.model_dump(mode="json", exclude_none=True)
+    )
     for member in ("facets", "open_roles"):
         if not document.get(member):
             document.pop(member, None)
@@ -524,12 +531,29 @@ def minted_answer(answer: AnswerIdentity, minted_as: BaseIdentity) -> AnswerIden
     """`answer` minted as `minted_as`, the posted identity the promote read the member query
     of (`ResubmitIdentityPayload.minted_as`), under its spec_id.
 
+    The answer's sources must be ones the definition plan of `minted_as` admits
+    (`stores.specs.definition_plan.DefinitionPlan.admits_facet`), the sources a build of it may read
+    (`dfo_apis.datasets.serving.builds.engine_query.scope_to_family`).
+
     Raises:
+        EngineInputError: `requested_option_unavailable` (422), the refusal a build of
+            `minted_as` gives, for an answer naming a source its definition plan does not admit.
         MintedQueryMismatch: the member query the answer ends with differs from that of
             `minted_as`, so the answer reads another dataset than the one it would name.
     """
-    read, posted = _member_query(answer.identity), _member_query(minted_as)
     spec_id = identity_spec_id(minted_as)
+    if minted_as.identity_version == 2:
+        plan = posted_definition_plan(minted_as)
+        outside = sorted({s.ref for s in answer.resolved_sources if not plan.admits_facet(s.ref)})
+        if outside:
+            raise EngineInputError(
+                f"Dataset {spec_id} reads only its family's datasets, and its members "
+                f"resolve from {', '.join(outside)}",
+                code="requested_option_unavailable",
+                status=422,
+                pointer="/input/identity/family",
+            )
+    read, posted = _member_query(answer.identity), _member_query(minted_as)
     if read != posted:
         members = sorted(
             key for key in read.keys() | posted.keys() if read.get(key) != posted.get(key)
