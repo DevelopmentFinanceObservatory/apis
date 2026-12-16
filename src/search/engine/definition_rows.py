@@ -9,7 +9,12 @@ whose definition no event contains. At identity version 2 those bytes are the pu
 `/v2` reads. Before it passes an event on, it lists the `spec_` ids in the event's `DatasetRef`
 fields (`dataset_ref.dataset_refs`) that the request has not settled yet, and writes the
 definitions the run minted for them in one statement. Free text, such as the question the
-answer echoes, names no dataset.
+answer echoes, names no dataset. An id in an `OfferedRef` field (`PartOrigin.offers`), which a
+client posts and the answer carries back as posted, is named only when this run's source listing
+put it on the wire (`spec_id.note_offers`, and a listing past its deadline may note ids after the
+response went out, which are the run's own mints), so a posted id, and one the run merely hashed
+from a posted identity, passes through unchecked and decides the click that posts it
+(`sources.wire.keeps_origin`).
 
 An id the run named without minting it, such as one a cached answer or a posted entry
 contains, passes one batched read (`DefinitionWriter.confirm`): registered, or with an
@@ -35,8 +40,8 @@ from typing import TYPE_CHECKING, Protocol
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_apis.search.models.spec.spec_id import Minted, collecting_definitions
-from dfo_apis.search.models.terms.dataset_ref import dataset_refs
+from dfo_apis.search.models.spec.spec_id import Minted, collecting_definitions, collecting_offers
+from dfo_apis.search.models.terms.dataset_ref import dataset_refs, offered_refs
 from dfo_apis.search.runtime.errors import EngineInfraError
 from search.engine.events import Event, SentenceEvent
 
@@ -79,11 +84,13 @@ async def _store(
     events: Iterable[Event],
     writer: DefinitionWriter,
     minted: Mapping[str, Minted],
+    listed: Collection[str],
     settled: set[str],
 ) -> None:
     named: set[str] = set()
     for event in events:
         named |= dataset_refs(event)
+        named |= offered_refs(event) & set(listed)
     pending = named - settled
     if not pending:
         return
@@ -107,17 +114,17 @@ async def definitions_first(
     """Pass `events` on, each after the definitions of the ids it names are stored."""
     settled: set[str] = set()
     held: list[Event] = []
-    with collecting_definitions() as minted:
+    with collecting_definitions() as minted, collecting_offers() as listed:
         async with aclosing(events) as stream:
             async for event in stream:
                 if isinstance(event, SentenceEvent):
                     held.append(event)
                     continue
                 batch, held = [*held, event], []
-                await _store(batch, writer, minted, settled)
+                await _store(batch, writer, minted, listed, settled)
                 for item in batch:
                     yield item
         if held:
-            await _store(held, writer, minted, settled)
+            await _store(held, writer, minted, listed, settled)
             for item in held:
                 yield item

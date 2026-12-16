@@ -35,9 +35,15 @@ takedown`), completing a takedown cut short, and proving a version's objects are
    the mark (`publication.publish_version`). Whether a version is kept or permanent plays no
    part.
 
+   The walk is the physical side of one logical fence: from the commit of the named version's
+   withdrawal, every version in whose input lineage it lies reads as withdrawn
+   (`v2_versions.get_withdrawal`), to reads, keeps, file jobs, name registration and
+   publication alike, before the walk reaches it. The walk writes each version's own row,
+   which the purge and the retention passes read.
+
    A walk cut short between two versions leaves a version with a withdrawn input and no
-   withdrawal. Publication refuses a build with a withdrawn input, so no new such version
-   appears, and `complete_withdrawals`, which `recover` runs, withdraws each one left
+   withdrawal row of its `cv_`. Publication refuses a build with a withdrawn input, so no new
+   such version appears, and `complete_withdrawals`, which `recover` runs, withdraws each one left
    (`withdrawals.withdrawn_inputs`) as the walk would, with `withdrawn_by` `recover` and a
    reason naming the input. A rerun of `admin takedown` finishes the walk as well.
 2. The objects (`reconcile_withdrawn`). For every version the walk reached, each name
@@ -225,7 +231,7 @@ def _withdraw_version(
     # The lock every writer takes to register a name, then the row lock, in that order.
     write_grants.lock_version_writes(tx, [version_id])
     locked = v2_versions.lock_version(tx, version_id)
-    if root and locked.row is None and locked.withdrawal is None:
+    if root and locked.row is None and v2_versions.own_withdrawal(tx, version_id) is None:
         raise TakedownRefused(f"{version_id} has no version row and no withdrawal")
     inserted = v2_versions.insert_withdrawal(
         tx,
@@ -234,7 +240,7 @@ def _withdraw_version(
         reason=reason,
         replaced_by=outcome.replaced_by if root else None,
     )
-    withdrawal = v2_versions.get_withdrawal(tx, version_id)
+    withdrawal = v2_versions.own_withdrawal(tx, version_id)
     assert withdrawal is not None
     if root:
         _decide(tx, outcome, stored=withdrawal, inserted=inserted)
@@ -271,8 +277,8 @@ def _decide(
         return
     if not v2_versions.lock_input_versions(tx, [replaced_by]):
         raise TakedownRefused(f"replacement {replaced_by} has no version row")
-    if v2_versions.get_withdrawal(tx, replaced_by) is not None:
-        raise TakedownRefused(f"replacement {replaced_by} is withdrawn")
+    # A replacement derived from the named version reads as withdrawn once this transaction
+    # has inserted the named version's row, so the lineage check comes first.
     queue, seen = [root], {root}
     while queue:
         for child in v2_versions.derived_versions(tx, queue.pop()):
@@ -284,6 +290,8 @@ def _decide(
             if child not in seen:
                 seen.add(child)
                 queue.append(child)
+    if v2_versions.get_withdrawal(tx, replaced_by) is not None:
+        raise TakedownRefused(f"replacement {replaced_by} is withdrawn")
 
 
 def complete_withdrawals(
@@ -356,7 +364,7 @@ def reconcile_withdrawn(
         else:
             purged = [
                 row.version_id
-                for row in v2_versions.withdrawals_of(tx, sorted(set(versions)))
+                for row in v2_versions.own_withdrawals(tx, sorted(set(versions)))
                 if row.version_id not in unpurged
             ]
     outcome = Reconciled()

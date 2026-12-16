@@ -545,6 +545,43 @@ def test_an_input_the_daily_delete_removes_before_the_store_is_refused(
     assert problem["pointer"] == ("/derive/inputs/a/version" if fixed else "/derive/inputs/a")
 
 
+@pytest.mark.parametrize("withdrawn", ["input", "lineage"])
+def test_a_fixed_input_withdrawn_before_the_store_answers_its_410(
+    client: TestClient, store: LiveDatasetStore, monkeypatch: pytest.MonkeyPatch, withdrawn: str
+):
+    """A takedown that commits between the derive checks and the store's lock on the input is
+    read under that lock, of the input or of a version in its input lineage."""
+    base = _stored(client, _V2_DEFINITION)
+    version, root = "cv_" + "e" * 32, "cv_" + "d" * 32
+    _version(store, base, version)
+    _sql(
+        "UPDATE datasets.v2_version SET inputs = %s::jsonb WHERE id = %s",
+        f'{{"x": "{root}"}}',
+        version,
+    )
+    real_store = definitions.store_definition
+
+    def withdrawn_then_stored(*args, **kwargs):
+        with store.transaction() as tx:
+            v2.insert_withdrawal(
+                tx,
+                version_id=version if withdrawn == "input" else root,
+                withdrawn_by="ops",
+                reason="licence",
+            )
+        return real_store(*args, **kwargs)
+
+    monkeypatch.setattr(definitions, "store_definition", withdrawn_then_stored)
+
+    response = client.post(
+        "/v2/datasets", json=_derive({"a": {"dataset": base, "version": version}})
+    )
+
+    problem = _problem(response, 410, "version_withdrawn")
+    assert problem["pointer"] == "/derive/inputs/a/version"
+    assert _sql("SELECT count(*) FROM datasets.v2_dataset") == [(1,)]
+
+
 def test_the_daily_delete_waits_for_a_store_naming_its_input_and_then_keeps_it(
     client: TestClient, store: LiveDatasetStore
 ):

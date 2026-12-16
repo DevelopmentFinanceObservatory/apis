@@ -29,7 +29,12 @@ from dfo_spec_kit import identity
 
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.v2_versions import insert_dataset, touch_dataset
+from dfo_apis.stores.database.v2_versions import (
+    Withdrawal,
+    effective_withdrawals,
+    insert_dataset,
+    touch_dataset,
+)
 from dfo_apis.stores.specs.errors import (
     IdentityCollision,
     IdentityQuarantined,
@@ -205,6 +210,17 @@ class InputMissing(Exception):
         self.input_id = input_id
 
 
+class InputWithdrawn(InputMissing):
+    """The fixed input `name` of the derived definition `store_v2_definition` was given names
+    the version `input_id`, which is withdrawn, itself or through its input lineage
+    (`v2_versions.get_withdrawal`): `withdrawal` is its effective withdrawal. A caller that
+    has no `410` for it answers it as `InputMissing`."""
+
+    def __init__(self, *, name: str, input_id: str, withdrawal: Withdrawal) -> None:
+        super().__init__(name=name, input_id=input_id)
+        self.withdrawal = withdrawal
+
+
 # An input id that does not need a row here: the id map has it, so the dataset or version the
 # map names stays while the map row does (the definition delete keeps a dataset the map names),
 # or the registry has it at identity version 1, which the definition delete never removes.
@@ -224,7 +240,13 @@ def _lock_inputs(tx: Transaction, inputs: Mapping[str, object]) -> None:
     finds the stored definition naming the input. Each input dataset with a row is touched, as
     a use.
 
+    Each fixed input's effective withdrawal is read after its row lock, so a takedown that
+    committed after the route's checks refuses the store. One that commits later is ordered
+    after the store, as a takedown of any input of a stored definition is.
+
     Raises:
+        InputWithdrawn: a fixed input's version is withdrawn, itself or through its input
+            lineage.
         InputMissing: an input's dataset or version has no row and is not kept elsewhere
             (`_KEPT_ELSEWHERE`).
     """
@@ -255,6 +277,10 @@ def _lock_inputs(tx: Transaction, inputs: Mapping[str, object]) -> None:
                 (absent,),
             )
             missing |= set(absent) - {cast(str, row["id"]) for row in kept}
+    withdrawn = effective_withdrawals(tx, versions)
+    for name, value in sorted(fixed.items()):
+        if (withdrawal := withdrawn.get(value["version"])) is not None:
+            raise InputWithdrawn(name=name, input_id=value["version"], withdrawal=withdrawal)
     named_ids = [(name, (value,)) for name, value in named.items()]
     fixed_ids = [(name, (value["version"], value["dataset"])) for name, value in fixed.items()]
     for name, input_ids in sorted(named_ids + fixed_ids):

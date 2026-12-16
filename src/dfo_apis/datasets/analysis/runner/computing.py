@@ -757,6 +757,7 @@ def compute_analysis(
     source: RootSource,
     bounds: AnalysisBounds = ...,
     permit: Permit = ...,
+    ledger: ByteLedger | None = ...,
     trace_id: str | None = ...,
 ) -> Computed: ...
 
@@ -768,6 +769,7 @@ def compute_analysis[T](
     source: RootSource,
     bounds: AnalysisBounds = ...,
     permit: Permit = ...,
+    ledger: ByteLedger | None = ...,
     trace_id: str | None = ...,
     then: Callable[[Computed], T],
 ) -> T: ...
@@ -779,11 +781,12 @@ def compute_analysis(
     source: RootSource,
     bounds: AnalysisBounds = DEFAULT_BOUNDS,
     permit: Permit = nullcontext,
+    ledger: ByteLedger | None = None,
     trace_id: str | None = None,
     then: Callable[[Computed], object] | None = None,
 ) -> object:
     """Compute `request`'s tree as `run_analysis` does, storing nothing, under `permit` of its
-    price, which no class cap bounds (`run_price`). Planning, resolving and locating the roots
+    price, bounded by the class cap of `ledger`, and by none without one (`run_price`). Planning, resolving and locating the roots
     read records and run before `permit` is entered. `maintenance diff-recipes` compares what
     this computes with a stored frame, so an expanded recipe's roots each pin the file their
     record names (`plan_roots`, `pinned_records`).
@@ -799,7 +802,7 @@ def compute_analysis(
     resolved = resolve_roots(roots, source=source, latest=request.latest, trace_id=trace_id)
     working, resolved = merged_roots(working, resolved)
     located = locate_roots(resolved, source=source, cap=bounds.max_root_rows)
-    with permit(run_price(working, located, bounds=bounds, ledger=None)):
+    with permit(run_price(working, located, bounds=bounds, ledger=ledger)):
         computed = evaluated(
             working, located, source=source, bounds=bounds, latest=request.latest is True
         )

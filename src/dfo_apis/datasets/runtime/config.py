@@ -641,13 +641,6 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
         default=None, min_length=1, validation_alias="DFO_TASKS_BACKGROUND_QUEUE"
     )
 
-    # Re-dispatch a v2 job dispatched and left unclaimed only once its Cloud Tasks queue
-    # reports the task gone (`operations.dispatch.recover_jobs`). It needs
-    # `cloudtasks.tasks.get` on both queues for the identity that runs the `recover` task. Off,
-    # a read, a join or the `recover` task re-dispatches such a job on a new submission once it
-    # has waited `operations.jobs.QUEUED_REDISPATCH_AFTER`.
-    job_queue_lookup: bool = False
-
     # The application's deadline for one submission of an operation, counted from its dispatch,
     # or its submission when no dispatch is recorded. A `pending` row, or a `running` row whose
     # lease has ended, that is still unfinished after it fails retryable at the next poll, a

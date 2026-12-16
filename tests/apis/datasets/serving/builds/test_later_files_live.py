@@ -61,6 +61,7 @@ from tests.apis.datasets.serving.builds._support import (
     LABELS,
     DirectoryCopies,
     DirectoryObjects,
+    assert_expiry_within_working_objects,
     build_deps,
     register_definition,
 )
@@ -249,8 +250,12 @@ def test_publication_leaves_one_pending_file_job_per_file_outside_the_caps(store
 
 
 def test_the_worker_writes_each_file_and_records_it(store, jobs, objects, services):
+    """Each file job writes its file and records it. A file recorded after publication was
+    registered later than the build's names, so the version's expiry stands and stays within
+    the working objects' lifecycle."""
     dataset, version_id = _published(store, jobs, services)
     rows = _file_jobs(dataset, version_id)
+    published = _version(store, version_id).expires_at
 
     finals = {kind: _run_file(jobs, store, services, rows[kind][0]) for kind in FILE_KINDS}
 
@@ -259,6 +264,8 @@ def test_the_worker_writes_each_file_and_records_it(store, jobs, objects, servic
         "bundle": "succeeded",
     }
     version = _version(store, version_id)
+    assert version.expires_at == published
+    assert_expiry_within_working_objects(store, version_id)
     for kind, name in (("xlsx", XLSX_FILE), ("bundle", BUNDLE_FILE)):
         recorded = version.files[kind]
         prefix = attempt_prefix(version_id=version_id, job_id=rows[kind][0], attempt=1)
@@ -435,6 +442,8 @@ def test_an_xlsx_over_the_ceiling_fails_with_too_many_rows_before_any_download(
     assert final.status == "failed"
     assert final.problem is not None
     assert (final.problem["status"], final.problem["code"]) == (422, "too_many_rows")
+    if over == "charge":
+        assert str(later_files.XLSX_MAX_ROWS) not in str(final.problem["detail"])
     assert final.problem["next"] == [
         {
             **_PARQUET_NEXT,
@@ -851,6 +860,37 @@ def test_the_bundle_reads_the_parquet_footer_and_streams_the_csv(
     assert opened["parquet"]
     assert sum(opened["csv"]) == version.files["csv"].bytes
     assert max(opened["csv"]) <= later_files._CSV_CHUNK_BYTES
+
+
+@pytest.mark.parametrize("withdrawn", ["version", "lineage"])
+def test_recover_inserts_no_file_job_for_a_withdrawn_version(
+    store, jobs, objects, services, withdrawn: str
+):
+    """A version withdrawn itself, or through an input whose withdrawal the takedown walk has
+    not carried to it yet, wants no file: recover inserts no job for it."""
+    dataset, version_id = _published(store, jobs, services)
+    _sql("DELETE FROM datasets.operation WHERE dataset = %s AND kind <> 'build'", dataset)
+    with store.transaction() as tx:
+        wanted = insert_missing_file_jobs(tx, limit=10)
+    _sql("DELETE FROM datasets.operation WHERE dataset = %s AND kind <> 'build'", dataset)
+    root = "cv_" + "3" * 32
+    if withdrawn == "lineage":
+        _sql(
+            "UPDATE datasets.v2_version SET inputs = %s::jsonb WHERE id = %s",
+            f'{{"x": "{root}"}}',
+            version_id,
+        )
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "VALUES (%s, 'ops', 'licence')",
+        version_id if withdrawn == "version" else root,
+    )
+
+    with store.transaction() as tx:
+        missing = insert_missing_file_jobs(tx, limit=10)
+
+    assert {job.kind for job in wanted} == {"xlsx", "bundle"}
+    assert missing == []
 
 
 def test_a_version_without_a_codebook_has_no_bundle_job_until_a_build_completes_it(

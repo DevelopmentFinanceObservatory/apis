@@ -8,8 +8,9 @@ its key: `{"status": "publishable", "support", "candidate"}` or `{"status": "hel
   `groupby`) is skipped, since a bare id names none.
 - An old id with any reference of status `held` maps to nothing and is set aside, with the first of
   its references' reasons in alphabetical order.
-- An old id with any other reference whose status is not `publishable` maps to nothing and is not
-  set aside.
+- An old id with any other reference whose status is not `publishable`, or none, maps to
+  nothing and is not set aside: it has no reason a held record can carry, and the reduction
+  lists it as `unpublishable`.
 - An old id whose publishable references name more than one target maps to nothing.
 
 Each kept mapping has its target's `support`, and each set-aside old id its reason.
@@ -35,10 +36,13 @@ HELD_REASONS: frozenset[str] = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class MappedId:
-    """The identity version 2 id a bare v1 id maps to, and the support the rehearsal gave it."""
+    """The identity version 2 id a bare v1 id maps to, the support the rehearsal gave it, and,
+    for an `ops_` id, the identity of the stored recipes its proof covered (`recipes`,
+    `ops_proof.recipes_identity`), `None` when the outcome states none."""
 
     new_id: str
     support: Support
+    recipes: str | None = None
 
 
 def _rendered(reference: Reference) -> bool:
@@ -53,12 +57,14 @@ def _rendered(reference: Reference) -> bool:
 @dataclass(frozen=True, slots=True)
 class Reduction:
     """The outcome of `reduce_outcomes`: the kept mappings by old id, the reason of each old id
-    dropped for a `held` reference, and the old ids dropped for naming more than one target. An
-    old id dropped for a reference with another status, or none, is in no member."""
+    dropped for a `held` reference, the old ids dropped for naming more than one target, and
+    `unpublishable`, the old ids not held but dropped for a reference with another status, or
+    none."""
 
     mapped: Mapping[str, MappedId]
     held: Mapping[str, HeldReason]
     ambiguous: frozenset[str]
+    unpublishable: frozenset[str] = frozenset()
 
 
 def reduce_outcomes(
@@ -72,7 +78,7 @@ def reduce_outcomes(
         ValueError: a publishable outcome names a support outside `SUPPORTS`, or a set-aside one a
             reason outside `HELD_REASONS`.
     """
-    targets: dict[str, set[tuple[str, Support]]] = {}
+    targets: dict[str, set[tuple[str, Support, str | None]]] = {}
     held: dict[str, HeldReason] = {}
     dropped: set[str] = set()
     for reference in references:
@@ -93,21 +99,31 @@ def reduce_outcomes(
         support = outcome["support"]
         if support not in SUPPORTS:
             raise ValueError(f"reference {reference.key!r} has an unknown support {support!r}")
+        recipes = outcome.get("recipes")
         targets.setdefault(reference.spec_id, set()).add(
-            (str(outcome["candidate"]), cast(Support, support))
+            (
+                str(outcome["candidate"]),
+                cast(Support, support),
+                None if recipes is None else str(recipes),
+            )
         )
     mapped = {
-        old: MappedId(new_id=new_id, support=support)
+        old: MappedId(new_id=new_id, support=support, recipes=recipes)
         for old, found in targets.items()
         if len(found) == 1 and old not in held and old not in dropped
-        for new_id, support in found
+        for new_id, support, recipes in found
     }
     ambiguous = {
         old
         for old, found in targets.items()
         if len(found) > 1 and old not in held and old not in dropped
     }
-    return Reduction(mapped=mapped, held=held, ambiguous=frozenset(ambiguous))
+    return Reduction(
+        mapped=mapped,
+        held=held,
+        ambiguous=frozenset(ambiguous),
+        unpublishable=frozenset(dropped - held.keys()),
+    )
 
 
 __all__ = [

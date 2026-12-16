@@ -13,11 +13,16 @@ and dispatched to the worker, and a queued job whose dispatch was lost is dispat
 makes the read the one `GET` that writes.
 
 `Prefer: wait=N` (at most 60) reads the row every 250 ms until the job ends or the wait runs
-out. The wait runs to one monotonic deadline taken as the request arrives, so the first read
-and its recovery count against it, no read starts past it, and a read still recovering at it
-is left to finish in its thread while the route answers the job as last read. The wait counts against the open waits of the caller and the instance
-(`runtime.OpenWaits`), as route 8's does, and finding no room it answers at once with no
-`Preference-Applied`. Without `Prefer` the route answers at once. A job row created more than `JOB_READABLE_FOR` ago
+out. The wait runs to one monotonic deadline taken as the request arrives. The first read
+recovers the job once, before the wait starts. The Cloud Tasks calls the recovery makes, one
+for the job, or for a settle that fails it, one for each job waiting on it, share one budget of
+the enqueue timeout (`task_client.ENQUEUE_TIMEOUT_SECONDS`, `dispatch.CallBudget`). The polls
+read the row alone (`wait_for_job`): polls start only before the deadline, and one still reading at it
+leaves the job as last read. A recovery that ends at or past the deadline leaves a zero wait, and
+the route answers without `Preference-Applied`. The wait counts against the open waits of
+the caller and the instance (`runtime.OpenWaits`), as route 8's does, and on finding the waits full
+it answers at once without `Preference-Applied`. Without `Prefer`, or with `wait=0`, the route
+answers at once, after the read's recovery. A job row created more than `JOB_READABLE_FOR` ago
 answers `404 not_found`, as one removed by the daily delete (`delete_terminal_operations`, run
 with `operation_retention_days`, 30) does.
 """
@@ -137,12 +142,22 @@ def _recovered(runtime: DatasetsRuntime, job: Job) -> Job:
     return claim_and_dispatch_job(job, job_store=runtime.job_store, task_client=runtime.task_client)
 
 
-async def read_job(runtime: DatasetsRuntime, job_id: str) -> Job | None:
-    """The job row after its recovery, or `None` for an id that names no readable job. A file
-    job (`jobs.insert_file_jobs`) is the worker's work and no caller's, so it is not
-    readable here: its file's state is on the version (route 8)."""
-    job = await asyncio.to_thread(runtime.job_store.get, job_id)
+def _readable(runtime: DatasetsRuntime, job_id: str) -> Job | None:
+    """The job row as stored, or `None` for an id that names no readable job. A file job
+    (`jobs.insert_file_jobs`) is the worker's work and no caller's, so it is not readable here:
+    its file's state is on the version (route 8)."""
+    job = runtime.job_store.get(job_id)
     if job is None or job.kind != "build" or job.created_at < job.read_at - JOB_READABLE_FOR:
+        return None
+    return job
+
+
+async def read_job(runtime: DatasetsRuntime, job_id: str) -> Job | None:
+    """The job row after its recovery (`claim_and_dispatch_job`), which runs once, each of its
+    Cloud Tasks calls bounded by the enqueue timeout, or `None` for an id that names no
+    readable job (`_readable`)."""
+    job = await asyncio.to_thread(_readable, runtime, job_id)
+    if job is None:
         return None
     return await asyncio.to_thread(_recovered, runtime, job)
 
@@ -153,19 +168,22 @@ def wait_deadline(seconds: float) -> float:
 
 
 async def wait_for_job(runtime: DatasetsRuntime, job: Job, *, deadline: float) -> Job:
-    """`job` as it stands once it ends or the `time.monotonic` `deadline` passes, read every
-    `POLL_SECONDS`. No read starts at or past the deadline, and a read with its recovery
-    still running at it leaves `job` as last read. The read finishes in its thread."""
+    """`job` as it stands once it ends or the `time.monotonic` `deadline` passes, its row read
+    every `POLL_SECONDS` with no recovery (`_readable`). No read starts at or past the
+    deadline, and a read still running at it leaves `job` as last read: the wait answers at
+    the deadline and the read's thread ends with its statement."""
     while job.status in ("queued", "running"):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
         await asyncio.sleep(min(POLL_SECONDS, remaining))
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
+        if deadline - time.monotonic() <= 0:
             break
         try:
-            current = await asyncio.wait_for(read_job(runtime, job.id), timeout=remaining)
+            current = await asyncio.wait_for(
+                asyncio.to_thread(_readable, runtime, job.id),
+                timeout=deadline - time.monotonic(),
+            )
         except TimeoutError:
             break
         if current is not None:
@@ -190,7 +208,7 @@ def jobs_router(cell: RuntimeCell | None = None) -> APIRouter:
         if job is None:
             raise ProblemError("not_found", detail=f"No job {job_id}.")
         headers: dict[str, str] = {}
-        if wait:
+        if wait and time.monotonic() < deadline:
             caller = v2_caller(
                 request, principals=runtime.principals, caller=runtime.settings.caller
             )

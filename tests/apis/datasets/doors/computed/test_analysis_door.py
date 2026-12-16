@@ -2729,8 +2729,11 @@ def test_a_callers_shares_free_after_answers_refusals_faults_and_timeouts(
     """Shares of one at both stages: after stored answers, an engine refusal, a server fault, a
     refusal over the share and a run that times out while it computes, the caller's next run
     still computes, so no outcome keeps a count. Only the run meant to time out is given a
-    one-second deadline, which the door reads as the request starts, and the test waits that
-    long; every other request keeps the default, so a slow runner times none of them out."""
+    short deadline, which the door reads as the request starts, and the test waits that long;
+    every other request keeps the default, so a slow runner times none of them out. The run
+    must reach its root read, and the refusal over the share must reach the share check, before
+    that deadline frees the run's share, so it allows for a CI worker pausing about a second in
+    a full garbage collection of its heap."""
     stores = Stores()
     roots = _SwitchingSource(source(stores))
     cell = DepsCell()
@@ -2756,7 +2759,7 @@ def test_a_callers_shares_free_after_answers_refusals_faults_and_timeouts(
             dataclasses.replace(
                 unhurried,
                 settings=unhurried.settings.model_copy(
-                    update={"analysis_timeout_seconds": 1.0, "definition_timeout_seconds": 1.0}
+                    update={"analysis_timeout_seconds": 3.0, "definition_timeout_seconds": 3.0}
                 ),
             )
         )

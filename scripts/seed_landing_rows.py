@@ -1,14 +1,23 @@
 """Seed and drain the rows a landing check needs between the head's `migrate up` and the base's
 checks.
 
-The landing job in `.github/workflows/migrations.yml` migrates one database with the base
-tree, records its tables (`tables`), migrates it with the head tree, and runs `seed` from the
-head tree. `seed` writes one row to every v2 table through the head's own store functions and,
-when the head has v2 jobs (`dfo_apis.datasets.serving.operations.jobs`), one queued and one
-running job of every job kind. It then fails unless every table the head added holds a row and
-every job kind has its live rows, so a head that adds a table or a kind without a seed here
-fails the landing job. `live-jobs` prints how many v2 jobs are queued or running, and `drain`
-fails each of them, the state an operator leaves before rolling back across `1003_v2_jobs.sql`.
+The landing job in `.github/workflows/migrations.yml` migrates one database with the base tree,
+records its tables (`tables`), migrates it with the head tree, and runs `seed` from the head tree.
+`seed` writes one row to every v2 table through the head's own store functions and, when the head
+has v2 jobs (`dfo_apis.datasets.serving.operations.jobs`), one queued and one running job of every
+job kind. It then fails unless every table the head added holds a row and every job kind has its
+live rows, so a head that adds a table or a kind without a seed here fails the landing job.
+`user-pin` prints the principal of the one pin reference `seed` writes under an account's `user:`
+key, which the job checks after the base's `settle`. `live-jobs` prints how many v2 jobs are queued
+or running, and `drain` fails each of them, the state an operator leaves before rolling back across
+`1003_v2_jobs.sql`.
+
+`seed` writes one `datasets.pinned_version_map` row to cover the table. `release-rollback` removes
+it, so the floor's approvals see an empty table, which a real rollback before the first
+`migrate-pins` or `backfill-cited-frames` run has anyway, and writes a purge row for every
+withdrawal without one. It is for the landing job's throwaway database only: the purge rows it
+writes assert tombstones nobody checked, so an operator gets them from `admin takedown` or
+`recover`, never from this script.
 
 Connects as `DATASET_STORE_MIGRATOR_DB_USER`, as `python -m dfo_apis.stores.database.migrate`
 does.
@@ -30,14 +39,28 @@ from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
 
 _JOBS_MODULE = "dfo_apis.datasets.serving.operations.jobs"
 _DATASET = "spec_" + "5eed" * 8
 _VERSION = "cv_" + "5eed" * 8
 _REPLACEMENT = "cv_" + "0" * 32
+_UNPURGED = "cv_" + "1" * 32
+_PIN_SUBJECT = "spec_" + "2" * 32
+_PIN_CONTENT_VERSION = "cv_" + "2" * 32
+_PIN_DIGEST = "sha256:" + "5eed" * 16
+_USER_PRINCIPAL = CALLER_KEY_PREFIXES["account"] + "a" * CALLER_KEY_DIGEST_LENGTH
 _T0 = datetime(2026, 12, 1, tzinfo=UTC)
 _SOURCES = [v2.VersionSource(source="dfo/seed", revision="r1", known_by="release")]
 _ESTIMATE = Estimate(rows=1_000, requests=1)
+_PURGE_MISSING = (
+    "INSERT INTO datasets.withdrawal_purge "
+    "(version_id, withdrawn_at, listed_at, verified_by, verified_at) "
+    "SELECT w.version_id, w.withdrawn_at, w.withdrawn_at + interval '1 minute', "
+    "'landing', w.withdrawn_at + interval '1 minute' FROM datasets.withdrawal w "
+    "WHERE NOT EXISTS (SELECT 1 FROM datasets.withdrawal_purge p "
+    "WHERE p.version_id = w.version_id) RETURNING version_id"
+)
 _LIVE_JOBS = (
     "SELECT id, state, attempt_count, submission_count FROM datasets.operation "
     "WHERE kind IS NOT NULL AND state IN ('pending', 'running') ORDER BY id"
@@ -88,6 +111,21 @@ def _live_jobs(tx: Transaction) -> list[dict[str, object]]:
     return [dict(row) for row in tx.fetch_all(_LIVE_JOBS, ())]
 
 
+def _release_rollback(tx: Transaction) -> tuple[int, int]:
+    """Remove the pinned map row `seed` wrote to cover the table and give every withdrawal a
+    purge row, so the rollback preconditions that read those tables hold. Return the pins
+    removed and the purge rows written. A head without a table has nothing to release there."""
+    tables = set(_tables(tx))
+    pins = purges = 0
+    if "pinned_version_map" in tables:
+        pins = len(
+            tx.fetch_all("DELETE FROM datasets.pinned_version_map RETURNING old_dataset", ())
+        )
+    if {"withdrawal", "withdrawal_purge"} <= tables:
+        purges = len(tx.fetch_all(_PURGE_MISSING, ()))
+    return pins, purges
+
+
 def _seed_versions(tx: Transaction) -> None:
     tx.execute(
         "INSERT INTO datasets.spec_registry "
@@ -118,6 +156,7 @@ def _seed_versions(tx: Transaction) -> None:
     )
     assert v2.insert_hold(tx, version_id=_VERSION, holder_kind="component", holder_id="seed")
     assert v2.insert_withdrawal(tx, version_id=_REPLACEMENT, withdrawn_by="landing", reason="seed")
+    assert v2.insert_withdrawal(tx, version_id=_UNPURGED, withdrawn_by="landing", reason="seed")
     v2.record_version_sources(tx, _VERSION, _SOURCES)
     assert v2.insert_id_mapping(
         tx,
@@ -161,6 +200,27 @@ def _seed_versions(tx: Transaction) -> None:
         "INSERT INTO datasets.daily_count (caller_key, class, day, count) "
         "VALUES (%s, 'answer', %s, 1)",
         ("landing", _T0.date()),
+    )
+
+
+def _seed_user_pin(tx: Transaction) -> None:
+    """One pin reference held by an account's `user:` key, as the pin door writes it. A rollback
+    image's `settle` must leave its principal as it is, which the landing job asserts."""
+    tx.execute(
+        "INSERT INTO datasets.version_record "
+        "(subject_id, subject_kind, content_version, schema_version, immutable_body, recorded_at, "
+        "prepared_at) VALUES (%s, 'spec', %s, 1, '{}', %s, %s)",
+        (_PIN_SUBJECT, _PIN_CONTENT_VERSION, _T0, _T0),
+    )
+    tx.execute(
+        "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) VALUES (%s, 1)",
+        (_PIN_DIGEST,),
+    )
+    tx.execute(
+        "INSERT INTO datasets.artifact_reference "
+        "(principal, artifact_digest, subject_id, content_version, reference_kind, created_at) "
+        "VALUES (%s, %s, %s, %s, 'pin', %s)",
+        (_USER_PRINCIPAL, _PIN_DIGEST, _PIN_SUBJECT, _PIN_CONTENT_VERSION, _T0),
     )
 
 
@@ -236,6 +296,11 @@ def main(argv: list[str] | None = None) -> int:
     seed.add_argument("--base-tables", type=Path, required=True)
     commands.add_parser("live-jobs", help="print how many v2 jobs are queued or running")
     commands.add_parser("drain", help="fail every queued or running v2 job")
+    commands.add_parser("user-pin", help="print the seeded pin's `user:` principal")
+    commands.add_parser(
+        "release-rollback",
+        help="remove the seeded pinned map row and complete every withdrawal's purge row",
+    )
     args = parser.parse_args(argv)
 
     store = _store()
@@ -253,12 +318,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"failed {drained} live v2 job(s)")
         return 0
 
+    if args.command == "user-pin":
+        print(_USER_PRINCIPAL)
+        return 0
+    if args.command == "release-rollback":
+        with store.transaction() as tx:
+            pins, purges = _release_rollback(tx)
+        print(f"removed {pins} pinned map row(s), wrote {purges} purge row(s)")
+        return 0
+
     base_tables = set(args.base_tables.read_text().split())
     if not base_tables:
         print(f"ERROR: {args.base_tables} lists no table", file=sys.stderr)
         return 1
     with store.transaction() as tx:
         _seed_versions(tx)
+        _seed_user_pin(tx)
     if jobs is not None:
         _seed_jobs(store, jobs)
     with store.transaction() as tx:
