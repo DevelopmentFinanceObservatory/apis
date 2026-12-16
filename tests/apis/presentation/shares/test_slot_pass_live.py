@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+import dfo_apis.presentation.shares.door as door_module
 import dfo_apis.presentation.shares.slot_pass as slot_pass
 from dfo_apis.app import DatasetsLink
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
@@ -1516,3 +1517,138 @@ def test_a_hold_committed_below_the_batch_after_its_read_is_still_switched(world
         pending.close()
 
     _all_on(world, _A)
+
+
+def _slot_moved_to_a(reads: Door) -> tuple[dict, str, str]:
+    """A live share on a card over O whose slot the pass moved to A, the dataset's head: the
+    slot's check names A and its one hold is on A. Returns the share and its two cards'
+    component ids, the second on a frame the pass does not keep."""
+    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    store = deps.slot_pass.keeping.store
+    first = reads.card()
+    second = reads.card(
+        {
+            "type": "line_chart",
+            "frame_ref": {"spec_id": MOVED.spec_id, "content_version": MOVED.content_version},
+            "select": {"stat_var": "dcid:MalariaGrantDisbursements", "recipient": "country/ETH"},
+            "title": "Malaria grants to Ethiopia, moved",
+        }
+    )
+    share = reads.share(first, latest=True)
+    _insert_version(store, dataset_id=_DATASET, version_id=_A)
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_dataset SET latest_version = %s WHERE dataset_id = %s",
+            (_A, _DATASET),
+        )
+    holder = slot_holder(share["id"], 1)
+    keeping.keep(store, deps.slot_pass.keeping.copies, version_id=_A, holder=holder)
+    card = deps.share_store.read_share(share_id=share["id"]).slots[0].card
+    now = datetime.now(UTC)
+    deps.share_store.set_slot_check(
+        share_id=share["id"],
+        slot=1,
+        card=card,
+        read=STORED,
+        check=SlotCheck(
+            frame=FrameRef(spec_id=_DATASET, content_version=_A),
+            freshness="current",
+            checked_at=now,
+            next_check_at=now,
+        ),
+    )
+    keeping.release(store, version_id=_O, holder=holder)
+    return share, first, second
+
+
+def test_a_replace_keeps_the_cards_frame_when_the_frame_the_slot_serves_has_expired(
+    reads, slot_pins, monkeypatch
+):
+    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    store = deps.slot_pass.keeping.store
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+    share, first, second = _slot_moved_to_a(reads)
+    keeping.release(store, version_id=_A, holder=slot_holder(share["id"], 1))
+    with store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_version SET kept_at = NULL, expires_at = now() - interval '1 s' "
+            "WHERE id = %s",
+            (_A,),
+        )
+
+    resp = reads.client.put(
+        f"/api/presentation/shares/{share['id']}",
+        json={"cards": [{"component_id": c, "revision": 1} for c in (first, second)]},
+        headers={"x-dfo-write-token": share["write_token"]},
+    )
+
+    assert resp.status_code == 200, resp.json()
+    assert ("share", f"{share['id']}:1", _O) in _all_holds(store)
+
+
+def test_a_replace_keeps_the_frame_a_switch_moved_the_slot_to_before_it_took_the_lock(
+    reads, slot_pins, monkeypatch
+):
+    """The slot pass moves the slot from O to A after the replace read the share and before
+    it takes the slot's lock: the replace keeps A, the frame the slot then serves."""
+    deps = getattr(reads.client.app.state, SHARES_DEPS_SLOT.name)
+    store = deps.slot_pass.keeping.store
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
+    first, second = (
+        reads.card(),
+        reads.card(
+            {
+                "type": "line_chart",
+                "frame_ref": {"spec_id": MOVED.spec_id, "content_version": MOVED.content_version},
+                "select": {
+                    "stat_var": "dcid:MalariaGrantDisbursements",
+                    "recipient": "country/ETH",
+                },
+                "title": "Malaria grants to Ethiopia, moved",
+            }
+        ),
+    )
+    share = reads.share(first, latest=True)
+    holder = slot_holder(share["id"], 1)
+    _insert_version(store, dataset_id=_DATASET, version_id=_A)
+    card = deps.share_store.read_share(share_id=share["id"]).slots[0].card
+    pinned: list[str] = []
+    real_pin = slot_pins.pin
+
+    def recording_pin(**kwargs):
+        if kwargs.get("holder") == holder:
+            pinned.append(kwargs["frame_ref"].content_version)
+        return real_pin(**kwargs)
+
+    monkeypatch.setattr(slot_pins, "pin", recording_pin)
+    real_lock = door_module.lock_slot
+
+    def switch_then_lock(tx, holder_id):
+        if not pinned and holder_id == holder.id:
+            keeping.keep(store, deps.slot_pass.keeping.copies, version_id=_A, holder=holder)
+            now = datetime.now(UTC)
+            deps.share_store.set_slot_check(
+                share_id=share["id"],
+                slot=1,
+                card=card,
+                read=STORED,
+                check=SlotCheck(
+                    frame=FrameRef(spec_id=_DATASET, content_version=_A),
+                    freshness="current",
+                    checked_at=now,
+                    next_check_at=now,
+                ),
+            )
+            keeping.release(store, version_id=_O, holder=holder)
+        return real_lock(tx, holder_id)
+
+    monkeypatch.setattr(door_module, "lock_slot", switch_then_lock)
+
+    resp = reads.client.put(
+        f"/api/presentation/shares/{share['id']}",
+        json={"cards": [{"component_id": c, "revision": 1} for c in (first, second)]},
+        headers={"x-dfo-write-token": share["write_token"]},
+    )
+
+    assert resp.status_code == 200, resp.json()
+    assert pinned == [_A]

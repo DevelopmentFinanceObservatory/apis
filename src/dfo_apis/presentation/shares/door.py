@@ -70,7 +70,8 @@ While the live slot pass runs (`share_holds.live_slot_pass_enabled`) and the doo
 slot over a v2 version the pass keeps (`share_holds.slot_pass_keeps`) for the slot's holder
 (`share_holds.slot_holder`), under the slots' locks, held until the share's write commits, and pin
 only the other cards for their components. A replace keeps a slot that shows the card it showed
-before on the frame the slot serves, its check's, which may be newer than the card's. The create mints the share id for those holders
+before on the frame the slot serves, its check's, read under the slot's lock, which may be newer
+than the card's, and on the card's frame when that one cannot be kept. The create mints the share id for those holders
 (`ShareStore.mint_share_id`) and mints again, up to `MINT_ATTEMPTS` times, while the id is taken.
 A write that then fails settles those slots (`slot_pass.settle_slot`), which ends the `hold` rows of a
 share that does not exist, and `reconcile-slot-holds` settles any it left. A settle ends a
@@ -621,17 +622,34 @@ def _pass_kept_slots(cards: Sequence[ShareCard], *, deps: SharesDeps) -> dict[in
     }
 
 
+# The refusals of a keep of a slot's served frame that leave the slot to keep its card's frame.
+_LOST_FRAME_REASONS = frozenset({"expired", "revoked"})
+
+
 def _served_frames(
-    current: ShareRecord, kept: Mapping[int, ShareCard], *, deps: SharesDeps
+    current: ShareRecord | None, kept: Mapping[int, ShareCard], *, deps: SharesDeps
 ) -> dict[int, FrameRef]:
     """The frame each slot of `kept` serves now where `current` shows the same card in it: its
-    check's frame, as `slot_pass.settle_slot` keeps it, else the card's frame."""
+    check's frame, as `slot_pass.settle_slot` keeps it, when the slot pass keeps that frame
+    (`share_holds.slot_pass_keeps`). The caller holds the slots' locks."""
+    if current is None:
+        return {}
+    slot_pass = deps.slot_pass
+    assert slot_pass is not None
     served: dict[int, FrameRef] = {}
     for slot, card in kept.items():
         if slot > len(current.slots) or current.slots[slot - 1].card != card:
             continue
         check = deps.share_store.slot_check(share_id=current.id, slot=slot, card=card)
-        if check is not None:
+        if (
+            check is not None
+            and check.frame != card.frame
+            and slot_pass_keeps(
+                slot_pass.keeping.store,
+                dataset_id=check.frame.spec_id,
+                version_id=check.frame.content_version,
+            )
+        ):
             served[slot] = check.frame
     return served
 
@@ -641,7 +659,7 @@ def _kept_write[R](
     kept: Mapping[int, ShareCard],
     write: Callable[[], R],
     *,
-    served: Mapping[int, FrameRef],
+    current: ShareRecord | None,
     caller: Caller,
     deps: SharesDeps,
 ) -> R:
@@ -650,21 +668,45 @@ def _kept_write[R](
     slots, taken in slot order in one transaction that commits after `write` returns. A settle
     of one of the slots (`slot_pass.settle_slot`) therefore reads the share `write` committed,
     or the share as it was when `write` fails, and never ends a `hold` row kept for a write that
-    then commits. A slot in `served` keeps the frame it serves, which may be newer than its
-    card's."""
+    then commits. A slot that `current`, the share a replace read, shows with the same card
+    keeps the frame it serves, read under the locks (`_served_frames`), which may be newer than
+    its card's. When that frame cannot be kept, as expired or withdrawn, the slot keeps its
+    card's frame."""
     slot_pass, slot_pins = deps.slot_pass, deps.slot_pins
     assert slot_pass is not None and slot_pins is not None
     with slot_pass.locks.transaction() as lock_tx:
         for slot in sorted(kept):
             lock_slot(lock_tx, slot_holder(share_id, slot).id)
+        served = _served_frames(current, kept, deps=deps)
         for slot, card in kept.items():
-            frame = served.get(slot, card.frame)
-            assert frame is not None
+            assert card.frame is not None
+            holder = slot_holder(share_id, slot)
+            if (frame := served.get(slot)) is not None:
+                try:
+                    slot_pins.pin(
+                        frame_ref=frame,
+                        component_id=card.component_id,
+                        caller=caller,
+                        holder=holder,
+                    )
+                    continue
+                except FrameUnavailable as exc:
+                    if exc.reason not in _LOST_FRAME_REASONS:
+                        raise
+                    logger.warning(
+                        "Share %s slot %s cannot keep the frame it serves, %s; it keeps its "
+                        "card's frame %s",
+                        share_id,
+                        slot,
+                        frame,
+                        card.frame,
+                        exc_info=True,
+                    )
             slot_pins.pin(
-                frame_ref=frame,
+                frame_ref=card.frame,
                 component_id=card.component_id,
                 caller=caller,
-                holder=slot_holder(share_id, slot),
+                holder=holder,
             )
         return write()
 
@@ -711,7 +753,7 @@ def _created_share(
                 share_id,
                 kept,
                 lambda: create(share_id),
-                served={},
+                current=None,
                 caller=caller,
                 deps=deps,
             )
@@ -877,8 +919,7 @@ async def replace_share(
         def write() -> ShareRecord:
             if not kept:
                 return replace()
-            served = _served_frames(current, kept, deps=deps)
-            return _kept_write(share_id, kept, replace, served=served, caller=caller, deps=deps)
+            return _kept_write(share_id, kept, replace, current=current, caller=caller, deps=deps)
 
         slots = max(len(current.slots), len(cards))
         share = _settled_on_failure(share_id, slots, write, deps=deps) if kept else write()
