@@ -279,9 +279,10 @@ def test_a_task_found_gone_is_redispatched_once(jobs, clock):
 
 
 class _LookupFails(FakeTaskClient):
-    """A queue whose task lookup cannot answer."""
+    """A queue whose task lookup is recorded and cannot answer."""
 
     def exists(self, **kwargs) -> bool:
+        super().exists(**kwargs)
         raise TimeoutError("the lookup timed out")
 
 
@@ -289,8 +290,8 @@ class _LookupFails(FakeTaskClient):
 def test_a_job_behind_a_long_build_keeps_its_submission(jobs, clock, lookup_fails):
     """The background queue runs one task at a time, so a dispatched build can wait behind a
     long one. Neither a read, a join nor `recover` moves it while its task is queued, or while
-    the queue cannot say. A lookup that finds the task queued records it on the database
-    clock; one that fails writes nothing."""
+    the queue cannot say. A lookup writes nothing to the row, and one failed lookup fails no
+    run."""
     tasks = _LookupFails() if lookup_fails else FakeTaskClient()
     job = dispatch_job_if_due(_background_build(jobs), job_store=jobs, task_client=tasks)
     assert (job.submission_count, tasks.queued) == (0, {(job.id, 0, "background")})
@@ -310,14 +311,9 @@ def test_a_job_behind_a_long_build_keeps_its_submission(jobs, clock, lookup_fail
 
     assert (read.submission_count, joined.id, created) == (0, job.id, False)
     assert recovered == RecoveredJobs(0, 0, 0, lookups=1, failed_lookups=int(lookup_fails))
+    assert not (recovered.lookups_denied or recovered.lookups_unavailable)
     assert tasks.enqueued == [(job.id, 0)]
-    current = jobs.get(job.id)
-    assert current is not None
-    assert (current.submission_count, current.dispatched_at, current.updated_at) == (
-        0,
-        job.dispatched_at if lookup_fails else clock.at,
-        job.updated_at,
-    )
+    assert _row_unchanged(jobs, job)
     claimed = jobs.claim(job.id, submission_count=0)
     assert claimed is not None and claimed.attempt_count == 1
 
@@ -402,11 +398,12 @@ def _run_recover(
     return failures, lines
 
 
-def test_recover_asks_about_every_waiting_job_within_two_runs(store, jobs, clock):
-    """A lookup that finds a task queued moves its job behind the others, so 150 jobs waiting
-    with live tasks are each asked about once across two runs `RECOVER_PERIOD` apart, and none
-    is re-dispatched."""
-    tasks = FakeTaskClient()
+@pytest.mark.parametrize("lookup_fails", [False, True], ids=["tasks-queued", "lookups-fail"])
+def test_recover_asks_about_every_waiting_job_within_two_runs(store, jobs, clock, lookup_fails):
+    """Each run starts its lookups where the run of the previous `RECOVER_PERIOD` left off, so
+    150 jobs waiting with live tasks, or whose lookups fail, are each asked about once across
+    two runs, and none is re-dispatched."""
+    tasks = _LookupFails() if lookup_fails else FakeTaskClient()
     waiting = _dispatched_file_jobs(store, jobs, clock, tasks, count=150)
     clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() + 1)
 
@@ -414,9 +411,42 @@ def test_recover_asks_about_every_waiting_job_within_two_runs(store, jobs, clock
     clock.advance(RECOVER_PERIOD.total_seconds())
     second = recover_jobs(job_store=jobs, task_client=tasks)
 
-    assert (first.lookups, second.lookups) == (RECOVER_JOBS_BATCH, 150 - RECOVER_JOBS_BATCH)
-    assert sorted(tasks.lookups) == sorted((job.id, 0, "default") for job in waiting)
+    assert (first.lookups, second.lookups) == (RECOVER_JOBS_BATCH, RECOVER_JOBS_BATCH)
+    assert set(tasks.lookups) == {(job.id, 0, "default") for job in waiting}
     assert tasks.enqueued == [(job.id, 0) for job in waiting]
+    for job in waiting:
+        assert _row_unchanged(jobs, job)
+
+
+def _row_unchanged(jobs: LiveJobStore, job: Job) -> bool:
+    """Whether `job`'s row still has the submission, dispatch and update it had."""
+    current = jobs.get(job.id)
+    assert current is not None
+    return (current.submission_count, current.dispatched_at, current.updated_at) == (
+        job.submission_count,
+        job.dispatched_at,
+        job.updated_at,
+    )
+
+
+def test_lookups_leave_the_operation_deadline_counting_from_the_dispatch(store, jobs, clock):
+    """A task that stays in its queue, as one whose deliveries keep failing, leaves its job to
+    the abandonment sweep once the operation deadline passes its dispatch, however many
+    `recover` runs found the task queued."""
+    tasks = FakeTaskClient()
+    job = dispatch_job_if_due(_background_build(jobs), job_store=jobs, task_client=tasks)
+    while clock.at <= _T0 + timedelta(seconds=_DEADLINE_SECONDS):
+        clock.advance(RECOVER_PERIOD.total_seconds())
+        recover_jobs(job_store=jobs, task_client=tasks)
+
+    swept = fail_abandoned_operations(
+        store=store, deadline=timedelta(seconds=_DEADLINE_SECONDS), kinds=JOB_KINDS, now=clock
+    )
+
+    assert len(tasks.lookups) >= 10
+    assert swept == 1
+    failed = jobs.get(job.id)
+    assert failed is not None and failed.status == "failed"
 
 
 class _Ticks:
@@ -441,9 +471,9 @@ class _SlowCreates(FakeTaskClient):
 
 
 def test_a_short_budget_recovers_lapsed_leases_before_file_jobs(jobs, clock, monkeypatch):
-    """A run whose budget the first task create spends settles and re-dispatches the lapsed
-    lease, never reads the file jobs to restart, and reports itself cut short. The next run
-    finds the file jobs untouched."""
+    """A run whose budget the first task create leaves under a second of settles and
+    re-dispatches the lapsed lease, never reads the file jobs to restart, and reports itself
+    cut short. The next run finds the file jobs untouched."""
     ticks = _Ticks(per_create=60)
     tasks = _SlowCreates(ticks)
     build, _ = _create(jobs, inline=True)
@@ -457,7 +487,7 @@ def test_a_short_budget_recovers_lapsed_leases_before_file_jobs(jobs, clock, mon
     )
 
     cut = recover_jobs(
-        job_store=jobs, task_client=tasks, budget=timedelta(seconds=30), monotonic=ticks
+        job_store=jobs, task_client=tasks, budget=timedelta(seconds=60.5), monotonic=ticks
     )
     reads_when_cut = list(file_reads)
     full = recover_jobs(job_store=jobs, task_client=tasks, monotonic=ticks)
@@ -465,6 +495,28 @@ def test_a_short_budget_recovers_lapsed_leases_before_file_jobs(jobs, clock, mon
     assert (cut.dispatched, cut.cut_short, reads_when_cut) == (1, True, [])
     assert tasks.enqueued == [(build.id, 1)]
     assert (full.cut_short, file_reads) == (False, ["retry", "insert"])
+
+
+def test_file_jobs_the_budget_leaves_are_skipped_and_fail_nothing(store, jobs, clock, monkeypatch):
+    """A file job restarted after the budget ran out is counted as skipped, apart from the
+    creates that failed, so the run's failure count stays clear of it."""
+    ticks = _Ticks(per_create=60)
+    tasks = _SlowCreates(ticks)
+    with store.transaction() as tx:
+        restarted = [
+            insert_file_job(
+                tx, dataset=_DATASET, version_id=f"cv_{i:032x}", kind="xlsx", at=clock()
+            )
+            for i in range(2)
+        ]
+    monkeypatch.setattr(jobs, "retry_failed_file_jobs", lambda *, limit: restarted)
+    monkeypatch.setattr(jobs, "insert_missing_file_jobs", lambda *, limit: [])
+
+    run = recover_jobs(
+        job_store=jobs, task_client=tasks, budget=timedelta(seconds=30), monotonic=ticks
+    )
+
+    assert (run.dispatched, run.undispatched, run.skipped, run.cut_short) == (1, 0, 1, True)
 
 
 def test_a_lost_create_is_dispatched_again_under_the_same_name(jobs, clock):
@@ -729,11 +781,11 @@ def _two_queue_client(cloud_tasks: _QueueRecordingCloudTasks, *, background: str
     )
 
 
-def _background_build(jobs: LiveJobStore) -> Job:
+def _background_build(jobs: LiveJobStore, *, mode: str = "latest") -> Job:
     job, created = jobs.create_or_join(
         kind="build",
         dataset=_DATASET,
-        mode="latest",
+        mode=mode,
         build_rule="r1",
         estimate=_ESTIMATE,
         inline=False,
@@ -1043,20 +1095,31 @@ def test_a_denied_lookup_redispatches_nothing_and_fails_the_run(
     submission, and the run reports the queue and fails, even while the other queue answers."""
     cloud_tasks = _DeniedBackground()
     tasks = _two_queue_client(cloud_tasks, background=_BACKGROUND_QUEUE)
-    build = dispatch_job_if_due(_background_build(jobs), job_store=jobs, task_client=tasks)
+    builds = [
+        dispatch_job_if_due(_background_build(jobs), job_store=jobs, task_client=tasks),
+        dispatch_job_if_due(
+            _background_build(jobs, mode=rebuild_mode("cv_" + "2" * 32)),
+            job_store=jobs,
+            task_client=tasks,
+        ),
+    ]
     (file_job,) = _dispatched_file_jobs(store, jobs, clock, tasks, count=1)
     clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() + 1)
 
     failures, lines = _run_recover(store, jobs, tasks, monkeypatch, tmp_path)
 
-    assert len(cloud_tasks.queues) == 2
-    for job in (build, file_job):
+    assert len(cloud_tasks.queues) == 3
+    # The background queue is asked once and then left for the rest of the run.
+    assert sorted(name.rsplit("/", 2)[0] for name in cloud_tasks.lookups) == [
+        _BACKGROUND_QUEUE,
+        _DEFAULT_QUEUE,
+    ]
+    for job in (*builds, file_job):
         current = jobs.get(job.id)
         assert current is not None and current.submission_count == 0
-    (refused,) = [line for line in lines if line["event"] == "datasets_task_lookups_failed"]
-    assert (refused["severity"], refused["denied_task_lookups"], refused["denied_queues"]) == (
-        "ERROR",
-        1,
-        ["background"],
-    )
+    (refused,) = [line for line in lines if line["event"] == "datasets_task_lookups_denied"]
+    assert (refused["severity"], refused["denied_queues"]) == ("ERROR", ["background"])
+    assert [
+        line["event"] for line in lines if line["event"] == "datasets_task_lookups_failed"
+    ] == []
     assert failures == 1

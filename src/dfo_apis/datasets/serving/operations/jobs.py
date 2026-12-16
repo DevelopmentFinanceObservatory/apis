@@ -167,9 +167,8 @@ OOM_ATTEMPTS_TO_FAIL = 2
 # How long a key whose job failed out of memory answers that job without a new build.
 OOM_REPEAT_WINDOW = timedelta(hours=24)
 
-# How long a dispatched job waits unclaimed, since its dispatch or since a lookup last found its
-# task queued, before the `recover` task asks the queue whether its task still exists
-# (`dispatch.recover_jobs`).
+# How long a dispatched job waits unclaimed before the `recover` task asks the queue whether its
+# task still exists (`dispatch.recover_jobs`).
 QUEUED_REDISPATCH_AFTER = timedelta(minutes=10)
 
 # How long a `hold` row may wait for its version's `kept_at` before the `recover` task
@@ -239,8 +238,7 @@ _V2 = "kind IS NOT NULL"
 
 _LEASE_END = "claimed_at + make_interval(secs => lease_seconds)"
 _LAPSED = f"(state = 'running' AND {_LEASE_END} < {_NOW})"
-# A dispatch, or a lookup that found its task queued, more than `QUEUED_REDISPATCH_AFTER` ago
-# that no delivery claimed, on a queued row.
+# A dispatch more than `QUEUED_REDISPATCH_AFTER` ago that no delivery claimed, on a queued row.
 _UNCLAIMED = (
     f"(dispatched_at IS NOT NULL "
     f"AND dispatched_at < {now_minus(QUEUED_REDISPATCH_AFTER.total_seconds())})"
@@ -1341,25 +1339,6 @@ class LiveJobStore:
             ),
         )
 
-    def note_task_queued(self, id: str, *, submission_count: int) -> Job | None:
-        """Records that a lookup found the task of this submission still in its queue: sets
-        `dispatched_at` to the statement's instant, so the job leaves `unclaimed_jobs` for
-        `QUEUED_REDISPATCH_AFTER` and the next `recover` run asks about the jobs behind it.
-        `updated_at` stays as it was. Returns `None` when the job left `pending`, moved to
-        another submission or records no dispatch."""
-        return self._one(
-            f"recording the queued task of job {id!r}",
-            lambda tx, clock: _fetch_job(
-                tx,
-                f"UPDATE datasets.operation SET dispatched_at = {_NOW} FROM {_CLOCK} "
-                f"WHERE {_V2} AND id = %s AND submission_count = %s AND state = 'pending' "
-                "AND dispatched_at IS NOT NULL AND kind = ANY(%s) "
-                f"RETURNING {_COLUMNS}, {_NOW} AS read_at",
-                (_STATEMENT_CLOCK, id, submission_count, self._kinds),
-                clock,
-            ),
-        )
-
     def get(self, id: str) -> Job | None:
         """Returns the job in any state, or `None` for an id that names no job."""
         return self._one(
@@ -1399,25 +1378,38 @@ class LiveJobStore:
         return self._list_jobs(
             f"({_LAPSED} OR (state = 'pending' AND {lost}))",
             limit=limit,
-            order="updated_at",
             action="listing the v2 jobs to recover",
         )
 
-    def unclaimed_jobs(self, *, limit: int) -> list[Job]:
-        """Up to `limit` queued jobs of the store's kinds dispatched, or last found queued
-        (`note_task_queued`), more than `QUEUED_REDISPATCH_AFTER` ago and never claimed: the
-        jobs `dispatch.recover_jobs` asks the queue about. The longest unasked come first, so
-        successive runs rotate through a backlog longer than `limit`."""
-        return self._list_jobs(
-            f"state = 'pending' AND {_UNCLAIMED}",
-            limit=limit,
-            order="dispatched_at",
-            action="listing the unclaimed v2 jobs",
+    def unclaimed_jobs(self, *, limit: int, rotation: timedelta) -> list[Job]:
+        """Up to `limit` queued jobs of the store's kinds dispatched more than
+        `QUEUED_REDISPATCH_AFTER` ago and never claimed: the jobs `dispatch.recover_jobs` asks
+        the queue about. The list reads the due jobs in id order as a ring, and starts at
+        position `slot * limit` modulo their count, where `slot` is the database clock's epoch
+        second divided by `rotation`. Runs `rotation` apart therefore take consecutive windows,
+        and two of them cover a backlog of up to `2 * limit` jobs, with nothing written to the
+        rows."""
+        clock = self._clock()
+        due = (
+            f"SELECT {_COLUMNS}, {_NOW} AS read_at, "
+            "row_number() OVER (ORDER BY id) - 1 AS position, count(*) OVER () AS due "
+            f"FROM datasets.operation, {_CLOCK} "
+            f"WHERE {_V2} AND kind = ANY(%s) AND state = 'pending' AND {_UNCLAIMED}"
         )
+        start = f"mod(floor(extract(epoch FROM {_NOW}) / %s)::bigint * %s, due)"
 
-    def _list_jobs(
-        self, where: str, *, limit: int, order: Literal["updated_at", "dispatched_at"], action: str
-    ) -> list[Job]:
+        def _run() -> list[Job]:
+            with self._store.transaction() as tx:
+                rows = tx.fetch_all(
+                    f"SELECT * FROM ({due}) AS ring, {_CLOCK} "
+                    f"ORDER BY mod(position - {start} + due, due), id LIMIT %s",
+                    (clock, self._kinds, clock, rotation.total_seconds(), limit, limit),
+                )
+            return [_job_from_row(row) for row in rows]
+
+        return _guarded("listing the unclaimed v2 jobs", _run)
+
+    def _list_jobs(self, where: str, *, limit: int, action: str) -> list[Job]:
         clock = self._clock()
 
         def _run() -> list[Job]:
@@ -1425,7 +1417,7 @@ class LiveJobStore:
                 rows = tx.fetch_all(
                     f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
                     f"WHERE {_V2} AND kind = ANY(%s) AND {where} "
-                    f"ORDER BY {order}, id LIMIT %s",
+                    "ORDER BY updated_at, id LIMIT %s",
                     (clock, self._kinds, limit),
                 )
             return [_job_from_row(row) for row in rows]

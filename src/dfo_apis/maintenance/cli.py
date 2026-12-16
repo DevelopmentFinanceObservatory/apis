@@ -174,17 +174,19 @@ run. A version whose working object has gone ends its `hold` rows. It then recov
 this order. First, up to `dispatch.RECOVER_JOBS_BATCH` jobs whose lease lapsed or whose task
 create was lost: a lapsed job is settled and dispatched again, and a lost create is dispatched
 again under the same name. Second, up to as many queued jobs left unclaimed for
-`jobs.QUEUED_REDISPATCH_AFTER` (10 minutes): it asks the queue for each job's task, and only a
-task found gone moves its job to a new submission that is dispatched; a task still queued keeps
-its job, which is asked about again only after the jobs behind it. A queue that denies a lookup,
-or a run whose every lookup fails, goes on one `datasets_task_lookups_failed` `ERROR` line
-naming the refusing queues and fails the run. Third, the file jobs of v2 versions, which no
+`jobs.QUEUED_REDISPATCH_AFTER` (10 minutes), in a window that moves on every
+`dispatch.RECOVER_PERIOD`: it asks the queue for each job's task, and only a task found gone
+moves its job to a new submission that is dispatched; a lookup writes nothing to the row. A
+queue that denies a lookup is asked nothing more in the run, goes on one
+`datasets_task_lookups_denied` `ERROR` line, and fails the run. Other failed lookups fail it, on
+one `datasets_task_lookups_failed` `ERROR` line, only when the queues answered none of at least
+`dispatch.LOOKUPS_UNAVAILABLE_MIN` (five). Third, the file jobs of v2 versions, which no
 route writes: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed xlsx or bundle jobs, each
 the newest of its file, failed with action `retry` after fewer than `jobs.JOB_MAX_ATTEMPTS`
 attempts, and inserts a job for up to as many files of live versions that have no file job, or
 whose newest job failed with action `retry` at that cap at least `jobs.FILE_RESTART_BACKOFF` (a
-day) ago, and dispatches each. Once the budget is spent it starts no further job and leaves the
-rest to the next run. Every job goes on the queue `dispatch.job_queue` names. v1 operations are
+day) ago, and dispatches each. Once less than a second of the budget is left it starts no further
+call, counts the file jobs it did not dispatch as skipped, and leaves the rest to the next run. Every job goes on the queue `dispatch.job_queue` names. v1 operations are
 left alone. It reads the worker queue from `DFO_TASKS_QUEUE`, `DFO_WORKER_URL` and
 `DFO_WORKER_INVOKER_SERVICE_ACCOUNT`, and the background queue from the optional
 `DFO_TASKS_BACKGROUND_QUEUE`; looking up tasks needs `cloudtasks.tasks.get` on both. It writes

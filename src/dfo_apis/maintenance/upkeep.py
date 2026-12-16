@@ -191,8 +191,9 @@ def run_recover(
     check covers each withdrawal with no purge row, and writes the row of each whose registered
     and listed names are all tombstones in both buckets, and lists again each version purged in
     the last `takedown.RELIST_AFTER_PURGE`. Return how many keeps failed again, plus how many
-    jobs were left undispatched, plus one when a queue denied a lookup or every queue lookup
-    of the run failed (`RecoveredJobs.lookups_refused`), plus how many slot repairs failed, plus how many
+    jobs were left undispatched, plus one when a queue denied a lookup (`RecoveredJobs.lookups_denied`), plus
+    one when the queues answered none of at least `dispatch.LOOKUPS_UNAVAILABLE_MIN` lookups
+    (`RecoveredJobs.lookups_unavailable`), plus how many slot repairs failed, plus how many
     objects the check found under purged versions and how many listings or reads failed, plus
     how many withdrawals are overdue, plus one when completing the withdrawals raised, plus
     how many versions the revocation check found. v1 operations are left to the reads that
@@ -237,6 +238,7 @@ def run_recover(
         undispatched_jobs=jobs.undispatched,
         retried_file_jobs=jobs.retried,
         inserted_file_jobs=jobs.inserted,
+        skipped_file_jobs=jobs.skipped,
         repaired_slots=slots.repaired,
         ended_slot_holds=slots.ended,
         failed_slot_repairs=slots.failed,
@@ -245,18 +247,23 @@ def run_recover(
         denied_task_lookups=jobs.denied_lookups,
         job_recovery_cut_short=jobs.cut_short,
     )
-    if jobs.lookups_refused:
+    if jobs.lookups_denied:
         emit(
-            "datasets_task_lookups_failed",
+            "datasets_task_lookups_denied",
             severity="ERROR",
-            task_lookups=jobs.lookups,
-            failed_task_lookups=jobs.failed_lookups,
-            denied_task_lookups=jobs.denied_lookups,
             denied_queues=list(jobs.denied_queues),
             action=(
                 "grant cloudtasks.tasks.get on both task queues to the identity that runs "
                 "`recover`; until then no job left unclaimed in a refusing queue is re-dispatched"
             ),
+        )
+    if jobs.lookups_unavailable:
+        emit(
+            "datasets_task_lookups_failed",
+            severity="ERROR",
+            task_lookups=jobs.lookups,
+            failed_task_lookups=jobs.failed_lookups,
+            action="Cloud Tasks answered none of the run's lookups; check the queues' health",
         )
     completed: list[Completed] = []
     completion_failed = False
@@ -343,7 +350,8 @@ def run_recover(
     return (
         recovered.failed
         + jobs.undispatched
-        + int(jobs.lookups_refused)
+        + int(jobs.lookups_denied)
+        + int(jobs.lookups_unavailable)
         + slots.failed
         + len(checked.late)
         + len(checked.failed)

@@ -39,14 +39,17 @@ A job with a recorded dispatch belongs to its queue: the background queue runs o
 time, so a healthy task can wait behind a long build for longer than any fixed bound. A read or
 a join never re-dispatches it, so it never pushes a waiting task to the back of its queue. Only
 `recover_jobs` acts on a job left unclaimed `QUEUED_REDISPATCH_AFTER`, and it asks the queue
-first (`TaskClient.exists`). A task still there leaves the job on its submission and moves its
-`dispatched_at` to the database clock (`LiveJobStore.note_task_queued`), so the next run asks
-about the jobs behind it and successive runs rotate through a backlog longer than one batch. A
-task gone (delivered and answered, or deleted) moves the job to a new submission that is
-dispatched, so the old task's delivery finds itself superseded. A lookup that fails leaves the
-job as it was for the next run and is reported. The lookup needs `cloudtasks.tasks.get` on both
-queues for the identity that runs `recover`; a run in which a queue denies a lookup, or every
-lookup fails, fails (`RecoveredJobs.lookups_refused`).
+first (`TaskClient.exists`). A task still there leaves the job as it is: a lookup writes
+nothing to the row, so the operation deadline keeps counting from the dispatch. A task gone
+(delivered and answered, or deleted) moves the job to a new submission that is dispatched, so
+the old task's delivery finds itself superseded. Each run asks about a window of the due jobs
+that starts where the previous `RECOVER_PERIOD`'s window ended (`LiveJobStore.unclaimed_jobs`),
+so successive runs rotate through a backlog longer than one batch whatever the lookups answered.
+The lookup needs `cloudtasks.tasks.get` on both queues for the identity that runs `recover`. A
+queue that denies a lookup (`TaskLookupDenied`) is asked nothing more in that run, and the run
+fails (`RecoveredJobs.lookups_denied`). Any other failed lookup leaves the job for a later run,
+and fails the run only when every one of at least `LOOKUPS_UNAVAILABLE_MIN` lookups failed
+(`RecoveredJobs.lookups_unavailable`).
 
 `recover_jobs` works in order of need under one overall budget (`RECOVER_JOBS_BUDGET`): lapsed
 leases and lost creates, then the jobs waiting in a queue, each list under its own limit so a
@@ -54,8 +57,9 @@ long queue never delays the other recoveries, then the file jobs no publication 
 restarts the newest failed job of a file when `jobs.recover_retries` allows, and inserts one for
 a file of a live version that has no file job or whose newest job failed with action `retry` at
 the attempt cap at least `jobs.FILE_RESTART_BACKOFF` ago, then dispatches both. No route writes
-a file job. Once the budget is spent the run starts no further step and reports itself cut short
-(`RecoveredJobs.cut_short`); what it left is due again at the next run.
+a file job. Once less than `RECOVER_CALL_FLOOR_SECONDS` of the budget is left the run starts no
+further call and reports itself cut short (`RecoveredJobs.cut_short`); what it left is due again
+at the next run.
 
 Every v2 job's task goes to the queue `job_queue` names: a build at `background` priority to
 the background queue, which dispatches one task at a time, and every other job, file and pass
@@ -314,20 +318,6 @@ def _look_up_task(job: Job, *, task_client: TaskClient, timeout: float) -> _Look
     return "queued" if queued else "gone"
 
 
-def _note_queued(job: Job, *, job_store: LiveJobStore) -> None:
-    """Records that `job`'s task is still queued (`LiveJobStore.note_task_queued`). A store
-    that cannot answer is logged; the job is then asked about again at the next run."""
-    try:
-        job_store.note_task_queued(job.id, submission_count=job.submission_count)
-    except DatasetsStoreUnavailable:
-        logger.warning(
-            "Datasets job %r: recording its queued task failed; asked about again at the next "
-            "recover run",
-            job.id,
-            exc_info=True,
-        )
-
-
 def _redispatch(
     job: Job, *, job_store: LiveJobStore, task_client: TaskClient, timeout: float
 ) -> Job:
@@ -418,8 +408,14 @@ RECOVER_PERIOD = timedelta(minutes=5)
 
 # The time one `recover_jobs` run may spend, well inside `RECOVER_PERIOD`, so the rest of the
 # `recover` task runs and a run ends before the next one starts. Each task create and lookup
-# waits at most what remains of it.
+# waits at most what remains of it, and less than `RECOVER_CALL_FLOOR_SECONDS` left counts as
+# spent, so no call gets a timeout too short to answer in.
 RECOVER_JOBS_BUDGET = timedelta(minutes=2)
+RECOVER_CALL_FLOOR_SECONDS = 1.0
+
+# A run whose lookups all failed, none denied, fails only when it made at least this many, so
+# one or two lookups lost to a timeout fail no run.
+LOOKUPS_UNAVAILABLE_MIN = 5
 
 
 @dataclass(frozen=True)
@@ -427,16 +423,18 @@ class RecoveredJobs:
     """What a `recover_jobs` run did: jobs dispatched, jobs the settle of a lapsed lease failed
     (`LiveJobStore.settle_lapsed`), and jobs whose task create failed, left queued for the next
     run. `retried` and `inserted` count the failed file jobs it restarted and the file jobs it
-    inserted, each also counted as dispatched or undispatched. `lookups` counts the queue
-    lookups it made, `failed_lookups` the ones that failed, and `denied_lookups` those among
-    them a queue refused (`TaskLookupDenied`), with the queues that refused in
-    `denied_queues`. `cut_short` says the budget ran out before the run finished."""
+    inserted, each also counted as dispatched, undispatched or skipped. `skipped` counts the
+    restarted or inserted file jobs it left undispatched because the budget ran out. `lookups`
+    counts the queue lookups it made: `failed_lookups` those the queue could not answer, and
+    `denied_lookups` those a queue refused (`TaskLookupDenied`), with the queues that refused
+    in `denied_queues`. `cut_short` says the budget ran out before the run finished."""
 
     dispatched: int
     failed: int
     undispatched: int
     retried: int = 0
     inserted: int = 0
+    skipped: int = 0
     lookups: int = 0
     failed_lookups: int = 0
     denied_lookups: int = 0
@@ -444,10 +442,16 @@ class RecoveredJobs:
     cut_short: bool = False
 
     @property
-    def lookups_refused(self) -> bool:
+    def lookups_denied(self) -> bool:
         """Whether a queue denied a lookup, as when the identity that runs `recover` lacks
-        `cloudtasks.tasks.get` on it, or the run made lookups and every one failed."""
-        return self.denied_lookups > 0 or (self.lookups > 0 and self.failed_lookups == self.lookups)
+        `cloudtasks.tasks.get` on it."""
+        return self.denied_lookups > 0
+
+    @property
+    def lookups_unavailable(self) -> bool:
+        """Whether the run made at least `LOOKUPS_UNAVAILABLE_MIN` lookups and the queues could
+        answer none of them."""
+        return self.lookups >= LOOKUPS_UNAVAILABLE_MIN and self.failed_lookups == self.lookups
 
 
 def recover_jobs(
@@ -461,21 +465,26 @@ def recover_jobs(
     """Recover, within `budget` read on `monotonic`, in this order: up to `limit` v2 jobs whose
     lease lapsed or whose create was lost (`LiveJobStore.recoverable_jobs`), through
     `claim_and_dispatch_job` as a job read would; then up to `limit` jobs left unclaimed in a
-    queue (`LiveJobStore.unclaimed_jobs`), each looked up (`TaskClient.exists`) and recorded as
-    queued (`LiveJobStore.note_task_queued`) while its task is there, re-dispatched on a new
-    submission once it is gone, and left as it was when the lookup fails; then up to `limit`
-    failed file jobs restarted (`LiveJobStore.retry_failed_file_jobs`) and up to `limit`
-    missing or replaced ones inserted (`LiveJobStore.insert_missing_file_jobs`), each
-    dispatched. Each task create and lookup waits at most the budget left. Once it is spent no
-    further job is started, the run returns with `cut_short`, and a file job restarted but not
-    dispatched is a lost create for the next run. A job left as it was, or another caller
-    recovered first, counts in none of the job totals."""
+    queue (`LiveJobStore.unclaimed_jobs`, rotating every `RECOVER_PERIOD`), each looked up
+    (`TaskClient.exists`), left as it is while its task is there or the lookup fails, and
+    re-dispatched on a new submission once the task is gone; then up to `limit` failed file
+    jobs restarted (`LiveJobStore.retry_failed_file_jobs`) and up to `limit` missing or
+    replaced ones inserted (`LiveJobStore.insert_missing_file_jobs`), each dispatched. A queue
+    that denies a lookup is asked nothing more in the run. Each task create and lookup waits at
+    most the budget left. Once less than `RECOVER_CALL_FLOOR_SECONDS` is left no further call
+    starts, the run returns with `cut_short`, and a file job restarted but not dispatched is
+    counted as skipped and is a lost create for the next run. A job left as it was, or another
+    caller recovered first, counts in none of the job totals."""
     deadline = monotonic() + budget.total_seconds()
 
-    def remaining() -> float:
-        return min(float(ENQUEUE_TIMEOUT_SECONDS), deadline - monotonic())
+    def call_timeout() -> float | None:
+        """The timeout for the next call, or `None` once the budget counts as spent."""
+        left = deadline - monotonic()
+        if left < RECOVER_CALL_FLOOR_SECONDS:
+            return None
+        return min(float(ENQUEUE_TIMEOUT_SECONDS), left)
 
-    dispatched = failed = undispatched = 0
+    dispatched = failed = undispatched = skipped = 0
     lookups = failed_lookups = 0
     denied: list[TaskQueue] = []
     retried: list[Job] = []
@@ -489,10 +498,11 @@ def recover_jobs(
             undispatched=undispatched,
             retried=len(retried),
             inserted=len(inserted),
+            skipped=skipped,
             lookups=lookups,
             failed_lookups=failed_lookups,
             denied_lookups=len(denied),
-            denied_queues=tuple(dict.fromkeys(denied)),
+            denied_queues=tuple(denied),
             cut_short=cut_short,
         )
 
@@ -506,7 +516,7 @@ def recover_jobs(
             undispatched += 1
 
     for job in job_store.recoverable_jobs(retry_after=_RECOVERY, limit=limit):
-        if (timeout := remaining()) <= 0:
+        if (timeout := call_timeout()) is None:
             cut_short = True
             return report()
         recovered = claim_and_dispatch_job(
@@ -515,16 +525,16 @@ def recover_jobs(
         if recovered is not job:
             count(recovered)
 
-    for job in job_store.unclaimed_jobs(limit=limit):
-        if (timeout := remaining()) <= 0:
+    for job in job_store.unclaimed_jobs(limit=limit, rotation=RECOVER_PERIOD):
+        if job_queue(job) in denied:
+            continue
+        if (timeout := call_timeout()) is None:
             cut_short = True
             return report()
         lookups += 1
         match _look_up_task(job, task_client=task_client, timeout=timeout):
-            case "queued":
-                _note_queued(job, job_store=job_store)
             case "gone":
-                if (timeout := remaining()) <= 0:
+                if (timeout := call_timeout()) is None:
                     cut_short = True
                     return report()
                 recovered = _redispatch(
@@ -533,20 +543,21 @@ def recover_jobs(
                 if recovered is not job:
                     count(recovered)
             case "denied":
-                failed_lookups += 1
                 denied.append(job_queue(job))
             case "failed":
                 failed_lookups += 1
+            case "queued":
+                pass
 
-    if remaining() <= 0:
+    if call_timeout() is None:
         cut_short = True
         return report()
     retried = job_store.retry_failed_file_jobs(limit=limit)
     inserted = job_store.insert_missing_file_jobs(limit=limit)
     for job in (*retried, *inserted):
-        if (timeout := remaining()) <= 0:
+        if (timeout := call_timeout()) is None:
             cut_short = True
-            undispatched += 1
+            skipped += 1
             continue
         count(
             dispatch_job_if_due(job, job_store=job_store, task_client=task_client, timeout=timeout)
@@ -556,6 +567,8 @@ def recover_jobs(
 
 __all__ = [
     "ENQUEUE_RECOVERY_SECONDS",
+    "LOOKUPS_UNAVAILABLE_MIN",
+    "RECOVER_CALL_FLOOR_SECONDS",
     "RECOVER_JOBS_BATCH",
     "RECOVER_JOBS_BUDGET",
     "RECOVER_PERIOD",
