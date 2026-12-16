@@ -1,6 +1,5 @@
 """The named regression schedules of the retention design, each by a stable id, over the
-dataset-side operations. Finding 4 of the fourth external review fails at this tip and is a
-strict expected failure; finding 7 is in `test_slot_schedules`."""
+dataset-side operations. Finding 7 is in `test_slot_schedules`."""
 
 from __future__ import annotations
 
@@ -84,11 +83,6 @@ NAMED = [
             park=first_parkable_after_last_pinned_write,
         ),
         id="f4-backfill-paused-after-placement-then-pinned-expiry",
-        marks=pytest.mark.xfail(
-            strict=True,
-            reason="finding 4: pinned expiry deletes the placed files before the hold "
-            "commits, and the backfill marks the version kept over missing objects (inv5)",
-        ),
     ),
     pytest.param(
         Named(

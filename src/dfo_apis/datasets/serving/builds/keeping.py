@@ -58,19 +58,30 @@ version with one does not get an `expires_at` when its other `hold` rows end.
 A kept version's files are read from the pinned bucket under the names `files` records
 (`file_location`), and an unkept version's from the working bucket.
 
-`keep_in_place` keeps a version whose objects are in the pinned bucket already, under the
-names its `files` record, so no object is copied: in one transaction it writes the dataset row
-when absent, the version row with `kept_at` set and no `expires_at`, a `hold` row for each
-holder, when given the pinned map row from the v1 pair (`pinned_map`), and, with the version
-row, a `pending` file job for its xlsx and its bundle (`jobs.insert_file_jobs`), as a
-publication does, which the `recover` task dispatches. A rerun writes nothing. It refuses a
-withdrawn `cv_`. A row of the `cv_` that records other files or no `kept_at` is kept by
-`keep`, and `keep_in_place` refuses it, unless the row is past `expires_at` or the caller found
-an object of its `files` gone. Then the proven files replace the row's build
-(`v2_versions.replace_build`, compared against the files read under the lock), its source
-rows go, its live file jobs fail with `jobs.FILES_REPLACED` and fresh ones are written, and the
-`hold` rows and the map row follow as for a new row. `datasets-maintenance admin migrate-pins`
-keeps today's pins through it (`dfo_apis.maintenance.pin_migration`).
+An in-place keep keeps a version whose files its caller writes to the pinned bucket itself,
+under the names its `files` record, so no object is copied. It runs in three steps, and the
+claim comes before any object. `claim_in_place` locks the version row, refuses a withdrawn
+`cv_`, writes the dataset row when absent and the version row unkept, marked and expired
+(`v2_versions.claim_unkept`), and places a `hold` row for each holder, so the delete of the
+pinned prefix waits on the row lock and then finds a live `hold` (`expiry`). A kept row with
+the same files and no past `expires_at` takes only the `hold` rows. The caller then registers
+the names in the pinned tier and writes or verifies each file. `keep_in_place` last sets
+`kept_at` (`v2_versions.mark_kept`) while a `hold` row the claim saw is still live, since a
+`hold` row that ended once never comes back: no delete ran in between, and every file the
+caller placed is there. It writes the pinned map row from the v1 pair when given one
+(`pinned_map`) and a `pending` file job for the xlsx and the bundle of a row the claim wrote
+or replaced (`jobs.insert_file_jobs`), which the `recover` task dispatches. A claim whose
+`hold` rows all ended answers `KeepUnfinished`, and a rerun claims and places again. A rerun
+of a finished keep writes nothing. A row of the `cv_` that records other files or no
+`kept_at` is kept by `keep`, and `claim_in_place` refuses it, unless the row is past
+`expires_at` or the caller found an object of its `files` gone. Then the proven files replace
+the row's build (`v2_versions.replace_build`, compared against the files read under the lock),
+its source rows go, and its live file jobs fail with `jobs.FILES_REPLACED`. A process that
+dies between the steps leaves an unkept, marked, expired row with live `hold` rows: the
+`recover` task leaves it, since no working object backs its files, a rerun of the command
+finishes it, and once its `hold` rows end the delete removes what was placed.
+`datasets-maintenance admin migrate-pins` keeps today's pins through it
+(`dfo_apis.maintenance.pin_migration`).
 
 `store_in_place` stores a version whose objects are in the working bucket already, unkept,
 with `expires_at` `VERSION_LIFETIME` on, capped at `IMPORTED_OBJECT_LIFETIME` after the
@@ -273,6 +284,19 @@ class Kept:
 
 
 @dataclass(frozen=True)
+class Claim:
+    """An in-place claim (`claim_in_place`): the version as the caller will keep it, the ids of
+    its holders' live `hold` rows when it committed, the ids of those the claim placed, and
+    whether it wrote the version row or replaced the row's build."""
+
+    version: Version
+    hold_ids: frozenset[int]
+    placed_ids: frozenset[int]
+    written: bool
+    replaced: bool
+
+
+@dataclass(frozen=True)
 class KeptInPlace:
     """What one `keep_in_place` call wrote: the version row or not, how many `hold` rows, the
     pinned map row or not, how many file jobs, and whether it replaced an existing row's
@@ -368,24 +392,21 @@ def keep(
     return Kept(version_id=version_id, placed=placed, copied=copied, file_jobs=file_jobs)
 
 
-def keep_in_place(
+def claim_in_place(
     store: DatasetStore,
     *,
     version: Version,
     holders: Sequence[Holder],
-    mapping: PinnedMapping | None = None,
     lost: Mapping[FileFormat, RecordedFile] | None = None,
-) -> KeptInPlace:
-    """Keep `version`, whose objects are in the pinned bucket under the names its `files`
-    record, for every one of `holders`, and write `mapping`, in one transaction. No object is
-    copied or read. The dataset row is written when absent, and the version row as given with
-    `kept_at` the database clock and no `expires_at`, `released_at` or `delete_marked_at`, with
-    a `pending` file job for each prepared file (`jobs.insert_file_jobs`). A row of the same
-    `cv_`, kept with the same files, takes the `hold` rows it lacks. Every write inserts when
-    absent, so a rerun writes nothing.
-
-    A row of the same `cv_` with other files or no `kept_at` takes `version`'s build when it is
-    past `expires_at` by the database clock, or when its `files` are still `lost`, the files in
+) -> Claim:
+    """Claim `version` for an in-place keep, in one transaction under the version's row lock,
+    before any of its files is placed in the pinned bucket, and return the claim. A missing row
+    is written with the dataset row when absent, unkept, marked and expired
+    (`v2_versions.claim_unkept`), and a `hold` row is placed for each of `holders`. A kept row
+    with the same files and no past `expires_at` keeps its `kept_at` and takes the `hold` rows
+    (`v2_versions.mark_kept`). Any other row of the `cv_` is unkept, marked and expired the
+    same way; one with other files or no `kept_at` first takes `version`'s build when it is past
+    `expires_at` by the database clock, or when its `files` are still `lost`, the files in
     which the caller found an object gone (`_replace_lost`).
 
     Raises:
@@ -394,7 +415,6 @@ def keep_in_place(
         VersionStoredOtherwise: The `cv_` has an unexpired row recording other files, or no
             `kept_at`, and its files are not `lost`.
         DatasetUnregistered: `spec_registry` does not record `version.dataset_id`.
-        MappingConflict: The pinned map has the v1 pair with another target or support.
     """
     if not holders:
         raise ValueError(f"keeping {version.version_id!r} in place names no holder")
@@ -404,8 +424,8 @@ def keep_in_place(
             raise VersionWithdrawn(
                 version.version_id, withdrawal.replaced_by, reason=withdrawal.reason
             )
+        now = v2_versions.database_now(tx)
         written = replaced = False
-        file_jobs = 0
         if row is None:
             identity_version = v2_versions.registered_identity_version(tx, version.dataset_id)
             if identity_version is None:
@@ -413,43 +433,108 @@ def keep_in_place(
             v2_versions.insert_dataset(
                 tx, dataset_id=version.dataset_id, identity_version=identity_version
             )
-            kept = replace(
-                version,
-                kept_at=v2_versions.database_now(tx),
-                expires_at=None,
-                released_at=None,
-                delete_marked_at=None,
+            claimed = replace(
+                version, kept_at=None, expires_at=now, released_at=None, delete_marked_at=now
             )
-            written = v2_versions.insert_version(tx, kept)
-            if written:
-                file_jobs = len(
-                    insert_file_jobs(tx, dataset=version.dataset_id, version_id=version.version_id)
-                )
+            written = v2_versions.insert_version(tx, claimed)
             if not written:
                 row = v2_versions.lock_version(tx, version.version_id).row
         if not written and (row is None or row.kept_at is None or row.files != version.files):
             if row is None or not _replace_lost(tx, row, version, lost=lost):
                 raise VersionStoredOtherwise(version.version_id)
             replaced = True
-            file_jobs = len(
-                insert_file_jobs(tx, dataset=version.dataset_id, version_id=version.version_id)
-            )
-        placed = 0
+        kept = (
+            row is not None
+            and not replaced
+            and row.kept_at is not None
+            and (row.expires_at is None or row.expires_at > now)
+        )
+        before = _hold_ids(tx, version.version_id, holders)
         for holder in holders:
-            placed += v2_versions.insert_hold(
+            v2_versions.insert_hold(
                 tx, version_id=version.version_id, holder_kind=holder.kind, holder_id=holder.id
             )
-        v2_versions.mark_kept(tx, version.version_id)
-        mapped = mapping is not None and pinned_map.insert_pinned_mapping(tx, mapping)
-        if (
-            mapping is not None
-            and not mapped
-            and pinned_map.get_pinned_mapping(tx, mapping.old_dataset, mapping.old_version)
-            != mapping
-        ):
-            raise MappingConflict(mapping)
+        if kept:
+            v2_versions.mark_kept(tx, version.version_id)
+        else:
+            v2_versions.claim_unkept(tx, version.version_id)
+        hold_ids = _hold_ids(tx, version.version_id, holders)
+    return Claim(
+        version=version,
+        hold_ids=hold_ids,
+        placed_ids=hold_ids - before,
+        written=written,
+        replaced=replaced,
+    )
+
+
+def _hold_ids(tx: Transaction, version_id: str, holders: Sequence[Holder]) -> frozenset[int]:
+    """The ids of the live `hold` rows `holders` have on the version."""
+    wanted = set(holders)
+    return frozenset(
+        hold.hold_id
+        for hold in v2_versions.live_holds(tx, version_id)
+        if Holder(kind=hold.holder_kind, id=hold.holder_id) in wanted
+    )
+
+
+def end_claim(store: DatasetStore, claim: Claim) -> int:
+    """End the `hold` rows `claim` placed, for a caller whose placement failed for good, and
+    return how many it ended. `hold` rows the holders had before the claim stay. Once none is
+    live, the delete removes what the placement wrote."""
+    with store.transaction() as tx:
+        v2_versions.lock_version(tx, claim.version.version_id)
+        return v2_versions.release_holds(tx, claim.placed_ids)
+
+
+def keep_in_place(
+    store: DatasetStore, *, claim: Claim, mapping: PinnedMapping | None = None
+) -> KeptInPlace:
+    """Finish the in-place keep `claim` started, once the caller has written or verified each
+    of its files in the pinned bucket, in one transaction: set `kept_at` and clear the mark
+    (`v2_versions.mark_kept`), write `mapping`, and write a `pending` file job for the xlsx and
+    the bundle of a row the claim wrote or replaced (`jobs.insert_file_jobs`). It does so only
+    while one `hold` row the claim saw is still live: that row was live from the claim on, so
+    no delete of the pinned prefix ran since (`v2_versions._DELETABLE`). A rerun writes
+    nothing.
+
+    Raises:
+        VersionWithdrawn: The `cv_` was withdrawn since the claim. Its unkept `hold` rows end.
+        KeepUnfinished: Every `hold` row the claim saw has ended, or the row records other
+            files. A rerun claims and places again.
+        MappingConflict: The pinned map has the v1 pair with another target or support.
+    """
+    version = claim.version
+    with store.transaction() as tx:
+        row, withdrawal = v2_versions.lock_version(tx, version.version_id)
+        if withdrawal is not None:
+            v2_versions.release_unkept_holds(tx, version.version_id)
+        else:
+            live = {hold.hold_id for hold in v2_versions.live_holds(tx, version.version_id)}
+            if row is None or row.files != version.files or not claim.hold_ids & live:
+                raise KeepUnfinished(version.version_id)
+            v2_versions.mark_kept(tx, version.version_id)
+            file_jobs = 0
+            if claim.written or claim.replaced:
+                file_jobs = len(
+                    insert_file_jobs(tx, dataset=version.dataset_id, version_id=version.version_id)
+                )
+            mapped = mapping is not None and pinned_map.insert_pinned_mapping(tx, mapping)
+            if (
+                mapping is not None
+                and not mapped
+                and pinned_map.get_pinned_mapping(tx, mapping.old_dataset, mapping.old_version)
+                != mapping
+            ):
+                raise MappingConflict(mapping)
+    if withdrawal is not None:
+        raise VersionWithdrawn(version.version_id, withdrawal.replaced_by, reason=withdrawal.reason)
     return KeptInPlace(
-        written=written, placed=placed, mapped=mapped, file_jobs=file_jobs, replaced=replaced
+        written=claim.written,
+        placed=len(claim.placed_ids),
+        mapped=mapped,
+        file_jobs=file_jobs,
+        replaced=claim.replaced,
     )
 
 
@@ -778,6 +863,7 @@ def _withdrawn(version_id: str, withdrawal: v2_versions.Withdrawal) -> VersionWi
 __all__ = [
     "IMPORTED_OBJECT_LIFETIME",
     "RECOVER_BATCH",
+    "Claim",
     "DatasetUnregistered",
     "Holder",
     "KeepUnfinished",
@@ -792,6 +878,8 @@ __all__ = [
     "VersionStoredOtherwise",
     "VersionUnknown",
     "VersionWithdrawn",
+    "claim_in_place",
+    "end_claim",
     "file_location",
     "is_v2_version",
     "keep",

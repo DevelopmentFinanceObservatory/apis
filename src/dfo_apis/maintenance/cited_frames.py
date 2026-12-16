@@ -52,10 +52,11 @@ facts from the rows and the v1 record, a `hold` row for each holder, a `pinned_v
 with support `rows_equal` from the v1 pair, and a file job for its xlsx and its bundle. Its files
 are the ones `migrate-pins` writes for the same rows (`pin_migration.kept_files`): the canonical
 Parquet and the CSV, by the writers a v2 build uses, under `{cv}/kept/`
-(`pin_migration.recorded_kept_files`), written create-only to the pinned bucket before
-`keeping.keep_in_place` writes the rows (`pin_migration.place_kept_files`). An object an earlier
-run placed there with the same bytes is kept, so a run that stopped between the writes and the
-keep is finished by the next, and one with other bytes refuses the action as `keep_failed`. A v2
+(`pin_migration.recorded_kept_files`), written create-only to the pinned bucket after
+`keeping.claim_in_place` commits the version's `hold` rows and before `keeping.keep_in_place`
+sets `kept_at` (`pin_migration.place_kept_files`). An object an earlier run placed there with
+the same bytes is kept, so a run that stopped between the claim and the keep is finished by the
+next, and one with other bytes refuses the action as `keep_failed`. A v2
 build of the same `cv_` is kept from its files through `keeping.keep`, and nothing is written
 from `ai`'s copy, unless the build is past its expiry or its objects have gone: then `ai`'s
 proven copy replaces its build (`pin_migration.keep_planned`). The action is `backfilled`.

@@ -1018,10 +1018,18 @@ def test_an_expired_row_with_other_bytes_at_the_destination_is_a_failed_keep(sto
 
     assert _counts(migration) == {"keep_failed": 1}
     assert migration.failed == 1
-    # The pair's map row comes first (`map_pair`), and the failed keep writes nothing else.
+    # The pair's map row comes first (`map_pair`), and the claim before the placement took the
+    # expired row, unkept and marked. The failed placement ended the claim's `hold` rows, so the
+    # second expiry pass clears the prefix, the other bytes included, and a rerun keeps it.
     after = _state()
-    assert after[:4] + after[5:] == before[:4] + before[5:]
+    assert after[0] + after[3] + after[5] == before[0] + before[3] + before[5]
     assert [row[3] for row in after[4]] == [kept]
+    assert all(row[3] is not None for row in after[2] if row[0] == kept)
+    assert _sql(
+        "SELECT kept_at IS NULL, delete_marked_at IS NOT NULL, expires_at <= now() "
+        "FROM datasets.v2_version WHERE id = %s",
+        kept,
+    ) == [(True, True, True)]
 
 
 def test_the_kept_series_fold_continuations_by_the_rule_the_stored_facts_use(

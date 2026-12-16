@@ -2143,18 +2143,45 @@ def test_ending_two_paid_holds_together_gives_each_charge_back(store, working, c
     assert (_charges(store), _spent(store)) == ([("ended", None), ("ended", None)], {})
 
 
+def test_an_in_place_claim_is_left_by_recover_and_kept_only_while_its_hold_stands(
+    store, working, copies
+):
+    """A claim's row is unkept, marked and expired with a live `hold`: `recover` leaves it, since
+    its files come from the claimer, and the keep is refused once every `hold` the claim saw
+    has ended, since a delete of the prefix may have run in between."""
+    published = _publish(store, working)
+    in_place = dataclasses.replace(published, version_id="cv_" + "8" * 32)
+    holder = Holder(kind="pin", id="migrated")
+
+    claim = keeping.claim_in_place(store, version=in_place, holders=[holder])
+
+    assert keeping.recover_keeps(store, copies, older_than=timedelta(0)) == (
+        keeping.RecoveredKeeps(finished=0, expired=0, failed=0)
+    )
+    with store.transaction() as tx:
+        row = v2.get_version(tx, in_place.version_id)
+        assert {hold.hold_id for hold in v2.live_holds(tx, in_place.version_id)} == claim.hold_ids
+    assert row is not None and row.kept_at is None and row.delete_marked_at is not None
+    keeping.release(store, version_id=in_place.version_id, holder=holder)
+    with pytest.raises(keeping.KeepUnfinished):
+        keeping.keep_in_place(store, claim=claim)
+    with store.transaction() as tx:
+        assert v2.get_version(tx, in_place.version_id).kept_at is None
+
+
 def test_a_keep_in_place_charges_none_of_its_holders(store, working, copies):
-    """`keep_in_place`, which the pin migration and cited frames run, places `hold` rows that
+    """An in-place keep, which the pin migration and cited frames run, places `hold` rows that
     paid nothing and so carry no charge, and a later paying holder of the kept version pays
     nothing either."""
     published = _publish(store, working)
     in_place = dataclasses.replace(published, version_id="cv_" + "9" * 32)
 
-    kept = keeping.keep_in_place(
+    claim = keeping.claim_in_place(
         store,
         version=in_place,
         holders=[Holder(kind="pin", id="migrated"), Holder(kind="component", id="cmp_cited")],
     )
+    kept = keeping.keep_in_place(store, claim=claim)
     keeping.keep(
         store, copies, version_id=in_place.version_id, holder=_HOLDER, spend=_keep_spend(store)
     )

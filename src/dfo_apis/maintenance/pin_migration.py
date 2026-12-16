@@ -3,9 +3,10 @@ once, when Presentation switches to v2 ids and stops writing v1 pins.
 
 A pin is a version record's set of live `artifact_reference` rows of kind `pin` (the datasets
 pin door's) or `presentation_draft` (a Presentation component's, whose principal is
-`presentation:<component_id>`). Each pinned version gets, in one transaction
-(`keeping.keep_in_place`), a v2 version row kept in place with a file job for its xlsx and
-its bundle, a `hold` row for each holder that made a pin, `pin` with the reference's
+`presentation:<component_id>`). Each pinned version gets, through an in-place keep
+(`keeping.claim_in_place`, then `keeping.keep_in_place`), a v2 version row kept in place with a
+file job for its xlsx and its bundle, a `hold` row for each holder that made a pin, `pin` with
+the reference's
 principal or `component` with the component id, and a `pinned_version_map` row with support
 `rows_equal` from the v1 pair (old dataset, old `cv_`) to the kept one, which `/v2` answers
 with a `308` (`dfo_apis.v2.known.resolve_version`). Two v1 datasets with the same rows share
@@ -18,8 +19,8 @@ canonical frame's rows (`dfo_frame_grammar.frame_sha256`). The old `cv_` must be
 that hash (`mint_content_version`), so the bytes are the rows the old id names. Its files are
 the canonical Parquet and the CSV of those rows, written by the writers a v2 build uses
 (`files.encode_version_files`) to the pinned bucket under `{cv}/kept/` (`files.kept_prefix`),
-create-only, before the rows; an object an earlier run placed there with the same bytes is
-kept. No graph is read, so the CSV's enrichment columns are empty (`files.NO_ENRICHMENT`). The
+create-only, after the claim's `hold` rows commit and before `kept_at` is set; an object an
+earlier run placed there with the same bytes is kept. No graph is read, so the CSV's enrichment columns are empty (`files.NO_ENRICHMENT`). The
 v1 pinned object and its `artifact_location` row stay with v1. Its facts are those the pinned rows and the v1 record
 give without a graph read: `rows_sha256`, `coverage`, `series` (each labelled by its node ids),
 `series_total`, `citation`, `dimensions` and `warnings`. Its `manifest` is the v1 record's
@@ -29,7 +30,7 @@ facts, its `built_at`, `read_at` and `release_read_at` the record's `prepared_at
 (`publication.publish_version`). A v2 version of the same `cv_` built already keeps its
 files through `keeping.keep`. The pair's map row precedes every keep (`map_pair`). A built version past its
 expiry, or whose objects have gone, takes the proven files in place of its build
-(`keeping.keep_in_place`), so it does not block the pin.
+(`keeping.claim_in_place`), so it does not block the pin.
 
 After the run the two ledgers have the same rows. A Presentation component's v1 release of a
 pin ends the component's `hold` row on the kept version too, through the pair's map row
@@ -661,9 +662,10 @@ def keep_planned(
     many `hold` rows the keep placed. The pinned map row of the pair is written first
     (`map_pair`), before any registration, hold or object of the keep, so a takedown that
     commits at any point of the keep finds the row and revokes the pair, and one that
-    committed before is read there. A version kept in place gets its files in the pinned
-    bucket from `place_files` before its rows, through the grant the registration of their
-    names gives (`write_grants.register`). A built version of the same `cv_` is kept from
+    committed before is read there. A version kept in place is claimed first
+    (`keeping.claim_in_place`), then gets its files in the pinned bucket from `place_files`,
+    through the grant the registration of their names gives (`write_grants.register`), and is
+    marked kept last (`keeping.keep_in_place`). A built version of the same `cv_` is kept from
     its files through `keeping.keep`. A built version past its expiry, or one whose objects the
     keep finds gone, is kept in place from the proven files instead (`keeping.keep_in_place`),
     and a dry run judges it the same way.
@@ -787,14 +789,21 @@ def _keep_in_place(
     place_files: Callable[[WriteGrant], None] | None,
     lost: Mapping[FileFormat, RecordedFile] | None = None,
 ) -> int:
-    """Register `planned`'s file names in the pinned tier, place its files, then keep it in
-    place (`keeping.keep_in_place`), and return how many `hold` rows the keep placed.
+    """Claim `planned` (`keeping.claim_in_place`), register its file names in the pinned tier,
+    place its files, then keep it in place (`keeping.keep_in_place`), and return how many
+    `hold` rows the keep placed. The claim's `hold` rows commit before any file is placed, so
+    the delete of the version's pinned prefix waits for them to end. A placement that fails for
+    good ends the `hold` rows the claim placed (`keeping.end_claim`); one interrupted otherwise
+    leaves them for a rerun, which claims and places again.
 
     Raises:
-        keeping.VersionWithdrawn: The registration met the version's withdrawal, or a
-            placement found a name taken and the version is withdrawn: a takedown's tombstone
-            took it.
+        keeping.VersionWithdrawn: The claim or the registration met the version's withdrawal,
+            or a placement found a name taken and the version is withdrawn: a takedown's
+            tombstone took it.
     """
+    claim = keeping.claim_in_place(
+        store, version=planned.version, holders=planned.holders, lost=lost
+    )
     if place_files is not None:
         version = planned.version
         names = [recorded.object_name for recorded in version.files.values()]
@@ -809,17 +818,12 @@ def _keep_in_place(
         except KeptFileDiffers:
             withdrawal = fenced_withdrawal(store, version.version_id)
             if withdrawal is None:
+                keeping.end_claim(store, claim)
                 raise
             raise keeping.VersionWithdrawn(
                 version.version_id, withdrawal.replaced_by, reason=withdrawal.reason
             ) from None
-    kept = keeping.keep_in_place(
-        store,
-        version=planned.version,
-        holders=planned.holders,
-        mapping=planned.mapping,
-        lost=lost,
-    )
+    kept = keeping.keep_in_place(store, claim=claim, mapping=planned.mapping)
     return kept.placed
 
 

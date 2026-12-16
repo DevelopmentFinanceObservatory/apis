@@ -18,7 +18,7 @@ them.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal, NamedTuple, cast
@@ -1023,7 +1023,13 @@ def mark_kept(tx: Transaction, version_id: str) -> bool:
     `delete_marked_at`, since its pinned objects are wanted again, and, while the version has a
     live `hold` row, clear its `expires_at` and `released_at`. Return whether the version
     exists. The caller locks the version row first (`lock_version`), so the `hold` check reads
-    after every release that committed before the lock."""
+    after every release that committed before the lock.
+
+    `kept_at` says every file a read needs is in the pinned bucket and no delete of the
+    version's pinned prefix has started since. The caller sets it only after it verified or
+    wrote each file while a live `hold` row of the version stood, which no delete passes
+    (`_DELETABLE`), and the delete clears it in a transaction that commits before its first
+    object delete (`unkeep_for_delete`)."""
     row = tx.fetch_one(
         "UPDATE datasets.v2_version v SET kept_at = COALESCE(v.kept_at, now()), "
         "delete_marked_at = NULL, "
@@ -1063,13 +1069,45 @@ def release_unkept_holds(tx: Transaction, version_id: str) -> int:
     return _end_holds(tx, "h.version_id = %s AND v.kept_at IS NULL", (version_id,))
 
 
+def claim_unkept(tx: Transaction, version_id: str) -> bool:
+    """Record an in-place claim on the version (`keeping.claim_in_place`): clear its `kept_at`,
+    since its pinned files are not yet verified, set `delete_marked_at` to now unless it has
+    one, and bring an `expires_at` that is later or absent back to now, so the row is unkept,
+    marked and expired until the claim's placement sets `kept_at` (`mark_kept`). A claim that
+    dies leaves its `hold` rows, which keep every delete off the prefix, and once they end the
+    second expiry pass deletes what the placement wrote. A cited row keeps no `expires_at`.
+    Return whether the version exists. The caller locks the version row first."""
+    row = tx.fetch_one(
+        "UPDATE datasets.v2_version SET kept_at = NULL, "
+        "delete_marked_at = COALESCE(delete_marked_at, now()), "
+        "expires_at = CASE WHEN cited_at IS NULL "
+        "THEN LEAST(COALESCE(expires_at, now()), now()) END "
+        "WHERE id = %s RETURNING id",
+        (version_id,),
+    )
+    return row is not None
+
+
+def release_holds(tx: Transaction, hold_ids: Collection[int]) -> int:
+    """End the live `hold` rows among `hold_ids`, refunding the charge of each on a version
+    with no `kept_at` (`_end_holds`), and return how many. The caller locks the version row
+    first (`lock_version`)."""
+    if not hold_ids:
+        return 0
+    return _end_holds(tx, "h.id = ANY(%s)", (sorted(hold_ids),))
+
+
 def unkept_versions(tx: Transaction, *, older_than: timedelta, limit: int) -> list[str]:
     """Up to `limit` versions with no `kept_at` and no withdrawal that have a live `hold` row placed
-    more than `older_than` ago, the oldest such `hold` row first."""
+    more than `older_than` ago, the oldest such `hold` row first. A row past its `expires_at`
+    is an in-place claim (`claim_unkept`), since `keeping.keep` refuses an unkept row past it:
+    its files come from the claimer, not the working bucket, so it is left to the claimer and
+    to a rerun of the command that claimed it."""
     rows = tx.fetch_all(
         "SELECT h.version_id FROM datasets.hold h "
         "JOIN datasets.v2_version v ON v.id = h.version_id "
         "WHERE h.released_at IS NULL AND v.kept_at IS NULL AND h.created_at < now() - %s::interval "
+        "AND (v.expires_at IS NULL OR v.expires_at > now()) "
         "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id) "
         "GROUP BY h.version_id ORDER BY min(h.created_at), h.version_id LIMIT %s",
         (older_than, limit),
@@ -1135,9 +1173,12 @@ def mark_expired_kept(tx: Transaction, *, limit: int) -> list[str]:
 
 # A marked version whose pinned objects may go: marked at least the given interval ago, not
 # cited, not withdrawn, with no live `hold` and no live v1 reference (`_V1_REFERENCED`). A keep
-# clears the mark (`mark_kept`), so a keep placed after the mark wins. A withdrawal voids a mark
-# made before it: the pinned names of a withdrawn version have its tombstones, and a delete would
-# let a create-only write still in flight land under the withdrawn `cv_`.
+# clears the mark (`mark_kept`), so a keep placed after the mark wins, and a live `hold` keeps
+# the prefix while a keep or an in-place claim writes under it. The delete reads it twice under
+# the version's row lock: before it clears `kept_at`, and again before its first object delete.
+# A withdrawal voids a mark made before it: the pinned names of a withdrawn version have its
+# tombstones, and a delete would let a create-only write still in flight land under the
+# withdrawn `cv_`.
 _DELETABLE = (
     f"v.delete_marked_at <= now() - %s::interval AND v.cited_at IS NULL AND NOT {_LIVE_HOLD} "
     f"AND NOT {_WITHDRAWN} AND NOT {_V1_REFERENCED}"
@@ -1166,10 +1207,23 @@ def still_deletable(tx: Transaction, version_id: str, *, marked_before: timedelt
     return row is not None
 
 
+def unkeep_for_delete(tx: Transaction, version_id: str) -> bool:
+    """Clear the version's `kept_at` before the delete of its pinned objects starts, in a
+    transaction of its own that commits first, so a delete that dies part way leaves an unkept
+    marked row, which no read takes from the pinned bucket and the next run deletes, and never
+    a kept row over missing objects. The mark stays. Return whether the version exists. The
+    caller locks the version row first and reads `_DELETABLE` under the lock."""
+    row = tx.fetch_one(
+        "UPDATE datasets.v2_version SET kept_at = NULL WHERE id = %s RETURNING id",
+        (version_id,),
+    )
+    return row is not None
+
+
 def end_pinned(tx: Transaction, version_id: str) -> bool:
-    """Record that the version's pinned objects are deleted: clear its `kept_at` and
-    `delete_marked_at`, so its row stays as an unkept version's does. Return whether the
-    version exists. The caller locks the version row first."""
+    """Record that the version's pinned objects are deleted: clear its `delete_marked_at`, so
+    its row stays as an unkept version's does (`unkeep_for_delete` cleared its `kept_at`).
+    Return whether the version exists. The caller locks the version row first."""
     row = tx.fetch_one(
         "UPDATE datasets.v2_version SET kept_at = NULL, delete_marked_at = NULL "
         "WHERE id = %s RETURNING id",
