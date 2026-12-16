@@ -26,6 +26,7 @@ from typing import Any
 
 from dfo_data_tools.indexes.code_index.model.declarations import CODE_SYSTEMS
 from search.eval.cases import Case
+from search.eval.checks import answer_view
 from search.eval.checks.base import (
     NA,
     PASS,
@@ -72,13 +73,13 @@ def _spec_refs(spec: SpecView, ctx: ScoreContext) -> Iterator[tuple[str | None, 
     slot_at = f"{resolved_at}.slots[]"
     for i, slot in enumerate(spec.read("resolved.slots", ctx) or []):
         binding = f"{resolved}/slots/{i}/binding"
-        declared = _DECLARED_PARENTS.get(read_path(slot, "key.property.ref", ctx, at=slot_at))
-        values = read_path(slot, "binding.values", ctx, at=slot_at) or []
+        declared = _DECLARED_PARENTS.get(answer_view.key_property_ref(slot, ctx, at=slot_at))
+        values = answer_view.binding_values(slot, ctx, at=slot_at) or []
         bound = [
-            (read_path(slot, "binding.value.ref.ref", ctx, at=slot_at), f"{binding}/value/ref/ref"),
+            (answer_view.binding_value_ref_ref(slot, ctx, at=slot_at), f"{binding}/value/ref/ref"),
             *(
                 (
-                    read_path(value, "ref.ref", ctx, at=f"{slot_at}.binding.values[]"),
+                    answer_view.ref_ref(value, ctx, at=f"{slot_at}.binding.values[]"),
                     f"{binding}/values/{j}/ref/ref",
                 )
                 for j, value in enumerate(values)

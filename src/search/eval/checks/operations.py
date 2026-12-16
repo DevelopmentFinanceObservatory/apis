@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from search.eval.cases import StatusExpect
+from search.eval.checks import answer_view
 from search.eval.checks.base import (
     NA,
     PASS,
@@ -34,7 +35,7 @@ def operations(
     if expected is None:
         return NA
     at = f"{PartView.path}.operations[]"
-    ops = read_path(part.body, "operations", ctx, at=PartView.path) or []
+    ops = answer_view.operations(part.body, ctx, at=PartView.path) or []
     got = [{f: read_path(op, f, ctx, at=at) for f in _FIELDS} for op in ops]
     want = [
         op.model_dump(include={"verb"} | (op.model_fields_set & set(_FIELDS))) for op in expected

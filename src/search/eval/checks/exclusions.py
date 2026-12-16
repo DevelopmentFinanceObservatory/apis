@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from search.eval.cases import StatusExpect
+from search.eval.checks import answer_view
 from search.eval.checks.base import (
     NA,
     PASS,
@@ -23,7 +24,6 @@ from search.eval.checks.base import (
     Result,
     ScoreContext,
     fail,
-    read_path,
     register_part,
     unconfirmed,
     unverifiable,
@@ -34,16 +34,16 @@ _PARAMS = ("organisations", "roles", "evidence")
 
 def _left_out(part: PartView, ctx: ScoreContext) -> set[str]:
     """The references the part leaves out."""
-    asked = read_path(part.body, "asked", ctx, at=PartView.path) or {}
-    datasets = set(read_path(asked, "excluded_datasets", ctx, at=f"{PartView.path}.asked") or [])
-    restatement = read_path(part.body, "restatement", ctx, at=PartView.path) or {}
+    asked = answer_view.asked(part.body, ctx, at=PartView.path) or {}
+    datasets = set(answer_view.excluded_datasets(asked, ctx, at=f"{PartView.path}.asked") or [])
+    restatement = answer_view.restatement(part.body, ctx, at=PartView.path) or {}
     at = f"{PartView.path}.restatement.sources[]"
-    mentions = read_path(restatement, "sources", ctx, at=f"{PartView.path}.restatement") or []
+    mentions = answer_view.sources(restatement, ctx, at=f"{PartView.path}.restatement") or []
     return datasets | {
         ref
         for mention in mentions
-        if read_path(mention, "polarity", ctx, at=at) == "exclude"
-        and (ref := read_path(mention, "ref", ctx, at=at)) is not None
+        if answer_view.polarity(mention, ctx, at=at) == "exclude"
+        and (ref := answer_view.ref(mention, ctx, at=at)) is not None
     }
 
 
@@ -51,10 +51,10 @@ def _organisation_warnings(part: PartView, ctx: ScoreContext) -> list[dict[str, 
     """The params of the part's warnings that name an excluded organisation as a party."""
     at = f"{PartView.path}.warnings[]"
     found: list[dict[str, Any]] = []
-    for warning in read_path(part.body, "warnings", ctx, at=PartView.path) or []:
-        params = read_path(warning, "params", ctx, at=at)
+    for warning in answer_view.warnings(part.body, ctx, at=PartView.path) or []:
+        params = answer_view.params(warning, ctx, at=at)
         if (
-            read_path(warning, "code", ctx, at=at) == "query_qualifier_dropped"
+            answer_view.code(warning, ctx, at=at) == "query_qualifier_dropped"
             and isinstance(params, Mapping)
             and "organisations" in params
         ):
@@ -66,9 +66,9 @@ def _not_applied(part: PartView, ctx: ScoreContext) -> list[Any]:
     """The phrases the part's `measure_not_applied` departures quote, in order."""
     at = f"{PartView.path}.departures[]"
     return [
-        read_path(departure, "asked", ctx, at=at)
-        for departure in read_path(part.body, "departures", ctx, at=PartView.path) or []
-        if read_path(departure, "code", ctx, at=at) == "measure_not_applied"
+        answer_view.asked(departure, ctx, at=at)
+        for departure in answer_view.departures(part.body, ctx, at=PartView.path) or []
+        if answer_view.code(departure, ctx, at=at) == "measure_not_applied"
     ]
 
 

@@ -12,6 +12,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from search.eval.checks import answer_view
 from search.eval.checks.base import PartView, ScoreContext, join, read_path, response_parts
 
 
@@ -35,13 +36,13 @@ def part_specs(part: PartView, ctx: ScoreContext, *, twins: bool = True) -> Iter
         case "definite":
             found.append(_view(at, pointer, "spec", part.body, ctx))
         case "candidates":
-            specs = read_path(part.body, "candidates.specs", ctx, at=at) or []
+            specs = answer_view.candidates_specs(part.body, ctx, at=at) or []
             found.extend(
                 SpecView(join(at, "candidates.specs[]"), f"{pointer}/candidates/specs/{i}", spec)
                 for i, spec in enumerate(specs)
             )
         case "no_data":
-            nearest = read_path(part.body, "no_data.nearest_real", ctx, at=at) or []
+            nearest = answer_view.no_data_nearest_real(part.body, ctx, at=at) or []
             found.extend(
                 SpecView(
                     join(at, "no_data.nearest_real[]"), f"{pointer}/no_data/nearest_real/{i}", s
