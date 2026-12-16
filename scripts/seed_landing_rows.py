@@ -113,7 +113,7 @@ def _seed_versions(tx: Transaction) -> None:
         tx,
         dataset_id=_DATASET,
         version_id=_VERSION,
-        observation=v2.Observation(release_read_at=_T0, read_at=_T0),
+        observation=v2.Observation(activation=1, release_read_at=_T0, read_at=_T0),
         sources=_SOURCES,
     )
     assert v2.insert_hold(tx, version_id=_VERSION, holder_kind="component", holder_id="seed")

@@ -92,7 +92,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import (
     run_build_job,
     tree_estimate,
 )
-from dfo_apis.datasets.serving.builds.build import build_charge, release_read_time
+from dfo_apis.datasets.serving.builds.build import build_charge
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
 )
@@ -533,7 +533,7 @@ def serving_release(runtime: DatasetsRuntime) -> ServingRelease:
     transaction has a connection checked out. The revision reads the release object alone."""
     with runtime.request_scope():
         release = current_release()
-        return ServingRelease(read_at=release_read_time(release), revision=release.source_revision)
+        return ServingRelease.of(release)
 
 
 async def request_version(

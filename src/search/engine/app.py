@@ -157,6 +157,7 @@ from dfo_data_tools.materialise.reads import place_scope
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.provider import GraphGeneration
 from dfo_data_tools.platform.generation.shared import acquire_shared as acquire_shared_generation
 from dfo_data_tools.platform.generation.shared import release_shared as release_shared_generation
 from dfo_data_tools.platform.memo import memo_enabled
@@ -933,8 +934,17 @@ def _register(
     *,
     stats: Callable[[], Mapping[str, int]],
     clear: Callable[[], None],
+    after_release_serve: bool = False,
 ) -> None:
-    registrations.callback(generation.register(name, stats=stats, clear=clear).close)
+    """Register a cache with `generation`. `after_release_serve` marks a clear that starts a
+    reload binding the served release, which a provider following the release runs once the
+    new release serves (`GraphGeneration.register`)."""
+    handle = (
+        generation.register(name, stats=stats, clear=clear, after_release_serve=True)
+        if after_release_serve and isinstance(generation, GraphGeneration)
+        else generation.register(name, stats=stats, clear=clear)
+    )
+    registrations.callback(handle.close)
 
 
 def _build_response_cache(
@@ -1395,6 +1405,7 @@ def _start_conversion_catalogue_load(
         "search.conversion_catalogue",
         stats=service.stats,
         clear=service.reload_in_background,
+        after_release_serve=True,
     )
     service.start(load)
     return service

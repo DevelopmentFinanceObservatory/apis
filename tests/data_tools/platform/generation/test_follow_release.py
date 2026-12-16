@@ -167,3 +167,35 @@ def test_the_setting_alone_decides_whether_the_token_follows_the_release(
     assert followed.mixer_token() == "rev-fixed"
     with pytest.raises(ValueError, match="DFO_GRAPH_GENERATION_FOLLOWS_RELEASE"):
         build_from_env(catalogue=catalogue)
+
+
+@pytest.mark.unbound_release
+@pytest.mark.parametrize("after_release_serve", [True, False], ids=["reload", "evict"])
+def test_a_reload_registered_after_release_serve_reads_the_new_release(
+    tmp_path: Path, after_release_serve: bool
+) -> None:
+    """A clear that starts a reload binding the served release, as the conversion catalogue's
+    does, runs once the new release serves, so it reads that release. A plain clear, such as
+    Graph's staged cache eviction, still runs before the flip."""
+    root = (tmp_path / "releases").as_uri()
+    build_test_release(root, tables=sample_tables(), dc_serving_revision="rev-a")
+    release_clock = _Clock()
+    releases = ReleaseService(
+        uri=root, local_dir=tmp_path / "local", recheck_seconds=_RECHECK, clock=release_clock
+    )
+    generation = GraphGeneration(
+        source=None, catalogue=FakeCatalogueBuilds("build-a"), release=ServedRevisions(releases)
+    )
+    captured: list[str] = []
+    generation.register(
+        "cache",
+        stats=dict,
+        clear=lambda: captured.append(releases.snapshot().manifest.dc_serving_revision),
+        after_release_serve=after_release_serve,
+    )
+
+    build_test_release(root, tables=sample_tables(), dc_serving_revision="rev-b")
+    _recheck(releases, release_clock)
+
+    assert captured == (["rev-b"] if after_release_serve else ["rev-a"])
+    generation.close()

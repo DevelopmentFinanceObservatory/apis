@@ -1105,7 +1105,12 @@ def test_a_release_that_left_the_rows_unchanged_rebuilds_once_then_serves(
         "SELECT known_by, revision FROM datasets.version_source WHERE version_id = %s", cv
     ) == [("release", first.imported_data)]
     later = release_read_time(first) + timedelta(days=1)
-    second = release_with(read_timestamp=later.isoformat(), import_execution_id="exec-2")
+    assert first.activation is not None
+    second = release_with(
+        read_timestamp=later.isoformat(),
+        import_execution_id="exec-2",
+        activation=first.activation + 1,
+    )
     assert second.imported_data != first.imported_data
 
     with bound_release(second):

@@ -9,6 +9,7 @@ from dfo_apis.stores.database.v2_versions import Dataset, VersionSource
 
 _READ = datetime(2026, 12, 1, tzinfo=UTC)
 _RELEASE = _READ - timedelta(hours=1)
+_ACTIVATION = 1_000
 _DFO = VersionSource(source="dfo/crs", revision="crs-1", known_by="release")
 _DAC1 = VersionSource(source="dfo/dac1", revision="dac1-1", known_by="release")
 _DATED = VersionSource(source="dc/wdi", revision="2026-11-30", known_by="refresh_date")
@@ -18,7 +19,12 @@ _CRS_MOVED = {**_SAME, "dfo/crs": "crs-2"}
 _DAC1_MOVED = {**_SAME, "dfo/dac1": "dac1-2"}
 
 
-def _dataset(*, stale_at: datetime | None = None, observed: bool = True) -> Dataset:
+def _dataset(
+    *,
+    stale_at: datetime | None = None,
+    observed: bool = True,
+    activation_read_at: datetime | None = _READ,
+) -> Dataset:
     return Dataset(
         dataset_id="spec_" + "a" * 32,
         identity_version="2",
@@ -30,12 +36,17 @@ def _dataset(*, stale_at: datetime | None = None, observed: bool = True) -> Data
         stale_at=stale_at,
         created_at=_READ,
         head_sources_read_at=_READ if observed else None,
+        head_activation=_ACTIVATION if observed and activation_read_at is not None else None,
+        head_activation_read_at=activation_read_at if observed else None,
     )
 
 
 _FRESH = _dataset()
 _MARKED = _dataset(stale_at=_READ)
 _UNOBSERVED = _dataset(observed=False)
+# A writer without the activation columns moved the head after the observation that recorded one.
+_UNPAIRED = _dataset(activation_read_at=_READ - timedelta(minutes=1))
+_NO_ACTIVATION = _dataset(activation_read_at=None)
 _DFO_WINDOW = StaleReason.DFO_WINDOW
 _BASE_WINDOW = StaleReason.BASE_WINDOW
 _ON_RELEASE = StaleReason.RELEASE
@@ -44,11 +55,11 @@ _DAY = timedelta(days=1)
 
 
 def _serving(
-    revisions: dict[str, str] | None, *, read_at: datetime = _READ
+    revisions: dict[str, str] | None, *, activation: int | None = _ACTIVATION + 1
 ) -> ServingRelease | None:
-    """The serving release giving each source its revision in `revisions`, read after the head's
-    release unless `read_at` says otherwise."""
-    return None if revisions is None else ServingRelease(read_at, revisions.__getitem__)
+    """The serving release giving each source its revision in `revisions`, activated after the
+    head's release unless `activation` says otherwise."""
+    return None if revisions is None else ServingRelease(activation, revisions.__getitem__)
 
 
 @pytest.mark.parametrize(
@@ -65,18 +76,26 @@ def _serving(
         pytest.param(
             _FRESH,
             (_DFO,),
-            _serving(_CRS_MOVED, read_at=_RELEASE - _HOUR),
+            _serving(_CRS_MOVED, activation=_ACTIVATION - 1),
             _HOUR,
             None,
-            id="dfo-earlier-release",
+            id="dfo-earlier-activation",
         ),
         pytest.param(
             _FRESH,
             (_DFO,),
-            _serving(_CRS_MOVED, read_at=_RELEASE),
+            _serving(_CRS_MOVED, activation=_ACTIVATION),
             _HOUR,
             None,
-            id="dfo-same-release-read",
+            id="dfo-same-activation",
+        ),
+        pytest.param(
+            _FRESH,
+            (_DFO,),
+            _serving(_CRS_MOVED, activation=None),
+            _HOUR,
+            None,
+            id="dfo-serving-no-activation",
         ),
         pytest.param(
             _FRESH, (_DFO, _DAC1), _serving(_DAC1_MOVED), _HOUR, _ON_RELEASE, id="dfo-one-of-two"
@@ -108,6 +127,17 @@ def _serving(
         ),
         pytest.param(
             _FRESH, None, _serving(_SAME), _HOUR, StaleReason.UNOBSERVED, id="sources-unrecorded"
+        ),
+        pytest.param(
+            _UNPAIRED, (_DFO,), _serving(_SAME), _HOUR, StaleReason.UNOBSERVED, id="unpaired"
+        ),
+        pytest.param(
+            _NO_ACTIVATION,
+            (_DFO,),
+            _serving(_SAME),
+            _HOUR,
+            StaleReason.UNOBSERVED,
+            id="no-activation",
         ),
     ],
 )

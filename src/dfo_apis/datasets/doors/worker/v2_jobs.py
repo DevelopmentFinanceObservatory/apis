@@ -116,7 +116,6 @@ from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
     JobProgress,
     build_and_publish,
-    release_read_time,
     under_recorded_periods,
     under_recorded_window,
 )
@@ -677,7 +676,7 @@ def _followed_version(
     services: BuildServices,
 ) -> InputVersion:
     release = current_release()
-    serving = ServingRelease(read_at=release_read_time(release), revision=release.source_revision)
+    serving = ServingRelease.of(release)
     with services.store.transaction() as tx:
         head = v2_versions.get_head(tx, dataset_id)
         now = v2_versions.database_now(tx)
