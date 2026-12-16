@@ -51,7 +51,8 @@ id the resolver gives, depth, the canonicaliser and the roll-up rule. It then st
 as a new definition is stored. A restore of a derived definition runs the same checks on the
 definition as written (`derive.check_restored`). The store locks each input's row, so an input
 the daily delete removes after those checks answers `404 dataset_unknown` at the input
-(`registry.InputMissing`).
+(`registry.InputMissing`), and a fixed input withdrawn after them, itself or through its input
+lineage, answers the `410` the checks give it at its `version` (`registry.InputWithdrawn`).
 """
 
 from __future__ import annotations
@@ -66,7 +67,7 @@ from fastapi import APIRouter, Depends, Request, Response
 
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.specs.definition import engine_definition
-from dfo_apis.stores.specs.registry import InputMissing, V2Stored
+from dfo_apis.stores.specs.registry import InputMissing, InputWithdrawn, V2Stored
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize, prepare_definition
 from dfo_apis.v2.builds import serving_release, store_definition
@@ -80,6 +81,7 @@ from dfo_apis.v2.known import DatasetMoved, registered_dataset, resolve_dataset
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.rates import RateClass
 from dfo_apis.v2.runtime import DatasetsRuntime, RuntimeCell
+from dfo_apis.v2.versions import withdrawal_problem
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _OPS_ID = r"^ops_[0-9a-f]{32}$"
@@ -126,6 +128,11 @@ def definitions_router(cell: RuntimeCell) -> APIRouter:
             dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
         try:
             stored = store_definition(runtime, dataset_id=dataset_id, canonical=canonical)
+        except InputWithdrawn as withdrawn:
+            with runtime.store.transaction() as tx:
+                raise withdrawal_problem(
+                    tx, withdrawn.withdrawal, pointer=f"{inputs_at}/inputs/{withdrawn.name}/version"
+                ) from None
         except InputMissing as missing:
             raise _input_missing(missing, canonical=canonical, at=inputs_at) from None
         serving = serving_release(runtime)

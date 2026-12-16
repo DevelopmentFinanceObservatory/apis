@@ -18,6 +18,8 @@ from dfo_apis.datasets.serving.builds.files import (
     ENRICHMENT_SLICE_ROWS,
     CsvEnrichment,
     attempt_names,
+    codebook,
+    read_codebook,
     write_version_files,
 )
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
@@ -212,6 +214,23 @@ class TestUnitLabels:
 
         assert "TonnesOfCarbonDioxide" in refs
         assert entry["unit"] == "Tonnes of CO2"
+
+
+class TestMethodLabels:
+    def test_a_measurement_method_is_read_so_the_codebook_labels_it(self):
+        rows = [
+            ("dcid:SV_A", "country/KEN", "2019", 50.0, "Reported", "USD"),
+            ("dcid:SV_A", "country/KEN", "2020", 60.0, "dcid:Estimated", "USD"),
+        ]
+        chunks = frame_chunks_of(_METHOD_COLUMNS, [rows])
+        fields = {"Reported": {"label": "Reported by the donor"}}
+
+        refs = frame_refs(chunks)
+        stored = read_codebook(codebook(chunks(), fields))
+
+        assert {"Reported", "Estimated"} <= set(refs)
+        labels = {entry.code: entry.label for entry in stored.codes}
+        assert labels["Reported"] == "Reported by the donor"
 
 
 def _csv_and_parquet(fields) -> tuple[list[list[str]], bytes, str]:

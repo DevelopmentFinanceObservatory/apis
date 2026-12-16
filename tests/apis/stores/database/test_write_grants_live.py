@@ -4,7 +4,7 @@ lock, so the names a withdrawn version can have are closed when the withdrawal c
 import os
 import threading
 from collections.abc import Callable, Iterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -106,6 +106,50 @@ def test_a_derived_registration_is_found_by_its_input_and_refused_once_it_is_wit
     assert found == [RegisteredWrite(_DERIVED, "working", derived_name, (_BASE,))]
     assert isinstance(refused, v2.Withdrawal)
     assert refused.version_id == _BASE
+
+
+def test_a_registration_under_a_version_withdrawn_through_its_lineage_is_refused(store):
+    """`_DERIVED` reads `_BASE`, whose withdrawal the takedown walk has not carried to it: a
+    registration under `_DERIVED`, and one naming it as an input, is refused."""
+    dataset = "spec_" + "d" * 32
+    now = datetime.now(UTC)
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.spec_registry "
+            "(spec_id, identity_version, identity_bytes, identity_digest) "
+            "VALUES (%s, 'spec2', %s, '')",
+            (dataset, b"{}"),
+        )
+        assert v2.insert_dataset(tx, dataset_id=dataset, identity_version="spec2")
+        assert v2.insert_version(
+            tx,
+            v2.Version(
+                version_id=_DERIVED,
+                dataset_id=dataset,
+                built_at=now,
+                read_at=now,
+                release="0" * 64,
+                release_read_at=now,
+                facts={},
+                files={},
+                inputs={"x": _BASE},
+                expires_at=now + timedelta(days=30),
+            ),
+        )
+        _withdraw(tx)
+    grandchild = "cv_" + "1" * 32
+    with store.transaction() as tx:
+        own = write_grants.register(tx, _DERIVED, "pinned", [f"{_DERIVED}/kept/data.csv"])
+        derived = write_grants.register(
+            tx, grandchild, "working", [f"{grandchild}/job_3.1/data.csv"], inputs=[_DERIVED]
+        )
+
+    assert isinstance(own, v2.Withdrawal) and isinstance(derived, v2.Withdrawal)
+    assert (own.version_id, own.reason) == (_DERIVED, f"input {_BASE} is withdrawn")
+    assert derived.version_id == _DERIVED
+    with store.transaction() as tx:
+        assert write_grants.registered_writes(tx, _DERIVED) == []
+        assert write_grants.registered_writes(tx, grandchild) == []
 
 
 def test_a_name_outside_the_version_is_not_registered(store):

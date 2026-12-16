@@ -138,8 +138,11 @@ pinned bucket under `{cv}/kept/`, and it is kept as `migrate-pins` would, with t
 a file job for its xlsx and its bundle, a `hold` row for each holder and a `pinned_version_map`
 row, in one transaction. Any other pair with no servable version is imported: its canonical
 Parquet and CSV go to the working bucket under `{cv}/kept/`, and one transaction writes an
-unkept version row expiring in 30 days, its file jobs and a `pinned_version_map` row, so a
-later chart write keeps it. It writes one `datasets_cited_frame_skipped` `WARNING` line per
+unkept version row, its file jobs and a `pinned_version_map` row. Every pair with a servable
+version that is not kept for its citers, an import included, is then kept from its stored
+objects: they are copied to the pinned bucket, and the version takes a `hold` row for each pin
+holder, or for the `pin` holder `cited-frames` when no live holder's pin cites the pair, which
+no door releases. It writes one `datasets_cited_frame_skipped` `WARNING` line per
 pair whose final class fails the gate or whose action was refused, with the action, the class
 and the evidence, then one `datasets_cited_frames_backfilled` line with the count of each
 class and each action. An action that raises is logged and reported as `error` while the run
@@ -151,10 +154,12 @@ read on that bucket.
 `admin cited-frames-gate --ai-bucket BUCKET --conversation-export NAME --sha256 HEX` runs by
 hand after `admin backfill-cited-frames`, before the cutover (`dfo_apis.maintenance.cited_gate`).
 It writes nothing. It refuses the export as the backfill does, then classes every pair of live
-pins, live references and the export: `kept`, `imported` or `v2_version` pass; `derived_frame`,
-`revoked`, `dataset_unmapped` and `holder_gone` are excluded by rule, and so are
-`requested_only`, `never_served` and `aged_out` when only the export lists the pair. Any other
-class fails. It writes one `datasets_cited_frame_failing` `WARNING`
+pins, live references and the export: only `kept` passes, a kept version with a live `hold`
+row of each holder its citers need, no withdrawal, and its Parquet, CSV and codebook in the
+pinned bucket; `derived_frame`, `revoked`, `dataset_unmapped` and `holder_gone` are excluded by
+rule, and so are `requested_only`, `never_served` and `aged_out` when only the export lists the
+pair, `aged_out` only when `BUCKET` has no frame of it either. Any other class fails, `imported`,
+`v2_version` and `kept_unheld` among them until the backfill keeps the pair. It writes one `datasets_cited_frame_failing` `WARNING`
 line per failing pair, then one `datasets_cited_frames_gate` line with the count of each class
 and the passed, excluded and failed totals. It exits 1 when an input cannot be read, or when any
 pair fails or could not be judged, and 0 only with every pair passing or excluded. It reads the
@@ -169,20 +174,33 @@ deletes nothing.
 `recover` finishes the keeps of v2 versions (`dfo_apis.datasets.serving.builds.keeping`): each
 version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no `kept_at` has
 its files copied to the pinned bucket and `kept_at` set, up to `keeping.RECOVER_BATCH` versions a
-run. A version whose working object has gone ends its `hold` rows. It then owns the file jobs
-of v2 versions, which no route writes: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed
-xlsx or bundle jobs, each the newest of its file, failed with action `retry` after fewer than
-`jobs.JOB_MAX_ATTEMPTS` attempts, and inserts a job for up to as many files of live versions
-that have no file job, or whose newest job failed with action `retry` at that cap at least
-`jobs.FILE_RESTART_BACKOFF` (a day) ago, and dispatches each. Then it recovers up to `dispatch.RECOVER_JOBS_BATCH`
-v2 jobs (`dispatch.recover_jobs`): a job whose lease lapsed is settled and dispatched again to
-the worker queue, and a queued job whose task create was lost or that was never claimed is
-dispatched again. Every job goes on the queue `dispatch.job_queue` names. v1 operations are
+run. A version whose working object has gone ends its `hold` rows. It then recovers v2 jobs
+(`dispatch.recover_jobs`) within one budget, `dispatch.RECOVER_JOBS_BUDGET` (two minutes), in
+this order. First, up to `dispatch.RECOVER_JOBS_BATCH` jobs whose lease lapsed or whose task
+create was lost: a lapsed job is settled and dispatched again, and a lost create is dispatched
+again under the same name. Second, up to as many queued jobs left unclaimed for
+`jobs.QUEUED_REDISPATCH_AFTER` (10 minutes), least recently asked first: it asks the queue
+for each job's task, and only a task found gone moves its job to a new submission that is
+dispatched. A lookup moves only the job's `updated_at`, so the next run starts with the jobs
+this one did not reach, and the operation deadline keeps counting from the dispatch. A queue
+that denies a lookup is asked nothing more in the run, goes on one
+`datasets_task_lookups_denied` `ERROR` line, and fails the run, so a missing grant fails
+loudly whatever the other lookups answered. Other failed lookups fail it, on
+one `datasets_task_lookups_failed` `ERROR` line, only when every lookup of the run failed;
+otherwise each is a warning. Reads and joins never look a task up, so this run is what
+recovers a lost task. The first two steps leave a quarter of the budget
+(`dispatch.RECOVER_FILE_JOBS_SHARE`) to the third. Third, the file jobs of v2 versions: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed xlsx or bundle jobs, each
+the newest of its file, failed with action `retry` after fewer than `jobs.JOB_MAX_ATTEMPTS`
+attempts, and inserts a job for up to as many files of live versions that have no file job, or
+whose newest job failed with action `retry` at that cap at least `jobs.FILE_RESTART_BACKOFF` (a
+day) ago, and dispatches each. Once less than a second of the budget is left it starts no further
+call, counts the file jobs it did not dispatch as skipped, and leaves the rest to the next run. Every job goes on the queue `dispatch.job_queue` names. v1 operations are
 left alone. It reads the worker queue from `DFO_TASKS_QUEUE`, `DFO_WORKER_URL` and
 `DFO_WORKER_INVOKER_SERVICE_ACCOUNT`, and the background queue from the optional
-`DFO_TASKS_BACKGROUND_QUEUE`. It writes one `datasets_recovered` line with the finished,
-expired and failed keeps, the dispatched, failed and undispatched jobs, and the restarted and
-inserted file jobs. It then completes any takedown cut short: each version with a row derived from a withdrawn
+`DFO_TASKS_BACKGROUND_QUEUE`; looking up tasks needs `cloudtasks.tasks.get` on both. It writes
+one `datasets_recovered` line with the finished, expired and failed keeps, the dispatched,
+failed and undispatched jobs, the restarted and inserted file jobs, the task lookups made,
+failed and denied, and whether the budget cut the run short. It then completes any takedown cut short: each version with a row derived from a withdrawn
 version that has no withdrawal is withdrawn as `admin takedown` would, with `withdrawn_by`
 `recover` and a reason naming the input, and named on one `datasets_withdrawals_completed`
 `WARNING` line with its input, the datasets it marked stale and the v1 pairs it revoked
@@ -969,8 +987,8 @@ from dfo_apis.maintenance.recipes.upgrades import diff_recipes, record_recipe_go
 from dfo_apis.maintenance.references import (
     FrameReferenceDisposition,
     list_frame_references,
+    reference_citers,
     reference_gate,
-    reference_pairs,
     take_down_share,
 )
 from dfo_apis.maintenance.render_ahead import render_ahead_command
@@ -1045,7 +1063,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     ).set_defaults(run=delete_expired_pinned_command)
     load_id_map = admin_tasks.add_parser(
         "load-id-map",
-        help="load an identity rehearsal's publishable bare-id mappings into the id map",
+        help="load an identity rehearsal's publishable bare-id mappings into the id map; "
+        "refuses a report proved on another graph release or under other proof checks, and "
+        "exits 1 for an ops_ id whose recipes changed after prove-ops, which a fresh "
+        "prove-ops run settles",
     )
     load_id_map.add_argument("report", type=Path, metavar="pilot-report.json")
     load_id_map.add_argument("snapshot", type=Path, metavar="snapshot.json")
@@ -1067,26 +1088,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     migrate_pins.set_defaults(run=migrate_pins_command)
     cited_frames = admin_tasks.add_parser(
         "backfill-cited-frames",
-        help="keep each cited frame whose pinned copy is lost from ai's copy, with a hold and a "
-        "pinned map row; exit 1 while a cited pair is unresolved",
+        help="keep each cited frame as a held kept version, from its stored objects or ai's "
+        "copy; exit 1 while a cited pair is not kept",
     )
     cited_frames.add_argument("--ai-bucket", required=True, metavar="BUCKET")
     cited_frames.add_argument("--conversation-export", required=True, metavar="NAME")
     cited_frames.add_argument("--sha256", required=True, metavar="HEX")
     cited_frames.add_argument("--dry-run", action="store_true")
     cited_frames.set_defaults(
-        run=functools.partial(backfill_cited_frames_command, inventory=reference_pairs)
+        run=functools.partial(backfill_cited_frames_command, inventory=reference_citers)
     )
     cited_gate = admin_tasks.add_parser(
         "cited-frames-gate",
-        help="check that every pair a pin, a live reference or a conversation cites is kept, "
-        "imported, a v2 version or excluded by rule; exit 1 otherwise; writes nothing",
+        help="check that every pair a pin, a live reference or a conversation cites is a held "
+        "kept version or excluded by rule; exit 1 otherwise; writes nothing",
     )
     cited_gate.add_argument("--ai-bucket", required=True, metavar="BUCKET")
     cited_gate.add_argument("--conversation-export", required=True, metavar="NAME")
     cited_gate.add_argument("--sha256", required=True, metavar="HEX")
     cited_gate.set_defaults(
-        run=functools.partial(cited_frames_gate_command, references=reference_pairs)
+        run=functools.partial(cited_frames_gate_command, references=reference_citers)
     )
     admin_tasks.add_parser(
         "repair-definition-rows",
