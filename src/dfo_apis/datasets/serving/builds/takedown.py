@@ -14,7 +14,7 @@ takedown`), completing a takedown cut short, and proving a version's objects are
    withdrawal commits.
 
    The named version's transaction decides: when the insert wrote nothing, the run
-   goes on only when the stored `replaced_by` equals its, and refuses (`TakedownRefused`)
+   goes on only when the stored `replaced_by` equals the run's, and refuses (`TakedownRefused`)
    naming the stored one otherwise. A concurrent run waits on the locks or the unique key and
    compares against the committed row. The run that inserts the row checks the replacement,
    locked `FOR SHARE`: it must have a version row, no withdrawal, and not be derived from the
