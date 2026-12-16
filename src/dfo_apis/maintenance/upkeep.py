@@ -684,9 +684,10 @@ class IdMapLoad(NamedTuple):
     target, or the registry has other bytes under the target or quarantined it.
     `source_missing` `spec_` ids the registry has no version 1 definition for. `unproven`
     `ops_` ids no stored proof ties to their target (`ops_proofs.insert_proven_mapping`).
-    `skipped_recipes_changed` `ops_` ids skipped, unmapped, because their recipes are not the
-    ones `admin prove-ops` proved for the report. `skipped_held` and `skipped_ambiguous` old ids the reduction dropped for a reference that
-    is not `publishable` or for naming more than one target."""
+    `skipped_held` and `skipped_ambiguous` old ids the reduction dropped for a reference that
+    is not `publishable` or for naming more than one target. `skipped_recipes_changed` the
+    `ops_` ids left unmapped because their recipes are not the ones `admin prove-ops` proved
+    for the report."""
 
     loaded: int
     already_present: int
@@ -696,7 +697,7 @@ class IdMapLoad(NamedTuple):
     unproven: int
     skipped_held: int
     skipped_ambiguous: int
-    skipped_recipes_changed: int = 0
+    skipped_recipes_changed: tuple[str, ...] = ()
 
 
 class Rehearsal(NamedTuple):
@@ -865,10 +866,10 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
             "conflicting",
             "source_missing",
             "unproven",
-            "recipes_changed",
         ),
         0,
     )
+    recipes_changed: list[str] = []
     registered = 0
     registry = LiveSpecRegistry(store=store)
     for old_id, target in sorted(rehearsal.reduction.mapped.items()):
@@ -876,6 +877,9 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
             with store.transaction() as tx:
                 outcome, stored_now = _load_one(tx, rehearsal, old_id, target)
         except _Refused as refused:
+            if refused.outcome == "recipes_changed":
+                recipes_changed.append(old_id)
+                continue
             counts[refused.outcome] += 1
             if refused.collided is not None:
                 with contextlib.suppress(IdentityCollision, IdentityQuarantined):
@@ -896,7 +900,7 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
         unproven=counts["unproven"],
         skipped_held=len(rehearsal.reduction.held),
         skipped_ambiguous=len(rehearsal.reduction.ambiguous),
-        skipped_recipes_changed=counts["recipes_changed"],
+        skipped_recipes_changed=tuple(recipes_changed),
     )
 
 
@@ -905,7 +909,8 @@ def load_id_map_command(*, report: Path, snapshot: Path) -> int:
     target first (`load_id_map`). Writes one `datasets_id_map_loaded` line with the counts,
     and exits 1 for a rehearsal it cannot read, a report whose `ops_` outcomes come from other
     proof checks (`ProofChecksStale`, before any write), a deployment with identity version 2
-    off, or any refused mapping."""
+    off, any refused mapping, or any `ops_` id skipped because its recipes changed after
+    `admin prove-ops` ran, which a new `admin prove-ops` run settles."""
     try:
         rehearsal = read_rehearsal(report, snapshot)
         if mint_version() != 2:
@@ -923,7 +928,12 @@ def load_id_map_command(*, report: Path, snapshot: Path) -> int:
         outcome = load_id_map(LiveDatasetStore(connections=shared_pool()), rehearsal)
     finally:
         close_shared_pool()
-    refused = outcome.conflicting + outcome.source_missing + outcome.unproven
+    refused = (
+        outcome.conflicting
+        + outcome.source_missing
+        + outcome.unproven
+        + len(outcome.skipped_recipes_changed)
+    )
     emit(
         "datasets_id_map_loaded",
         severity="ERROR" if refused else "INFO",

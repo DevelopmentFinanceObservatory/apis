@@ -348,7 +348,7 @@ class OpsProver:
 
     def _proved(self, recipe: StoredRecipe) -> OpsProof | Unproven:
         """Check 1 over `recipe` now, so a proof stored under other checks is reused only
-        when this run's checks pass; then the stored proof (`_reusable`), or check 2 and a
+        when this run's checks pass and it was made on this run's release; then the stored proof (`_reusable`), or check 2 and a
         proof written now."""
         at = f"{recipe.subject_id}@{recipe.content_version}"
         inputs = self.inputs(recipe.body)
@@ -365,15 +365,18 @@ class OpsProver:
         return self._stored(proof, structure, at=at)
 
     def _reusable(self, recipe: StoredRecipe, structure: Proven) -> OpsProof | None:
-        """The stored proof of `recipe`'s normal form when it names the dataset `structure`
-        proves and that dataset's row stands, else `None`."""
+        """The stored proof of `recipe`'s normal form when it was made on this run's graph
+        release, names the dataset `structure` proves and that dataset's row stands, else
+        `None`."""
         try:
             dataset_id, _ = prepare_definition(structure.definition, rules=self.rules)
         except IdentityError:
             return None
         with self.store.transaction() as tx:
             stored = ops_proofs.get_proof(tx, recipe.normal_form_hash)
-            if stored is None or stored.dataset_id != dataset_id:
+            if stored is None or stored.release != self.release:
+                return None
+            if stored.dataset_id != dataset_id:
                 return None
             if v2_versions.get_dataset(tx, dataset_id) is None:
                 return None
