@@ -31,7 +31,7 @@ type MappingKind = Literal["spec_v1", "ops"]
 type MappingSupport = Literal["single", "bytes_equal", "rows_equal"]
 
 # The recorded files each format is written from. A build writes the canonical Parquet, the CSV
-# and the codebook (`files.write_version_files`); a file job writes the xlsx from the CSV and the
+# and the codebook (`files.write_version_files`). A file job writes the xlsx from the CSV and the
 # bundle from the CSV and the codebook (`later_files.write_later_file`).
 _WRITTEN_FROM: Mapping[FileFormat, tuple[FileFormat, ...]] = {
     "parquet": ("parquet",),
@@ -127,7 +127,7 @@ class Version:
     @property
     def build_token(self) -> str | None:
         """The object name of the canonical Parquet `files` records, `None` when it records
-        none. Every build attempt writes under its own prefix (`files.attempt_prefix`) and
+        none. Every build attempt writes under an attempt prefix (`files.attempt_prefix`) and
         `admin migrate-pins` under `{cv}/kept/`, so the name changes with every rewrite of the
         row's build columns and stays when a file job adds an xlsx or a bundle. A finisher that
         read the row earlier compares it under the row lock (`lock_built`)."""
@@ -154,7 +154,7 @@ class VersionCursor(NamedTuple):
 @dataclass(frozen=True)
 class HoldCharge:
     """The units a keep spent in the transaction that inserted its `hold` row
-    (`1013_v2_hold_charge.sql`): each allowance kind spent, mapped to the key it is kept under,
+    (`1013_v2_hold_charge.sql`): each limit kind spent, mapped to the key it is kept under,
     and the instant whose UTC day they were spent for."""
 
     units: Mapping[str, str]
@@ -447,7 +447,7 @@ class Moved:
 
 def lock_built(tx: Transaction, version_id: str, token: str | None) -> LockedVersion | Moved:
     """The version row locked as `lock_version` locks it, with its withdrawal, or `Moved` when
-    the row's `build_token` is no longer `token`, the one the caller read before it wrote or
+    the row's `build_token` differs from `token`, the one the caller read before it wrote or
     copied anything. A file job's record (`later_files.record_later_file`) and a keep's last
     transaction (`keeping._finish`) take the row through it, so a finisher whose build was
     replaced records, marks or releases nothing for the new one. A row that is gone is a
@@ -727,8 +727,8 @@ def release_hold(
 def _end_holds(tx: Transaction, where: str, params: tuple[object, ...]) -> int:
     """End the live `hold` rows `where` selects, as `h`, and return how many. Each one on a
     version with no `kept_at` gives back its charge in this transaction and keeps none, since
-    no keep it paid for stood: a hold ends once, under its row lock, so its units come back
-    once, whichever process ends it. A charge on a kept version's hold paid for the copy that
+    no keep it paid for stood: a `hold` row ends once, under its row lock, so its units come back
+    once, whichever process ends it. A charge on a kept version's `hold` row paid for the copy that
     stands and stays recorded."""
     rows = tx.fetch_all(
         "SELECT h.id, h.charge, h.charged_at, v.kept_at IS NULL AS unkept "
@@ -963,8 +963,8 @@ def mark_expired_kept(tx: Transaction, *, limit: int) -> list[str]:
     transaction has locked are left for the next run.
 
     The rows are locked `FOR UPDATE`, which conflicts with the `KEY SHARE` lock a `hold`
-    insert's foreign key takes on its version. A hold being inserted while the mark runs is
-    one this statement's snapshot cannot see, so the mark skips that version, and a hold
+    insert's foreign key takes on its version. A `hold` row being inserted while the mark runs is
+    one this statement's snapshot cannot see, so the mark skips that version, and a `hold` row
     inserted after the mark waits for it to commit. `FOR NO KEY UPDATE` would mark a version
     that ends the run with a live `hold`."""
     rows = tx.fetch_all(
@@ -981,7 +981,7 @@ def mark_expired_kept(tx: Transaction, *, limit: int) -> list[str]:
 # A marked version whose pinned objects may go: marked at least the given interval ago, not
 # cited, not withdrawn, with no live `hold` and no live v1 reference (`_V1_REFERENCED`). A keep
 # clears the mark (`mark_kept`), so a keep placed after the mark wins. A withdrawal voids a mark
-# made before it: the pinned names of a withdrawn version hold its tombstones, and a delete would
+# made before it: the pinned names of a withdrawn version have its tombstones, and a delete would
 # let a create-only write still in flight land under the withdrawn `cv_`.
 _DELETABLE = (
     f"v.delete_marked_at <= now() - %s::interval AND v.cited_at IS NULL AND NOT {_LIVE_HOLD} "

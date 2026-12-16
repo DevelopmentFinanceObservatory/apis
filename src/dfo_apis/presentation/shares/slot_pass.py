@@ -317,7 +317,7 @@ def _draw_failure(card: ShareCard, target: FrameRef, deps: PassDeps) -> Exceptio
 
 
 def _is_head(store: DatasetStore, *, dataset_id: str, version_id: str) -> bool:
-    """Whether `version_id` is the head of `dataset_id`, read in a transaction of its own."""
+    """Whether `version_id` is the head of `dataset_id`, read in a separate transaction."""
     with store.transaction() as tx:
         dataset = v2_versions.get_dataset(tx, dataset_id)
     return dataset is not None and dataset.latest_version == version_id

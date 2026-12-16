@@ -229,7 +229,7 @@ v2 definition unused for 12 months and a day that nothing keeps, with the expire
 rows of the memo, and deletes the object name registrations (`datasets.version_write`) of every
 `cv_` with no version row and no withdrawal of it or an input, registered more than the working
 bucket's 30-day lifecycle age (`expiry.WORKING_LIFECYCLE_AGE`) and a run's deadline ago, once the
-attempt that registered each name no longer holds its job's claim. It writes one `datasets_v2_retention` line with the
+attempt that registered each name lacks its job's claim. It writes one `datasets_v2_retention` line with the
 marked versions, deleted definitions, deleted versions, deleted definition rows and deleted
 registrations. A failed step writes a `datasets_maintenance_failed` line naming
 it and leaves the exit status as the operation steps set it. It reads

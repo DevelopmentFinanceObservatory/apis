@@ -6,7 +6,7 @@
    to its identity version 2 dataset, a registered dataset is built, and a dataset known by
    the version 2 definition row an answer stored is promoted first (`promote_definition`,
    `stored_dataset`), the one promotion any route makes. A promotion whose derived definition
-   names an input the store no longer has answers `404 dataset_unknown`. Any other id answers
+   names an input the store does not have answers `404 dataset_unknown`. Any other id answers
    `404 dataset_unknown` with `next` naming `POST /v2/datasets`. For `rebuild=cv_...` the
    named version is read first, and a withdrawn or replaced one answers its `410`. The
    rebuild runs under the dataset its row records, which the path names or the id map moved
@@ -49,7 +49,7 @@
    `rebuild:` the named `cv_`) and the build-rule revision. A request that would insert a worker
    job answers `429 rate_limited` once the caller has `CALLER_QUEUED_MAX` queued jobs, and one
    that joins a live job is never refused by that cap. A job stores no tier: callers of every
-   tier share it, and the worker's recheck holds it to the limits of every caller alone. A new
+   tier share it, and the worker's recheck checks it against the limits of every caller alone. A new
    inline job starts its build in
    a thread, under a copy of the request's context with the release and catalogue bound, as the
    worker binds them (`doors.worker.v2_jobs.run_build_job`, which writes progress under
@@ -368,7 +368,7 @@ def promote_definition(runtime: DatasetsRuntime, defined: Defined) -> Registered
 
     Raises:
         ProblemError: as `store_definition` raises it, and `404 dataset_unknown` naming the
-            input when the definition is derived and an input is no longer stored.
+            input when the definition is derived and an input is not stored.
     """
     try:
         store_definition(runtime, dataset_id=defined.id, canonical=defined.canonical)
