@@ -45,15 +45,15 @@ included, is a live row in the counts v1 takes. An inline insert is not refused 
 backlog, since it runs in the API. A worker insert for a caller is also refused
 (`CallerQueueFull`) once the caller has `CALLER_QUEUED_MAX` queued jobs, counted under the same
 lock. Only an insert counts against either cap: a request that joins a live job is never refused
-by them, and a worker request reads its key again once it holds the lock, so one that lost the
+by them, and a worker request reads its key again once it has the lock, so one that lost the
 race to a same-key insert joins that job. A queued job makes v1's move facts sweep yield
 (`foreground_waiting`) only at `foreground` priority.
 
 A build asked at `background` priority goes to the background queue, which dispatches one task
 at a time (`dispatch.job_queue`). A `foreground` request that joins such a build while it is
 still queued raises it to `foreground` (`create_or_join`, and `join_live`, which joins and
-never inserts). When background builds have a queue
-of their own, the raise also moves the build to a new submission with no recorded dispatch, so
+never inserts). When background builds have a separate queue, the raise also moves the build
+to a new submission with no recorded dispatch, so
 the caller dispatches it on the default queue and the background queue's task finds itself
 superseded. When both priorities share the default queue, the build keeps its submission and
 its queued task.
@@ -524,7 +524,7 @@ def insert_file_jobs(
     """Inserts a `pending` file job for each of `FILE_KINDS` the row of `version_id` can make
     (`v2_versions.can_make`), inside the publication transaction, and returns every live file
     job of those kinds: the ones this call inserted and any a concurrent or earlier publication
-    left live. A version kept from a pinned frame records no codebook, so it gets no bundle job
+    left live. A version kept from a pinned frame records no codebook, so it does not get a bundle job
     until a build completes its row. `at` replaces the database clock in tests."""
     row = tx.fetch_one(
         "SELECT ARRAY(SELECT kind FROM unnest(%s::text[]) AS k(kind) "
@@ -885,7 +885,7 @@ class LiveJobStore:
         rows the store claims, settles, re-dispatches, restarts and inserts. `now` replaces the
         database clock in tests.
 
-        `background_queue` says whether background builds have a queue of their own
+        `background_queue` says whether background builds have a separate queue
         (`DFO_TASKS_BACKGROUND_QUEUE`), so that a foreground join moves a raised build to a new
         submission (`create_or_join`). `queue_lookup` sets the attribute of that name. Each
         unset one comes from the settings the store reads, and is `True` and `False`
@@ -948,7 +948,7 @@ class LiveJobStore:
         `OperationBacklogFull` when the live rows reach the backlog cap and `CallerQueueFull`
         when `caller` already has `CALLER_QUEUED_MAX` queued jobs. A key whose last job
         failed out of memory within `OOM_REPEAT_WINDOW` returns that job. A new row stores
-        `options`; a joined one keeps its own."""
+        `options`. A joined row keeps the `options` it has."""
         fingerprint = job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule)
 
         # `_guarded` wraps every exception but `OperationBacklogFull`, so the caller cap's
@@ -959,7 +959,7 @@ class LiveJobStore:
                 for _ in range(3):
                     found = _joined_job(tx, clock, dataset=dataset, fingerprint=fingerprint)
                     if found is None and not inline:
-                        # Worker inserts hold the backlog lock to their commit, so a same-key
+                        # Worker inserts keep the backlog lock until their commit, so a same-key
                         # insert that took the lock first is visible to this second read,
                         # which joins it before either cap is counted.
                         _lock_backlog(tx)
@@ -1035,7 +1035,7 @@ class LiveJobStore:
 
     def _check_backlog(self, tx: Transaction, clock: datetime | None) -> None:
         """Raises `OperationBacklogFull` at the cap, under the backlog lock (`_lock_backlog`),
-        which the caller already holds."""
+        which the caller has already taken."""
         live = live_at(
             _NOW,
             now_minus(UNTRACKED_LEASE.total_seconds()),

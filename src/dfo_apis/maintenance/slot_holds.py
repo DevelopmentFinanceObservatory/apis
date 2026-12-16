@@ -136,7 +136,7 @@ def _live_frames(presentation: DatasetStore) -> dict[tuple[str, int], LiveShareF
 def _pin_for_component(
     frame: LiveShareFrame, *, deps: SlotDeps, pins: Callable[[], ComponentPins]
 ) -> None:
-    """Pin, for the card's component, each version of `frame` the slot holds: its check's
+    """Pin, for the card's component, each version of `frame` the slot has: its check's
     frame and its card's, through the frame store `pins` returns, called only when the slot
     has one. Runs under the slot's lock, released before the settle takes it."""
     holder = slot_holder(frame.share_id, frame.slot)
