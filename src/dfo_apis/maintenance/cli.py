@@ -974,8 +974,8 @@ from dfo_apis.maintenance.recipes.upgrades import diff_recipes, record_recipe_go
 from dfo_apis.maintenance.references import (
     FrameReferenceDisposition,
     list_frame_references,
+    reference_citers,
     reference_gate,
-    reference_pairs,
     take_down_share,
 )
 from dfo_apis.maintenance.render_ahead import render_ahead_command
@@ -1080,7 +1080,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     cited_frames.add_argument("--sha256", required=True, metavar="HEX")
     cited_frames.add_argument("--dry-run", action="store_true")
     cited_frames.set_defaults(
-        run=functools.partial(backfill_cited_frames_command, inventory=reference_pairs)
+        run=functools.partial(backfill_cited_frames_command, inventory=reference_citers)
     )
     cited_gate = admin_tasks.add_parser(
         "cited-frames-gate",
@@ -1091,7 +1091,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     cited_gate.add_argument("--conversation-export", required=True, metavar="NAME")
     cited_gate.add_argument("--sha256", required=True, metavar="HEX")
     cited_gate.set_defaults(
-        run=functools.partial(cited_frames_gate_command, references=reference_pairs)
+        run=functools.partial(cited_frames_gate_command, references=reference_citers)
     )
     admin_tasks.add_parser(
         "repair-definition-rows",

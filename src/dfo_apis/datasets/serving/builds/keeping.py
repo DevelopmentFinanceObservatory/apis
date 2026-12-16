@@ -34,7 +34,9 @@ A process that dies between the steps leaves a `hold` row on a version with no `
 `recover` task (`recover_keeps`) finishes such a keep once its oldest `hold` row is
 `KEEP_RETRY_AFTER` old. A source object that has gone, or a source or pinned object whose bytes
 differ from what `files` records (`CopyDiffers`, logged at ERROR), answers `VersionExpired`, and
-the `hold` rows waiting on that version end, so no keep of it is ever acknowledged. Any other copy
+the `hold` rows waiting on that version end, so no keep of it is ever acknowledged. A prepared
+xlsx or bundle whose source has gone is the exception: a read of the frame needs neither, so the
+keep drops it from `files` and writes its file job again. Any other copy
 failure leaves the `hold` row for the `recover` task (`KeepUnfinished`). The `recover` task leaves
 a withdrawn version alone, so it copies nothing of it. Both outcomes of the copy take the row
 only while it records the canonical Parquet the keep read (`v2_versions.lock_built`). A
@@ -103,9 +105,12 @@ from dfo_apis.datasets.serving.builds.publication import (
     fenced_withdrawal,
 )
 from dfo_apis.datasets.serving.operations.jobs import (
+    FILE_KINDS,
     FILES_REPLACED,
     KEEP_RETRY_AFTER,
+    FileKind,
     fail_live_file_jobs,
+    insert_file_job,
     insert_file_jobs,
 )
 from dfo_apis.stores.artifacts.named import (
@@ -319,7 +324,7 @@ def keep(
         VersionUnknown: No v2 version row has the id.
         VersionRebuilt: `built` is given and a build rewrote the row since.
         VersionWithdrawn: The version is withdrawn or replaced, before or during the copy.
-        VersionExpired: The version is past `expires_at`, or an object it names has gone.
+        VersionExpired: The version is past `expires_at`, or an object a read needs has gone.
         KeepUnfinished: A copy failed otherwise. The `hold` row stays for the `recover` task.
         Exception: Whatever `spend` raises, nothing kept, or a store failure of the keep.
     """
@@ -655,9 +660,13 @@ def file_location(version: Version, format_: FileFormat) -> tuple[Tier, str]:
 
 def _finish(store: DatasetStore, copies: NamedCopies, version: Version) -> int:
     """Copy the version's files to the pinned bucket and set `kept_at`. Return how many objects
-    this call copied. A missing source, or an object whose bytes differ from `files`, ends the
-    version's live `hold` rows and raises `VersionExpired`. A withdrawal found under the last lock
-    ends the version's unkept `hold` rows and raises `VersionWithdrawn`. A row whose build
+    this call copied. A prepared file (`jobs.FILE_KINDS`, the xlsx and the bundle) whose source
+    object has gone is not copied: the transaction that sets `kept_at` removes it from `files`
+    (`v2_versions.forget_file`) and writes its file job again (`jobs.insert_file_job`), whose
+    worker copies the file it prepares to the pinned bucket (`later_files.record_later_file`).
+    Any other missing source, or an object whose bytes differ from `files`, ends the version's
+    live `hold` rows and raises `VersionExpired`. A withdrawal found under the last lock ends the
+    version's unkept `hold` rows and raises `VersionWithdrawn`. A row whose build
     another build replaced during the copy (`v2_versions.lock_built`) ends nothing and raises
     `KeepUnfinished`, as do a row whose `files` changed otherwise and any other failure. With
     no live `hold` row left, the version's expiry starts (`v2_versions.end_keep`). The names are
@@ -678,11 +687,17 @@ def _finish(store: DatasetStore, copies: NamedCopies, version: Version) -> int:
     if isinstance(grant, v2_versions.Withdrawal):
         raise _withdrawn(version.version_id, grant)
     copied = 0
+    lost: dict[FileKind, RecordedFile] = {}
     try:
-        for recorded in version.files.values():
-            copied += copies.copy(
-                recorded.object_name, grant=grant, size=recorded.bytes, sha256=recorded.sha256
-            )
+        for format_, recorded in version.files.items():
+            try:
+                copied += copies.copy(
+                    recorded.object_name, grant=grant, size=recorded.bytes, sha256=recorded.sha256
+                )
+            except SourceObjectMissing:
+                if format_ not in FILE_KINDS:
+                    raise
+                lost[format_] = recorded
     except ObjectNameTaken as exc:
         withdrawal = fenced_withdrawal(store, version.version_id, inputs=inputs)
         if withdrawal is None:
@@ -722,6 +737,13 @@ def _finish(store: DatasetStore, copies: NamedCopies, version: Version) -> int:
             and locked.row is not None
             and locked.row.files == version.files
         ):
+            for kind, recorded in lost.items():
+                if v2_versions.forget_file(
+                    tx, version_id=version.version_id, file_format=kind, file=recorded
+                ):
+                    insert_file_job(
+                        tx, dataset=version.dataset_id, version_id=version.version_id, kind=kind
+                    )
             v2_versions.mark_kept(tx, version.version_id)
             v2_versions.end_keep(tx, version.version_id, lifetime=VERSION_LIFETIME)
             return copied
