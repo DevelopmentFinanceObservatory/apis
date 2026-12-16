@@ -21,13 +21,15 @@ and writes nothing. A refusal has one of four codes:
 
 It writes one `datasets_rollback_refused` `ERROR` line per refusal, with the matching count
 and up to `SAMPLE` ids, then one `datasets_rollback_preflight` line naming the floor and the
-refused codes, or, when the store cannot be read, the `error`. It exits 1 when any check refuses
-or the store cannot be read, and 0 otherwise. A check whose
+refused codes, or, when the checks cannot run, the `error`. It exits 0 when nothing refuses,
+`REFUSED_EXIT` on a refusal and `UNCHECKED_EXIT` when the store cannot be read or `--floor`
+names another floor than this image's. A check whose
 tables an unapplied migration would create has nothing to refuse.
 """
 
 from __future__ import annotations
 
+import argparse
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -59,6 +61,12 @@ job read `FLOOR_COMMIT` from this file."""
 
 SAMPLE = 10
 """The most ids one refusal line names."""
+
+REFUSED_EXIT = 3
+"""The exit status of a refusal."""
+
+UNCHECKED_EXIT = 4
+"""The exit status when the checks could not run. Python exits 1 when the module is missing."""
 
 
 @dataclass(frozen=True)
@@ -126,11 +134,28 @@ def preflight(store: LiveDatasetStore) -> list[Refusal]:
         return rollback_refusals(tx)
 
 
+def _error(message: str) -> int:
+    emit(
+        "datasets_rollback_preflight",
+        severity="ERROR",
+        floor_commit=FLOOR_COMMIT,
+        floor_last_migration=FLOOR_LAST_MIGRATION,
+        error=message,
+    )
+    return UNCHECKED_EXIT
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the preflight as the migrator. Exits 1 on a refusal or an unreadable store."""
-    if argv:
-        print(f"ERROR: unexpected arguments {list(argv)}", file=sys.stderr)
-        return 1
+    """Run the preflight as the migrator against the floor `--floor` names.
+
+    Exits 0 when nothing refuses, `REFUSED_EXIT` on a refusal, and `UNCHECKED_EXIT` when the
+    store cannot be read or `--floor` names another floor than `FLOOR_COMMIT`.
+    """
+    parser = argparse.ArgumentParser(prog="rollback_preflight")
+    parser.add_argument("--floor", help="the floor commit the deploy rolls back to")
+    args = parser.parse_args(argv)
+    if args.floor is not None and args.floor != FLOOR_COMMIT:
+        return _error(f"this image's floor is {FLOOR_COMMIT}, not {args.floor}")
     try:
         settings = connection.ConnectionSettings.from_env(
             user_var="DATASET_STORE_MIGRATOR_DB_USER",
@@ -138,21 +163,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             enable_iam_auth=False,
         )
     except DatasetStoreConfigError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 1
+        return _error(f"{type(exc).__name__}: {exc}")
     connector = connection.build_connector() if settings.instance_connection_name else None
     pool = ConnectionPool(connect=settings.connect_callable(connector=connector), size=1)
     try:
         refusals = preflight(LiveDatasetStore(connections=pool))
     except (DatasetStoreError, pg8000.exceptions.Error, OSError, ValueError) as exc:
-        emit(
-            "datasets_rollback_preflight",
-            severity="ERROR",
-            floor_commit=FLOOR_COMMIT,
-            floor_last_migration=FLOOR_LAST_MIGRATION,
-            error=f"{type(exc).__name__}: {exc}",
-        )
-        return 1
+        return _error(f"{type(exc).__name__}: {exc}")
     finally:
         pool.close_all()
     for refusal in refusals:
@@ -170,8 +187,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         floor_last_migration=FLOOR_LAST_MIGRATION,
         refused=[refusal.code for refusal in refusals],
     )
-    return 1 if refusals else 0
+    return REFUSED_EXIT if refusals else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:] or None))
+    sys.exit(main())

@@ -203,7 +203,7 @@ def test_every_name_comes_from_the_environment_variables():
         )
     ]
     # Only one of the two maintenance updates runs per deployment.
-    # Ten job update sites, fourteen job executions, two service updates, two reads of the apis
+    # Ten job update sites, thirteen job executions, two service updates, two reads of the apis
     # service, four traffic updates, and three reads of the verify execution: two of its status and one of its task.
     assert Counter(targets) == {
         "tasks list \\": 1,
@@ -211,7 +211,7 @@ def test_every_name_comes_from_the_environment_variables():
         **{
             f'"${{{{ vars.{name} }}}}"': count
             for name, count in {
-                "JOB_DATASETS_MIGRATE": 4,
+                "JOB_DATASETS_MIGRATE": 3,
                 "JOB_PRESENTATION_MIGRATE": 2,
                 "JOB_DATASETS_MAINTENANCE": 6,
                 "JOB_ORIGIN_CATALOGUE": 1,
@@ -598,8 +598,8 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
         "Stage the new revision with no traffic",
         "Warm the candidate revision",
         "Fail on errors the candidate revision answered while warming",
+        "Refuse a floor rollback the store can no longer take",
         "Point the datasets worker at the new image",
-        "Resume the maintenance schedules",
         "Move traffic to the candidate revision",
         "Point the scheduled jobs at the staged revision's image",
         "Verify the datasets rollback again after the switch",
@@ -933,16 +933,12 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
     assert len(later) == 37
-    v2_or_rollback = (
-        " && (inputs.environment == 'v2'"
-        " || (github.event_name == 'workflow_dispatch' && inputs.rollback))"
-    )
+    floor = " && steps.kind.outputs.kind == 'floor'"
     rollback = " && github.event_name == 'workflow_dispatch' && inputs.rollback"
     for step in later:
         if step.get("name") not in (
             "Follow the latest revision after a failure",
             _RETURN_JOBS,
-            "Resume the maintenance schedules",
             "Name the maintenance schedules left paused",
         ):
             guard = "steps.decide.outputs.deploy == 'true'" + {
@@ -950,9 +946,10 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
                     " && inputs.environment != 'v2'"
                 ),
                 "Verify the datasets rollback again after the switch": rollback,
-                "Refuse a rollback the store cannot take": rollback,
-                "Check the databases run": v2_or_rollback,
-                "Pause the maintenance schedules and wait for their executions": v2_or_rollback,
+                "Refuse a floor rollback the store cannot take": floor,
+                "Refuse a floor rollback the store can no longer take": floor,
+                "Check the databases run": floor,
+                "Pause the maintenance schedules and wait for their executions": floor,
             }.get(step.get("name"), "")
             assert step["if"] == guard, step
 
@@ -1110,10 +1107,9 @@ def test_the_datasets_worker_moves_after_the_probe_and_before_traffic():
     names = [step.get("name") for step in _steps()]
 
     assert (
-        names.index("Fail on errors the candidate revision answered while warming") + 1
+        names.index("Fail on errors the candidate revision answered while warming") + 2
         == names.index("Point the datasets worker at the new image")
-        == names.index("Resume the maintenance schedules") - 1
-        == names.index("Move traffic to the candidate revision") - 2
+        == names.index("Move traffic to the candidate revision") - 1
     )
 
 

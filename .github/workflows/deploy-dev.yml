@@ -30,7 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       rollback:
-        description: Run the rollback preflight, then verify both stores against reviewed rollback checksums without applying migrations
+        description: Roll back to target_sha, verifying both stores against reviewed rollback checksums without applying migrations; a rollback to the datasets v2 floor runs the floor preflight first
         type: boolean
         default: false
       target_sha:

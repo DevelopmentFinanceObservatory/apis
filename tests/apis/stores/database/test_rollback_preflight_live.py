@@ -176,13 +176,13 @@ def test_each_state_the_floor_cannot_take_back_refuses_with_its_code(
     assert rollback_preflight.preflight(store) == [rollback_preflight.Refusal(code, 1, [named])]
 
 
-def test_the_command_exits_1_naming_each_refusal_and_writes_nothing(
+def test_the_command_refuses_naming_each_refusal_and_writes_nothing(
     store: LiveDatasetStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
     for name, value in live_params().items():
         monkeypatch.setenv(name, value)
     _floor_safe(store)
-    assert rollback_preflight.main([]) == 0
+    assert rollback_preflight.main(["--floor", rollback_preflight.FLOOR_COMMIT]) == 0
     passed = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [(line["event"], line["refused"]) for line in passed] == [
         ("datasets_rollback_preflight", [])
@@ -190,7 +190,7 @@ def test_the_command_exits_1_naming_each_refusal_and_writes_nothing(
 
     held = _live_hold(store)
     _active_job(store)
-    assert rollback_preflight.main([]) == 1
+    assert rollback_preflight.main([]) == rollback_preflight.REFUSED_EXIT
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [(line["event"], line.get("code")) for line in lines] == [
         ("datasets_rollback_refused", "version_held_or_kept"),
@@ -204,7 +204,7 @@ def test_the_command_exits_1_naming_each_refusal_and_writes_nothing(
         assert v2.live_holds(tx, held)
 
 
-@pytest.mark.parametrize("fault", ["wrong-password", "unnumbered-migration"])
+@pytest.mark.parametrize("fault", ["wrong-password", "unnumbered-migration", "other-floor"])
 def test_an_unreadable_store_ends_in_the_preflight_line_naming_the_error(
     store: LiveDatasetStore,
     monkeypatch: pytest.MonkeyPatch,
@@ -213,16 +213,17 @@ def test_an_unreadable_store_ends_in_the_preflight_line_naming_the_error(
 ):
     for name, value in live_params().items():
         monkeypatch.setenv(name, value)
+    argv = ["--floor", "f" * 40 if fault == "other-floor" else rollback_preflight.FLOOR_COMMIT]
     if fault == "wrong-password":
         monkeypatch.setenv("DATASET_STORE_MIGRATOR_DB_PASSWORD", "not-the-password")
-    else:
+    elif fault == "unnumbered-migration":
         with store.transaction() as tx:
             tx.execute(
                 "INSERT INTO datasets.dataset_store_schema_migrations (version) "
                 "VALUES ('notes.sql')"
             )
 
-    assert rollback_preflight.main([]) == 1
+    assert rollback_preflight.main(argv) == rollback_preflight.UNCHECKED_EXIT
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [(line["event"], line["severity"]) for line in lines] == [
         ("datasets_rollback_preflight", "ERROR")

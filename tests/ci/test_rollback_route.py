@@ -1,11 +1,12 @@
-"""The dispatched rollback route: target resolution, the scripts' commit, the database state,
-the maintenance schedules' pause and resume, and the preflight, run with stand-ins for gh and
-gcloud."""
+"""The dispatched rollback route: target resolution, the scripts' commit, the rollback kind,
+the database state, the maintenance schedules' pause, and the floor preflight, run with
+stand-ins for gh and gcloud."""
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -20,17 +21,30 @@ _FLOOR = "0" * 40
 _GH = """
 gh() {
   echo "$*" >> "$GH_LOG"
+  if [[ "$2 $3" == "repos/org/apis/git/ref/heads/v2 --jq" ]]; then
+    echo "$V2_TIP"
+    return 0
+  fi
   [[ "$1 $2" == "api repos/org/apis/compare/$TARGET_SHA...$GITHUB_SHA" && "$3" == --jq ]] || return 91
   echo "$COMPARE"
 }
 """
 
 
-def _resolve(tmp_path: Path, *, target: str, rollback: str, compare: str = "ahead"):
+def _resolve(
+    tmp_path: Path,
+    *,
+    target: str,
+    rollback: str,
+    compare: str = "ahead",
+    v2: bool = False,
+    v2_tip: str = _TIP,
+):
     script = _step("target")["run"]
     script = script.replace(
         "${{ inputs.environment == 'v2' && github.event_name == 'push' }}", "false"
     )
+    script = script.replace("${{ inputs.environment == 'v2' }}", str(v2).lower())
     script = script.replace("${{ github.event_name }}", "workflow_dispatch")
     output, log = tmp_path / "output", tmp_path / "gh.log"
     output.touch()
@@ -46,6 +60,7 @@ def _resolve(tmp_path: Path, *, target: str, rollback: str, compare: str = "ahea
             "TARGET_SHA": target,
             "ROLLBACK": rollback,
             "COMPARE": compare,
+            "V2_TIP": v2_tip,
         },
         capture_output=True,
         text=True,
@@ -84,6 +99,16 @@ def test_a_target_that_is_not_a_reviewed_rollback_deploys_nothing(
     assert ran.returncode == 1
     assert named in ran.stdout
     assert output == ""
+
+
+def test_a_v2_rollback_fails_when_the_tip_moved_while_it_waited(tmp_path: Path):
+    ran, output, _ = _resolve(tmp_path, target=_FLOOR, rollback="true", v2=True, v2_tip="b" * 40)
+
+    assert ran.returncode == 1
+    assert f"moved from {_TIP} to {'b' * 40}" in ran.stdout
+    assert output == ""
+    ran, output, _ = _resolve(tmp_path, target=_FLOOR, rollback="true", v2=True)
+    assert (ran.returncode, output) == (0, f"sha={_FLOOR}\n")
 
 
 def test_v2_dispatches_a_rollback_from_its_own_tip():
@@ -151,46 +176,191 @@ def test_every_script_comes_from_the_workflows_commit_when_the_target_is_older(t
 
 
 def test_the_checks_run_before_the_build_and_the_migration_jobs():
-    """The database state, the pause and, on a rollback, the preflight come before the build,
-    and the preflight runs on the migration job before the deploy points it at the target."""
+    """The database state, the pause and the floor preflight come before the build, and the
+    preflight runs again after the probe, before the worker and traffic move."""
     names = [step.get("name") for step in _steps()]
     build = next(i for i, step in enumerate(_steps()) if step.get("id") == "build")
     order = [
+        names.index("Take the deploy scripts from the workflow's commit"),
+        names.index("Decide the rollback kind"),
         names.index("Point the scheduled jobs at the serving image"),
         names.index("Check the databases run"),
         names.index("Pause the maintenance schedules and wait for their executions"),
-        names.index("Refuse a rollback the store cannot take"),
+        names.index("Refuse a floor rollback the store cannot take"),
         build,
         names.index("Point the datasets migration job at the new image"),
+        names.index("Refuse a floor rollback the store can no longer take"),
+        names.index("Point the datasets worker at the new image"),
+        names.index("Move traffic to the candidate revision"),
     ]
     assert order == sorted(order)
-    assert order[1:4] == [order[0] + 1, order[0] + 2, order[0] + 3]
-    preflight = _named("Refuse a rollback the store cannot take")["run"]
-    assert 'gcloud run jobs execute "${{ vars.JOB_DATASETS_MIGRATE }}"' in preflight
-    assert "--wait" in preflight
-    assert "--args=-m,dfo_apis.stores.database.rollback_preflight" in preflight
+    assert order[3:6] == [order[2] + 1, order[2] + 2, order[2] + 3]
+    assert order[8:] == [order[8], order[8] + 1, order[8] + 2]
+    first, again = _step("preflight"), _step("preflight_again")
+    assert first["run"] == again["run"] == '"$DEPLOY_SCRIPTS/deploy_rollback_preflight.sh"'
+    assert again["env"]["SERVING_IMAGE"] == "${{ steps.preflight.outputs.serving }}"
+    assert again["env"]["RESTORE_IMAGE"] == "${{ steps.image.outputs.image }}"
 
 
-def test_the_schedules_resume_only_once_nothing_old_runs_across_the_migrations():
-    resume = _named("Resume the maintenance schedules")
-    assert resume["if"] == (
-        "always() && steps.quiesce.outputs.paused != '' &&"
-        " (steps.migrate_datasets.outcome == 'skipped' ||"
-        " (inputs.rollback && steps.maintenance.outcome == 'skipped'"
-        " && steps.worker.outcome == 'skipped') ||"
-        " (!inputs.rollback && steps.worker.outcome == 'success'))"
+def _evaluate(condition: str, context: dict[str, object]) -> bool:
+    """A GitHub expression over `context`'s names, for the operators the deploy's guards use."""
+    python = re.sub(r"\balways\(\)", "True", condition)
+    python = python.replace("&&", " and ").replace("||", " or ").replace("!=", " != ")
+    python = re.sub(r"!(?!=)", " not ", python)
+    names = sorted(context, key=len, reverse=True)
+    for i, name in enumerate(names):
+        python = python.replace(name, f"_{i}")
+    return bool(eval(python, {f"_{i}": context[name] for i, name in enumerate(names)}))
+
+
+_FLOOR_ONLY = (
+    "database",
+    "quiesce",
+    "preflight",
+    "preflight_again",
+)
+
+
+@pytest.mark.parametrize(
+    ("event", "rollback", "kind", "runs"),
+    [
+        pytest.param("push", False, "", set(), id="push"),
+        pytest.param("workflow_run", False, "", set(), id="workflow-run"),
+        pytest.param("workflow_dispatch", False, "", set(), id="forward-dispatch"),
+        pytest.param("workflow_dispatch", True, "ordinary", {"verify"}, id="ordinary-rollback"),
+        pytest.param(
+            "workflow_dispatch", True, "floor", {*_FLOOR_ONLY, "verify", "left"}, id="floor"
+        ),
+    ],
+)
+def test_only_a_floor_rollback_checks_the_databases_pauses_and_runs_the_preflight(
+    event: str, rollback: bool, kind: str, runs: set[str]
+):
+    """Pushes and ordinary rollbacks run none of the floor's steps, and only a floor rollback
+    leaves schedules paused, named by the last step. No step resumes them."""
+    steps = {step.get("id"): step for step in _steps()}
+    steps["verify"] = _named("Verify the datasets rollback again after the switch")
+    steps["left"] = _named("Name the maintenance schedules left paused")
+    kind_runs = _evaluate(
+        _step("kind")["if"],
+        {
+            "steps.target.outputs.sha": _TIP,
+            "github.event_name": event,
+            "inputs.rollback": rollback,
+            "'workflow_dispatch'": "workflow_dispatch",
+            "''": "",
+        },
     )
-    assert resume["env"]["PAUSED"] == "${{ steps.quiesce.outputs.paused }}"
-    left = _named("Name the maintenance schedules left paused")
-    assert left["if"] == (
-        "always() && steps.quiesce.outputs.paused != '' && steps.resume.outcome != 'success'"
+    context = {
+        "steps.decide.outputs.deploy": "true",
+        "steps.kind.outputs.kind": kind if kind_runs else "",
+        "steps.quiesce.outputs.paused": "maint-sweep" if kind == "floor" else "",
+        "github.event_name": event,
+        "inputs.rollback": rollback,
+        "'workflow_dispatch'": "workflow_dispatch",
+        "'floor'": "floor",
+        "'true'": "true",
+        "''": "",
+    }
+
+    ran = {
+        step_id
+        for step_id in (*_FLOOR_ONLY, "verify", "left")
+        if _evaluate(steps[step_id]["if"], context)
+    }
+
+    assert ran == runs
+    assert not [step for step in _steps() if "scheduler jobs resume" in step.get("run", "")]
+
+
+def _repo(tmp_path: Path) -> tuple[Path, list[str]]:
+    """A history `before`, `floor`, `after`, `tip`, whose rollback_preflight.py names the floor
+    from `after` on."""
+    repo = tmp_path / "repo"
+    module = repo / "src" / "dfo_apis" / "stores" / "database" / "rollback_preflight.py"
+    module.parent.mkdir(parents=True)
+    _git(repo, "init", "-q")
+    for config in (("user.email", "ci@example.invalid"), ("user.name", "ci")):
+        _git(repo, "config", *config)
+    commits = []
+    for name in ("before", "floor", "after", "tip"):
+        floor = commits[1] if len(commits) > 1 else "0" * 40
+        module.write_text(f'FLOOR_COMMIT = "{floor}"\n# {name}\n')
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-q", "-m", name)
+        commits.append(_git(repo, "rev-parse", "HEAD"))
+    return repo, commits
+
+
+def _kind(repo: Path, tmp_path: Path, *, target: str, rollback: bool, workflow_sha: str):
+    output = tmp_path / "kind-output"
+    output.write_text("")
+    ran = subprocess.run(
+        ["python3", str(_SCRIPTS / "rollback_kind.py")],
+        cwd=repo,
+        env={
+            "PATH": os.environ["PATH"],
+            "TARGET": target,
+            "ROLLBACK": "true" if rollback else "false",
+            "WORKFLOW_SHA": workflow_sha,
+            "GITHUB_OUTPUT": str(output),
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
     )
+    return ran, output.read_text()
+
+
+@pytest.mark.parametrize(
+    ("target", "rollback", "kind"),
+    [
+        pytest.param(1, True, "floor", id="floor"),
+        pytest.param(2, True, "ordinary", id="after-the-floor"),
+        pytest.param(3, False, "deploy", id="push"),
+        pytest.param(0, True, None, id="below-the-floor"),
+    ],
+)
+def test_the_rollback_kind_comes_from_ancestry_against_the_named_floor(
+    tmp_path: Path, target: int, rollback: bool, kind: str | None
+):
+    repo, commits = _repo(tmp_path)
+
+    ran, output = _kind(
+        repo, tmp_path, target=commits[target], rollback=rollback, workflow_sha=commits[3]
+    )
+
+    if kind is None:
+        assert ran.returncode == 1
+        assert f"older than the rollback floor {commits[1]}" in ran.stdout
+        assert output == ""
+    else:
+        assert ran.returncode == 0, ran.stdout + ran.stderr
+        assert output == f"kind={kind}\nfloor={commits[1]}\n"
+
+
+def test_a_branch_without_the_floor_in_its_history_rolls_back_as_ordinary(tmp_path: Path):
+    """Dev and production before the datasets v2 train reaches them: the floor commit is
+    unknown or off the branch, so every rollback is ordinary."""
+    repo, commits = _repo(tmp_path)
+    _git(repo, "checkout", "-q", "-b", "other", commits[0])
+    module = repo / "src" / "dfo_apis" / "stores" / "database" / "rollback_preflight.py"
+    module.write_text(f'FLOOR_COMMIT = "{"e" * 40}"\n')
+    _git(repo, "commit", "-q", "-am", "unknown floor")
+    unknown = _git(repo, "rev-parse", "HEAD")
+
+    ran, output = _kind(repo, tmp_path, target=commits[0], rollback=True, workflow_sha=unknown)
+
+    assert ran.returncode == 0, ran.stdout
+    assert output.startswith("kind=ordinary\n")
 
 
 _GCLOUD = """#!/bin/bash
 echo "$*" >> "$GCLOUD_LOG"
 case "$*" in
   "scheduler jobs list"*) cat "$SCHEDULES" ;;
+  "run jobs executions list"*"--limit=1 "*) echo "migrate-x" ;;
   "run jobs executions list"*)
     n=$(wc -l < "$GCLOUD_LOG")
     if [ -n "${RUNNING_FOREVER:-}" ] || [ "$n" -le "${RUNNING_UNTIL:-0}" ]; then
@@ -199,6 +369,10 @@ case "$*" in
       echo '[{"metadata":{"name":"maint-y"},"status":{"completionTime":"2026-12-16T00:00:00Z"}}]'
     fi ;;
   "run jobs describe"*) cat "$JOB_JSON" ;;
+  "run jobs execute"*) exit "${EXECUTE_RC:-0}" ;;
+  "run jobs executions tasks list"*) echo "$TASK_EXIT" ;;
+  "run services describe"*) echo '{"status":{"traffic":[{"revisionName":"apis-1","percent":100}]}}' ;;
+  "run revisions describe"*) echo "host/repo/dfo-apis@sha256:serving" ;;
   "sql instances describe"*) printf '%s\\t%s\\n' "$STATE" "$POLICY" ;;
 esac
 """
@@ -355,3 +529,79 @@ def test_the_database_check_refuses_a_job_that_names_no_instance(tmp_path: Path)
     )
     assert ran.returncode == 1
     assert "sets no DATASET_STORE_INSTANCE_CONNECTION_NAME" in ran.stdout
+
+
+_SERVING = "host/repo/dfo-apis@sha256:serving"
+
+
+@pytest.mark.parametrize(
+    ("execute_rc", "task_exit", "named"),
+    [
+        pytest.param(0, "", None, id="pass"),
+        pytest.param(1, "3", "refused the rollback", id="refused"),
+        pytest.param(1, "4", "could not run its checks", id="unchecked"),
+        pytest.param(1, "1", "without dfo_apis.stores.database.rollback_preflight", id="no-module"),
+    ],
+)
+@pytest.mark.parametrize("again", [False, True])
+def test_the_floor_preflight_runs_on_the_serving_image_and_names_each_failure(
+    tmp_path: Path, execute_rc: int, task_exit: str, named: str | None, again: bool
+):
+    """The first run reads the serving image and points the migration job at it; the run
+    before traffic moves reuses that image and, after a pass, points the job back at the
+    floor image. Each failure reads the task's exit status for its own error."""
+    env, log = _gcloud(tmp_path)
+    output = tmp_path / "output"
+    output.touch()
+    floor = "f" * 40
+    ran = subprocess.run(
+        ["bash", str(_SCRIPTS / "deploy_rollback_preflight.sh")],
+        env={
+            **env,
+            "SERVICE": "apis",
+            "JOB": "migrate",
+            "FLOOR": floor,
+            "GITHUB_OUTPUT": str(output),
+            "EXECUTE_RC": str(execute_rc),
+            "TASK_EXIT": task_exit,
+            **(
+                {"SERVING_IMAGE": _SERVING, "RESTORE_IMAGE": "host/repo/dfo-apis:floor"}
+                if again
+                else {}
+            ),
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+
+    calls = [line for line in log.read_text().splitlines() if line.startswith("run jobs")]
+    assert calls[:2] == [
+        f"run jobs update migrate --image={_SERVING}"
+        " --args=-m,dfo_apis.stores.database.migrate,up --region=r --project=p --quiet",
+        "run jobs execute migrate --region=r --project=p --wait"
+        f" --args=-m,dfo_apis.stores.database.rollback_preflight,--floor,{floor}",
+    ]
+    assert output.read_text() == f"serving={_SERVING}\n"
+    if named is None:
+        assert ran.returncode == 0, ran.stdout + ran.stderr
+        assert [call.split(" --")[0:2] for call in calls[2:]] == (
+            [["run jobs update migrate", "image=host/repo/dfo-apis:floor"]] if again else []
+        )
+    else:
+        assert ran.returncode == 1
+        assert named in ran.stdout
+        assert len(calls) == 4, "a failure leaves the job on the serving image"
+
+
+def test_the_landing_leg_and_the_runbook_name_the_floor_the_preflight_names():
+    """The floor is named once, in rollback_preflight.py; the landing job's matrix cannot read
+    a file, so this test holds its ref and the runbook's commands to that constant."""
+    from dfo_apis.stores.database.rollback_preflight import FLOOR_COMMIT
+
+    landing = _workflow("migrations.yml")["jobs"]["landing"]["strategy"]["matrix"]["include"]
+    readme = (_SCRIPTS.parents[1] / "deploy" / "README.md").read_text()
+
+    assert {"name": "rollback floor", "ref": FLOOR_COMMIT} in landing
+    assert set(re.findall(r"\b[0-9a-f]{40}\b", readme)) == {FLOOR_COMMIT}

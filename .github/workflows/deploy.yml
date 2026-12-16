@@ -140,6 +140,15 @@ jobs:
           ROLLBACK: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
         run: |
           set -euo pipefail
+          # A v2 rollback may wait for environment approval after the caller
+          # checked the tip, and a push to v2 meanwhile would deploy over it.
+          if [[ "${{ inputs.environment == 'v2' }}" == true && "$ROLLBACK" == true ]]; then
+            tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/v2" --jq '.object.sha')"
+            if [[ "$tip" != "$GITHUB_SHA" ]]; then
+              echo "::error::The v2 tip moved from $GITHUB_SHA to $tip while the rollback waited. Freeze pushes to v2 and dispatch the rollback again."
+              exit 1
+            fi
+          fi
           # A named target deploys only as a rollback dispatch, and only an
           # ancestor of the commit whose workflow runs.
           if [[ -n "$TARGET_SHA" ]]; then
@@ -260,12 +269,26 @@ jobs:
         run: |
           set -euo pipefail
           git cat-file -e "$GITHUB_SHA^{commit}" ||
-            git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+            git fetch --no-tags origin "$GITHUB_SHA"
           scripts="$RUNNER_TEMP/deploy-scripts"
           mkdir -p "$scripts"
           git archive "$GITHUB_SHA" .github/scripts | tar -x -C "$scripts" --strip-components=2
           [ -x "$scripts/deploy_decide.sh" ] || { echo "::error::$GITHUB_SHA has no deploy scripts."; exit 1; }
           echo "DEPLOY_SCRIPTS=$scripts" >> "$GITHUB_ENV"
+
+      # A rollback to the floor commit the dispatched commit's
+      # rollback_preflight.py names is a floor rollback, which the database
+      # check, the pause and the floor preflight below guard. A rollback to an
+      # older commit fails here. Any other rollback is ordinary, guarded by the
+      # target's own `verify-rollback`. See .github/scripts/rollback_kind.py.
+      - name: Decide the rollback kind
+        id: kind
+        if: steps.target.outputs.sha != '' && github.event_name == 'workflow_dispatch' && inputs.rollback
+        env:
+          TARGET: ${{ steps.target.outputs.sha }}
+          ROLLBACK: "true"
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: python3 "$DEPLOY_SCRIPTS/rollback_kind.py"
 
       - id: auth
         if: steps.target.outputs.sha != ''
@@ -316,54 +339,53 @@ jobs:
           PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: '"$DEPLOY_SCRIPTS/deploy_reconcile.sh"'
 
-      # On v2 and on a rollback, a stopped database fails the run here, named
-      # with its state and activation policy, before the build. See
+      # On a floor rollback, a stopped database fails the run here, named with
+      # its state and activation policy, before the build. See
       # .github/scripts/deploy_database_state.sh.
       - name: Check the databases run
         id: database
-        if: steps.decide.outputs.deploy == 'true' && (inputs.environment == 'v2' || (github.event_name == 'workflow_dispatch' && inputs.rollback))
+        if: steps.decide.outputs.deploy == 'true' && steps.kind.outputs.kind == 'floor'
         env:
           JOB: ${{ vars.JOB_DATASETS_MAINTENANCE }}
           REGION: ${{ vars.REGION }}
           PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: '"$DEPLOY_SCRIPTS/deploy_database_state.sh"'
 
-      # On v2 and on a rollback, no maintenance task may run across the
-      # migration step: migration 1017 drops a column the earlier image's
-      # purge insert names, and a rollback's checks read rows the scheduled
-      # tasks change. This step pauses every enabled schedule of the datasets
+      # On a floor rollback no maintenance task may run across the migration
+      # step or the preflight's snapshot, and the floor image has no `recover`
+      # task. This step pauses every enabled schedule of the datasets
       # maintenance job and waits until none of its executions runs. The
-      # resume step after the worker step starts the schedules it paused
-      # again once the maintenance job runs the new image, or when the run
-      # stopped before the datasets migration job ran. A rollback leaves them
-      # paused once the maintenance job moves (deploy/README.md). See
-      # .github/scripts/deploy_quiesce.sh.
+      # schedules stay paused after the rollback; the Terraform apply of the
+      # apis root at the roll forward starts them again, and the last step
+      # names them (deploy/README.md). See .github/scripts/deploy_quiesce.sh.
       - name: Pause the maintenance schedules and wait for their executions
         id: quiesce
-        if: steps.decide.outputs.deploy == 'true' && (inputs.environment == 'v2' || (github.event_name == 'workflow_dispatch' && inputs.rollback))
+        if: steps.decide.outputs.deploy == 'true' && steps.kind.outputs.kind == 'floor'
         env:
           JOB: ${{ vars.JOB_DATASETS_MAINTENANCE }}
           REGION: ${{ vars.REGION }}
           PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: '"$DEPLOY_SCRIPTS/deploy_quiesce.sh"'
 
-      # A rollback first runs the preflight of the image that serves, as an
-      # execution of the datasets migration job, which still runs that image
-      # and logs in as the migrator. It refuses the rollback to the datasets
-      # v2 floor once a v2 version is held or kept, a migration after 1017
-      # has applied, a v2 job is queued or running, or a pin command has run,
-      # naming each on a `datasets_rollback_refused` line
-      # (`dfo_apis.stores.database.rollback_preflight`). It writes nothing.
-      - name: Refuse a rollback the store cannot take
+      # A floor rollback first runs the floor preflight on the image the apis
+      # service serves, as an execution of the datasets migration job pointed
+      # at that image. It refuses once a v2 version has a `kept_at` or any
+      # hold, a migration after the floor's newest has applied, a v2 job is
+      # queued or running, or a pin command has run, naming each on a
+      # `datasets_rollback_refused` line, and it writes nothing. An image
+      # without the preflight fails with its own error. The step runs again
+      # right before the worker and traffic move. See
+      # .github/scripts/deploy_rollback_preflight.sh.
+      - name: Refuse a floor rollback the store cannot take
         id: preflight
-        if: steps.decide.outputs.deploy == 'true' && github.event_name == 'workflow_dispatch' && inputs.rollback
-        run: |
-          set -euo pipefail
-          gcloud run jobs execute "${{ vars.JOB_DATASETS_MIGRATE }}" \
-            --region="${{ vars.REGION }}" \
-            --project="${{ vars.PROJECT_ID }}" \
-            --wait \
-            --args=-m,dfo_apis.stores.database.rollback_preflight
+        if: steps.decide.outputs.deploy == 'true' && steps.kind.outputs.kind == 'floor'
+        env:
+          SERVICE: ${{ vars.SERVICE_APIS }}
+          JOB: ${{ vars.JOB_DATASETS_MIGRATE }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+          FLOOR: ${{ steps.kind.outputs.floor }}
+        run: '"$DEPLOY_SCRIPTS/deploy_rollback_preflight.sh"'
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.decide.outputs.deploy == 'true'
@@ -869,6 +891,23 @@ jobs:
       # Image-only update, with traffic following the new revision at once.
       # `infra` owns the service's own scaling/secrets/runtime-service-account
       # config via lifecycle.ignore_changes on the container image.
+      # The serving image kept writing while the floor built, so the floor
+      # preflight runs again on it, against the store as it is now, before
+      # the worker or traffic moves. A pass points the migration job back at
+      # the floor image for the check after the switch.
+      - name: Refuse a floor rollback the store can no longer take
+        id: preflight_again
+        if: steps.decide.outputs.deploy == 'true' && steps.kind.outputs.kind == 'floor'
+        env:
+          SERVICE: ${{ vars.SERVICE_APIS }}
+          JOB: ${{ vars.JOB_DATASETS_MIGRATE }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+          FLOOR: ${{ steps.kind.outputs.floor }}
+          SERVING_IMAGE: ${{ steps.preflight.outputs.serving }}
+          RESTORE_IMAGE: ${{ steps.image.outputs.image }}
+        run: '"$DEPLOY_SCRIPTS/deploy_rollback_preflight.sh"'
+
       - name: Point the datasets worker at the new image
         id: worker
         if: steps.decide.outputs.deploy == 'true'
@@ -889,35 +928,6 @@ jobs:
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
-
-      # Starts again the schedules the pause step paused, once nothing old can
-      # run across the migration step: when the run stopped before the
-      # datasets migration job ran, or, outside a rollback, once the worker
-      # step moved the maintenance job to the new image. A rollback resumes
-      # only while the maintenance job still runs the image it ran before,
-      # since the floor image has no `recover` task. The last step names the
-      # schedules left paused.
-      - name: Resume the maintenance schedules
-        id: resume
-        if: >-
-          always() && steps.quiesce.outputs.paused != '' &&
-          (steps.migrate_datasets.outcome == 'skipped' ||
-          (inputs.rollback && steps.maintenance.outcome == 'skipped' && steps.worker.outcome == 'skipped') ||
-          (!inputs.rollback && steps.worker.outcome == 'success'))
-        env:
-          PAUSED: ${{ steps.quiesce.outputs.paused }}
-        run: |
-          set -euo pipefail
-          resumed=0
-          for name in $PAUSED; do
-            gcloud scheduler jobs resume "$name" \
-              --location="${{ vars.REGION }}" \
-              --project="${{ vars.PROJECT_ID }}" \
-              --quiet
-            resumed=$((resumed + 1))
-          done
-          [ "$resumed" -gt 0 ] || { echo "::error::resumed no schedule of '$PAUSED'."; exit 1; }
-          echo "Resumed $resumed schedule(s): $PAUSED"
 
       # Moves all traffic to the probed revision by name, so no other
       # revision can take it while settle and backfill run.
@@ -1237,15 +1247,13 @@ jobs:
           PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: '"$DEPLOY_SCRIPTS/deploy_reconcile.sh"'
 
-      # Names the schedules the pause step paused and the resume step did not
-      # start again. After a rollback they stay paused until the roll forward
-      # (deploy/README.md). After a v2 deploy that stopped between the
-      # migration step and the maintenance job's move, they stay paused until
-      # a deploy moves the job. Terraform sets each schedule's paused state, so
-      # an infra apply before then would resume them; the warning says so.
+      # Names the schedules a floor rollback paused. They stay paused until the
+      # Terraform apply of the apis root at the roll forward, which sets each
+      # schedule's paused state; an earlier infra apply would resume them
+      # under the floor image.
       - name: Name the maintenance schedules left paused
-        if: always() && steps.quiesce.outputs.paused != '' && steps.resume.outcome != 'success'
+        if: always() && steps.quiesce.outputs.paused != ''
         env:
           PAUSED: ${{ steps.quiesce.outputs.paused }}
         run: |
-          echo "::warning::These maintenance schedules stay paused: $PAUSED. Apply no infra change to this environment until a roll forward or a resume by hand starts them again: Terraform sets each schedule's paused state and would resume them. See deploy/README.md."
+          echo "::warning::These maintenance schedules stay paused: $PAUSED. The Terraform apply of this environment's apis root (infra/dfo-v2/apis on v2) at the roll forward starts them again. Apply no infra change to this environment before then. See deploy/README.md."
