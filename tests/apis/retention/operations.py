@@ -47,6 +47,7 @@ from tests.apis.datasets.serving.builds._support import (
 from tests.apis.datasets.serving.builds.test_build_live import _built, _claimed
 from tests.apis.presentation.shares.test_slot_pass_live import _B as SLOT_B
 from tests.apis.presentation.shares.test_slot_pass_live import _C as SLOT_C
+from tests.apis.presentation.shares.test_slot_pass_live import _DATASET as SLOT_DATASET
 from tests.apis.presentation.shares.test_slot_pass_live import World as SlotWorld
 from tests.apis.retention.stepping import Actor, SteppedBucket, SteppedCopies, SteppedStore
 from tests.apis.retention.worlds import PUBLISHED, World
@@ -306,7 +307,7 @@ OPERATIONS: dict[str, Operation] = {
 # The slot operations: a slot switch and a share replace, run over the slot pass world of
 # `test_slot_pass_live` (one dataset with versions O, A and B, a live one-card share whose
 # slot the pass keeps), with the dataset store each one keeps and fences through stepped.
-# A settle, a takedown of B and a publication of C run beside them.
+# A settle, a takedown of the head and a publication of C run beside them.
 
 
 class _SlotLocks:
@@ -430,11 +431,20 @@ def _slot_settle(env: SlotEnv) -> object:
 
 
 def _slot_takedown(env: SlotEnv) -> object:
+    """Take down the dataset's head: B in the switched states, O for a slot not yet
+    settled."""
+    store = env.deps.slots.keeping.store
+    with store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT latest_version FROM datasets.v2_dataset WHERE dataset_id = %s",
+            (SLOT_DATASET,),
+        )
+    assert row is not None
     pinned = DirectoryObjects(env.world.copies.target.root, tier="pinned")
     return take_down(
-        env.deps.slots.keeping.store,
+        store,
         {Tier.working: env.world.working, Tier.pinned: pinned},
-        version_id=SLOT_B,
+        version_id=row["latest_version"],
         reason="licence withdrawn",
         withdrawn_by="harness",
     )

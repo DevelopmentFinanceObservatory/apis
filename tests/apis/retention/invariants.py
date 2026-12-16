@@ -206,7 +206,8 @@ def _v1_refuses(subject: str, content_version: str) -> bool:
 def slot_violations(world: SlotWorld, holder: str) -> list[str]:
     """Invariant 10 for the live slot `holder` of the slot pass world: its stored check (else
     its card's frame), its newest `served_frame` entry and its one live `hold` row name one
-    version, and that version was not withdrawn before the entry that put the slot on it."""
+    version, and that version was not withdrawn before the entry or the check that put the slot
+    on it."""
     share_id, _, slot = holder.rpartition(":")
     card = world.shares.read_share(share_id=share_id).slots[int(slot) - 1].card
     assert card is not None and card.frame is not None
@@ -229,10 +230,11 @@ def slot_violations(world: SlotWorld, holder: str) -> list[str]:
         violations.append(f"inv10-history: {holder} checks {on}, newest entry shows {shown}")
     if held != [on]:
         violations.append(f"inv10-hold: {holder} checks {on}, holds {held}")
-    if (
-        withdrawal is not None
-        and newest is not None
-        and withdrawal["withdrawn_at"] < newest["first_served_at"]
-    ):
-        violations.append(f"inv10-withdrawn: {holder} moved onto {on} after its withdrawal")
+    if withdrawal is not None:
+        withdrawn_at = withdrawal["withdrawn_at"]
+        if newest is not None and withdrawn_at < newest["first_served_at"]:
+            violations.append(f"inv10-withdrawn: {holder} moved onto {on} after its withdrawal")
+        checked_at = check.checked_at if check is not None else None
+        if checked_at is not None and withdrawn_at < checked_at:
+            violations.append(f"inv10-withdrawn: {holder} checked {on} after its withdrawal")
     return violations

@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 
 import pytest
 
+from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.serving.builds.share_holds import slot_holder
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.presentation.shares.slot_pass import Switch
 from tests.apis.presentation.shares.test_slot_pass_live import _A, _B, _O, World
@@ -63,7 +65,29 @@ def _on_b(world: World) -> str:
     return holder
 
 
-STATES: dict[str, Callable[[World], str]] = {"on_a_head_b": _on_a_head_b, "on_b": _on_b}
+def _unsettled(world: World) -> str:
+    """One live share created on O, the head, with its slot's `hold` row on O and no check,
+    as the shares door's create leaves it before it settles the slot."""
+    card = world.card("Malaria grants, unsettled")
+    share = world.shares.create_share(
+        kind="card",
+        mode="live",
+        title=None,
+        write_token_sha256=None,
+        cards=[card],
+        renderings={},
+    )
+    holder = slot_holder(share.id, 1)
+    keeping.keep(world.store, world.copies, version_id=_O, holder=holder)
+    world.holders.append(holder.id)
+    return holder.id
+
+
+STATES: dict[str, Callable[[World], str]] = {
+    "on_a_head_b": _on_a_head_b,
+    "on_b": _on_b,
+    "unsettled": _unsettled,
+}
 
 
 @dataclass
@@ -215,6 +239,36 @@ def test_a_replace_whose_served_frame_is_withdrawn_moves_the_slot_to_its_cards_f
     assert world.holds()[holder] == [_O], outcome.trace()
 
 
+def before_the_settle_fence(env: SlotEnv, steps: list[Step]) -> bool:
+    """The open of the settle's fenced transaction: its keep and the transaction that reads
+    the slot's other holds (`_end_other_holds`) have committed. In the unsettled state the
+    keep finds the slot's hold and commits twice, and the holds read once."""
+    commits = [s for s in steps if s.kind == "commit"]
+    return steps[-1].kind == "open" and len(commits) == 3
+
+
+def test_settle_paused_before_its_check_write_then_takedown(world: World):
+    """The settle of a new slot keeps O, the head, and a takedown of O commits before the
+    settle writes the slot's first check: the slot is left with no check, on O, held."""
+    holder = _unsettled(world)
+
+    outcome = run_slot_schedule(
+        world,
+        holder,
+        "settle",
+        "takedown",
+        park_when=before_the_settle_fence,
+        schedule="settle/takedown",
+    )
+
+    assert outcome.parked is not None, outcome.trace()
+    commits = [s for s in outcome.steps if s.actor == "settle" and s.kind == "commit"]
+    assert "retention" in commits[3].detail, outcome.trace()
+    assert not outcome.violations, outcome.trace()
+    assert world.checks()[holder] is None, outcome.trace()
+    assert world.holds()[holder] == [_O], outcome.trace()
+
+
 # Past every transaction a slot operation opens in these states, which `a-first` checks. A
 # point where A opens none skips.
 _MAX_POINT = 16
@@ -226,7 +280,7 @@ def _family() -> list:
         pytest.param(state, a, b, point, id=f"{state}/{a}/{b}@{point}")
         for state in STATES
         for a, op in SLOT_OPERATIONS.items()
-        if op.locks_slot
+        if op.locks_slot and (state != "unsettled" or a == "settle")
         for b in SLOT_OPERATIONS
         for point in _POINTS
     ]
