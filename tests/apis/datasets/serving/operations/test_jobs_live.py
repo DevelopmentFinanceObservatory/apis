@@ -292,8 +292,8 @@ class _LookupFails(FakeTaskClient):
 def test_a_job_behind_a_long_build_keeps_its_submission(jobs, clock, lookup_fails):
     """The background queue runs one task at a time, so a dispatched build can wait behind a
     long one. Neither a read, a join nor `recover` moves it while its task is queued, or while
-    the queue cannot say. A lookup writes nothing to the row, and a run whose only lookup
-    failed reports the queues unavailable."""
+    the queue cannot say. A lookup leaves the submission and dispatch as they were, and a run
+    whose only lookup failed reports the queues unavailable."""
     tasks = _LookupFails() if lookup_fails else FakeTaskClient()
     job = dispatch_job_if_due(_background_build(jobs), job_store=jobs, task_client=tasks)
     assert (job.submission_count, tasks.queued) == (0, {(job.id, 0, "background")})
@@ -402,9 +402,9 @@ def _run_recover(
 
 @pytest.mark.parametrize("lookup_fails", [False, True], ids=["tasks-queued", "lookups-fail"])
 def test_recover_asks_about_every_waiting_job_within_two_runs(store, jobs, clock, lookup_fails):
-    """Each run starts its lookups where the run of the previous `RECOVER_PERIOD` left off, so
-    150 jobs waiting with live tasks, or whose lookups fail, are each asked about once across
-    two runs, and none is re-dispatched."""
+    """Each lookup puts its job behind the ones not yet asked, so 150 jobs waiting with live
+    tasks, or whose lookups fail, are each asked about across two runs, and none is
+    re-dispatched."""
     tasks = _LookupFails() if lookup_fails else FakeTaskClient()
     waiting = _dispatched_file_jobs(store, jobs, clock, tasks, count=150)
     clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() + 1)
@@ -1245,3 +1245,33 @@ def test_lookups_that_spend_their_share_leave_the_file_jobs_theirs(store, jobs, 
     assert 0 < run.lookups < 20
     assert (run.retried, run.inserted, run.dispatched, run.skipped) == (1, 1, 2, 0)
     assert ticks.at <= 100
+
+
+class _DeniedDefault(_QueueRecordingCloudTasks):
+    """A Cloud Tasks stub whose default queue refuses lookups and whose background queue holds
+    no task."""
+
+    def get_task(self, *, request: dict, timeout: float) -> None:
+        self.lookups.append(request["name"])
+        if request["name"].startswith(_DEFAULT_QUEUE):
+            raise PermissionDenied("cloudtasks.tasks.get denied")
+        raise NotFound("the task is gone")
+
+
+def test_a_denied_queues_backlog_leaves_the_other_queue_its_lookups(store, jobs, clock):
+    """More than a batch of jobs waiting on a queue that denies lookups, all ahead of a lost
+    background task, leave that task to be found gone and re-dispatched in the same run: the
+    denied queue is asked once and the listing moves to the other queue."""
+    cloud_tasks = _DeniedDefault()
+    tasks = _two_queue_client(cloud_tasks, background=_BACKGROUND_QUEUE)
+    _dispatched_file_jobs(store, jobs, clock, tasks, count=RECOVER_JOBS_BATCH + 1)
+    clock.advance(1)
+    build = dispatch_job_if_due(_background_build(jobs), job_store=jobs, task_client=tasks)
+    clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() + 1)
+
+    run = recover_jobs(job_store=jobs, task_client=tasks)
+
+    assert (run.lookups, run.denied_queues, run.dispatched) == (2, ("default",), 1)
+    redispatched = jobs.get(build.id)
+    assert redispatched is not None
+    assert (redispatched.submission_count, redispatched.dispatched_at) == (1, clock.at)

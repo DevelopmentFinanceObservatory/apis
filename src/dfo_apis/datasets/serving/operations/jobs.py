@@ -238,6 +238,10 @@ _V2 = "kind IS NOT NULL"
 
 _LEASE_END = "claimed_at + make_interval(secs => lease_seconds)"
 _LAPSED = f"(state = 'running' AND {_LEASE_END} < {_NOW})"
+# The rows whose task `dispatch.job_queue` sends to the background queue: builds at
+# `background` priority. Every other row's task goes to the default queue.
+_ON_BACKGROUND_QUEUE = "(kind = 'build' AND priority = 'background')"
+
 # A dispatch more than `QUEUED_REDISPATCH_AFTER` ago that no delivery claimed, on a queued row.
 _UNCLAIMED = (
     f"(dispatched_at IS NOT NULL "
@@ -1381,14 +1385,22 @@ class LiveJobStore:
             action="listing the v2 jobs to recover",
         )
 
-    def unclaimed_jobs(self, *, limit: int) -> list[Job]:
+    def unclaimed_jobs(
+        self, *, limit: int, queue: Literal["default", "background"] | None = None
+    ) -> list[Job]:
         """Up to `limit` queued jobs of the store's kinds dispatched more than
-        `QUEUED_REDISPATCH_AFTER` ago and never claimed: the jobs `dispatch.recover_jobs` asks
-        the queue about. The least recently asked come first: each lookup moves the job's
+        `QUEUED_REDISPATCH_AFTER` ago and never claimed, whose task goes to `queue`
+        (`dispatch.job_queue`) when one is named: the jobs `dispatch.recover_jobs` asks the
+        queue about. The least recently asked come first: each lookup moves the job's
         `updated_at` (`note_lookup`), so successive runs reach every waiting job however few
         lookups each run makes."""
+        on_queue = {
+            None: "TRUE",
+            "background": _ON_BACKGROUND_QUEUE,
+            "default": f"NOT {_ON_BACKGROUND_QUEUE}",
+        }[queue]
         return self._list_jobs(
-            f"state = 'pending' AND {_UNCLAIMED}",
+            f"state = 'pending' AND {_UNCLAIMED} AND {on_queue}",
             limit=limit,
             action="listing the unclaimed v2 jobs",
         )

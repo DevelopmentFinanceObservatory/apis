@@ -66,7 +66,9 @@ restarts the newest failed job of a file when `jobs.recover_retries` allows, and
 a file of a live version that has no file job or whose newest job failed with action `retry` at
 the attempt cap at least `jobs.FILE_RESTART_BACKOFF` ago, then dispatches both. Once less than `RECOVER_CALL_FLOOR_SECONDS` of the budget is left the run starts no
 further call and reports itself cut short (`RecoveredJobs.cut_short`); what it left is due again
-at the next run.
+at the next run. The run also reports itself cut short when the lapsed leases, lost creates and
+lookups reach the file jobs' share, at three quarters of the budget, whether or not file jobs
+then use the rest.
 
 Every v2 job's task goes to the queue `job_queue` names: a build at `background` priority to
 the background queue, which dispatches one task at a time, and every other job, file and pass
@@ -215,7 +217,8 @@ class CallBudget:
     """The time a caller allows its Cloud Tasks calls, read on `monotonic`. `call_timeout`
     grants each call at most `ENQUEUE_TIMEOUT_SECONDS` of what is left beyond `reserved`
     seconds, and nothing once less than the floor is left: `RECOVER_CALL_FLOOR_SECONDS`, or the
-    whole budget when that is shorter, so a short budget still makes its first call.
+    budget less the reserve when that is shorter, so a short budget still makes its first
+    call.
     `release` hands the reserved seconds to the calls after it. `spent` says a call was
     refused."""
 
@@ -228,7 +231,7 @@ class CallBudget:
     ) -> None:
         self._monotonic = monotonic
         self._deadline = monotonic() + seconds
-        self._floor = min(RECOVER_CALL_FLOOR_SECONDS, seconds)
+        self._seconds = seconds
         self._reserved = reserved
         self.spent = False
 
@@ -238,8 +241,10 @@ class CallBudget:
 
     def call_timeout(self) -> float | None:
         """The timeout for the next call, or `None` once the budget counts as spent."""
+        usable = self._seconds - self._reserved
+        floor = min(RECOVER_CALL_FLOOR_SECONDS, usable)
         left = self._deadline - self._monotonic() - self._reserved
-        if left < self._floor:
+        if left <= 0 or left < floor:
             self.spent = True
             return None
         return min(float(ENQUEUE_TIMEOUT_SECONDS), left)
@@ -600,26 +605,41 @@ def recover_jobs(
             count(recovered)
 
     # The lookups start only while the budget before the file jobs' share holds.
-    for job in () if calls.spent else job_store.unclaimed_jobs(limit=limit):
-        if job_queue(job) in denied:
-            continue
-        recovered, outcome = _recover_unclaimed(
-            job, job_store=job_store, task_client=task_client, budget=calls
-        )
-        if outcome is None:
+    # A queue that denies a lookup is asked nothing more, and the listing starts again on the
+    # other queue alone, so a refusing queue's backlog never hides the answering queue's jobs.
+    listing = [] if calls.spent else job_store.unclaimed_jobs(limit=limit)
+    asked: set[str] = set()
+    while listing:
+        relist = False
+        for job in listing:
+            if job.id in asked or job_queue(job) in denied:
+                continue
+            asked.add(job.id)
+            recovered, outcome = _recover_unclaimed(
+                job, job_store=job_store, task_client=task_client, budget=calls
+            )
+            if outcome is None:
+                break
+            lookups += 1
+            match outcome:
+                case "gone":
+                    if recovered is not job:
+                        count(recovered)
+                case "denied":
+                    denied.append(job_queue(job))
+                    relist = True
+                case "failed":
+                    failed_lookups += 1
+                    _note_lookup(job, job_store=job_store)
+                case "queued":
+                    _note_lookup(job, job_store=job_store)
+            if lookups >= limit:
+                break
+        queues: tuple[TaskQueue, ...] = ("default", "background")
+        open_queues = [queue for queue in queues if queue not in denied]
+        if not relist or calls.spent or lookups >= limit or not open_queues:
             break
-        lookups += 1
-        match outcome:
-            case "gone":
-                if recovered is not job:
-                    count(recovered)
-            case "denied":
-                denied.append(job_queue(job))
-            case "failed":
-                failed_lookups += 1
-                _note_lookup(job, job_store=job_store)
-            case "queued":
-                _note_lookup(job, job_store=job_store)
+        listing = job_store.unclaimed_jobs(limit=limit, queue=open_queues[0])
 
     calls.release()
     if calls.call_timeout() is None:
