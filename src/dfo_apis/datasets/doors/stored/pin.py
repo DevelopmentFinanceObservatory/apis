@@ -254,10 +254,7 @@ def pin_artifact(
             dataset_ids=subject_ids_read,
         )
     except frame_record.V2RecordUnreadable as exc:
-        # As the spec registry reader answers its store failure on this door.
-        if exc.unavailable:
-            raise SpecRegistryUnavailable(str(exc)) from None
-        raise SpecRegistryStoreError(str(exc)) from None
+        raise _registry_failure(exc) from None
     if isinstance(found, frame_record.V2Frame):
         assert keeping_deps is not None
         return keep_v2_version(
@@ -356,6 +353,14 @@ _PINNABLE_FORMATS: tuple[v2_versions.FileFormat, ...] = ("parquet", "csv")
 _KEEP_ATTEMPTS = 3
 
 
+def _registry_failure(exc: frame_record.V2RecordUnreadable) -> Exception:
+    """The refusal of a failed keyed `datasets.v2_version` read, as the spec registry reader
+    answers its store failure on this door: retryable 503 either way."""
+    if exc.unavailable:
+        return SpecRegistryUnavailable(str(exc))
+    return SpecRegistryStoreError(str(exc))
+
+
 def keep_v2_version(
     deps: KeepingDeps,
     frame: frame_record.V2Frame,
@@ -385,6 +390,8 @@ def keep_v2_version(
         ArtifactExpired: The version is past its expiry, or an object it names has gone.
         CopyClaimUnsettled: The keep's copy did not finish, or builds kept rewriting the
             version. A retry or `recover` finishes it.
+        SpecRegistryUnavailable, SpecRegistryStoreError: The read of a rewritten row failed
+            in its store, as the read that found `frame` answers it.
     """
     content_version = frame.version.version_id
     id = frame.version.dataset_id
@@ -414,9 +421,14 @@ def keep_v2_version(
                     built=version,
                 )
         except keeping.VersionRebuilt:
-            found = frame_record.read_v2_frame(
-                deps.store, version_id=content_version, dataset_ids=dataset_ids
-            )
+            try:
+                found = frame_record.read_v2_frame(
+                    deps.store, version_id=content_version, dataset_ids=dataset_ids
+                )
+            except frame_record.STORE_FAILURES as exc:
+                raise _registry_failure(
+                    frame_record.unreadable(exc, version_id=content_version)
+                ) from None
             continue
         except keeping.VersionWithdrawn as exc:
             raise SnapshotRevoked(

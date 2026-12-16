@@ -44,8 +44,11 @@ long build for longer than any fixed bound. Only `recover_jobs` acts on such a j
 the queue first (`TaskClient.exists`): a task still there is left alone, a task gone (delivered
 and answered, or deleted) moves the job to a new submission that is dispatched, and a lookup
 that fails leaves the job for the next run. A read or a join then never re-dispatches a
-dispatched job, so it never pushes a waiting task to the back of its queue. The lookup needs
-`cloudtasks.tasks.get` on both queues for the identity that runs `recover`.
+dispatched job, so it never pushes a waiting task to the back of its queue. `recover_jobs` then
+lists the jobs waiting in a queue apart from the lapsed leases and lost creates, each list under
+a separate limit, so a long queue never delays the other recoveries. The lookup needs
+`cloudtasks.tasks.get` on both queues for the identity that runs `recover`, and a run whose every
+lookup fails reports it (`RecoveredJobs.lookups_all_failed`).
 It also owns the file jobs no publication left live: it restarts the newest failed job of a file
 when `jobs.recover_retries` allows, and inserts one for a file of a live version that has no
 file job or whose newest job failed with action `retry` at the attempt cap at least
@@ -280,19 +283,11 @@ def dispatch_waiters(
             )
 
 
-def _waits_unclaimed(job: Job) -> bool:
-    """Whether `job`, as `LiveJobStore.recoverable_jobs` listed it, is a queued job dispatched
-    more than `QUEUED_REDISPATCH_AFTER` ago and never claimed: the one listed queued job with
-    a recorded dispatch."""
-    return job.state == "pending" and job.dispatched_at is not None
-
-
-def _redispatch_if_task_gone(job: Job, *, job_store: LiveJobStore, task_client: TaskClient) -> Job:
-    """Re-dispatches a queued job left unclaimed when its task is gone from its queue, on a new
-    submission. Returns the row as it now stands, or `job` when the task is still queued, the
-    lookup or the claim failed, or another caller claimed it first."""
+def _task_queued(job: Job, *, task_client: TaskClient) -> bool | None:
+    """Whether the task of `job`'s submission is still in its queue (`TaskClient.exists`), or
+    `None` when the lookup failed, which is logged."""
     try:
-        queued = task_client.exists(
+        return task_client.exists(
             operation_id=job.id, submission_count=job.submission_count, queue=job_queue(job)
         )
     except Exception:
@@ -303,9 +298,13 @@ def _redispatch_if_task_gone(job: Job, *, job_store: LiveJobStore, task_client: 
             job.submission_count,
             exc_info=True,
         )
-        return job
-    if queued:
-        return job
+        return None
+
+
+def _redispatch(job: Job, *, job_store: LiveJobStore, task_client: TaskClient) -> Job:
+    """Re-dispatches a queued job left unclaimed whose task is gone from its queue, on a new
+    submission. Returns the row as it now stands, or `job` when the claim failed or another
+    caller claimed it first."""
     try:
         claimed = job_store.claim_dispatch_retry(
             job.id,
@@ -391,13 +390,24 @@ class RecoveredJobs:
     """What a `recover_jobs` run did: jobs dispatched, jobs the settle of a lapsed lease failed
     (`LiveJobStore.settle_lapsed`), and jobs whose task create failed, left queued for the next
     run. `retried` and `inserted` count the failed file jobs it restarted and the file jobs it
-    inserted, each also counted as dispatched or undispatched."""
+    inserted, each also counted as dispatched or undispatched. `queue_lookup` is the rule the
+    run re-dispatched unclaimed jobs by (`LiveJobStore.queue_lookup`), and `lookups` and
+    `failed_lookups` count the queue lookups it made and the ones that failed."""
 
     dispatched: int
     failed: int
     undispatched: int
     retried: int = 0
     inserted: int = 0
+    queue_lookup: bool = False
+    lookups: int = 0
+    failed_lookups: int = 0
+
+    @property
+    def lookups_all_failed(self) -> bool:
+        """Whether the run made lookups and every one failed, as when the identity that runs
+        `recover` lacks `cloudtasks.tasks.get`."""
+        return self.lookups > 0 and self.failed_lookups == self.lookups
 
 
 def recover_jobs(
@@ -407,26 +417,36 @@ def recover_jobs(
     up to `limit` missing or replaced ones (`LiveJobStore.insert_missing_file_jobs`), and
     dispatch each.
     Then recover up to `limit` v2 jobs due a recovery (`LiveJobStore.recoverable_jobs`)
-    through `claim_and_dispatch_job`, as a job read would, except that with
-    `LiveJobStore.queue_lookup` on a job dispatched and left unclaimed is re-dispatched only
-    when its task is gone from its queue (`TaskClient.exists`). A job left as it was, or another caller recovered first, counts in none of the
-    totals."""
+    through `claim_and_dispatch_job`, as a job read would. With `LiveJobStore.queue_lookup` on,
+    that list leaves out the jobs dispatched and left unclaimed, and up to `limit` of those are
+    listed apart (`LiveJobStore.unclaimed_jobs`) and each re-dispatched only when its task is
+    gone from its queue (`TaskClient.exists`). A job left as it was, or another caller
+    recovered first, counts in none of the job totals."""
     retried = job_store.retry_failed_file_jobs(limit=limit)
     inserted = job_store.insert_missing_file_jobs(limit=limit)
-    dispatched = failed = undispatched = 0
+    dispatched = failed = undispatched = lookups = failed_lookups = 0
     for job in (*retried, *inserted):
         started = dispatch_job_if_due(job, job_store=job_store, task_client=task_client)
         if started.dispatched_at is not None:
             dispatched += 1
         else:
             undispatched += 1
-    for job in job_store.recoverable_jobs(retry_after=_RECOVERY, limit=limit):
-        if job_store.queue_lookup and _waits_unclaimed(job):
-            recovered = _redispatch_if_task_gone(job, job_store=job_store, task_client=task_client)
-        else:
-            recovered = claim_and_dispatch_job(job, job_store=job_store, task_client=task_client)
-        if recovered is job:
-            continue
+    lookup = job_store.queue_lookup
+    recovered_jobs: list[Job] = []
+    for job in job_store.recoverable_jobs(retry_after=_RECOVERY, limit=limit, unclaimed=not lookup):
+        recovered = claim_and_dispatch_job(job, job_store=job_store, task_client=task_client)
+        if recovered is not job:
+            recovered_jobs.append(recovered)
+    for job in job_store.unclaimed_jobs(limit=limit) if lookup else ():
+        lookups += 1
+        queued = _task_queued(job, task_client=task_client)
+        if queued is None:
+            failed_lookups += 1
+        elif not queued:
+            recovered = _redispatch(job, job_store=job_store, task_client=task_client)
+            if recovered is not job:
+                recovered_jobs.append(recovered)
+    for recovered in recovered_jobs:
         if recovered.state == "failed":
             failed += 1
         elif recovered.dispatched_at is not None:
@@ -439,6 +459,9 @@ def recover_jobs(
         undispatched=undispatched,
         retried=len(retried),
         inserted=len(inserted),
+        queue_lookup=lookup,
+        lookups=lookups,
+        failed_lookups=failed_lookups,
     )
 
 

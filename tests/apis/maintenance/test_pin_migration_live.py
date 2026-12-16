@@ -29,6 +29,11 @@ from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecor
 from dfo_apis.maintenance import pin_migration, upkeep
 from dfo_apis.maintenance.pin_migration import Outcome, PinMigration, migrate_pins
 from dfo_apis.maintenance.reconciliation import sweep_tier
+from dfo_apis.maintenance.references import (
+    FrameReferenceDisposition,
+    ObjectCheck,
+    stored_disposition,
+)
 from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
@@ -39,7 +44,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     LiveSnapshotReader,
     manifest_facts_from_document,
 )
-from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
@@ -76,26 +81,19 @@ def store() -> Iterator[LiveDatasetStore]:
         pool.close_all()
 
 
-def _pin(
+def _record_v1(
     store: LiveDatasetStore,
     rig: _Rig,
+    version: v2.Version,
     *,
-    target: str,
-    principals: Sequence[tuple[str, str]] = (
-        ("presentation_draft", f"presentation:{_COMPONENT}"),
-        ("pin", _PRINCIPAL),
-    ),
+    subject_id: str,
+    content_version: str,
     pinned: bool = True,
-) -> tuple[str, str]:
-    """Pin, as v1 does, a version of `_OLD` holding the rows of the rig's first build, with
-    `_OLD` mapped to `target`. Return the old `cv_` and the `cv_` a v2 build of those rows
-    under `target` mints."""
-    built = _built(rig)
-    with store.transaction() as tx:
-        version = v2.get_version(tx, built["id"])
-    assert version is not None and version.manifest is not None
-    rows_sha256 = str(version.facts["rows_sha256"])
-    old = mint_content_version(frame_sha256=rows_sha256)
+) -> str:
+    """Record, as v1 does, a version `subject_id@content_version` whose frame is the canonical
+    Parquet of the v2 `version`, located in the pinned tier, and return the frame's digest. The
+    object is written to the pinned bucket when `pinned`."""
+    assert version.manifest is not None
     data = (rig.files.objects.root / version.files["parquet"].object_name).read_bytes()
     digest = "sha256:" + hashlib.sha256(data).hexdigest()
     if pinned:
@@ -114,12 +112,12 @@ def _pin(
     )
     LiveVersionRecordWriter(store=store).record_version(
         VersionRecord(
-            subject_id=_OLD,
+            subject_id=subject_id,
             subject_kind="spec",
-            content_version=old,
+            content_version=content_version,
             schema_version=1,
             facts=manifest_facts_from_document(
-                version.manifest, subject_id=_OLD, content_version=old
+                version.manifest, subject_id=subject_id, content_version=content_version
             ),
             artifacts=(
                 ArtifactRecord(
@@ -130,6 +128,30 @@ def _pin(
             ),
         )
     )
+    return digest
+
+
+def _pin(
+    store: LiveDatasetStore,
+    rig: _Rig,
+    *,
+    target: str,
+    principals: Sequence[tuple[str, str]] = (
+        ("presentation_draft", f"presentation:{_COMPONENT}"),
+        ("pin", _PRINCIPAL),
+    ),
+    pinned: bool = True,
+) -> tuple[str, str]:
+    """Pin, as v1 does, a version of `_OLD` holding the rows of the rig's first build, with
+    `_OLD` mapped to `target`. Return the old `cv_` and the `cv_` a v2 build of those rows
+    under `target` mints."""
+    built = _built(rig)
+    with store.transaction() as tx:
+        version = v2.get_version(tx, built["id"])
+    assert version is not None
+    rows_sha256 = str(version.facts["rows_sha256"])
+    old = mint_content_version(frame_sha256=rows_sha256)
+    digest = _record_v1(store, rig, version, subject_id=_OLD, content_version=old, pinned=pinned)
     for kind, principal in principals:
         _sql(
             "INSERT INTO datasets.artifact_reference (principal, artifact_digest, subject_id, "
@@ -606,11 +628,8 @@ def test_a_pin_that_raises_is_counted_as_an_error_and_the_run_goes_on(
         assert v2.get_version(tx, kept) is not None
 
 
-def test_an_unpin_through_the_old_id_ends_the_hold_on_the_kept_version(store, tmp_path: Path):
-    rig = _rig(store, tmp_path)
-    old, kept = _pin(store, rig, target=_other_dataset(rig))
-    _migrate(store, rig)
-    frames = LiveFrameStore(
+def _frames(store: LiveDatasetStore, rig: _Rig) -> LiveFrameStore:
+    return LiveFrameStore(
         snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
         artifacts=None,  # ty: ignore[invalid-argument-type]
         graph=None,
@@ -623,7 +642,13 @@ def test_an_unpin_through_the_old_id_ends_the_hold_on_the_kept_version(store, tm
         ),
     )
 
-    frames.release_pin(
+
+def test_an_unpin_through_the_old_id_ends_the_hold_on_the_kept_version(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+
+    _frames(store, rig).release_pin(
         frame_ref=FrameRef(spec_id=_OLD, content_version=old), component_id=_COMPONENT
     )
 
@@ -635,3 +660,58 @@ def test_an_unpin_through_the_old_id_ends_the_hold_on_the_kept_version(store, tm
         "WHERE content_version = %s AND removed_at IS NULL",
         old,
     ) == [("pin",)]
+
+
+def test_an_unpin_through_a_revoked_old_id_still_ends_the_hold_on_the_kept_version(
+    store, tmp_path: Path
+):
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    _sql(
+        "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
+        "revoked_at) VALUES (%s, %s, 'licence', now())",
+        _OLD,
+        old,
+    )
+
+    with pytest.raises(FrameUnavailable) as refused:
+        _frames(store, rig).release_pin(
+            frame_ref=FrameRef(spec_id=_OLD, content_version=old), component_id=_COMPONENT
+        )
+
+    with store.transaction() as tx:
+        holds = v2.live_holds(tx, kept)
+    assert refused.value.reason == "revoked"
+    assert [(h.holder_kind, h.holder_id) for h in holds] == [("pin", _PRINCIPAL)]
+
+
+def test_the_reference_gate_judges_a_pair_both_stores_record_by_its_v1_record(
+    store, tmp_path: Path, monkeypatch
+):
+    """A withdrawn v2 version is `artifact_missing` while `datasets.v2_version` alone records
+    it. Once v1 records the same pair, the gate judges the v1 record, as the card load does."""
+    monkeypatch.setenv("DATASETS_ARTIFACT_BUCKET_WORKING", "working")
+    monkeypatch.setenv("DATASETS_ARTIFACT_BUCKET_PINNED", "pinned")
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    with store.transaction() as tx:
+        version = v2.get_version(tx, cv)
+        assert v2.insert_withdrawal(tx, version_id=cv, withdrawn_by="test", reason="withdrawn")
+    assert version is not None
+
+    def judged() -> FrameReferenceDisposition | ObjectCheck:
+        return stored_disposition(
+            store, spec_id=rig.dataset, content_version=cv, now=datetime.now(UTC)
+        )
+
+    v2_alone = judged()
+    digest = _record_v1(store, rig, version, subject_id=rig.dataset, content_version=cv)
+
+    assert v2_alone == FrameReferenceDisposition.ARTIFACT_MISSING
+    assert judged() == ObjectCheck(
+        bucket="pinned",
+        object_name=digest,
+        held=FrameReferenceDisposition.SERVED,
+        gone=FrameReferenceDisposition.ARTIFACT_EXPIRED,
+    )

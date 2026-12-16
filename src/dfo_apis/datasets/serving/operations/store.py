@@ -64,7 +64,8 @@ A `running` row with no `claimed_at` was claimed by an image that renewed its le
 update fenced on the attempt its caller read. The operations poll calls it, and so does the
 worker route for a delivery that arrives past the deadline, so the deadline ends a submission
 whether or not anyone polls it. `fail_abandoned_operations` applies the same update to every
-abandoned row, for the `datasets-maintenance age-operations` job.
+abandoned v1 row and job row of a kind its caller names, for the `datasets-maintenance
+age-operations` job.
 
 `create_or_get` returns an existing row unchanged unless it is resettable: a retryable failure,
 a `running` row whose lease has ended, whichever delivery claimed it, a `pending` row past the
@@ -1342,14 +1343,20 @@ class LiveOperationStore:
 
 
 def fail_abandoned_operations(
-    *, store: DatasetStore, deadline: timedelta, now: Clock | None = None
+    *,
+    store: DatasetStore,
+    deadline: timedelta,
+    kinds: Collection[str],
+    now: Clock | None = None,
 ) -> int:
     """Fails every abandoned row (`Operation.abandoned`) as retryable `internal_error`, the
     update `LiveOperationStore.abandon` makes for one row, judged and stamped on the database's
     clock (`_CLOCK`), or on `now` in a test.
 
     An abandoned row nobody polls and no delivery reaches otherwise stays `pending` or
-    `running`. `deadline` is the operation deadline the API and the worker read. Returns the
+    `running`. `deadline` is the operation deadline the API and the worker read. The sweep
+    changes v1 rows (no `kind`) and job rows of `kinds`, the job kinds the caller's image names
+    (`jobs.JOB_KINDS`), so a job of a kind a later release added stays as it is. Returns the
     number of rows failed.
     """
     abandoned = _abandoned_at(
@@ -1359,12 +1366,13 @@ def fail_abandoned_operations(
     )
     sql = (
         "UPDATE datasets.operation SET state = 'failed', refusal_code = 'internal_error', "
-        f"retryable = TRUE, updated_at = {_NOW} FROM {_CLOCK} WHERE {abandoned} RETURNING id"
+        f"retryable = TRUE, updated_at = {_NOW} FROM {_CLOCK} WHERE {abandoned} "
+        "AND (kind IS NULL OR kind = ANY(%s)) RETURNING id"
     )
 
     def _run() -> int:
         with store.transaction() as tx:
-            return len(tx.fetch_all(sql, (now() if now is not None else None,)))
+            return len(tx.fetch_all(sql, (now() if now is not None else None, list(kinds))))
 
     return _guarded("failing abandoned operations", _run)
 

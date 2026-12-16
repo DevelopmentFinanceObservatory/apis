@@ -32,6 +32,7 @@ from dfo_apis.datasets.admission.allowance import (
 )
 from dfo_apis.datasets.admission.principals import Principal
 from dfo_apis.datasets.admission.retention_admission import spend_keep_units
+from dfo_apis.datasets.doors.stored import pin
 from dfo_apis.datasets.doors.stored.files import build_files_door
 from dfo_apis.datasets.doors.stored.observations import build_observations_door
 from dfo_apis.datasets.doors.stored.pin import build_pin_door
@@ -39,7 +40,7 @@ from dfo_apis.datasets.doors.stored.snapshot import build_snapshot_door
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.serving.builds import frame_record, keeping
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps, VersionExpired
 from dfo_apis.datasets.serving.builds.stored_v2 import V2Files, v1_or_v2
@@ -51,7 +52,7 @@ from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.presentation.store.card_pins import pin_card_frames
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
-from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.errors import DatasetStoreConnectionError, PoolTimeoutError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -1209,6 +1210,44 @@ def test_a_pin_door_keep_checks_the_digest_against_a_rebuild_between_lookup_and_
         assert _pinned_bytes(copies, version) == {"parquet": _FILES["parquet"], "csv": rebuilt}
 
 
+@pytest.mark.parametrize(
+    ("error", "raised"),
+    [
+        (DatasetStoreConnectionError("connection lost"), SpecRegistryStoreError),
+        (PoolTimeoutError("no connection free"), SpecRegistryUnavailable),
+    ],
+)
+def test_a_pin_door_keep_whose_reread_after_a_rebuild_fails_raises_the_first_read_s_error(
+    store, working, copies, monkeypatch, error, raised
+):
+    """The read of a rewritten row raises what the pin door's first keyed read raises for the
+    same store failure, which every door answers as retryable 503."""
+    _publish(store, working)
+    frame = frame_record.read_v2_frame(store, version_id=_VERSION, dataset_ids=(_DATASET,))
+    assert frame is not None
+
+    def rebuilt_keep(*args, **kwargs):
+        raise keeping.VersionRebuilt(kwargs["version_id"])
+
+    def failing_read(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(keeping, "keep", rebuilt_keep)
+    monkeypatch.setattr(frame_record, "read_v2_frame", failing_read)
+
+    with pytest.raises(raised):
+        pin.keep_v2_version(
+            _keeping(store, copies),
+            frame,
+            dataset_ids=(_DATASET,),
+            artifact_digest=_digest(frame.version, "parquet"),
+            principal=_PIN_SECRET,
+            allowances=_ledger(store),
+            caller=None,
+            now=lambda: datetime.now(UTC),
+        )
+
+
 @pytest.mark.parametrize("granted", [True, False])
 def test_a_pin_door_keep_past_a_spent_budget_refuses_with_no_hold_and_no_copy(
     store, working, copies, monkeypatch, granted
@@ -1606,7 +1645,7 @@ def test_a_v1_miss_stays_404_with_the_v2_store_down_and_a_stored_v2_version_stil
         monkeypatch.delenv(setting, raising=False)
     version = _built(store, working)
     # With every v2 setting off, the keyed read after the v1 miss fails.
-    down = _FailingStore(RuntimeError("connection lost"))
+    down = _FailingStore(DatasetStoreConnectionError("connection lost"))
     before = _door_clients(
         {
             "spec_reader": LiveSpecReader(store=store),
@@ -1700,7 +1739,7 @@ class _FailingStore:
 @pytest.mark.parametrize(
     ("error", "raised"),
     [
-        (RuntimeError("connection lost"), SpecRegistryStoreError),
+        (DatasetStoreConnectionError("connection lost"), SpecRegistryStoreError),
         (PoolTimeoutError("no connection free"), SpecRegistryUnavailable),
     ],
 )

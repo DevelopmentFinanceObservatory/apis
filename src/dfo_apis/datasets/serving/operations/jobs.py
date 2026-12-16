@@ -238,6 +238,11 @@ _V2 = "kind IS NOT NULL"
 
 _LEASE_END = "claimed_at + make_interval(secs => lease_seconds)"
 _LAPSED = f"(state = 'running' AND {_LEASE_END} < {_NOW})"
+# A dispatch more than `QUEUED_REDISPATCH_AFTER` ago that no delivery claimed, on a queued row.
+_UNCLAIMED = (
+    f"(dispatched_at IS NOT NULL "
+    f"AND dispatched_at < {now_minus(QUEUED_REDISPATCH_AFTER.total_seconds())})"
+)
 
 # `oom_attempts` once the lapsed attempt is counted, read from the row before the update.
 # `memory_fraction` is `real`, so the threshold is compared at `real` precision too: a stored 0.85
@@ -1335,30 +1340,46 @@ class LiveJobStore:
 
         return _guarded(f"listing the jobs waiting on job {id!r}", _run)
 
-    def recoverable_jobs(self, *, retry_after: timedelta, limit: int) -> list[Job]:
+    def recoverable_jobs(
+        self, *, retry_after: timedelta, limit: int, unclaimed: bool = True
+    ) -> list[Job]:
         """Up to `limit` jobs of the store's kinds, oldest update first, that
         `dispatch.recover_jobs` recovers: a `running` job whose lease lapsed, a queued job with
-        no recorded dispatch whose `updated_at` is more than `retry_after` old, and a queued job
-        dispatched more than `QUEUED_REDISPATCH_AFTER` ago. v1 operations are never listed."""
+        no recorded dispatch whose `updated_at` is more than `retry_after` old, and, when
+        `unclaimed`, a queued job dispatched more than `QUEUED_REDISPATCH_AFTER` ago
+        (`unclaimed_jobs`). v1 operations are never listed."""
         lost = f"(dispatched_at IS NULL AND updated_at < {now_minus(retry_after.total_seconds())})"
-        unclaimed = (
-            f"(dispatched_at IS NOT NULL "
-            f"AND dispatched_at < {now_minus(QUEUED_REDISPATCH_AFTER.total_seconds())})"
+        due = f"({lost} OR {_UNCLAIMED})" if unclaimed else lost
+        return self._list_jobs(
+            f"({_LAPSED} OR (state = 'pending' AND {due}))",
+            limit=limit,
+            action="listing the v2 jobs to recover",
         )
+
+    def unclaimed_jobs(self, *, limit: int) -> list[Job]:
+        """Up to `limit` queued jobs of the store's kinds, oldest update first, dispatched more
+        than `QUEUED_REDISPATCH_AFTER` ago and never claimed: the jobs `dispatch.recover_jobs`
+        asks the queue about while `queue_lookup` is on."""
+        return self._list_jobs(
+            f"state = 'pending' AND {_UNCLAIMED}",
+            limit=limit,
+            action="listing the unclaimed v2 jobs",
+        )
+
+    def _list_jobs(self, where: str, *, limit: int, action: str) -> list[Job]:
         clock = self._clock()
 
         def _run() -> list[Job]:
             with self._store.transaction() as tx:
                 rows = tx.fetch_all(
                     f"SELECT {_COLUMNS}, {_NOW} AS read_at FROM datasets.operation, {_CLOCK} "
-                    f"WHERE {_V2} AND kind = ANY(%s) "
-                    f"AND ({_LAPSED} OR (state = 'pending' AND ({lost} OR {unclaimed}))) "
+                    f"WHERE {_V2} AND kind = ANY(%s) AND {where} "
                     "ORDER BY updated_at, id LIMIT %s",
                     (clock, self._kinds, limit),
                 )
             return [_job_from_row(row) for row in rows]
 
-        return _guarded("listing the v2 jobs to recover", _run)
+        return _guarded(action, _run)
 
     def retry_failed_file_jobs(self, *, limit: int) -> list[Job]:
         """`retry_failed_file_jobs` in a new transaction."""
