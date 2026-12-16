@@ -9,6 +9,11 @@ daily `answer` count in the same statement, so a count and its reservation are w
 or not at all. Parts no reservation counted, in an answer that did not make a model call or parts the
 answer has past those its body asked, are counted when the answer is emitted (`count_pending`).
 
+That first reservation is the request's admission. A sibling call that reserves while it is
+being written waits for its outcome before writing its own: a refusal raises the same
+`ProblemError` in every sibling, so none is sent, and an admission written lets each go on to
+its own reservation. A failed admission leaves the next reservation to admit the request.
+
 A reservation runs in a worker thread that a cancellation does not stop. A call cancelled before
 it was sent waits for its reservation to finish and settles it to nothing. The parts it counted
 stay counted. A call sent whose outcome is unknown keeps its reservation.
@@ -40,13 +45,10 @@ from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.limits.ledger import Reservation, SpendLedger
 from dfo_apis.v2.limits.prices import (
-    FlatPrice,
-    ModelPrice,
     SpendSettings,
     TokenPrice,
     UnpricedModel,
     cost_micros,
-    max_cost_micros,
     price_of,
 )
 from dfo_apis.v2.problems import ProblemError
@@ -111,6 +113,10 @@ class RequestSpend:
         self.open_micros = 0
         self.overshoot_micros = 0
         self.refusal: ProblemError | None = None
+        # The outcome of the reservation that admits the request: `None` until one is
+        # written, or after one failed; then a future that ends with no exception once it is
+        # written, or with its failure.
+        self._admission: asyncio.Future[None] | None = None
 
     @property
     def tier(self) -> Tier:
@@ -120,6 +126,15 @@ class RequestSpend:
         """The scope of calls the service makes for itself beside this answer
         (`SpendScope.for_service`): reserved in the first-party tier, counting no parts."""
         return RequestSpend(ledger=self._ledger, caller=SERVICE_CALLER)
+
+    def output_cap(self, model: str) -> int | None:
+        """The output-token limit a capped call of `model` is sent with (`SpendScope.output_cap`):
+        its price row's, or `None` when the table has no row for it or the row bills no output."""
+        try:
+            price = price_of(model)
+        except UnpricedModel:
+            return None
+        return price.max_output_tokens if price.bills_output else None
 
     async def reserve(
         self,
@@ -131,18 +146,21 @@ class RequestSpend:
         capped: bool,
     ) -> SpendHold:
         """Reserve the most the calls can cost (`SpendScope.reserve`), adding the parts not yet
-        counted to the caller's daily `answer` count in the same statement.
+        counted to the caller's daily `answer` count in the same statement. A reservation made
+        while the request's admission is being written waits for its outcome (module
+        docstring).
 
         Raises:
             ProblemError: `model_unavailable` when the price table has no row for `model`, or
                 its row bills output per token and the client does not send a cap.
-            SpendExhausted, CountExhausted, LedgerUnavailable: the ledger refused.
+            SpendExhausted, CountExhausted, LedgerUnavailable: the ledger refused this
+                reservation, or the admission it waited for.
             CancelledError: the call was cancelled. A reservation the ledger made is settled
                 to nothing.
         """
         try:
             price = price_of(model)
-            if isinstance(price, TokenPrice) and price.bills_output and not capped:
+            if price.bills_output and not capped:
                 raise UnboundedCall(model)
             amount = _reserve_micros(price, input_tokens=input_tokens, outputs=outputs, calls=calls)
         except (UnpricedModel, UnboundedCall) as unpriced:
@@ -152,6 +170,7 @@ class RequestSpend:
                     "model_unavailable", detail="model spend could not be priced; retry later"
                 )
             ) from unpriced
+        admitting = await self._admission_turn()
         parts, self.pending_parts = self.pending_parts, 0
         writing = asyncio.ensure_future(
             asyncio.to_thread(self._ledger.reserve, self.caller, amount, parts=parts)
@@ -159,31 +178,74 @@ class RequestSpend:
         try:
             reservation = await asyncio.shield(writing)
         except asyncio.CancelledError:
-            await _finish(self._release_unsent(writing, parts))
+            await _finish(self._release_unsent(writing, parts, admitting=admitting))
             raise
-        except ProblemError as refused:
+        except Exception as failed:
             self.pending_parts += parts
-            raise self._refused(refused) from None
-        except BaseException:
-            self.pending_parts += parts
+            if admitting:
+                self._admission_failed(failed)
+            if isinstance(failed, ProblemError):
+                raise self._refused(failed) from None
             raise
+        if admitting:
+            self._admitted()
         self.reserved_micros += amount
         self.open_micros += amount
         return SpendHold(
             model=model,
-            max_output_tokens=price.max_output_tokens if isinstance(price, TokenPrice) else None,
+            max_output_tokens=price.max_output_tokens,
             per_call_micros=math.ceil(amount / calls) if calls else amount,
             reservation=_Held(reservation=reservation),
         )
 
-    async def _release_unsent(self, writing: asyncio.Future[Reservation], parts: int) -> None:
+    async def _admission_turn(self) -> bool:
+        """Whether this reservation admits the request. A reservation made while another is
+        admitting it waits for that outcome, and raises its failure.
+
+        Raises:
+            ProblemError: the admission it waited for was refused.
+        """
+        admission = self._admission
+        if admission is None:
+            self._admission = asyncio.get_running_loop().create_future()
+            return True
+        if not admission.done():
+            # `wait` leaves the shared future running when this caller is cancelled.
+            await asyncio.wait([admission])
+        failure = admission.exception()
+        if failure is None:
+            return False
+        if isinstance(failure, ProblemError):
+            raise self._refused(failure)
+        raise failure
+
+    def _admitted(self) -> None:
+        if self._admission is not None and not self._admission.done():
+            self._admission.set_result(None)
+
+    def _admission_failed(self, failure: Exception) -> None:
+        """End the admission with `failure` for the siblings waiting on it, and leave the next
+        reservation to admit the request."""
+        admission, self._admission = self._admission, None
+        if admission is not None and not admission.done():
+            admission.set_exception(failure)
+            admission.exception()  # Retrieved, so an admission no sibling awaited logs nothing.
+
+    async def _release_unsent(
+        self, writing: asyncio.Future[Reservation], parts: int, *, admitting: bool
+    ) -> None:
         """Settle the reservation `writing` makes to nothing once it is written, for a call
-        cancelled before it was sent. Parts a failed write did not count wait for the next."""
+        cancelled before it was sent. Parts a failed write did not count wait for the next. A
+        written admission admits the request."""
         try:
             reservation = await writing
-        except Exception:
+        except Exception as failed:
             self.pending_parts += parts
+            if admitting:
+                self._admission_failed(failed)
             return
+        if admitting:
+            self._admitted()
         await asyncio.to_thread(self._ledger.settle, reservation, 0)
 
     def _refused(self, refused: ProblemError) -> ProblemError:
@@ -201,7 +263,8 @@ class RequestSpend:
         unmeasured: int = 0,
     ) -> None:
         """Correct `hold` to what the calls cost (`SpendScope.settle`). A cost past the
-        reservation is recorded as it is and logged as an overshoot."""
+        reservation is a broken bound: it is logged as an overshoot, and the ledger charges
+        the reservation (`SpendLedger.settle`)."""
         held = hold.reservation
         assert isinstance(held, _Held)
         reserved = held.reservation.amount_micros
@@ -216,7 +279,7 @@ class RequestSpend:
         )
         if actual > reserved:
             self.overshoot_micros += actual - reserved
-            logger.warning(
+            logger.error(
                 "a %s call settled past its reservation",
                 hold.model,
                 extra={
@@ -254,11 +317,9 @@ class UnboundedCall(LookupError):
         super().__init__(f"model {model!r} bills output per token and the call sends no cap")
 
 
-def _reserve_micros(price: ModelPrice, *, input_tokens: int, outputs: int, calls: int) -> int:
-    """The most the calls can cost: for a `TokenPrice` row, `input_tokens` over them all and
-    the output-token limit `outputs` times; for a `FlatPrice` row, its per-call bound."""
-    if isinstance(price, FlatPrice):
-        return max_cost_micros(price, input_tokens=0, calls=calls)
+def _reserve_micros(price: TokenPrice, *, input_tokens: int, outputs: int, calls: int) -> int:
+    """The most the calls can cost: `input_tokens` over them all and the row's output-token
+    limit `outputs` times."""
     return cost_micros(
         price,
         input_tokens=input_tokens,

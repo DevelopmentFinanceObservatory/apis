@@ -71,7 +71,10 @@ ENTITY_FIELDS: Mapping[str, str] = {
 INPUT_FIELDS: Mapping[str, str] = {
     "raw_query": "set from the part texts joined (question_text); echo only",
     "user_message": "context.user_message",
-    "carried_entries": "context.carried_entries, each entry as v1's scope Entry",
+    "carried_entries": (
+        "context.carried_entries, each entry as v1's scope Entry; an entry that omits its "
+        "origin is stated as switched on the choice its body member names (`_carried`)"
+    ),
 }
 """The `ParsedInput` fields outside the parts, and the v2 member that carries each."""
 
@@ -137,13 +140,28 @@ def to_resolve_request(body: Mapping[str, Any]) -> ResolveRequest | BaseRequest:
     parts = body["parts"]
     if len(parts) > PARSED_MAX_PARTS:
         raise RequestInvalid(f"a request holds at most {PARSED_MAX_PARTS} parts", pointer="/parts")
+    context = dict(body.get("context", {}))
+    if "carried_entries" in context:
+        context["carried_entries"] = [
+            _carried(entry, index=i) for i, entry in enumerate(context["carried_entries"])
+        ]
     data = {
         "parts": [_parsed_part(part, pointer=f"/parts/{i}") for i, part in enumerate(parts)],
         "raw_query": question_text(parts),
-        **body.get("context", {}),
+        **context,
     }
     parsed = _validated(ParsedInput, data, pointer="/context")
     return ResolveRequest(input=parsed, response_options=options)
+
+
+def _carried(entry: Mapping[str, Any], *, index: int) -> Mapping[str, Any]:
+    """The v1 scope `Entry` of the route 4 carried entry `entry`, `context.carried_entries`'s
+    `index`th. v1's `Entry` states an origin, which route 4's `CarriedEntry` may omit, and
+    compile weighs a carried entry by its axis, option and concept alone. An entry that
+    omits it is stated as switched on the choice its body member names."""
+    if "origin" in entry:
+        return entry
+    return {**entry, "origin": {"kind": "choice", "choice_id": f"/context/carried_entries/{index}"}}
 
 
 def question_text(parts: Sequence[Mapping[str, Any]]) -> str:

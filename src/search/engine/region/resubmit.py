@@ -19,7 +19,7 @@ from dfo_apis.search.families.identity_edit import (
 )
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
-from dfo_apis.search.models.terms.identity import BaseIdentity, legacy_read_identity
+from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
@@ -32,7 +32,11 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.conversion.member_conversion import request_conversion_reader
 from dfo_data_tools.materialise.reads import place_scope
 from search.engine.region.resubmit_promote import _resolve_standard_promote
-from search.engine.region.resubmit_request import pinned_provenance_scope
+from search.engine.region.resubmit_request import (
+    pinned_provenance_scope,
+    plan_scoped_reads,
+    posted_definition_plan,
+)
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import with_un_unavailable_warning
@@ -94,14 +98,15 @@ def composite_mint(
 
 
 def _member_query_payload(inp: ResubmitIdentityPayload) -> ResubmitIdentityPayload:
-    """`inp` reading the member query of its posted identity (`legacy_read_identity`), with
-    an identity version 2 definition kept to mint (`ResubmitIdentityPayload.minted_as`).
-    A version 2 definition is validated first, so a malformed one refuses before it is
-    read. A spec1 identity already is a member query, validated by the promote."""
+    """`inp` reading the member query of its posted identity's definition plan
+    (`stores.specs.definition_plan.DefinitionPlan.query`), with an identity version 2
+    definition kept to mint (`ResubmitIdentityPayload.minted_as`). A version 2 definition is
+    validated first, so a malformed one refuses before it is read. A spec1 identity already is
+    a member query, validated by the promote."""
     if inp.identity.identity_version != 2:
         return inp
     validate_edited_identity(inp.identity, pointer="/input/identity")
-    read = legacy_read_identity(inp.identity)
+    read = BaseIdentity.model_validate(posted_definition_plan(inp.identity).query)
     # A composite is minted as itself (`composite_mint`).
     minted_as = (
         inp.minted_as if inp.minted_as is not None or inp.composite is not None else inp.identity
@@ -135,10 +140,12 @@ def resolve_spec_resubmit(
     it, and its role-scope discovery reads only those members
     (`role_scope.discover_role_scope`).
 
-    The promote reads the member query of the posted identity (`legacy_read_identity`): an
-    identity version 2 definition binds each family property it omits unbound and leaves out
-    each `absent` slot, and its Spec is minted as the posted definition
-    (`ResubmitIdentityPayload.minted_as`).
+    The promote reads the posted identity's definition plan (`posted_definition_plan`), the
+    plan a build of it reads: an identity version 2 definition binds each family property it
+    omits unbound and leaves out each `absent` slot, every read admits only the facets of the
+    datasets the plan admits (`plan_scoped_reads`), the composite's plan for a composite, and
+    its Spec is minted as the posted definition (`ResubmitIdentityPayload.minted_as`). A family the
+    working taxonomy does not state raises `requested_option_unavailable` (422).
 
     Pinned `StatVar` identities and composite identities (`identity_edit.check_not_composite`)
     raise `request_invalid` (400). Missing graph
@@ -156,6 +163,8 @@ def resolve_spec_resubmit(
     keyed to it and its defaulted scope counted over its components
     (`CompositeMint.role_scope_warnings`).
     """
+    posted = inp.composite if inp.composite is not None else inp.identity
+    plan = posted_definition_plan(posted) if posted.identity_version == 2 else None
     inp = _member_query_payload(inp)
     check_described_arm(inp.identity.shape, pointer="/input/identity/shape")
     check_not_composite(inp.identity, pointer="/input/identity/facets/provenance")
@@ -184,6 +193,7 @@ def resolve_spec_resubmit(
             recording_degraded_reads() as lost,
             recording_un_blocked_places() as un_blocked,
             pinned_provenance_scope(inp.identity.facets, code_index=get_index()),
+            plan_scoped_reads(plan),
         ):
             result = _resolve_standard_promote(
                 inp,

@@ -38,7 +38,10 @@ from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
 from dfo_apis.search.models.terms.identity import (
+    IdentityBindingSet,
+    IdentityBindingValue,
     IdentityFacetBinding,
+    IdentityFacetValueAbsent,
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
 )
@@ -106,6 +109,7 @@ from search.engine.region.convertibility import (
     decide_option_units,
     elected_unit_refs,
 )
+from search.engine.region.facets import binding_admits_value
 from search.engine.region.resubmit_request import (
     _source_dcids_from_facets_provenance,
     pinned_provenance_scope,
@@ -812,7 +816,7 @@ def _directional_options_set(
     graph: EngineGraphClient,
     axis: RoleAxis,
     coverage_snapshot: CoverageSnapshot,
-    include_coverage: bool = False,
+    with_years: bool = False,
 ) -> OptionsSet:
     """Group coverage by `axis`, filtered by opposite-axis entities and the requested window.
 
@@ -820,9 +824,11 @@ def _directional_options_set(
     probe is needed. Sort members before labelling for deterministic output.
     omit dcids without labels. Each item includes the party kind the code index lists for it in
     the datasets of the population's statistical variables (`dfo_data_tools.materialise.reads.enrichment.read_party_kinds`), none
-    for a party whose kind differs between them. With `include_coverage` each item's coverage
-    is the first and last year of its rows within the window. No network cap applies to this
-    local lookup, so the set is never truncated.
+    for a party whose kind differs between them. With `with_years` each item's coverage
+    is the first and last year of its rows within the window, counting only the facets the
+    target's unit and method bindings admit (`_bound_facet_ids`), so an option is one whose
+    edit, which keeps those bindings, has data. No network cap applies to this local lookup,
+    so the set is never truncated.
     """
     sv_dcids = list(target.population.stat_var_dcids)
     coverage_index = coverage_snapshot.index
@@ -833,6 +839,7 @@ def _directional_options_set(
         bound=_directional_bound(target, axis=axis),
         first_year=first_year,
         last_year=last_year,
+        facets=_bound_facet_ids(target, coverage_snapshot) if with_years else None,
     )
     members = sorted(years)
     if not members:
@@ -849,12 +856,46 @@ def _directional_options_set(
         SlotOption(
             value=SlotValue(ref=GraphRef(ref=dcid, label=label), value_kind="entity"),
             party_kind=kinds.get((axis, dcid)),
-            coverage=_years_coverage(years[dcid]) if include_coverage else None,
+            coverage=_years_coverage(years[dcid]) if with_years else None,
         )
         for dcid in members
         if (label := labels.get(dcid)) is not None
     ]
     return OptionsSet(items=items, truncated=False)
+
+
+_KEPT_FACET_AXES = ("unit", "measurementMethod")
+"""The facet axes an entity edit on route 7 keeps bound. The provenance pin scopes every read
+already (`pinned_provenance_scope`)."""
+
+
+def _bound_facet_ids(
+    target: ResolvedOptionsTarget, coverage_snapshot: CoverageSnapshot
+) -> frozenset[str] | None:
+    """The coverage facet ids whose unit and method the target's ref, set and null-ref
+    bindings on those axes admit (`binding_admits_value`, the rule a pinned read serves by),
+    or `None` where neither axis has such a binding. A unit request or national-currency unit
+    converts across units and filters nothing."""
+    bindings = {
+        axis: binding
+        for axis, binding in (target.facets or {}).items()
+        if axis in _KEPT_FACET_AXES
+        and isinstance(
+            binding, IdentityBindingValue | IdentityBindingSet | IdentityFacetValueAbsent
+        )
+    }
+    if not bindings:
+        return None
+    return frozenset(
+        facet_id
+        for facet_id, metadata in coverage_snapshot.index.facet_metadata.items()
+        if all(
+            binding_admits_value(
+                binding, metadata.unit if axis == "unit" else metadata.measurement_method
+            )
+            for axis, binding in bindings.items()
+        )
+    )
 
 
 def _years_coverage(years: tuple[int, int]) -> CoverageBare:
@@ -896,6 +937,7 @@ def compute_options(
     materialise_graph: GraphReader | None = None,
     materialise_sdmx: MaterialiseSdmxClient | None = None,
     coverage: CoverageSnapshot,
+    directional_coverage: bool = False,
 ) -> ComputedOptions:
     """Build the requested role's options, their warnings and whether a read failed.
 
@@ -906,7 +948,9 @@ def compute_options(
     branches. Warnings report coverage-probe failures and UN System Data
     Commons reads that could not serve (`un_system_unavailable`). The target's
     provenance pin scopes every read (`resubmit_request.pinned_provenance_scope`), so a
-    base pin answers at a place a DFO table also contains.
+    base pin answers at a place a DFO table also contains. `directional_coverage` gives each
+    flow-axis option the years its rows cover; route 7 sets it, and the version 1 doors,
+    whose flow-axis options carry no coverage, leave it unset.
     """
     # A provenance pin scopes every read before DFO precedence, as resubmit reads it.
     with (
@@ -930,7 +974,7 @@ def compute_options(
                 graph=graph,
                 axis=cast(RoleAxis, req.for_.role),
                 coverage_snapshot=coverage,
-                include_coverage=bool(req.include_coverage),
+                with_years=directional_coverage,
             )
             probe_warning = None
 

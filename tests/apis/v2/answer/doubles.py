@@ -18,18 +18,29 @@ from dfo_apis.v2.limits.ledger import Reservation, Share
 class Definitions:
     """A Datasets store double for route 4's definition rows: each transaction records the
     rows its one statement writes, by id, and the transaction numbered `fail_on` (from 0)
-    fails as a store fault."""
+    fails as a store fault. `quarantined` are the ids the identity quarantine holds.
+    `timeouts` has the `statement_timeout`, in milliseconds, each write set before its
+    statement."""
 
-    def __init__(self, fail_on: int | None = None) -> None:
+    def __init__(self, fail_on: int | None = None, quarantined: Sequence[str] = ()) -> None:
+        self.quarantined = set(quarantined)
         self.calls: list[list[str]] = []
         self.rows: dict[str, dict[str, Any]] = {}
+        self.timeouts: list[int] = []
         self.fail_on = fail_on
 
     @contextmanager
     def transaction(self) -> Iterator[Definitions]:
         yield self
 
+    def fetch_all(self, sql: str, params: Sequence[object]) -> list[dict[str, Any]]:
+        assert "datasets.identity_quarantine" in sql
+        return [{"subject_id": i} for i in sorted(self.quarantined & {str(p) for p in params})]
+
     def execute(self, sql: str, params: Sequence[object]) -> None:
+        if "set_config('statement_timeout'" in sql:
+            self.timeouts.append(int(str(params[0]).removesuffix("ms")))
+            return
         assert "INSERT INTO datasets.memo" in sql
         if len(self.calls) == self.fail_on:
             self.calls.append([])

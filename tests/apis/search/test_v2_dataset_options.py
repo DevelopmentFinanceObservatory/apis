@@ -9,6 +9,7 @@ events a v1 resolve stream sends after its `response` when it asks for option co
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import json
 import logging
@@ -43,6 +44,7 @@ from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.options import currency_items
 from dfo_apis.v2.search import bound_search_deps
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import search_documents
 from search.engine.deps import SearchDepsCell, search_deps
@@ -72,6 +74,7 @@ from tests.apis.v2.options_support import FailingLLM, StoredDatasets, stored_def
 from tests.data_tools.materialise._rate_table_support import CONVERTIBLE_STAT_VAR_ARCS
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+from tests.fixtures.provenance import index_provenance
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -87,6 +90,7 @@ _KEN = "country/KEN"
 _GBR = "country/GBR"
 _SOLOLA = "wikidataId/Q178136"
 _SHORT = "public, max-age=0, must-revalidate, s-maxage=60"
+_MEMBERS = list(dict.fromkeys(row[0] for row in _ROWS))
 
 
 def _aid_identity(entities: dict[str, list[str]]) -> dict[str, Any]:
@@ -431,6 +435,71 @@ def test_an_open_entity_role_lists_the_entities_with_data_in_the_dataset_window(
     }
 
 
+# Germany's grant-equivalent aid to Guatemala, the identity's method bound.
+GRANT_EQUIVALENT_TO_GUATEMALA = stored_definition(
+    _aid_identity({"origin": [_DEU], "destination": [_GTM]})
+    | {"facets": {"measurementMethod": {"state": "value", "ref": "GrantEquivalent"}}}
+)
+
+
+def test_a_peer_with_data_only_on_another_facet_is_not_listed(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+):
+    """The United Kingdom gives to Guatemala only under another measurement method, so the
+    edit that picks it, which keeps the bound method, would read no data, and it is not
+    listed; France gives under the bound method and is."""
+    rows = [*_ROWS, (_PROJECT_EDUCATION, "crs-flow", _GBR, _GTM, [2020])]
+    members = list(dict.fromkeys(row[0] for row in rows))
+    provenance = index_provenance(_PROJECT_EDUCATION)
+    patch_coverage(
+        monkeypatch,
+        rows,
+        role_names=dict.fromkeys(members, _ROLE_NAMES),
+        facet_metadata={
+            "crs": FacetMetadata(provenance_id=provenance, measurement_method="GrantEquivalent"),
+            "crs-flow": FacetMetadata(provenance_id=provenance, measurement_method="Disbursements"),
+        },
+    )
+    rig.datasets.stored[GRANT_EQUIVALENT_TO_GUATEMALA.spec_id] = GRANT_EQUIVALENT_TO_GUATEMALA
+    with rig.v2() as v2:
+        providers = _page(_options(v2, GRANT_EQUIVALENT_TO_GUATEMALA, "provider"))
+        unbound = _page(_options(v2, GERMANY_TO_GUATEMALA, "provider"))
+    assert [p["id"] for p in providers] == [_DEU, _FRA]
+    assert [p["id"] for p in unbound] == [_DEU, _FRA, _GBR]
+
+
+def test_an_entity_role_reads_coverage_once_and_describes_nothing(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+):
+    """An entity picker reads the stored identity and runs the options door's coverage read
+    once, with no describe of the dataset."""
+    index = patch_coverage(monkeypatch, _ROWS, role_names=dict.fromkeys(_MEMBERS, _ROLE_NAMES))
+    reads: list[str] = []
+    real = type(index).axis_years
+
+    def counted(self, **kwargs):
+        reads.append(kwargs["axis"])
+        return real(self, **kwargs)
+
+    monkeypatch.setattr(type(index), "axis_years", counted)
+    with rig.v2() as v2:
+        providers = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "provider"))
+    assert [p["id"] for p in providers] == [_DEU, _FRA]
+    assert len(reads) == 1
+    assert rig.describes == []
+
+
+def test_a_read_past_the_request_deadline_answers_503(rig: Rig, monkeypatch: pytest.MonkeyPatch):
+    async def stalled(*_args, **_kwargs):
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(options_module, "role_options", stalled)
+    monkeypatch.setattr(options_module, "settings", lambda: SimpleNamespace(request_timeout_s=0.05))
+    with rig.v2() as v2:
+        refused = _options(v2, ANY_DONOR_TO_GUATEMALA, "provider")
+    assert (refused.status_code, refused.json()["code"]) == (503, "service_unavailable")
+
+
 # Life expectancy in Sololá, a department, whose type the options door's peers scope has no
 # peers for.
 SOLOLA_LIFE_EXPECTANCY = stored_definition(
@@ -527,10 +596,14 @@ def test_pages_follow_their_token_and_refuse_another_roles(rig: Rig):
             assert f"page_token={token}" in response.headers["Link"]
             response = _options(v2, GERMANY_TO_GUATEMALA, _PURPOSE, page_size=2, page_token=token)
         first = _options(v2, GERMANY_TO_GUATEMALA, _PURPOSE, page_size=1).json()
-        other = _options(v2, GERMANY_TO_GUATEMALA, _MODALITY, page_token=first["next_page_token"])
+        token = first["next_page_token"]
+        other_role = _options(v2, GERMANY_TO_GUATEMALA, _MODALITY, page_token=token)
+        other_dataset = _options(v2, ANY_DONOR_TO_GUATEMALA, _PURPOSE, page_token=token)
     assert len(whole) == 3
     assert seen == whole
-    assert (other.status_code, other.json()["code"]) == (400, "request_invalid")
+    for other in (other_role, other_dataset):
+        assert (other.status_code, other.json()["code"]) == (400, "request_invalid")
+        assert other.json()["pointer"] == "/page_token"
 
 
 def test_a_repeat_naming_the_etag_answers_304(rig: Rig):
@@ -693,12 +766,33 @@ def test_an_entity_item_carries_the_edit_that_picks_it(rig: Rig, stored, clears)
         assert "provider" not in picked.get("open_roles", [])
 
 
-def test_an_item_with_no_edit_form_omits_the_member(rig: Rig):
+def test_a_facet_item_has_no_edit_and_a_slot_item_binds_its_code(rig: Rig):
+    """A constraint-slot item carries the route 5 edit that binds the slot to its code, with
+    its rows and parent, and the edit keeps the measure and every other slot; a facet item
+    has no edit form and omits the member."""
     with rig.v2() as v2:
         slot = _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
         source = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "source"))
     assert slot and source
-    assert all("edit" not in item for item in slot + source)
+    assert all("edit" not in item for item in source)
+    base = base_definition(GERMANY_TO_GUATEMALA)
+    assert base is not None
+    assert any("parent" in item for item in slot)
+    for item in slot:
+        edit = item["edit"]
+        assert list(_EDIT.iter_errors(edit)) == []
+        assert edit == {
+            "base": GERMANY_TO_GUATEMALA.spec_id,
+            "set": {"slots": {_PURPOSE: item["id"]}},
+        }
+        _, canonical = edited_definition(
+            base, edit, base_id=GERMANY_TO_GUATEMALA.spec_id, rules=runtime.runtime_rules()
+        )
+        shape = json.loads(canonical)["shape"]
+        assert shape["slots"][_PURPOSE] == item["id"]
+        assert {k: v for k, v in shape.items() if k != "slots"} == {
+            k: v for k, v in base["shape"].items() if k != "slots"
+        }
 
 
 _CONVERSION = UnitConversion(

@@ -39,7 +39,7 @@ from dfo_apis.v2.answer.request_map import BaseRequest
 from dfo_apis.v2.builds import stored_dataset
 from dfo_apis.v2.contract import code_rules, document
 from dfo_apis.v2.known import DatasetMoved
-from dfo_apis.v2.naming import Named
+from dfo_apis.v2.naming import Named, named_ids, quarantined_named
 from dfo_apis.v2.problems import ProblemError
 from search.engine.core import RequestBudget
 from search.engine.deps import SearchDeps
@@ -139,6 +139,36 @@ def refused_answer(
         "parts": [part],
     }
     return Projected(answer=answer, named=named)
+
+
+async def withhold_quarantined(answer: dict[str, Any], *, store: DatasetStore) -> None:
+    """Replace, in `answer`, each part that names a quarantined dataset id (`quarantined_named`,
+    the quarantine route 6 applies) with an `unsupported` part whose refusal is
+    `identity_quarantined`, so no event names the id. The answer's status follows its parts,
+    and its `next` stays only while a part still has steps and a dataset.
+
+    Raises:
+        ProblemError: `upstream_unavailable` when the quarantine cannot be read.
+    """
+    refused = await asyncio.to_thread(quarantined_named, store, answer)
+    if not refused:
+        return
+    parts = answer["parts"]
+    for position, part in enumerate(parts):
+        if named_ids(part) & refused:
+            parts[position] = {
+                "index": part["index"],
+                **({"question": part["question"]} if "question" in part else {}),
+                "status": "unsupported",
+                "refusal": _refusal(
+                    "identity_quarantined",
+                    "Two definitions hash to a dataset this part names, so neither is served.",
+                ),
+            }
+    statuses = {part["status"] for part in parts}
+    answer["status"] = statuses.pop() if len(statuses) == 1 else "mixed"
+    if not any(part.get("steps") and part.get("dataset") for part in parts):
+        answer.pop("next", None)
 
 
 def description_unavailable(exc: NotDescribed) -> dict[str, Any]:

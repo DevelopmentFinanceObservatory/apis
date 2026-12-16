@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import threading
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, nullcontext
@@ -340,6 +341,30 @@ def test_every_id_the_answer_names_has_its_row_written_before_its_part(case):
             assert ids <= {i for call in streamed_calls for i in call}
             sent |= ids
     assert sent == named
+
+
+@pytest.mark.parametrize("case", ["crs-001", "weo-044"])
+def test_a_quarantined_id_appears_in_no_event_buffered_or_streamed(case):
+    with _recorded({"main": _PANEL[case]}):
+        _, fresh = _both(_app(_services(Definitions(), Ledger())), {"question": "q"})
+    ids = sorted(set(SPEC_ID.findall(json.dumps(fresh.events()[-1][1]))))
+    assert ids
+    held = ids[0]
+    definitions = Definitions(quarantined=[held])
+    with _recorded({"main": _PANEL[case]}):
+        buffered, streamed = _both(_app(_services(definitions, Ledger())), {"question": "q"})
+    for kind, data in streamed.events():
+        assert held not in json.dumps(data), kind
+    assert held not in buffered.body.decode()
+    assert held not in definitions.written
+    _assert_stream_equals_buffer(buffered, streamed)
+    _assert_contract(streamed)
+    refusals = [
+        part["refusal"] for part in buffered.json()["parts"] if part["status"] == "unsupported"
+    ]
+    assert refusals
+    assert {r["code"] for r in refusals} == {"identity_quarantined"}
+    assert {r["action"] for r in refusals} == {contract.code_rules()["identity_quarantined"].action}
 
 
 def test_a_mixed_answer_streams_both_parts_and_ends_with_result():
@@ -970,6 +995,143 @@ def test_an_engine_run_past_the_hard_deadline_ends_the_answer_there(monkeypatch)
     assert took < 1.5
 
 
+def test_an_answer_whose_engine_run_ends_past_the_hard_deadline_is_not_projected(monkeypatch):
+    """An engine run that returns after the hard deadline without yielding to the loop gets
+    past the run's timeout; the projection is not started, and the answer fails there."""
+    short_budget(monkeypatch, soft=0.05, hard=0.1)
+    projected: list[object] = []
+
+    async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
+        time.sleep(0.2)
+        return _PANEL["crs-001"]
+
+    async def expand(response: ResolveResponse, **_: object) -> ResolveResponse:
+        return response
+
+    async def project(*args: object, **kwargs: object):
+        projected.append(args)
+        raise AssertionError("projected past the deadline")
+
+    monkeypatch.setattr(route, "expand_candidates", expand)
+    monkeypatch.setattr(route, "project_checked", project)
+    services = _services(Definitions(), Ledger())
+
+    async def run() -> Reply:
+        reply = await call(_app(services), {"question": "q"})
+        await _drained()
+        return reply
+
+    with patch.object(route, "resolve_async", engine):
+        reply = asyncio.run(run())
+    assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
+    assert projected == []
+    assert services.answers.active == 0
+
+
+@pytest.mark.parametrize("body", [{"question": "q"}, {"base": "spec_" + "a" * 32}])
+def test_a_worker_thread_cut_at_the_hard_deadline_keeps_the_answers_permit(monkeypatch, body):
+    """A worker thread the answer starts, the engine's or the base describe's, that the hard
+    deadline cuts goes on running, and the answer's permit stays taken until it returns. The
+    loop's default executor is the platform's, as the app's lifespan installs it."""
+    from dfo_apis.v2.answer import base
+    from dfo_data_tools.platform.runtime.executor import SaturationTrackingExecutor
+    from tests.apis.v2.options_support import StoredDatasets
+
+    short_budget(monkeypatch, soft=0.1, hard=0.3)
+    release = threading.Event()
+
+    async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
+        await asyncio.to_thread(release.wait)
+        return _PANEL["crs-001"]
+
+    def stored(*_: object) -> None:
+        release.wait()
+
+    monkeypatch.setattr(route, "resolve_async", engine)
+    monkeypatch.setattr(base, "stored_dataset", stored)
+    services = _services(Definitions(), Ledger())
+    app = build_v2_app(
+        [RouteGroup.SEARCH],
+        datasets=StoredDatasets({}).runtime(),
+        search_deps=_cell(),
+        search_answers=services,
+    )
+
+    async def run() -> tuple[Reply, int]:
+        asyncio.get_running_loop().set_default_executor(
+            SaturationTrackingExecutor(max_workers=4, thread_name_prefix="answer-test")
+        )
+        reply = await call(app, body)
+        await _drained()
+        # A finished run's done callbacks, which give back what it held, run on a later turn.
+        await asyncio.sleep(0.05)
+        held = services.answers.active
+        release.set()
+        async with asyncio.timeout(5):
+            while services.answers.active:
+                await asyncio.sleep(0.01)
+        return reply, held
+
+    reply, held = asyncio.run(run())
+    assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
+    assert held == 1
+    assert services.answers.active == 0
+
+
+def test_each_definition_row_write_runs_under_the_time_the_deadline_leaves(monkeypatch):
+    short_budget(monkeypatch, soft=5.0, hard=10.0)
+    definitions = Definitions()
+    with _recorded({"main": _PANEL["crs-001"]}):
+        reply = asyncio.run(call(_app(_services(definitions, Ledger())), {"question": "q"}))
+    assert reply.status == 200
+    assert definitions.calls
+    assert len(definitions.timeouts) == len(definitions.calls)
+    assert all(0 < timeout <= 10_000 for timeout in definitions.timeouts)
+
+
+def test_a_base_refused_at_capacity_is_charged_no_daily_count():
+    ledger = Ledger()
+    services = _services(Definitions(), ledger, answers=route.ActiveAnswers(instance_limit=0))
+    with _recorded({}):
+        reply = asyncio.run(call(_app(services), {"base": "spec_" + "a" * 32}))
+    assert (reply.status, reply.json()["code"]) == (503, "capacity_exhausted")
+    assert ledger.daily == {}
+    assert services.answers.active == 0
+
+
+def test_the_early_interpretation_states_each_part_as_the_result_states_it():
+    """The engine's reading may add qualifier phrases to a part's words; the early
+    `interpretation` states each part by the text the part answers, as `result` does."""
+    from search.engine.events import InterpretationEvent
+
+    answered = _PANEL["crs-001"]
+    texts = [part.variable_text or "" for part in answered.parts]
+
+    async def engine(request: ResolveRequest, **kwargs: Any) -> ResolveResponse:
+        reading = InterpretationEvent(
+            variables=[f"{text} with a qualifier" for text in texts],
+            part_texts=texts,
+            entities=[],
+            dates=[],
+            expected_results=len(texts),
+        )
+        kwargs["on_interpretation"](reading, None)
+        return answered
+
+    async def run() -> Reply:
+        reply = await call(_app(_services(Definitions(), Ledger())), {"question": "q"}, sse=True)
+        await _drained()
+        return reply
+
+    with patch.object(route, "resolve_async", engine):
+        reply = asyncio.run(run())
+    events = dict(reply.events())
+    result = events["result"]
+    assert [p["question"] for p in events["interpretation"]["parts"]] == [
+        p.get("question", result["question"]) for p in result["parts"]
+    ]
+
+
 # ---------------------------------------------------------------- the early offer
 
 
@@ -1024,3 +1186,48 @@ def test_an_offer_sends_interpretation_with_its_route_before_the_run_ends(monkey
     assert [kind for kind, _ in events].count("interpretation") == 1
     assert events[-1][0] == "result"
     assert events[-1][1]["route"] == interpretation["route"]
+
+
+def test_an_ordinary_question_sends_the_engines_interpretation_before_the_run_ends(monkeypatch):
+    """With no Studio offer, the stream still sends `interpretation` from the engine's reading
+    while the run's response is withheld, with no route, and sends it once."""
+    from search.engine import core
+    from search.engine.events import ResponseEvent
+
+    real = core.resolve_events
+    held = asyncio.Event()
+
+    async def withheld(*args: Any, **kwargs: Any):
+        async for event in real(*args, **kwargs):
+            if isinstance(event, ResponseEvent):
+                await held.wait()
+            yield event
+
+    monkeypatch.setattr(core, "resolve_events", withheld)
+    body = {"question": _query("agricultural-land-kenya")}
+
+    async def run() -> tuple[Reply, Reply]:
+        app = _app(_services(Definitions(), Ledger()), _cell(llm=_SpendingBank()))
+        early = await asyncio.wait_for(
+            call(app, body, sse=True, leave_after="interpretation"), timeout=30
+        )
+        assert any(not task.done() for task in route._RUNS)
+        held.set()
+        await _drained()
+        whole = await call(app, body, sse=True)
+        await _drained()
+        return early, whole
+
+    with _pinned_date():
+        early, whole = asyncio.run(run())
+
+    assert [kind for kind, _ in early.events()] == ["accepted", "interpretation"]
+    interpretation = early.events()[1][1]
+    assert "route" not in interpretation
+    _assert_contract(early)
+    events = whole.events()
+    assert [kind for kind, _ in events].count("interpretation") == 1
+    result = events[-1][1]
+    assert [p["question"] for p in interpretation["parts"]] == [
+        p.get("question", result["question"]) for p in result["parts"]
+    ]

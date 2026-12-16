@@ -2777,6 +2777,7 @@ async def handle(
 
     yield InterpretationEvent(
         variables=prep.interpretation_variables,
+        part_texts=list(prep.unique),
         entities=prep.entities,
         dates=[date.restated() for date in extraction.dates],
         expected_results=len(prep.unique),

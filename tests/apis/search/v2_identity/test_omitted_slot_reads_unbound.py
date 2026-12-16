@@ -12,7 +12,9 @@ members; with its `naics` slot deleted it must elect what spec1 elects with `nai
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -20,17 +22,22 @@ import pytest
 from dfo_spec_kit import identity
 
 from dfo_apis.datasets.identities.import_v1 import Reference, import_v1
+from dfo_apis.datasets.serving.builds.engine_query import scope_to_family
 from dfo_apis.search.models.doors.request import DatasetResubmitInput, ResolveRequest
 from dfo_apis.search.models.doors.response import Part
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.stores.specs import runtime
+from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import Taxonomy, canonical_projection
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.entry.describe import DescribeEntry, DescribeInput, DescribeRequest
 from tests.apis.search.support._base_identity import GDP_SHAPE
 from tests.apis.search.support._harness import offline_resolve
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
-from tests.fixtures import fixture_provenance_names
+from tests.fixtures import FakeGraph, fixture_provenance_names
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -101,11 +108,12 @@ def _resubmitted(document: dict[str, Any]) -> Part:
     return part
 
 
-def _described(document: dict[str, Any]) -> Part:
-    """The part the describe entry answers for the stored version 2 `document`."""
+def _described(document: dict[str, Any], *, graph: FakeGraph | None = None) -> Part:
+    """The part the describe entry answers for the stored version 2 `document`, on `graph`
+    or the fixture graph."""
     stored = BaseIdentity.model_validate(document)
     entry = DescribeEntry(dataset_id=identity_spec_id(stored), identity=stored)
-    (part,) = offline_resolve(DescribeRequest(input=DescribeInput(entry=entry))).parts
+    (part,) = offline_resolve(DescribeRequest(input=DescribeInput(entry=entry)), graph=graph).parts
     return part
 
 
@@ -158,3 +166,97 @@ def test_an_omitted_family_property_stays_definite_where_spec1_finds_no_slice():
     # Spec1 reads the omitted property as excluded, and every member asserts it.
     assert _resubmitted(_spec1()).status != "definite"
     assert _election(_described(stored)) == (1, [_NATIONAL])
+
+
+_WDI = "dc/base/WorldDevelopmentIndicators"
+
+
+def _gdp_published_by_wdi() -> FakeGraph:
+    """The fixture graph with India's nominal GDP facets each carrying the provenance the
+    recorded GDP-ratio facets at India carry, the World Development Indicators."""
+    fixtures = Path(__file__).parents[3] / "fixtures"
+    obs = json.loads((fixtures / "graph_obs.json").read_text())
+    nodes = json.loads((fixtures / "graph_nodes.json").read_text())
+    key = f"{_NATIONAL}|country/IND"
+    obs[key] = [facet | {"provenanceId": _WDI} for facet in obs[key]]
+    return FakeGraph(nodes=nodes, obs=obs)
+
+
+@pytest.mark.parametrize(
+    ("dataset", "described"),
+    [(_WDI, True), ("dc/base/IndiaCensus", False)],
+    ids=["in-family", "out-of-family"],
+)
+def test_a_describe_reads_the_facets_a_build_of_the_definition_reads(dataset, described):
+    """The family names one dataset. A facet outside it is one the build's member read does
+    not admit (`scope_to_family`), and the describe refuses it too."""
+    family = runtime.runtime_rules().working.families[0]
+    taxonomy = Taxonomy(families=(family.model_copy(update={"datasets": frozenset({dataset})}),))
+    rules = runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
+    stored = _imported(_spec1(("activitySource", "unbound")))
+    with patch.object(runtime, "runtime_rules", return_value=rules):
+        definition = StoredDefinition(
+            spec_id=identity_spec_id(BaseIdentity.model_validate(stored)),
+            schema_version=1,
+            identity=stored,
+            identity_bytes=b"{}",
+            identity_digest="sha256:test",
+            identity_version="2",
+        )
+        member = MaterialisationRequest(
+            stat_var=_NATIONAL,
+            role_bindings={},
+            declared_roles=(),
+            facet_bindings={},
+            window=RequestedWindow(kind="all"),
+        )
+        (built,) = scope_to_family(definition, [member])
+        assert built.candidate_filter is not None
+        wdi = Facet(obs_count=1, earliest_date="2020", latest_date="2020", provenance_id=_WDI)
+        assert built.candidate_filter(wdi) is described
+        part = _described(stored, graph=_gdp_published_by_wdi())
+    if described:
+        assert _election(part) == (1, [_NATIONAL])
+    else:
+        assert part.status != "definite"
+
+
+_CENSUS = "dc/base/IndiaCensus"
+
+
+def _gdp_published_by_two_sources() -> FakeGraph:
+    """The fixture graph with India's nominal GDP published by the World Development
+    Indicators, every recorded facet, and by the India census over one recorded facet, the
+    census covering fewer years, so an election among both elects the World Bank's."""
+    fixtures = Path(__file__).parents[3] / "fixtures"
+    obs = json.loads((fixtures / "graph_obs.json").read_text())
+    nodes = json.loads((fixtures / "graph_nodes.json").read_text())
+    key = f"{_NATIONAL}|country/IND"
+    recorded = obs[key]
+    obs[key] = [facet | {"provenanceId": _WDI} for facet in recorded] + [
+        recorded[-1] | {"provenanceId": _CENSUS}
+    ]
+    return FakeGraph(nodes=nodes, obs=obs)
+
+
+def _family_of(dataset: str) -> runtime.IdentityRules:
+    family = runtime.runtime_rules().working.families[0]
+    taxonomy = Taxonomy(families=(family.model_copy(update={"datasets": frozenset({dataset})}),))
+    return runtime.IdentityRules(baseline=taxonomy, working=taxonomy, aliases={})
+
+
+@pytest.mark.parametrize("dataset", [_WDI, _CENSUS])
+def test_a_describe_elects_the_source_a_build_of_the_definition_reads(dataset):
+    """Two sources publish the member. The family names one, the one a build reads
+    (`scope_to_family`), and the describe elects it, whichever covers more."""
+    stored = _imported(_spec1(("activitySource", "unbound")))
+    with patch.object(runtime, "runtime_rules", return_value=_family_of(dataset)):
+        part = _described(stored, graph=_gdp_published_by_two_sources())
+    assert part.status == "definite", part.status
+    observations = part.spec.resolved.observations
+    sources = {
+        ref.ref
+        for series in (observations.series if observations else [])
+        for ref in series.source_refs
+    } | {ref.ref for ref in part.spec.resolved.trace.resolved_sources}
+    assert sources == {dataset}

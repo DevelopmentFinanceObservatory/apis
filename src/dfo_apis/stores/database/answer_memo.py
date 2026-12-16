@@ -18,6 +18,7 @@ from typing import Literal
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
 from dfo_data_tools.platform.memo import MemoRow, memo_deadline
+from dfo_data_tools.platform.runtime.executor import hold_submitted
 
 # Also bound time spent waiting for a worker, a connection and the network.
 _REQUEST_SECONDS = 0.1
@@ -94,9 +95,9 @@ class AnswerMemo:
         context.run(_cancelled.set, cancelled)
         async with asyncio.timeout(deadline - now):
             try:
-                return await asyncio.get_running_loop().run_in_executor(
-                    self._workers, context.run, self._transaction, operation, deadline
-                )
+                future = self._workers.submit(context.run, self._transaction, operation, deadline)
+                hold_submitted(self._workers, future)
+                return await asyncio.wrap_future(future)
             except asyncio.CancelledError:
                 cancelled.set()
                 raise

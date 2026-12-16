@@ -710,6 +710,7 @@ async def handle(
     )
     yield InterpretationEvent(
         variables=variable_texts,
+        part_texts=list(variable_texts),
         entities=entities_flat,
         dates=[date.restated() for date in all_dates],
         expected_results=len(variable_texts),

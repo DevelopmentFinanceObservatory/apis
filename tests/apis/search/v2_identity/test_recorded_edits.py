@@ -14,6 +14,8 @@ that request.
 
 from __future__ import annotations
 
+import json
+import re
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
@@ -24,6 +26,7 @@ from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
 from dfo_apis.search.models.doors.response import DefinitePart, Resolution
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_apis.v2 import contract
 from dfo_apis.v2.answer.named import named_dataset
 from dfo_apis.v2.answer.projection import project, project_named
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
@@ -132,3 +135,47 @@ def test_every_source_a_recorded_answer_offers_is_an_edit_route_5_stores_or_a_st
                     failed.append((case, alternative["label"], reply.json()))
     assert failed == []
     assert actions["dataset"] >= 10, actions
+
+
+def _example_actions() -> list[tuple[str, dict[str, Any]]]:
+    """Every ready request the packaged contract's examples hold: each `next` with its body,
+    and each `edit`, which posts to route 5. A POST `next` without a body is the request whose
+    body the caller writes (`NextRequest.body`), so it is left out."""
+    found: list[tuple[str, dict[str, Any]]] = []
+
+    def walk(node: object, path: str) -> None:
+        if isinstance(node, dict):
+            if "method" in node and "href" in node and (node["method"] == "GET" or "body" in node):
+                found.append((path, node))
+            for key, value in node.items():
+                if key == "edit":
+                    found.append((path, {"method": "POST", "href": "/v2/datasets", "body": value}))
+                else:
+                    walk(value, f"{path}/{key}")
+        elif isinstance(node, list):
+            for i, value in enumerate(node):
+                walk(value, f"{path}/{i}")
+
+    walk(contract.document()["components"]["examples"], "#/components/examples")
+    return found
+
+
+def test_every_example_action_in_the_contract_executes_on_routes_5_and_6():
+    """Each example `next` and `edit` posts or reads on the real routes with no
+    `request_invalid`. The examples name placeholder ids, so each reads as a recorded spec1
+    base the store holds."""
+    recorded, _ = _recorded()
+    actions = _example_actions()
+    named = sorted({i for _, a in actions for i in re.findall(r"spec_[0-9a-f]{32}", json.dumps(a))})
+    stored = dict(zip(named, sorted(recorded), strict=False))
+    assert len(actions) >= 3 and len(stored) == len(named)
+    client = _client(StoredDatasets(recorded))
+    refused = []
+    for path, example in actions:
+        action = json.loads(
+            re.sub(r"spec_[0-9a-f]{32}", lambda m: stored[m[0]], json.dumps(example))
+        )
+        reply = client.request(action["method"], action["href"], json=action.get("body"))
+        if reply.status_code == 400 and reply.json().get("code") == "request_invalid":
+            refused.append((path, action, reply.json()))
+    assert refused == []

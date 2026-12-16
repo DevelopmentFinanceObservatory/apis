@@ -173,6 +173,7 @@ def options_response_cache_key(
     coverage: CoverageSnapshot,
     catalogue: Catalogue,
     read: ReadIdentity,
+    directional_coverage: bool = False,
 ) -> str:
     """The `OptionsResponseCache` key for `req`/`target`. See the module
     docstring for every ingredient and why each is there. `build_commit`,
@@ -186,6 +187,8 @@ def options_response_cache_key(
     (`read_identity.reader_identity`), which the caller builds once per request. The one
     ambient read is the conversion catalogue the request scope bound
     (`_national_currency_revision`), the same binding `compute_options` reads.
+    `directional_coverage` is `compute_options`'s. The key has it only when set, so a
+    version 1 door's key is the same with or without the parameter.
     """
     if req.for_.role == "observationAbout":
         axis_component: object = _observation_about_key_component(req, target)
@@ -222,6 +225,8 @@ def options_response_cache_key(
         "un_system_enabled": catalogue.un_system_enabled,
         "conversion_catalogue": _national_currency_revision(target),
     }
+    if directional_coverage:
+        document["directional_coverage"] = True
     canonical = rfc8785.dumps(document)
     return f"opt_{hashlib.sha256(canonical).hexdigest()}"
 

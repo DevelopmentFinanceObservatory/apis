@@ -11,7 +11,6 @@ from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.v2.callers import Tier, v2_caller
 from dfo_apis.v2.limits.prices import (
     PRICES,
-    FlatPrice,
     SpendSettings,
     TokenPrice,
     UnpricedModel,
@@ -40,18 +39,17 @@ def test_the_most_a_call_costs_takes_its_output_limit_for_every_call():
     assert max_cost_micros(_PRICE, input_tokens=500, calls=2) == 1_100
 
 
-def test_jev_is_reserved_flat_per_call_at_its_measured_p999_request():
-    """Jev takes no output-token cap, so its rows are flat: the p99.9 Jev request of the
-    recorded e2e runs, 94,684 input and 21,812 output tokens, at Jev's per-token prices plus
-    the per-call fee, per call."""
+def test_jev_bills_input_only_at_its_documented_price():
+    """Jev's documented price is US$0.042 per million input tokens with output free, so a
+    request at its documented 65,536-token maximum reserves 2,753 micro-USD whatever it
+    answers."""
+    from dfo_apis.search.runtime.clients.jev_split import JEV_REQUEST_TOKENS
+
     for model in ("jev-1.13.0", "jev-1.14.0"):
         price = PRICES[model]
-        assert isinstance(price, FlatPrice)
-        assert max_cost_micros(price, input_tokens=10**9, calls=2) == 2 * 18_294
-        assert price.reserve_usd == Decimal("0.0182932")
-    for model, price in PRICES.items():
-        if not model.startswith("jev-"):
-            assert isinstance(price, TokenPrice)
+        assert not price.bills_output and not price.assumed
+        assert max_cost_micros(price, input_tokens=JEV_REQUEST_TOKENS, calls=2) == 2 * 2_753
+        assert cost_micros(price, input_tokens=JEV_REQUEST_TOKENS, output_tokens=10**9) == 2_753
 
 
 def test_every_configured_model_has_a_price_and_an_unknown_one_refuses():

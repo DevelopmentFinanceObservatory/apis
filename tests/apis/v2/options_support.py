@@ -41,6 +41,9 @@ class _Transaction:
         self._store = store
 
     def execute(self, sql: str, params: Sequence[object] = ()) -> None:
+        if "set_config('statement_timeout'" in sql:
+            # A definition-row write under a bound request deadline sets its timeout first.
+            return
         if "INSERT INTO datasets.memo" in sql:
             payloads = json.loads(str(params[1]))
             for dataset_id, payload in payloads.items():

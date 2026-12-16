@@ -1125,6 +1125,8 @@ def test_an_edit_merges_roles_and_clears_what_it_names(client: TestClient):
         ("recipient", ["country/GTM"], None),
         ("place", ["Togo"], 0),
         ("place", ["country/KEN"], None),
+        # A party the code index lists as a provider alone, with no graph node.
+        ("recipient", ["country/KEN", "AdaptationFund"], 1),
     ],
     ids=[
         "spoken-name",
@@ -1132,6 +1134,7 @@ def test_an_edit_merges_roles_and_clears_what_it_names(client: TestClient):
         "country-node",
         "spoken-place",
         "place-node",
+        "party-of-another-axis",
     ],
 )
 @pytest.mark.parametrize("form", ["edit", "definition"])
@@ -1219,6 +1222,56 @@ def test_an_edit_keeps_the_measure_and_may_change_slots(client: TestClient):
     edited = client.post("/v2/datasets", json={"base": base_id, "set": {"shape": slotted}})
     assert edited.status_code == 201, edited.text
     assert edited.json()["definition"]["shape"] == slotted
+
+
+@pytest.mark.parametrize(
+    ("slots", "code", "pointer"),
+    [
+        ({"sector": "Health"}, None, None),
+        ({"sector": {"exact": "Health"}}, None, None),
+        (
+            {"crsPurpose": "NoSuchPurposeCode"},
+            "requested_option_unavailable",
+            "/set/slots/crsPurpose",
+        ),
+        # A code of another system the code index holds.
+        (
+            {"crsPurpose": "CRSCooperationModalityA01"},
+            "requested_option_unavailable",
+            "/set/slots/crsPurpose",
+        ),
+    ],
+    ids=["slot-code", "exact-slot-code", "unknown-code", "code-of-another-system"],
+)
+def test_a_slot_edit_binds_one_slot_and_keeps_the_shape(
+    client: TestClient, slots: dict, code: str | None, pointer: str | None
+):
+    """`set.slots` binds the slots it names and keeps the measure and every other slot; a
+    code the code index does not hold in the slot's system is refused at the slot."""
+    shape = {**_FLOW["shape"], "slots": {"nettingBasis": "Net"}}
+    base_id = _stored(client, {**_FLOW, "family": "test-flow", "shape": shape})
+
+    response = client.post("/v2/datasets", json={"base": base_id, "set": {"slots": slots}})
+
+    if code is not None:
+        assert _problem(response, 422, code)["pointer"] == pointer
+        return
+    assert response.status_code == 201, response.text
+    assert response.json()["definition"]["shape"] == {**shape, "slots": {**shape["slots"], **slots}}
+
+
+@pytest.mark.parametrize(
+    ("body_set", "pointer"),
+    [
+        ({"slots": {"sector": "Health"}, "shape": _FLOW["shape"]}, "/set/slots"),
+        ({"slots": ["sector"]}, "/set/slots"),
+    ],
+    ids=["with-shape", "not-an-object"],
+)
+def test_a_slot_edit_of_the_wrong_form_answers_400(client: TestClient, body_set, pointer):
+    base_id = _stored(client, {**_FLOW, "family": "test-flow"})
+    response = client.post("/v2/datasets", json={"base": base_id, "set": body_set})
+    assert _problem(response, 400, "request_invalid")["pointer"] == pointer
 
 
 @pytest.mark.parametrize("kind", ["spec_v1", "ops"])

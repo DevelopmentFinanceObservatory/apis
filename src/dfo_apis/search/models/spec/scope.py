@@ -60,9 +60,7 @@ EntryOrigin = Annotated[TextOrigin | ChoiceOrigin, Field(discriminator="kind")]
 
 
 class Entry(StrictModel):
-    """One explicit or inherited scope entry: an option the user asked for on one axis. An
-    explicit entry states its origin. An inherited entry may omit it, since compile weighs a
-    inherited entry by its axis, option and concept alone."""
+    """One explicit or carried scope entry: an option the user asked for on one axis."""
 
     axis: ScopeAxis = Field(description="the axis the entry settles")
     option_id: OptionId = Field(description="the option asked for; its prefix is `axis`")
@@ -80,17 +78,12 @@ class Entry(StrictModel):
             "only to a part asking for that concept; None when the axis has no concept"
         ),
     )
-    origin: EntryOrigin | None = Field(
-        default=None,
-        description="where the entry was read or switched; None only on a carried entry",
-    )
+    origin: EntryOrigin = Field(description="where the entry was read or switched")
 
     @model_validator(mode="after")
     def _option_on_axis(self) -> Entry:
         if self.option_id.partition(":")[0] != self.axis:
             raise ValueError(f"option_id {self.option_id!r} is not an option of {self.axis!r}")
-        if self.origin is None and self.provenance == "explicit":
-            raise ValueError("an explicit scope entry states its origin")
         return self
 
     @property

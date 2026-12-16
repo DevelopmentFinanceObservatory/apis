@@ -23,6 +23,8 @@ A consumer's mirror implements:
 - `keyed`: each leaf is keyed by a member of the object that holds it, the row's `map`
   naming that member on each side as `v1 member=v2 member`; every v1 key needs a v2 object
   with the same key and an equal value, a false flag equalling an absent member;
+- a row whose paths all start at `parts[]` compares part by part, and is different where
+  the two sides have different numbers of parts and the v1 side holds the member;
 - rows whose `blocked` is `step 4 route 6`, `v1 route` or `derived` are counted and
   left uncompared, and a `derived` row names the test that holds its cases.
 """
@@ -320,18 +322,18 @@ def outcome(
 ) -> tuple[Outcome, bool]:
     """Row `row` on the pair (v1 envelope, v2 answer): its outcome, and whether a label
     beside an equal id differs. Parts are compared index by index when both paths start at
-    `parts[]` and both sides have as many parts; the pair is different when any part is."""
+    `parts[]`; the pair is different when any part is, and when the two sides have different
+    numbers of parts and the v1 side holds the member, since a part's values cannot be told
+    apart from another part's."""
     v1_paths = envelope_paths(row)
     v2_paths = [p.strip() for p in row["v2_path"].split("|")]
     comparator = row["comparator"]
     table = parse_map(row.get("map") or "") if comparator in ("map", "keyed") else None
     v1_parts, v2_parts = v1.get("parts") or [], v2.get("parts") or []
     in_parts = [_split_parts(p) for p in v1_paths], [_split_parts(p) for p in v2_paths]
-    if (
-        all(p is not None for p in in_parts[0])
-        and all(p is not None for p in in_parts[1])
-        and len(v1_parts) == len(v2_parts)
-    ):
+    if all(p is not None for p in in_parts[0]) and all(p is not None for p in in_parts[1]):
+        if len(v1_parts) != len(v2_parts):
+            return ("different" if v1_holds(row, v1) else "not_evidenced"), False
         results = [
             _compare(comparator, in_parts[0], in_parts[1], a, b, table)  # type: ignore[arg-type]
             for a, b in zip(v1_parts, v2_parts, strict=True)

@@ -228,13 +228,20 @@ DECLINED_DETAIL = {
 """The `detail` of a declined answer by its code, where the engine states no sentence."""
 
 
+def _action(code: str | None) -> str | None:
+    """The recovery action the contract's code registry prescribes for the refusal `code`."""
+    return contract.code_rules()[code].action if code is not None else None
+
+
 def _declined(wire: Mapping[str, Any]) -> dict[str, Any]:
     reason = wire.get("reason")
     detail = wire.get("rendered_sentence") or DECLINED_DETAIL.get(reason or "")
     if reason == "requires_analysis":
         nxt = [{"tool": "run_steps", "method": "POST", "href": "/v2/datasets"}]
-        return _compact({"code": reason, "action": "fix", "detail": detail}) | {"next": nxt}
-    return _compact({"code": reason, "action": "stop", "detail": detail})
+        return _compact({"code": reason, "action": _action(reason), "detail": detail}) | {
+            "next": nxt
+        }
+    return _compact({"code": reason, "action": _action(reason), "detail": detail})
 
 
 def _catalogue(wire: Mapping[str, Any]) -> dict[str, Any]:
@@ -247,7 +254,7 @@ def _catalogue(wire: Mapping[str, Any]) -> dict[str, Any]:
         href = "/v2"
     return {
         "code": "catalogue_question",
-        "action": "fix",
+        "action": _action("catalogue_question"),
         "next": [{"method": "GET", "href": href}],
     }
 
@@ -366,7 +373,7 @@ def _part(
     elif status == "unsupported":
         u = p.get("unsupported") or {}
         out["refusal"] = _compact(
-            {"code": u.get("code"), "action": "stop", "detail": u.get("detail")}
+            {"code": u.get("code"), "action": _action(u.get("code")), "detail": u.get("detail")}
             | {"pointer": u.get("pointer")}
         )
     _put(out, "alternatives", alternatives)
@@ -1826,9 +1833,10 @@ def _no_data_refusal(
         sentences.append(message)
     if not serving:
         sentences.append("No other dataset serves this.")
+    code = refusal_code(nd)
     refusal: dict[str, Any] = {
-        "code": refusal_code(nd),
-        "action": "fix" if readings or alternatives else "stop",
+        "code": code,
+        "action": _action(code),
         "detail": " ".join(sentences),
     }
     if count is not None:

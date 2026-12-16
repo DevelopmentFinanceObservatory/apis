@@ -240,6 +240,7 @@ from search.engine.parser_replay import (
     replay_extraction_llm,
 )
 from search.engine.region.place_options import PlaceOptionsPool
+from search.engine.region.resubmit_request import plan_scoped_reads, posted_definition_plan
 from search.engine.resolve_trace import drain_resolve_traces
 from search.engine.response_cache_memo import PartMemo
 from search.engine.sources.mint import warm_target_rows
@@ -695,15 +696,37 @@ async def resolve(
             return JSONResponse(result.model_dump(mode="json", exclude_none=True), headers=headers)
 
 
-async def role_options(body: OptionsRequest, deps: SearchDeps) -> ComputedOptions:
+async def role_options(
+    body: OptionsRequest, deps: SearchDeps, *, directional_coverage: bool = False
+) -> ComputedOptions:
     """The options of `body`'s role and the warnings they have, through the options response
     cache when `deps` has one: the options door's work, which route 7 shares.
+    `directional_coverage` is `compute_options`'s, which route 7 sets.
+
+    An identity version 2 `body.identity` is read under its definition plan's scope
+    (`resubmit_request.plan_scoped_reads`), the datasets a build and a describe of it read.
+    The plan follows from the identity, which the cache key holds.
 
     Raises:
-        EngineInputError: a refusal `resolve_options_target` or `compute_options` raises.
+        EngineInputError: a refusal `resolve_options_target` or `compute_options` raises, and
+            `requested_option_unavailable` for a family the working taxonomy does not state
+            (`resubmit_request.posted_definition_plan`).
         EngineInfraError: the materialise graph client is not initialised.
         TimeoutError: the request deadline passed.
     """
+    identity = body.identity
+    plan = (
+        posted_definition_plan(identity)
+        if identity is not None and identity.identity_version == 2
+        else None
+    )
+    with plan_scoped_reads(plan):
+        return await _role_options(body, deps, directional_coverage=directional_coverage)
+
+
+async def _role_options(
+    body: OptionsRequest, deps: SearchDeps, *, directional_coverage: bool
+) -> ComputedOptions:
     # The options population is derived through the materialise `GraphReader`.
     materialise_graph = deps.materialise_graph
     if materialise_graph is None:
@@ -738,6 +761,7 @@ async def role_options(body: OptionsRequest, deps: SearchDeps) -> ComputedOption
             materialise_graph=materialise_graph,
             materialise_sdmx=deps.materialise_sdmx,
             coverage=coverage_snapshot,
+            directional_coverage=directional_coverage,
         )
 
     engine_build = build_commit()
@@ -750,6 +774,7 @@ async def role_options(body: OptionsRequest, deps: SearchDeps) -> ComputedOption
             coverage=coverage_snapshot,
             catalogue=catalogue,
             read=reader_identity(materialise_graph),
+            directional_coverage=directional_coverage,
         )
         # A shared compute reads by its flight's deadline, so this request's deadline never
         # cuts a result others reuse. get_or_compute bounds this request's wait.
@@ -766,11 +791,11 @@ async def list_options(
     lazily when a user opens an editor.
 
     Composes engine.options.resolve.resolve_options_target (derive the
-    posted identity's indicator population, typed anchors and
+    posted identity's own StatVar population, typed anchors and
     role-target validity, server-side, with no resubmit or materialise
     pipeline) with engine.options.surface.compute_options (compute the
     per-role option surface), then assembles the envelope here --
-    see those two modules' docstrings for the full design, including
+    see those two modules' own docstrings for the full design, including
     the option_target_invalid (422) role check that runs inside
     resolution. Every EngineInputError either half raises propagates
     uncaught to classify_search_exception above, the same RFC 9457
@@ -778,11 +803,11 @@ async def list_options(
     handling here.
 
     resolve_options_target always runs, hit or miss on the response
-    cache `role_options` reads: it is what runs validate_edited_identity and the role/
-    anchor refusals, and none of those may be skipped because an
+    cache below: it is what runs validate_edited_identity and the role/
+    anchor refusals, and none of those may be skipped just because an
     identical target was already answered once. Only build_options_
-    response's compute -- the graph/SDMX work -- is what a cache hit
-    skips. See options.options_response_cache's module docstring for
+    response's own compute -- the graph/SDMX work -- is what a cache hit
+    skips; see options.options_response_cache's own module docstring for
     the key and the warning-free-result caching rule.
     """
     start_ms = now_ms()

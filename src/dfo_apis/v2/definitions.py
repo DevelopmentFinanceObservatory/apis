@@ -97,7 +97,7 @@ import asyncio
 import functools
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
 import jsonschema
@@ -112,6 +112,7 @@ from dfo_apis.datasets.identities.import_v1 import (
 )
 from dfo_apis.search.models.terms.role_kinds import (
     RoleKindRefused,
+    TypesRead,
     check_role_kinds,
     graph_types,
 )
@@ -415,8 +416,9 @@ def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> tuple[str, byt
         base = _options_definition(runtime, known, options)
     if "set" not in body and "clear" not in body:
         return _canonical(base, supplied_id=None, pointer="/options")
-    edited = edited_definition(base, body, base_id=dataset_id, rules=enabled_rules())
     changes = body.get("set", {})
+    check_slot_codes(runtime, changes.get("slots") if isinstance(changes, dict) else None)
+    edited = edited_definition(base, body, base_id=dataset_id, rules=enabled_rules())
     check_graph_refs(
         runtime,
         roles=changes.get("roles"),
@@ -447,8 +449,9 @@ def check_graph_refs(
     `provenance/ONEDAC2aBilateral`, which has no graph node) is accepted, and so is a value the
     edit base already binds on that axis, among the facets `kept`. Refs are read under their
     node aliases, as the canonicaliser stores them, in one `typeOf` read of the bound release's
-    graph. A party the code index lists and a group the membership policy knows are known
-    entities and are not read, as `check_role_kinds` reads neither.
+    graph, which holds the members `check_role_kinds` asks for beside the route's own: a party
+    the code index lists on another axis than its role's is read, and a party listed on the
+    role's axis or a group the membership policy knows is not.
 
     Raises:
         ProblemError: `422 invalid_role_ref` at `{pointer}/roles/<role>/<index>` for a
@@ -491,15 +494,12 @@ def check_graph_refs(
             for dcid in dcids
             if dcid not in deps.code_index.parties and policy.kind_of(dcid) is None
         ]
-        read = list(dict.fromkeys([*unknown, *facet_dcids]))
+        read_types = _types_once(graph_types(deps.graph), also=[*unknown, *facet_dcids])
         try:
-            types = graph_types(deps.graph)(read) if read else {}
             check_role_kinds(
-                members,
-                read_types=lambda read: {dcid: types[dcid] for dcid in read},
-                code_index=deps.code_index,
-                family=None,
+                members, read_types=read_types, code_index=deps.code_index, family=None
             )
+            types = read_types([])
         except RoleKindRefused as refused:
             index = members[refused.role].index(refused.dcid)
             raise ProblemError(
@@ -532,6 +532,63 @@ def check_graph_refs(
                     ),
                     pointer=f"{pointer}/facets/{axis}",
                 )
+
+
+def check_slot_codes(runtime: DatasetsRuntime, slots: object) -> None:
+    """Refuse the first code an edit's `set.slots` binds to a constraint slot whose property
+    is a code system the bound release's code index holds, where the index has no code of
+    that system by that id. A slot of a property the index holds no system for is left to
+    the canonicaliser, which checks every slot against the definition's family.
+
+    Raises:
+        ProblemError: `422 requested_option_unavailable` at `/set/slots/<property>`.
+    """
+    if not isinstance(slots, dict) or not slots:
+        return
+    with runtime.request_scope():
+        code_index = runtime.definition_deps().code_index
+        for prop, binding in slots.items():
+            if prop not in code_index.declarations:
+                continue
+            for code in _slot_codes(binding):
+                row = code_index.code_by_dcid(code)
+                if row is None or row.code_system != prop:
+                    raise ProblemError(
+                        "requested_option_unavailable",
+                        detail=(
+                            f"{code} is no {prop} code. GET /v2/datasets/{{id}}/options?role="
+                            f"{prop} lists the codes the dataset offers."
+                        ),
+                        pointer=f"/set/slots/{prop}",
+                    )
+
+
+def _slot_codes(binding: object) -> list[str]:
+    """The codes the public slot binding `binding` names: its node, each of its `set`, or its
+    `exact` node. `null` and `{"absent": true}` name none."""
+    if isinstance(binding, str):
+        return [binding]
+    if isinstance(binding, dict):
+        if isinstance(refs := binding.get("set"), list):
+            return [ref for ref in refs if isinstance(ref, str)]
+        if isinstance(exact := binding.get("exact"), str):
+            return [exact]
+    return []
+
+
+def _types_once(read: TypesRead, *, also: list[str]) -> TypesRead:
+    """`read`, memoised, with the dcids `also` read in the first call, so the role validator
+    asks for the dcids it needs and the route's own checks add theirs to the same batch. A
+    later call reads only what no earlier call read."""
+    held: dict[str, Sequence[str] | None] = {}
+
+    def types(dcids: list[str]) -> Mapping[str, Sequence[str] | None]:
+        wanted = list(dict.fromkeys([*dcids, *also]))
+        if missing := [dcid for dcid in wanted if dcid not in held]:
+            held.update(read(missing))
+        return {dcid: held[dcid] for dcid in wanted}
+
+    return types
 
 
 def _declared_provenance(code_index: CodeIndex, ref: str) -> bool:

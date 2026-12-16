@@ -1,0 +1,30 @@
+{
+  "for": {
+    "role": "origin"
+  },
+  "options": {
+    "items": [
+      {
+        "party_kind": "party",
+        "value": {
+          "ref": {
+            "label": "China",
+            "ref": "country/CHN"
+          },
+          "value_kind": "entity"
+        }
+      },
+      {
+        "party_kind": "party",
+        "value": {
+          "ref": {
+            "label": "France",
+            "ref": "country/FRA"
+          },
+          "value_kind": "entity"
+        }
+      }
+    ],
+    "truncated": false
+  }
+}

@@ -4,7 +4,7 @@ The code index gives the release's DFO rows with the datasets that publish them.
 origin catalogue build of the same ingestion gives every other variable the graph serves,
 base and UN, with the `->*` arcs the graph answered for it, which the graph client serves
 again from that build. Both kinds of row go through one family builder
-(`dfo_data_tools.indexes.code_index.model.five_tuples.families_by_five_tuple`), so a
+(`dfo_data_tools.indexes.code_index.model.five_tuples.taxonomy_families_by_five_tuple`), so a
 five-tuple reads the same families from either source.
 """
 
@@ -20,7 +20,7 @@ from dfo_apis.stores.specs.runtime import TAXONOMY_FILES
 from dfo_apis.stores.specs.v2 import FIVE_TUPLE_FIELDS, UNRESOLVED_MEMBER, Taxonomy
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
-from dfo_data_tools.indexes.code_index.model.five_tuples import families_by_five_tuple
+from dfo_data_tools.indexes.code_index.model.five_tuples import taxonomy_families_by_five_tuple
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
@@ -95,7 +95,7 @@ def declared_datasets(index) -> frozenset[str]:
     """The datasets the release declares: those of the code index's dataset declarations
     and the listed datasets the index lists variables of (`listed_statvars`), such as World
     Bank IDS. Their rows split into families by property set. Every other provenance's rows
-    form one family per five-tuple (`families_by_five_tuple`)."""
+    form one family per five-tuple (`taxonomy_families_by_five_tuple`)."""
     return frozenset(index.datasets) | {
         dataset for row in index.listed_statvars for dataset in row.datasets
     }
@@ -156,7 +156,9 @@ def export_taxonomy(
     families: list[dict] = []
     recorded: dict[str, set[tuple[tuple[str, str], ...]]] = {}
     declared = declared_datasets(index)
-    built = families_by_five_tuple(taxonomy_rows(index, served), index.datasets, declared=declared)
+    built = taxonomy_families_by_five_tuple(
+        taxonomy_rows(index, served), index.datasets, declared=declared
+    )
     for shape, group in built.items():
         key = "|".join(getattr(shape, field) or "" for field in FIVE_TUPLE_FIELDS)
         for family in group:

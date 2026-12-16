@@ -26,7 +26,6 @@ from dfo_apis.search.models.doors.response import (
     ResolveResponse,
     StudioRoute,
 )
-from dfo_apis.search.models.spec.scope import Entry
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.vocab import DeclinedReason, NoDataGate, NoDataReason
 from dfo_apis.search.reading.words.unit_text import (
@@ -47,6 +46,7 @@ from dfo_apis.v2.answer.projection import (
     project_named,
     refusal_code,
 )
+from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.scope_edit import public_v2
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -285,6 +285,43 @@ def test_a_gate_beside_another_reason_leaves_the_reason_the_code() -> None:
     }
     (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
     assert part["refusal"]["code"] == "no_matching_slice"
+
+
+@pytest.mark.parametrize(
+    ("reason", "gate"),
+    [
+        *((reason, None) for reason in get_args(NoDataReason) if reason != "no_observations"),
+        *(("no_observations", gate) for gate in (None, *get_args(NoDataGate))),
+    ],
+)
+def test_a_no_data_refusal_carries_the_registry_action_of_its_code(
+    reason: str, gate: str | None
+) -> None:
+    """A refusal never names an action of its own: with or without alternatives, the action
+    is the one the contract's code registry prescribes for the code."""
+    response = _offline("agricultural-land-kenya")
+    assert isinstance(response, Resolution)
+    wire = response.model_dump(mode="json", exclude_none=True)
+    no_data = wire["parts"][0]["no_data"]
+    no_data["reason"] = reason
+    if gate is None:
+        no_data.pop("gate", None)
+        no_data.pop("flagged_match", None)
+    else:
+        no_data["gate"] = gate
+        if gate == "only_alternate_has_data":
+            no_data["alternate_match"] = no_data.pop("flagged_match")
+    (part,) = project(Resolution.model_validate(wire), context=CONTEXT)["parts"]
+    refusal = part["refusal"]
+    assert refusal["action"] == code_rules()[refusal["code"]].action
+
+
+@pytest.mark.parametrize("reason", get_args(DeclinedReason))
+def test_a_declined_answer_carries_the_registry_action_of_its_reason(reason: str) -> None:
+    (response,) = _scenario("answer-declined")
+    declined = response.model_copy(update={"reason": reason, "rendered_sentence": None})
+    refusal = project(declined, context=CONTEXT)["refusal"]
+    assert (refusal["code"], refusal["action"]) == (reason, code_rules()[reason].action)
 
 
 def test_a_reading_with_data_is_the_parts_alternative_and_the_refusals_next() -> None:
@@ -1262,8 +1299,8 @@ def test_a_rule_axis_lists_every_option_with_its_id_settlement_and_ready_edit(
     described: bool,
 ) -> None:
     """Every option of a scope rule's axis is listed past the per-axis cap, under its option
-    id. The active option states what settled it and the concept of a carried entry, which
-    may omit its origin, and an option that cannot serve states its reason's parameters. An
+    id. The active option states what settled it and the concept of a carried entry, and
+    an option that cannot serve states its reason's parameters. An
     available option no set or clear states is switched on by its id where route 5 compiles
     and stores it, and one route 5 refuses, here an option id no rule declares, is
     unavailable with the compile's reason and has no edit."""
@@ -1290,6 +1327,7 @@ def test_a_rule_axis_lists_every_option_with_its_id_settlement_and_ready_edit(
             "option_id": provider["active"],
             "provenance": "carried",
             "concept": "health",
+            "origin": {"kind": "choice", "choice_id": "/context/carried_entries/0"},
         }
     )
     context = dataclasses.replace(CONTEXT, described=described)
@@ -1347,13 +1385,6 @@ def test_every_recorded_scope_option_has_its_edit_or_its_reason() -> None:
     assert missing == []
     assert edited >= 30
     assert unavailable >= 30
-
-
-def test_an_explicit_scope_entry_states_its_origin() -> None:
-    entry = {"axis": "provider", "option_id": "provider:inclusive", "provenance": "explicit"}
-    with pytest.raises(ValidationError, match="explicit scope entry states its origin"):
-        Entry.model_validate(entry)
-    assert Entry.model_validate(entry | {"provenance": "carried"}).origin is None
 
 
 @pytest.mark.parametrize("posted", ["with_request", "alone"])

@@ -835,12 +835,16 @@ class CoverageIndex:
         bound: BoundRoles = _NO_BINDING,
         first_year: int | None = None,
         last_year: int | None = None,
+        facets: Collection[str] | None = None,
     ) -> dict[str, tuple[int, int]]:
         """The dcids `open_axis` gives, each with the first and last year any of its rows
-        has data within the window."""
+        has data within the window, counting only the rows of the facet ids `facets` when
+        given."""
         filtered = self._filtered(
             variables=variables, bound=bound, first_year=first_year, last_year=last_year
         )
+        if facets is not None:
+            filtered = filtered.filter(key_is_in(filtered[FACET_COLUMN], frozenset(facets)))
         if filtered.num_rows == 0:
             return {}
         column = ROLE_COLUMNS[axis]

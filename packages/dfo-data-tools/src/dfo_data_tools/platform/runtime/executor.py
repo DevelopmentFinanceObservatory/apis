@@ -1,5 +1,12 @@
 """The process-wide thread pool installed as the event loop's default executor, and
-helpers that include the caller's context into any pool."""
+helpers that include the caller's context into any pool.
+
+Work that counts the threads it starts binds a holder with `holding_threads`. Every thread
+future submitted under it, from the block or from tasks and threads that inherit its context,
+goes to the holder: through the default executor (`SaturationTrackingExecutor`), a
+`ContextCarryingExecutor`, `submit_with_context`, `submit_detached` and
+`run_in_executor_with_context`. A bare `submit` to another pool is not held.
+"""
 
 from __future__ import annotations
 
@@ -7,8 +14,9 @@ import asyncio
 import contextvars
 import logging
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from typing import Any, override
 
 logger = logging.getLogger(__name__)
@@ -17,6 +25,41 @@ logger = logging.getLogger(__name__)
 # that owner by identity, since a replacement pool can reuse the `dfo-io` thread name
 # and every SaturationTrackingExecutor stamps its workers the same way.
 _worker_owner = threading.local()
+
+type ThreadHolder = Callable[[Future[Any]], None]
+
+_holder: contextvars.ContextVar[ThreadHolder | None] = contextvars.ContextVar(
+    "dfo_thread_holder", default=None
+)
+
+
+@contextmanager
+def holding_threads(hold: ThreadHolder) -> Generator[None]:
+    """Pass each thread future submitted inside the block to `hold` (module docstring).
+    `hold` may be called from any thread."""
+    token = _holder.set(hold)
+    try:
+        yield
+    finally:
+        _holder.reset(token)
+
+
+def hold_thread(future: Future[Any]) -> None:
+    """Pass `future` to the bound holder, if any."""
+    hold = _holder.get()
+    if hold is not None:
+        hold(future)
+
+
+def hold_submitted(executor: Executor, future: Future[Any]) -> None:
+    """Pass `future`, just submitted to `executor`, to the bound holder, unless `executor`
+    holds the futures it makes itself."""
+    if not _holds_its_threads(executor):
+        hold_thread(future)
+
+
+def _holds_its_threads(executor: Executor) -> bool:
+    return isinstance(executor, SaturationTrackingExecutor | ContextCarryingExecutor)
 
 
 def current_thread_is_owned_by(executor: Executor) -> bool:
@@ -75,6 +118,7 @@ class SaturationTrackingExecutor(ThreadPoolExecutor):
         # The raw future's callback releases slots on completion and when queued cancellation
         # skips `fn`.
         future.add_done_callback(self._release_slot)
+        hold_thread(future)
         return future
 
     def _mark_worker(self) -> None:
@@ -106,7 +150,9 @@ class ContextCarryingExecutor(ThreadPoolExecutor):
 
     @override
     def submit(self, fn, /, *args: Any, **kwargs: Any):  # type: ignore[override]
-        return super().submit(contextvars.copy_context().run, fn, *args, **kwargs)
+        future = super().submit(contextvars.copy_context().run, fn, *args, **kwargs)
+        hold_thread(future)
+        return future
 
 
 def submit_with_context[**P, R](
@@ -122,7 +168,9 @@ def submit_with_context[**P, R](
     def run() -> R:
         return context.run(fn, *args, **kwargs)
 
-    return executor.submit(run)
+    future = executor.submit(run)
+    hold_submitted(executor, future)
+    return future
 
 
 async def run_in_executor_with_context[*Ts, R](
@@ -130,6 +178,8 @@ async def run_in_executor_with_context[*Ts, R](
 ) -> R:
     """Await `fn(*args)` on `executor`, or on the loop's default executor when `None`,
     under a copy of the caller's context, as `asyncio.to_thread` does for the default."""
+    if executor is not None and not _holds_its_threads(executor):
+        return await asyncio.wrap_future(submit_with_context(executor, fn, *args))
     loop = asyncio.get_running_loop()
     return await loop.run_in_executor(executor, contextvars.copy_context().run, fn, *args)
 
