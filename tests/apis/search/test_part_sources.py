@@ -1808,6 +1808,56 @@ def test_with_definition_rows_on_the_offers_a_listing_puts_on_the_wire_are_writt
     assert listed <= recorder.written
 
 
+class _Refusing(_Written):
+    """A writer that refuses every write naming one of `refused`, as a store does on a
+    conflicting row; the run then withholds its answer as a 503."""
+
+    def __init__(self, refused: set[str]) -> None:
+        super().__init__()
+        self.refused = refused
+
+    async def write(self, rows: Any) -> None:
+        if self.refused & set(rows):
+            raise RuntimeError("refused")
+        await super().write(rows)
+
+
+@pytest.mark.parametrize("discarded", ["finished_past_the_deadline", "list_dropped"])
+def test_a_discarded_listing_names_none_of_the_posted_offers_it_minted(
+    discarded: str, monkeypatch: pytest.MonkeyPatch
+):
+    """A click whose listing mints the offers its origin was posted with, then is discarded,
+    writes none of them: they reach the answer only as posted. The listing runs to the end
+    and then misses its deadline, or its part's list is dropped after the mint. A writer
+    refusing those ids would otherwise withhold the answer as a 503."""
+    switch, entry, _ = _switch_of_a_first_answer()
+    assert entry.origin is not None
+    if discarded == "finished_past_the_deadline":
+
+        async def past_the_deadline(awaitable: Any, **_: Any) -> Any:
+            await awaitable
+            raise TimeoutError
+
+        monkeypatch.setattr(wire_module, "await_bounded", past_the_deadline)
+    else:
+
+        def fails(*args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("injected")
+
+        monkeypatch.setattr(wire_module, "_minted_row", fails)
+    probe = _Written()
+    (switched,) = _definite(_respond(switch, probe))
+    extra = set(entry.origin.offers) - {switched.spec.spec_id}
+    assert extra
+    recorder = _Refusing(extra)
+
+    (switched,) = _definite(_respond(switch, recorder))
+
+    assert switched.sources == []
+    assert switched.origin == entry.origin
+    assert not extra & recorder.written
+
+
 def test_with_definition_rows_on_a_posted_identitys_own_id_in_offers_is_not_written():
     """A client posts the spec_id of the origin's identity among its offers. The run hashes
     that identity (`keeps_origin`) but its listing does not offer it, so the answer names it
