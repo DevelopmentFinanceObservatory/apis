@@ -351,8 +351,9 @@ def run_usage(states: Sequence[NightlyCase]) -> dict[str, int]:
     """The run's posts and the LLM tokens its responses reported, summed over every sample.
 
     Each count in a response's ``diagnostics.llm_usage`` is summed under its own key, with
-    ``posts`` counting every post, retries included. The token counts are a lower bound on
-    what the run cost: a retried post's earlier responses are not kept, and the service
+    ``posts`` counting the posts of every sample that returned an answer, retries included.
+    Both are lower bounds on what the run cost: a sample lost to infrastructure keeps no
+    count of its posts, a retried post's earlier responses are not kept, and the service
     leaves its second samples and thinking tokens out of ``llm_usage``.
     """
     usage: dict[str, int] = {"posts": 0}
@@ -368,7 +369,7 @@ def run_usage(states: Sequence[NightlyCase]) -> dict[str, int]:
 
 
 def nightly(by_file: Mapping[str, Sequence[Case]], *, url: str, ctx: ScoreContext) -> NightlyRun:
-    """Run every eligible case on ``url`` as the corpus dataset.
+    """Run every eligible case of ``by_file`` on ``url`` as the corpus dataset.
 
     Each case's task posts it once, or ``repeat`` times for a case that sets it, with at most
     ``_NIGHTLY_CONCURRENCY`` posts in flight across the run. It scores the modal answer with
@@ -516,7 +517,7 @@ def nightly_markdown(
     lines = [
         "## Nightly Search eval",
         "",
-        f"{len(states)} eligible {tier} cases; {len(failures)} unmarked failing checks; "
+        f"{len(states)} eligible cases ({tier} run); {len(failures)} unmarked failing checks; "
         f"{len(infra)} checks lost to infrastructure.",
         degradation_summary(state.modal_answer() for state in states),
     ]
@@ -541,8 +542,8 @@ def nightly_markdown(
     usage = run_usage(states)
     tokens = ", ".join(f"{key} {value:,}" for key, value in usage.items() if key != "posts")
     usage_line = (
-        f"- Usage: {usage['posts']:,} posts; tokens the responses reported, a lower bound: "
-        f"{tokens or 'none'}"
+        f"- Usage, lower bounds: {usage['posts']:,} posts, retries included, from samples "
+        f"that answered; tokens the responses reported: {tokens or 'none'}"
     )
     lines += ["", "### Run", "", langfuse, record_line, usage_line]
     return "\n".join(lines) + "\n"

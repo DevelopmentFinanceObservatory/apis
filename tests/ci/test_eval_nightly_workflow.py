@@ -8,8 +8,8 @@ is ``search.eval.record_upload``, tested in ``tests/eval/test_record_upload.py``
 A scheduled core run skips the eval unless the release or catalogue the service serves
 moved since the last judged run; the Sunday full run and a dispatch never skip. The release
 and catalogue it compares and saves are the ones the service serves.
-The decide step runs here under bash in a scratch git repository, with ``uv`` stubbed to
-print the fingerprint readings.
+The tier and decide steps run here under bash, with ``uv`` stubbed to print the
+fingerprint readings.
 """
 
 import json
@@ -312,7 +312,7 @@ def test_a_code_change_or_age_alone_does_not_start_the_core_run(tmp_path, repo, 
     done, outputs = _decide(tmp_path, repo, **kwargs)
 
     assert outputs == {"written": "true", "skip": "true"}, done.stdout
-    assert "judged by the Sunday full run" in (tmp_path / "summary.md").read_text()
+    assert "judged by the weekly full run" in (tmp_path / "summary.md").read_text()
 
 
 def _saved(tmp_path: Path) -> dict | None:
@@ -523,7 +523,8 @@ def test_every_eval_step_waits_on_the_decision_and_the_trend_keeps_first_attempt
     restore = _step("Restore the last judged fingerprint")
 
     assert decide["id"] == "decide" and decide["continue-on-error"] is True
-    assert names.index(restore["name"]) + 1 == names.index(decide["name"])
+    # Only the tier, which reads the restored fingerprint, comes between them.
+    assert names.index(restore["name"]) + 2 == names.index(decide["name"])
     assert names.index(decide["name"]) < names.index("Run the nightly eval")
     # Every event restores it: a dispatch carries the last judged ids forward.
     assert "if" not in restore
@@ -554,17 +555,27 @@ def test_only_a_judged_run_on_dev_saves_its_fingerprint():
     assert save["with"]["key"].startswith("nightly-fingerprint-v2-${{ github.run_id }}")
 
 
+_RECENT_FULL = json.dumps({"full_at": int(time.time() - _DAY)})
+
+
 def _tier(
-    tmp_path: Path, schedule: str, choice: str = ""
+    tmp_path: Path, schedule: str, choice: str = "", *, saved: str | None = _RECENT_FULL
 ) -> tuple[subprocess.CompletedProcess, str]:
     """Run the tier step for ``schedule`` (a cron string, or empty for a dispatch of
-    ``choice``); return the result and the tier it chose, or "" when it chose none."""
+    ``choice``) with ``saved`` as the restored fingerprint's text, or none; return the
+    result and the tier it chose, or "" when it chose none."""
     output = tmp_path / "tier-output"
     output.write_text("")
+    fingerprint = tmp_path / "nightly-fingerprint.json"
+    fingerprint.unlink(missing_ok=True)
+    if saved is not None:
+        fingerprint.write_text(saved)
     env = {
         **os.environ,
         "SCHEDULE": schedule,
         "INPUT": choice,
+        "RUNNER_TEMP": str(tmp_path),
+        "FULL_EVERY_DAYS": _step("Pick the tier")["env"]["FULL_EVERY_DAYS"],
         "GITHUB_OUTPUT": str(output),
         "GITHUB_STEP_SUMMARY": os.devnull,
     }
@@ -586,13 +597,67 @@ def test_each_schedule_runs_one_tier_and_a_dispatch_the_one_it_names(tmp_path):
     assert _WORKFLOW[True]["workflow_dispatch"]["inputs"]["tier"]["default"] == "full"
 
 
+@pytest.mark.parametrize(
+    ("saved", "tier"),
+    [
+        (json.dumps({"full_at": int(time.time() - 6 * _DAY)}), "core"),
+        (json.dumps({"full_at": int(time.time() - 7 * _DAY)}), "full"),
+        (json.dumps({"full_at": None}), "full"),
+        ("[]", "full"),
+        (None, "full"),
+    ],
+    ids=[
+        "full run 6 days ago",
+        "full run 7 days ago",
+        "no full run recorded",
+        "not an object",
+        "nothing saved",
+    ],
+)
+def test_a_core_day_runs_the_full_tier_when_no_full_run_judged_in_7_days(tmp_path, saved, tier):
+    done, chosen = _tier(tmp_path, "17 4 * * 1-6", saved=saved)
+
+    assert done.returncode == 0, done.stderr
+    assert chosen == tier
+
+
+def test_a_core_dispatch_runs_core_whenever_the_last_full_run_was(tmp_path):
+    assert _tier(tmp_path, "", "core", saved=None)[1] == "core"
+
+
+@pytest.mark.parametrize(
+    ("tier", "prev_full_at", "saved_full_at"),
+    [("full", None, "now"), ("core", 1000, 1000), ("core", None, None)],
+    ids=["a full run records itself", "a core run carries it", "none to carry"],
+)
+def test_the_fingerprint_records_when_a_full_run_last_judged(
+    tmp_path, repo, tier, prev_full_at, saved_full_at
+):
+    prev = {"release": "r0", "catalogue": _CATALOGUE, "full_at": prev_full_at}
+    before = int(time.time())
+
+    _decide(tmp_path, repo, tier=tier, prev_text=json.dumps(prev))
+
+    full_at = _saved(tmp_path)["full_at"]
+    if saved_full_at == "now":
+        assert full_at >= before
+    else:
+        assert full_at == saved_full_at
+
+
 @pytest.mark.parametrize(("schedule", "choice"), [("0 0 * * *", ""), ("", "everything")])
 def test_a_schedule_or_choice_with_no_tier_fails_before_the_eval(tmp_path, schedule, choice):
     done, chosen = _tier(tmp_path, schedule, choice)
 
     assert done.returncode == 1 and chosen == ""
     names = [step.get("name", "") for step in _STEPS]
-    assert names.index("Pick the tier") < names.index("Run the nightly eval")
+    # The tier reads the restored fingerprint, and the decision reads the tier.
+    assert (
+        names.index("Restore the last judged fingerprint")
+        < names.index("Pick the tier")
+        < names.index(_step("anything changed")["name"])
+        < names.index("Run the nightly eval")
+    )
 
 
 def test_the_eval_and_its_trend_take_the_tier_the_run_picked():
@@ -601,6 +666,8 @@ def test_the_eval_and_its_trend_take_the_tier_the_run_picked():
     assert _step("anything changed")["env"]["TIER"] == tier
     assert _step("Run the nightly eval")["env"]["TIER"] == tier
     assert '--tier "$TIER"' in _step("Run the nightly eval")["run"]
+    # One alert issue per tier, so a core run never overwrites a full run's failures.
+    assert f"({tier} run)" in _step("Run the nightly eval")["env"]["ISSUE_TITLE"]
     compare = _step("Compare nightly pass rates")
     assert compare["env"]["TIER"] == tier
     assert '--schedule "$TIER"' in compare["run"]

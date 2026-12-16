@@ -685,8 +685,9 @@ def test_the_usage_sums_every_sample_s_reported_tokens_and_counts_every_post(tmp
         "output_tokens": 15,
         "jev_input_tokens": 7,
     }
-    assert "4 posts; tokens the responses reported, a lower bound: input_tokens 150" in (
-        m.nightly_markdown(states, experiment="exp", record=None)
+    assert (
+        "4 posts, retries included, from samples that answered; tokens the responses reported: input_tokens 150"
+        in (m.nightly_markdown(states, experiment="exp", record=None))
     )
 
 

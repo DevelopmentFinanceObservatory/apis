@@ -3,15 +3,19 @@
 Run `python -m scripts.nightly_trend ROOT` on a local copy of the scheduled
 nightly records under ROOT/apis-search. CI supplies only today's record and
 carries forward the last 14 sets of verdicts, one history per tier, with the
-tier as its `--schedule`. Raw records stay private.
+tier as its `--schedule`. Locally, `--schedule core` or `--schedule full` reads
+only that tier's runs (`nightly-<tier>-*`); any other label reads every
+`nightly-*` run, which mixes the tiers. Raw records stay private.
 """
 
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterable
 from fractions import Fraction
 from pathlib import Path
 from statistics import median
+from typing import get_args
 
 from dfo_evals.records import Run, Verdict, iter_runs, read_run
 from dfo_evals.summary import TrialOutcome, trial_outcome
@@ -70,6 +74,13 @@ def pass_rate(scores: list[TrialOutcome]) -> Fraction | None:
 
 def percent(rate: Fraction | None) -> str:
     return f"{float(rate):.2%}" if rate is not None else "unscored"
+
+
+def run_paths(paths: Iterable[Path], *, schedule: str) -> list[Path]:
+    """The nightly runs a trend over ``schedule`` reads, in ``paths``'s order: a tier's own
+    runs when ``schedule`` names a tier, else every nightly run."""
+    prefix = f"nightly-{schedule}-" if schedule in get_args(Tier.__value__) else "nightly-"
+    return [path for path in paths if path.name.startswith(prefix)]
 
 
 def known_failures(run: Run) -> str:
@@ -156,9 +167,7 @@ def main() -> None:
     history = History(digest="", schedule=args.schedule, runs={})
     if args.history and args.history.exists():
         history = History.model_validate_json(args.history.read_bytes())
-    paths = [
-        path for path in iter_runs(root=args.root, suite=SUITE) if path.name.startswith("nightly-")
-    ]
+    paths = run_paths(iter_runs(root=args.root, suite=SUITE), schedule=args.schedule)
     if not paths:
         parser.error("No complete nightly records")
     degradation = []

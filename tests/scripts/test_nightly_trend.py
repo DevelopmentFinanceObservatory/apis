@@ -6,7 +6,7 @@ import pytest
 from dfo_evals.records import CaseResult, CheckResult, FaultClass, Run, RunManifest, Verdict
 from dfo_evals.summary import TrialOutcome
 
-from scripts.nightly_trend import History, known_failures, report
+from scripts.nightly_trend import History, known_failures, report, run_paths
 from search.eval.cases import CHECK_NAMES, cases_in_tier, load_case_files
 from search.eval.corpus_dataset import corpus_dataset, corpus_digest
 
@@ -137,3 +137,12 @@ def test_known_failures_are_counted_against_the_corpus_of_the_run_s_tier(tier):
 
     assert known_failures(_run_of(tier, digest)).startswith("Known checks failing today")
     assert "unavailable" in known_failures(_run_of(other, digest))
+
+
+def test_a_tier_s_trend_reads_only_that_tier_s_runs(tmp_path):
+    names = ["nightly-20261201T0417Z", "nightly-core-20261216T0417Z", "nightly-full-20261220T0417Z"]
+    paths = [tmp_path / name for name in names]
+
+    assert run_paths(paths, schedule="core") == [paths[1]]
+    assert run_paths(paths, schedule="full") == [paths[2]]
+    assert run_paths(paths, schedule="local") == paths
