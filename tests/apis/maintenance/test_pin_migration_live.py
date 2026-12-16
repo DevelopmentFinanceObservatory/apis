@@ -540,8 +540,8 @@ def test_a_takedown_of_a_migrated_version_revokes_its_old_pair(store, tmp_path: 
 
     assert outcome.withdrawn == [kept]
     assert outcome.revoked == [pinned_map.PinnedPair(_OLD, old, kept)]
-    assert outcome.deleted == sorted(f"pinned:{r.object_name}" for r in version.files.values())
-    assert rig.files.pinned.names(f"{kept}/") == []
+    assert outcome.tombstoned == sorted(f"pinned:{r.object_name}" for r in version.files.values())
+    assert rig.files.pinned.live_names(f"{kept}/") == []
     assert (rig.files.pinned.root / digest).is_file()
     assert _sql(
         "SELECT count(*) FROM datasets.artifact_location WHERE object_name = %s", digest

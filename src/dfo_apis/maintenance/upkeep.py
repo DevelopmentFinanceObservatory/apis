@@ -32,7 +32,9 @@ from dfo_apis.datasets.serving.builds.share_holds import (
     live_slot_pass_enabled,
 )
 from dfo_apis.datasets.serving.builds.takedown import (
+    RELIST_AFTER_PURGE,
     TakedownRefused,
+    complete_withdrawals,
     reconcile_withdrawn,
     take_down,
     unwithdrawn_revocations,
@@ -171,25 +173,32 @@ def run_recover(
     insert the file jobs a live version lacks, and recover the v2 jobs whose lease lapsed or
     whose dispatch was lost (`dispatch.recover_jobs`). While `DFO_V2_LIVE_SLOT_PASS` is on, it
     then repairs each live share slot a stopped switch left with more than one `hold` row
-    (`repair_slots`). It emits the counts on one line, then checks both buckets for objects
-    under a withdrawn version (`takedown.reconcile_withdrawn` in check mode), then checks for
-    v1 revocations of pairs whose kept v2 version has no withdrawal
-    (`takedown.unwithdrawn_revocations`). The first check lists only withdrawals with no purge
-    row, and writes the row for each whose listing began after its verification was due and
-    came back empty. Return how many keeps failed again, plus how many
+    (`repair_slots`). It emits the counts on one line. Then it completes any takedown walk cut
+    short, withdrawing each version derived from a withdrawn one that has no withdrawal
+    (`takedown.complete_withdrawals`), checks the objects of withdrawn versions
+    (`takedown.reconcile_withdrawn` in check mode), and checks for v1 revocations of pairs
+    whose kept v2 version has no withdrawal (`takedown.unwithdrawn_revocations`). The object
+    check covers each withdrawal with no purge row, and writes the row of each whose registered
+    and listed names are all tombstones in both buckets, and lists again each version purged in
+    the last `takedown.RELIST_AFTER_PURGE`. Return how many keeps failed again, plus how many
     jobs were left undispatched, plus one when every queue lookup of the run failed
     (`RecoveredJobs.lookups_all_failed`), plus how many slot repairs failed, plus how many
-    objects and failed listings the first check found and how many withdrawals it left
-    unpurged `takedown.OVERDUE_AFTER` past that instant, plus how many versions the second
-    found. v1 operations are left to the reads that poll them and to `age-operations`.
+    objects the check found under purged versions and how many listings or reads failed, plus
+    how many versions the revocation check found. v1 operations are left to the reads that
+    poll them and to `age-operations`.
 
-    The maintenance identity can list both buckets and delete in neither, so the first check
-    deletes nothing: it writes one `datasets_withdrawn_objects_found` `ERROR` line naming each
-    object and its version, and a rerun of `admin takedown` for each version deletes them. It
-    writes one `datasets_withdrawals_purged` line naming the versions it proved purged, and
-    one `datasets_withdrawals_unpurged` `ERROR` line naming the overdue ones. The
-    second writes one `datasets_revoked_pins_unwithdrawn` `ERROR` line naming each version and
-    its revoked pairs, and an `admin takedown` of each version withdraws it."""
+    The maintenance identity writes no object. It writes one `datasets_withdrawals_completed`
+    `WARNING` line naming each version it withdrew and its input, and one
+    `datasets_withdrawals_unpurged` `WARNING` line naming each version still without a purge
+    row and its objects that are not tombstones: `admin takedown` of each version tombstones
+    them. A version stays `withdrawing` for as long as that takes, which fails no run. An
+    object under a purged version was written by a writer that registered nothing, an
+    instance of an image older than the write grants: it goes on one
+    `datasets_withdrawn_objects_found` `ERROR` line with the failed listings, and fails the
+    run. It writes one `datasets_withdrawals_purged` line naming the versions it proved
+    purged. The revocation check writes one `datasets_revoked_pins_unwithdrawn` `ERROR` line
+    naming each version and its revoked pairs, and an `admin takedown` of each version
+    withdraws it."""
     assert isinstance(artifact_store, LiveArtifactStore)
     recovered = recover_keeps(
         store, artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
@@ -230,36 +239,50 @@ def run_recover(
                 "`recover`, or turn DATASETS_JOB_QUEUE_LOOKUP off"
             ),
         )
-    late = reconcile_withdrawn(
+    completed = complete_withdrawals(store)
+    if completed:
+        emit(
+            "datasets_withdrawals_completed",
+            severity="WARNING",
+            versions=[entry.version_id for entry in completed],
+            withdrawn_inputs=[entry.input_id for entry in completed],
+            action=(
+                "a takedown's walk was cut short; run `admin takedown` for each version, "
+                "which tombstones its objects"
+            ),
+        )
+    checked = reconcile_withdrawn(
         store,
         {tier: artifact_store.named_objects(tier) for tier in Tier},
-        delete=False,
+        tombstone=False,
         verified_by="recover",
     )
-    if late.found or late.failed:
+    if checked.late or checked.failed:
         emit(
             "datasets_withdrawn_objects_found",
             severity="ERROR",
-            versions=sorted({entry.split(":", 1)[1].split("/", 1)[0] for entry in late.found}),
-            objects=late.found,
-            failed_listings=late.failed,
+            versions=sorted({_version_of(entry) for entry in checked.late}),
+            objects=checked.late,
+            failed_listings=checked.failed,
             action=(
-                "rerun `admin takedown` for each version with its stored --replaced-by; a "
-                "version whose row is gone has only its objects deleted"
+                "a writer that registered nothing wrote under a purged version: find the "
+                "instance of an image older than the write grants, and rerun `admin "
+                "takedown` for each version with its stored --replaced-by, which tombstones "
+                "the objects; a version whose row is gone has only its objects tombstoned"
             ),
+            relisted_for_hours=int(RELIST_AFTER_PURGE.total_seconds() // 3600),
         )
-    if late.purged:
-        emit("datasets_withdrawals_purged", versions=late.purged)
-    if late.overdue:
+    if checked.purged:
+        emit("datasets_withdrawals_purged", versions=checked.purged)
+    if checked.unpurged:
         emit(
             "datasets_withdrawals_unpurged",
-            severity="ERROR",
-            versions=late.overdue,
-            verification_due_at=[late.pending[version].isoformat() for version in late.overdue],
+            severity="WARNING",
+            versions=checked.unpurged,
+            objects=checked.found,
             action=(
-                "each version's objects were not proven gone in time: read the "
-                "datasets_withdrawn_objects_found lines and rerun `admin takedown` for each "
-                "version, or grant the listing the check lacks"
+                "run `admin takedown` for each version with its stored --replaced-by, which "
+                "tombstones every registered and listed name and writes the purge row"
             ),
         )
     unpaired = unwithdrawn_revocations(store)
@@ -279,11 +302,15 @@ def run_recover(
         + jobs.undispatched
         + int(jobs.lookups_all_failed)
         + slots.failed
-        + len(late.found)
-        + len(late.failed)
-        + len(late.overdue)
+        + len(checked.late)
+        + len(checked.failed)
         + len({pair.version_id for pair in unpaired})
     )
+
+
+def _version_of(entry: str) -> str:
+    """The `cv_` of a `tier:{cv}/...` object entry."""
+    return entry.split(":", 1)[1].split("/", 1)[0]
 
 
 class SlotRepairs(NamedTuple):
@@ -527,19 +554,21 @@ def purge_memo(*, question: str | None, dataset: str | None) -> int:
         close_shared_pool()
 
 
-# `admin takedown`'s exit status when every delete succeeded and a version it reached is still
-# `withdrawing`: no purge row yet, which `recover` writes once the verification is due.
+# `admin takedown`'s exit status when every write succeeded and a version it reached is still
+# `withdrawing`: its check found an object that is not a tombstone, written after the
+# tombstone pass by a writer that registered nothing. A rerun tombstones it.
 TAKEDOWN_WITHDRAWING = 3
 
 
 def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: str) -> int:
-    """Withdraw `version` and every version derived from it, and delete their objects from both
+    """Withdraw `version` and every version derived from it, and tombstone their objects in both
     buckets (`builds.takedown.take_down`). Writes one `datasets_version_taken_down` line with
     the run's state: `purged` when every version it reached has a purge row, else
-    `withdrawing` with the instant the last verification is due. Exits 1 when a delete failed,
-    which a second run retries, `TAKEDOWN_WITHDRAWING` while a version is `withdrawing`, and 0
-    once all are `purged`. A run the takedown refuses writes one `datasets_maintenance_failed`
-    line and exits 1."""
+    `withdrawing`, naming those versions, and the pinned objects a tombstone replaced, whose
+    old generation sits in soft delete until the operator removes it. Exits 1 when a listing
+    or a tombstone write failed, which a second run retries, `TAKEDOWN_WITHDRAWING` while a
+    version is `withdrawing`, and 0 once all are `purged`. A run the takedown refuses writes
+    one `datasets_maintenance_failed` line and exits 1."""
     try:
         settings = MaintenanceSettings()
     except ValidationError as exc:
@@ -575,28 +604,26 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
         close_shared_pool()
     emit(
         "datasets_version_taken_down",
-        severity="ERROR" if outcome.failed_deletes else "INFO",
+        severity="ERROR" if outcome.failed else "INFO",
         version=outcome.version_id,
         replaced_by=replaced_by,
-        state="withdrawing" if outcome.pending else "purged",
-        withdrawing=sorted(outcome.pending),
-        verification_due_at=(
-            max(outcome.pending.values()).isoformat() if outcome.pending else None
-        ),
+        state="withdrawing" if outcome.withdrawing else "purged",
+        withdrawing=outcome.withdrawing,
         withdrawn=outcome.withdrawn,
         already_withdrawn=outcome.already,
         stale_datasets=outcome.stale,
         revoked_pairs=[f"{pair.subject_id}@{pair.content_version}" for pair in outcome.revoked],
-        deleted_objects=len(outcome.deleted),
-        failed_deletes=outcome.failed_deletes,
+        tombstoned_objects=len(outcome.tombstoned),
+        failed_writes=outcome.failed,
+        soft_deleted_pinned=outcome.soft_deleted,
         not_covered=(
             "components and pages drawn on these versions are not withdrawn, and cached "
             "copies are not purged from the edge"
         ),
     )
-    if outcome.failed_deletes:
+    if outcome.failed:
         return 1
-    return TAKEDOWN_WITHDRAWING if outcome.pending else 0
+    return TAKEDOWN_WITHDRAWING if outcome.withdrawing else 0
 
 
 class IdMapLoad(NamedTuple):

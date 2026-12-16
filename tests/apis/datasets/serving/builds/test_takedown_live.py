@@ -1,6 +1,6 @@
-"""Taking a v2 version down (`builds.takedown`), proving its objects gone, and what
-publication does with a withdrawn `cv_` (`builds.publication`), against a migrated Postgres clone with both buckets in
-directories."""
+"""Taking a v2 version down (`builds.takedown`), proving its objects tombstones, and what
+publication does with a withdrawn `cv_` (`builds.publication`), against a migrated Postgres
+clone with both buckets in directories."""
 
 from __future__ import annotations
 
@@ -18,17 +18,18 @@ from google.api_core.exceptions import Forbidden
 from dfo_apis.datasets.serving.builds import keeping, publication
 from dfo_apis.datasets.serving.builds.publication import Published, Refused, publish_version
 from dfo_apis.datasets.serving.builds.takedown import (
-    OVERDUE_AFTER,
-    WRITER_DEADLINE,
     Takedown,
     TakedownRefused,
+    reconcile_withdrawn,
     take_down,
 )
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.maintenance import upkeep
+from dfo_apis.stores.artifacts.named import ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database import write_grants
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import RecordedFile
@@ -111,6 +112,14 @@ def _publish(store, jobs, buckets, dataset: str, version_id: str, **fields) -> P
     return outcome
 
 
+def _live(buckets: Mapping[Tier, DirectoryObjects]) -> dict[Tier, list[str]]:
+    """The names in each bucket that are not tombstones."""
+    return {tier: bucket.live_names() for tier, bucket in buckets.items()}
+
+
+_EMPTY = {Tier.working: [], Tier.pinned: []}
+
+
 def _withdrawals() -> list[tuple]:
     return _sql(
         "SELECT version_id, withdrawn_by, reason, replaced_by, withdrawn_at "
@@ -168,14 +177,17 @@ def test_a_takedown_withdraws_the_derived_chain_deletes_its_objects_and_marks_st
 
     assert outcome.withdrawn == [_BASE, _DERIVED, _TWICE_DERIVED]
     assert sorted(outcome.stale) == sorted([base_dataset, derived_dataset])
-    assert outcome.failed_deletes == []
+    assert (outcome.failed, outcome.withdrawing) == ([], [])
     assert [row[:4] for row in _withdrawals()] == [
         (_BASE, "ops", "licence withdrawn", _REPLACEMENT),
         (_DERIVED, "ops", "licence withdrawn", None),
         (_TWICE_DERIVED, "ops", "licence withdrawn", None),
     ]
-    assert buckets[Tier.working].names() == [f"{unrelated}/job.1/data.csv"]
-    assert buckets[Tier.pinned].names() == []
+    assert _live(buckets) == {Tier.working: [f"{unrelated}/job.1/data.csv"], Tier.pinned: []}
+    assert buckets[Tier.working].is_tombstone(f"{_BASE}/job.0/data.csv")
+    assert _purges() == [
+        (version, "admin takedown", True) for version in (_BASE, _DERIVED, _TWICE_DERIVED)
+    ]
     with store.transaction() as tx:
         assert v2.live_holds(tx, _DERIVED) == []
     for dataset, latest in ((base_dataset, _BASE), (derived_dataset, _DERIVED)):
@@ -197,7 +209,7 @@ def test_a_second_takedown_changes_nothing(store, jobs, buckets):
     again = _take_down(store, buckets, replaced_by=_REPLACEMENT)
 
     assert (again.withdrawn, again.already, again.stale) == ([], [_BASE], [])
-    assert (again.deleted, again.failed_deletes) == ([], [])
+    assert (again.tombstoned, again.failed) == ([], [])
     assert _withdrawals() == withdrawals
     assert _dataset(store, dataset).stale_at is None
 
@@ -287,7 +299,7 @@ def test_a_takedown_the_checks_refuse_writes_nothing_and_exits_1(
 
 
 class _ForbiddenOn:
-    """A bucket whose delete of `name` is forbidden; every other call reaches `bucket`."""
+    """A bucket whose tombstone of `name` is forbidden; every other call reaches `bucket`."""
 
     def __init__(self, bucket: DirectoryObjects, name: str) -> None:
         self._bucket = bucket
@@ -298,12 +310,18 @@ class _ForbiddenOn:
         return self._bucket.names(prefix)
 
     def delete(self, object_name: str) -> bool:
-        if object_name == self._name:
-            raise Forbidden("no storage.objects.delete")
         return self._bucket.delete(object_name)
 
+    def is_tombstone(self, object_name: str) -> bool:
+        return self._bucket.is_tombstone(object_name)
 
-def test_a_failed_delete_is_listed_exits_1_and_a_rerun_deletes_it(store, jobs, buckets, command):
+    def tombstone(self, object_name: str) -> bool:
+        if object_name == self._name:
+            raise Forbidden("no storage.objects.delete")
+        return self._bucket.tombstone(object_name)
+
+
+def test_a_failed_tombstone_is_listed_exits_1_and_a_rerun_writes_it(store, jobs, buckets, command):
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
     kept = f"{_BASE}/job.1/data.csv"
@@ -317,16 +335,19 @@ def test_a_failed_delete_is_listed_exits_1_and_a_rerun_deletes_it(store, jobs, b
     assert status == 1
     assert lines[0]["event"] == "datasets_version_taken_down"
     assert lines[0]["severity"] == "ERROR"
-    assert lines[0]["failed_deletes"] == [f"pinned:{kept}"]
-    assert buckets[Tier.working].names() == []
-    assert buckets[Tier.pinned].names() == [kept]
+    assert lines[0]["failed_writes"] == [f"pinned:{kept}"]
+    assert (lines[0]["state"], lines[0]["withdrawing"]) == ("withdrawing", [_BASE])
+    assert _live(buckets) == {Tier.working: [], Tier.pinned: [kept]}
+    assert _purges() == []
 
     status, lines = command(buckets)
 
-    assert status == upkeep.TAKEDOWN_WITHDRAWING
-    assert (lines[0]["failed_deletes"], lines[0]["deleted_objects"]) == ([], 1)
-    assert (lines[0]["state"], lines[0]["withdrawing"]) == ("withdrawing", [_BASE])
-    assert buckets[Tier.pinned].names() == []
+    assert status == 0
+    assert (lines[0]["failed_writes"], lines[0]["tombstoned_objects"]) == ([], 1)
+    assert (lines[0]["state"], lines[0]["withdrawing"]) == ("purged", [])
+    # The pinned bucket keeps the replaced generation in soft delete for the operator.
+    assert lines[0]["soft_deleted_pinned"] == [f"pinned:{kept}"]
+    assert _live(buckets) == _EMPTY
 
 
 def test_a_derived_publication_holding_the_input_lock_first_ends_withdrawn(
@@ -381,11 +402,8 @@ def test_a_derived_publication_holding_the_input_lock_first_ends_withdrawn(
     assert isinstance(published[0], Published)
     assert [row[0] for row in _withdrawals()] == [_BASE, _DERIVED]
     [taken] = outcomes
-    assert isinstance(taken, Takedown) and taken.failed_deletes == []
-    assert {tier: bucket.names() for tier, bucket in buckets.items()} == {
-        Tier.working: [],
-        Tier.pinned: [],
-    }
+    assert isinstance(taken, Takedown) and taken.failed == []
+    assert _live(buckets) == _EMPTY
 
 
 def test_a_derived_publication_after_the_takedown_locked_its_input_is_refused(
@@ -543,10 +561,7 @@ def test_a_refresh_waiting_on_a_takedown_that_commits_is_refused(store, jobs, bu
     assert _sql("SELECT files FROM datasets.v2_version WHERE id = %s", _BASE) == files
     failed = jobs.get(job.id)
     assert failed is not None and failed.status == "failed"
-    assert {tier: bucket.names() for tier, bucket in buckets.items()} == {
-        Tier.working: [],
-        Tier.pinned: [],
-    }
+    assert _live(buckets) == _EMPTY
 
 
 def test_a_rebuild_of_an_expired_version_records_the_new_release_and_reads(store, jobs, buckets):
@@ -624,11 +639,8 @@ def test_a_keep_finished_before_the_takedown_has_its_copies_deleted(store, jobs,
 
     outcome = _take_down(store, buckets)
 
-    assert outcome.failed_deletes == []
-    assert {tier: bucket.names() for tier, bucket in buckets.items()} == {
-        Tier.working: [],
-        Tier.pinned: [],
-    }
+    assert outcome.failed == []
+    assert _live(buckets) == _EMPTY
 
 
 @pytest.fixture
@@ -664,7 +676,45 @@ def recover(monkeypatch, store, jobs) -> Callable[..., tuple[int, list[dict[str,
     return run
 
 
-def test_a_copy_in_flight_at_the_takedown_lands_late_and_recover_names_it(
+def _purges() -> list[tuple]:
+    return _sql(
+        "SELECT version_id, verified_by, listed_at >= withdrawn_at "
+        "FROM datasets.withdrawal_purge ORDER BY version_id"
+    )
+
+
+def _register(
+    store, version_id: str, tier: write_grants.WriteTier, name: str, *, inputs: tuple[str, ...] = ()
+) -> WriteGrant:
+    """Register `name` as a writer does, and return its grant."""
+    with store.transaction() as tx:
+        grant = write_grants.register(tx, version_id, tier, [name], inputs=inputs)
+    assert isinstance(grant, WriteGrant)
+    return grant
+
+
+def test_an_upload_in_flight_at_the_takedown_fails_when_it_finalises(store, jobs, buckets, recover):
+    dataset = register_definition(build_deps(store))
+    _publish(store, jobs, buckets, dataset, _BASE)
+    name = f"{_BASE}/job.2/data.xlsx"
+    grant = _register(store, _BASE, "working", name)
+
+    # The writer registered and started its upload, and stalls; the takedown runs to the end.
+    with (
+        pytest.raises(ObjectNameTaken),
+        buckets[Tier.working].create(name, grant=grant, content_type="") as sink,
+    ):
+        sink.write(b"late bytes")
+        outcome = _take_down(store, buckets)
+        assert (outcome.withdrawing, outcome.failed) == ([], [])
+        assert _purges() == [(_BASE, "admin takedown", True)]
+
+    assert buckets[Tier.working].is_tombstone(name)
+    assert _live(buckets) == _EMPTY
+    assert recover(buckets) == (0, [])
+
+
+def test_a_copy_in_flight_at_the_takedown_fails_and_the_keep_ends_withdrawn(
     store, jobs, buckets, recover
 ):
     dataset = register_definition(build_deps(store))
@@ -672,18 +722,14 @@ def test_a_copy_in_flight_at_the_takedown_lands_late_and_recover_names_it(
     name = f"{_BASE}/job.1/data.csv"
     buckets[Tier.pinned].delete(name)
     copies = _copies(buckets)
+    copy = copies.copy
 
     def taken_down_mid_copy(object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
-        # The copy has read its source; the takedown commits and lists the prefix before the
+        # The keep registered the name; the takedown commits and tombstones it before the
         # copy's object lands in the pinned bucket.
-        data = (buckets[Tier.working].root / object_name).read_bytes()
         outcome = _take_down(store, buckets)
         assert outcome.withdrawn == [_BASE]
-        with buckets[Tier.pinned].create(
-            object_name, grant=grant_for(buckets[Tier.pinned], object_name), content_type=""
-        ) as sink:
-            sink.write(data)
-        return True
+        return copy(object_name, grant=grant, size=size, sha256=sha256)
 
     copies.copy = taken_down_mid_copy
 
@@ -694,7 +740,277 @@ def test_a_copy_in_flight_at_the_takedown_lands_late_and_recover_names_it(
         version = v2.get_version(tx, _BASE)
         assert v2.live_holds(tx, _BASE) == []
     assert version is not None and version.kept_at is None
-    assert buckets[Tier.pinned].names() == [name]
+    assert buckets[Tier.pinned].is_tombstone(name)
+    assert _live(buckets) == _EMPTY
+    assert recover(buckets) == (0, [])
+
+
+def test_a_registration_committing_while_the_takedown_waits_is_tombstoned(store, jobs, buckets):
+    dataset = register_definition(build_deps(store))
+    _publish(store, jobs, buckets, dataset, _BASE)
+    name = f"{_BASE}/job.2/data.xlsx"
+    registered, release = threading.Event(), threading.Event()
+    grants: list[object] = []
+
+    def register() -> None:
+        with store.transaction() as tx:
+            grants.append(write_grants.register(tx, _BASE, "working", [name]))
+            registered.set()
+            assert release.wait(10)
+
+    registering = threading.Thread(target=register)
+    registering.start()
+    assert registered.wait(10)
+    outcomes: list[object] = []
+    taking_down = threading.Thread(target=lambda: outcomes.append(_take_down(store, buckets)))
+    taking_down.start()
+    time.sleep(_BLOCKED)
+    release.set()
+    registering.join(10)
+    taking_down.join(10)
+
+    [grant] = grants
+    assert isinstance(grant, WriteGrant)
+    assert buckets[Tier.working].is_tombstone(name)
+    with (
+        pytest.raises(ObjectNameTaken),
+        buckets[Tier.working].create(name, grant=grant, content_type="") as sink,
+    ):
+        sink.write(b"late")
+    assert _purges() == [(_BASE, "admin takedown", True)]
+
+
+def test_registered_names_are_tombstoned_unwritten_and_under_a_derived_attempt(
+    store, jobs, buckets
+):
+    dataset = register_definition(build_deps(store))
+    _publish(store, jobs, buckets, dataset, _BASE)
+    unwritten = f"{_BASE}/job.2/data.xlsx"
+    _register(store, _BASE, "working", unwritten)
+    # A derived attempt with no version row: one registered pinned copy that landed, and an
+    # object no registration names, which the listing of its prefix finds.
+    attempt = "cv_" + "9" * 32
+    copied = f"{attempt}/job.1/data.csv"
+    grant = _register(store, attempt, "pinned", copied, inputs=(_BASE,))
+    with buckets[Tier.pinned].create(copied, grant=grant, content_type="") as sink:
+        sink.write(b"derived")
+    stray = f"{attempt}/job.0/data.csv"
+    with buckets[Tier.working].create(
+        stray, grant=grant_for(buckets[Tier.working], stray), content_type=""
+    ) as sink:
+        sink.write(b"stray")
+
+    outcome = _take_down(store, buckets)
+
+    assert outcome.withdrawn == [_BASE]
+    assert buckets[Tier.working].is_tombstone(unwritten)
+    assert buckets[Tier.pinned].is_tombstone(copied)
+    assert buckets[Tier.working].is_tombstone(stray)
+    assert outcome.soft_deleted == [f"pinned:{copied}", f"pinned:{_BASE}/job.1/data.csv"]
+    assert _live(buckets) == _EMPTY
+    assert _purges() == [(_BASE, "admin takedown", True)]
+
+
+def test_a_registered_name_with_no_tombstone_leaves_the_version_unpurged(
+    store, jobs, buckets, recover
+):
+    dataset = register_definition(build_deps(store))
+    _publish(store, jobs, buckets, dataset, _BASE)
+    unwritten = f"{_BASE}/job.2/data.xlsx"
+    _register(store, _BASE, "working", unwritten)
+    failing = {
+        Tier.working: _ForbiddenOn(buckets[Tier.working], unwritten),
+        Tier.pinned: buckets[Tier.pinned],
+    }
+
+    outcome = _take_down(store, failing)
+
+    # Every listed object is a tombstone; the registered name has none.
+    assert _live(buckets) == _EMPTY
+    assert outcome.failed == [f"working:{unwritten}"]
+    assert outcome.withdrawing == [_BASE]
+    assert _purges() == []
+
+    failures, lines = recover(buckets)
+
+    assert failures == 0
+    assert [(line["event"], line["severity"], line["versions"]) for line in lines] == [
+        ("datasets_withdrawals_unpurged", "WARNING", [_BASE])
+    ]
+    assert _purges() == []
+
+
+def test_a_purge_needs_every_bucket(store, jobs, buckets):
+    dataset = register_definition(build_deps(store))
+    _publish(store, jobs, buckets, dataset, _BASE)
+    working = {Tier.working: buckets[Tier.working]}
+
+    with pytest.raises(ValueError, match="pinned"):
+        _take_down(store, working)
+    assert _withdrawals() == []
+
+    with store.transaction() as tx:
+        v2.insert_withdrawal(tx, version_id=_BASE, withdrawn_by="ops", reason="licence")
+    with pytest.raises(ValueError, match="pinned"):
+        reconcile_withdrawn(store, working, tombstone=True, verified_by="test")
+    assert _purges() == []
+
+
+def test_a_takedown_killed_between_two_versions_is_completed_by_recover(
+    store, jobs, buckets, recover, monkeypatch
+):
+    deps = build_deps(store)
+    base_dataset = register_definition(deps)
+    derived_dataset = register_definition(deps, window={"kind": "latest"})
+    _publish(store, jobs, buckets, base_dataset, _BASE)
+    _publish(store, jobs, buckets, derived_dataset, _DERIVED, inputs={"x": _BASE})
+    _copy_version(_TWICE_DERIVED, of=_DERIVED, inputs='{"y": "' + _DERIVED + '"}')
+    release = v2.release_unkept_holds
+
+    def killed_at_the_derived(tx, version_id):
+        if version_id == _DERIVED:
+            raise RuntimeError("process killed")
+        return release(tx, version_id)
+
+    monkeypatch.setattr(v2, "release_unkept_holds", killed_at_the_derived)
+    with pytest.raises(RuntimeError):
+        _take_down(store, buckets)
+    monkeypatch.setattr(v2, "release_unkept_holds", release)
+
+    assert [row[0] for row in _withdrawals()] == [_BASE]
+
+    failures, lines = recover(buckets)
+
+    # The objects of both published versions wait for a takedown; the copy has none.
+    assert failures == 0
+    assert [(line["event"], line.get("severity"), line["versions"]) for line in lines] == [
+        ("datasets_withdrawals_completed", "WARNING", [_DERIVED, _TWICE_DERIVED]),
+        ("datasets_withdrawals_purged", None, [_TWICE_DERIVED]),
+        ("datasets_withdrawals_unpurged", "WARNING", [_BASE, _DERIVED]),
+    ]
+    assert (lines[0]["versions"], lines[0]["withdrawn_inputs"]) == (
+        [_DERIVED, _TWICE_DERIVED],
+        [_BASE, _DERIVED],
+    )
+    assert [row[:3] for row in _withdrawals()] == [
+        (_BASE, "ops", "licence withdrawn"),
+        (_DERIVED, "recover", f"input {_BASE} is withdrawn"),
+        (_TWICE_DERIVED, "recover", f"input {_DERIVED} is withdrawn"),
+    ]
+    assert _dataset(store, derived_dataset).stale_at is not None
+
+    rerun = _take_down(store, buckets)
+
+    assert (rerun.withdrawn, rerun.already) == ([], [_BASE, _DERIVED, _TWICE_DERIVED])
+    assert _live(buckets) == _EMPTY
+    assert _purges() == [
+        (_BASE, "admin takedown", True),
+        (_DERIVED, "admin takedown", True),
+        (_TWICE_DERIVED, "recover", True),
+    ]
+    assert recover(buckets) == (0, [])
+
+
+@pytest.mark.parametrize(
+    "takedown_first", [True, False], ids=["takedown-first", "publication-first"]
+)
+def test_a_takedown_and_a_publication_reading_a_derived_id_below_its_input_both_commit(
+    store, jobs, buckets, monkeypatch, takedown_first
+):
+    deps = build_deps(store)
+    base_dataset = register_definition(deps)
+    derived_dataset = register_definition(deps, window={"kind": "latest"})
+    # The input sorts above the version derived from it, so a publication reading both locks
+    # the derived row first.
+    base, derived, reader = "cv_" + "e" * 32, _DERIVED, _TWICE_DERIVED
+    _publish(store, jobs, buckets, base_dataset, base)
+    _copy_version(derived, of=base, inputs='{"x": "' + base + '"}')
+    job = _claimed(jobs, derived_dataset)
+    locked, release = threading.Event(), threading.Event()
+    if takedown_first:
+        mark = v2.mark_stale_where_latest
+
+        def paused_takedown(tx, version_id):
+            # Inside the named version's transaction, holding its row lock.
+            locked.set()
+            assert release.wait(10)
+            return mark(tx, version_id)
+
+        monkeypatch.setattr(v2, "mark_stale_where_latest", paused_takedown)
+    else:
+        insert = publication.insert_file_jobs
+
+        def paused_publication(tx, **kwargs):
+            # Inside the publication transaction, holding both input rows `FOR SHARE`.
+            locked.set()
+            assert release.wait(10)
+            return insert(tx, **kwargs)
+
+        monkeypatch.setattr(publication, "insert_file_jobs", paused_publication)
+    outcomes: dict[str, object] = {}
+
+    def run(key: str, call: Callable[[], object]) -> None:
+        try:
+            outcomes[key] = call()
+        except Exception as exc:
+            outcomes[key] = exc
+
+    taking_down = threading.Thread(
+        target=run, args=("takedown", lambda: _take_down(store, buckets, version_id=base))
+    )
+    publishing = threading.Thread(
+        target=run,
+        args=(
+            "publication",
+            lambda: publish_version(
+                store,
+                job=job,
+                built=_built(
+                    derived_dataset,
+                    version_id=reader,
+                    read_at=datetime.now(UTC),
+                    inputs={"x": base, "y": derived},
+                ),
+                serving=None,
+            ),
+        ),
+    )
+    first, second = (taking_down, publishing) if takedown_first else (publishing, taking_down)
+    first.start()
+    assert locked.wait(10)
+    second.start()
+    time.sleep(_BLOCKED)
+    release.set()
+    first.join(20)
+    second.join(20)
+
+    assert isinstance(outcomes["takedown"], Takedown), outcomes["takedown"]
+    published = outcomes["publication"]
+    withdrawn = [row[0] for row in _withdrawals()]
+    if takedown_first:
+        assert isinstance(published, Refused) and published.problem["code"] == "version_withdrawn"
+        assert withdrawn == sorted([base, derived])
+    else:
+        assert isinstance(published, Published)
+        assert withdrawn == sorted([base, derived, reader])
+
+
+@pytest.mark.parametrize("tier", list(Tier))
+def test_an_unregistered_write_under_a_purged_version_fails_recover_until_a_rerun(
+    store, jobs, buckets, recover, command, tier
+):
+    dataset = register_definition(build_deps(store))
+    _publish(store, jobs, buckets, dataset, _BASE)
+
+    status, lines = command(buckets)
+
+    assert (status, lines[0]["state"]) == (0, "purged")
+    assert _purges() == [(_BASE, "admin takedown", True)]
+    assert recover(buckets) == (0, [])
+    # An instance of an older image writes with no registration after the purge.
+    late = f"{_BASE}/job.2/data.csv"
+    with buckets[tier].create(late, grant=grant_for(buckets[tier], late), content_type="") as sink:
+        sink.write(b"late")
 
     failures, lines = recover(buckets)
 
@@ -702,17 +1018,15 @@ def test_a_copy_in_flight_at_the_takedown_lands_late_and_recover_names_it(
     assert [(line["event"], line["severity"]) for line in lines] == [
         ("datasets_withdrawn_objects_found", "ERROR")
     ]
-    assert (lines[0]["versions"], lines[0]["objects"]) == ([_BASE], [f"pinned:{name}"])
-    # Check mode deletes nothing; the operator's rerun of the takedown does.
-    assert buckets[Tier.pinned].names() == [name]
+    assert (lines[0]["versions"], lines[0]["objects"]) == ([_BASE], [f"{tier.value}:{late}"])
 
-    rerun = _take_down(store, buckets)
+    status, lines = command(buckets)
 
-    assert (rerun.withdrawn, rerun.already, rerun.deleted) == ([], [_BASE], [f"pinned:{name}"])
+    assert (status, lines[0]["state"], lines[0]["tombstoned_objects"]) == (0, "purged", 1)
     assert recover(buckets) == (0, [])
 
 
-def test_a_rerun_deletes_the_late_objects_of_a_withdrawn_version_whose_row_is_gone(
+def test_a_rerun_tombstones_a_late_object_of_a_withdrawn_version_whose_row_is_gone(
     store, jobs, buckets, recover
 ):
     dataset = register_definition(build_deps(store))
@@ -739,57 +1053,9 @@ def test_a_rerun_deletes_the_late_objects_of_a_withdrawn_version_whose_row_is_go
     rerun = _take_down(store, buckets)
 
     assert (rerun.withdrawn, rerun.already, rerun.stale) == ([], [_BASE], [])
-    assert (rerun.deleted, rerun.failed_deletes) == ([f"pinned:{late}"], [])
+    assert (rerun.tombstoned, rerun.failed) == ([f"pinned:{late}"], [])
     assert _withdrawals() == withdrawals
     assert recover(buckets) == (0, [])
-
-
-def _purges() -> list[tuple]:
-    return _sql(
-        "SELECT version_id, verified_by, listed_at >= withdrawn_at "
-        "FROM datasets.withdrawal_purge ORDER BY version_id"
-    )
-
-
-def _past_the_fence(by: timedelta = timedelta(0)) -> None:
-    """Move every withdrawal back past `WRITER_DEADLINE`, and `by` more."""
-    _sql(
-        "UPDATE datasets.withdrawal SET withdrawn_at = withdrawn_at - %s::interval",
-        f"{int((WRITER_DEADLINE + by).total_seconds()) + 1} seconds",
-    )
-
-
-def test_a_takedown_cut_short_mid_walk_withdraws_nothing_and_a_rerun_finishes_it(
-    store, jobs, buckets, monkeypatch
-):
-    deps = build_deps(store)
-    base_dataset = register_definition(deps)
-    derived_dataset = register_definition(deps, window={"kind": "latest"})
-    _publish(store, jobs, buckets, base_dataset, _BASE)
-    _publish(store, jobs, buckets, derived_dataset, _DERIVED, inputs={"x": _BASE})
-    release = v2.release_unkept_holds
-
-    def killed_at_the_derived(tx, version_id):
-        if version_id == _DERIVED:
-            raise RuntimeError("process killed")
-        return release(tx, version_id)
-
-    monkeypatch.setattr(v2, "release_unkept_holds", killed_at_the_derived)
-    with pytest.raises(RuntimeError):
-        _take_down(store, buckets)
-
-    assert _withdrawals() == []
-    assert _sql("SELECT count(*) FROM datasets.v2_dataset WHERE stale_at IS NOT NULL") == [(0,)]
-    assert buckets[Tier.working].names() != []
-
-    monkeypatch.setattr(v2, "release_unkept_holds", release)
-    outcome = _take_down(store, buckets)
-
-    assert outcome.withdrawn == [_BASE, _DERIVED]
-    assert {tier: bucket.names() for tier, bucket in buckets.items()} == {
-        Tier.working: [],
-        Tier.pinned: [],
-    }
 
 
 def test_a_rerun_after_its_replacement_was_withdrawn_resumes_and_another_is_refused(
@@ -811,7 +1077,7 @@ def test_a_rerun_after_its_replacement_was_withdrawn_resumes_and_another_is_refu
     resumed = _take_down(store, buckets, replaced_by=_REPLACEMENT)
 
     assert (resumed.withdrawn, resumed.already) == ([], [_BASE])
-    assert resumed.deleted == [f"working:{late}"]
+    assert resumed.tombstoned == [f"working:{late}"]
     with pytest.raises(TakedownRefused, match=f"replaced_by={_REPLACEMENT}"):
         _take_down(store, buckets, replaced_by=other)
     assert _withdrawals()[0][:4] == (_BASE, "ops", "licence withdrawn", _REPLACEMENT)
@@ -859,37 +1125,13 @@ def test_two_takedowns_naming_other_replacements_one_wins_and_the_other_names_it
     assert [(row[0], row[3]) for row in _withdrawals()] == [(_BASE, _REPLACEMENT)]
 
 
-def test_recover_writes_the_purge_row_only_after_the_fence(store, jobs, buckets, recover, command):
-    dataset = register_definition(build_deps(store))
-    _publish(store, jobs, buckets, dataset, _BASE)
-
-    status, lines = command(buckets)
-
-    assert status == upkeep.TAKEDOWN_WITHDRAWING
-    [line] = lines
-    assert (line["state"], line["withdrawing"]) == ("withdrawing", [_BASE])
-    [(withdrawn_at,)] = _sql("SELECT withdrawn_at FROM datasets.withdrawal")
-    assert line["verification_due_at"] == (withdrawn_at + WRITER_DEADLINE).isoformat()
-    # An empty listing before the fence proves nothing.
-    assert recover(buckets) == (0, [])
-    assert _purges() == []
-
-    _past_the_fence()
-    failures, lines = recover(buckets)
-
-    assert failures == 0
-    assert lines == [{"event": "datasets_withdrawals_purged", "versions": [_BASE]}]
-    assert _purges() == [(_BASE, "recover", True)]
-    status, lines = command(buckets)
-    assert (status, lines[0]["state"], lines[0]["withdrawing"]) == (0, "purged", [])
-
-
 def test_the_database_refuses_a_purge_row_listed_before_the_withdrawal(store, jobs, buckets):
     from dfo_apis.stores.database import withdrawals
 
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
-    _take_down(store, buckets)
+    with store.transaction() as tx:
+        v2.insert_withdrawal(tx, version_id=_BASE, withdrawn_by="ops", reason="licence")
     [(withdrawn_at,)] = _sql("SELECT withdrawn_at FROM datasets.withdrawal")
 
     with pytest.raises(Exception, match="withdrawal_purge"), store.transaction() as tx:
@@ -902,53 +1144,24 @@ def test_the_database_refuses_a_purge_row_listed_before_the_withdrawal(store, jo
         )
 
 
-@pytest.mark.parametrize("tier", list(Tier))
-def test_a_late_copy_after_the_first_listing_leaves_no_purge_row_until_a_rerun_deletes_it(
-    store, jobs, buckets, recover, command, tier
-):
+def test_a_failed_listing_writes_no_purge_row(store, jobs, buckets, recover):
     dataset = register_definition(build_deps(store))
     _publish(store, jobs, buckets, dataset, _BASE)
-    command(buckets)
-    late = f"{_BASE}/job.2/data.csv"
-    # A copy in flight at the takedown lands after its listing.
-    with buckets[tier].create(late, grant=grant_for(buckets[tier], late), content_type="") as sink:
-        sink.write(b"late")
-    _past_the_fence(OVERDUE_AFTER)
-
-    failures, lines = recover(buckets)
-
-    # The object, and the withdrawal still unpurged two recover runs past its fence.
-    assert failures == 2
-    assert [(line["event"], line["severity"]) for line in lines] == [
-        ("datasets_withdrawn_objects_found", "ERROR"),
-        ("datasets_withdrawals_unpurged", "ERROR"),
-    ]
-    assert lines[0]["objects"] == [f"{tier.value}:{late}"]
-    assert lines[1]["versions"] == [_BASE]
-    assert _purges() == []
-
-    status, lines = command(buckets)
-
-    # Past the fence, the rerun deletes the copy, lists again and proves the version purged.
-    assert (status, lines[0]["state"], lines[0]["deleted_objects"]) == (0, "purged", 1)
-    assert _purges() == [(_BASE, "admin takedown", True)]
-    assert recover(buckets) == (0, [])
-
-
-def test_a_failed_listing_past_the_fence_writes_no_purge_row(store, jobs, buckets, recover):
-    dataset = register_definition(build_deps(store))
-    _publish(store, jobs, buckets, dataset, _BASE)
-    _take_down(store, buckets)
-    _past_the_fence()
 
     class _Unlistable(DirectoryObjects):
         def names(self, prefix: str = "") -> list[str]:
             raise Forbidden("no storage.objects.list")
 
-    failures, lines = recover(
-        {Tier.working: buckets[Tier.working], Tier.pinned: _Unlistable(buckets[Tier.pinned].root)}
-    )
+    unlistable = {
+        Tier.working: buckets[Tier.working],
+        Tier.pinned: _Unlistable(buckets[Tier.pinned].root, tier="pinned"),
+    }
 
+    outcome = _take_down(store, unlistable)
+
+    assert f"pinned:{_BASE}/" in outcome.failed
+    assert outcome.withdrawing == [_BASE]
+    failures, lines = recover(unlistable)
     assert failures == 1
     assert lines[0]["failed_listings"] == [f"pinned:{_BASE}/"]
     assert _purges() == []
