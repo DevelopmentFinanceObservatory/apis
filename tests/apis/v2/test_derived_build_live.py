@@ -22,7 +22,9 @@ from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import JOB_MAX_ATTEMPTS
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.v2 import builds
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.run import dependencies
@@ -45,6 +47,9 @@ from tests.apis.v2.test_versions_live import (
     _store_definition,
 )
 from tests.data_tools.release.support import release_with
+
+# Route 8's inline start, kept before `_held_inline` replaces it.
+_START_INLINE = builds._start_inline
 
 pytestmark = [
     pytest.mark.live,
@@ -425,6 +430,44 @@ def _deliver(rig, job_id: str):
     return rig.runtime.job_store.get(job_id)
 
 
+class _FailingLookup:
+    """An `EnrichmentLookup` whose graph read fails, past its byte cap or upstream."""
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    def lookup(self, refs, *, deadline=None):
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(GraphReadError("the graph answered 503"), id="upstream"),
+        pytest.param(
+            GraphCapExceededError("too big", cap_kind="bytes", observed=10, cap=1),
+            id="past-the-cap",
+        ),
+    ],
+)
+def test_a_derived_build_whose_label_read_fails_fails_for_a_retry_and_publishes_nothing(
+    rig, monkeypatch: pytest.MonkeyPatch, error
+):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    job = _queued(rig, following, "user:" + "c" * 32)
+    monkeypatch.setattr(rig.deps, "enrichment", _FailingLookup(error))
+
+    final = _deliver(rig, job.id)
+
+    assert final.problem is not None
+    assert (final.status, final.problem["action"]) == ("failed", "retry")
+    assert _sql("SELECT count(*) FROM datasets.v2_version WHERE dataset_id = %s", following) == [
+        (0,)
+    ]
+
+
 def test_a_derived_job_deferred_past_the_attempt_cap_still_retries_a_lapse_and_builds(rig):
     base = _base(rig)
     following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
@@ -593,6 +636,108 @@ def test_a_fixed_only_derive_is_admitted_by_its_stored_rows_at_each_tier(
         assert (fixed, "done") not in _operations()
 
 
+def test_a_rebuild_is_admitted_by_the_input_versions_its_version_recorded(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    """The recorded input sits over the anonymous cap while the followed dataset's current
+    estimate sits under it: route 8 counts what the worker's recheck counts."""
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    built = _build(rig, following)
+    assert built.status_code == 201, built.text
+    assert built.json()["inputs"] == {"aid": first}
+    _stored_rows(first, 201)
+    monkeypatch.setattr(v2_jobs, "ANONYMOUS_ROWS", 200)
+    monkeypatch.setattr(v2_jobs, "sync_estimate", lambda *a, **k: Estimate(rows=50, requests=1))
+    before = _operations()
+
+    refused = _build(rig, following, f"?rebuild={built.json()['id']}")
+
+    assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated"), refused.text
+    assert _operations() == before
+
+
+def _held_inline(rig, monkeypatch: pytest.MonkeyPatch) -> list:
+    """Route 8's inline jobs, held unstarted until the test starts them (`_start_inline`)."""
+    held: list = []
+    monkeypatch.setattr(builds, "_start_inline", lambda runtime, job: held.append(job))
+    return held
+
+
+def _run_held(rig, job) -> None:
+    """Start the held inline `job` as route 8 would, and wait for it to end."""
+    _START_INLINE(rig.runtime, job)
+    deadline = time.monotonic() + 30
+    while rig.runtime.job_store.get(job.id).status not in ("succeeded", "failed"):
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+
+
+def test_a_signed_in_caller_joining_an_anonymous_callers_job_gets_its_result(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    """The job holds no tier: its recheck applies the ceiling alone, while an anonymous caller
+    over the cap is refused at route 8."""
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    _stored_rows(first, 150)
+    fixed = _fixed_derive(rig, (base, first))
+    monkeypatch.setattr(v2_jobs, "ANONYMOUS_ROWS", 200)
+    held = _held_inline(rig, monkeypatch)
+    started = rig.client.post(f"/v2/datasets/{fixed}/versions", content="{}", headers=_NO_WAIT)
+    assert started.status_code == 202, started.text
+    # The input grows past the anonymous cap before the attempt runs.
+    _stored_rows(first, 250)
+
+    refused = rig.client.post(f"/v2/datasets/{fixed}/versions", content="{}", headers=_NO_WAIT)
+    joined = rig.client.post(
+        f"/v2/datasets/{fixed}/versions", content="{}", headers={**_NO_WAIT, **_SIGNED_IN}
+    )
+    [job] = held
+    _run_held(rig, job)
+
+    assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
+    assert joined.json()["id"] == started.json()["id"] == job.id
+    assert rig.runtime.job_store.get(job.id).status == "succeeded"
+
+
+def test_an_inline_attempt_grown_past_the_sync_budget_fails_for_a_retry(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    _stored_rows(first, 150)
+    fixed = _fixed_derive(rig, (base, first))
+    _with_budget(rig, 200)
+    held = _held_inline(rig, monkeypatch)
+    started = rig.client.post(
+        f"/v2/datasets/{fixed}/versions", content="{}", headers={**_NO_WAIT, **_SIGNED_IN}
+    )
+    assert started.status_code == 202, started.text
+    _stored_rows(first, 250)
+
+    [job] = held
+    _run_held(rig, job)
+    again = rig.client.post(
+        f"/v2/datasets/{fixed}/versions", content="{}", headers={**_NO_WAIT, **_SIGNED_IN}
+    )
+
+    problem = rig.runtime.job_store.get(job.id).problem
+    assert (problem["status"], problem["code"], problem["action"]) == (
+        503,
+        "service_unavailable",
+        "retry",
+    )
+    # The caller's retry is admitted again and goes to the worker.
+    assert again.status_code == 202, again.text
+    assert again.json()["id"] != job.id
+    assert again.json()["status"] == "queued"
+
+
 @pytest.mark.parametrize(
     ("rows", "prefer", "status"),
     [(200, {}, 201), (201, {"Prefer": "wait=0"}, 202)],
@@ -674,10 +819,6 @@ def test_an_input_expiring_past_the_limit_after_admission_fails_the_job_and_buil
         f"/v2/datasets/{fixed}/versions", content="{}", headers={**_NO_WAIT, **_SIGNED_IN}
     )
     assert accepted.status_code == 202, accepted.text
-    [(options,)] = _sql(
-        "SELECT options FROM datasets.operation WHERE id = %s", accepted.json()["id"]
-    )
-    assert options == {"tier": "signed-in"}
     # The input expires, and its rebuild would read past the ceiling.
     _sql(
         "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s", first

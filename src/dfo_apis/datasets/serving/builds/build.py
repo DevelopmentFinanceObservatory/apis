@@ -11,7 +11,7 @@ definition that leaves party totals out (`without_party_totals`), mints the `cv_
 dataset id and the canonical rows (`version_id.base_version_id`), registers the names its
 files take (`write_grants.register`), which stops at a withdrawn `cv_` before it uploads
 anything, reads the graph fields of every node the frame names once
-(`_read_labels`), which the CSV's enrichment columns, the codebook and the facts all read, and
+(`facts.read_entity_fields`), which the CSV's enrichment columns, the codebook and the facts all read, and
 whose failure fails the attempt retryable, writes the attempt's files
 (`files.write_version_files`), where a name a takedown's tombstone took stops the build as
 withdrawn (`publication.fenced_withdrawal`), takes the preview rows, describes
@@ -68,7 +68,7 @@ from dfo_apis.datasets.admission.admission import (
     refuse_async_over_ceiling,
     sync_estimate,
 )
-from dfo_apis.datasets.admission.ledger import rss_bytes
+from dfo_apis.datasets.admission.ledger import ByteLedger, rss_bytes
 from dfo_apis.datasets.frames.party_totals import (
     YEARS_DIMENSION,
     cut_frame,
@@ -80,10 +80,10 @@ from dfo_apis.datasets.render.bundle import native_price_basis
 from dfo_apis.datasets.runtime.config import container_memory_limit
 from dfo_apis.datasets.serving.builds.engine_query import legacy_build_definition
 from dfo_apis.datasets.serving.builds.facts import (
-    EntityFields,
     describe_build,
     frame_refs,
     preview_rows,
+    read_entity_fields,
     version_facts,
 )
 from dfo_apis.datasets.serving.builds.files import (
@@ -117,7 +117,6 @@ from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 from dfo_apis.stores.dataset_records.snapshot import manifest_facts_document
 from dfo_apis.stores.specs.reader import StoredDefinition
-from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
@@ -291,7 +290,9 @@ def build_and_publish(
     with (
         bounded_materialise_slot(
             deps.materialise_ledger,
-            charge=build_charge(stored, rows=estimate.rows, deps=deps),
+            charge=build_charge(
+                stored, rows=estimate.rows, deps=deps, ledger=deps.materialise_ledger
+            ),
             wait_seconds=deps.settings.materialise_wait_seconds,
             deadline=deps.deadline,
         ),
@@ -337,10 +338,13 @@ def build_and_publish(
     )
 
 
-def build_charge(stored: StoredDefinition, *, rows: int, deps: DefinitionDeps) -> pricing.Price:
+def build_charge(
+    stored: StoredDefinition, *, rows: int, deps: DefinitionDeps, ledger: ByteLedger | None
+) -> pricing.Price:
     """The bytes a build of `stored`, estimated at `rows`, reserves: the build charge, or for a
     definition that leaves party totals out, the cut's price by its rows
-    (`pricing.party_totals_cut_build`).
+    (`pricing.party_totals_cut_build`), checked against the class cap of `ledger`, the ledger
+    of the process the build runs in.
 
     Raises:
         CapacityOverCeiling: a cut past the ledger's class cap, refused before the build
@@ -350,7 +354,7 @@ def build_charge(stored: StoredDefinition, *, rows: int, deps: DefinitionDeps) -
         return pricing.party_totals_cut_build(
             deps.settings.materialise_build_charge_bytes,
             rows=rows,
-            ledger=deps.materialise_ledger,
+            ledger=ledger,
         )
     return pricing.build(deps.settings.materialise_build_charge_bytes)
 
@@ -415,7 +419,9 @@ def _build_version(
     if isinstance(grant, v2_versions.Withdrawal):
         return _Withdrawn(version_id=version_id, sources=sources)
     left_out_refs = _left_out_refs(left_out or ())
-    fields = _read_labels(deps, [*frame_refs(result.frame_chunks), *left_out_refs])
+    fields = read_entity_fields(
+        deps.enrichment, [*frame_refs(result.frame_chunks), *left_out_refs], deadline=deps.deadline
+    )
     try:
         files = write_version_files(
             result.frame_chunks,
@@ -485,20 +491,6 @@ def _build_version(
         inputs=_recorded_inputs(job),
         manifest=manifest_facts_document(described.facts),
     )
-
-
-def _read_labels(deps: DefinitionDeps, refs: Sequence[str]) -> EntityFields:
-    """The graph fields of `refs` (`EnrichmentLookup.lookup`), which the CSV, the codebook and
-    the facts read. A failed read, one past its byte cap included, raises `GraphReadError`, so
-    the attempt fails retryable (`upstream_error`) and no version records codes labelled with
-    themselves."""
-    requested = list(dict.fromkeys(refs))
-    if not requested:
-        return {}
-    try:
-        return deps.enrichment.lookup(requested, deadline=deps.deadline)
-    except GraphCapExceededError as exc:
-        raise GraphReadError(f"the label read of {len(requested)} refs: {exc}") from exc
 
 
 def leave_party_totals_out(

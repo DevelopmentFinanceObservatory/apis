@@ -35,7 +35,6 @@ from __future__ import annotations
 
 import io
 import json
-import logging
 import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -99,8 +98,6 @@ from dfo_data_tools.materialise.vocabulary.continued_series import (
 from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
 from dfo_data_tools.materialise.vocabulary.window import Coverage, LatestYear, ReadSeries
 
-logger = logging.getLogger(__name__)
-
 PREVIEW_ROWS = 50
 
 # v1's warning severities the contract keeps. Every other one, `warning` and `error`, reads as
@@ -156,16 +153,19 @@ def read_entity_fields(
     enrichment: EnrichmentLookup, refs: Iterable[str], *, deadline: float | None
 ) -> EntityFields:
     """The graph fields (`label`, `iso3` and the rest `EnrichmentLookup` reads) of `refs`, in
-    one batched read bounded by `deadline`. After a failed read the facts and CSV state node
-    ids alone."""
+    one batched read bounded by `deadline`, which the CSV, the codebook and the facts read.
+
+    Raises:
+        GraphReadError: the read failed, one past its byte cap included, so the build's attempt
+            fails retryable (`upstream_error`) and no version labels codes with themselves.
+    """
     requested = list(dict.fromkeys(refs))
     if not requested:
         return {}
     try:
         return enrichment.lookup(requested, deadline=deadline)
-    except (GraphReadError, GraphCapExceededError):
-        logger.warning("v2 build label read failed refs=%d", len(requested), exc_info=True)
-        return {}
+    except GraphCapExceededError as exc:
+        raise GraphReadError(f"the label read of {len(requested)} refs: {exc}") from exc
 
 
 def preview_rows(

@@ -330,6 +330,36 @@ def test_the_inventory_fails_on_a_referenced_pair_no_pin_reaches(store, tmp_path
     ]
 
 
+@pytest.mark.parametrize("skip", [Outcome.HOLDER_GONE, Outcome.DATASET_UNMAPPED])
+def test_a_referenced_pair_whose_pin_was_skipped_is_judged_by_the_inventory(
+    store, tmp_path: Path, skip
+):
+    rig = _rig(store, tmp_path)
+    old, _ = _pin(
+        store,
+        rig,
+        target=_other_dataset(rig),
+        principals=(("presentation_draft", f"presentation:{_COMPONENT}"),),
+    )
+    if skip is Outcome.DATASET_UNMAPPED:
+        _sql("DELETE FROM datasets.id_map WHERE old_id = %s", _OLD)
+
+    backfill = _backfill(
+        store,
+        rig,
+        DirectoryObjects(tmp_path / "empty-ai"),
+        gone=[_COMPONENT] if skip is Outcome.HOLDER_GONE else [],
+        inventory=[(_OLD, old)],
+    )
+
+    assert _counts(backfill) == {skip.value: 1, "unreached": 1}
+    assert backfill.unresolved == 1
+    assert [(s.content_version, s.outcome) for s in backfill.skipped] == [
+        (old, skip),
+        (old, Outcome.UNREACHED),
+    ]
+
+
 def test_an_inventory_pair_whose_keyed_read_fails_stops_the_run_naming_it(
     store, tmp_path: Path, monkeypatch
 ):

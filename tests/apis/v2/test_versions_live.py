@@ -914,26 +914,21 @@ def test_an_anonymous_join_with_every_slot_busy_moves_a_queued_background_build_
     assert priority == "foreground"
 
 
-def test_an_inline_build_stores_the_tier_it_was_admitted_under(store, tmp_path):
-    rig = _rig(store, tmp_path)
-
-    assert rig.post().status_code == 201
-
-    assert _sql("SELECT options FROM datasets.operation WHERE kind = 'build'") == [
-        ({"tier": "anonymous"},)
-    ]
-
-
+@pytest.mark.parametrize("sync_budget_rows", [100_000, 1], ids=["inline", "queued"])
 def test_a_party_totals_cut_over_the_class_cap_is_refused_before_any_job(
-    store, tmp_path, monkeypatch
+    store, tmp_path, monkeypatch, sync_budget_rows
 ):
-    from dfo_apis.datasets.admission.ledger import CapacityOverCeiling
+    """An inline build is priced against this process's ledger, a queued one against the
+    worker's one-holder ledger the settings size."""
+    from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass, CapacityOverCeiling
 
-    rig = _rig(store, tmp_path)
-    priced: list[int] = []
+    rig = _rig(store, tmp_path, sync_budget_rows=sync_budget_rows)
+    api_ledger = ByteLedger.single(1)
+    monkeypatch.setattr(rig.deps, "materialise_ledger", api_ledger)
+    caps: list[int] = []
 
-    def over_cap(stored, *, rows, deps):
-        priced.append(rows)
+    def over_cap(stored, *, rows, deps, ledger):
+        caps.append(ledger.cap(CallerClass.outside))
         detail = "leaving party totals out holds too many bytes"
         raise CapacityOverCeiling(detail, detail=detail, ceiling_kind="bytes", count=2, cap=1)
 
@@ -942,7 +937,8 @@ def test_a_party_totals_cut_over_the_class_cap_is_refused_before_any_job(
     refused = rig.post(headers=_SIGNED_IN)
 
     assert (refused.status_code, refused.json()["code"]) == (422, "too_many_rows"), refused.text
-    assert len(priced) == 1
+    worker_cap = rig.runtime.settings.single_holder_bytes
+    assert caps == [1 if sync_budget_rows > 1 else worker_cap]
     assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
 
 
@@ -1147,6 +1143,24 @@ def test_a_rebuild_that_returns_another_version_says_what_changed(store, tmp_pat
     assert body["id"] == cv
     assert (body["requested"], body["rows_changed"], body["changed"]) == (old, True, [])
     assert not schema_errors("VersionFacts", body), schema_errors("VersionFacts", body)
+
+
+def test_a_rebuild_under_a_quarantined_dataset_is_refused_with_409(store, tmp_path):
+    """The definition read of route 8's estimate refuses the quarantined id."""
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    _sql(
+        "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, held_bytes, "
+        "incoming_bytes) VALUES ('spec', %s, %s, %s)",
+        rig.dataset,
+        b"held",
+        b"incoming",
+    )
+
+    response = rig.post(f"?rebuild={cv}")
+
+    assert (response.status_code, response.json()["code"]) == (409, "identity_quarantined")
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
 
 
 def test_a_rebuild_of_a_version_with_no_row_is_dataset_unknown(store, tmp_path):
