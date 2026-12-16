@@ -9,7 +9,7 @@ its bundle, a `hold` row for each holder that made a pin, `pin` with the referen
 principal or `component` with the component id, and a `pinned_version_map` row with support
 `rows_equal` from the v1 pair (old dataset, old `cv_`) to the kept one, which `/v2` answers
 with a `308` (`dfo_apis.v2.known.resolve_version`). Two v1 datasets with the same rows share
-an old `cv_`, and each pair maps to a kept version of its own dataset.
+an old `cv_`, and each pair maps to a kept version of its dataset.
 
 The kept `cv_` is the one a v2 build of the same rows mints (`version_id.base_version_id`):
 the dataset the id map has for the old `spec_` id with kind `spec_v1`, or the old id itself
@@ -592,7 +592,7 @@ def pinned_facts(
 ) -> dict[str, object]:
     """The facts of a version kept from the pinned `frame` of the v1 record `stored`, read
     with no graph read: `series` from the frame's statistics with each entry labelled by its
-    node ids and each continuation folded into the series it continues, by the rule a build's
+    node ids and each continuation folded into the entry it continues, by the rule a build's
     stored facts use (`facts.folded_series`), `coverage` with its span and count from the same statistics and its judgement
     from the record's `incomplete_after`, and `citation`, `dimensions` and `warnings` from the
     record's manifest."""
