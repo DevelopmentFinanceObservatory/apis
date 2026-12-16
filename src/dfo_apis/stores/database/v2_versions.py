@@ -120,7 +120,7 @@ class Version:
     @property
     def build_token(self) -> str | None:
         """The object name of the canonical Parquet `files` records, `None` when it records
-        none. Every build attempt writes under its own prefix (`files.attempt_prefix`) and
+        none. Every build attempt writes under an attempt prefix (`files.attempt_prefix`) and
         `admin migrate-pins` under `{cv}/kept/`, so the name changes with every rewrite of the
         row's build columns and stays when a file job adds an xlsx or a bundle. A finisher that
         read the row earlier compares it under the row lock (`lock_built`)."""
@@ -399,7 +399,7 @@ class Moved:
 
 def lock_built(tx: Transaction, version_id: str, token: str | None) -> LockedVersion | Moved:
     """The version row locked as `lock_version` locks it, with its withdrawal, or `Moved` when
-    the row's `build_token` is no longer `token`, the one the caller read before it wrote or
+    the row's `build_token` differs from `token`, the one the caller read before it wrote or
     copied anything. A file job's record (`later_files.record_later_file`) and a keep's last
     transaction (`keeping._finish`) take the row through it, so a finisher whose build was
     replaced records, marks or releases nothing for the new one. A row that is gone is a
