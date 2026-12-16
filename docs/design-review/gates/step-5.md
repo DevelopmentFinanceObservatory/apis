@@ -1,6 +1,6 @@
 # Step 5 · The answer projection and the five-event stream
 
-Jorge Rivera claimed implementation with Claude Code on 14 December 2026 and the step 5 review with Codex on 15 December 2026. The [implementation review](../reviews/step-5.md) covers each of the 17 open pull requests and the four repositories together. The fixes it led to are in progress; [the review handoff](../run/step-5-review/HANDOFF.md) gives the state of each repository and what is left. The step 5 gate has yet to run on the v2 environment and follows the step 4 gate.
+Jorge Rivera claimed implementation with Claude Code on 14 December 2026 and the step 5 review with Codex on 15 December 2026. The [implementation review](../reviews/step-5.md) covers each of the 17 open pull requests and the four repositories together. The fixes it led to are built, with their results under "Review fixes, 16 December 2026" below; [the review handoff](../run/step-5-review/HANDOFF.md) gives the state of each repository. The step 5 gate has yet to run on the v2 environment and follows the step 4 gate.
 
 The first two offline comparisons found 43 and then 16 differences outside the list. The zero below comes from the revised list. The review found that a wrong candidate ID still passed. It also reproduced a 404 when applying an edit and loss of sibling parts when choosing an option. The owner needs to review the changed approvals and agree the remaining work before implementation resumes. Keep the switches off and the v1 routes in service.
 
@@ -76,3 +76,41 @@ These run with the gate on the v2 environment:
 - A source the question asks for without excluding it has no token on 26 recorded `ai` answers, since a source token names the served facet's provenance. Whether an asked source needs a token of its own is a contract question.
 - The website renders an excluded source's and an unresolved unit's token text in the part sentence without a label.
 - The website has no share or download panel and no permalink on v2, and holds no Studio turn. `ai`'s scoped `get_data` answers `definition_not_held`, and its v2 search drops the conversation context.
+
+## Review fixes, 16 December 2026
+
+The review's fixes are built. ai#501 now reads and edits every dataset through the /v2 routes, and its head is `cc/step-5-ai-int` at 0ceec289b. The apis fixes sit on apis#858 and are merged up through apis#859 to `cc/step-5-int`. No contract change came with them: `contract_sha256` is unchanged, and the served v1 schema changed only in the options door's description.
+
+### What changed
+
+- Route 7 lists a bound role's same-type peers with data, with coverage over the dataset's window and the route 5 edit that picks each one. A role the dataset's variables do not declare answers 400 `request_invalid`.
+- Route 5 checks every role member and facet value against the graph. A member that is no node, or a node of a kind the role cannot take, refuses with 422 `invalid_role_ref` at the member. A facet value that is no node and no provenance the code index declares refuses with 422 `requested_option_unavailable` at its axis. A value the base already binds always passes.
+- A Studio card stores the dataset it draws beside the search block it was admitted from. Every change is a route 5 edit with the drawn dataset as its base, so a places pick, then a unit change, then a years change keep each earlier edit.
+- The places picker reads route 7 and posts the picked item's edit. Studio sends a converted unit, such as constant 2024 US dollars, as `set.unit`. It had been sending it as a facet value, which stored a dataset the engine could not answer.
+- A plan dividing a group total by the whole, over a dataset that keeps party totals, splits into a kept copy and a left-out copy.
+- A stored v1 conversation converts at load. Each reading takes the scope options of its own dataset, and its scope choice carries into the next search.
+- data-mcp relays /v2 problems by code and follows redirects. `describe`, `chart` and `export_data` accept the frame pair `get_data` prints. About 4,500 lines of v1 code are deleted.
+
+### Check results
+
+- ai full suite at 83764dea0: 27,387 passed, 48 xfailed and 1 failure, the in-flight cap test in `public_mcp/test_combined.py`. It fails only under full-suite load and passed four reruns of its file. The files changed after that commit pass, 1,362 tests. ruff, ty and lint-imports are clean. Planner-entry validation passes 105 of 106, the 106th being the strict xfail on sum-net-flows-aid-debt-ghana.
+- apis: the route 5 and route 7 test files pass, with 245 live route 5 tests on PostgreSQL 18 and 195 identity version 2 tests.
+- End to end, Studio and the public tools against a local dfo-apis at `cc/step-5-int` 3b205f6c6, with live Gemini, each pass:
+  - route 7 currency and base year, and a provider switch;
+  - a v1 conversation converting at load, with its scope choice carried into the next search;
+  - `get_data`, then `describe`, `chart` and `export_data` on the printed pair;
+  - current dollars, and a stored-version `get_data`;
+  - `derived_dataset_unavailable` for a sum and for a share;
+  - a spoken place name refused, naming the member;
+  - on one card with a defaulted unit, a places pick, a unit change and a years change.
+
+### Not yet measured
+
+- Route 7's entity lists against v1's menus. Route 7 now reads them from the options door over the dataset's coverage, which a recorded part cannot answer, so the offline projection counts the 43 entity pairs as not evidenced. They are judged on the v2 environment.
+
+### Open for the owner
+
+- A share over a DAC composite such as `ONEDAC2aBilateralAndImputedMultilateral` needs its two series summed, so Studio shows the two series and says the share could not be calculated. Sums, growth, shares and rolling anchors over /v2 versions wait for slice 4.
+- Route 5 stores a facet binding to a real node the dataset holds no data under, and route 7 answers 404 on such a dataset: [apis#935](https://github.com/DevelopmentFinanceObservatory/apis/issues/935).
+- A unit change on a card that a places pick made posts two route 5 edits, and that card offers no provider chip. Both follow from keeping a default's series off every surface the model reads.
+- A converted frame that no pin holds answers 404 with `next` once /api/v1 is removed, so its readers need to rebuild on that answer first.
