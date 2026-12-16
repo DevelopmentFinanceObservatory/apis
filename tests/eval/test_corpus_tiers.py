@@ -3,7 +3,7 @@
 The gate runs only eligible cases, so an ineligible core case would drop from it without a
 word. `scripts/eval_corpus.py check` refuses one too, but only the pre-commit hook runs it.
 A pull request runs the core cases and the cases it changes, so a path or a tracked fault
-with no core case for it shows only on the nightly.
+with no core case for it shows only on the Sunday full run.
 """
 
 from search.eval.cases import ineligibility, load_cases

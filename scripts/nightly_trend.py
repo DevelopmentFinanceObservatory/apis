@@ -2,7 +2,8 @@
 
 Run `python -m scripts.nightly_trend ROOT` on a local copy of the scheduled
 nightly records under ROOT/apis-search. CI supplies only today's record and
-carries forward the last 14 sets of verdicts. Raw records stay private.
+carries forward the last 14 sets of verdicts, one history per tier, with the
+tier as its `--schedule`. Raw records stay private.
 """
 
 from __future__ import annotations
@@ -16,7 +17,14 @@ from dfo_evals.records import Run, Verdict, iter_runs, read_run
 from dfo_evals.summary import TrialOutcome, trial_outcome
 from pydantic import BaseModel
 
-from search.eval.cases import CHECK_NAMES, load_case_files
+from search.eval.cases import (
+    CHECK_NAMES,
+    CORE_TIER,
+    FULL_TIER,
+    Tier,
+    cases_in_tier,
+    load_case_files,
+)
 from search.eval.corpus_dataset import SUITE, corpus_dataset, corpus_digest
 from search.eval.degradation import ModalAnswer, degradation_summary
 
@@ -67,10 +75,9 @@ def percent(rate: Fraction | None) -> str:
 def known_failures(run: Run) -> str:
     """Count failed checks marked known in the corpus that produced this run."""
     files = load_case_files()
-    if (
-        corpus_digest(corpus_dataset(files, implemented_checks=CHECK_NAMES))
-        != run.manifest.dataset_digest
-    ):
+    tier: Tier = CORE_TIER if run.manifest.environment.get("tier") == CORE_TIER else FULL_TIER
+    dataset = corpus_dataset(cases_in_tier(files, tier), implemented_checks=CHECK_NAMES)
+    if corpus_digest(dataset) != run.manifest.dataset_digest:
         return "Known check counts unavailable for this checkout's corpus."
     known = {
         case.id: case.known_failure.checks

@@ -606,7 +606,12 @@ def test_main_writes_the_record_and_pushes_it_onto_the_synced_items(tmp_path, mo
     record = read_run(records / SUITE / "r1")
     assert record == pushed["run"]
     assert record.manifest.revision == "abc"
-    assert record.manifest.environment == {"url": "http://app", "samples": "1"}
+    assert record.manifest.environment == {
+        "url": "http://app",
+        "samples": "1",
+        "tier": "full",
+        "usage_posts": "3",
+    }
     assert pushed["refs"] == {
         "eth": DatasetItemRef(dataset="search-eth", item_id="search-eth:search-case-eth"),
         "ken": DatasetItemRef(dataset="search-ken", item_id="search-ken:search-case-ken"),
@@ -620,6 +625,69 @@ def test_main_writes_the_record_and_pushes_it_onto_the_synced_items(tmp_path, mo
     assert "Run record: `apis-search/r1/`" in markdown
     assert "the next step uploads it to the eval runs bucket, its only kept copy" in markdown
     assert "artifact" not in markdown
+
+
+def test_a_core_run_scores_the_core_cases_and_syncs_every_case(tmp_path, monkeypatch):
+    corpus = tmp_path / "corpus"
+    _write(corpus, {"eth": ETHIOPIA.replace("  why:", "  tier: core\n  why:", 1), "ken": KENYA})
+    pushed: dict[str, Any] = {}
+
+    def push_run(*, run, outputs, **_):
+        pushed.update(run=run, outputs=outputs)
+        return "exp"
+
+    fake = _stub_nightly(
+        monkeypatch, run_cases=_ethiopia_run_cases, graph=AllExist(), push_run=push_run
+    )
+    records = tmp_path / "records"
+
+    code = m.main(
+        [f"--corpus-dir={corpus}", "--nightly=http://app", f"--records={records}", "--tier=core"]
+    )
+
+    assert code == 0
+    (path,) = (records / SUITE).iterdir()
+    assert path.name.startswith("nightly-core-")
+    record = read_run(path)
+    assert [result.case_id for result in record.results] == ["eth"]
+    assert record.manifest.environment["tier"] == "core"
+    assert set(pushed["outputs"]) == {("eth", 1)}
+    # The sync archives an item whose case it is not given, so it still takes every case.
+    kenya = load_case_files(corpus)["ken"]
+    assert _active(fake, "search-ken") == {f"search-ken:search-case-{c.id}" for c in kenya}
+
+
+def test_the_tier_is_the_nightly_s(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        m.main([f"--corpus-dir={tmp_path}", "--tier=core"])
+
+    assert "--tier are the nightly's" in capsys.readouterr().err
+
+
+def test_the_usage_sums_every_sample_s_reported_tokens_and_counts_every_post(tmp_path):
+    corpus = tmp_path / "corpus"
+    _write(corpus, {"eth": ETHIOPIA, "ken": KENYA})
+    cases = [case for cases in load_case_files(corpus).values() for case in cases]
+
+    def sample(usage: object, attempts: int) -> Sample:
+        return Sample({"diagnostics": {"llm_usage": usage}}, 200, False, False, attempts, 0.1)
+
+    first = sample({"input_tokens": 100, "output_tokens": 10, "jev_input_tokens": 7}, 1)
+    second = sample({"input_tokens": 50, "output_tokens": 5, "timed_out": True}, 2)
+    # The other cases' tasks raised, so they have no run.
+    states = [m.NightlyCase(case, "f") for case in cases]
+    states[0].run = CaseRun("a", {}, (first, second), first, 1, None)
+    states[1].run = CaseRun("b", {}, (sample(None, 1),), None, 0, None)
+
+    assert m.run_usage(states) == {
+        "posts": 4,
+        "input_tokens": 150,
+        "output_tokens": 15,
+        "jev_input_tokens": 7,
+    }
+    assert "4 posts; tokens the responses reported, a lower bound: input_tokens 150" in (
+        m.nightly_markdown(states, experiment="exp", record=None)
+    )
 
 
 def test_a_nightly_without_a_project_id_exits_2_before_any_case_runs(tmp_path, monkeypatch):

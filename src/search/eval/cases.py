@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self, TypedDict, get_args
 
@@ -68,6 +68,12 @@ from dfo_apis.search.models.terms.vocab import (
 )
 
 DEFAULT_CORPUS_DIR = Path(__file__).resolve().parents[3] / "corpus"
+
+# A case's tier. Core cases run on every eval of a pull request and on the scheduled
+# core run; the scheduled full run takes every eligible case.
+type Tier = Literal["core", "full"]
+CORE_TIER: Tier = "core"
+FULL_TIER: Tier = "full"
 
 CheckName = Literal[
     "disposition",
@@ -866,11 +872,11 @@ class Case(_CaseModel):
     activation: Annotated[str, StringConstraints(pattern=r"^(live|pending_data:[a-z0-9_]+)$")] = (
         "live"
     )
-    tier: Literal["core", "full"] = Field(
-        default="full",
+    tier: Tier = Field(
+        default=FULL_TIER,
         description=(
-            "core cases run on every pull request's eval gate; every eligible case, core "
-            "or full, runs in the nightly"
+            "core cases run on every pull request's eval gate and on the scheduled core "
+            "run; every eligible case, core or full, runs in the weekly full run"
         ),
     )
     why: Annotated[str, StringConstraints(min_length=1, max_length=200)]
@@ -1042,6 +1048,15 @@ def load_case_files(corpus_dir: Path = DEFAULT_CORPUS_DIR) -> dict[str, list[Cas
     if errors:
         raise CorpusError(errors)
     return by_file
+
+
+def cases_in_tier(by_file: Mapping[str, Sequence[Case]], tier: Tier) -> dict[str, list[Case]]:
+    """The cases a run of ``tier`` takes, keyed as ``by_file`` is: the core cases for
+    ``core``, every case for ``full``. Every file stays, empty when it has no such case."""
+    return {
+        stem: [case for case in cases if tier == FULL_TIER or case.tier == tier]
+        for stem, cases in by_file.items()
+    }
 
 
 def _expanded_expect(case: Case) -> dict[str, Any]:
