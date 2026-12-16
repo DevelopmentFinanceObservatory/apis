@@ -67,6 +67,8 @@ class DefinitionWriter(Protocol):
 
     async def confirm(self, dataset_ids: Collection[str]) -> set[str]: ...
 
+    async def exist(self, dataset_ids: Collection[str]) -> set[str]: ...
+
 
 class DefinitionRowsUnavailable(EngineInfraError):
     """The definition rows of an answer could not be stored, so the answer is not sent."""
@@ -109,7 +111,7 @@ async def _store(
 
 async def vetted_offers(request: ResolveRequest, writer: DefinitionWriter | None) -> ResolveRequest:
     """`request` with each posted origin's offers (`PartOrigin.offers`) cut to the ids that have a
-    definition row, read in one batch (`DefinitionWriter.confirm`). A posted id is untrusted:
+    definition row, read in one batch without renewing anything (`DefinitionWriter.exist`). A posted id is untrusted:
     one with no row, such as a client's own or one whose row expired, would be named by the
     answer with nothing to build it from, so it is left out and the count logged. Without a
     writer, or for a request that is not a dataset_resubmit, `request` is returned as it is.
@@ -130,7 +132,7 @@ async def vetted_offers(request: ResolveRequest, writer: DefinitionWriter | None
     if not posted:
         return request
     try:
-        confirmed = await writer.confirm(posted)
+        confirmed = await writer.exist(posted)
     except Exception as exc:
         raise DefinitionRowsUnavailable(
             "reading the definition rows of posted offers failed"

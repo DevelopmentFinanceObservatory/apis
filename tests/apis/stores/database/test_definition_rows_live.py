@@ -12,6 +12,7 @@ from dfo_apis.stores.database.definition_rows import (
     DefinitionRow,
     DefinitionRows,
     confirm_definitions,
+    existing_definitions,
     read_definition_row,
     write_definition_rows,
 )
@@ -201,6 +202,44 @@ def test_confirm_names_registered_and_unexpired_ids_and_renews_rows(store):
         )
         assert _lasts_a_year(tx, deleted)
         assert read_definition_row(tx, registered) is None
+
+
+def test_existing_definitions_names_the_ids_confirm_does_and_changes_nothing(store):
+    """`existing_definitions` answers as `confirm_definitions` does but renews no row, writes no
+    row back and moves no `last_used_at`, so naming an id in a request keeps nothing alive."""
+    row = DefinitionRow(identity_version=2, definition=_DEFINITION)
+    registered = "spec_" + "e" * 32
+    deleted = "spec_" + "c" * 32
+    unknown = "spec_" + "f" * 32
+    with store.transaction() as tx:
+        write_definition_rows(tx, {_FIRST: row})
+        _age(tx, _FIRST, "2 days")
+        for spec_id in (registered, deleted):
+            tx.execute(
+                "INSERT INTO datasets.spec_registry "
+                "(spec_id, identity_version, identity_bytes, identity_digest) "
+                "VALUES (%s, '2', %s, 'digest')",
+                (spec_id, b'{"identity_version":2}'),
+            )
+        insert_dataset(tx, dataset_id=registered, identity_version="2")
+        tx.execute(
+            "UPDATE datasets.v2_dataset SET last_used_at = now() - interval '30 days' "
+            "WHERE dataset_id = %s",
+            (registered,),
+        )
+        watched = (
+            "SELECT (SELECT expires_at FROM datasets.memo WHERE key_hash = %s) AS expires, "
+            "(SELECT last_used_at FROM datasets.v2_dataset WHERE dataset_id = %s) AS used, "
+            "(SELECT count(*) FROM datasets.memo WHERE key_hash = %s) AS revived"
+        )
+        args = (_FIRST, registered, deleted)
+        before = tx.fetch_one(watched, args)
+
+        named = existing_definitions(tx, [_FIRST, registered, unknown, deleted])
+
+        assert named == {_FIRST, registered}
+        assert tx.fetch_one(watched, args) == before
+        assert confirm_definitions(tx, [_FIRST, registered, unknown, deleted]) == named | {deleted}
 
 
 def test_purge_and_ageing_leave_definition_rows(store):

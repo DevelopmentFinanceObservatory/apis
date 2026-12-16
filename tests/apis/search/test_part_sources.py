@@ -85,6 +85,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine import core as search_core
 from search.engine import enrichment
 from search.engine.asked import measure_id, noting_left_out_once
+from search.engine.definition_rows import vetted_offers
 from search.engine.entry import raw_text
 from search.engine.envelope import make_query_echo
 from search.engine.events import FacetOptionsEvent, ResponseEvent, serialize_sse
@@ -158,6 +159,9 @@ class _Rows:
         self.known |= set(rows)
 
     async def confirm(self, dataset_ids: Any) -> set[str]:
+        return self.known & set(dataset_ids)
+
+    async def exist(self, dataset_ids: Any) -> set[str]:
         return self.known & set(dataset_ids)
 
 
@@ -1852,7 +1856,7 @@ def test_a_stalled_offer_read_on_the_stream_still_sends_accepted_and_ends_at_the
     class _Stalled(_Rows):
         reads = 0
 
-        async def confirm(self, dataset_ids: Any) -> set[str]:
+        async def exist(self, dataset_ids: Any) -> set[str]:
             type(self).reads += 1
             await asyncio.sleep(3600)
             return set()
@@ -1880,6 +1884,61 @@ def test_a_stalled_offer_read_on_the_stream_still_sends_accepted_and_ends_at_the
     assert "error" in kinds
     assert _Stalled.reads == 1
     assert time.monotonic() - started < 10
+
+
+def test_with_definition_rows_on_a_part_that_keeps_its_origin_keeps_it_when_posted_back():
+    """The first of two parts is switched to IATI while rows were off, so its origin's offers
+    have no row. A click on the second part posts the first's entry verbatim and the door cuts
+    its offers. The first keeps its origin, publishes only offers with rows, and its entry,
+    posted back, keeps the origin again."""
+    llm = DefaultSeatLLM("ODA", "basic nutrition aid", date=IN_2024, entities=(TO_KENYA,))
+    graph = minted_graph(
+        "ODA",
+        DAC2A_NET_ODA,
+        IATI_DISBURSEMENTS,
+        also={"basic nutrition aid": (CRS_DISBURSEMENTS, IATI_DISBURSEMENTS)},
+    )
+
+    def answer(request: DatasetResubmitInput, rows: _Rows | None = None) -> list[DefinitePart]:
+        response = offline_resolve(
+            ResolveRequest(input=request, response_options=ResolveOptions()),
+            definition_rows=rows,
+            graph=graph,
+            llm=llm,
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+        )
+        return _definite(response.parts)
+
+    first = _definite(
+        resolve("ODA to Kenya and basic nutrition aid to Kenya in 2024", llm, graph).parts
+    )
+    after_first = answer(_row(first[0], IATI).request)  # ty: ignore[invalid-argument-type]
+    assert after_first[0].origin is not None
+    rows = _Rows()
+
+    clicked = answer(_row(after_first[1], IATI).request, rows)  # ty: ignore[invalid-argument-type]
+    assert clicked[0].origin is not None
+    assert [row.key for row in clicked[0].sources if row.current] == [IATI]
+    posted_back = DatasetResubmitInput(entries=[part.entry for part in clicked])  # ty: ignore[invalid-argument-type]
+    again = answer(posted_back, _Rows(*rows.known))
+
+    assert again[0].origin is not None
+    for part in clicked:
+        if part.origin is not None:
+            assert set(part.origin.offers) <= rows.known
+
+
+def test_with_definition_rows_on_posted_offers_are_read_without_renewing_them():
+    """The door asks the store which posted ids exist (`exist`) and never confirms them, since
+    confirming renews a row and moves its dataset's last use."""
+    switch, _, rows = _switch_of_a_first_answer()
+
+    class _ReadOnly(_Rows):
+        async def confirm(self, dataset_ids: Any) -> set[str]:
+            raise AssertionError("the door confirmed a posted id")
+
+    read_only = _ReadOnly(*rows.known)
+    asyncio.run(vetted_offers(ResolveRequest(input=switch), read_only))
 
 
 def test_a_click_mints_its_origin_once(monkeypatch: pytest.MonkeyPatch):
