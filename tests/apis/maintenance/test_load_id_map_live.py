@@ -14,7 +14,11 @@ from typing import Any, NamedTuple
 import pytest
 
 from dfo_apis.datasets.analysis.builds.build import StoredVersions, input_lines
-from dfo_apis.datasets.analysis.builds.ops_proof import PROOF_CHECKS, OpsProver
+from dfo_apis.datasets.analysis.builds.ops_proof import (
+    PROOF_CHECKS,
+    OpsProver,
+    recipes_identity,
+)
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.recipes.forms import FROZEN_MARK
 from dfo_apis.datasets.analysis.runner.answers import evaluation_recipe
@@ -25,6 +29,7 @@ from dfo_apis.maintenance import upkeep
 from dfo_apis.maintenance.cli import main
 from dfo_apis.maintenance.prove_ops import prove_ops
 from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
+from dfo_apis.stores.database import ops_proofs
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -342,9 +347,13 @@ def test_an_ops_id_the_report_calls_publishable_with_no_proof_is_refused(
             b"held",
             b"incoming",
         )
-    rehearsal = upkeep.read_rehearsal(*_rehearsal(tmp_path, source=_OPS, target=dataset_id))
+    report, snapshot = _rehearsal(tmp_path, source=_OPS, target=dataset_id)
+    document = json.loads(report.read_text())
+    # The report names the recipes `_OPS` has: none.
+    document["references"]["mapped"]["recipes"] = recipes_identity([])
+    report.write_text(json.dumps(document))
 
-    outcome = upkeep.load_id_map(store, rehearsal)
+    outcome = upkeep.load_id_map(store, upkeep.read_rehearsal(report, snapshot))
 
     assert (outcome.unproven, outcome.loaded, outcome.conflicting) == (1, 0, 0)
     assert _mappings() == []
@@ -504,8 +513,15 @@ def test_a_recipe_the_runner_wrote_is_proven_loaded_and_its_ops_id_answers_308(
     reference = Reference(key="recipe", spec_id=ops_id, definition=None)
     outcomes = prove_ops(proved.prover, [reference])
 
+    with store.transaction() as tx:
+        recipes = recipes_identity(ops_proofs.recipes_of(tx, [ops_id]))
     assert outcomes == {
-        "recipe": {"status": "publishable", "support": "rows_equal", "candidate": derived_id}
+        "recipe": {
+            "status": "publishable",
+            "support": "rows_equal",
+            "candidate": derived_id,
+            "recipes": recipes,
+        }
     }
     [(target, input_versions)] = _sql(
         "SELECT dataset_id, input_versions FROM datasets.ops_proof WHERE normal_form_hash = %s",
@@ -547,6 +563,10 @@ def test_a_frozen_recipe_of_a_proven_normal_form_keeps_its_ops_id_unmapped(
     assert prove_ops(rerun, [reference]) == {
         "sibling": {"status": "held", "reason": "not_replayable"}
     }
+    # A report naming the recipes as they now are reaches the load's own eligibility check.
+    with store.transaction() as tx:
+        current = recipes_identity(ops_proofs.recipes_of(tx, [proved.ops_id]))
+    outcomes = {"sibling": {**outcomes["sibling"], "recipes": current}}
     loaded = upkeep.load_id_map(store, upkeep.read_rehearsal(*_ops_rehearsal(tmp_path, outcomes)))
 
     assert (loaded.loaded, loaded.unproven) == (0, 1)
@@ -673,12 +693,15 @@ def test_a_recipe_over_the_analysis_ceiling_is_unproven_and_the_batch_goes_on(
         ],
     )
 
+    with store.transaction() as tx:
+        recipes = recipes_identity(ops_proofs.recipes_of(tx, [proved.ops_id]))
     assert outcomes == {
         "wide": {"status": "held", "reason": "over_ceiling"},
         "recipe": {
             "status": "publishable",
             "support": "rows_equal",
             "candidate": proved.derived_id,
+            "recipes": recipes,
         },
     }
 
@@ -714,5 +737,23 @@ def test_a_stored_proof_of_a_recipe_this_runs_checks_hold_maps_nothing(
     assert outcomes == {"recipe": {"status": "held", "reason": "population"}}
     loaded = upkeep.load_id_map(store, upkeep.read_rehearsal(*_ops_rehearsal(tmp_path, outcomes)))
     assert (loaded.loaded, loaded.skipped_held) == (0, 1)
+    assert _mappings() == []
+    assert proved.rig.client.get(f"/v2/datasets/{proved.ops_id}").status_code != 308
+
+
+@_live
+def test_a_recipe_recorded_after_prove_ops_keeps_its_ops_id_unmapped(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    proved = _proved(store, tmp_path, monkeypatch, request)
+    reference = Reference(key="recipe", spec_id=proved.ops_id, definition=None)
+    outcomes = prove_ops(proved.prover, [reference])
+    assert outcomes["recipe"]["status"] == "publishable"
+    # Another frame of the id is recorded after the proof run, under the proven normal form.
+    _store_recipe(proved, content_version="ocv_" + "8" * 32, body=proved.body)
+
+    loaded = upkeep.load_id_map(store, upkeep.read_rehearsal(*_ops_rehearsal(tmp_path, outcomes)))
+
+    assert (loaded.loaded, loaded.unproven, loaded.skipped_recipes_changed) == (0, 0, 1)
     assert _mappings() == []
     assert proved.rig.client.get(f"/v2/datasets/{proved.ops_id}").status_code != 308

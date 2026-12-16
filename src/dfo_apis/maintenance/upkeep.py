@@ -16,7 +16,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
-from dfo_apis.datasets.analysis.builds.ops_proof import PROOF_CHECKS, ineligible
+from dfo_apis.datasets.analysis.builds.ops_proof import (
+    PROOF_CHECKS,
+    ineligible,
+    recipes_identity,
+)
 from dfo_apis.datasets.identities.id_map import MappedId, Reduction, reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base
 from dfo_apis.datasets.runtime.config import (
@@ -680,7 +684,8 @@ class IdMapLoad(NamedTuple):
     target, or the registry has other bytes under the target or quarantined it.
     `source_missing` `spec_` ids the registry has no version 1 definition for. `unproven`
     `ops_` ids no stored proof ties to their target (`ops_proofs.insert_proven_mapping`).
-    `skipped_held` and `skipped_ambiguous` old ids the reduction dropped for a reference that
+    `skipped_recipes_changed` `ops_` ids skipped, unmapped, because their recipes are not the
+    ones `admin prove-ops` proved for the report. `skipped_held` and `skipped_ambiguous` old ids the reduction dropped for a reference that
     is not `publishable` or for naming more than one target."""
 
     loaded: int
@@ -691,6 +696,7 @@ class IdMapLoad(NamedTuple):
     unproven: int
     skipped_held: int
     skipped_ambiguous: int
+    skipped_recipes_changed: int = 0
 
 
 class Rehearsal(NamedTuple):
@@ -811,12 +817,18 @@ def _load_ops(tx: Transaction, old_id: str, target: MappedId) -> tuple[str, bool
     eligible for its normal form's proof (`ops_proof.ineligible`). The report's entry names
     the target and proves nothing, and the load registers nothing.
 
+    The recipes read under the lock must be the ones `admin prove-ops` proved: their
+    identity (`ops_proof.recipes_identity`) equals the report's (`MappedId.recipes`).
+
     Raises:
-        _Refused: `conflicting` when the map has `old_id` elsewhere, and `unproven` when a
+        _Refused: `recipes_changed` when the recipes of `old_id` are not the ones the report
+            proved, `conflicting` when the map has `old_id` elsewhere, and `unproven` when a
             recipe of `old_id` is ineligible, no proof ties every recipe to the target, or the
             target is quarantined or has no dataset row.
     """
     recipes = ops_proofs.recipes_of(tx, [old_id], lock=True)
+    if target.recipes is None or recipes_identity(recipes) != target.recipes:
+        raise _Refused("recipes_changed")
     eligible = {recipe.content_version for recipe in recipes if ineligible(recipe) is None}
     if ops_proofs.insert_proven_mapping(tx, old_id=old_id, new_id=target.new_id, eligible=eligible):
         return "loaded", False
@@ -847,7 +859,15 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
     nothing. A target the registry has other bytes under is quarantined
     (`LiveSpecRegistry.register_definition`)."""
     counts = dict.fromkeys(
-        ("loaded", "already_present", "conflicting", "source_missing", "unproven"), 0
+        (
+            "loaded",
+            "already_present",
+            "conflicting",
+            "source_missing",
+            "unproven",
+            "recipes_changed",
+        ),
+        0,
     )
     registered = 0
     registry = LiveSpecRegistry(store=store)
@@ -876,6 +896,7 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
         unproven=counts["unproven"],
         skipped_held=len(rehearsal.reduction.held),
         skipped_ambiguous=len(rehearsal.reduction.ambiguous),
+        skipped_recipes_changed=counts["recipes_changed"],
     )
 
 

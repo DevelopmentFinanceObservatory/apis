@@ -47,11 +47,13 @@ read or output past a ceiling) is unproven with its reason, and the run goes on.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+import rfc8785
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 from dfo_spec_kit.identity import IdentityError
@@ -101,11 +103,12 @@ from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
-PROOF_CHECKS = "2"
+PROOF_CHECKS = "3"
 """The version of the checks `OpsProver` runs, which `admin prove-ops` writes into its report
 (`proof_checks`) and `admin load-id-map` requires of a report mapping any `ops_` id. It changes
 whenever a check does: "2" compares rolling populations, holds inputs that map together, and
-checks each stored recipe before its normal form's proof counts."""
+checks each stored recipe before its normal form's proof counts; "3" also states, for each
+proven `ops_` id, the identity of the recipes it proved (`recipes_identity`)."""
 
 
 class ProofReason(StrEnum):
@@ -181,6 +184,7 @@ class OpsOutcome:
     ops_id: str
     dataset_id: str | None = None
     unproven: Unproven | None = None
+    recipes: str | None = None
 
 
 @dataclass(kw_only=True)
@@ -327,7 +331,9 @@ class OpsProver:
             return OpsOutcome(
                 ops_id=ops_id, unproven=Unproven(ProofReason.SEVERAL_TARGETS, at=ops_id)
             )
-        return OpsOutcome(ops_id=ops_id, dataset_id=targets.pop())
+        return OpsOutcome(
+            ops_id=ops_id, dataset_id=targets.pop(), recipes=recipes_identity(recipes)
+        )
 
     def recipe_proof(self, recipe: StoredRecipe) -> OpsProof | Unproven:
         """Why `recipe` is unproven when it is ineligible (`ineligible`), else its normal
@@ -505,10 +511,32 @@ def _mapped_dataset(tx: Transaction, spec_id: str) -> str | None:
     return None
 
 
+def recipes_identity(recipes: Iterable[StoredRecipe]) -> str:
+    """The identity of a set of stored recipes: the SHA-256 of the RFC 8785 form of each
+    recipe's content version, normal form and body digest, sorted. A recipe recorded,
+    rewritten or removed after `admin prove-ops` read the set changes it."""
+    entries = sorted(
+        [
+            recipe.content_version,
+            recipe.normal_form_hash,
+            hashlib.sha256(rfc8785.dumps(recipe.body)).hexdigest(),
+        ]
+        for recipe in recipes
+    )
+    return hashlib.sha256(rfc8785.dumps(entries)).hexdigest()
+
+
 def rehearsal_outcome(outcome: OpsOutcome) -> dict[str, str]:
-    """`outcome` as a rehearsal report gives a reference's (`id_map.reduce_outcomes`)."""
+    """`outcome` as a rehearsal report gives a reference's (`id_map.reduce_outcomes`), a
+    publishable one with the identity of the recipes it proved (`recipes`)."""
     if outcome.dataset_id is not None:
-        return {"status": "publishable", "support": "rows_equal", "candidate": outcome.dataset_id}
+        assert outcome.recipes is not None
+        return {
+            "status": "publishable",
+            "support": "rows_equal",
+            "candidate": outcome.dataset_id,
+            "recipes": outcome.recipes,
+        }
     assert outcome.unproven is not None
     return {"status": "held", "reason": str(outcome.unproven.reason)}
 
@@ -532,6 +560,7 @@ __all__ = [
     "ProofReason",
     "Unproven",
     "ineligible",
+    "recipes_identity",
     "rehearsal_outcome",
     "repointed_recipe",
     "rows_digests",
