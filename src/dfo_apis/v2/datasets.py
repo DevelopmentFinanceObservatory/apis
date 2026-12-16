@@ -70,7 +70,7 @@ import json
 import math
 import re
 from datetime import datetime, timedelta
-from typing import Annotated, Any, BinaryIO, Literal
+from typing import Annotated, Any, BinaryIO, Literal, cast
 
 import pyarrow.parquet as pq
 from fastapi import APIRouter, Depends, Query, Request, Response
@@ -78,9 +78,10 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from dfo_apis.datasets.doors.computed.export_files import restricted_sources
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
-from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD
+from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD, dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import (
     FILE_KINDS,
+    FileKind,
     file_restart_at,
     insert_file_job,
     ready_in,
@@ -88,7 +89,8 @@ from dfo_apis.datasets.serving.operations.jobs import (
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import Transaction
-from dfo_apis.stores.database.v2_versions import Version, VersionCursor
+from dfo_apis.stores.database.v2_versions import FileFormat as StoredFormat
+from dfo_apis.stores.database.v2_versions import RecordedFile, Version, VersionCursor
 from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.v2.builds import Served, quarantined, request_version, serving_release
 from dfo_apis.v2.caching import CacheClass, cached_response
@@ -433,14 +435,7 @@ def datasets_router(
                 filename=f"{version_id}.{_EXTENSIONS[format]}",
             )
         except ObjectMissing:
-            if format in FILE_KINDS and _read_files_present(runtime, found):
-                # The prepared file's object is lost and the files it is written from are
-                # not: drop its record and queue a file job that writes it again.
-                with runtime.store.transaction() as tx:
-                    if v2_versions.forget_file(
-                        tx, version_id=version_id, file_format=format, file=recorded
-                    ):
-                        insert_file_job(tx, dataset=dataset_id, version_id=version_id, kind=format)
+            if format in FILE_KINDS and _requeued_lost_file(runtime, found, format, recorded):
                 raise _unwritten(runtime, found, format) from None
             raise _expired(found, what=f"{format} file") from None
         return Response(
@@ -548,21 +543,59 @@ def _cannot_make(version: Version, file_format: FileFormat) -> ProblemError:
     )
 
 
-def _read_files_present(runtime: DatasetsRuntime, version: Version) -> bool:
-    """Whether the objects of `version`'s Parquet and CSV files, the files a prepared file is
-    written from, are in the bucket."""
-    for file_format in ("parquet", "csv"):
-        recorded = version.files.get(file_format)
+class _NoFileJob(Exception):
+    """The file job of a dropped record could not be inserted, so the drop is rolled back."""
+
+
+def _requeued_lost_file(
+    runtime: DatasetsRuntime, version: Version, file_format: FileFormat, recorded: RecordedFile
+) -> bool:
+    """Whether `version`'s prepared `file_format` file, whose object the bucket lost, is queued
+    to be written again. It is when every object the file is written from is in the bucket
+    (`_read_objects_present`): one transaction then drops the record (`v2_versions.forget_file`)
+    and inserts the file job (`insert_file_job`), and a record is never dropped without a live
+    job to write it. A transaction whose job insert returns none rolls back and answers False.
+    The job is dispatched once committed, as a build's publication does."""
+    if not _read_objects_present(runtime, version, file_format):
+        return False
+    try:
+        with runtime.store.transaction() as tx:
+            if not v2_versions.forget_file(
+                tx, version_id=version.version_id, file_format=file_format, file=recorded
+            ):
+                return False
+            job = insert_file_job(
+                tx,
+                dataset=version.dataset_id,
+                version_id=version.version_id,
+                kind=cast(FileKind, file_format),
+            )
+            if job is None:
+                raise _NoFileJob
+    except _NoFileJob:
+        return False
+    dispatch_job_if_due(job, job_store=runtime.job_store, task_client=runtime.task_client)
+    return True
+
+
+def _read_objects_present(
+    runtime: DatasetsRuntime, version: Version, file_format: FileFormat
+) -> bool:
+    """Whether the objects a file job reads to write `file_format` are in the bucket: its
+    sources (`v2_versions.written_from`) and the Parquet footer that prices and shapes it."""
+    sources: list[StoredFormat] = ["parquet", *v2_versions.written_from(file_format)]
+    for source in dict.fromkeys(sources):
+        recorded = version.files.get(source)
         if recorded is None:
             return False
-        tier, object_name = file_location(version, file_format)
+        tier, object_name = file_location(version, source)
         try:
             runtime.files.signed_url(
                 tier,
                 object_name,
                 sha256=recorded.sha256,
-                content_type=_MEDIA_TYPES[file_format],
-                filename=f"{version.version_id}.{_EXTENSIONS[file_format]}",
+                content_type=_MEDIA_TYPES.get(source, "application/octet-stream"),
+                filename=object_name.rsplit("/", 1)[-1],
             )
         except ObjectMissing:
             return False
