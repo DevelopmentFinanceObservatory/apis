@@ -31,6 +31,7 @@ from dfo_apis.datasets.serving.builds.takedown import (
     TakedownRefused,
     reconcile_withdrawn,
     take_down,
+    unwithdrawn_revocations,
 )
 from dfo_apis.datasets.serving.operations.dispatch import recover_jobs
 from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
@@ -161,13 +162,17 @@ def run_recover(
     insert the file jobs a live version lacks, and recover the v2 jobs whose lease lapsed or
     whose dispatch was lost (`dispatch.recover_jobs`), emit both counts on one line, then check both
     buckets for objects under a withdrawn version (`takedown.reconcile_withdrawn` in check
-    mode). Return how many keeps failed again, plus how many jobs were left undispatched, plus
-    how many objects and failed listings the check found. v1 operations are left to the reads
-    that poll them and to `age-operations`.
+    mode), then check for v1 revocations of pairs whose kept v2 version has no withdrawal
+    (`takedown.unwithdrawn_revocations`). Return how many keeps failed again, plus how many
+    jobs were left undispatched, plus how many objects and failed listings the first check
+    found, plus how many versions the second found. v1 operations are left to the reads that
+    poll them and to `age-operations`.
 
-    The maintenance identity can list both buckets and delete in neither, so the check deletes
-    nothing: it writes one `datasets_withdrawn_objects_found` `ERROR` line naming each object
-    and its version, and a rerun of `admin takedown` for each version deletes them."""
+    The maintenance identity can list both buckets and delete in neither, so the first check
+    deletes nothing: it writes one `datasets_withdrawn_objects_found` `ERROR` line naming each
+    object and its version, and a rerun of `admin takedown` for each version deletes them. The
+    second writes one `datasets_revoked_pins_unwithdrawn` `ERROR` line naming each version and
+    its revoked pairs, and an `admin takedown` of each version withdraws it."""
     assert isinstance(artifact_store, LiveArtifactStore)
     recovered = recover_keeps(
         store, artifact_store.named_copies(source=Tier.working, target=Tier.pinned)
@@ -202,7 +207,25 @@ def run_recover(
                 "version whose row is gone has only its objects deleted"
             ),
         )
-    return recovered.failed + jobs.undispatched + len(late.found) + len(late.failed)
+    unpaired = unwithdrawn_revocations(store)
+    if unpaired:
+        emit(
+            "datasets_revoked_pins_unwithdrawn",
+            severity="ERROR",
+            versions=sorted({pair.version_id for pair in unpaired}),
+            pairs=[f"{pair.subject_id}@{pair.content_version}" for pair in unpaired],
+            action=(
+                "run `admin takedown` for each version, so v2 withdraws the version kept from "
+                "each pair v1 revoked"
+            ),
+        )
+    return (
+        recovered.failed
+        + jobs.undispatched
+        + len(late.found)
+        + len(late.failed)
+        + len({pair.version_id for pair in unpaired})
+    )
 
 
 def recover_command() -> int:
@@ -452,6 +475,7 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
         withdrawn=outcome.withdrawn,
         already_withdrawn=outcome.already,
         stale_datasets=outcome.stale,
+        revoked_pairs=[f"{pair.subject_id}@{pair.content_version}" for pair in outcome.revoked],
         deleted_objects=len(outcome.deleted),
         failed_deletes=outcome.failed_deletes,
         not_covered=(

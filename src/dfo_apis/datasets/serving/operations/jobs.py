@@ -52,7 +52,9 @@ task create or restart file jobs: `recover` starts again the newest failed job o
 its problem has action `retry` and it ran fewer than `JOB_MAX_ATTEMPTS` attempts
 (`retry_failed_file_jobs`), and inserts one for a file of a live version that has no file job
 at all, or whose newest job failed with action `retry` at `JOB_MAX_ATTEMPTS` attempts at least
-`FILE_RESTART_BACKOFF` ago (`insert_missing_file_jobs`). A file job's mode is `file:<cv>`. It has no caller and
+`FILE_RESTART_BACKOFF` ago (`insert_missing_file_jobs`). Both write a file job only for a
+file its version can make (`v2_versions.can_make`). A file job's
+mode is `file:<cv>`. It has no caller and
 `background` priority, and v1's backlog count leaves it out (`store.live_at`), so it stays out
 of the caller cap, the backlog cap and `foreground_waiting`. The worker claims it,
 renews its lease and fences its writes exactly as a build's, and the recovery of a lapsed or
@@ -91,6 +93,7 @@ from dfo_apis.datasets.serving.operations.store import (
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.v2_versions import can_make_sql
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 
 type JobKind = Literal["build", "xlsx", "bundle"]
@@ -168,6 +171,13 @@ BUILD_INTERRUPTED: Mapping[str, object] = {
     "cause": "build_interrupted",
     "action": "retry",
     "detail": f"The build stopped {JOB_MAX_ATTEMPTS} times before it finished.",
+}
+FILES_REPLACED: Mapping[str, object] = {
+    "status": 410,
+    "code": "version_expired",
+    "action": "stop",
+    "detail": "A build replaced the files this file was to be written from. The build's own "
+    "file job writes it.",
 }
 INTERNAL_ERROR: Mapping[str, object] = {
     "status": 500,
@@ -556,11 +566,12 @@ def _failed_for_retry(job: Job) -> bool:
 
 def _file_wanted(version: str, kind: str) -> str:
     """The SQL condition that the `kind` file of the version whose id is `version` is wanted:
-    the version is stored, unexpired on `_CLOCK` and not withdrawn, and has not recorded the
-    file."""
+    the version is stored, unexpired on `_CLOCK` and not withdrawn, can make the file
+    (`v2_versions.can_make`) and has not recorded it."""
     return (
         "EXISTS (SELECT 1 FROM datasets.v2_version AS v "
-        f"WHERE v.id = {version} AND NOT (v.files ? {kind}) "
+        f"WHERE v.id = {version} AND {can_make_sql('v.files', kind)} "
+        f"AND NOT (v.files ? {kind}) "
         f"AND (v.expires_at IS NULL OR v.expires_at > {_NOW})) "
         "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal AS w "
         f"WHERE w.version_id = {version})"

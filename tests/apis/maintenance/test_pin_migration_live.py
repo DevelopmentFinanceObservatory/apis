@@ -1,0 +1,637 @@
+"""`datasets-maintenance admin migrate-pins` (`dfo_apis.maintenance.pin_migration`): a v1 pin
+becomes a v2 version kept in place, with a hold and a `pinned_cv` map row, over a migrated
+Postgres clone. The v1 pin is made from a v2 build's rows, so the frame and the record are
+what a mint stores; buckets are directories."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from collections.abc import Collection, Iterator, Sequence
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from dfo_frame_grammar import mint_content_version
+
+from dfo_apis.datasets.doors.worker import v2_jobs
+from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
+from dfo_apis.datasets.serving.builds import expiry
+from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
+from dfo_apis.datasets.serving.builds.takedown import take_down
+from dfo_apis.datasets.serving.builds.version_id import base_version_id
+from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
+from dfo_apis.maintenance import pin_migration, upkeep
+from dfo_apis.maintenance.pin_migration import Outcome, PinMigration, migrate_pins
+from dfo_apis.maintenance.reconciliation import sweep_tier
+from dfo_apis.presentation.frames.frame_store import LiveFrameStore
+from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import v2_versions as v2
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.dataset_records.snapshot import (
+    NO_FACTS,
+    LiveSnapshotReader,
+    manifest_facts_from_document,
+)
+from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
+from tests.apis.datasets.serving.builds._support import (
+    DirectoryCopies,
+    DirectoryObjects,
+    register_definition,
+)
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    connect_live,
+    connect_live_as,
+    live_database,  # noqa: F401 (fixture)
+)
+from tests.apis.v2.support import schema_errors
+from tests.apis.v2.test_versions_live import _built, _Rig, _rig, _run_file_jobs, _sql
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.usefixtures("live_database"),
+    pytest.mark.skipif(not SERVER_DSN, reason="set DFO_DATASET_STORE_LIVE_DSN to run live tests"),
+]
+
+_RUNTIME = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
+_OLD = "spec_" + "1" * 32
+_COMPONENT = "cmp_a"
+_PRINCIPAL = "secret-sha256:" + "a" * 16
+
+
+@pytest.fixture
+def store() -> Iterator[LiveDatasetStore]:
+    pool = ConnectionPool(connect=connect_live_as(_RUNTIME) if _RUNTIME else connect_live, size=6)
+    try:
+        yield LiveDatasetStore(connections=pool)
+    finally:
+        pool.close_all()
+
+
+def _pin(
+    store: LiveDatasetStore,
+    rig: _Rig,
+    *,
+    target: str,
+    principals: Sequence[tuple[str, str]] = (
+        ("presentation_draft", f"presentation:{_COMPONENT}"),
+        ("pin", _PRINCIPAL),
+    ),
+    pinned: bool = True,
+) -> tuple[str, str]:
+    """Pin, as v1 does, a version of `_OLD` holding the rows of the rig's first build, with
+    `_OLD` mapped to `target`. Return the old `cv_` and the `cv_` a v2 build of those rows
+    under `target` mints."""
+    built = _built(rig)
+    with store.transaction() as tx:
+        version = v2.get_version(tx, built["id"])
+    assert version is not None and version.manifest is not None
+    rows_sha256 = str(version.facts["rows_sha256"])
+    old = mint_content_version(frame_sha256=rows_sha256)
+    data = (rig.files.objects.root / version.files["parquet"].object_name).read_bytes()
+    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    if pinned:
+        rig.files.pinned.root.mkdir(parents=True, exist_ok=True)
+        (rig.files.pinned.root / digest).write_bytes(data)
+    _sql(
+        "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) VALUES (%s, %s)",
+        digest,
+        len(data),
+    )
+    _sql(
+        "INSERT INTO datasets.artifact_location (artifact_digest, tier, bucket, object_name) "
+        "VALUES (%s, 'pinned', 'pinned', %s)",
+        digest,
+        digest,
+    )
+    LiveVersionRecordWriter(store=store).record_version(
+        VersionRecord(
+            subject_id=_OLD,
+            subject_kind="spec",
+            content_version=old,
+            schema_version=1,
+            facts=manifest_facts_from_document(
+                version.manifest, subject_id=_OLD, content_version=old
+            ),
+            artifacts=(
+                ArtifactRecord(
+                    artifact_digest=digest,
+                    rendering=CANONICAL_FRAME_RENDERING,
+                    media_type=CANONICAL_FRAME_MEDIA_TYPE,
+                ),
+            ),
+        )
+    )
+    for kind, principal in principals:
+        _sql(
+            "INSERT INTO datasets.artifact_reference (principal, artifact_digest, subject_id, "
+            "content_version, reference_kind, created_at) VALUES (%s, %s, %s, %s, %s, now())",
+            principal,
+            digest,
+            _OLD,
+            old,
+            kind,
+        )
+    with store.transaction() as tx:
+        assert v2.insert_id_mapping(
+            tx, v2.IdMapping(old_id=_OLD, new_id=target, kind="spec_v1", support="single")
+        )
+    return old, base_version_id(dataset_id=target, rows_sha256=rows_sha256)
+
+
+def _migrate(
+    store: LiveDatasetStore, rig: _Rig, *, gone: Collection[str] = (), dry_run: bool = False
+) -> PinMigration:
+    return migrate_pins(
+        store,
+        snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
+        pinned=rig.files.pinned,
+        pinned_writes=rig.files.pinned,
+        copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root),
+        missing_components=lambda ids: [i for i in ids if i in gone],
+        dry_run=dry_run,
+    )
+
+
+def _counts(migration: PinMigration) -> dict[str, int]:
+    return {outcome.value: n for outcome, n in migration.outcomes.items() if n}
+
+
+def _state() -> list[list[tuple]]:
+    """Every row the migration writes."""
+    return [
+        _sql("SELECT dataset_id, latest_version FROM datasets.v2_dataset ORDER BY 1"),
+        _sql("SELECT id, kept_at, expires_at, files FROM datasets.v2_version ORDER BY 1"),
+        _sql(
+            "SELECT version_id, holder_kind, holder_id, released_at FROM datasets.hold "
+            "ORDER BY 1, 2, 3"
+        ),
+        _sql("SELECT old_id, new_id, kind, support FROM datasets.id_map ORDER BY 1"),
+        _sql("SELECT kind, fingerprint FROM datasets.operation ORDER BY 1, 2"),
+    ]
+
+
+def _other_dataset(rig: _Rig) -> str:
+    return register_definition(rig.deps, window={"kind": "latest"})
+
+
+def test_a_pin_becomes_a_kept_version_with_its_holds_and_a_map_row(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    target = _other_dataset(rig)
+    old, kept = _pin(store, rig, target=target)
+
+    migration = _migrate(store, rig)
+
+    assert _counts(migration) == {"migrated": 1}
+    assert migration.holds_placed == 2
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+        holds = v2.live_holds(tx, kept)
+        mapping = v2.get_id_mapping(tx, old)
+    assert version is not None
+    assert version.dataset_id == target
+    assert version.kept_at is not None and version.expires_at is None
+    assert version.release is None
+    assert {f: r.object_name for f, r in version.files.items()} == {
+        "parquet": f"{kept}/kept/canonical.parquet",
+        "csv": f"{kept}/kept/data.csv",
+    }
+    for recorded in version.files.values():
+        data = (rig.files.pinned.root / recorded.object_name).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == recorded.sha256
+    assert _sql(
+        "SELECT kind, state FROM datasets.operation WHERE fingerprint LIKE %s ORDER BY 1",
+        kept + ":%",
+    ) == [("bundle", "pending"), ("xlsx", "pending")]
+    # The v1 pinned object and its location row stay with v1.
+    digest = _sql(
+        "SELECT artifact_digest FROM datasets.artifact_reference WHERE content_version = %s",
+        old,
+    )[0][0]
+    assert (rig.files.pinned.root / digest).is_file()
+    assert {(h.holder_kind, h.holder_id) for h in holds} == {
+        ("component", _COMPONENT),
+        ("pin", _PRINCIPAL),
+    }
+    assert mapping == v2.IdMapping(old_id=old, new_id=kept, kind="pinned_cv", support="rows_equal")
+
+
+def test_the_old_id_answers_308_on_route_10_to_the_kept_version(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    target = _other_dataset(rig)
+    old, kept = _pin(store, rig, target=target)
+    _migrate(store, rig)
+
+    response = rig.client.get(f"/v2/datasets/{_OLD}/versions/{old}")
+
+    assert response.status_code == 308, response.text
+    location = f"/v2/datasets/{target}/versions/{kept}"
+    assert response.headers["location"] == location
+    served = rig.client.get(location)
+    assert served.status_code == 200, served.text
+    facts = served.json()
+    assert not schema_errors("StoredVersionFacts", facts), schema_errors(
+        "StoredVersionFacts", facts
+    )
+    assert "release" not in facts
+    assert set(facts["files"]) == {"parquet", "csv", "xlsx", "bundle"}
+    assert facts["series_total"] == len(facts["series"]) > 0
+
+
+def test_a_pin_of_rows_a_build_published_keeps_the_built_version(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=rig.dataset)
+    with store.transaction() as tx:
+        built = v2.get_version(tx, kept)
+    assert built is not None and built.kept_at is None
+
+    assert _counts(_migrate(store, rig)) == {"migrated": 1}
+
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+        mapping = v2.get_id_mapping(tx, old)
+    assert version is not None and version.kept_at is not None
+    assert version.files == built.files
+    assert (rig.files.pinned.root / built.files["csv"].object_name).is_file()
+    assert mapping is not None and mapping.new_id == kept
+
+
+def test_a_rerun_and_a_dry_run_write_nothing(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    _pin(store, rig, target=_other_dataset(rig))
+    before = _state()
+
+    assert _counts(_migrate(store, rig, dry_run=True)) == {"migrated": 1}
+    assert _state() == before
+
+    _migrate(store, rig)
+    migrated = _state()
+    assert migrated != before
+
+    rerun = _migrate(store, rig)
+    assert _counts(rerun) == {"already_migrated": 1}
+    assert rerun.holds_placed == 0
+    assert _counts(_migrate(store, rig, dry_run=True)) == {"already_migrated": 1}
+    assert _state() == migrated
+
+
+@pytest.mark.parametrize(
+    ("pinned", "gone", "outcome"),
+    [(False, (), Outcome.OBJECTS_MISSING), (True, (_COMPONENT,), Outcome.HOLDER_GONE)],
+    ids=["object-missing", "holder-gone"],
+)
+def test_a_pin_it_cannot_keep_is_counted_and_skipped_with_nothing_written(
+    store, tmp_path: Path, pinned, gone, outcome
+):
+    rig = _rig(store, tmp_path)
+    old, _ = _pin(
+        store,
+        rig,
+        target=_other_dataset(rig),
+        principals=(("presentation_draft", f"presentation:{_COMPONENT}"),),
+        pinned=pinned,
+    )
+    before = _state()
+
+    migration = _migrate(store, rig, gone=gone)
+
+    assert _counts(migration) == {outcome.value: 1}
+    assert [(s.content_version, s.outcome) for s in migration.skipped] == [(old, outcome)]
+    assert _state() == before
+
+
+def _with_copies(rig: _Rig) -> None:
+    """Give the rig's builds and file jobs the copies to the pinned bucket a worker has."""
+    services = replace(
+        rig.runtime.build_services, copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root)
+    )
+    object.__setattr__(rig.runtime, "build_services", services)
+
+
+def test_a_migrated_version_serves_every_format_once_its_file_jobs_ran(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    _with_copies(rig)
+    target = _other_dataset(rig)
+    _, kept = _pin(store, rig, target=target)
+    _migrate(store, rig)
+    path = f"/v2/datasets/{target}/versions/{kept}/data"
+    for query in ("", "?format=csv", "?format=parquet"):
+        assert rig.client.get(path + query).status_code == 302
+
+    _run_file_jobs(rig, kept)
+
+    for query in ("?format=xlsx", "?format=bundle"):
+        served = rig.client.get(path + query)
+        assert served.status_code == 302, served.text
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+    assert version is not None and set(version.files) == {"parquet", "csv", "xlsx", "bundle"}
+    for recorded in version.files.values():
+        assert recorded.object_name.startswith(f"{kept}/")
+        assert (rig.files.pinned.root / recorded.object_name).is_file()
+
+
+def _migrated_before_any_build(store: LiveDatasetStore, rig: _Rig) -> v2.Version:
+    """Migrate a pin of the rows of the rig's dataset's first build, with that build's row
+    gone, so the migrated row stands alone in the dataset, as before any build of it."""
+    _, kept = _pin(store, rig, target=rig.dataset)
+    _sql("UPDATE datasets.operation SET result_version = NULL WHERE result_version = %s", kept)
+    _sql("UPDATE datasets.v2_dataset SET latest_version = NULL WHERE dataset_id = %s", rig.dataset)
+    _sql("DELETE FROM datasets.version_source WHERE version_id = %s", kept)
+    _sql("DELETE FROM datasets.operation WHERE fingerprint LIKE %s", kept + ":%")
+    _sql("DELETE FROM datasets.v2_version WHERE id = %s", kept)
+    _migrate(store, rig)
+    with store.transaction() as tx:
+        migrated = v2.get_version(tx, kept)
+    assert migrated is not None and migrated.release is None
+    return migrated
+
+
+def test_a_build_of_the_same_rows_completes_the_migrated_version(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    _with_copies(rig)
+    migrated = _migrated_before_any_build(store, rig)
+    kept = migrated.version_id
+
+    built = _built(rig)
+
+    assert built["id"] == kept
+    assert built["release"]
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+        holds = v2.live_holds(tx, kept)
+        sources = v2.version_sources(tx, kept)
+        dataset = v2.get_dataset(tx, rig.dataset)
+    assert version is not None
+    assert version.release == built["release"]
+    assert version.kept_at == migrated.kept_at and version.expires_at is None
+    assert set(version.files) == {"parquet", "csv"}
+    assert version.files != migrated.files
+    for recorded in version.files.values():
+        assert (rig.files.pinned.root / recorded.object_name).is_file()
+    assert {(h.holder_kind, h.holder_id) for h in holds} == {
+        ("component", _COMPONENT),
+        ("pin", _PRINCIPAL),
+    }
+    assert sources
+    assert dataset is not None and dataset.latest_version == kept
+    served = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{kept}")
+    assert served.status_code == 200, served.text
+    assert served.json()["release"] == built["release"]
+
+
+def test_a_migrated_file_job_that_finishes_after_the_build_completed_the_row_records_nothing(
+    store, tmp_path: Path
+):
+    rig = _rig(store, tmp_path)
+    _with_copies(rig)
+    kept = _migrated_before_any_build(store, rig).version_id
+    ((job_id,),) = _sql("SELECT id FROM datasets.operation WHERE fingerprint = %s", kept + ":xlsx")
+    running = rig.runtime.job_store.claim(job_id, submission_count=0)
+    assert running is not None
+
+    _built(rig)
+    v2_jobs.run_file_job(
+        job=running,
+        job_store=rig.runtime.job_store,
+        deps=rig.deps,
+        services=rig.runtime.build_services,
+    )
+
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+    assert version is not None and "xlsx" not in version.files
+    assert _sql(
+        "SELECT id = %s, state, problem->>'code' FROM datasets.operation "
+        "WHERE fingerprint = %s ORDER BY created_at",
+        job_id,
+        kept + ":xlsx",
+    ) == [(True, "failed", "version_expired"), (False, "pending", None)]
+
+
+def test_the_expiry_passes_leave_a_migrated_version_while_v1_references_its_frame(
+    store, tmp_path: Path
+):
+    rig = _rig(store, tmp_path)
+    _, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    _sql("UPDATE datasets.hold SET released_at = now() WHERE version_id = %s", kept)
+    _sql("UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s", kept)
+
+    assert expiry.mark_expired(store) == 0
+    _sql("UPDATE datasets.artifact_reference SET removed_at = now()")
+    assert expiry.mark_expired(store) == 1
+
+    # A v1 reference placed between the passes keeps the version too.
+    _sql("UPDATE datasets.artifact_reference SET removed_at = NULL")
+    _sql(
+        "UPDATE datasets.v2_version SET delete_marked_at = now() - interval '2 days' WHERE id = %s",
+        kept,
+    )
+    deleted = expiry.delete_marked(store, rig.files.pinned)
+    assert (deleted.versions, deleted.objects) == ([], [])
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+    assert version is not None and version.kept_at is not None
+
+
+class _Listing:
+    """An artefact store whose bucket listing holds `names`, for the reconciliation sweep."""
+
+    def __init__(self, names: Collection[str]) -> None:
+        self._names = frozenset(names)
+
+    def list(self, *, tier: Tier) -> frozenset[str]:
+        return self._names
+
+
+def test_the_v1_pinned_object_is_unreferenced_once_its_v1_references_go(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    digest = _sql(
+        "SELECT DISTINCT artifact_digest FROM datasets.artifact_reference "
+        "WHERE content_version = %s",
+        old,
+    )[0][0]
+    _sql("DELETE FROM datasets.artifact_reference")
+
+    def unreferenced() -> frozenset[str]:
+        return sweep_tier(
+            store=store,
+            artifact_store=_Listing({digest}),  # ty: ignore[invalid-argument-type]
+            tier=Tier.pinned,
+            now=datetime.now(UTC),
+        ).unreferenced_pinned_digests
+
+    # The kept version names its own objects under `{cv}/`, so the v1 object is v1's alone.
+    assert unreferenced() == {digest}
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+    assert version is not None
+    assert all(r.object_name.startswith(f"{kept}/") for r in version.files.values())
+
+
+def test_a_takedown_of_a_migrated_version_revokes_its_old_pair(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    buckets = {Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned}
+
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+    assert version is not None
+    digest = _sql(
+        "SELECT DISTINCT artifact_digest FROM datasets.artifact_reference "
+        "WHERE content_version = %s",
+        old,
+    )[0][0]
+
+    outcome = take_down(store, buckets, version_id=kept, reason="licence", withdrawn_by="test")
+
+    assert outcome.withdrawn == [kept]
+    assert outcome.revoked == [v2.PinnedPair(_OLD, old, kept)]
+    assert outcome.deleted == sorted(f"pinned:{r.object_name}" for r in version.files.values())
+    assert rig.files.pinned.names(f"{kept}/") == []
+    assert (rig.files.pinned.root / digest).is_file()
+    assert _sql(
+        "SELECT count(*) FROM datasets.artifact_location WHERE object_name = %s", digest
+    ) == [(1,)]
+    assert _sql("SELECT subject_id, content_version, reason FROM datasets.version_revocation") == [
+        (_OLD, old, "licence")
+    ]
+    rerun = take_down(store, buckets, version_id=kept, reason="licence", withdrawn_by="test")
+    assert (rerun.already, rerun.revoked) == ([kept], [])
+
+
+def test_recover_names_a_revoked_pair_whose_kept_version_is_not_withdrawn(
+    store, tmp_path: Path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    lines: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        upkeep, "emit", lambda event, **fields: lines.append(fields | {"event": event})
+    )
+
+    class _Artifacts:
+        def named_objects(self, tier: Tier) -> DirectoryObjects:
+            return rig.files.pinned if tier is Tier.pinned else rig.files.objects
+
+        def named_copies(self, *, source: Tier, target: Tier) -> DirectoryCopies:
+            return DirectoryCopies(rig.files.objects, rig.files.pinned.root)
+
+    monkeypatch.setattr(upkeep, "LiveArtifactStore", _Artifacts)
+
+    def recover() -> tuple[int, list[dict[str, object]]]:
+        lines.clear()
+        failures = upkeep.run_recover(
+            store=store,
+            artifact_store=_Artifacts(),  # ty: ignore[invalid-argument-type]
+            task_client=FakeTaskClient(),
+            job_store=LiveJobStore(store=store),
+        )
+        return failures, [line for line in lines if line["event"] != "datasets_recovered"]
+
+    assert recover() == (0, [])
+    _sql(
+        "INSERT INTO datasets.version_revocation (subject_id, content_version, reason, "
+        "revoked_at) VALUES (%s, %s, 'licence', now())",
+        _OLD,
+        old,
+    )
+
+    failures, reported = recover()
+
+    assert failures == 1
+    assert [(line["event"], line["versions"], line["pairs"]) for line in reported] == [
+        ("datasets_revoked_pins_unwithdrawn", [kept], [f"{_OLD}@{old}"])
+    ]
+    take_down(
+        store,
+        {Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned},
+        version_id=kept,
+        reason="licence",
+        withdrawn_by="test",
+    )
+    assert recover() == (0, [])
+
+
+def test_a_pin_that_raises_is_counted_as_an_error_and_the_run_goes_on(
+    store, tmp_path: Path, monkeypatch
+):
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    broken = pin_migration.Pin(
+        subject_id="spec_" + "2" * 32,
+        content_version=old,
+        references=(("pin", _PRINCIPAL),),
+    )
+    found = pin_migration.live_pins
+    monkeypatch.setattr(pin_migration, "live_pins", lambda s: [broken, *found(s)])
+    snapshots = LiveSnapshotReader(store=store, facts_stamp=NO_FACTS)
+    read_version = snapshots.read_version
+
+    def raising(subject_id: str, content_version: str):
+        if subject_id == broken.subject_id:
+            raise RuntimeError("the record read failed")
+        return read_version(subject_id, content_version)
+
+    monkeypatch.setattr(snapshots, "read_version", raising)
+
+    migration = migrate_pins(
+        store,
+        snapshots=snapshots,
+        pinned=rig.files.pinned,
+        pinned_writes=rig.files.pinned,
+        copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root),
+        missing_components=lambda ids: [],
+    )
+
+    assert _counts(migration) == {"error": 1, "migrated": 1}
+    assert migration.failed == 1
+    assert [(s.subject_id, s.outcome) for s in migration.skipped] == [
+        (broken.subject_id, Outcome.ERROR)
+    ]
+    with store.transaction() as tx:
+        assert v2.get_version(tx, kept) is not None
+
+
+def test_an_unpin_through_the_old_id_ends_the_hold_on_the_kept_version(store, tmp_path: Path):
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    _migrate(store, rig)
+    frames = LiveFrameStore(
+        snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
+        artifacts=None,  # ty: ignore[invalid-argument-type]
+        graph=None,
+        reference_writer=LiveArtifactReferenceWriter(store=store),
+        allowances=None,
+        keeping=KeepingDeps(
+            store=store,
+            copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root),
+            objects={Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned},
+        ),
+    )
+
+    frames.release_pin(
+        frame_ref=FrameRef(spec_id=_OLD, content_version=old), component_id=_COMPONENT
+    )
+
+    with store.transaction() as tx:
+        holds = v2.live_holds(tx, kept)
+    assert [(h.holder_kind, h.holder_id) for h in holds] == [("pin", _PRINCIPAL)]
+    assert _sql(
+        "SELECT reference_kind FROM datasets.artifact_reference "
+        "WHERE content_version = %s AND removed_at IS NULL",
+        old,
+    ) == [("pin",)]

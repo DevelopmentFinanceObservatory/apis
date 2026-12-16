@@ -547,6 +547,19 @@ def preview_facts(
     return preview
 
 
+def warning_facts(manifest: Manifest) -> list[dict[str, object]]:
+    """v1's warnings, each with its code, the contract's severity and its message as
+    `detail`."""
+    return [
+        {
+            "code": warning.code,
+            "severity": _SEVERITIES.get(warning.severity, "warn"),
+            "detail": warning.message,
+        }
+        for warning in manifest.warnings
+    ]
+
+
 def files_facts(files: Mapping[FileFormat, RecordedFile]) -> dict[str, object]:
     """Each file's size and SHA-256, without a link: a route adds it at read time."""
     return {
@@ -594,14 +607,7 @@ def version_facts(
         manifest, release=release, sources=sources, dependencies=dependencies
     )
     if manifest.warnings:
-        facts["warnings"] = [
-            {
-                "code": warning.code,
-                "severity": _SEVERITIES.get(warning.severity, "warn"),
-                "detail": warning.message,
-            }
-            for warning in manifest.warnings
-        ]
+        facts["warnings"] = warning_facts(manifest)
     resolved = resolved_period_facts(dependencies, fields=fields)
     if resolved is not None:
         facts["resolved_periods"] = resolved
@@ -617,11 +623,15 @@ __all__ = [
     "Described",
     "EntityFields",
     "change_facts",
+    "citation_facts",
+    "coverage_facts",
     "describe_build",
+    "dimension_facts",
     "frame_refs",
     "preview_rows",
     "read_entity_fields",
     "role_columns",
     "series_entries",
     "version_facts",
+    "warning_facts",
 ]

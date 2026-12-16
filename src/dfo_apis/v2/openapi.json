@@ -1790,6 +1790,7 @@
      "versions"
     ],
     "summary": "Route 11. Files by format, or a paged JSON preview",
+    "description": "A format the version cannot make answers 404 not_found, with a detail naming the formats it can. The xlsx and the bundle are written from the csv, so a version with no csv makes neither. A version kept from a pinned frame has its parquet alone, so a request with no format, which asks for the csv, answers 404 not_found too.",
     "x-route": 11,
     "x-cache-class": [
      {

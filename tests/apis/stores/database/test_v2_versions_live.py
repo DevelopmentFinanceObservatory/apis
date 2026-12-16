@@ -406,3 +406,28 @@ def test_id_map_refuses_a_kind_its_ids_do_not_fit(store):
         v2.insert_id_mapping(
             tx, v2.IdMapping(old_id=_cv(1), new_id=_DATASET, kind="pinned_cv", support="single")
         )
+
+
+@pytest.mark.parametrize(
+    "recorded",
+    [("parquet",), ("parquet", "csv"), ("parquet", "csv", "xlsx", "bundle")],
+    ids=["parquet", "parquet-csv", "every-file"],
+)
+def test_can_make_sql_answers_as_can_make(store, recorded: tuple[v2.FileFormat, ...]):
+    files = {kind: {"object": kind, "bytes": 1, "sha256": "0"} for kind in recorded}
+    formats: tuple[v2.FileFormat, ...] = ("parquet", "csv", "xlsx", "bundle")
+    with store.transaction() as tx:
+        made = {
+            kind: tx.fetch_one(
+                f"SELECT {v2.can_make_sql('t.files', 't.format')} AS made "
+                "FROM (SELECT %s::jsonb AS files, %s::text AS format) AS t",
+                (files, kind),
+            )
+            for kind in formats
+        }
+    assert {kind: row and row["made"] for kind, row in made.items()} == {
+        kind: v2.can_make(files, kind) for kind in formats
+    }
+    assert [kind for kind in formats if v2.can_make(files, kind)] == (
+        ["parquet"] if recorded == ("parquet",) else list(formats)
+    )

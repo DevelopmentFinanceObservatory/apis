@@ -31,9 +31,12 @@ Search memo rows across versions. Only the count is logged. The daily
 withdraws the v2 version and every version derived from it, recursively, with `replaced_by` on
 the named version alone, marks stale each dataset whose latest version it withdrew, and deletes
 the versions' objects from both buckets (`dfo_apis.datasets.serving.builds.takedown`), every
-object under each version's `{cv}/` prefix. It ends the versions' unkept `hold` rows. It
+object under each version's `{cv}/` prefix. It ends the versions' unkept `hold` rows. For a
+version `admin migrate-pins` kept from a frame v1 pinned, it also writes the v1 revocation of
+the old pair, in the transaction that writes the withdrawal. It
 writes one `datasets_version_taken_down` line listing the versions it withdrew, those withdrawn
-before and the datasets it marked stale, with the count of objects deleted, and exits 1 when a
+before, the datasets it marked stale and the v1 pairs it revoked, with the count of objects
+deleted, and exits 1 when a
 delete failed, which a second run retries. A second run of the same `cv_` and `--replaced-by`
 writes no row and deletes only objects that landed under the prefixes since the first. A run
 for a withdrawn `cv_` whose version row is gone deletes the objects under its prefix and
@@ -71,6 +74,24 @@ version 1 definition to import, so its mapping is written with kind `ops` only o
 registry records the target at identity version 2, and is refused as `source_missing` before
 that.
 
+`admin migrate-pins [--dry-run]` runs by hand, once, when Presentation switches to v2 ids,
+after `admin load-id-map` and with identity version 2 on. It keeps each version record with live `pin` or `presentation_draft` references as a v2
+version (`dfo_apis.maintenance.pin_migration`): it writes the canonical Parquet and the CSV of
+the pinned rows to the pinned bucket under `{cv}/kept/`, then in one transaction per pin the
+version row kept in place with a file job for its xlsx and its bundle, a `hold` row for the
+principal or component that made each pin, and an id map row of kind `pinned_cv` from the old
+`cv_` to the kept one, which `/v2` answers with a `308`. The kept `cv_` is the one a v2 build of
+the same rows mints, and the pinned rows must hash to the old `cv_`. A pin it cannot keep that
+way writes nothing and goes on one `datasets_pin_unmigrated` `WARNING` line with its outcome and
+evidence, and a pin whose migration raises is logged and counted as `error` while the run goes
+on. It writes one `datasets_pins_migrated` line with the count of each outcome, and exits 1
+when a keep failed or a pin raised. `--dry-run` writes nothing and counts the same outcomes. A
+rerun writes nothing for a pin already migrated. A Presentation component's v1 release of a pin
+after the run ends its `hold` row on the kept version too. While a live v1 reference names the
+old pair's canonical frame, `age-operations` does not mark the kept version for deletion. It
+reads the two bucket settings, the
+runtime database settings and Presentation's database settings.
+
 `recover` finishes the keeps of v2 versions (`dfo_apis.datasets.serving.builds.keeping`): each
 version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no `kept_at` has
 its files copied to the pinned bucket and `kept_at` set, up to `keeping.RECOVER_BATCH` versions a
@@ -92,9 +113,12 @@ inserted file jobs. It then lists each withdrawn version's `{cv}/` prefix in bot
 upload or copy that was in flight when a takedown committed lands there after the takedown
 deleted the prefix. Each object it finds goes on one `datasets_withdrawn_objects_found` `ERROR`
 line with its version, and a rerun of `admin takedown` for that version deletes it, with or
-without its version row. It exits 1
-when a keep failed again, a job's task create failed, or the check found an object or failed to
-list a prefix. dfo-infra's Cloud Scheduler runs it every five minutes
+without its version row. Last, it reads each v1 revocation of a pair `admin migrate-pins` kept
+as a v2 version that has no withdrawal, and names each such version and its pairs on one
+`datasets_revoked_pins_unwithdrawn` `ERROR` line: an `admin takedown` of the version withdraws
+it. It exits 1
+when a keep failed again, a job's task create failed, the check found an object or failed to
+list a prefix, or a revoked pair's version has no withdrawal. dfo-infra's Cloud Scheduler runs it every five minutes
 (`dispatch.RECOVER_PERIOD`) once `datasets_recover_schedule_enabled` is on.
 
 `age-operations` runs daily. It first fails every abandoned row of `datasets.operation`
@@ -833,6 +857,7 @@ from dfo_apis.maintenance.frame_facts_backfills import (
     backfill_party_kind_coverage,
     backfill_reporters_combined,
 )
+from dfo_apis.maintenance.pin_migration import migrate_pins_command
 from dfo_apis.maintenance.recipes.golden import DEFAULT_MAX_BYTES
 from dfo_apis.maintenance.recipes.restore import (
     accept_flag,
@@ -891,7 +916,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="fail abandoned operations and delete done and failed ones past their retention",
     ).set_defaults(run=age_operations)
     admin = tasks.add_parser(
-        "admin", help="maintain the Search memo and the id map, and take versions down"
+        "admin",
+        help="maintain the Search memo and the id map, migrate pins, and take versions down",
     )
     admin_tasks = admin.add_subparsers(required=True)
     purge = admin_tasks.add_parser("purge", help="remove stored answers and readings")
@@ -919,6 +945,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     load_id_map.add_argument("report", type=Path, metavar="pilot-report.json")
     load_id_map.add_argument("snapshot", type=Path, metavar="snapshot.json")
     load_id_map.set_defaults(run=load_id_map_command)
+    migrate_pins = admin_tasks.add_parser(
+        "migrate-pins",
+        help="keep every live pin as a v2 version in place, with a hold and an id map row; "
+        "run once, when Presentation switches to v2 ids",
+    )
+    migrate_pins.add_argument("--dry-run", action="store_true")
+    migrate_pins.set_defaults(run=migrate_pins_command)
     frame1 = tasks.add_parser(
         "backfill-frame1",
         help="link a canonical frame for every version a frame1 copy could serve once its "

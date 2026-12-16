@@ -9,10 +9,17 @@ decodes at most two small groups. The CSV has the same columns in the same order
 its text, then the enrichment columns of every role in column order (`enriched_chunks`):
 `<role>_label`, `<role>_code` and, for a role on a flow axis, `<role>_party_kind`. Each file's
 size and SHA-256 come from the bytes written.
+
+A version `admin migrate-pins` keeps from a frame v1 pinned has the same two files, written by
+the same writers from the pinned rows under `{cv}/kept/` (`kept_prefix`, `encode_version_files`)
+in the pinned bucket. It reads no graph and no code index, so its CSV's enrichment columns are
+empty, as a build's are after a failed label read.
 """
 
 from __future__ import annotations
 
+import hashlib
+import io
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 
@@ -25,6 +32,7 @@ from dfo_data_tools.materialise.frames.statistics import FIXED_COLUMNS
 from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
     Rendering,
+    Sink,
     WrittenArtifact,
     write_canonical_frame,
     write_csv,
@@ -37,6 +45,8 @@ PARQUET_FILE = "canonical.parquet"
 PARQUET_ROW_GROUP_ROWS = 10_000
 """Rows in each row group of a v2 build's canonical Parquet but the last."""
 CSV_FILE = "data.csv"
+KEPT_DIRECTORY = "kept"
+"""The directory under a version's `cv_` that holds the files `admin migrate-pins` writes."""
 
 
 LABEL_FIELD = "label"
@@ -47,16 +57,22 @@ CODE_FIELD = "code"
 class CsvEnrichment:
     """What the CSV's enrichment columns read: the graph fields of each node the frame names
     (`facts.read_entity_fields`) and the code index, whose code rows give a code's
-    publisher code and whose party rows give a party's kind."""
+    publisher code and whose party rows give a party's kind. With no code index a code is a
+    node's ISO3 code alone and no party has a kind."""
 
     fields: Mapping[str, Mapping[str, str]]
-    code_index: CodeIndex
+    code_index: CodeIndex | None
+
+
+NO_ENRICHMENT = CsvEnrichment(fields={}, code_index=None)
+"""The enrichment of a CSV written with no graph read and no code index: every enrichment cell
+is empty but a node's ISO3 code, which no field gives either."""
 
 
 def standard_code(ref: str, enrichment: CsvEnrichment) -> str | None:
     """The standard code of the node `ref`: the publisher's code of a code the code index
     lists, such as a DAC purpose code, else the node's ISO3 code, else `None`."""
-    row = enrichment.code_index.code_by_dcid(ref)
+    row = None if enrichment.code_index is None else enrichment.code_index.code_by_dcid(ref)
     if row is not None and row.code:
         return row.code
     return enrichment.fields.get(ref, {}).get("iso3")
@@ -88,7 +104,7 @@ def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Itera
             chunk,
             requests=requests,
             lookup=lookup,
-            parties=enrichment.code_index.parties,
+            parties={} if enrichment.code_index is None else enrichment.code_index.parties,
         )
         yield table
 
@@ -96,6 +112,49 @@ def enriched_chunks(chunks: Iterator[Frame], enrichment: CsvEnrichment) -> Itera
 def attempt_prefix(*, version_id: str, job_id: str, attempt: int) -> str:
     """The object-name prefix every file of one build attempt shares."""
     return f"{version_id}/{job_id}.{attempt}/"
+
+
+def kept_prefix(version_id: str) -> str:
+    """The object-name prefix of the files `admin migrate-pins` writes for a version."""
+    return f"{version_id}/{KEPT_DIRECTORY}/"
+
+
+def _write_parquet(frame_chunks: Iterator[Frame], sink: Sink) -> WrittenArtifact:
+    return write_canonical_frame(frame_chunks, sink=sink, row_group_rows=PARQUET_ROW_GROUP_ROWS)
+
+
+def _write_csv(
+    frame_chunks: Iterator[Frame], enrichment: CsvEnrichment, sink: Sink
+) -> WrittenArtifact:
+    return write_csv(enriched_chunks(frame_chunks, enrichment), rendering=Rendering(), sink=sink)
+
+
+def encode_version_files(
+    frame_chunks: Callable[[], Iterator[Frame]], *, enrichment: CsvEnrichment
+) -> dict[FileFormat, bytes]:
+    """The canonical Parquet and the CSV of the frame `frame_chunks` yields, in memory, as
+    `write_version_files` writes them."""
+    parquet, csv = io.BytesIO(), io.BytesIO()
+    _write_parquet(frame_chunks(), parquet)
+    _write_csv(frame_chunks(), enrichment, csv)
+    return {"parquet": parquet.getvalue(), "csv": csv.getvalue()}
+
+
+def recorded_file(object_name: str, data: bytes) -> RecordedFile:
+    """The record of the object `object_name` containing `data`."""
+    return RecordedFile(
+        object_name=object_name, bytes=len(data), sha256=hashlib.sha256(data).hexdigest()
+    )
+
+
+FILE_NAMES: Mapping[FileFormat, str] = {"parquet": PARQUET_FILE, "csv": CSV_FILE}
+"""The file name of each file a build writes, under its prefix."""
+
+MEDIA_TYPES: Mapping[FileFormat, str] = {
+    "parquet": CANONICAL_FRAME_MEDIA_TYPE,
+    "csv": "text/csv",
+}
+"""The media type each file a build writes is stored with."""
 
 
 def write_version_files(
@@ -115,18 +174,14 @@ def write_version_files(
     prefix = attempt_prefix(version_id=version_id, job_id=job_id, attempt=attempt)
     files: dict[FileFormat, RecordedFile] = {}
     name = prefix + PARQUET_FILE
-    with objects.create(name, content_type=CANONICAL_FRAME_MEDIA_TYPE) as sink:
-        written = write_canonical_frame(
-            frame_chunks(), sink=sink, row_group_rows=PARQUET_ROW_GROUP_ROWS
-        )
+    with objects.create(name, content_type=MEDIA_TYPES["parquet"]) as sink:
+        written = _write_parquet(frame_chunks(), sink)
     files["parquet"] = _recorded(name, written)
     if progress is not None:
         progress.raise_if_cancelled()
     name = prefix + CSV_FILE
-    with objects.create(name, content_type="text/csv") as sink:
-        written = write_csv(
-            enriched_chunks(frame_chunks(), enrichment), rendering=Rendering(), sink=sink
-        )
+    with objects.create(name, content_type=MEDIA_TYPES["csv"]) as sink:
+        written = _write_csv(frame_chunks(), enrichment, sink)
     files["csv"] = _recorded(name, written)
     return files
 
@@ -141,10 +196,17 @@ def _recorded(object_name: str, written: WrittenArtifact) -> RecordedFile:
 
 __all__ = [
     "CSV_FILE",
+    "FILE_NAMES",
+    "KEPT_DIRECTORY",
+    "MEDIA_TYPES",
+    "NO_ENRICHMENT",
     "PARQUET_FILE",
     "CsvEnrichment",
     "attempt_prefix",
+    "encode_version_files",
     "enriched_chunks",
+    "kept_prefix",
+    "recorded_file",
     "standard_code",
     "write_version_files",
 ]

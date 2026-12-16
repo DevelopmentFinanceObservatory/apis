@@ -363,6 +363,8 @@ def _to_sqlite(sql: str) -> str:
     sql = _JSONB_SET.sub(r"json_set(\1, '$.\2', json(%s))", sql)
     sql = _JSONB_TYPEOF.sub(r"json_type(\1)", sql)
     sql = _JSONB_CONTAINS.sub(r"jsonb_contains(\1, %s)", sql)
+    # SQLite's `json_each` yields the same `key` and `value` columns as `jsonb_each`.
+    sql = sql.replace("jsonb_each(", "json_each(")
     # A JSONB comparison compares values; `json` minifies both texts alike.
     head, where, condition = sql.partition(" WHERE ")
     sql = head + where + _JSONB_EQUALS.sub(r"json(\1) = json(%s)", condition)
