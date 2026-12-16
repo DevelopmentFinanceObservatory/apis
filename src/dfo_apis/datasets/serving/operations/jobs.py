@@ -939,7 +939,7 @@ class LiveJobStore:
         `OperationBacklogFull` when the live rows reach the backlog cap and `CallerQueueFull`
         when `caller` already has `CALLER_QUEUED_MAX` queued jobs. A key whose last job
         failed out of memory within `OOM_REPEAT_WINDOW` returns that job. A new row stores
-        `options`; a joined one keeps its own."""
+        `options`. A joined row keeps the `options` it has."""
         fingerprint = job_fingerprint(kind=kind, dataset=dataset, mode=mode, build_rule=build_rule)
 
         # `_guarded` wraps every exception but `OperationBacklogFull`, so the caller cap's
