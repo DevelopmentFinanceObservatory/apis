@@ -1,0 +1,79 @@
+"""Doubles of route 4's stores: the definition rows it writes and the spend ledger it reserves
+from. Their live stores are tested in `tests/apis/stores/database/test_definition_rows_live.py`
+and `tests/apis/v2/limits/test_ledger_live.py`."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from datetime import date
+from typing import Any
+
+from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.v2.callers import V2Caller
+from dfo_apis.v2.limits.ledger import Reservation, Share
+
+
+class Definitions:
+    """A Datasets store double for route 4's definition rows: each transaction records the
+    rows its one statement writes, by id, and the transaction numbered `fail_on` (from 0)
+    fails as a store fault."""
+
+    def __init__(self, fail_on: int | None = None) -> None:
+        self.calls: list[list[str]] = []
+        self.rows: dict[str, dict[str, Any]] = {}
+        self.fail_on = fail_on
+
+    @contextmanager
+    def transaction(self) -> Iterator[Definitions]:
+        yield self
+
+    def execute(self, sql: str, params: Sequence[object]) -> None:
+        assert "INSERT INTO datasets.memo" in sql
+        if len(self.calls) == self.fail_on:
+            self.calls.append([])
+            raise PoolTimeoutError("pool timed out")
+        payloads = json.loads(str(params[1]))
+        self.calls.append(sorted(payloads))
+        self.rows |= payloads
+
+    @property
+    def written(self) -> set[str]:
+        return {spec_id for call in self.calls for spec_id in call}
+
+
+class Ledger:
+    """A `SpendLedger` double that grants every reservation in full, or refuses with
+    `refusal`. It records the parts each reservation counts in `reserved_parts`, the answer
+    counts made without one in `counted`, and the other daily counts by class in `daily`."""
+
+    def __init__(self, refusal: Exception | None = None) -> None:
+        self.refusal = refusal
+        self.reserved = 0
+        self.reserved_parts: list[int] = []
+        self.counted: list[int] = []
+        self.daily: dict[str, int] = {}
+
+    def reserve(
+        self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, **_: object
+    ) -> Reservation:
+        if self.refusal is not None:
+            raise self.refusal
+        self.reserved += 1
+        if parts:
+            self.reserved_parts.append(parts)
+        return Reservation(
+            share=Share.OTHER, day=date(2026, 12, 14), hour=None, amount_micros=max_cost_micros
+        )
+
+    def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
+        pass
+
+    def count(
+        self, caller: V2Caller, amount: int, *, metered_class: str = "answer", **_: object
+    ) -> None:
+        if metered_class == "answer":
+            self.counted.append(amount)
+        else:
+            self.daily[metered_class] = self.daily.get(metered_class, 0) + amount
