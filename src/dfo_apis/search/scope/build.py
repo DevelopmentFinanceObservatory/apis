@@ -53,7 +53,7 @@ class PartTables:
 
     @property
     def held(self) -> tuple[HeldEntry, ...]:
-        """The option `base` holds on each axis (`AxisTable.held`), as held entries."""
+        """The option `base` has on each axis (`AxisTable.held`), as `HeldEntry` values."""
         return tuple(HeldEntry(axis, table.held) for axis, table in self.tables.items())
 
 
@@ -124,11 +124,11 @@ def build_part_scope(
     scope's base is the identity the answer serves.
     A composite asking for the latest year compiles to the one year its tables both cover
     (`provider.elect_latest_window`), while the base keeps the `latest` window. `held` are
-    the options a stored `base` holds (`PartTables.held`), which compile ranks below every
-    entry and above defaults (`compile.HeldEntry`): a stored dataset compiled with its held
-    entries alone compiles to itself, and one that conflicts with an entry moves as a
+    the options a stored `base` has (`PartTables.held`), which compile ranks below every
+    entry and above defaults (`compile.HeldEntry`): a stored dataset compiled with its stored
+    options alone compiles to itself, and one that conflicts with an entry moves as a
     default does. With `stored`, `base` is a stored dataset, which elects no year while its
-    source stays the one it holds, so a stored `latest` composite compiles to itself, and
+    source stays the one it has, so a stored `latest` composite compiles to itself, and
     elects one only where its entries switch it onto another source, such as a composite,
     whose mint refuses a `latest` window. A posted base elects one whenever it compiles to a
     `latest` composite, since a version 1 resubmit posts the scope's `latest` base.

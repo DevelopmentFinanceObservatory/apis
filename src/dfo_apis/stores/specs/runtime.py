@@ -53,7 +53,7 @@ TAXONOMY_FILES = ("cutover.json.gz", "working.json.gz")
 def load_rules(directory: Path) -> IdentityRules:
     cutover, current = (gzip.decompress((directory / name).read_bytes()) for name in TAXONOMY_FILES)
     baseline = Taxonomy.model_validate_json(cutover)
-    # Until the working taxonomy first grows, both files hold the same bytes.
+    # Until the working taxonomy first grows, both files contain the same bytes.
     working = baseline if current == cutover else Taxonomy.model_validate_json(current)
     aliases = TypeAdapter(dict[str, str]).validate_json((directory / "aliases.json").read_bytes())
     return IdentityRules(baseline=baseline, working=working, aliases=aliases)
@@ -111,7 +111,7 @@ def legacy_member_document(document: Mapping[str, Any]) -> Mapping[str, Any]:
 def import_search_query(document: Mapping[str, Any], *, sources: Collection[str] = ()) -> dict:
     """Translate the legacy query behind a fresh read, never a saved definition.
 
-    The family is the one holding the variables the query reads (`select_family`):
+    The family is the one that has the variables the query reads (`select_family`):
     `sources` names the datasets the read took them from, where the caller knows them.
     Each property of that family the query omits is written `absent`, and each it leaves
     unbound stays unbound."""

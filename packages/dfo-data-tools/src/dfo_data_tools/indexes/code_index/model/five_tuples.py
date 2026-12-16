@@ -171,7 +171,7 @@ class IndexFamily:
     and separate families when they do not: the CRS and DAC1 both publish ODA disbursements,
     under `crs*` and `dac1AidType` codes, and so are two families. The rows no declared
     dataset publishes, those of undeclared provenances (base Data Commons) and those with no
-    provenance (UN System Data Commons series), form one family of the five-tuple whose
+    provenance (UN System Data Commons indicators), form one family of the five-tuple whose
     properties are the union over those rows, so each such variable sits in one family. A
     family is what an election elects among
     (`dfo_data_tools.indexes.code_index.views.members.elect_dataset`), what a Search shape is

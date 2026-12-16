@@ -59,9 +59,9 @@ EntryOrigin = Annotated[TextOrigin | ChoiceOrigin, Field(discriminator="kind")]
 
 
 class Entry(StrictModel):
-    """One explicit or carried scope entry: an option the user asked for on one axis. An
-    explicit entry states its origin. A carried entry may omit it, since compile weighs a
-    carried entry by its axis, option and concept alone."""
+    """One explicit or inherited scope entry: an option the user asked for on one axis. An
+    explicit entry states its origin. An inherited entry may omit it, since compile weighs a
+    inherited entry by its axis, option and concept alone."""
 
     axis: ScopeAxis = Field(description="the axis the entry settles")
     option_id: OptionId = Field(description="the option asked for; its prefix is `axis`")

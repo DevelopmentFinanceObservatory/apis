@@ -52,13 +52,13 @@ def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:
     """The version 2 draft of `ref`'s legacy definition, placed in one family of the frozen
     taxonomy `frozen`, with each property of that family the definition omits written absent.
 
-    The family is the one holding the variables the definition reads (`select_family`): a
+    The family is the one that has the variables the definition reads (`select_family`): a
     provenance it binds keeps the families publishing it; among several admitting families,
-    a slot, bound or unbound, that only one of their schemas holds names that family, as a
+    a slot, bound or unbound, that only one of their schemas has names that family, as a
     version 1 source row states each property of the dataset it reads; with no such slot,
-    an opt-in family is left out beside another. A definition no single family holds,
+    an opt-in family is left out beside another. A definition no single family has,
     because its slots name several or its variables fall in several families or in none, is
-    held as `placement_error` and placed in no default family."""
+    set aside as `placement_error` and placed in no default family."""
     if ref.definition is None or identity.spec_id_from_value(ref.definition) != ref.spec_id:
         raise Held("placement_error")
     doc = project_v1(ref.definition, rules)
@@ -110,7 +110,7 @@ def import_publishable(ref: Reference, frozen: Taxonomy, aliases: dict[str, str]
     (`import_base`), when they can be published.
 
     Raises:
-        Held: `pinned_variable` for a definition pinned to one variable, `no_family` for one
+        `Held`: `pinned_variable` for a definition pinned to one variable, `no_family` for one
             whose shape has no family in `frozen`, and `placement_error` from `import_v1`.
     """
     data = import_base(ref, frozen, frozen, aliases)
