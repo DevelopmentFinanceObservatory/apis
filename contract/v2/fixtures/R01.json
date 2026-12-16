@@ -1516,7 +1516,115 @@
        "to": 2023
       }
      }
-    ]
+    ],
+    "currency": [
+     {
+      "id": "EUR",
+      "label": "euros",
+      "current": {
+       "coverage": {
+        "from": 2022,
+        "to": 2022
+       },
+       "edit": {
+        "base": "spec_66cf5513b37462be52e7fe7b1791b7a6",
+        "set": {
+         "unit": {
+          "currency": "EUR",
+          "prices": "current"
+         }
+        }
+       },
+       "active": false
+      }
+     },
+     {
+      "id": "USD",
+      "label": "US dollars",
+      "current": {
+       "coverage": {
+        "from": 2022,
+        "to": 2022
+       },
+       "edit": {
+        "base": "spec_66cf5513b37462be52e7fe7b1791b7a6",
+        "set": {
+         "unit": {
+          "currency": "USD",
+          "prices": "current"
+         }
+        }
+       },
+       "active": true
+      }
+     }
+    ],
+    "base_year": {
+     "EUR": [
+      {
+       "id": "2021",
+       "label": "2021",
+       "active": false,
+       "edit": {
+        "base": "spec_66cf5513b37462be52e7fe7b1791b7a6",
+        "set": {
+         "unit": {
+          "currency": "EUR",
+          "prices": "constant",
+          "base_year": 2021
+         }
+        }
+       }
+      },
+      {
+       "id": "2022",
+       "label": "2022",
+       "active": false,
+       "edit": {
+        "base": "spec_66cf5513b37462be52e7fe7b1791b7a6",
+        "set": {
+         "unit": {
+          "currency": "EUR",
+          "prices": "constant",
+          "base_year": 2022
+         }
+        }
+       }
+      }
+     ],
+     "USD": [
+      {
+       "id": "2021",
+       "label": "2021",
+       "active": false,
+       "edit": {
+        "base": "spec_66cf5513b37462be52e7fe7b1791b7a6",
+        "set": {
+         "unit": {
+          "currency": "USD",
+          "prices": "constant",
+          "base_year": 2021
+         }
+        }
+       }
+      },
+      {
+       "id": "2022",
+       "label": "2022",
+       "active": false,
+       "edit": {
+        "base": "spec_66cf5513b37462be52e7fe7b1791b7a6",
+        "set": {
+         "unit": {
+          "currency": "USD",
+          "prices": "constant",
+          "base_year": 2022
+         }
+        }
+       }
+      }
+     ]
+    }
    }
   },
   "spec_041ab86fbaaa651aba7ce051f1b5d2af": {

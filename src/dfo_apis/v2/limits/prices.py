@@ -4,15 +4,14 @@ Spend is counted in integer micro-USD. A price per million tokens in US dollars 
 per token in micro-USD, so a call's cost is its tokens times the prices, plus the per-call
 fee, rounded up to a whole micro-USD.
 
-A row bounds a call's cost one of two ways. A `TokenPrice` row prices the call's bounded input
-and the model's output-token limit, which the client sends with the call, so the provider stops
-the answer there. Every Gemini generate_content call is sent with that limit as its
-`max_output_tokens`, which covers thinking and answer together
-(`dfo_apis.search.runtime.clients.llm`). A client that does not send a cap can use a `TokenPrice` row
-only when the row bills no output, as the Gemini Decisions API's does. A `FlatPrice` row
-reserves a fixed amount per call, for a model whose output no client can cap. Both settle a call
-to its reported tokens at the row's prices, and a settlement above the reservation is recorded
-as it is and logged as an overshoot (`dfo_apis.v2.limits.spend`).
+Every row bounds a call's cost by construction: its input is bounded, and its output is either
+capped by the client or not billed. A Gemini generate_content call is sent with the row's
+output-token limit as its `max_output_tokens`, which covers thinking and answer together
+(`dfo_apis.search.runtime.clients.llm`), so the provider stops the answer there. A client that
+sends no cap can use a row only when the row bills no output, as the Gemini Decisions API's
+and Jev's do. A call settles to its reported tokens at the row's prices. The ledger charges a
+settlement at most its reservation, so no settlement passes a ceiling, and a cost above the
+reservation is logged as an overshoot, a broken bound (`dfo_apis.v2.limits.spend`).
 """
 
 from __future__ import annotations
@@ -49,44 +48,20 @@ class TokenPrice:
         return self.output_usd_per_million > 0
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class FlatPrice:
-    """A model reserved at `reserve_usd` per call, and settled at its reported tokens at the
-    per-token prices plus `call_usd` (module docstring). `assumed` as on `TokenPrice`."""
+# Jev's documented list price: US$0.042 per million input tokens, output free, no call fee
+# (docs.typesafe.ai/models, "Current models"). The rows bill no output, so the client sends
+# no cap, and each request reserves Jev's documented per-request maximum input
+# (`jev_split.JEV_REQUEST_TOKENS`).
+_JEV = TokenPrice(
+    input_usd_per_million=Decimal("0.042"),
+    output_usd_per_million=Decimal(0),
+    max_output_tokens=0,
+    assumed=False,
+)
 
-    reserve_usd: Decimal
-    input_usd_per_million: Decimal
-    output_usd_per_million: Decimal
-    call_usd: Decimal = Decimal(0)
-    assumed: bool
-
-
-type ModelPrice = TokenPrice | FlatPrice
-
-_JEV_INPUT_USD_PER_MILLION = Decimal("0.10")
-_JEV_OUTPUT_USD_PER_MILLION = Decimal("0.40")
-_JEV_CALL_USD = Decimal("0.0001")
-# The p99.9 Jev request below at Jev's per-token prices, plus the per-call fee:
-# 94,684 x 0.10 + 21,812 x 0.40 micro-USD + 100 micro-USD = US$0.0182932.
-_JEV_RESERVE_USD = (
-    94_684 * _JEV_INPUT_USD_PER_MILLION + 21_812 * _JEV_OUTPUT_USD_PER_MILLION
-) / MICROS_PER_USD + _JEV_CALL_USD
-
-
-def _jev_price() -> FlatPrice:
-    return FlatPrice(
-        reserve_usd=_JEV_RESERVE_USD,
-        input_usd_per_million=_JEV_INPUT_USD_PER_MILLION,
-        output_usd_per_million=_JEV_OUTPUT_USD_PER_MILLION,
-        call_usd=_JEV_CALL_USD,
-        assumed=True,
-    )
-
-
-# Every row is an estimate. No price is on record for gemini-3.5-flash-lite, so the Gemini rows
-# take Gemini 2.5 Flash-Lite's list prices (US$0.10 input and US$0.40 output per million tokens).
-# Jev, TypeSafe's System One model, is priced per token like the others, with a per-call fee on top.
-PRICES: dict[str, ModelPrice] = {
+# The Gemini rows are estimates. No price is on record for gemini-3.5-flash-lite, so they take
+# Gemini 2.5 Flash-Lite's list prices (US$0.10 input and US$0.40 output per million tokens).
+PRICES: dict[str, TokenPrice] = {
     # `SearchSettings.engine_model`. The bank's largest finished answers in candidate tokens,
     # over 3,386 calls, by stage: bind 2,044, extract 249, exclusion_read 155, stated_words
     # 112, quantity 35. One more bind answer looped to 65,519 tokens, the model's limit;
@@ -108,16 +83,9 @@ PRICES: dict[str, ModelPrice] = {
         max_output_tokens=0,
         assumed=True,
     ),
-    # `SearchSettings.jev_model`. Jev has no output-token cap, so each call reserves a flat
-    # US$0.0182932: the p99.9 of the Jev tokens one search request used, at Jev's per-token
-    # prices plus the fee. The numbers are per-request sums over the 6,043 requests with Jev
-    # usage in 25 recorded e2e runs, so the row over-reserves a single call:
-    #
-    #   Jev tokens per request   p50     p99      p99.9    max
-    #   input                    8,189   60,357   94,684   97,907
-    #   output                   1,824   13,480   21,812   22,694
-    "jev-1.13.0": _jev_price(),
-    "jev-1.14.0": _jev_price(),
+    # `SearchSettings.jev_model`, at the documented price above.
+    "jev-1.13.0": _JEV,
+    "jev-1.14.0": _JEV,
 }
 
 
@@ -136,7 +104,7 @@ def check_priced(models: Iterable[str]) -> None:
         raise UnpricedModel(f"no price for configured models {missing!r}; add rows to PRICES")
 
 
-def price_of(model: str) -> ModelPrice:
+def price_of(model: str) -> TokenPrice:
     """The price table's row for `model`.
 
     Raises:
@@ -148,7 +116,7 @@ def price_of(model: str) -> ModelPrice:
         raise UnpricedModel(f"no price for model {model!r}") from None
 
 
-def cost_micros(price: ModelPrice, *, input_tokens: int, output_tokens: int, calls: int = 1) -> int:
+def cost_micros(price: TokenPrice, *, input_tokens: int, output_tokens: int, calls: int = 1) -> int:
     """What `calls` calls cost in micro-USD, with `input_tokens` and `output_tokens` summed over
     them, rounded up to a whole micro-USD."""
     usd_micros = (
@@ -159,12 +127,9 @@ def cost_micros(price: ModelPrice, *, input_tokens: int, output_tokens: int, cal
     return math.ceil(usd_micros)
 
 
-def max_cost_micros(price: ModelPrice, *, input_tokens: int, calls: int = 1) -> int:
-    """The most `calls` calls can cost in micro-USD: for a `TokenPrice` row, each with at most
-    `input_tokens` of input and the model's output-token limit; for a `FlatPrice` row, its
-    reservation per call."""
-    if isinstance(price, FlatPrice):
-        return calls * math.ceil(price.reserve_usd * MICROS_PER_USD)
+def max_cost_micros(price: TokenPrice, *, input_tokens: int, calls: int = 1) -> int:
+    """The most `calls` calls can cost in micro-USD, each with at most `input_tokens` of input
+    and the row's output-token limit."""
     return cost_micros(
         price,
         input_tokens=calls * input_tokens,

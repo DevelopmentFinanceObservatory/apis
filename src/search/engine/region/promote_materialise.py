@@ -43,6 +43,7 @@ from search.engine.region.resubmit_request import (
     _facet_filter_from_bindings,
     _requested_window_for_id,
     _source_dcids_from_facets_provenance,
+    payload_definition_plan,
 )
 from search.engine.region.result import RegionResult
 from search.engine.region.unrealisable import unbind_posted
@@ -214,8 +215,9 @@ def _bound_facet_filter(state: _PromoteState) -> None:
     _source_dcids = state.source_dcids = _source_dcids_from_facets_provenance(
         state.inp.identity.facets
     )
+    plan = state.definition_plan = payload_definition_plan(state.inp)
     state.facet_filter = _facet_filter_from_bindings(
-        state.graph, _source_dcids, state.inp.identity.facets, deadline=state.deadline
+        state.graph, _source_dcids, state.inp.identity.facets, deadline=state.deadline, plan=plan
     )
 
 

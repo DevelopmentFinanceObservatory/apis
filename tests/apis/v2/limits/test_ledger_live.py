@@ -89,6 +89,14 @@ def test_a_call_costing_more_than_an_average_answer_is_corrected_to_its_cost(led
     assert _spend(store, "other", "2026-12-14") == 453_000 <= _SETTINGS.other_micros
 
 
+def test_a_settlement_past_its_reservation_charges_the_reservation(ledger, store):
+    """A cost above the reservation is a broken bound; the row is charged the reservation, so
+    it never passes the ceiling the reservation was admitted under."""
+    reservation = ledger.reserve(_SIGNED_IN, 590_000, now=_NOON)
+    ledger.settle(reservation, 700_000)
+    assert _spend(store, "other", "2026-12-14") == 590_000 <= _SETTINGS.other_micros
+
+
 def test_a_retry_reserves_again_and_an_unknown_outcome_keeps_its_reservation(ledger, store):
     first = ledger.reserve(_ANONYMOUS, 30_000, now=_NOON)
     retry = ledger.reserve(_ANONYMOUS, 30_000, now=_NOON)

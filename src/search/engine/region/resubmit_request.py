@@ -7,6 +7,8 @@ from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, contextmanager
 
+from dfo_spec_kit.identity import IdentityError
+
 from dfo_apis.search.binding.whole_reading import (
     plain_whole_set,
     total_label,
@@ -81,6 +83,7 @@ from dfo_apis.search.scope.axes.provider import without_uncounted_inclusive
 from dfo_apis.search.scope.axes.region import without_residuals
 from dfo_apis.search.scope.sources import read_provenances
 from dfo_apis.search.scope.tables import PartFacts, ScopeFacts
+from dfo_apis.stores.specs.definition_plan import DefinitionPlan, definition_plan
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.indexes.binding.catalogue import (
     UnitEmptied,
@@ -236,6 +239,53 @@ def pinned_provenance_scope(
     return scoped_reads(read_provenances(pinned, code_index=code_index) or None)
 
 
+def posted_definition_plan(identity: BaseIdentity) -> DefinitionPlan:
+    """The definition plan of the posted `identity`
+    (`stores.specs.definition_plan.definition_plan`).
+
+    Raises:
+        EngineInputError: `requested_option_unavailable` (422) for a definition whose family
+            the working taxonomy does not state, the refusal a build of it gives
+            (`dfo_apis.datasets.doors.worker.v2_jobs.not_buildable_problem`).
+    """
+    try:
+        return definition_plan(identity.model_dump(mode="json", exclude_none=True))
+    except IdentityError as exc:
+        raise EngineInputError(
+            f"the definition cannot be read as a member query: {exc}",
+            code="requested_option_unavailable",
+            status=422,
+            pointer="/input/identity/family",
+        ) from exc
+
+
+def payload_definition_plan(inp: ResubmitIdentityPayload) -> DefinitionPlan | None:
+    """The definition plan a resubmit of `inp` reads under: that of the composite it is minted as,
+    else of the version 2 definition it is minted as (`ResubmitIdentityPayload.minted_as`),
+    else of its posted version 2 identity. `None` for a spec1 read.
+
+    Raises:
+        EngineInputError: as `posted_definition_plan`.
+    """
+    for posted in (inp.composite, inp.minted_as, inp.identity):
+        if posted is not None and posted.identity_version == 2:
+            return posted_definition_plan(posted)
+    return None
+
+
+def plan_scoped_reads(plan: DefinitionPlan | None) -> AbstractContextManager[object]:
+    """Bind the request's catalogue narrowed to the provenances `plan` admits
+    (`DefinitionPlan.admits_facet`): each dataset it admits, with every member provenance the
+    code index and the family give it, so a describe of a version 2 definition reads only the
+    facets a build of it reads (`dfo_apis.datasets.serving.builds.engine_query.scope_to_family`).
+    Binds nothing for a plan that limits no facet."""
+    if plan is None or not plan.scopes_facets or plan.datasets is None or plan.family is None:
+        return scoped_reads(None)
+    datasets = plan.datasets
+    members = {member for member, dataset in plan.family.members.items() if dataset in datasets}
+    return scoped_reads(read_provenances(datasets, code_index=get_index()) | datasets | members)
+
+
 def identity_unit_held_reads(
     facets: dict[str, IdentityFacetBinding] | None, *, members: Iterable[str]
 ) -> AbstractContextManager[UnitEmptied | None]:
@@ -303,8 +353,10 @@ def _facet_filter_from_bindings(
     *,
     elected_units: Mapping[str, frozenset[str]] | None = None,
     deadline: float | None,
+    plan: DefinitionPlan | None = None,
 ) -> Mapping[str, FacetAxisFilter] | None:
-    """Build the request's facet filter from the posted source, method, and unit bindings.
+    """Build the request's facet filter from the posted source, method, and unit bindings,
+    and the definition plan of the posted definition.
 
     Provenance admits a facet whose provenance axis value (`_facet_source_dcid`, the
     declared dataset's id) or provenance on a member is one of `source_dcids`, so a pin of
@@ -316,14 +368,24 @@ def _facet_filter_from_bindings(
     axis. Elected units are supplied when per-`StatVar` narrowing replaces the unit axis, which
     then does not add any unit filter here. A unit request reads the graph's currency units within
     the absolute monotonic `deadline`, and with no `graph` does not add any unit filter
-    (`posted_facet_filter`). Return `None` when no axis is constrained.
+    (`posted_facet_filter`). A `plan` that limits facets (`DefinitionPlan.scopes_facets`) admits on
+    the provenance axis only the facets it admits (`DefinitionPlan.admits_facet`), the facets a
+    build of the definition reads (`dfo_apis.datasets.serving.builds.engine_query.scope_to_family`),
+    a facet with no provenance among those it drops. Return `None` when no axis is
+    constrained.
     """
     result: dict[str, FacetAxisFilter] = {}
-    if source_dcids:
-        allowed_sources = frozenset(source_dcids)
+    allowed_sources = frozenset(source_dcids)
+    plan_scopes = plan is not None and plan.scopes_facets
+    if allowed_sources or plan_scopes:
         result["provenance"] = FacetAxisFilter(
             predicate=lambda f: (
-                _facet_source_dcid(f) in allowed_sources or f.provenance_id in allowed_sources
+                (
+                    not allowed_sources
+                    or _facet_source_dcid(f) in allowed_sources
+                    or f.provenance_id in allowed_sources
+                )
+                and (plan is None or plan.admits_facet(f.provenance_id))
             ),
         )
     for axis in ("measurementMethod", "unit"):
