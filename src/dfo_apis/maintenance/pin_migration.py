@@ -70,7 +70,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from functools import partial
@@ -663,9 +663,10 @@ def keep_planned(
     and a dry run judges it the same way.
 
     Raises:
-        PinSkipped: the kept `cv_` is withdrawn, the pinned map has the pair elsewhere, an
-            object under a kept file's name has other bytes, or the keep of a built version
-            failed.
+        PinSkipped: the kept `cv_` is withdrawn, itself or through its input lineage, with the
+            map row and the v1 revocation of the pair written unless `dry_run`, the pinned map
+            has the pair elsewhere, an object under a kept file's name has other bytes, or the
+            keep of a built version failed.
     """
     version, mapping = planned.version, planned.mapping
     with store.transaction() as tx:
@@ -678,6 +679,12 @@ def keep_planned(
         mapped = pinned_map.get_pinned_mapping(tx, mapping.old_dataset, mapping.old_version)
         now = v2_versions.database_now(tx)
     if withdrawal is not None:
+        if not dry_run:
+            # The pair maps to a withdrawn version, so v1 stops serving it: the map row and its
+            # revocation are written as for a keep the takedown overtook (`_map_kept`), and a
+            # walk that reaches the version later finds the row.
+            with suppress(keeping.MappingConflict, keeping.VersionWithdrawn):
+                _map_kept(store, mapping)
         raise PinSkipped(Outcome.WITHDRAWN, f"{version.version_id} is withdrawn")
     if mapped is not None and mapped != mapping:
         raise PinSkipped(
