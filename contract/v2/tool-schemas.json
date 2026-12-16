@@ -263,7 +263,7 @@
           },
           "set": {
             "type": "object",
-            "description": "The set of an edit. roles and facets merge by key, so a named role or facet axis is replaced whole and every other one stays. window, unit and open_roles are replaced whole. null inside facets is a binding, as in a definition. Removal is clear, beside set. A set shape whose measure differs from the base's refuses 422 edit_changes_shape; its slots may change.",
+            "description": "The set of an edit. roles and facets merge by key, so a named role or facet axis is replaced whole and every other one stays. window, unit and open_roles are replaced whole. null inside facets is a binding, as in a definition. Removal is clear, beside set. A set shape whose measure differs from the base's refuses 422 edit_changes_shape; its slots may change. slots merges into the base shape's slots by property and keeps the measure, and goes without shape.",
             "additionalProperties": false,
             "properties": {
               "shape": {
@@ -408,6 +408,63 @@
                     }
                   }
                 ]
+              },
+              "slots": {
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 64,
+                "description": "Constraint slots to bind, by property id, each as a definition's shape states a slot. A named slot is replaced whole and every other slot stays. A base whose shape names a variable answers 400 request_invalid at /set/slots, and so does an edit that also sets shape. A code that is no code of the slot's code system answers 422 requested_option_unavailable at /set/slots/<property>. Each constraint-slot item of GET /v2/datasets/{id}/options carries the edit that sets its code here.",
+                "additionalProperties": {
+                  "oneOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "set"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "set": {
+                              "type": "array",
+                              "minItems": 1,
+                              "maxItems": 1024,
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "const": {
+                        "absent": true
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "exact"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "exact": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  ]
+                }
               },
               "roles": {
                 "type": "object",
