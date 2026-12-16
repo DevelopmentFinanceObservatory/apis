@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Checks that each Cloud SQL instance the datasets maintenance job JOB connects
 # to is RUNNABLE, and names the state of any that is not. deploy.yml runs it
-# before the build on every v2 deploy and every rollback, so a stopped
-# database fails the run with its state before a build or a migration job
-# tries to connect.
+# before the build on a floor rollback, so a stopped database fails the run
+# with its state before the preflight, a build or a migration job tries to
+# connect.
 #
 # The instances are the values of DATASET_STORE_INSTANCE_CONNECTION_NAME and
 # PRESENTATION_STORE_INSTANCE_CONNECTION_NAME (project:region:instance) in

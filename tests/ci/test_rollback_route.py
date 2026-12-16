@@ -117,7 +117,6 @@ def test_v2_dispatches_a_rollback_from_its_own_tip():
 
     assert inputs["target_sha"]["required"] is True
     assert inputs["rollback"]["type"] == "boolean"
-    assert "github.ref == 'refs/heads/v2'" in workflow["jobs"]["ci"]["if"]
     call = _triggers(_workflow("deploy.yml"))["workflow_call"]["inputs"]
     assert call["rollback"]["default"] is False
     assert call["target_sha"]["default"] == ""
@@ -175,9 +174,38 @@ def test_every_script_comes_from_the_workflows_commit_when_the_target_is_older(t
         assert ".github/scripts/" not in step.get("run", ""), step.get("name")
 
 
+@pytest.mark.parametrize("ref", ["refs/heads/dev", "refs/heads/feat/x"])
+def test_a_v2_dispatch_from_another_ref_fails(tmp_path: Path, ref: str):
+    """A dispatch from another ref runs the gate, which fails, so it cannot end green."""
+    ci = _workflow("deploy-v2.yml")["jobs"]["ci"]
+    assert "github.event_name == 'workflow_dispatch'" in ci["if"]
+    output = tmp_path / "output"
+    output.touch()
+    ran = subprocess.run(
+        ["bash", "-c", "gh() { return 91; }\n" + ci["steps"][0]["run"]],
+        env={
+            "PATH": os.environ["PATH"],
+            "GITHUB_REF": ref,
+            "GITHUB_REPOSITORY": "org/apis",
+            "GITHUB_SHA": _TIP,
+            "GITHUB_RUN_ATTEMPT": "1",
+            "GITHUB_OUTPUT": str(output),
+            "ROLLBACK": "true",
+        },
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=False,
+    )
+    assert ran.returncode == 1
+    assert f"from v2, not {ref}" in ran.stdout
+    assert output.read_text() == ""
+
+
 def test_the_checks_run_before_the_build_and_the_migration_jobs():
-    """The database state, the pause and the floor preflight come before the build, and the
-    preflight runs again after the probe, before the worker and traffic move."""
+    """The database state, the read-only preflight and then the pause come before the build,
+    and the preflight runs again after the probe, before the worker and traffic move. The
+    checkout keeps full history, which the rollback kind needs."""
     names = [step.get("name") for step in _steps()]
     build = next(i for i, step in enumerate(_steps()) if step.get("id") == "build")
     order = [
@@ -185,8 +213,8 @@ def test_the_checks_run_before_the_build_and_the_migration_jobs():
         names.index("Decide the rollback kind"),
         names.index("Point the scheduled jobs at the serving image"),
         names.index("Check the databases run"),
-        names.index("Pause the maintenance schedules and wait for their executions"),
         names.index("Refuse a floor rollback the store cannot take"),
+        names.index("Pause the maintenance schedules and wait for their executions"),
         build,
         names.index("Point the datasets migration job at the new image"),
         names.index("Refuse a floor rollback the store can no longer take"),
@@ -200,6 +228,8 @@ def test_the_checks_run_before_the_build_and_the_migration_jobs():
     assert first["run"] == again["run"] == '"$DEPLOY_SCRIPTS/deploy_rollback_preflight.sh"'
     assert again["env"]["SERVING_IMAGE"] == "${{ steps.preflight.outputs.serving }}"
     assert again["env"]["RESTORE_IMAGE"] == "${{ steps.image.outputs.image }}"
+    checkout = next(s for s in _steps() if str(s.get("uses", "")).startswith("actions/checkout"))
+    assert checkout["with"]["fetch-depth"] == 0
 
 
 def _evaluate(condition: str, context: dict[str, object]) -> bool:
@@ -222,22 +252,52 @@ _FLOOR_ONLY = (
 
 
 @pytest.mark.parametrize(
-    ("event", "rollback", "kind", "runs"),
+    ("event", "rollback", "kind", "stopped_at", "runs"),
     [
-        pytest.param("push", False, "", set(), id="push"),
-        pytest.param("workflow_run", False, "", set(), id="workflow-run"),
-        pytest.param("workflow_dispatch", False, "", set(), id="forward-dispatch"),
-        pytest.param("workflow_dispatch", True, "ordinary", {"verify"}, id="ordinary-rollback"),
+        pytest.param("push", False, "", None, set(), id="push"),
+        pytest.param("workflow_run", False, "", None, set(), id="workflow-run"),
+        pytest.param("workflow_dispatch", False, "", None, set(), id="forward-dispatch"),
         pytest.param(
-            "workflow_dispatch", True, "floor", {*_FLOOR_ONLY, "verify", "left"}, id="floor"
+            "workflow_dispatch", True, "ordinary", None, {"verify"}, id="ordinary-rollback"
+        ),
+        pytest.param(
+            "workflow_dispatch",
+            True,
+            "floor",
+            None,
+            {*_FLOOR_ONLY, "verify", "left"},
+            id="floor-completed",
+        ),
+        pytest.param(
+            "workflow_dispatch",
+            True,
+            "floor",
+            "preflight_again",
+            {*_FLOOR_ONLY, "resume"},
+            id="floor-refused-before-traffic",
+        ),
+        pytest.param(
+            "workflow_dispatch",
+            True,
+            "floor",
+            "quiesce",
+            {"database", "preflight", "quiesce", "resume"},
+            id="floor-stopped-in-the-wait",
         ),
     ],
 )
-def test_only_a_floor_rollback_checks_the_databases_pauses_and_runs_the_preflight(
-    event: str, rollback: bool, kind: str, runs: set[str]
+@pytest.mark.parametrize("environment", ["v2", "production"])
+def test_only_a_floor_rollback_pauses_and_only_a_completed_one_leaves_schedules_paused(
+    event: str,
+    rollback: bool,
+    kind: str,
+    stopped_at: str | None,
+    runs: set[str],
+    environment: str,
 ):
-    """Pushes and ordinary rollbacks run none of the floor's steps, and only a floor rollback
-    leaves schedules paused, named by the last step. No step resumes them."""
+    """Pushes and ordinary rollbacks run none of the floor's steps. A floor rollback that
+    stops before traffic moves resumes what it paused; only a completed one leaves them
+    paused for the last step to name."""
     steps = {step.get("id"): step for step in _steps()}
     steps["verify"] = _named("Verify the datasets rollback again after the switch")
     steps["left"] = _named("Name the maintenance schedules left paused")
@@ -251,26 +311,38 @@ def test_only_a_floor_rollback_checks_the_databases_pauses_and_runs_the_prefligh
             "''": "",
         },
     )
+    order = ["database", "preflight", "quiesce", "preflight_again", "worker", "move", "verify"]
+    reached = order if stopped_at is None else order[: order.index(stopped_at) + 1]
     context = {
         "steps.decide.outputs.deploy": "true",
         "steps.kind.outputs.kind": kind if kind_runs else "",
         "steps.quiesce.outputs.paused": "maint-sweep" if kind == "floor" else "",
+        "steps.move.outcome": "success" if "move" in reached else "skipped",
+        "steps.worker.outcome": "success" if "worker" in reached else "skipped",
+        "inputs.environment": environment,
         "github.event_name": event,
         "inputs.rollback": rollback,
         "'workflow_dispatch'": "workflow_dispatch",
         "'floor'": "floor",
         "'true'": "true",
+        "'skipped'": "skipped",
+        "'success'": "success",
+        "'v2'": "v2",
         "''": "",
     }
 
     ran = {
         step_id
-        for step_id in (*_FLOOR_ONLY, "verify", "left")
-        if _evaluate(steps[step_id]["if"], context)
+        for step_id in (*_FLOOR_ONLY, "verify")
+        if step_id in reached and _evaluate(steps[step_id]["if"], context)
     }
+    if _evaluate(steps["resume"]["if"], context):
+        ran.add("resume")
+    context["steps.resume.outcome"] = "success" if "resume" in ran else "skipped"
+    if _evaluate(steps["left"]["if"], context):
+        ran.add("left")
 
     assert ran == runs
-    assert not [step for step in _steps() if "scheduler jobs resume" in step.get("run", "")]
 
 
 def _repo(tmp_path: Path) -> tuple[Path, list[str]]:
@@ -340,6 +412,34 @@ def test_the_rollback_kind_comes_from_ancestry_against_the_named_floor(
         assert output == f"kind={kind}\nfloor={commits[1]}\n"
 
 
+def test_a_known_floor_off_the_branch_rolls_back_as_ordinary(tmp_path: Path):
+    repo, commits = _repo(tmp_path)
+    _git(repo, "checkout", "-q", "-b", "other", commits[0])
+    module = repo / "src" / "dfo_apis" / "stores" / "database" / "rollback_preflight.py"
+    module.write_text(f'FLOOR_COMMIT = "{commits[1]}"\n')
+    _git(repo, "commit", "-q", "-am", "names a floor on another branch")
+    other = _git(repo, "rev-parse", "HEAD")
+
+    ran, output = _kind(repo, tmp_path, target=commits[0], rollback=True, workflow_sha=other)
+
+    assert ran.returncode == 0, ran.stdout
+    assert output == f"kind=ordinary\nfloor={commits[1]}\n"
+
+
+def test_a_shallow_checkout_refuses_to_decide_a_rollback(tmp_path: Path):
+    repo, commits = _repo(tmp_path)
+    shallow = tmp_path / "shallow"
+    _git(tmp_path, "clone", "-q", "--depth=2", f"file://{repo}", str(shallow))
+
+    ran, output = _kind(
+        shallow, tmp_path, target=commits[2], rollback=True, workflow_sha=commits[3]
+    )
+
+    assert ran.returncode == 1
+    assert "shallow" in ran.stdout
+    assert output == ""
+
+
 def test_a_branch_without_the_floor_in_its_history_rolls_back_as_ordinary(tmp_path: Path):
     """Dev and production before the datasets v2 train reaches them: the floor commit is
     unknown or off the branch, so every rollback is ordinary."""
@@ -360,7 +460,8 @@ _GCLOUD = """#!/bin/bash
 echo "$*" >> "$GCLOUD_LOG"
 case "$*" in
   "scheduler jobs list"*) cat "$SCHEDULES" ;;
-  "run jobs executions list"*"--limit=1 "*) echo "migrate-x" ;;
+  "run jobs executions describe"*"completionTime"*) echo "2026-12-16T00:00:00Z" ;;
+  "run jobs executions describe"*"succeededCount"*) echo "$SUCCEEDED" ;;
   "run jobs executions list"*)
     n=$(wc -l < "$GCLOUD_LOG")
     if [ -n "${RUNNING_FOREVER:-}" ] || [ "$n" -le "${RUNNING_UNTIL:-0}" ]; then
@@ -369,7 +470,7 @@ case "$*" in
       echo '[{"metadata":{"name":"maint-y"},"status":{"completionTime":"2026-12-16T00:00:00Z"}}]'
     fi ;;
   "run jobs describe"*) cat "$JOB_JSON" ;;
-  "run jobs execute"*) exit "${EXECUTE_RC:-0}" ;;
+  "run jobs execute"*) echo "migrate-x" ;;
   "run jobs executions tasks list"*) echo "$TASK_EXIT" ;;
   "run services describe"*) echo '{"status":{"traffic":[{"revisionName":"apis-1","percent":100}]}}' ;;
   "run revisions describe"*) echo "host/repo/dfo-apis@sha256:serving" ;;
@@ -535,21 +636,24 @@ _SERVING = "host/repo/dfo-apis@sha256:serving"
 
 
 @pytest.mark.parametrize(
-    ("execute_rc", "task_exit", "named"),
+    ("succeeded", "task_exit", "named"),
     [
-        pytest.param(0, "", None, id="pass"),
-        pytest.param(1, "3", "refused the rollback", id="refused"),
-        pytest.param(1, "4", "could not run its checks", id="unchecked"),
-        pytest.param(1, "1", "without dfo_apis.stores.database.rollback_preflight", id="no-module"),
+        pytest.param("1", "", None, id="pass"),
+        pytest.param("0", "3", "refused the rollback", id="refused"),
+        pytest.param("0", "4", "could not run its checks", id="unchecked"),
+        pytest.param(
+            "0", "1", "without dfo_apis.stores.database.rollback_preflight", id="no-module"
+        ),
     ],
 )
 @pytest.mark.parametrize("again", [False, True])
 def test_the_floor_preflight_runs_on_the_serving_image_and_names_each_failure(
-    tmp_path: Path, execute_rc: int, task_exit: str, named: str | None, again: bool
+    tmp_path: Path, succeeded: str, task_exit: str, named: str | None, again: bool
 ):
     """The first run reads the serving image and points the migration job at it; the run
     before traffic moves reuses that image and, after a pass, points the job back at the
-    floor image. Each failure reads the task's exit status for its own error."""
+    floor image. The execution starts with `--async` and each failure reads that execution's
+    own task exit status for its own error."""
     env, log = _gcloud(tmp_path)
     output = tmp_path / "output"
     output.touch()
@@ -562,7 +666,7 @@ def test_the_floor_preflight_runs_on_the_serving_image_and_names_each_failure(
             "JOB": "migrate",
             "FLOOR": floor,
             "GITHUB_OUTPUT": str(output),
-            "EXECUTE_RC": str(execute_rc),
+            "SUCCEEDED": succeeded,
             "TASK_EXIT": task_exit,
             **(
                 {"SERVING_IMAGE": _SERVING, "RESTORE_IMAGE": "host/repo/dfo-apis:floor"}
@@ -580,19 +684,23 @@ def test_the_floor_preflight_runs_on_the_serving_image_and_names_each_failure(
     assert calls[:2] == [
         f"run jobs update migrate --image={_SERVING}"
         " --args=-m,dfo_apis.stores.database.migrate,up --region=r --project=p --quiet",
-        "run jobs execute migrate --region=r --project=p --wait"
-        f" --args=-m,dfo_apis.stores.database.rollback_preflight,--floor,{floor}",
+        "run jobs execute migrate --region=r --project=p --async"
+        f" --args=-m,dfo_apis.stores.database.rollback_preflight,--floor,{floor}"
+        " --format=value(metadata.name)",
     ]
+    reads = [call for call in calls if "executions" in call]
+    assert all("migrate-x" in call for call in reads), "only the started execution is read"
     assert output.read_text() == f"serving={_SERVING}\n"
     if named is None:
         assert ran.returncode == 0, ran.stdout + ran.stderr
-        assert [call.split(" --")[0:2] for call in calls[2:]] == (
+        assert [call.split(" --")[0:2] for call in calls[2:] if "executions" not in call] == (
             [["run jobs update migrate", "image=host/repo/dfo-apis:floor"]] if again else []
         )
     else:
         assert ran.returncode == 1
         assert named in ran.stdout
-        assert len(calls) == 4, "a failure leaves the job on the serving image"
+        updates = [call for call in calls if call.startswith("run jobs update")]
+        assert len(updates) == 1, "a failure leaves the job on the serving image"
 
 
 def test_the_landing_leg_and_the_runbook_name_the_floor_the_preflight_names():

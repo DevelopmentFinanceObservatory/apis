@@ -35,10 +35,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
 
-import pg8000.exceptions
-
 from dfo_apis.stores.database import connection, migrate
-from dfo_apis.stores.database.errors import DatasetStoreConfigError, DatasetStoreError
+from dfo_apis.stores.database.errors import DatasetStoreConfigError
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import held_or_kept_versions
@@ -168,7 +166,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     pool = ConnectionPool(connect=settings.connect_callable(connector=connector), size=1)
     try:
         refusals = preflight(LiveDatasetStore(connections=pool))
-    except (DatasetStoreError, pg8000.exceptions.Error, OSError, ValueError) as exc:
+    except Exception as exc:  # the process boundary: any failure to read is unchecked
         return _error(f"{type(exc).__name__}: {exc}")
     finally:
         pool.close_all()

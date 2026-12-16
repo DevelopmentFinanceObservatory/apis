@@ -594,7 +594,7 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
     latest revision again without the tag, then check the released image serves."""
     names = [step.get("name") for step in _steps()]
 
-    assert names[-18:] == [
+    assert names[-19:] == [
         "Stage the new revision with no traffic",
         "Warm the candidate revision",
         "Fail on errors the candidate revision answered while warming",
@@ -612,6 +612,7 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
         "Fail on a failed warning step",
         "Follow the latest revision after a failure",
         "Return the graph release and search catalogue jobs to the serving image",
+        "Resume the maintenance schedules a stopped floor rollback paused",
         "Name the maintenance schedules left paused",
     ]
     for name in ("Warm the candidate revision", "Move traffic to the candidate revision"):
@@ -932,13 +933,14 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
 
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
-    assert len(later) == 37
+    assert len(later) == 38
     floor = " && steps.kind.outputs.kind == 'floor'"
     rollback = " && github.event_name == 'workflow_dispatch' && inputs.rollback"
     for step in later:
         if step.get("name") not in (
             "Follow the latest revision after a failure",
             _RETURN_JOBS,
+            "Resume the maintenance schedules a stopped floor rollback paused",
             "Name the maintenance schedules left paused",
         ):
             guard = "steps.decide.outputs.deploy == 'true'" + {

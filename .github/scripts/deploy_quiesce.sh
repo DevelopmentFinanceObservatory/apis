@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Pauses every enabled Cloud Scheduler job that runs the Cloud Run job JOB,
-# then waits until no execution of JOB is running. deploy.yml runs it before
-# the migration jobs on every v2 deploy and every rollback, so no scheduled or
-# hand-started maintenance task runs an image whose schema the migration step
-# changes under it: migration 1017 drops a column the earlier image's purge
-# insert names.
+# then waits until no execution of JOB is running. deploy.yml runs it on a
+# floor rollback, after the first preflight and before the build, so no
+# scheduled or hand-started maintenance task runs across the migration step or
+# the second preflight, and the floor image runs no scheduled task.
 #
 # A schedule is JOB's when its HTTP target is JOB's `:run` URI. A schedule
-# that was already paused stays paused and is not named, so the resume step
-# leaves alone what Terraform or an operator paused. The wait ends after two
+# that was already paused stays paused and is not named, so deploy.yml's
+# resume step, which runs when the rollback stops before traffic moves, leaves
+# alone what Terraform or an operator paused. The wait ends after two
 # reads POLL_SECONDS apart both find no running execution, which covers a
 # trigger that fired just before its pause.
 #

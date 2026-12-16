@@ -20,8 +20,12 @@ Env:
   WORKFLOW_SHA  the dispatched commit, whose workflow runs -- required
   GITHUB_OUTPUT the step's output file -- required
 
+A floor missing from the clone counts as off the branch, which holds only for a full history, so
+a shallow or partial clone is refused.
+
 Writes `kind=<deploy|floor|ordinary>` and `floor=<FLOOR_COMMIT>` to GITHUB_OUTPUT. Exits 1 with
-`::error::` when the floor cannot be read or the target is below it.
+`::error::` when the clone is shallow or partial, the floor cannot be read, or the target is
+below it.
 """
 
 from __future__ import annotations
@@ -62,6 +66,10 @@ def kind(*, target: str, rollback: bool, workflow_sha: str) -> tuple[str, str]:
     floor = floor_commit(workflow_sha)
     if not rollback:
         return "deploy", floor
+    if _git("rev-parse", "--is-shallow-repository").stdout.strip() != "false":
+        raise LookupError("the checkout is shallow; deploy.yml checks out with fetch-depth 0")
+    if _git("config", "--get", "extensions.partialClone").stdout.strip():
+        raise LookupError("the checkout is a partial clone, so a missing floor proves nothing")
     known = _git("cat-file", "-e", f"{floor}^{{commit}}").returncode == 0
     if not known or not _is_ancestor(floor, workflow_sha):
         return "ordinary", floor

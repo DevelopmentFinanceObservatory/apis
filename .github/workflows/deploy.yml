@@ -351,30 +351,15 @@ jobs:
           PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: '"$DEPLOY_SCRIPTS/deploy_database_state.sh"'
 
-      # On a floor rollback no maintenance task may run across the migration
-      # step or the preflight's snapshot, and the floor image has no `recover`
-      # task. This step pauses every enabled schedule of the datasets
-      # maintenance job and waits until none of its executions runs. The
-      # schedules stay paused after the rollback; the Terraform apply of the
-      # apis root at the roll forward starts them again, and the last step
-      # names them (deploy/README.md). See .github/scripts/deploy_quiesce.sh.
-      - name: Pause the maintenance schedules and wait for their executions
-        id: quiesce
-        if: steps.decide.outputs.deploy == 'true' && steps.kind.outputs.kind == 'floor'
-        env:
-          JOB: ${{ vars.JOB_DATASETS_MAINTENANCE }}
-          REGION: ${{ vars.REGION }}
-          PROJECT_ID: ${{ vars.PROJECT_ID }}
-        run: '"$DEPLOY_SCRIPTS/deploy_quiesce.sh"'
-
       # A floor rollback first runs the floor preflight on the image the apis
       # service serves, as an execution of the datasets migration job pointed
       # at that image. It refuses once a v2 version has a `kept_at` or any
       # hold, a migration after the floor's newest has applied, a v2 job is
       # queued or running, or a pin command has run, naming each on a
       # `datasets_rollback_refused` line, and it writes nothing. An image
-      # without the preflight fails with its own error. The step runs again
-      # right before the worker and traffic move. See
+      # without the preflight fails with its own error. It runs before the
+      # pause, so a refusal leaves the schedules as they were. The step runs
+      # again right before the worker and traffic move. See
       # .github/scripts/deploy_rollback_preflight.sh.
       - name: Refuse a floor rollback the store cannot take
         id: preflight
@@ -386,6 +371,23 @@ jobs:
           PROJECT_ID: ${{ vars.PROJECT_ID }}
           FLOOR: ${{ steps.kind.outputs.floor }}
         run: '"$DEPLOY_SCRIPTS/deploy_rollback_preflight.sh"'
+
+      # Once the first preflight passes, a floor rollback pauses every enabled
+      # schedule of the datasets maintenance job and waits until none of its
+      # executions runs, so no maintenance task runs across the migration step
+      # or the second preflight's snapshot, and the floor image, which has no
+      # `recover` task, never runs a scheduled one. A run that stops before
+      # traffic moves resumes them; a completed floor rollback leaves them
+      # paused and the last step names them (deploy/README.md). See
+      # .github/scripts/deploy_quiesce.sh.
+      - name: Pause the maintenance schedules and wait for their executions
+        id: quiesce
+        if: steps.decide.outputs.deploy == 'true' && steps.kind.outputs.kind == 'floor'
+        env:
+          JOB: ${{ vars.JOB_DATASETS_MAINTENANCE }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+        run: '"$DEPLOY_SCRIPTS/deploy_quiesce.sh"'
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.decide.outputs.deploy == 'true'
@@ -1247,13 +1249,53 @@ jobs:
           PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: '"$DEPLOY_SCRIPTS/deploy_reconcile.sh"'
 
-      # Names the schedules a floor rollback paused. They stay paused until the
-      # Terraform apply of the apis root at the roll forward, which sets each
-      # schedule's paused state; an earlier infra apply would resume them
-      # under the floor image.
-      - name: Name the maintenance schedules left paused
-        if: always() && steps.quiesce.outputs.paused != ''
+      # A floor rollback that stops before traffic moves did not happen: the
+      # tip still serves, and on v2 the maintenance job still runs its image.
+      # This step resumes the schedules this run paused, also after a refusal,
+      # a failure or a cancellation. A run whose move step ran, or whose v2
+      # worker step ran, leaves them paused for the last step to name.
+      - name: Resume the maintenance schedules a stopped floor rollback paused
+        id: resume
+        if: >-
+          always() && steps.quiesce.outputs.paused != '' &&
+          steps.move.outcome == 'skipped' &&
+          (inputs.environment != 'v2' || steps.worker.outcome == 'skipped')
         env:
           PAUSED: ${{ steps.quiesce.outputs.paused }}
         run: |
-          echo "::warning::These maintenance schedules stay paused: $PAUSED. The Terraform apply of this environment's apis root (infra/dfo-v2/apis on v2) at the roll forward starts them again. Apply no infra change to this environment before then. See deploy/README.md."
+          set -euo pipefail
+          resumed=0
+          for name in $PAUSED; do
+            gcloud scheduler jobs resume "$name" \
+              --location="${{ vars.REGION }}" \
+              --project="${{ vars.PROJECT_ID }}" \
+              --quiet
+            resumed=$((resumed + 1))
+          done
+          [ "$resumed" -gt 0 ] || { echo "::error::resumed no schedule of '$PAUSED'."; exit 1; }
+          echo "The floor rollback stopped before traffic moved; resumed $resumed schedule(s): $PAUSED"
+
+      # Names the schedules a floor rollback paused and the resume step did
+      # not start again, with the command that resumes each. After a completed
+      # floor rollback they stay paused until the roll forward; on v2 the
+      # Terraform apply of infra/dfo-v2/apis, which sets each schedule's
+      # paused state, also resumes them, so no infra apply may run before then.
+      - name: Name the maintenance schedules left paused
+        if: always() && steps.quiesce.outputs.paused != '' && steps.resume.outcome != 'success'
+        env:
+          PAUSED: ${{ steps.quiesce.outputs.paused }}
+          MOVED: ${{ steps.move.outcome }}
+          DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+        run: |
+          resume="gcloud scheduler jobs resume <name> --location=$REGION --project=$PROJECT_ID, for each"
+          if [[ "$MOVED" == success ]]; then
+            state="The floor rollback moved traffic. These maintenance schedules stay paused until the roll forward: $PAUSED. Resume them then with $resume."
+          else
+            state="The floor rollback did not finish, and these maintenance schedules are still paused: $PAUSED. Resume them with $resume once the maintenance job runs the serving image."
+          fi
+          if [[ "$DEPLOY_ENVIRONMENT" == v2 ]]; then
+            state="$state On v2 the Terraform apply of infra/dfo-v2/apis also resumes them, so apply no infra change before then."
+          fi
+          echo "::warning::$state See deploy/README.md."
