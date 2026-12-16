@@ -263,7 +263,7 @@ class Kept:
     """An acknowledged keep. `placed` says whether this call wrote the holder's `hold` row,
     `copied` how many objects this call copied to the pinned bucket, and `file_jobs` the live
     file jobs of the prepared files whose objects the keep found gone. `admin
-    backfill-cited-frames` dispatches them after the commit; every other caller leaves them to
+    backfill-cited-frames` dispatches them after the commit. Every other caller leaves them to
     the `recover` task."""
 
     version_id: str

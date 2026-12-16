@@ -17,8 +17,8 @@ other pair is judged by its version: the version its
 pinned map row names, else the pair itself when it is a `datasets.v2_version` row of its
 dataset. It must be a kept version that each live citer holds, the union of
 `Sources.required_holders`: a pin with a live holder needs a `hold` row of each of those
-holders; a live reference whose own holder holds the version (a card head's `component`
-holder, a share slot's `share_holds.slot_holder`) needs that row; and a reference whose own
+holders. A live reference whose own holder holds the version (a card head's `component`
+holder, a share slot's `share_holds.slot_holder`) needs that row. A reference whose own
 holder does not hold the version, and a conversation role other than `requested`, need the
 `hold` row of `CITED_FRAMES_HOLDER`, a `pin` holder no door releases. A kept version needs every
 object its `files` record in the pinned bucket, the xlsx and the bundle included, and the gate
@@ -35,7 +35,7 @@ A pair passes only as:
 
 A pair the backfill can keep fails the gate as one of `RECOVERABLE`:
 
-- `imported`: its pinned map row names an unkept version with no withdrawal and not past
+- `imported`: its pinned map row records an unkept version without a withdrawal and not past
   `expires_at` (`keeping.store_in_place`), with every object a read needs in the working
   bucket.
 - `v2_version`: the pair is an unkept version of its dataset with no withdrawal, not past

@@ -23,13 +23,13 @@ Every pair a live citer names is kept for the holders its live citers need, the 
 own holder (a card head's `component` holder, a share slot's holder) when it holds the version,
 and `CITED_FRAMES_HOLDER` for a reference whose own holder does not or a conversation role other
 than `requested`. A pair no live citer names is excluded by the gate (`holder_gone`,
-`requested_only`) and takes no action. A kept version whose pinned bucket lost an object its
-`files` record, a prepared xlsx or bundle included, is not restored: the pair ends `none` with
+`requested_only`) and is left untouched. A kept version whose pinned bucket lost an object its
+`files` record, a prepared xlsx or bundle included, stays unrestored: the pair ends `none` with
 the class `objects_missing`, and the gate fails it naming each object. A pair
 whose class is one of `cited_gate.RECOVERABLE` has a servable version already (an import, an
 unkept v2 version of its own dataset, or a kept version a needed holder does not hold), and is
 kept from that version's stored objects through `keeping.keep` for each needed holder, which
-copies a working object to the pinned bucket and reads nothing of `ai`'s bucket. The action is
+copies a working object to the pinned bucket and leaves `ai`'s bucket unread. The action is
 `kept`. A keep that finds an object gone ends its `hold` rows (`objects_missing`), and a rerun
 takes the pair by the class it then has. A keep that finds a prepared xlsx or bundle gone
 writes its file job again (`keeping.Kept.file_jobs`), and the run dispatches it once the keep
@@ -436,8 +436,8 @@ def backfill_cited_frames(
 def _holders_for(named: Sources, holds: frozenset[Holder]) -> tuple[Holder, ...]:
     """The holders a version kept from `ai`'s copy takes for `named`'s live citers, given the
     live `hold` rows `holds` of the version the gate judged it by
-    (`cited_gate.Judged.holds`): a live reference whose own holder already holds it needs no
-    `CITED_FRAMES_HOLDER` (`Sources.required_holders`)."""
+    (`cited_gate.Judged.holds`): a live reference whose own holder already holds it does not
+    need `CITED_FRAMES_HOLDER` (`Sources.required_holders`)."""
     return tuple(sorted(named.required_holders(holds)))
 
 
