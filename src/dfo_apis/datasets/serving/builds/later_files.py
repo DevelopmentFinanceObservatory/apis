@@ -8,7 +8,7 @@ so no attempt overwrites another's bytes. `record_later_file` then adds it to th
 attempt that finishes late records nothing and its object is an orphan. The same transaction
 takes the version row only while it records the canonical Parquet the job read
 (`v2_versions.lock_built`): a build that rewrote the row since fails the job with
-`jobs.FILES_REPLACED`, and the build's own file job writes the file from the new CSV.
+`jobs.FILES_REPLACED`, and the build's file job writes the file from the new CSV.
 
 A withdrawn version does not get a file. `write_later_file` reads the withdrawal before it creates the
 object, and `record_later_file` reads it under the version's row lock
@@ -135,7 +135,7 @@ _PLAIN = Rendering()
 # time.
 _WORKBOOK_CHUNK_ROWS = 8_192
 
-# The bytes of the CSV the bundle holds in memory at once as it streams it into its member.
+# The bytes of the CSV the bundle keeps in memory at once as it streams it into its member.
 _CSV_CHUNK_BYTES = 1 << 20
 
 
