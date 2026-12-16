@@ -18,10 +18,12 @@ no `kept_at`, and records what it spent on that row as its charge (`v2_versions.
 The `hold_live` unique index admits one live row per holder and version, so one call pays and
 the charge commits with the row: a retry by the same holder, and a keep of a version kept
 already, pay nothing. A keep of a version another holder's live `hold` row has paid for and not
-yet kept joins that copy and pays nothing, so one copy has one charge owner however many holders
-keep it at once; the version row lock orders their first transactions. The charge stands once the version is kept. Every transaction that ends a
-`hold` row on a version still unkept passes the row's charge to the oldest live `hold` row
-that joined the copy, or refunds it when none is left, as it ends the row
+yet kept joins that copy and pays nothing: when it was given a `spend`, its row records an empty
+charge, the mark of a joiner. One copy so has one charge owner however many holders keep it at
+once; the version row lock orders their first transactions. A keep given no `spend` places a row
+with no charge. The charge stands once the version is kept. Every transaction that ends a
+`hold` row on a version still unkept passes the row's charge to the oldest live joiner's row,
+or refunds it when none is left, as it ends the row
 (`v2_versions.release_unkept_holds`, `v2_versions.release_hold`): a copy that finds the version
 gone or withdrawn, the `recover` task, takedown and a holder's `release`. A refund so depends on
 no process staying alive between the spend and the outcome, and a `hold` row ends once, so its units
@@ -348,9 +350,16 @@ def keep(
         if version.kept_at is not None:
             v2_versions.mark_kept(tx, version_id)
             return Kept(version_id=version_id, placed=placed, copied=0)
-        # A live `hold` row with a charge paid for the copy in flight, which this keep joins.
-        paid = any(hold.charge is not None for hold in v2_versions.live_holds(tx, version_id))
-        charge = spend(tx) if spend is not None and placed and not paid else None
+        # A live `hold` row whose charge has units paid for the copy in flight. A keep that
+        # would pay joins it instead, and its row records an empty charge, which marks it as
+        # one the paid charge may pass to (`v2_versions._end_holds`).
+        paid = any(
+            hold.charge is not None and hold.charge.units
+            for hold in v2_versions.live_holds(tx, version_id)
+        )
+        charge = None
+        if spend is not None and placed:
+            charge = HoldCharge(units={}, charged_at=now) if paid else spend(tx)
         if charge is not None:
             v2_versions.charge_hold(
                 tx,

@@ -1395,6 +1395,30 @@ def test_a_payer_releasing_during_the_copy_moves_its_charge_to_the_joiner(
     assert _spent(store) == {("all", "pin_budget"): 1}
 
 
+def test_a_payer_releasing_during_the_copy_beside_a_free_hold_gets_its_units_back(
+    store, working, copies, monkeypatch
+):
+    """A slot's free keep, which pays nothing, holds the version unkept; a user then pays for
+    a keep and releases during its copy: the user's units come back and the free hold stays
+    uncharged."""
+    _publish(store, working)
+    slot = Holder(kind="share", id="FreeSlot:1")
+    with pytest.raises(keeping.KeepUnfinished):
+        keeping.keep(store, _HookedCopies(copies, _fail), version_id=_VERSION, holder=slot)
+    copy = copies.copy
+
+    def release_then_copy(object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
+        monkeypatch.setattr(copies, "copy", copy)
+        assert keeping.release(store, version_id=_VERSION, holder=_HOLDER)
+        return copy(object_name, grant=grant, size=size, sha256=sha256)
+
+    monkeypatch.setattr(copies, "copy", release_then_copy)
+    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=_keep_spend(store))
+
+    assert _charges(store) == [("live", None), ("ended", None)]
+    assert _spent(store) == {}
+
+
 def test_a_keep_whose_copy_finds_its_version_gone_gives_its_units_back(store, working, copies):
     published = _publish(store, working)
     (working.root / published.files["csv"].object_name).unlink()
