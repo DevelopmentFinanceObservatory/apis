@@ -9,10 +9,11 @@ running job of every job kind. It then fails unless every table the head added h
 every job kind has its live rows, so a head that adds a table or a kind without a seed here
 fails the landing job. `user-pin` prints the principal of the one pin reference `seed` writes under an account's `user:` key, which the job checks after the base's `settle`. `live-jobs` prints how many v2 jobs are queued or running, and `drain`
 fails each of them, the state an operator leaves before rolling back across `1003_v2_jobs.sql`.
-`release-rollback` leaves the data a rollback to the image before the v2 tables needs: it empties
-`datasets.pinned_version_map` and writes a purge row for every withdrawal without one. It is for
-the landing job's throwaway database only: the purge rows it writes assert tombstones nobody
-checked, so an operator gets them from `admin takedown` or `recover`, never from this script.
+`seed` writes one `datasets.pinned_version_map` row to cover the table. `release-rollback`
+removes it, so the floor's approvals see an empty table, which a real rollback before the first
+pin migration has anyway, and writes a purge row for every withdrawal without one. It is for the
+landing job's throwaway database only: the purge rows it writes assert tombstones nobody checked,
+so an operator gets them from `admin takedown` or `recover`, never from this script.
 
 Connects as `DATASET_STORE_MIGRATOR_DB_USER`, as `python -m dfo_apis.stores.database.migrate`
 does.
@@ -107,8 +108,8 @@ def _live_jobs(tx: Transaction) -> list[dict[str, object]]:
 
 
 def _release_rollback(tx: Transaction) -> tuple[int, int]:
-    """Empty the pinned map and give every withdrawal a purge row, so the rollback
-    preconditions that read those tables hold. Return the pins removed and the purge rows
+    """Remove the pinned map row `seed` wrote to cover the table and give every withdrawal a
+    purge row, so the rollback preconditions that read those tables hold. Return the pins removed and the purge rows
     written. A head without a table has nothing to release there."""
     tables = set(_tables(tx))
     pins = purges = 0
@@ -284,7 +285,7 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("user-pin", help="print the seeded pin's `user:` principal")
     commands.add_parser(
         "release-rollback",
-        help="empty the pinned map and complete every withdrawal's purge row",
+        help="remove the seeded pinned map row and complete every withdrawal's purge row",
     )
     args = parser.parse_args(argv)
 
