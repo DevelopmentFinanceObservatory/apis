@@ -3,7 +3,10 @@ releases. This is the only code that writes under `GRAPH_RELEASE_URI`.
 
 A publish uploads the parts the bucket lacks, writes the manifest, then moves
 the pointer with a generation precondition. Parts and manifests are
-create-only, and the pointer write is the commit point. A run that stops
+create-only, and the pointer write is the commit point. Every pointer write
+carries an `activation` higher than the document it replaces (`next_activation`),
+and the generation precondition makes each write replace exactly the document
+its writer read, so readers order releases by it. A run that stops
 before it leaves the serving release untouched. A pointer with `hold` set
 pins the release it names until `clear_hold`, and a publish leaves it alone.
 """
@@ -25,6 +28,7 @@ from dfo_data_tools.platform.publication.uri import (
     list_uri_object_generations,
     list_uri_object_times,
     read_uri_bytes,
+    read_uri_bytes_and_epoch,
     read_uri_bytes_and_generation,
     write_uri_bytes_if_unchanged,
 )
@@ -49,6 +53,27 @@ KEEP_RELEASES: Final[int] = 10
 
 KEEP_SECONDS: Final[float] = 24 * 3600
 """Pruning keeps every manifest younger than this."""
+
+
+def next_activation(root_uri: str, *, now: Callable[[], float] = time.time) -> int:
+    """The activation for the next write of the pointer under `root_uri`:
+    the larger of one above the replaced document's activation and the current
+    Unix time in microseconds.
+
+    The replaced document's activation is its field, else its storage epoch
+    (`read_uri_bytes_and_epoch`), else none for a first pointer. The counter term
+    keeps the number rising when the clock steps back. The clock term keeps it above
+    the storage epochs already recorded, and above another format's pointer, which
+    has its own object and no storage relationship to this one. Call it just before
+    the conditional write: a pointer that moved since the writer's read fails the
+    write."""
+    clock = int(now() * 1_000_000)
+    read = read_uri_bytes_and_epoch(pointer_uri(root_uri))
+    if read is None:
+        return clock
+    data, epoch = read
+    replaced = Pointer.from_json(data).activation
+    return max((epoch if replaced is None else replaced) + 1, clock)
 
 
 class PublishStatus(StrEnum):
@@ -82,6 +107,7 @@ def publish_release(
     staged: Sequence[StagedPart],
     manifest: Manifest,
     expected_pointer_generation: str | None,
+    wall_clock: Callable[[], float] = time.time,
 ) -> PublishOutcome:
     """Publishes `manifest` with the part files in `staged`.
 
@@ -92,7 +118,8 @@ def publish_release(
     `ValueError` when it does not, `ReleaseFormatError` when the pointer or
     an existing manifest under this release id does not parse, and
     `PartWriteError` when a part the listing lacked does not land, before
-    the manifest or pointer is written.
+    the manifest or pointer is written. `wall_clock` reads Unix seconds for the
+    activation.
     """
     release_id = manifest.release_id
     staged_names = {part.ref.file_name for part in staged}
@@ -133,7 +160,9 @@ def publish_release(
 
     if not write_uri_bytes_if_unchanged(
         pointer_uri(root_uri),
-        Pointer(release_id=release_id).to_json(),
+        Pointer(
+            release_id=release_id, activation=next_activation(root_uri, now=wall_clock)
+        ).to_json(),
         expected_generation=expected_pointer_generation,
     ):
         return PublishOutcome(PublishStatus.POINTER_MOVED, release_id, tuple(uploaded))
@@ -152,19 +181,24 @@ def hold_release(
     *,
     write_by: float | None = None,
     clock: Callable[[], float] = time.monotonic,
+    wall_clock: Callable[[], float] = time.time,
 ) -> Pointer:
     """Freeze the pointer at `release_id`. Returns the pointer written.
 
     `write_by` is the latest `clock()` reading at which the pointer write may
     start. `None` does not set any deadline. Raises `HoldError` when the release has no manifest, the pointer moved during the call, or `write_by` has passed
     (nothing is written), and `ReleaseFormatError` when the manifest does not
-    parse."""
+    parse. `wall_clock` is as for `publish_release`."""
     try:
         Manifest.from_json(read_uri_bytes(manifest_uri(root_uri, release_id)))
     except FileNotFoundError as exc:
         raise HoldError(f"no manifest for release {release_id!r}") from exc
     found = read_uri_bytes_and_generation(pointer_uri(root_uri))
-    pointer = Pointer(release_id=release_id, hold=release_id)
+    pointer = Pointer(
+        release_id=release_id,
+        hold=release_id,
+        activation=next_activation(root_uri, now=wall_clock),
+    )
     _write_pointer(
         root_uri,
         pointer,
@@ -180,6 +214,7 @@ def clear_hold(
     *,
     write_by: float | None = None,
     clock: Callable[[], float] = time.monotonic,
+    wall_clock: Callable[[], float] = time.time,
 ) -> Pointer:
     """Clears `hold`, leaving the same release serving until the builder
     publishes the next one. Returns the pointer as it now stands. `write_by`
@@ -191,7 +226,9 @@ def clear_hold(
     current = Pointer.from_json(found[0])
     if current.hold is None:
         return current
-    pointer = Pointer(release_id=current.release_id)
+    pointer = Pointer(
+        release_id=current.release_id, activation=next_activation(root_uri, now=wall_clock)
+    )
     _write_pointer(root_uri, pointer, expected_generation=found[1], write_by=write_by, clock=clock)
     return pointer
 
@@ -346,6 +383,7 @@ __all__ = [
     "PublishStatus",
     "clear_hold",
     "hold_release",
+    "next_activation",
     "prune_releases",
     "publish_release",
 ]

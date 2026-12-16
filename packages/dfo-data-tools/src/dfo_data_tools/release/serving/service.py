@@ -367,10 +367,12 @@ class Release:
     unkeyed: tuple[str, ...] = field(default=(), repr=False)
     """The views built with no key (`ViewReuse.unkeyed`), which `inputs` leaves out."""
     activation: int | None = None
-    """The storage epoch of the pointer the service read when it bound this release
-    (`dfo_data_tools.release.format.read_activated_pointer`), `None` for a release built outside
-    a service. A later move of the pointer has a higher one, a hold to an older release
-    included, so it orders the releases a process served by when the pointer named them."""
+    """The activation of the pointer the service read when it bound this release
+    (`dfo_data_tools.release.format.read_activated_pointer`): the publisher's `activation`
+    number, or the pointer object's storage epoch for a document without one. `None` for a
+    release built outside a service. Every move of the pointer, a hold to an older release
+    included, carries a higher number, so it orders the releases a process served by when the
+    pointer named them."""
 
     @property
     def served(self) -> bool:

@@ -5,7 +5,7 @@ A release is under `GRAPH_RELEASE_URI`:
 
     parts/<sha256>.arrow | .json | .json.gz
     manifests/<release_id>.json
-    format-<FORMAT>/current.json {"release_id": "...", "hold": null}
+    format-<FORMAT>/current.json {"release_id": "...", "hold": null, "activation": 1}
 
 A tabular part is an uncompressed Arrow IPC file with one record batch,
 sorted by the part's key, with dictionary key columns whose dictionaries are
@@ -424,26 +424,39 @@ class Manifest:
 @dataclass(frozen=True)
 class Pointer:
     """`format-<FORMAT>/current.json`. `hold`, when set, names a release the
-    builder must leave serving."""
+    builder must leave serving. `activation` is the publisher's number for this
+    move of the pointer: every write carries a higher one than the document it
+    replaced (`dfo_data_tools.release.jobs.publish`). It is `None` on a document
+    written without one, and it takes no part in equality."""
 
     release_id: str
     hold: str | None = None
+    activation: int | None = field(default=None, compare=False)
 
     def to_json(self) -> bytes:
-        return json.dumps(
-            {"release_id": self.release_id, "hold": self.hold}, sort_keys=True
-        ).encode("utf-8")
+        payload: dict[str, str | int | None] = {"release_id": self.release_id, "hold": self.hold}
+        if self.activation is not None:
+            payload["activation"] = self.activation
+        return json.dumps(payload, sort_keys=True).encode("utf-8")
 
     @classmethod
     def from_json(cls, data: bytes) -> Pointer:
         try:
             payload = json.loads(data)
             release_id, hold = payload["release_id"], payload.get("hold")
+            activation = payload.get("activation")
         except (json.JSONDecodeError, KeyError, TypeError) as exc:
             raise ReleaseFormatError(f"release pointer is malformed: {exc!r}") from exc
-        if not isinstance(release_id, str) or not (hold is None or isinstance(hold, str)):
+        if (
+            not isinstance(release_id, str)
+            or not (hold is None or isinstance(hold, str))
+            or not (
+                activation is None
+                or (isinstance(activation, int) and not isinstance(activation, bool))
+            )
+        ):
             raise ReleaseFormatError(f"release pointer is malformed: {payload!r}")
-        return cls(release_id=release_id, hold=hold)
+        return cls(release_id=release_id, hold=hold, activation=activation)
 
 
 @dataclass(frozen=True)
@@ -777,15 +790,16 @@ def read_activated_pointer(
     root_uri: str, *, format_version: int = FORMAT
 ) -> tuple[Pointer, int] | None:
     """The pointer of `format_version` with its activation, or `None` when no release of that
-    format is published. The activation is the pointer object's storage epoch
-    (`read_uri_bytes_and_epoch`): the pointer is written conditionally, so it rises on every
-    move, a move back to an older release included, and a replica that read an earlier pointer has a
-    lower one. The pointer document has no such field."""
+    format is published. The activation is the document's `activation`, which the publisher
+    raises on every move, a move back to an older release included, so a replica that read an
+    earlier pointer has a lower one. A document without the field gets the pointer object's
+    storage epoch (`read_uri_bytes_and_epoch`)."""
     read = read_uri_bytes_and_epoch(pointer_uri(root_uri, format_version=format_version))
     if read is None:
         return None
-    data, activation = read
-    return Pointer.from_json(data), activation
+    data, epoch = read
+    pointer = Pointer.from_json(data)
+    return pointer, epoch if pointer.activation is None else pointer.activation
 
 
 def open_release(

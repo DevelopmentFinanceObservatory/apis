@@ -33,6 +33,7 @@ from dfo_data_tools.release.format import (
     part_uri,
     pointer_path,
     pointer_uri,
+    read_activated_pointer,
     read_pointer,
     write_blob_part,
 )
@@ -518,3 +519,109 @@ def test_pruning_deletes_nothing_without_a_readable_pointer_and_manifests(
     write_uri_bytes(pointer_uri(bucket.root), b"{")
     assert prune_releases(bucket.root, now=time.time() + 2 * KEEP_SECONDS) == ()
     assert _objects(bucket.root) == before
+
+
+def _activation(root: str, *, format_version: int = FORMAT) -> int:
+    read = read_activated_pointer(root, format_version=format_version)
+    assert read is not None
+    return read[1]
+
+
+def _age_pointer(root: str, *, seconds_ago: float) -> None:
+    """Sets the pointer file's modification time, which is its storage epoch on `file://`."""
+    os.utime(Path(root.removeprefix("file://")) / pointer_path(), (seconds_ago, seconds_ago))
+
+
+def test_a_later_pointer_with_a_lower_storage_epoch_has_a_higher_activation(tmp_path):
+    root = (tmp_path / "releases").as_uri()
+    staged, first = _release(tmp_path / "a", revision="rev-1", blocks="one")
+    assert _publish(root, staged, first) is PublishStatus.PUBLISHED
+    activation_a = _activation(root)
+
+    staged, second = _release(tmp_path / "b", revision="rev-2", blocks="two")
+    assert _publish(root, staged, second) is PublishStatus.PUBLISHED
+    _age_pointer(root, seconds_ago=1.0)
+
+    assert read_pointer(root) == Pointer(release_id=second.release_id)
+    assert _activation(root) > activation_a
+
+
+def test_every_pointer_move_rises_by_one_under_a_frozen_clock_a_move_back_included(tmp_path):
+    root = (tmp_path / "releases").as_uri()
+    frozen = 1_700_000_000.0
+    seen = []
+
+    def observe(step: int) -> None:
+        seen.append(_activation(root))
+        _age_pointer(root, seconds_ago=1.0 + step)
+
+    staged, first = _release(tmp_path / "a", revision="rev-1", blocks="one")
+    publish_release(
+        root,
+        staged=staged,
+        manifest=first,
+        expected_pointer_generation=_generation(root),
+        wall_clock=lambda: frozen,
+    )
+    observe(0)
+    staged, second = _release(tmp_path / "b", revision="rev-2", blocks="two")
+    publish_release(
+        root,
+        staged=staged,
+        manifest=second,
+        expected_pointer_generation=_generation(root),
+        wall_clock=lambda: frozen,
+    )
+    observe(1)
+    hold_release(root, first.release_id, wall_clock=lambda: frozen)
+    observe(2)
+    clear_hold(root, wall_clock=lambda: frozen)
+    observe(3)
+    staged, third = _release(tmp_path / "c", revision="rev-3", blocks="three")
+    publish_release(
+        root,
+        staged=staged,
+        manifest=third,
+        expected_pointer_generation=_generation(root),
+        wall_clock=lambda: frozen,
+    )
+    observe(4)
+
+    assert seen == [int(frozen * 1_000_000) + step for step in range(5)]
+
+
+def test_a_pointer_without_an_activation_reads_as_its_storage_epoch_and_the_next_write_exceeds_it(
+    tmp_path,
+):
+    root = (tmp_path / "releases").as_uri()
+    staged, first = _release(tmp_path / "a", revision="rev-1", blocks="one")
+    write_uri_bytes(pointer_uri(root), Pointer(release_id=first.release_id).to_json())
+    _age_pointer(root, seconds_ago=1_000_000.0)
+    epoch = _activation(root)
+    assert epoch == int(1_000_000.0 * 1e9)
+
+    staged, second = _release(tmp_path / "b", revision="rev-2", blocks="two")
+    assert _publish(root, staged, second) is PublishStatus.PUBLISHED
+
+    assert _activation(root) > epoch
+
+
+def test_a_first_pointer_at_a_new_format_exceeds_the_older_format_s_activation(tmp_path):
+    root = (tmp_path / "releases").as_uri()
+    older = FORMAT - 1
+    older_activation = 1_700_000_000_000_000
+    write_uri_bytes(
+        pointer_uri(root, format_version=older),
+        Pointer(release_id="old", activation=older_activation).to_json(),
+    )
+    staged, manifest = _release(tmp_path / "a", revision="rev-1", blocks="one")
+
+    publish_release(
+        root,
+        staged=staged,
+        manifest=manifest,
+        expected_pointer_generation=None,
+        wall_clock=lambda: (older_activation + 5) / 1_000_000,
+    )
+
+    assert _activation(root) > _activation(root, format_version=older)
