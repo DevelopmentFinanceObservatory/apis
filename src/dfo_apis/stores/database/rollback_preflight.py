@@ -2,10 +2,10 @@
 floor image while the store has a state that image cannot take back.
 
 The floor is the merge of #830 (`088ef3576`). Its `verify-rollback` approves migrations up to
-`FLOOR_LAST_MIGRATION` and cannot gain checks, so this command runs on the image that serves
-before the rollback, as an execution of the datasets migration job, which logs in as the
-migrator: the runtime role cannot read the migration bookkeeping table. It reads in one
-read-only snapshot and writes nothing. Each refusal has a code:
+`FLOOR_LAST_MIGRATION` and cannot gain checks. This command runs on the image that serves
+before the rollback instead. It runs as an execution of the datasets migration job, which logs
+in as the migrator, since the runtime role cannot read the migration bookkeeping table. It
+reads in one read-only snapshot and writes nothing. A refusal has one of four codes:
 
 - `version_held_or_kept`: a v2 version has a live `hold` row or a `kept_at`
   (`v2_versions.HELD_OR_KEPT`). A consumer may cite it, and the floor predates the readers
