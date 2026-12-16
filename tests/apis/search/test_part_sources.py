@@ -1807,6 +1807,81 @@ def test_with_no_writer_a_posted_offer_is_published_as_posted():
     assert switched.origin is not None and stray in switched.origin.offers
 
 
+def test_with_definition_rows_on_a_click_whose_offers_all_lack_rows_keeps_its_origin():
+    """A request minted while rows were off posts offers no row defines. The door cuts them
+    from the answer, but the click is decided from the offers as posted: the part keeps its
+    origin and its default row, and every offer the answer publishes has a row."""
+    switch, entry, _ = _switch_of_a_first_answer()
+    assert entry.origin is not None
+    nothing_stored = _Rows()
+
+    (switched,) = _definite(_respond(switch, nothing_stored))
+
+    assert switched.origin is not None
+    assert [row.key for row in switched.sources if row.current] == [IATI]
+    assert switched.origin.identity == entry.origin.identity
+    assert any(row.kind == "equivalent" for row in switched.sources)
+    published = set(switched.origin.offers)
+    for row in switched.sources:
+        if row.request is not None:
+            (posted_entry,) = row.request.entries
+            assert isinstance(posted_entry, ResubmitIdentityEntry)
+            if posted_entry.origin is not None:
+                published |= set(posted_entry.origin.offers)
+    assert published
+    assert published <= nothing_stored.known
+
+
+def test_a_stalled_offer_read_on_the_stream_still_sends_accepted_and_ends_at_the_deadline(
+    monkeypatch: pytest.MonkeyPatch, search_settings: Any
+):
+    """The door reads the posted offers inside the stream, bound by the hard deadline as the
+    buffered path is, so a store read that never returns leaves the client its `accepted`
+    frame and a terminal error at the deadline."""
+    from dataclasses import replace
+
+    from fastapi.testclient import TestClient
+
+    from search.engine import app as app_module
+    from search.engine.core import RequestBudget
+    from search.engine.deps import SEARCH_DEPS_SLOT
+    from tests.apis.search.support._harness import EMPTY_SDMX, parse_sse
+    from tests.apis.search.support._search_app import search_app
+    from tests.fixtures import FakeGraph, FakeLLM, make_resolver
+
+    class _Stalled(_Rows):
+        reads = 0
+
+        async def confirm(self, dataset_ids: Any) -> set[str]:
+            type(self).reads += 1
+            await asyncio.sleep(3600)
+            return set()
+
+    search_settings(stream_accepted=True)
+    switch, _, _ = _switch_of_a_first_answer()
+    now = time.monotonic()
+    monkeypatch.setattr(
+        app_module,
+        "request_budget",
+        lambda *, kind: RequestBudget(start_ms=0, soft=now + 0.5, hard=now + 1.0),
+    )
+    graph = FakeGraph()
+    app = search_app(graph=graph, resolver=make_resolver(graph), llm=FakeLLM(), sdmx=EMPTY_SDMX)
+    deps = getattr(app.state, SEARCH_DEPS_SLOT.name)
+    SEARCH_DEPS_SLOT.set(app, replace(deps, definition_rows=_Stalled()))
+    body = ResolveRequest(input=switch).model_dump(mode="json", exclude_none=True)
+
+    started = time.monotonic()
+    client = TestClient(app, raise_server_exceptions=False)
+    served = client.post("/api/search/resolve", json=body, headers={"Accept": "text/event-stream"})
+    kinds = [kind for kind, _ in parse_sse(served.text)]
+
+    assert kinds[0] == "accepted"
+    assert "error" in kinds
+    assert _Stalled.reads == 1
+    assert time.monotonic() - started < 10
+
+
 def test_a_click_mints_its_origin_once(monkeypatch: pytest.MonkeyPatch):
     """A click on IATI mints the origin's rows once, in the part's listing: the door reads
     that the answer is one of the origin's sources from the offers the origin carries."""

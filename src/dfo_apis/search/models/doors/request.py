@@ -7,6 +7,7 @@ from typing import Annotated, Literal, get_args
 from pydantic import (
     Field,
     InstanceOf,
+    PrivateAttr,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -792,6 +793,21 @@ class PartOrigin(StrictModel):
             "source"
         ),
     )
+    _posted_offers: tuple[str, ...] = PrivateAttr(default=())
+
+    @property
+    def posted_offers(self) -> tuple[str, ...]:
+        """The offers the client posted, which decide whether the part keeps this origin
+        (`sources.wire.keeps_origin`): `offers` as received, or as they stood before
+        `with_offers_cut` left out those with no definition row."""
+        return self._posted_offers or tuple(self.offers)
+
+    def with_offers_cut(self, kept: Collection[str]) -> PartOrigin:
+        """This origin with `offers` cut to those in `kept`, the ones the answer publishes,
+        and the offers as posted remembered for `posted_offers`."""
+        cut = self.model_copy(update={"offers": [offer for offer in self.offers if offer in kept]})
+        cut._posted_offers = self.posted_offers
+        return cut
 
 
 class ResubmitIdentityEntry(StrictModel):

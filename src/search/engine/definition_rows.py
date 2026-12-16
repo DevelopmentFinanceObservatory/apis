@@ -37,7 +37,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
-    PartOrigin,
     ResolveRequest,
     ResubmitIdentityEntry,
     ResubmitPlaceholderEntry,
@@ -141,13 +140,8 @@ async def vetted_offers(request: ResolveRequest, writer: DefinitionWriter | None
     else:
         return request
 
-    def cut(origin: PartOrigin) -> PartOrigin:
-        return origin.model_copy(
-            update={"offers": [offer for offer in origin.offers if offer in confirmed]}
-        )
-
     cut_entries = [
-        entry.model_copy(update={"origin": cut(entry.origin)})
+        entry.model_copy(update={"origin": entry.origin.with_offers_cut(confirmed)})
         if isinstance(entry, ResubmitIdentityEntry | ResubmitPlaceholderEntry)
         and entry.origin is not None
         else entry
