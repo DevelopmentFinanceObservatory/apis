@@ -450,10 +450,12 @@ jobs:
     # The job runs twice, with the pull request's base and with the rollback
     # floor, the image before the v2 tables (the #830 merge). The floor has no
     # migration after 1001 and approves every later one, so the head's schema
-    # must stay readable by it. deploy/README.md names the same commit.
+    # must stay readable by it. The ref is FLOOR_COMMIT in
+    # src/dfo_apis/stores/database/rollback_preflight.py, and
+    # tests/ci/test_rollback_route.py fails when the two differ.
     # A migration the floor does not approve (anything after 1017) fails that
     # leg by design: it needs a new floor, an image that has been deployed and
-    # approves it, set here and in deploy/README.md.
+    # approves it, set in the module, here and in deploy/README.md.
     name: landing (${{ matrix.name }})
     strategy:
       fail-fast: false

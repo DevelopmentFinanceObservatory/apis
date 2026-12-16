@@ -129,13 +129,14 @@ Each caller has its own concurrency group (`deploy-dev`, `deploy-v2`, `deploy-pr
    `target_sha`, an ancestor of the dispatched commit; the pushed or dispatched commit
    otherwise.
 1. Checks that every variable in the table below is set, before any build or job runs.
+1. On a rollback, decides its kind from git ancestry against `FLOOR_COMMIT` in the dispatched commit's `src/dfo_apis/stores/database/rollback_preflight.py` (`.github/scripts/rollback_kind.py`). A target equal to the floor is a floor rollback, a target older than the floor fails the run, and any other target, or any target on a branch whose history lacks the floor, is an ordinary rollback, which the target's own `verify-rollback` guards. Deploys and ordinary rollbacks skip the three floor steps below.
 1. Authenticates to Google Cloud via Workload Identity Federation (WIF) using short-lived OIDC
    tokens.
 1. Reads the apis service and decides whether the target needs a deploy (`.github/scripts/deploy_decide.sh`). A service that a finished deploy left serving the target's code needs none, unless one of the scheduled `JOB_ORIGIN_CATALOGUE`, `JOB_GRAPH_RELEASE` and `JOB_SEARCH_CATALOGUE` runs another image than the serving revision's. A run that stopped or failed after the traffic move leaves a job behind, and a run whose runner was lost before the traffic move, after the graph release and search catalogue jobs moved, leaves those two ahead.
 1. Points each of `JOB_ORIGIN_CATALOGUE`, `JOB_GRAPH_RELEASE` and `JOB_SEARCH_CATALOGUE` at the image of the revisions `status.traffic` gives more than 0 percent, when it runs another (`.github/scripts/deploy_reconcile.sh`), before anything else moves. A job writes only its own image's format root, so this keeps the scheduled jobs refreshing the roots the serving revision reads, even when the run stops early. Traffic split across revisions running different images has no one serving image, and the step warns and leaves every job as it is.
-1. On v2 and on a rollback, reads the Cloud SQL instances the datasets maintenance job connects to (its `DATASET_STORE_INSTANCE_CONNECTION_NAME` and `PRESENTATION_STORE_INSTANCE_CONNECTION_NAME`) and fails, naming the state and activation policy, unless each is `RUNNABLE` (`.github/scripts/deploy_database_state.sh`).
-1. On v2 and on a rollback, pauses every enabled Cloud Scheduler job that runs `JOB_DATASETS_MAINTENANCE` and waits, for up to an hour, until two reads 30 seconds apart find no execution of the job running (`.github/scripts/deploy_quiesce.sh`). No maintenance task then runs across the migration step: migration `1017` drops `withdrawal_purge.writer_deadline`, which an earlier image's purge insert names. A schedule already paused stays paused and is not resumed later.
-1. On a rollback, runs `python -m dfo_apis.stores.database.rollback_preflight` as an execution of `JOB_DATASETS_MIGRATE`, which still runs the serving image and logs in as the migrator. It refuses the rollback while the store has a state the datasets v2 floor cannot take back (see [Rollback floor for the datasets v2 tables](#rollback-floor-for-the-datasets-v2-tables)), and writes nothing.
+1. On a floor rollback, reads the Cloud SQL instances the datasets maintenance job connects to (its `DATASET_STORE_INSTANCE_CONNECTION_NAME` and `PRESENTATION_STORE_INSTANCE_CONNECTION_NAME`) and fails, naming the state and activation policy, unless each is `RUNNABLE` (`.github/scripts/deploy_database_state.sh`).
+1. On a floor rollback, pauses every enabled Cloud Scheduler job that runs `JOB_DATASETS_MAINTENANCE` and waits, for up to an hour, until two reads 30 seconds apart find no execution of the job running (`.github/scripts/deploy_quiesce.sh`). No maintenance task then runs across the preflight or the migration step. The schedules stay paused after the run, and the last step names them.
+1. On a floor rollback, points `JOB_DATASETS_MIGRATE` at the image the apis service serves and runs `python -m dfo_apis.stores.database.rollback_preflight --floor <floor>` as an execution of it, logged in as the migrator (`.github/scripts/deploy_rollback_preflight.sh`). It refuses the rollback while the store has a state the floor cannot take back (see [Rollback floor for the datasets v2 tables](#rollback-floor-for-the-datasets-v2-tables)), and writes nothing. A refusal, an unreadable store and a serving image without the preflight each fail with their own error.
 1. Builds the container image with BuildKit secrets and pushes it to Artifact Registry, when
    the decision is to deploy.
 1. Reads the pushed image index's digest and its linux/amd64 manifest's, while the registry
@@ -150,8 +151,8 @@ Each caller has its own concurrency group (`deploy-dev`, `deploy-v2`, `deploy-pr
 1. Stages the new apis revision (`SERVICE_APIS`) with `gcloud run services update --no-traffic`, which pins traffic to the revision serving until then, reads the revision the update created, and fails unless that revision runs the image the build pushed (the index's digest or its linux/amd64 manifest's, since a revision records its image by digest). It then tags the revision `candidate` with `gcloud run services update-traffic --update-tags` and records its name. The revision takes no traffic and has a tagged URL of its own, and the steps after it act on that name alone. Tagging through `update-traffic` leaves the template revision unnamed. `--tag` on the update would name it, and the infra repository's Terraform would clear that name, creating a revision, on every later apply.
 1. Probes the named revision at the URL of its `candidate` tag (`.github/scripts/deploy_warm.sh`). It mints an ID token for the service URL as the deployer, decodes the token's `aud` claim and fails unless it is the service URL that describe returned, and calls `/api/skills`, `/api/graph/schema` and `/api/graph/schema/terms/un_system`, whose handlers wait on the skills index, the schema document and the UN terms body that the revision builds beside serving, and `POST /api/search/stated-scope`. Cloud Run throttles the CPU of an instance with no request in flight, so without these calls the builds stall until the first readers pay for them. Each call logs its HTTP status, so a 401 or 403 after a matching `aud` shows that Cloud Run refused the token on the tagged URL or the deployer lacks `roles/run.invoker`. Each route retries a 502, 503, 504 or 429, or no answer, for up to 300 seconds of its own. A route that never answers at all within its deadline is an error everywhere and ends the probe. A 404 with `cause.code` `origin_not_served` from the UN terms route (a deployment with `ORIGIN_CATALOGUE_UN_SYSTEM_ENABLED` off) skips that route with a log line. Any other status is an error, and so is a revision with no tagged URL. On `dev` a route still slow at its deadline, a 401 or 403, or an unreadable service URL or token warns. In `production` and `v2` (`REQUIRE_PROBE`) each of those is an error. Every route that runs must answer 200 before traffic moves.
 1. Fails the deploy unless the probe status lets traffic move: `warm` everywhere, and on `dev` also `slow`, `forbidden` or `unavailable`. The previous revision still serves. The scheduled origin catalogue job and, on v2, maintenance still use the serving image. The last step returns the graph release and search catalogue jobs to the serving image; the migration and origin catalogue candidate jobs and, outside v2, maintenance stay on the new image while the previous apis revision serves, until the next run deploys again.
+1. On a floor rollback, runs the preflight again on the serving image, against the store as the serving image left it while the floor built, then points `JOB_DATASETS_MIGRATE` back at the floor image.
 1. Updates the datasets worker service revision (`SERVICE_WORKER`, the async operations worker) using `gcloud run services update`, after pointing `JOB_DATASETS_MAINTENANCE` at the new image on v2. The probe calls no route that enqueues an operation or reaches the worker, so the worker moves only once the probe passes, and a failed probe leaves it on the serving image.
-1. Resumes the schedules the pause step paused, also after a failure or a cancellation, when nothing older can run across the migration step: the run stopped before the datasets migration job ran, or, outside a rollback, the worker step moved the maintenance job to the new image. A rollback resumes them only while the maintenance job still runs the image it ran before. Otherwise the last step names the schedules left paused with a warning.
 1. Moves all traffic to the probed revision by name with `gcloud run services update-traffic --to-revisions=<revision>=100`.
 1. Points `JOB_ORIGIN_CATALOGUE`, `JOB_GRAPH_RELEASE` and `JOB_SEARCH_CATALOGUE` at the staged revision's image, the string the revision records, so their scheduled runs refresh the format roots the apis service reads from this point on. A job writes only its own image's format root, so the origin catalogue job moves only once traffic has moved. The graph release and search catalogue jobs already run the new image by its manifest digest, and this update leaves them on the revision's own string, so a finished deploy ends every scheduled job on the image string the decide step compares with the serving revision's. The step continues on error, so a failure lets the steps after it run and fails the run at the end.
 1. Executes `JOB_DATASETS_MAINTENANCE` with `--args=settle --wait`, repeating the data statements of the migrations over rows the previous image wrote between the migration job and the service move.
@@ -174,7 +175,7 @@ On `dev` a `slow`, `forbidden` or `unavailable` probe still moves traffic, while
 
 Automatic deploys and ordinary manual runs use `up`. They stop if any applied file is missing, including the newest file. Check the rollback floors below first.
 
-Dispatch the environment's caller (**Deploy dev**, **Deploy v2** or **Deploy prod**) from its branch tip with **rollback** selected and `target_sha` the commit to roll back to, an ancestor of the tip. The run takes its workflow, scripts and preflight from the tip and builds the target. The target image must carry the `verify-rollback` command and the reviewed checksums of every migration the store has crossed since it. If the target image lacks a reviewed migration, the run stops at the migration check.
+Dispatch the environment's caller (**Deploy dev**, **Deploy v2** or **Deploy prod**) from its branch tip with **rollback** selected and `target_sha` the commit to roll back to, an ancestor of the tip. The run takes its workflow and scripts from the tip and builds the target. The target image must carry the `verify-rollback` command and the reviewed checksums of every migration the store has crossed since it. If the target image lacks a reviewed migration, the run stops at the migration check.
 
 Both migration jobs run a read-only check for that execution. Each image file must already have a matching recorded SHA-256. Each omitted migration must have run strictly after all image files and match the exact bookkeeping table, filename and raw SQL digest in `_ROLLBACK_SAFE`. Review the SQL and older application's compatibility before adding a digest. Only Datasets' additive `1000_memo.sql` currently qualifies. A pending file, missing hash, ambiguous order or unreviewed migration stops deployment. Fix forward if verification fails.
 
@@ -184,50 +185,53 @@ The check leaves the schema in place. It cannot infer runtime compatibility from
 
 The datasets v2 changes deploy as one train, with the merge of #830 (`088ef3576741a3dee67f9a0a72af031bc49f63e3`) first. That image is the rollback floor. It has no migration after `1001_reference_gate_registry.sql` and approves `1002` through `1017` in `_ROLLBACK_SAFE`. A rollback below it is not supported.
 
-Step 5's migrations `1018` and `1019` get their approvals in a separate release on `v2`, one release ahead of step 5. Once that approvals release has deployed, it is the floor. `FLOOR_COMMIT` and `FLOOR_LAST_MIGRATION` in `dfo_apis.stores.database.rollback_preflight` name the floor and the newest migration it approves, and move together.
+Migrations `1018` and `1019` get their approvals in a release of their own on `v2`, one release before the migrations. Once that release has deployed, it is the floor. `FLOOR_COMMIT` and `FLOOR_LAST_MIGRATION` in `dfo_apis.stores.database.rollback_preflight` name the floor and the newest migration it approves, and move together. The deploy reads the floor from that module, and `tests/ci/test_rollback_route.py` holds the landing job's floor ref and this file's commands to it.
 
 #### Point of no return
 
-The floor is a rollback only before the first live `hold` row or `kept_at` on any v2 version in the environment. A held or kept version is one a consumer may cite, and the floor predates the readers that open a native v2 reference. A consumer's first v2 write, `admin migrate-pins` and `admin backfill-cited-frames` without `--dry-run` each pass this point. Past it the v2 switches go off on the current image instead.
+The floor is a rollback only before the first `hold` row or `kept_at` on any v2 version in the environment. A released hold keeps its row, so the point stays passed once any hold was written. A held or kept version is one a consumer may cite, and the floor predates the readers that open a native v2 reference. A consumer's first v2 write, `admin migrate-pins` and `admin backfill-cited-frames` without `--dry-run` each pass this point. Past it the v2 switches go off on the current image instead.
 
 dfo-ai stores conversation references in its own database, which no check here reads. Once dfo-ai's v2 switch has been on in an environment, a conversation may cite a native v2 version, and the floor is closed there whatever the preflight finds. Check dfo-ai's settings history before a rollback.
 
 #### Preflight
 
-`python -m dfo_apis.stores.database.rollback_preflight` runs on the image that serves before the rollback, as an execution of the datasets migration job, since the runtime role cannot read the migration bookkeeping table. It reads one read-only snapshot, writes nothing, and refuses with one code per state:
+`python -m dfo_apis.stores.database.rollback_preflight` runs on the image the apis service serves, as an execution of the datasets migration job pointed at that image, since the runtime role cannot read the migration bookkeeping table. A floor rollback runs it twice: before the build, and after the probe, right before the worker and traffic move. Each run reads one read-only snapshot, writes nothing, and refuses with one code per state:
 
 | Code | Refuses while |
 | --- | --- |
-| `version_held_or_kept` | a v2 version has a live `hold` row or a `kept_at` (`v2_versions.HELD_OR_KEPT`) |
+| `version_held_or_kept` | a v2 version has a `kept_at` or any `hold` row, live or released (`v2_versions.HELD_OR_KEPT`) |
 | `migration_past_floor` | a migration numbered after `FLOOR_LAST_MIGRATION` has applied |
 | `v2_jobs_active` | a v2 job is queued or running, which the floor reads as a v1 operation |
 | `pins_migrated` | a `datasets.pinned_version_map` row or a v2 version with no `release` stands, which `admin migrate-pins` or `admin backfill-cited-frames` writes |
 
-Each refusal is a `datasets_rollback_refused` line with the code, the count and up to ten ids. A `datasets_rollback_preflight` line names the floor and lists the refused codes, and the execution exits 1 when any is refused. The floor's `verify-rollback` still runs after it and checks every crossed migration's precondition.
+Each refusal is a `datasets_rollback_refused` line with the code, the count and up to ten ids. A `datasets_rollback_preflight` line names the floor and lists the refused codes, and the execution exits 3 when any is refused. When the store cannot be read, or the serving image names another floor than the dispatched commit, that line carries an `error` and the execution exits 4. A serving image without the module exits 1, and the step says so. The floor's `verify-rollback` runs after the first preflight and checks every crossed migration's precondition.
 
 #### Rollback route
 
-The rollback runs from the newer commit, so its workflow, scripts and preflight are the reviewed ones. Every rollback is a dispatch of the environment's caller from its branch tip (`deploy-v2.yml` from `v2`, `deploy-dev.yml` from `dev`, `deploy-prod.yml` from `main`), with **rollback** selected and `target_sha` the floor commit. On v2, before step 5's approvals release:
+The rollback runs from the newer commit, so its workflow and scripts are the reviewed ones, and the preflight is the serving release's. A floor rollback is a dispatch of the environment's caller from its branch tip (`deploy-v2.yml` from `v2`) with **rollback** selected and `target_sha` the floor commit:
 
 ```sh
 gh workflow run deploy-v2.yml -R DevelopmentFinanceObservatory/apis --ref v2 \
   -f rollback=true -f target_sha=088ef3576741a3dee67f9a0a72af031bc49f63e3
 ```
 
-The run fails before the build when a database is not `RUNNABLE` or the preflight refuses. It pauses the maintenance schedules before the preflight, builds the floor image, runs the floor's `verify-rollback` on both stores, moves the worker, the apis service and the scheduled jobs to the floor image, verifies the datasets store again and runs the floor's `settle` and backfills. The maintenance schedules stay paused, since the floor image has no `recover` task, and the run's last step names them.
+A rollback dispatch on v2 waits for no CI on the tip and fails when the `v2` tip moves before the deploy starts, so freeze pushes first. The run fails before the build when a database is not `RUNNABLE` or the preflight refuses. It pauses the maintenance schedules before the preflight, builds the floor image, runs the floor's `verify-rollback` on both stores, probes the floor revision, runs the preflight again, moves the worker, the apis service and the scheduled jobs to the floor image, verifies the datasets store again and runs the floor's `settle` and backfills. The maintenance schedules stay paused, since the floor image has no `recover` task, and the run's last step names them. A floor rollback needs the deployer's quiesce role (`dfoApisDeployerQuiesce`: Cloud Scheduler list, pause and enable, and `cloudsql.instances.get`) and a v2 deploy identity that accepts `workflow_dispatch`, both in the infra repository's `infra/dfo-v2/deploy-identity` and `infra/stacks/apis`. The `infra/dfo-v2/*` roots apply by hand.
 
 #### Drill
 
 1. Check that dfo-ai's v2 switch has never been on in the environment.
+1. Freeze pushes to `v2` with a ruleset that blocks updates to the branch, so no push deploys over the rollback while it runs.
 1. Turn the v2 switches off, so no route writes a version or a job. `recover` still restarts failed file jobs, inserts missing ones and writes purge rows, whatever the switches say.
 1. Let every queued or running v2 job end, with the `recover` schedule still running: `recover` settles the jobs whose lease lapsed.
 1. Give every withdrawal its `datasets.withdrawal_purge` row, which `1017` guards. A purge row comes only from `admin takedown`, once the tombstones stand, or from `recover`, for a withdrawal whose names are all tombstones. Never write a purge row by SQL.
 1. Dispatch the rollback. A `v2_jobs_active` refusal means `recover` added a job after the drain: let it end and dispatch again.
-1. Disable `deploy-v2.yml` once the run ends, so no push to `v2` deploys over the rollback (see [Keeping a manual rollback](#keeping-a-manual-rollback)).
-1. Apply no infra change to the environment until the roll forward, or until the paused schedules are resumed by hand. Terraform sets each schedule's paused state, so an apply resumes them, `recover` among them, which the floor image lacks.
-1. Record the run, the preflight's output, and the apis service, the worker and the maintenance job each running the floor image.
+1. Once the run ends, disable `deploy-v2.yml` and cancel every run of it that has not completed (see [Keeping a manual rollback](#keeping-a-manual-rollback)), then lift the ruleset.
+1. Apply no infra change to the environment until the roll forward. Terraform sets each schedule's paused state, so an apply resumes them, `recover` among them, which the floor image lacks.
+1. Record the run, both preflights' output, and the apis service, the worker and the maintenance job each running the floor image. Write the floor image's digest, which the run's "Read the pushed image's digests" step prints, under "Floor image" below.
 
-To roll forward, enable `deploy-v2.yml` and dispatch it with `target_sha` the `v2` tip and **rollback** cleared, then resume the schedules the rollback paused with `gcloud scheduler jobs resume`. A forward deploy resumes only the schedules it paused itself.
+Floor image: no drill has deployed it yet. The rollback builds the floor from source, so a later rollback compares the digest it pushes with this one.
+
+To roll forward, enable `deploy-v2.yml` and dispatch it with `target_sha` the `v2` tip and **rollback** cleared, then apply the Terraform of `infra/dfo-v2/apis` by hand, which starts the paused schedules again.
 
 The `landing` job in `.github/workflows/migrations.yml` proves the store side for each pull request, against the floor and against the pull request's base. The seed writes a row in every table, so `scripts/seed_landing_rows.py release-rollback` empties the pinned map again and writes the missing purge rows, which restores the state before the point of no return; it is CI only because it writes fabricated purge rows. The seed writes no version with a NULL `release`, so `1007` has nothing to refuse. The older image's `verify-rollback` then accepts the head's schema, and its `age-operations`, `settle`, `rewrite-warnings` and `backfill-warnings` exit 0 against it under the runtime role, each without an `ERROR` line in its output. The seed holds one pin under a well-formed `user:` key, and the job fails if the floor's `settle` rewrites its principal. The leg does not run `recover`, since the floor image has no `recover` task and the task needs a Cloud Tasks queue and both buckets, which the job does not have. It does not run `backfill-descriptions`, which needs a graph release.
 
@@ -235,29 +239,28 @@ A migration the floor does not approve, anything after `1017`, fails the floor l
 
 These operator commands run on the current image only, and never during the migrate step: `admin migrate-pins`, `admin takedown`, `admin load-id-map` and `admin prove-ops`. The floor image does not contain them. `reconcile-slot-holds` is a scheduled task, paused with the others.
 
-Every v2 deploy pauses the maintenance schedules and waits for their executions before the migration step, and resumes them once the maintenance job runs the new image, so no earlier image's maintenance task runs across migration `1017`. Before the image that registers write grants (migration `1017`) takes traffic, let every queued or running v2 job end. A writer older than the grants registers no object names, so a takedown finds its objects only by listing, and `recover` reports them on a `datasets_withdrawn_objects_found` line.
+Before the image that registers write grants (migration `1017`) takes traffic, let every queued or running v2 job end. A writer older than the grants registers no object names, so a takedown finds its objects only by listing, and `recover` reports them on a `datasets_withdrawn_objects_found` line.
 
 A charged `hold` row (migration `1013`) that the floor ends leaves its units spent. The account's allowance for that UTC day is lost, and nothing refunds it after the roll forward.
 
 ### Keeping a manual rollback
 
-Every push deploys its commit while the environment's caller workflow is enabled, whatever traffic someone set by hand. The caller is `deploy-prod.yml` for `production`, `deploy-dev.yml` for `dev` and `deploy-v2.yml` for `v2`. Disabling a workflow stops new runs from being triggered, but it does not cancel a run that has not completed (`pending` in the concurrency queue, `waiting` for approval, `queued` or `in_progress`), and such a run replaces the rollback when it moves traffic. To keep a rollback in `production`, disable the caller, then cancel or wait for every run the listing below prints, then roll back:
+Every push deploys its commit while the environment's caller workflow is enabled, whatever traffic a rollback left. The caller is `deploy-prod.yml` for `production`, `deploy-dev.yml` for `dev` and `deploy-v2.yml` for `v2`. A rollback is a dispatch of that caller, and GitHub refuses to dispatch a disabled workflow, so the caller stays enabled while the rollback runs, with pushes to the branch frozen by a ruleset. Disabling a workflow stops new runs from being triggered, but it does not cancel a run that has not completed (`pending` in the concurrency queue, `waiting` for approval, `queued` or `in_progress`), and such a run replaces the rollback when it moves traffic. Once the rollback run ends, disable the caller, then cancel every run the listing prints, then lift the ruleset. For `production`:
 
 ```sh
 gh workflow disable deploy-prod.yml -R DevelopmentFinanceObservatory/apis
 gh run list -R DevelopmentFinanceObservatory/apis --workflow deploy-prod.yml --json databaseId,status -q '.[] | select(.status != "completed")'
 gh run cancel <databaseId> -R DevelopmentFinanceObservatory/apis
-gcloud run services update-traffic <service> --to-revisions=<revision>=100 --region=<region> --project=<project>
 ```
 
-A merge while the caller is disabled starts no run, and enabling the caller starts none either. When a fix is merged, enable the caller and dispatch it, which deploys whatever traffic serves:
+A merge while the caller is disabled starts no run, and enabling the caller starts none either. When a fix is merged, enable the caller and dispatch it, which deploys the branch tip:
 
 ```sh
 gh workflow enable deploy-prod.yml -R DevelopmentFinanceObservatory/apis
 gh workflow run deploy-prod.yml -R DevelopmentFinanceObservatory/apis --ref main
 ```
 
-For `dev`, use `deploy-dev.yml` in the same commands, and `--ref dev` in the dispatch.
+For `dev`, use `deploy-dev.yml` in the same commands, and `--ref dev` in the dispatch; for `v2`, `deploy-v2.yml` and `--ref v2`.
 
 ### Recipe migration to schema version 2
 
