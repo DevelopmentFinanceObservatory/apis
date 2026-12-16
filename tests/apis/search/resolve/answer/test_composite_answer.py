@@ -99,6 +99,8 @@ from dfo_apis.search.runtime.errors import (
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.scope import composite
 from dfo_apis.search.scope.composite import ServedComponent, compose_observations
+from dfo_apis.search.service.cache_flow import flow as response_cache_flow
+from dfo_apis.search.service.cache_flow.memo import PartMemo
 from dfo_apis.search.service.entry import dataset_resubmit
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
@@ -106,8 +108,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.held_runs import HeldRun
-from search.engine import response_cache_flow
-from search.engine.response_cache_memo import PartMemo
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope import test_provider as provider
 from tests.apis.search.scope.test_basis import _graph, _PickingLLM

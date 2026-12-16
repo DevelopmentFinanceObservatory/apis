@@ -27,7 +27,7 @@ import dfo_apis.search.resolve.resubmit.ground as promote_ground
 import dfo_apis.search.retrieval.materialise.role_resolve as role_resolve
 import dfo_apis.search.retrieval.materialise.role_scope as role_scope
 import tests.apis.search.resolve.parts.test_cited_sources as cited_sources
-import tests.apis.search.test_parsed_pipeline as parsed
+import tests.apis.search.service.test_parsed_pipeline as parsed
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.models.doors.request import (
     ResubmitIdentityPayload,

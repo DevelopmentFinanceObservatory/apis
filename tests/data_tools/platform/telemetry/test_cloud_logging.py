@@ -14,6 +14,7 @@ import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
+from dfo_apis.search.service import fanout as fanout_module
 from dfo_data_tools.platform.runtime.request_deadline import detached_context
 from dfo_data_tools.platform.telemetry.cloud_logging import (
     PROJECT_ENV,
@@ -196,7 +197,7 @@ def test_the_dockerfile_log_config_sends_search_datasets_and_request_info_to_std
     script = (
         "import json, logging, logging.config, sys;"
         "logging.config.dictConfig(json.load(open(sys.argv[1])));"
-        "logging.getLogger('search.engine.fanout').info('from search');"
+        f"logging.getLogger({fanout_module.__name__!r}).info('from search');"
         "logging.getLogger('dfo_apis.datasets.doors.minting.definition').info('from datasets');"
         "logging.getLogger('dfo_platform.request').info('from request');"
         "logging.getLogger('dfo_apis.app').info('from startup');"
@@ -214,7 +215,7 @@ def test_the_dockerfile_log_config_sends_search_datasets_and_request_info_to_std
 
     entries = [json.loads(line) for line in result.stdout.splitlines()]
     assert [(e["logger"], e["message"]) for e in entries] == [
-        ("search.engine.fanout", "from search"),
+        (fanout_module.__name__, "from search"),
         ("dfo_apis.datasets.doors.minting.definition", "from datasets"),
         ("dfo_platform.request", "from request"),
         ("dfo_apis.app", "from startup"),

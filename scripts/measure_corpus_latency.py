@@ -287,7 +287,7 @@ def main() -> None:
 
     # Delay engine imports until after --dry-run. They bind model settings from the environment.
     from dfo_apis.search.runtime.config import settings
-    from search.engine.core import resolve_async
+    from dfo_apis.search.service.core import resolve_async
     from search.eval.live_clients import live_engine_clients, skills_index_snapshot
 
     deadline_seconds = (

@@ -48,7 +48,7 @@ def test_worker_surface_truthy_values(monkeypatch: pytest.MonkeyPatch, value: st
 
 def test_api_app_never_mounts_internal_routes(monkeypatch: pytest.MonkeyPatch) -> None:
     """With the worker flag unset, Search mounts and internal routes stay absent."""
-    from search.engine.app import search_surface
+    from dfo_apis.search.service.surface.app import search_surface
     from tests.apis.search.support._fake_sdmx import FakeSdmxClient
     from tests.fixtures import FakeGraph, FakeLLM
 
@@ -69,7 +69,7 @@ def test_api_app_never_mounts_internal_routes(monkeypatch: pytest.MonkeyPatch) -
 def test_worker_surface_falsy_value_composes_the_ordinary_app(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from search.engine.app import search_surface
+    from dfo_apis.search.service.surface.app import search_surface
     from tests.apis.search.support._fake_sdmx import FakeSdmxClient
     from tests.fixtures import FakeGraph, FakeLLM
 

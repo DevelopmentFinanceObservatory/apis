@@ -73,7 +73,7 @@ def test_deployed_app_honors_dfo_cors_origins_on_a_real_preflight(monkeypatch):
     """Verifies CORS end-to-end through the actually-deployed composition
     (dfo_apis.app.create_app), which is what applies parse_cors_origins()
     app-wide in production -- distinct from search's own standalone factory
-    (search.engine.app.create_app), which tests/apis/search/test_app.py covers
+    (dfo_apis.search.service.surface.app.create_app), which tests/apis/search/service/test_app.py covers
     separately.
     """
     monkeypatch.setenv("DFO_CORS_ORIGINS", "https://app.example.com")

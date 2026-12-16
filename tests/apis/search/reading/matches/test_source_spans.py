@@ -39,9 +39,9 @@ from dfo_apis.search.runtime.clients.llm_clients import FixedAgreement
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.service.entry import raw_text
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from tests.apis.search.service.cache_flow.test_response_cache_flow import make_scope
+from tests.apis.search.service.entry.test_raw_text_handle_close_order import params, stub_region
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.test_raw_text_handle_close_order import params, stub_region
-from tests.apis.search.test_response_cache_flow import make_scope
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -329,7 +329,7 @@ async def _legs_unclaimed(
     with (
         patch("dfo_apis.search.service.entry.raw_text.extract", _extract),
         patch("dfo_apis.search.service.entry.raw_text.read_exclusions", _read_exclusions),
-        patch("search.engine.fanout.resolve_variable", _resolve_variable),
+        patch("dfo_apis.search.service.fanout.resolve_variable", _resolve_variable),
         patch("dfo_apis.search.service.entry.raw_text._stream_combined_regions", _combiner),
     ):
         async with scoped_concurrency():
@@ -436,7 +436,7 @@ async def _handle(query: str, variables: list[str], scope: _RecordingScope) -> l
     graph = FakeGraph()
     with (
         patch("dfo_apis.search.service.entry.raw_text.extract", _extract),
-        patch("search.engine.fanout.resolve_variable", _resolve_variable),
+        patch("dfo_apis.search.service.fanout.resolve_variable", _resolve_variable),
         patch("dfo_apis.search.service.entry.raw_text._stream_combined_regions", _combiner),
     ):
         async with scoped_concurrency():

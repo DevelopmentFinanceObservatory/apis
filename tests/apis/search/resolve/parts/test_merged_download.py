@@ -40,9 +40,9 @@ from dfo_apis.search.resolve.answer import composite_answer
 from dfo_apis.search.resolve.parts import same_shape
 from dfo_apis.search.resolve.records.events import DoneEvent, ObservationsEvent, ResponseEvent
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from tests.apis.search import test_dataset_resubmit as resubmit
 from tests.apis.search.resolve.parts import test_dataset_election_grid as grid
 from tests.apis.search.resolve.parts.test_dataset_election_grid import index  # noqa: F401  (fixture)
+from tests.apis.search.service.entry import test_dataset_resubmit as resubmit
 from tests.apis.search.support._fake_coverage import CoverageRow, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (

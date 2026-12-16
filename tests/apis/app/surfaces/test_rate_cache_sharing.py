@@ -9,8 +9,8 @@ import pytest
 import dfo_apis.app as dfo_apis_app
 import dfo_apis.datasets.doors.surface as datasets_api_app
 from dfo_apis.app import all_surfaces, deployed_surfaces
+from dfo_apis.search.service.surface.app import search_surface
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.app import search_surface
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM
 

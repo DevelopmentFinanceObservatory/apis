@@ -92,11 +92,11 @@ from tests.apis.search.resolve.parts.test_dac2a_destination_populations import (
     withheld_readings,
     years_short,
 )
+from tests.apis.search.service.entry.test_aid_dataset_bind_e2e import ScriptedLLM
+from tests.apis.search.service.entry.test_whole_total_bind_e2e import VARIABLE
 from tests.apis.search.support._builders import slow_related_reads
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
-from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM
-from tests.apis.search.test_whole_total_bind_e2e import VARIABLE
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

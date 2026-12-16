@@ -55,7 +55,7 @@ TEST_PLACES: Final[tuple[str, ...]] = ("country/TUV", "country/GEO")
 each of them where its StatVar has data."""
 
 type Resolve = Callable[[ResolveRequest], Awaitable[ResolveResponse]]
-"""One buffered resolve, as `search.engine.core.resolve_async` answers it."""
+"""One buffered resolve, as `dfo_apis.search.service.core.resolve_async` answers it."""
 
 type RunFailure = Literal[
     "engine_error",

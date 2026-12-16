@@ -1,6 +1,6 @@
 """EntryParams: the prologue-computed values that more than one
 ResolveInput.kind entry module reads. Built once by
-search.engine.core._resolve_pipeline_events before it dispatches on
+dfo_apis.search.service.core._resolve_pipeline_events before it dispatches on
 inp.kind, and threaded unchanged into entry.raw_text, entry.parsed and
 entry.dataset_resubmit.
 """
@@ -52,7 +52,7 @@ class EntryParams:
     binder: Binder
 
     # The client both raw-text parses call, None for the request's LLM. Only a parser
-    # replay (`search.engine.parser_replay`) sets it.
+    # replay (`dfo_apis.search.service.traces.parser_replay`) sets it.
     extract_llm: SupportsLLM | None = None
 
     # The routing a raw_text request that asked for it runs under

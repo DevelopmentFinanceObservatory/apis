@@ -688,7 +688,7 @@ def test_response_event_arrives_before_slow_probe_completes(monkeypatch):
     from datetime import date
     from unittest.mock import patch
 
-    from search.engine.core import resolve_events
+    from dfo_apis.search.service.core import resolve_events
 
     real_option_coverage = standard_option_coverage
     probe_delay = 1.0
@@ -752,7 +752,7 @@ def test_buffered_probe_does_not_block_a_concurrent_plain_request(monkeypatch):
     from datetime import date
     from unittest.mock import patch
 
-    from search.engine.core import resolve_async
+    from dfo_apis.search.service.core import resolve_async
 
     real_option_coverage = standard_option_coverage
     plain_done = threading.Event()
@@ -832,8 +832,8 @@ def test_deadline_cancelled_probe_preserves_primary_completion(monkeypatch):
     from unittest.mock import patch
 
     from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_TIMED_OUT
+    from dfo_apis.search.service.core import resolve_events
     from dfo_apis.search.service.entry import raw_text
-    from search.engine.core import resolve_events
 
     real_option_coverage = standard_option_coverage
     real_stream_slot_options = raw_text._stream_slot_options
@@ -913,7 +913,7 @@ def test_probe_failure_still_streams_the_event_and_surfaces_a_warning(monkeypatc
 
     from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_PROBE_FAILED
     from dfo_apis.search.runtime.errors import GraphInfraError
-    from search.engine.core import resolve_events
+    from dfo_apis.search.service.core import resolve_events
 
     def _raising_option_coverage(*args, **kwargs):
         raise GraphInfraError("boom")

@@ -41,9 +41,15 @@ from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, 
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
-from tests.apis.search import test_aid_dataset_bind_e2e as aid
 from tests.apis.search.resolve.answer import test_zero_observation_election as zero_observation
 from tests.apis.search.resolve.parts import test_candidate_provenance as provenance
+from tests.apis.search.service.entry import test_aid_dataset_bind_e2e as aid
+
+# The aid fixtures' coverage and recorded exclusion reads, applied to every question here.
+from tests.apis.search.service.entry.test_aid_dataset_bind_e2e import (  # noqa: F401 (autouse fixtures)
+    _coverage,
+    _read_recorded_exclusions,
+)
 from tests.apis.search.support._alternate_replay import (
     Answer,
     assert_alternates_replay,
@@ -53,12 +59,6 @@ from tests.apis.search.support._alternate_replay import (
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._builders import sv_arcs
 from tests.apis.search.support._quantity import NO_QUANTITY
-
-# The aid fixtures' coverage and recorded exclusion reads, applied to every question here.
-from tests.apis.search.test_aid_dataset_bind_e2e import (  # noqa: F401 (autouse fixtures)
-    _coverage,
-    _read_recorded_exclusions,
-)
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

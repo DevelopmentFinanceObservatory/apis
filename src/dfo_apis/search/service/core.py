@@ -1,0 +1,1195 @@
+"""Async Search pipeline orchestration.
+
+``resolve_events`` streams typed events. ``resolve_async`` buffers them into
+one response, and ``resolve`` supplies a synchronous wrapper. Per-variable
+work from recall through assembly is in ``region.resolve_variable``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import json
+import logging
+import time
+from collections.abc import AsyncGenerator, Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import aclosing, asynccontextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from functools import partial
+from typing import Protocol
+
+import dfo_apis.search.runtime.config as config  # module-attribute access: SEARCH_ENGINE_MODEL/SEARCH_LLM_SEED are runtime-resolved
+from dfo_apis.search.binding.binder_choice import configured_binder
+from dfo_apis.search.binding.binders.base import Binder
+from dfo_apis.search.binding.binders.fallback import Fallbacks, recording_fallbacks
+from dfo_apis.search.families.values.walked_members import held_family_memo
+from dfo_apis.search.models.doors.request import (
+    DatasetResubmitInput,
+    ParsedInput,
+    RawTextInput,
+    ResolveInput,
+    ResolveRequest,
+)
+from dfo_apis.search.models.doors.response import (
+    NoDataPart,
+    Resolution,
+    ResolveResponse,
+    UnsupportedPart,
+)
+from dfo_apis.search.models.parts.envelope import (
+    QueryEcho,
+    Warning,
+)
+from dfo_apis.search.models.parts.warning_codes import ORIGIN_CATALOGUE_STALE
+from dfo_apis.search.models.terms.vocab import (
+    NoDataReason,
+)
+from dfo_apis.search.reading.model_reads.studio_router import (
+    RouteRecord,
+    asks_for_routing,
+    routing_for,
+)
+from dfo_apis.search.reading.words.normalise import normalise_query
+from dfo_apis.search.resolve.answer.asked import noting_left_out_once
+from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool, replayed_place_options
+from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
+from dfo_apis.search.resolve.parts.artifact_checks import (
+    index_drift_warning,
+    pair_stale_warning,
+    with_warning,
+)
+from dfo_apis.search.resolve.parts.assemble import (
+    build_no_data_part,
+    skills_index_unavailable_warning,
+)
+from dfo_apis.search.resolve.parts.sources.wire import with_entry
+from dfo_apis.search.resolve.records.envelope import (
+    _terminal_events,
+    make_diagnostics,
+    make_response,
+    now_ms,
+    with_step_timing,
+)
+from dfo_apis.search.resolve.records.events import DoneEvent, Event, ResponseEvent
+from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
+from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
+from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient, LiveSdmxClient
+from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.runtime.clients.llm import (
+    LLM,
+)
+from dfo_apis.search.runtime.clients.llm_clients import (
+    Agreement,
+    SupportsLLM,
+    agreement_verdict,
+    sum_usage,
+)
+from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
+from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.search.service.cache_flow.flow import CacheScope, PartMemoScope
+from dfo_apis.search.service.cache_flow.memo import PartMemo
+from dfo_apis.search.service.entry import dataset_resubmit, parsed, raw_text
+from dfo_apis.search.service.entry.params import EntryParams
+from dfo_apis.search.service.traces.parser_replay import ReplayRecord
+from dfo_apis.search.service.traces.resolve_trace import (
+    TraceOutcome,
+    await_resolve_trace,
+    part_specs,
+    queue_resolve_trace,
+)
+from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import STALE_AFTER
+from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueSettings
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot, get_coverage_service
+from dfo_data_tools.indexes.skills_index.types import SkillsIndex
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads import place_scope
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
+from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
+from dfo_data_tools.platform.telemetry.trace import (
+    get_cloud_trace_id,
+    get_trace_id,
+    reset_cloud_trace_id,
+    reset_trace_id,
+    set_cloud_trace_id,
+    set_trace_id,
+)
+from dfo_data_tools.platform.web import refusal
+from dfo_data_tools.platform.wire.caller import DeliveryIdentity, current_delivery_identity
+
+logger = logging.getLogger(__name__)
+
+
+class SkillsIndexSource(Protocol):
+    """Anything exposing the current skills index, such as ``SharedSkillsIndex``.
+
+    ``index`` is ``None`` while no build has succeeded.
+    """
+
+    @property
+    def index(self) -> SkillsIndex | None: ...
+
+
+# ---------------------------------------------------------------------------
+# Main pipeline
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class ResolveRecord:
+    """What one resolve's log line reports, filled in as its events pass.
+
+    `cache` is the response cache outcome: `inactive`, `miss`, `hit layer1` or `hit layer2`.
+    `memo_hits` and `memo_misses` count a `dataset_resubmit` request's part memo lookups, and
+    stay None on every other request and when the memo is off. `response` and `done` are what
+    the pipeline produced, None when it ended before them. `error_code` is how a request that
+    did not run to its end ended (`resolve_line`), None for one that did. `delivered` says
+    the SSE route's last frame has left, so nothing after it can end the request.
+    `extraction_agreed` says whether the samples of a raw_text request's exclusion read and
+    of its extraction each agreed on its reading (`CacheScope.note_extraction`), None when the
+    request extracted nothing, ended before it published its answer, ran with neither the
+    response cache nor an extraction store, or had a second sample unjudged: cut by the
+    settle bound (`SEARCH_LLM_SECOND_SAMPLE_SETTLE_S`) or failed. `second_sample_usage`
+    is what the second samples of its exclusion read and extraction cost
+    (`CacheScope.second_sample_usage`), which the response does not wait for and the log
+    line's `llm_usage` adds. `pre_ms` is the time from the platform middleware receiving the
+    request to the route body having passed its input checks, and `refresh_ms` is the part of
+    it spent in the generation refresh. Both stay None when the route does not set them.
+    `parser_replay` is a dev parser replay's record (`dfo_apis.search.service.traces.parser_replay`), None
+    for every other request. `studio_route` records a routed request's decision
+    (`studio_router.RouteRecord`), None for a request that is not routed. `graph_reads`
+    tallies the graph requests the pipeline sent, by the leg phase that sent them
+    (`dfo_data_tools.datacommons.graph.read_tally`), None until `resolve_events` binds it.
+    """
+
+    cache: str = "inactive"
+    memo_hits: int | None = None
+    memo_misses: int | None = None
+    response: ResolveResponse | None = None
+    done: DoneEvent | None = None
+    error_code: str | None = None
+    delivered: bool = False
+    pre_ms: int | None = None
+    refresh_ms: int | None = None
+    extraction_agreed: bool | None = None
+    second_sample_usage: dict | None = None
+    parser_replay: ReplayRecord | None = None
+    studio_route: RouteRecord | None = None
+    graph_reads: ReadTally | None = None
+
+
+@asynccontextmanager
+async def resolve_line(
+    request: ResolveRequest,
+    record: ResolveRecord,
+    *,
+    caller: str | None,
+    transport: str,
+    served_code: Callable[[Exception], str],
+) -> AsyncGenerator[None]:
+    """Write `request`'s `resolve` log line when the block ends.
+
+    A route has the block outside the hard cap. A failure reaching it reads the code
+    `served_code` names, the one the route serves for it, and any other ending is a
+    cancellation, since `asyncio.timeout` has turned the cap's into a `TimeoutError`. A
+    logging failure neither replaces the response nor reaches the route.
+
+    The SSE route sets `record.delivered` when its last frame has left, and reads delivery:
+    a client that stalls delays the line, and one that leaves before taking the last frame
+    reads `cancelled` even when the pipeline finished, since it never took the answer. The
+    buffered route ends the block once the response is built, before it is sent, so its line
+    cannot tell whether the client received the answer.
+
+    The trace ids and the delivery identity are read on entry, and the trace ids bound for the
+    line, which `JsonFormatter` stamps at format time, because an SSE body abandoned at a
+    `yield` closes later in a separate task, outside the request's context, where the
+    identity reads `UNRESOLVED_IDENTITY`.
+
+    Before the line, the block queues the resolve's Langfuse trace (`queue_resolve_trace`) and
+    waits up to `resolve_trace.EXPORT_WAIT_S` for export and records the outcome
+    in `trace`. A block ended by cancellation or a closed body, or run in a task
+    being cancelled, queues the trace without waiting, and a cancellation during the wait still
+    writes the line before it propagates.
+    """
+    trace_id = get_trace_id()
+    cloud_trace_id = get_cloud_trace_id()
+    identity = current_delivery_identity()
+    may_wait = True
+    try:
+        yield
+    except BaseException as exc:
+        if not record.delivered:
+            record.error_code = served_code(exc) if isinstance(exc, Exception) else "cancelled"
+        may_wait = isinstance(exc, Exception)
+        raise
+    finally:
+        if record.parser_replay is not None:
+            # A replay sends production queries, so it exports no trace, and its log line
+            # names it by the opaque replay id alone.
+            trace, pending = TraceOutcome.skipped, None
+        else:
+            trace, pending = queue_resolve_trace(
+                trace_id=trace_id,
+                inp=request.input,
+                response=record.response,
+                error_code=record.error_code,
+                surface=identity.surface.value,
+            )
+        task = asyncio.current_task()
+        try:
+            if pending is not None and may_wait and task is not None and not task.cancelling():
+                trace = await await_resolve_trace(pending)
+        finally:
+            trace_token = set_trace_id(trace_id)
+            cloud_trace_token = set_cloud_trace_id(cloud_trace_id)
+            try:
+                _log_resolve(
+                    request,
+                    record,
+                    caller=caller,
+                    transport=transport,
+                    identity=identity,
+                    trace=trace,
+                )
+            except Exception:
+                logger.exception("resolve log line failed")
+            finally:
+                reset_cloud_trace_id(cloud_trace_token)
+                reset_trace_id(trace_token)
+
+
+def _close_each(closers: Iterable[Callable[[], object]]) -> None:
+    """Run every closer, logging a failure, so one cannot skip the rest or replace the
+    request's outcome."""
+    for close in closers:
+        try:
+            close()
+        except Exception:
+            logger.exception("closing a request's client failed")
+
+
+def _query_hmac(inp: ResolveInput) -> str | None:
+    """The keyed digest of a raw_text query's cache text with case folded, None for other input
+    kinds and when `SEARCH_QUERY_HMAC_KEY` is unset."""
+    key = config.settings().query_hmac_key.get_secret_value()
+    if not key or not isinstance(inp, RawTextInput):
+        return None
+    text = normalise_query(inp.query).casefold()
+    return hmac.new(key.encode(), text.encode(), hashlib.sha256).hexdigest()
+
+
+def _log_resolve(
+    request: ResolveRequest,
+    record: ResolveRecord,
+    *,
+    caller: str | None,
+    transport: str,
+    identity: DeliveryIdentity,
+    trace: TraceOutcome,
+) -> None:
+    """Log one INFO line for a resolve a route ran (`resolve_line`), `resolve ` followed by a
+    JSON object. A refusal at the route ahead of the pipeline logs none, and neither does a
+    direct caller of `resolve_events`, `resolve_async` or `resolve`.
+
+    The object includes the request's `trace_id`, the input kind, the caller's User-Agent, the
+    posted `include_*` flags (an unposted flag is absent), `skip_cache`, the transport (`sse` or
+    `buffered`), the response cache outcome, whether the extraction samples agreed
+    (`ResolveRecord.extraction_agreed`), the part memo's hits and misses, the envelope's
+    `timing_ms` total and `by_step`, and each part's `by_step`.
+
+    `graph_requests` counts the graph requests the pipeline sent, retries included, and
+    `graph_request_ms` sums each one's milliseconds from sending to its response headers.
+    `graph_by_phase` splits both by the leg phase that sent the request
+    (`leg_phase.enter_phase`), `{phase: {"requests": n, "request_ms": ms}}`, with
+    `unphased` for reads outside a leg's phases, such as extraction's. Request time is
+    summed across concurrent reads, so a phase's `request_ms` can exceed its wall time. All three are null when the pipeline never started.
+
+    `studio_route` is null on every request but a raw_text one routed to Studio
+    (`studio_router.routing_for`), which logs its decision, the route's probability and
+    Jev's probability, the first parse's kind, and how the router's Jev call stood when the parse
+    returned with its failure kind and wall time (`studio_router.RouteRecord.log_fields`).
+    A raw_text request that set `studio_routing` while the router is off logs `decision`
+    ``none`` and `jev` ``off``.
+
+    `parser_replay` is null on every request but a dev parser replay, which logs its
+    `ReplayRecord.log_fields` there. Replays use the stored `ReplayRecord.extraction_agreed`
+    verdict, bypass the response cache and leave `query_hmac` null.
+
+    `outcome` is the response's `status` for a resolution and its `kind` otherwise.
+    `part_statuses` lists each part's status in order, `no_data_reasons` each no_data part's
+    `reason` and `unsupported_codes` each unsupported part's `code`. `llm_usage` is
+    `diagnostics.llm_usage` plus the second samples' cost (`ResolveRecord.second_sample_usage`),
+    so it leaves out tokens spent by cut or aborted legs.
+
+    `error_code` says how a request that did not run to its end ended (`resolve_line`): the
+    problem code the route served, or `cancelled`. `timeout` covers the hard cap and any
+    `TimeoutError` that fails the request, such as a soft deadline an extraction or a
+    `dataset_resubmit` parsed entry crossed. `timed_out` is true for a `timeout`, else the
+    `done` event's flag, null before `done`. `degraded_leg` is the `done` event's flag, null
+    before `done`. A leg cut at the soft deadline is backfilled as `no_data`/`timed_out`. A leg
+    whose error was swallowed is backfilled as `no_data`/`variable_not_resolved`, so only
+    `degraded_leg` tells it from a real miss.
+
+    `query_hmac` is the HMAC-SHA-256 hex of `normalise_query(query).casefold()` for a raw_text
+    query, the text the response cache keys on with case folded, under `SEARCH_QUERY_HMAC_KEY`.
+    It is null for other input kinds, on a parser replay and when the key is unset. It counts
+    repeats within a deployment: digests do not compare across deployments, guessing a query
+    offline needs the key, and rotating the key breaks repeat counts across the rotation. The
+    line has no query text.
+
+    Every response-derived field is null, and every list empty, when the request ended before
+    its response event.
+
+    `surface`, `caller_key`, `mcp_client` and `turn_id` come from the request's delivery
+    identity (`dfo_data_tools.platform.wire.caller.delivery_identity`), read on entry to `resolve_line`.
+    `surface` is `website`, `api` or `mcp` as a vouched upstream names it in `x-dfo-surface`,
+    `studio` for a vouched `conversation:` caller, `direct` with no vouching principal and
+    `unknown` for a vouched request naming none. `caller_key` is the identity's caller, an
+    `ip:`, `user:` or `conversation:` key followed by 32 hex digits of a keyed digest,
+    never an address, null when none resolves. `mcp_client` is the end client's MCP `initialize` name on an
+    `mcp` request, `turn_id` the Studio turn on a `conversation:` caller's request, each null
+    otherwise. `parts` lists one `{status, spec_ids}` per part in order, `spec_ids` the specs
+    the part answers with in rank order, at most ten (`resolve_trace.part_specs`). `trace` is
+    what became of the request's Langfuse trace (`resolve_trace.TraceOutcome`).
+    """
+    options = request.response_options
+    posted = options.model_dump(exclude_none=True) if options is not None else {}
+    response = record.response
+    timing = response.diagnostics.timing_ms if response is not None else None
+    parts = response.parts if isinstance(response, Resolution) else []
+    if response is None:
+        outcome = None
+    elif isinstance(response, Resolution):
+        outcome = response.status
+    else:
+        outcome = response.kind
+    inp = request.input
+    done = record.done
+    timed_out = done.timed_out if done is not None else None
+    if record.error_code == refusal.TIMEOUT_DEFAULT.code:
+        timed_out = True
+    if (metrics := current_metrics.get()) is not None:
+        metrics.fields.update(
+            cache_result=record.cache,
+            problem_code=record.error_code,
+            answered=response is not None and done is not None,
+            timed_out=timed_out,
+            degraded=done.degraded_leg if done is not None else None,
+            query_hmac=_query_hmac(inp) if record.parser_replay is None else None,
+            model_usage=sum_usage(response.diagnostics.llm_usage, record.second_sample_usage)
+            if response is not None
+            else None,
+        )
+    graph_by_phase = (
+        {
+            phase: {"requests": reads.requests, "request_ms": round(reads.ms)}
+            for phase, reads in record.graph_reads.by_phase().items()
+        }
+        if record.graph_reads is not None
+        else None
+    )
+    logger.info(
+        "resolve %s",
+        json.dumps(
+            {
+                "trace_id": get_trace_id(),
+                "kind": inp.kind,
+                "caller": caller,
+                "surface": identity.surface.value,
+                "caller_key": identity.caller,
+                "mcp_client": identity.mcp_client,
+                "turn_id": identity.turn_id,
+                **{name: value for name, value in posted.items() if name.startswith("include_")},
+                "skip_cache": options is not None and options.skip_cache,
+                "transport": transport,
+                "cache": record.cache,
+                "extraction_agreed": (
+                    record.parser_replay.extraction_agreed
+                    if record.parser_replay is not None
+                    else record.extraction_agreed
+                ),
+                "memo_hits": record.memo_hits,
+                "memo_misses": record.memo_misses,
+                "pre_ms": record.pre_ms,
+                "refresh_ms": record.refresh_ms,
+                "total_ms": timing.total if timing is not None else None,
+                "by_step": timing.by_step if timing is not None else None,
+                "parts_by_step": [
+                    part.timing_ms.by_step if part.timing_ms is not None else None for part in parts
+                ],
+                "graph_requests": (
+                    sum(reads["requests"] for reads in graph_by_phase.values())
+                    if graph_by_phase is not None
+                    else None
+                ),
+                "graph_request_ms": (
+                    round(sum(reads.ms for reads in record.graph_reads.by_phase().values()))
+                    if record.graph_reads is not None
+                    else None
+                ),
+                "graph_by_phase": graph_by_phase,
+                "outcome": outcome,
+                "part_statuses": [part.status for part in parts],
+                "parts": [
+                    {
+                        "status": part.status,
+                        "spec_ids": [spec.spec_id for spec in part_specs(part)],
+                    }
+                    for part in parts
+                ],
+                "no_data_reasons": [
+                    part.no_data.reason for part in parts if isinstance(part, NoDataPart)
+                ],
+                "unsupported_codes": [
+                    part.unsupported.code for part in parts if isinstance(part, UnsupportedPart)
+                ],
+                "llm_usage": (
+                    sum_usage(response.diagnostics.llm_usage, record.second_sample_usage)
+                    if response is not None
+                    else None
+                ),
+                "parser_replay": (
+                    record.parser_replay.log_fields() if record.parser_replay is not None else None
+                ),
+                "studio_route": (
+                    record.studio_route.log_fields() if record.studio_route is not None else None
+                ),
+                "error_code": record.error_code,
+                "timed_out": timed_out,
+                "degraded_leg": done.degraded_leg if done is not None else None,
+                "query_hmac": _query_hmac(inp) if record.parser_replay is None else None,
+                "trace": trace,
+            }
+        ),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class RequestBudget:
+    """One resolve request's deadlines, measured from one clock origin.
+
+    ``soft`` is the pipeline's deadline: the fan-out stops waiting for unfinished variables
+    and answers with what it has. ``hard`` caps the whole request on both transports and
+    bounds every graph and SDMX read it makes (``dfo_data_tools.platform.runtime.request_deadline``), so the
+    partial answer has ``finalise_grace_s`` to land before it. Both are absolute
+    ``time.monotonic()`` values.
+    """
+
+    start_ms: int
+    soft: float
+    hard: float
+
+
+def request_budget(*, kind: str) -> RequestBudget:
+    """The budget of a resolve request of input ``kind`` that starts now.
+
+    A ``dataset_resubmit`` whose member walk runs its full read reads until
+    ``resubmit_full_read_timeout_s`` from the start (``dataset_resubmit.full_read_deadline_for``), so
+    its grace runs from then.
+    """
+    start_ms = now_ms()
+    settings = config.settings()
+    origin = start_ms / 1000.0
+    soft = origin + settings.request_timeout_s
+    last_read = soft
+    if kind == "dataset_resubmit":
+        last_read = origin + settings.resubmit_full_read_timeout_s
+    return RequestBudget(start_ms=start_ms, soft=soft, hard=last_read + settings.finalise_grace_s)
+
+
+def _build_live_graph_client() -> LiveGraphClient:
+    """Build a LiveGraphClient from the process's SearchSettings.
+
+    Used only when resolve_events/resolve_async is called with no injected
+    graph client (a script or test running outside search_surface()'s
+    lifespan, which builds and injects its shared instance instead).
+    """
+    return LiveGraphClient.from_search_settings(config.settings())
+
+
+async def resolve_events(
+    request: ResolveRequest,
+    *,
+    graph: EngineGraphClient | None = None,
+    resolver: EntityResolver | None = None,
+    admission: Admission | None = None,
+    llm: SupportsLLM | None = None,
+    extract_llm: SupportsLLM | None = None,
+    sdmx: EngineSdmxClient | None = None,
+    stream_slot_options: bool = False,
+    materialise_graph: GraphReader | None = None,
+    materialise_sdmx: MaterialiseSdmxClient | None = None,
+    rate_cache: RateTableCache | None = None,
+    population_memo: OptionsPopulationMemo | None = None,
+    place_options_pool: PlaceOptionsPool | None = None,
+    shared_skills_index: SkillsIndexSource | None = None,
+    response_cache: ResponseCache | None = None,
+    part_memo: PartMemo | None = None,
+    generation: GenerationProvider = UNKNOWN_GENERATION,
+    budget: RequestBudget | None = None,
+    record: ResolveRecord | None = None,
+    binder: Binder | None = None,
+) -> AsyncGenerator[Event]:
+    """Stream typed events for one resolve request.
+
+    Success ends with exactly one ``response`` event followed by ``done``.
+    Failures propagate to route-level sanitisation. ``resolve_async`` drains the
+    stream and returns the same response.
+
+    Missing graph, LLM, or SDMX clients are built here and closed on exit.
+    Default resolvers and admissions are request-scoped. Production injects
+    shared instances from the app lifespan. A default resolver acquires and
+    releases shared resolvekit. A default admission owns its per-instance cache.
+    One ``RequestScope`` spans the pipeline, sharing the concurrency limit
+    and cancelling and awaiting trailing tasks on exit.
+
+    ``stream_slot_options`` enables trailing ``slot_options`` and
+    ``entity_options`` events after the response for raw-text SSE requests.
+    The buffered ``resolve_async`` path leaves it off.
+
+    The app lifespan supplies ``materialise_graph``, ``materialise_sdmx``,
+    ``rate_cache``, ``population_memo``, ``place_options_pool``, and
+    ``shared_skills_index``. Missing materialise clients reach the preview's
+    fail-open guard. A missing rate cache uses handler defaults. A missing
+    population memo bypasses memo lookup. A missing place-options pool skips
+    those tasks. A missing skills snapshot emits ``skills_index_unavailable``
+    when requested.
+
+    ``response_cache=None`` disables caching. Raw-text and parsed requests use its
+    per-request ``CacheScope``, built after ``max_candidates`` and PAC are resolved. It
+    stores the event bundle of a request that streams trailing events and the response
+    of any other. ``part_memo=None`` disables the part memo a ``dataset_resubmit``
+    request's identity entries read through ``PartMemoScope``. ``generation`` supplies
+    each scope's one graph stamp. The default stamp has key ``unknown`` and a short
+    lifetime.
+
+    The request reads rate tables through one ``RateTableCache.for_request``
+    view, so every spec it converts cites one version of each table.
+
+    ``record`` collects what the request's ``resolve`` log line reports. The route writes the
+    line (``resolve_line``), since only it sees how the request ended. A direct caller logs
+    none.
+
+    ``budget`` is the route's ``request_budget``, so the pipeline's soft deadline and the
+    route's hard cap share one start. Without one the request starts here.
+
+    ``binder`` reads the quantity and binds every part. ``None`` takes the one the request
+    routes to (``binder_choice.configured_binder``). The cache key reads it.
+
+    ``extract_llm`` is a parser replay's extraction client (``parser_replay``), which both
+    raw-text parses call in place of ``llm`` (``EntryParams.extract_llm``). Before ``done``,
+    a replay waits for its served extraction's agreement until ``finalise_grace_s`` before
+    the hard deadline and records the verdict in ``record.parser_replay``.
+    """
+    if budget is None:
+        budget = request_budget(kind=request.input.kind)
+    start_ms = budget.start_ms
+    record = record if record is not None else ResolveRecord()
+    owns_graph = graph is None
+    _graph = graph
+    owns_sdmx = sdmx is None
+    _sdmx = sdmx
+    _shared_resolvekit = None
+    try:
+        request_rate_cache = rate_cache.for_request() if rate_cache is not None else None
+        _graph = graph if graph is not None else _build_live_graph_client()
+        _llm = llm or LLM()
+        _sdmx = sdmx if sdmx is not None else LiveSdmxClient()
+        if resolver is not None:
+            _resolver = resolver
+        else:
+            _shared_resolvekit = acquire_shared()
+            _resolver = EntityResolver(
+                graph=_graph, shared=_shared_resolvekit, generation=generation, code_index=get_index
+            )
+        _admission = (
+            admission if admission is not None else Admission(graph=_graph, generation=generation)
+        )
+
+        # The request binds one artefact set: the catalogue bound at entry, this coverage
+        # snapshot, the process's code index and each cache scope's one generation stamp.
+        # Separate coverage reads could straddle an artefact swap and mismatch its index and
+        # stamp. Both reads sit inside the `try`, so the clients are released whatever raises.
+        # The snapshot's time is a once-per-request step on the envelope's timing.
+        coverage_t0 = now_ms()
+        coverage = get_coverage_service().snapshot()
+        coverage_ms = now_ms() - coverage_t0
+        checks = CatalogueSettings()
+        async with scoped_concurrency():
+            with (
+                held_family_memo(),
+                noting_left_out_once(),
+                place_scope.waiting_once(),
+                recording_fallbacks() as fallbacks,
+                recording_degraded_reads() as request_reads,
+                tallying_reads() as graph_reads,
+            ):
+                record.graph_reads = graph_reads
+                pipeline = _resolve_pipeline_events(
+                    request,
+                    graph=_graph,
+                    resolver=_resolver,
+                    admission=_admission,
+                    llm=_llm,
+                    extract_llm=extract_llm,
+                    sdmx=_sdmx,
+                    binder=binder,
+                    start_ms=start_ms,
+                    deadline=budget.soft,
+                    hard_deadline=budget.hard,
+                    stream_slot_options=stream_slot_options,
+                    materialise_graph=materialise_graph,
+                    materialise_sdmx=materialise_sdmx,
+                    rate_cache=request_rate_cache,
+                    population_memo=population_memo,
+                    place_options_pool=place_options_pool,
+                    shared_skills_index=shared_skills_index,
+                    response_cache=response_cache,
+                    part_memo=part_memo,
+                    generation=generation,
+                    coverage_snapshot=coverage,
+                    warn_index_drift=checks.warn_index_drift,
+                    record=record,
+                    fallbacks=fallbacks,
+                    request_reads=request_reads,
+                )
+                async with aclosing(pipeline):
+                    async for event in pipeline:
+                        event = _with_request_step(
+                            _with_stale_catalogue_warning(event), step="coverage", ms=coverage_ms
+                        )
+                        if isinstance(event, ResponseEvent):
+                            event = _with_response_warning(
+                                event,
+                                pair_stale_warning(
+                                    current_catalogue(),
+                                    coverage.manifest,
+                                    warn=checks.warn_pair_stale,
+                                ),
+                            )
+                            record.response = event.response
+                        elif isinstance(event, DoneEvent):
+                            record.done = event
+                        yield event
+    finally:
+        closers: list[Callable[[], object]] = []
+        if owns_graph and hasattr(_graph, "close"):
+            closers.append(_graph.close)  # ty: ignore[invalid-argument-type]  # hasattr
+        if owns_sdmx and hasattr(_sdmx, "close"):
+            closers.append(_sdmx.close)  # ty: ignore[invalid-argument-type]  # hasattr
+        if _shared_resolvekit is not None:
+            closers.append(partial(release_shared, _shared_resolvekit))
+        _close_each(closers)
+
+
+def _with_request_step(event: Event, *, step: str, ms: int) -> Event:
+    """A response event whose envelope `timing_ms.by_step` starts with `step` at `ms`, for a
+    step that runs once per request before the pipeline. It runs after the response cache, so
+    a cached answer reports this request's time. Any other event passes through unchanged."""
+    if not isinstance(event, ResponseEvent):
+        return event
+    diagnostics = event.response.diagnostics
+    timing = diagnostics.timing_ms
+    if timing is None:
+        return event
+    stepped = timing.model_copy(update={"by_step": {step: ms, **(timing.by_step or {})}})
+    return ResponseEvent(
+        response=event.response.model_copy(
+            update={"diagnostics": diagnostics.model_copy(update={"timing_ms": stepped})}
+        )
+    )
+
+
+def _routing_text(inp: ResolveInput) -> str:
+    """The text a request is routed to its binder on, which is what resolution reads: a
+    raw-text request's query, else the canonical JSON of a parsed or resubmitted request's
+    input less `raw_query`, which is for echo only."""
+    if isinstance(inp, RawTextInput):
+        return inp.query
+    return json.dumps(
+        inp.model_dump(mode="json", exclude={"raw_query"}),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+
+
+def _with_response_warning(event: ResponseEvent, warning: Warning | None) -> ResponseEvent:
+    """`event` with `warning` appended to its response's diagnostics, or `event` itself
+    when `warning` is `None`."""
+    if warning is None:
+        return event
+    return ResponseEvent(response=with_warning(event.response, warning))
+
+
+def _with_index_drift_warning(event: Event, *, warn: bool) -> Event:
+    """A response event including `catalogue_index_drift` when the bound catalogue's arcs
+    and the code index disagree on a `StatVar` it serves (`index_drift_warning`). It runs
+    before the response cache stores the answer: the cache key has the catalogue build
+    and the build commit that packages the code index, so the warning applies to every answer under that key. A cached answer's Specs state no members, so it is
+    checked once, when computed."""
+    if not isinstance(event, ResponseEvent):
+        return event
+    return _with_response_warning(
+        event,
+        index_drift_warning(
+            event.response, catalogue=current_catalogue(), index=get_index(), warn=warn
+        ),
+    )
+
+
+def _with_stale_catalogue_warning(event: Event) -> Event:
+    """A response event including `origin_catalogue_stale` in its diagnostics when the bound
+    catalogue is stale. Any other event passes through unchanged. It runs after the response
+    cache, so a cached answer reports the catalogue's age when it is served."""
+    if not isinstance(event, ResponseEvent):
+        return event
+    catalogue = current_catalogue()
+    if not catalogue.is_stale():
+        return event
+    warning = Warning(
+        code=ORIGIN_CATALOGUE_STALE,
+        severity="warn",
+        message=(
+            f"The origin catalogue is more than {STALE_AFTER.days} days old: this answer "
+            f"admits data by build {catalogue.build_id!r}, built "
+            f"{catalogue.built_at.date().isoformat()}."
+        ),
+    )
+    return _with_response_warning(event, warning)
+
+
+async def _resolve_pipeline_events(
+    request: ResolveRequest,
+    *,
+    graph: EngineGraphClient,
+    resolver: EntityResolver,
+    admission: Admission,
+    llm: SupportsLLM,
+    extract_llm: SupportsLLM | None = None,
+    sdmx: EngineSdmxClient,
+    binder: Binder | None,
+    start_ms: int,
+    deadline: float,
+    hard_deadline: float,
+    stream_slot_options: bool = False,
+    materialise_graph: GraphReader | None = None,
+    materialise_sdmx: MaterialiseSdmxClient | None = None,
+    rate_cache: RateTableCache | None = None,
+    population_memo: OptionsPopulationMemo | None = None,
+    place_options_pool: PlaceOptionsPool | None = None,
+    shared_skills_index: SkillsIndexSource | None = None,
+    response_cache: ResponseCache | None,
+    part_memo: PartMemo | None = None,
+    generation: GenerationProvider = UNKNOWN_GENERATION,
+    coverage_snapshot: CoverageSnapshot,
+    warn_index_drift: bool,
+    record: ResolveRecord,
+    fallbacks: Fallbacks,
+    request_reads: DegradedReads,
+) -> AsyncGenerator[Event]:
+    """Compute shared request settings, then dispatch by input kind.
+
+    SDMX, materialise clients, and the rate cache reach entry handlers and
+    variable fan-out. Resolvers and admissions handle named entities.
+    Resubmitted identities use posted dcids and bypass recall.
+
+    The response ``CacheScope`` is built after ``max_candidates`` and PAC are
+    resolved. The raw-text and parsed branches use it, and the resubmit branch reads
+    the part memo through a ``PartMemoScope``. Their outcomes are request-local,
+    while ``stats()`` reports cumulative cache counters. Each scope reads one
+    generation stamp at construction. Both key on the UTC day.
+
+    Read ``shared_skills_index`` once. Every stage uses that request snapshot.
+
+    ``deadline``, the request's soft deadline, governs every pipeline stage and thread hop.
+    ``coverage_snapshot`` is the request's one coverage snapshot, shared by the cache key and every
+    reader. ``warn_index_drift`` is `CatalogueSettings.warn_index_drift`.
+
+    The request takes one binder here: ``binder`` when the caller injects one, else the one
+    it routes to on what resolution reads of it (`_routing_text`, `binder_choice.configured_binder`).
+    Every door's parts read their quantity and bind through it. The response cache keys on
+    it, and ``fallbacks`` records each call it served from its fallback, which keeps the
+    response out of the cache. ``request_reads`` is the request's record of the reads it lost
+    or cut (`degraded_reads`), which every record not detached passes its notes to. A cut
+    read in it keeps the response, its bundle and its parts out of every cache.
+    """
+    inp = request.input
+
+    # Per-option coverage probes and entity-option labels are opt-in, for example,
+    # "Kenya, 205 obs". Facet options are built either way. Over SSE with this flag set they
+    # arrive in trailing events with the slot coverage.
+    include_option_coverage = bool(
+        request.response_options and request.response_options.include_option_coverage
+    )
+    _trailing = stream_slot_options and include_option_coverage
+    _include_option_coverage = include_option_coverage and not _trailing
+
+    # Previews are opt-in. include_observations records request intent for warnings.
+    # True puts previews in trailing SSE events. False embeds them inline.
+    include_observations = bool(
+        request.response_options and request.response_options.include_observations
+    )
+    _obs_trailing = stream_slot_options and include_observations
+
+    # Skills matching is opt-in and stays in the response for both transports.
+    # Read one index snapshot for the whole request.
+    # It is None when disabled, uninjected, or unbuilt.
+    include_skills = bool(request.response_options and request.response_options.include_skills)
+    skills_index: SkillsIndex | None = (
+        shared_skills_index.index if shared_skills_index is not None else None
+    )
+
+    # Every door shares the server's candidate cap. A candidates part has at least two.
+    _max_cand = max(2, config.settings().max_candidates)
+
+    # Parsed and raw-text doors use the same server-side PAC setting.
+    pac: bool = config.settings().seam_default
+
+    today = datetime.now(UTC).date().isoformat()
+
+    # The request's binder: the caller's when it injects one, else the one the request
+    # routes to. The cache key reads it and every part binds with it (`EntryParams.binder`).
+    binder = binder if binder is not None else configured_binder(_routing_text(inp))
+
+    # A raw_text request that asked for Studio routing, while the router is on. Its routing
+    # joins the cache key, so routed and unrouted answers never serve each other.
+    studio_routing = routing_for(inp)
+    if studio_routing is not None:
+        record.studio_route = RouteRecord()
+    elif asks_for_routing(inp):
+        record.studio_route = RouteRecord.router_off()
+
+    # The cache key includes the resolved candidate cap and PAC setting. A transport that
+    # streams trailing events stores the events from `response` to `done`, since the
+    # response event lacks the trailing ones.
+    scope = CacheScope(
+        response_cache,
+        request=request,
+        start_ms=start_ms,
+        deadline=deadline,
+        build_commit=build_commit(),
+        binder=binder,
+        fallbacks=fallbacks,
+        request_reads=request_reads,
+        seed=config.settings().llm_seed,
+        today=today,
+        max_candidates=_max_cand,
+        seam_default=pac,
+        generation=generation,
+        coverage=coverage_snapshot,
+        trailing=_trailing or _obs_trailing,
+        skills_index_incomplete=(
+            include_skills and skills_index is not None and skills_index.may_omit_published_skills
+        ),
+        studio_routing=studio_routing.key_document() if studio_routing is not None else None,
+    )
+
+    params = EntryParams(
+        deadline=deadline,
+        max_candidates=_max_cand,
+        pac=pac,
+        stream_option_coverage=_trailing,
+        include_option_coverage=_include_option_coverage,
+        stream_observations=_obs_trailing,
+        include_observations=include_observations,
+        include_skills=include_skills,
+        skills_index=skills_index,
+        coverage=coverage_snapshot,
+        binder=binder,
+        extract_llm=extract_llm,
+        studio_routing=studio_routing,
+    )
+
+    if inp.kind == "dataset_resubmit":
+        assert isinstance(inp, DatasetResubmitInput)
+        memo = PartMemoScope(
+            part_memo,
+            request_reads=request_reads,
+            build_commit=build_commit(),
+            today=today,
+            coverage=coverage_snapshot,
+            generation=generation,
+        )
+        resubmitted = dataset_resubmit.handle(
+            inp,
+            graph=graph,
+            resolver=resolver,
+            admission=admission,
+            llm=llm,
+            sdmx=sdmx,
+            materialise_graph=materialise_graph,
+            materialise_sdmx=materialise_sdmx,
+            start_ms=start_ms,
+            params=params,
+            rate_cache=rate_cache,
+            population_memo=population_memo,
+            place_options_pool=place_options_pool,
+            memo=memo,
+        )
+        try:
+            async with aclosing(resubmitted):
+                async for ev in resubmitted:
+                    yield _with_index_drift_warning(ev, warn=warn_index_drift)
+        finally:
+            if memo.active:
+                record.memo_hits, record.memo_misses = memo.hits, memo.misses
+        return
+
+    if inp.kind not in ("raw_text", "parsed"):
+        # Defensive fallback for an unknown input kind.
+        response = _quick_no_data(
+            reason="variable_not_resolved",
+            query="",
+            engine_build=build_commit(),
+            start_ms=start_ms,
+            include_skills=include_skills,
+            skills_index=skills_index,
+        )
+        for ev in _terminal_events(response, start_ms=start_ms, degraded_leg=False):
+            yield ev
+        return
+
+    # CacheScope.observe stores the answer and decides whether it is storable.
+    # finally releases any unpublished lease if the request raises.
+    lookup_ms: int | None = None
+    try:
+        if isinstance(inp, RawTextInput):
+            # Key the first lookup by raw query string. A hit skips extraction and binding.
+            lookup_t0 = now_ms()
+            cached = await scope.lookup_raw(inp.query)
+            lookup_ms = now_ms() - lookup_t0
+            if cached is not None:
+                if record.studio_route is not None:
+                    record.studio_route.note_cached(cached.route, shared=scope.served_unstored)
+                async with aclosing(
+                    scope.hit_events(
+                        cached,
+                        start_ms=start_ms,
+                        place_options=replayed_place_options(
+                            stream=params.stream_option_coverage,
+                            graph=graph,
+                            sdmx=sdmx,
+                            materialise_graph=materialise_graph,
+                            materialise_sdmx=materialise_sdmx,
+                            pool=place_options_pool,
+                            coverage=coverage_snapshot,
+                            population_memo=population_memo,
+                        ),
+                        route_frame=True,
+                    )
+                ) as hit:
+                    async for ev in hit:
+                        yield ev
+                return
+            events = raw_text.handle(
+                inp,
+                graph=graph,
+                resolver=resolver,
+                admission=admission,
+                llm=llm,
+                sdmx=sdmx,
+                materialise_graph=materialise_graph,
+                materialise_sdmx=materialise_sdmx,
+                start_ms=start_ms,
+                params=params,
+                rate_cache=rate_cache,
+                population_memo=population_memo,
+                place_options_pool=place_options_pool,
+                scope=scope,
+                route_record=record.studio_route,
+            )
+        else:
+            # A parsed request looks up layer 2 by its input (`parsed_key`) before any work.
+            assert isinstance(inp, ParsedInput)
+            events = parsed.handle(
+                inp,
+                graph=graph,
+                resolver=resolver,
+                admission=admission,
+                llm=llm,
+                sdmx=sdmx,
+                materialise_graph=materialise_graph,
+                materialise_sdmx=materialise_sdmx,
+                start_ms=start_ms,
+                params=params,
+                rate_cache=rate_cache,
+                population_memo=population_memo,
+                place_options_pool=place_options_pool,
+                scope=scope,
+            )
+        async with aclosing(events):
+            async for ev in events:
+                ev = _with_index_drift_warning(ev, warn=warn_index_drift)
+                await scope.observe(ev)
+                if isinstance(ev, DoneEvent) and record.parser_replay is not None:
+                    await _settle_replay_agreement(
+                        scope, record.parser_replay, hard_deadline=hard_deadline
+                    )
+                if isinstance(ev, ResponseEvent) and scope.active and lookup_ms is not None:
+                    ev = ResponseEvent(
+                        response=with_step_timing(ev.response, "cache_lookup", lookup_ms)
+                    )
+                yield ev
+    finally:
+        record.cache = scope.outcome
+        record.extraction_agreed = scope.extraction_agreed
+        if record.parser_replay is not None:
+            record.parser_replay.fallback_reasons = list(fallbacks.reasons)
+        try:
+            await scope.release()
+        finally:
+            record.second_sample_usage = scope.second_sample_usage()
+
+
+async def _settle_replay_agreement(
+    scope: CacheScope, replay: ReplayRecord, *, hard_deadline: float
+) -> None:
+    """Record the served extraction's agreement in `replay`, waiting for its second sample
+    until `finalise_grace_s` before `hard_deadline` at most, so the `done` frame still lands
+    before the hard cap ends the stream. A sample still running then reads as None. The wait
+    leaves the sample running, so `scope.release` still cancels one that has not ended. The
+    sample's bound, `llm_second_sample_settle_s` after the first was read, usually ends
+    it first."""
+    agreement = scope.extraction_agreement
+    if agreement is None:
+        return
+    if isinstance(agreement, Agreement):
+        wait_until = hard_deadline - config.settings().finalise_grace_s
+        await asyncio.wait([agreement.task], timeout=max(0.0, wait_until - time.monotonic()))
+    replay.extraction_agreed = agreement_verdict(agreement)
+
+
+async def resolve_async(
+    request: ResolveRequest,
+    *,
+    graph: EngineGraphClient | None = None,
+    resolver: EntityResolver | None = None,
+    admission: Admission | None = None,
+    llm: SupportsLLM | None = None,
+    extract_llm: SupportsLLM | None = None,
+    sdmx: EngineSdmxClient | None = None,
+    materialise_graph: GraphReader | None = None,
+    materialise_sdmx: MaterialiseSdmxClient | None = None,
+    rate_cache: RateTableCache | None = None,
+    population_memo: OptionsPopulationMemo | None = None,
+    place_options_pool: PlaceOptionsPool | None = None,
+    shared_skills_index: SkillsIndexSource | None = None,
+    response_cache: ResponseCache | None = None,
+    part_memo: PartMemo | None = None,
+    generation: GenerationProvider = UNKNOWN_GENERATION,
+    budget: RequestBudget | None = None,
+    record: ResolveRecord | None = None,
+    binder: Binder | None = None,
+) -> ResolveResponse:
+    """Drain ``resolve_events`` into one buffered response.
+
+    The ``response`` event precedes ``done``. Copy ``done.timed_out`` into
+    diagnostics so buffered callers can detect a partial result. Client
+    injection and lifetimes match ``resolve_events``. The buffered path emits
+    no trailing SSE events, so ``place_options_pool`` launches no tasks.
+    ``budget``, ``record``, ``binder`` and ``extract_llm`` reach ``resolve_events``.
+
+    Returns a ``ResolveResponse``: a ``Resolution`` includes one part per requested
+    variable.
+    """
+    response: ResolveResponse | None = None
+    timed_out: bool = False
+    async for event in resolve_events(
+        request,
+        graph=graph,
+        resolver=resolver,
+        admission=admission,
+        llm=llm,
+        extract_llm=extract_llm,
+        sdmx=sdmx,
+        materialise_graph=materialise_graph,
+        materialise_sdmx=materialise_sdmx,
+        rate_cache=rate_cache,
+        population_memo=population_memo,
+        place_options_pool=place_options_pool,
+        shared_skills_index=shared_skills_index,
+        response_cache=response_cache,
+        part_memo=part_memo,
+        generation=generation,
+        binder=binder,
+        budget=budget,
+        record=record,
+    ):
+        if isinstance(event, ResponseEvent):
+            response = event.response
+        elif isinstance(event, DoneEvent):
+            timed_out = event.timed_out
+    assert response is not None, "resolve_events must yield exactly one response event"
+    diagnostics = response.diagnostics.model_copy(update={"timed_out": timed_out})
+    return response.model_copy(update={"diagnostics": diagnostics})
+
+
+def _quick_no_data(
+    *,
+    reason: NoDataReason,
+    query: str,
+    engine_build: str,
+    start_ms: int,
+    include_skills: bool = False,
+    skills_index: SkillsIndex | None = None,
+) -> Resolution:
+    """Build a no_data response without any LLM or graph calls."""
+    total_ms = now_ms() - start_ms
+    echo = QueryEcho(
+        entry_path="raw_text",
+        raw_query=query or None,
+        normalized_query=None,
+        extract_skipped=True,
+    )
+    skills_warnings = [
+        w
+        for w in (
+            skills_index_unavailable_warning(
+                include_skills=include_skills, skills_index=skills_index
+            ),
+        )
+        if w is not None
+    ]
+    diag = make_diagnostics(engine_build, skills_warnings, {}, total_ms)
+    part = with_entry(
+        build_no_data_part(
+            reason,
+            variable_text=query.strip() or None,
+            warnings=[],
+            include_skills=include_skills,
+            skills_index=skills_index,
+        ),
+        None,
+    )
+    return make_response(
+        echo, diag, [part], include_skills=include_skills, skills_index=skills_index
+    )
+
+
+def resolve(request: ResolveRequest) -> ResolveResponse:
+    """Synchronous wrapper around ``resolve_async``.
+
+    When called inside a running event loop, runs the pipeline in a worker
+    thread with its loop. Use ``resolve_async`` for dependency injection.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(resolve_async(request))
+    # Serial offload (one thread, blocks caller), keeping the caller's bound catalogue.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return submit_with_context(pool, lambda: asyncio.run(resolve_async(request))).result()

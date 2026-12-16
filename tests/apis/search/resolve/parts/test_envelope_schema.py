@@ -164,7 +164,7 @@ def test_unsupported_response_validates_against_schema(response_schema, monkeypa
         )
         return Resolution(query_echo=echo, diagnostics=diag, parts=[part])
 
-    monkeypatch.setattr("search.engine.app.resolve_async", _fake_resolve_async)
+    monkeypatch.setattr("dfo_apis.search.service.surface.app.resolve_async", _fake_resolve_async)
     client = _client()
     resp = client.post(
         "/api/search/resolve",

@@ -25,7 +25,7 @@ from dfo_apis.search.models.terms.entity import (
 from dfo_apis.search.models.terms.vocab import (
     EntryPath,
 )
-from search.engine.codes import WARNING_CODES
+from dfo_apis.search.service.codes import WARNING_CODES
 
 
 def _identity(population_type: str = "df-flow") -> dict:

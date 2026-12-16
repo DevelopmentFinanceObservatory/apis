@@ -56,14 +56,14 @@ from tests.apis.search.resolve.parts.test_qualifier_suppression_and_provenance i
     e2e_graph_for,
     e2e_sv_arcs,
 )
-from tests.apis.search.support._harness import make_request, offline_resolve
-from tests.apis.search.test_operations_e2e import (
+from tests.apis.search.service.test_operations_e2e import (
     EMPTY_SDMX,
     QUERY,
     OpenFlowAndSectorBindLLM,
     ScriptedLLM,
     extraction,
 )
+from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

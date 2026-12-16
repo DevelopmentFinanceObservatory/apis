@@ -34,9 +34,10 @@ from dfo_apis.search.resolve.records.events import (
     ShapeEvent,
     serialize_sse,
 )
+from dfo_apis.search.service.core import resolve_events
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.core import resolve_events
 from tests.apis.search.resolve.parts.test_qualifier_suppression_and_provenance import e2e_graph_for
+from tests.apis.search.service.test_operations_e2e import OpenFlowAndSectorBindLLM
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._place_set_world import (
     AID,
@@ -46,7 +47,6 @@ from tests.apis.search.support._place_set_world import (
     members,
     origin,
 )
-from tests.apis.search.test_operations_e2e import OpenFlowAndSectorBindLLM
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

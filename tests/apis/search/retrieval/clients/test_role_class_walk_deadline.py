@@ -30,7 +30,7 @@ from dfo_apis.search.families.values.walked_members import (
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.search.test_role_class_shapes import (
+from tests.apis.search.service.test_role_class_shapes import (
     DEBT_NODES,
     TOTAL,
     TOTAL_GUARANTEED,

@@ -130,7 +130,9 @@ from dfo_apis.search.scope.sources import (
     match_source_words,
     source_dictionary,
 )
+from dfo_apis.search.service.core import resolve_events
 from dfo_apis.search.service.entry import raw_text
+from dfo_apis.search.service.fanout import _FanOutResult, _run_variables_streaming
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -140,8 +142,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalo
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from scripts.stage_origin_catalogue_fixture import stage_fixture
-from search.engine.core import resolve_events
-from search.engine.fanout import _FanOutResult, _run_variables_streaming
 from tests.apis.search.reading.model_reads.test_studio_router import RouterAsk
 from tests.apis.search.resolve.election.rank_bind.test_bind_slot_reserve import (
     reserve_state as _bare_state,
@@ -150,19 +150,19 @@ from tests.apis.search.resolve.election.rank_bind.test_bind_slot_reserve import 
 from tests.apis.search.resolve.parts.test_measure_query_collapse_pipeline import (
     collapse_state as _election_state,
 )
+from tests.apis.search.service.cache_flow.test_response_cache_flow import make_scope
+from tests.apis.search.service.entry.test_raw_text_handle_close_order import params, stub_region
+from tests.apis.search.service.test_dispositions import ExtractOnlyLLM, StubResolver
+from tests.apis.search.service.test_dispositions import extraction as _disposition_extraction
+from tests.apis.search.service.test_dispositions import raw_text_events as _disposition_events
+from tests.apis.search.service.test_dispositions import response_of as _disposition_answer
+from tests.apis.search.service.test_dispositions import shape as _disposition_shape
 from tests.apis.search.support._binders import as_bound, elected_reply
 from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
 from tests.apis.search.support._conjoin_fixtures import ECON_SHAPE, PERSON_SHAPE, region_result
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import EMPTY_SDMX
-from tests.apis.search.test_dispositions import ExtractOnlyLLM, StubResolver
-from tests.apis.search.test_dispositions import extraction as _disposition_extraction
-from tests.apis.search.test_dispositions import raw_text_events as _disposition_events
-from tests.apis.search.test_dispositions import response_of as _disposition_answer
-from tests.apis.search.test_dispositions import shape as _disposition_shape
-from tests.apis.search.test_raw_text_handle_close_order import params, stub_region
-from tests.apis.search.test_response_cache_flow import make_scope
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -1629,7 +1629,7 @@ def test_a_resolution_answers_catalogue_only_when_its_text_names_sources_alone_a
             patch("dfo_apis.search.service.entry.raw_text.read_exclusions", _read_exclusions)
         )
         if recall != "search":
-            stack.enter_context(patch("search.engine.fanout.resolve_variable", _refused))
+            stack.enter_context(patch("dfo_apis.search.service.fanout.resolve_variable", _refused))
         response = _disposition_answer(
             _door_events(query, ExtractOnlyLLM(extraction), _GateResolver(), graph=FakeGraph())
         )
@@ -1839,7 +1839,7 @@ def test_a_text_naming_sources_alone_holds_each_leg_frame_and_shape_until_its_wo
     llm = ExtractOnlyLLM(
         _disposition_extraction("resolution", entities=["Kenya"], variables=variables)
     )
-    with bound_catalogue(catalogue), patch("search.engine.fanout.resolve_variable", _leg):
+    with bound_catalogue(catalogue), patch("dfo_apis.search.service.fanout.resolve_variable", _leg):
         events = _door_events(query, llm, _GateResolver(), graph=FakeGraph())
 
     kind, statuses = answer
@@ -1873,7 +1873,10 @@ def test_a_part_whose_leg_failed_stays_a_resolution(catalogue: CatalogueSnapshot
             variables=["Kenya census", "adolescent birth rate data"],
         )
     )
-    with bound_catalogue(catalogue), patch("search.engine.fanout.resolve_variable", _recalled):
+    with (
+        bound_catalogue(catalogue),
+        patch("dfo_apis.search.service.fanout.resolve_variable", _recalled),
+    ):
         response = _disposition_answer(
             _disposition_events(query, llm, StubResolver(), graph=FakeGraph())
         )
@@ -2033,7 +2036,7 @@ def test_a_resolution_of_several_parts_naming_sources_alone_keeps_its_layer2_ent
         "Kenya census and adolescent birth rate data",
         "Kenya census and adolescent birth rate data?",
     )
-    with bound_catalogue(catalogue), patch("search.engine.fanout.resolve_variable", _leg):
+    with bound_catalogue(catalogue), patch("dfo_apis.search.service.fanout.resolve_variable", _leg):
         responses = [
             _disposition_answer(
                 _door_events(
@@ -2695,7 +2698,7 @@ def _layer2_key(
         bound_catalogue(catalogue),
         patch("dfo_apis.search.service.entry.raw_text.extract", _extract),
         patch("dfo_apis.search.service.entry.raw_text.read_exclusions", _read_exclusions),
-        patch("search.engine.fanout.resolve_variable", _resolve_variable),
+        patch("dfo_apis.search.service.fanout.resolve_variable", _resolve_variable),
         patch("dfo_apis.search.service.entry.raw_text._stream_combined_regions", _combiner),
     ):
         asyncio.run(_run())
@@ -2780,7 +2783,10 @@ def _stream_door(
 
     async def _scenario() -> _FanOutResult:
         out = _FanOutResult()
-        with bound_catalogue(catalogue), patch("search.engine.fanout.resolve_variable", pipeline):
+        with (
+            bound_catalogue(catalogue),
+            patch("dfo_apis.search.service.fanout.resolve_variable", pipeline),
+        ):
             async for _event in _run_variables_streaming(
                 prep.unique,
                 out=out,
@@ -3553,7 +3559,7 @@ def test_the_raw_text_door_runs_the_one_reading_the_data_choose(
         reading = OrganisationReading(role=cast(Any, role), source_possible=True)
         return OrganisationReadings(readings=(reading,), detected=None)
 
-    with patch("search.engine.fanout.read_organisations", _read):
+    with patch("dfo_apis.search.service.fanout.read_organisations", _read):
         (region,) = _stream_door(query, prep, catalogue, _pipeline, degrade_on_error=False)
 
     assert ran == calls
@@ -3706,7 +3712,7 @@ def test_the_probe_detects_the_text_and_scope_the_chosen_pass_recalls(
         reading = OrganisationReading(role=cast(Any, role), source_possible=True)
         return OrganisationReadings(readings=(reading,), detected=chosen)
 
-    with patch("search.engine.fanout.read_organisations", _read):
+    with patch("dfo_apis.search.service.fanout.read_organisations", _read):
         _stream_door(query, prep, catalogue, _pipeline, degrade_on_error=False)
 
     assert probed["party_text"] == "World Bank core contributions"
@@ -3849,7 +3855,7 @@ def test_a_part_with_no_contest_reads_once_with_no_probe(catalogue: CatalogueSna
     async def _read(*_args: Any, **_kwargs: Any) -> OrganisationReadings:
         raise AssertionError("a part with no contest reads no organisation")
 
-    with patch("search.engine.fanout.read_organisations", _read):
+    with patch("dfo_apis.search.service.fanout.read_organisations", _read):
         (region,) = _stream_door(query, prep, catalogue, _pipeline, degrade_on_error=False)
 
     assert ran == [["Ghana"]]

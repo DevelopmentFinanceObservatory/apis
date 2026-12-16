@@ -91,16 +91,8 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
-from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._harness import (
-    ObsFacetFixture,
-    build_materialise_double,
-    offline_events,
-    offline_resolve,
-)
-from tests.apis.search.test_aid_dataset_bind_e2e import ScriptedLLM, arcs
-from tests.apis.search.test_whole_total_bind_e2e import (
+from tests.apis.search.service.entry.test_aid_dataset_bind_e2e import ScriptedLLM, arcs
+from tests.apis.search.service.entry.test_whole_total_bind_e2e import (
     ALL_RECIPIENTS,
     DAC2A,
     DAC2A_ATTRIBUTED,
@@ -110,6 +102,14 @@ from tests.apis.search.test_whole_total_bind_e2e import (
     FRA,
     VARIABLE,
     whole_total_graph,
+)
+from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import (
+    ObsFacetFixture,
+    build_materialise_double,
+    offline_events,
+    offline_resolve,
 )
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.data_tools.materialise.conftest import FakeGraphReader

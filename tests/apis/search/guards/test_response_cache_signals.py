@@ -10,8 +10,8 @@ import pytest
 
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.words.role_text import DoorRole
-from search.engine.response_cache_flow import Layer2Signals, compute_layer2_signals
-from search.engine.response_cache_keys import layer2_key
+from dfo_apis.search.service.cache_flow.flow import Layer2Signals, compute_layer2_signals
+from dfo_apis.search.service.cache_flow.keys import layer2_key
 from tests.apis.search.support._entity_roles import linked, part_roles
 
 pytestmark = pytest.mark.usefixtures(

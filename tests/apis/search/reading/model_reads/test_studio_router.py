@@ -40,7 +40,7 @@ from dfo_apis.search.resolve.records.events import (
 )
 from dfo_apis.search.runtime.clients.jev_client import JevError, JevLane, JevResponse, JevUsage
 from dfo_apis.search.runtime.response_cache import ResponseCache
-from search.engine.core import ResolveRecord, resolve_events
+from dfo_apis.search.service.core import ResolveRecord, resolve_events
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import (
     EMPTY_SDMX,

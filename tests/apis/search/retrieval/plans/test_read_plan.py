@@ -60,6 +60,7 @@ from dfo_apis.search.retrieval.units.unit_refs import unit_prices
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.runtime.observation_settings import observation_settings
+from dfo_apis.search.service.surface.app import _note_breadth_fallback
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
 from dfo_data_tools.indexes.series_coverage.schema import (
@@ -75,7 +76,6 @@ from dfo_data_tools.materialise.facets.candidates import (
     coverage_probe,
 )
 from dfo_data_tools.materialise.facets.group_facets import group_served
-from search.engine.app import _note_breadth_fallback
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient, plan_observations
 from tests.apis.search.support._harness import lead_selected

@@ -261,9 +261,9 @@ def test_a_member_only_unrecorded_datasets_publish_is_refused_as_the_mint_refuse
     it with the platform's catch-all, the status, code and retry advice the mint's door
     gives it."""
     from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
+    from dfo_apis.search.service.surface.app import classify_search_exception
     from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
     from dfo_data_tools.platform.web import refusal
-    from search.engine.app import classify_search_exception
 
     world = _electing(monkeypatch, search_settings, route, provenance=_STALE, recorded=(_STALE,))
     with world_module.door_loop():

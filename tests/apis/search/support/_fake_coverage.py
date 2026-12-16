@@ -9,6 +9,8 @@ from collections.abc import Mapping, Sequence
 
 import pytest
 
+from dfo_apis.search.service import core as search_core
+from dfo_apis.search.service.surface import app as search_app
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.donor_classes import (
     exclusions_by_provenance,
@@ -18,8 +20,6 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest, FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.release.parts.coverage import withheld_rows
-from search.engine import app as search_app
-from search.engine import core as search_core
 from tests.data_tools.indexes.series_coverage.support import coverage_table
 from tests.fixtures.provenance import index_provenance
 

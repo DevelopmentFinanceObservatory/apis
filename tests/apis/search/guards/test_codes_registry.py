@@ -17,8 +17,8 @@ from dfo_apis.search.models.parts.warning_codes import (
     ONLY_ALTERNATE_HAS_DATA,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
-from search.engine.app import classify_search_exception
-from search.engine.codes import REFUSAL_CODES, SEARCH_CODE_CATALOGUE, WARNING_CODES
+from dfo_apis.search.service.codes import REFUSAL_CODES, SEARCH_CODE_CATALOGUE, WARNING_CODES
+from dfo_apis.search.service.surface.app import classify_search_exception
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -678,7 +678,7 @@ def test_contract_refusal_table_codes_are_registered():
 
 def test_flagged_match_gate_codes_are_registered_refusal_only():
     """Gate codes share the refusal registry without being raised as refusals or warnings."""
-    from search.engine.codes import CODE_CATALOG
+    from dfo_apis.search.service.codes import CODE_CATALOG
 
     for code in (
         ONLY_ALTERNATE_HAS_DATA,

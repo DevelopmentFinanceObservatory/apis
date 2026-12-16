@@ -120,7 +120,7 @@ class ConversionCatalogue:
 
     `revision` is a SHA-256 digest of those facts, so two catalogues share a revision
     exactly when they have the same facts. The response cache keys an answer on the
-    revision its request bound (`search.engine.response_cache_flow.CacheScope`)."""
+    revision its request bound (`dfo_apis.search.service.cache_flow.flow.CacheScope`)."""
 
     recipes: Mapping[str, str]
     tables: Mapping[str, RecipeTables]

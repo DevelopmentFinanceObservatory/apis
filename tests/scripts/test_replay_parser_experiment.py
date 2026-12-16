@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 import scripts.replay_parser_experiment as m
-from search.engine import parser_replay
+from dfo_apis.search.service.traces import parser_replay
 
 
 def _expected(case: dict[str, object]) -> dict[str, Any]:

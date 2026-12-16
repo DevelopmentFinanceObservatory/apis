@@ -93,6 +93,8 @@ from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft
 from dfo_apis.search.runtime.config import SEARCH_MAX_CODE_PARTS, settings
 from dfo_apis.search.scope.sources import SourceReference, SourceScope
+from dfo_apis.search.service import fanout
+from dfo_apis.search.service.core import resolve_async
 from dfo_apis.search.service.entry import parsed as parsed_entry
 from dfo_apis.search.service.entry import raw_text as raw_text_entry
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -114,8 +116,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from search.engine import fanout
-from search.engine.core import resolve_async
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._binders import FakeAsk, RatingBinder

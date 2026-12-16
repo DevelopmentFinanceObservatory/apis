@@ -555,7 +555,11 @@ ignore_imports =
     dfo_apis.search.reading.frame -> dfo_apis.search.resolve.places.place_set
     dfo_apis.search.reading.matches.quantity -> dfo_apis.search.retrieval.clients.graph
     dfo_apis.search.render.parts.no_data -> dfo_apis.search.binding.source_code
+    dfo_apis.search.resolve.answer.composite_answer -> dfo_apis.search.service.cache_flow.flow
+    dfo_apis.search.runtime.clients.llm -> dfo_apis.search.service.traces.parser_replay
     dfo_apis.search.scope.axes.sector -> dfo_apis.search.reading.matches.qualifier_match
+    # Real import until PR5 batch C split 3 moves is_region_storable to resolve.readings.storable, which deletes this row.
+    dfo_apis.search.resolve.answer.composite_answer -> dfo_apis.search.service.cache_flow.keys
 
 [importlinter:contract:search-binding-layers]
 name = Search binding: binder_choice on top, bind, bind_repair, price_bases, source_code, whole_reading at the bottom
@@ -740,6 +744,9 @@ exhaustive = True
 layers =
     exclusion_read | extract
     extracted | quantity_read | studio_router
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.runtime.clients.llm -> dfo_apis.search.service.traces.parser_replay
 
 [importlinter:contract:search-reading-words-layers]
 name = Search reading.words: negation, time_bind, unit_text on top, entity_text, extracted_date, function_words, normalise, role_text, unit_lexicon, written_phrase at the bottom

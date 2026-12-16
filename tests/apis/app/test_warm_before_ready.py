@@ -9,8 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_apis.app as service
+from dfo_apis.search.service.surface.app import search_surface
 from dfo_data_tools.indexes.skills_index.shared import SharedSkillsIndex
-from search.engine.app import search_surface
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM
 

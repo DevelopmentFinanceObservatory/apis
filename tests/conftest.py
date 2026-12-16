@@ -152,24 +152,27 @@ def _guard_outbound_http(request: pytest.FixtureRequest, monkeypatch: pytest.Mon
 
 
 # Modules whose fallback client constructors are patched.
-_GUARDED_MODULES: tuple[str, ...] = ("search.engine.core", "search.engine.app")
+_GUARDED_MODULES: tuple[str, ...] = (
+    "dfo_apis.search.service.core",
+    "dfo_apis.search.service.surface.app",
+)
 
 
 # Patch targets and injection hints for clients that search builds by default.
 _LIVE_CLIENT_TARGETS: list[tuple[str, str]] = [
     (
-        "search.engine.core.LiveSdmxClient",
+        "dfo_apis.search.service.core.LiveSdmxClient",
         "sdmx=FakeSdmxClient(observations={}, availability={})",
     ),
-    ("search.engine.core.LiveGraphClient", "graph=FakeGraph()"),
-    ("search.engine.core.LLM", "llm=FakeLLM()"),
+    ("dfo_apis.search.service.core.LiveGraphClient", "graph=FakeGraph()"),
+    ("dfo_apis.search.service.core.LLM", "llm=FakeLLM()"),
     (
-        "search.engine.app.LiveSdmxClient",
+        "dfo_apis.search.service.surface.app.LiveSdmxClient",
         "sdmx=FakeSdmxClient(observations={}, availability={})",
     ),
-    ("search.engine.app.LiveGraphClient", "graph=FakeGraph()"),
-    ("search.engine.app.LLM", "llm=FakeLLM()"),
-    ("search.engine.app._llm_mod.warm", "llm=FakeLLM()"),
+    ("dfo_apis.search.service.surface.app.LiveGraphClient", "graph=FakeGraph()"),
+    ("dfo_apis.search.service.surface.app.LLM", "llm=FakeLLM()"),
+    ("dfo_apis.search.service.surface.app._llm_mod.warm", "llm=FakeLLM()"),
 ]
 
 
@@ -311,10 +314,10 @@ def _pin_request_day(request: pytest.FixtureRequest) -> Iterator[None]:
     request twice then keys both under one day when it runs across midnight UTC. A run that
     never imported the engine reads no day, and installs without the engine extras cannot
     import it."""
-    if request.node.get_closest_marker("live") or "search.engine.core" not in sys.modules:
+    if request.node.get_closest_marker("live") or "dfo_apis.search.service.core" not in sys.modules:
         yield
         return
-    with patch("search.engine.core.datetime", _PinnedDatetime):
+    with patch("dfo_apis.search.service.core.datetime", _PinnedDatetime):
         yield
 
 

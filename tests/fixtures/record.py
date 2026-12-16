@@ -934,7 +934,7 @@ def main() -> None:
     from datetime import date
     from unittest.mock import patch
 
-    from search.engine.core import resolve_async
+    from dfo_apis.search.service.core import resolve_async
 
     def resolve(case: Case) -> None:
         request = ResolveRequest.model_validate(build_request(case))

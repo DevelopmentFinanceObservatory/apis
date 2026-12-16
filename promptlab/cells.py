@@ -33,6 +33,7 @@ from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.clients.llm import LLM, for_stage
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.search.service.core import resolve_async
 from promptlab.bindmenu import MenuEntry, parse_menu, truncate_menu
 from promptlab.compose import compose
 from promptlab.expectations import (
@@ -46,7 +47,6 @@ from promptlab.llm import CallRecord, LadderLLM
 from promptlab.manifest import Rung
 from promptlab.scoring import menu_five_tuple
 from promptlab.store import BindRecord, CaptureStore, CellStore, ExtractRecord, StoreError
-from search.engine.core import resolve_async
 from search.eval.cases import Case, ShapeKey
 from search.eval.runner import build_request
 
