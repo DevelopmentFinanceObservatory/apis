@@ -33,6 +33,10 @@ class RequestedWindow:
     `pinned_period` is, beside `pinned_year`, the period of that year the recorded version
     served (`2024-01`), which the read serves in place of the year's newest period while a
     row has it (`latest_period`). None serves the year's newest period.
+
+    `pinned_unserved` marks a `StatVar` the recorded version served no row of. A rebuild
+    refuses when the read now has rows for it (`generation.require_pinned_period`), since
+    serving them would not reproduce the version.
     """
 
     kind: Literal["all", "latest", "range"]
@@ -42,6 +46,7 @@ class RequestedWindow:
     include: frozenset[str] = frozenset()
     pinned_year: int | None = None
     pinned_period: str | None = None
+    pinned_unserved: bool = False
 
 
 def current_year() -> int:

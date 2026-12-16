@@ -277,10 +277,16 @@ if __name__ == "__main__":
     data = args.snapshot.read_bytes()
     digest = hashlib.sha256(data).hexdigest()
     ops_outcomes = None
+    stamp: dict[str, object] = {}
     if args.ops_outcomes is not None:
         proved = json.loads(args.ops_outcomes.read_bytes())
         if proved.get("snapshot_sha256") != digest:
             raise SystemExit("The proof outcomes are of another snapshot")
         ops_outcomes = proved["references"]
+        # `admin load-id-map` maps an `ops_` id only from a report of the current proof checks
+        # made on the graph release it serves.
+        for key in ("proof_checks", "graph_release"):
+            if key in proved:
+                stamp[key] = proved[key]
     report = pilot(Snapshot.model_validate_json(data), ops_outcomes)
-    print(json.dumps({**report, "snapshot_sha256": digest}, sort_keys=True))
+    print(json.dumps({**report, **stamp, "snapshot_sha256": digest}, sort_keys=True))

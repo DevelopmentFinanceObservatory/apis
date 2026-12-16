@@ -19,16 +19,19 @@ transaction. No transaction spans the two stores.
 3. A failed draw writes the check `stale` on the frame it had, due at once, logs the refusal
    code, and stops. The old `hold` row stays and `target` gets none.
 4. It keeps `target` for the slot (`keeping.keep`, with no spend: the card's component pin paid
-   for the card's frame, and the pass has no caller to bill), then reads `latest_version` again.
-   When the head has moved off `target` it ends the slot's `hold` row on `target` and stops. A
-   head move that commits before the keep is seen by this read, and one that commits after it
-   inserts a pass whose batch reads the slot's `hold` row on `target`, so no slot ends on a
-   superseded head once its successor's pass completes.
-5. One Presentation transaction locks the share row, requires the share live and the slot to
-   show the card read, writes the check `current` on `target` while it is on the frame read,
-   and records the frame in `served_frame` (`ShareStore.switch_slot_check`). When it writes
-   nothing, the slot's `hold` row on `target` ends unless the check names `target`, and the
-   switch starts over once.
+   for the card's frame, and the pass has no caller to bill), and reads the card's stored
+   revision.
+5. A dataset store transaction locks the dataset row `FOR SHARE` and reads `latest_version`
+   again. When the head has moved off `target` the transaction ends, the slot's `hold` row on
+   `target` ends and the switch stops. Otherwise, inside that transaction, one Presentation
+   transaction locks the share row, requires the share live and the slot to show the card
+   read, writes the check `current` on `target` while it is on the frame read, and records the
+   frame in `served_frame` (`ShareStore.switch_slot_check`). The row lock conflicts with the
+   one `v2_versions.observe_head` takes, so a head move commits before this read, which sees
+   it, or after the Presentation write, and then inserts a pass whose batch reads the slot's
+   `hold` row on `target`: no slot is written `current` on a superseded head. When the
+   Presentation transaction writes nothing, the slot's `hold` row on `target` ends unless the
+   check names `target`, and the switch starts over once.
 6. It ends the slot's `hold` rows on every other version.
 
 A check the pass writes is due at once (`next_check_at` = `checked_at`), so a read-time check
@@ -49,7 +52,9 @@ version is left alone and logged at ERROR.
 
 `run_pass_job` is the worker's entry point for a `pass` job. It reads 100 `hold` rows at a time
 (`share_holds.pass_batch`), from the job's cursor, switches each slot, then moves the cursor
-past the batch and renews the lease (`jobs.advance_pass`). A slot whose switch fails stays
+past the batch and renews the lease (`jobs.advance_pass`). In that transaction, with the job
+row locked, it reads the batch's span again, and a `hold` row there that committed after the
+batch was read moves the cursor back behind it. A slot whose switch fails stays
 behind the cursor, and the job succeeds. An empty batch, or a head other than the job's
 version, completes the job, in the transaction that locked the job row (`jobs.fence_job`), read
 its cursor and read the batch. `settle_slot` commits a slot's `hold` row before it inserts its
@@ -71,7 +76,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.serving.builds import keeping, share_holds
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.keeping import (
     Holder,
@@ -83,6 +88,7 @@ from dfo_apis.datasets.serving.builds.keeping import (
 )
 from dfo_apis.datasets.serving.builds.share_holds import (
     PASS_BATCH,
+    ShareHold,
     holder_holds,
     holder_slot,
     live_slot_pass_enabled,
@@ -117,7 +123,7 @@ from dfo_apis.presentation.store.shares import (
 )
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
-from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
+from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import (
     FrameRef,
@@ -139,6 +145,7 @@ __all__ = [
     "Switch",
     "repair_slot",
     "run_pass_job",
+    "settle_locked_slot",
     "settle_slot",
     "switch_slot",
 ]
@@ -316,11 +323,15 @@ def _draw_failure(card: ShareCard, target: FrameRef, deps: PassDeps) -> Exceptio
     return None
 
 
-def _is_head(store: DatasetStore, *, dataset_id: str, version_id: str) -> bool:
-    """Whether `version_id` is the head of `dataset_id`, read in a separate transaction."""
-    with store.transaction() as tx:
-        dataset = v2_versions.get_dataset(tx, dataset_id)
-    return dataset is not None and dataset.latest_version == version_id
+def _fence_head(tx: Transaction, *, dataset_id: str, version_id: str) -> bool:
+    """Whether `version_id` is the head of `dataset_id`, read with the dataset row locked
+    `FOR SHARE` until `tx` ends. The lock conflicts with the `FOR NO KEY UPDATE` lock
+    `v2_versions.observe_head` takes, so no head move commits while `tx` is open."""
+    row = tx.fetch_one(
+        "SELECT latest_version FROM datasets.v2_dataset WHERE dataset_id = %s FOR SHARE",
+        (dataset_id,),
+    )
+    return row is not None and row["latest_version"] == version_id
 
 
 def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch:
@@ -387,24 +398,31 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
                     exc_info=True,
                 )
                 return Switch.FAILED
-            if not _is_head(store, dataset_id=read.frame.spec_id, version_id=target):
-                keeping.release(store, version_id=target, holder=holder)
-                return Switch.MOVED
             record = read_stored_revision(
                 component_id=read.card.component_id,
                 revision=read.card.revision,
                 revision_store=deps.revision_store,
             )
-            if share_store.switch_slot_check(
-                share_id=share_id,
-                slot=slot,
-                card=read.card,
-                read=read.check.frame if read.check is not None else None,
-                check=SlotCheck(
-                    frame=target_frame, freshness="current", checked_at=now, next_check_at=now
-                ),
-                rendering=record.frame_rendering,
-            ):
+            switched: bool | None = None
+            with store.transaction() as fence_tx:
+                if _fence_head(fence_tx, dataset_id=read.frame.spec_id, version_id=target):
+                    switched = share_store.switch_slot_check(
+                        share_id=share_id,
+                        slot=slot,
+                        card=read.card,
+                        read=read.check.frame if read.check is not None else None,
+                        check=SlotCheck(
+                            frame=target_frame,
+                            freshness="current",
+                            checked_at=now,
+                            next_check_at=now,
+                        ),
+                        rendering=record.frame_rendering,
+                    )
+            if switched is None:
+                keeping.release(store, version_id=target, holder=holder)
+                return Switch.MOVED
+            if switched:
                 _end_other_holds(holder, kept=target, deps=deps.slots)
                 return Switch.SWITCHED
             held = share_store.slot_check(share_id=share_id, slot=slot, card=read.card)
@@ -446,50 +464,60 @@ def settle_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
     Raises:
         Whatever a store raises.
     """
+    with deps.locks.transaction() as lock_tx:
+        lock_slot(lock_tx, slot_holder(share_id, slot).id)
+        return settle_locked_slot(share_id, slot, deps)
+
+
+def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
+    """`settle_slot` for a caller that holds the slot's lock (`share_holds.lock_slot`) in a
+    transaction of `deps.locks`, so it can read or pin the slot under the same lock.
+
+    Raises:
+        Whatever a store raises.
+    """
     holder = slot_holder(share_id, slot)
     store = deps.keeping.store
-    with deps.locks.transaction() as lock_tx:
-        lock_slot(lock_tx, holder.id)
-        settled = _settled_version(share_id, slot, deps)
-        if settled is None:
-            _end_other_holds(holder, kept=None, deps=deps)
+    settled = _settled_version(share_id, slot, deps)
+    if settled is None:
+        _end_other_holds(holder, kept=None, deps=deps)
+        return None
+    read, version = settled
+    try:
+        keeping.keep(store, deps.keeping.copies, version_id=version, holder=holder)
+    except _KEEP_REFUSALS:
+        logger.warning(
+            "Share %s slot %s cannot keep %s; its holds stay",
+            share_id,
+            slot,
+            version,
+            exc_info=True,
+        )
+        return None
+    _end_other_holds(holder, kept=version, deps=deps)
+    with store.transaction() as tx:
+        dataset = v2_versions.get_dataset(tx, read.frame.spec_id)
+        if dataset is None or dataset.latest_version is None:
             return None
-        read, version = settled
-        try:
-            keeping.keep(store, deps.keeping.copies, version_id=version, holder=holder)
-        except _KEEP_REFUSALS:
-            logger.warning(
-                "Share %s slot %s cannot keep %s; its holds stay",
-                share_id,
-                slot,
-                version,
-                exc_info=True,
+        if dataset.latest_version != version:
+            kept = min(hold.hold_id for hold in holder_holds(tx, holder.id))
+            return insert_pass_job(
+                tx,
+                dataset=read.frame.spec_id,
+                version_id=dataset.latest_version,
+                rewind_to=kept - 1,
             )
-            return None
-        _end_other_holds(holder, kept=version, deps=deps)
-        with store.transaction() as tx:
-            dataset = v2_versions.get_dataset(tx, read.frame.spec_id)
-            if dataset is None or dataset.latest_version is None:
-                return None
-            if dataset.latest_version != version:
-                kept = min(hold.hold_id for hold in holder_holds(tx, holder.id))
-                return insert_pass_job(
-                    tx,
-                    dataset=read.frame.spec_id,
-                    version_id=dataset.latest_version,
-                    rewind_to=kept - 1,
-                )
-        if read.check is None:
-            now = deps.now()
-            deps.share_store.set_slot_check(
-                share_id=share_id,
-                slot=slot,
-                card=read.card,
-                check=SlotCheck(
-                    frame=read.frame, freshness="current", checked_at=now, next_check_at=now
-                ),
-                read=None,
-            )
+    if read.check is None:
+        now = deps.now()
+        deps.share_store.set_slot_check(
+            share_id=share_id,
+            slot=slot,
+            card=read.card,
+            check=SlotCheck(
+                frame=read.frame, freshness="current", checked_at=now, next_check_at=now
+            ),
+            read=None,
+        )
     return None
 
 
@@ -588,8 +616,39 @@ def run_pass_job(*, job: Job, job_store: JobStore, deps: PassDeps) -> PassRun:
                 expected=cursor,
                 cursor=batch[-1].hold_id,
             )
+            missed = None if advanced is None else _missed(tx, job, batch, after=cursor)
+            if advanced is not None and missed is not None and missed - 1 < advanced:
+                advanced = advance_pass(
+                    tx,
+                    job_id=job.id,
+                    attempt=job.attempt_count,
+                    expected=advanced,
+                    cursor=missed - 1,
+                )
         if advanced is None:
             return _lost(job, outcomes)
+
+
+def _missed(tx: Transaction, job: Job, batch: list[ShareHold], *, after: int) -> int | None:
+    """The lowest id of a live `hold` row the pass has to visit that lies within the batch's
+    span, above `after` and up to its last id, and is not in `batch`: a row whose insert
+    committed after the batch was read. Read after `advance_pass` locked the job row, so a
+    settle that commits such a row later rewinds the cursor behind it (`insert_pass_job`).
+    Every row of `batch` still live is a slot whose switch failed, so the first
+    `len(batch) + 1` rows include any such row."""
+    assert job.pass_version is not None
+    visited = {hold.hold_id for hold in batch}
+    rows = share_holds.pass_batch(
+        tx, dataset_id=job.dataset, target=job.pass_version, after=after, limit=len(batch) + 1
+    )
+    return next(
+        (
+            hold.hold_id
+            for hold in rows
+            if hold.hold_id <= batch[-1].hold_id and hold.hold_id not in visited
+        ),
+        None,
+    )
 
 
 def _lost(job: Job, outcomes: dict[Switch, int]) -> PassRun:

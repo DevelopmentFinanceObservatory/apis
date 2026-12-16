@@ -16,7 +16,7 @@ import pytest
 from google.api_core.exceptions import Forbidden
 
 from dfo_apis.datasets.serving.builds import keeping, publication
-from dfo_apis.datasets.serving.builds.publication import Published, Refused, publish_version
+from dfo_apis.datasets.serving.builds.publication import Published, Refused
 from dfo_apis.datasets.serving.builds.takedown import (
     Takedown,
     TakedownRefused,
@@ -34,11 +34,13 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import RecordedFile
 from dfo_apis.stores.database.write_grants import WriteGrant
+from dfo_apis.v2.versions import version_problem
 from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
     DirectoryObjects,
     build_deps,
     grant_for,
+    publish_registered,
     register_definition,
 )
 from tests.apis.datasets.serving.builds.test_build_live import _built, _claimed, _dataset, _sql
@@ -96,7 +98,7 @@ def _publish(store, jobs, buckets, dataset: str, version_id: str, **fields) -> P
         content_type="",
     ) as sink:
         sink.write(b"y")
-    outcome = publish_version(
+    outcome = publish_registered(
         store,
         job=_claimed(jobs, dataset),
         built=_built(
@@ -375,7 +377,7 @@ def test_a_derived_publication_holding_the_input_lock_first_ends_withdrawn(
     published: list[object] = []
     publishing = threading.Thread(
         target=lambda: published.append(
-            publish_version(
+            publish_registered(
                 store,
                 job=_claimed(jobs, derived_dataset),
                 built=_built(
@@ -431,7 +433,7 @@ def test_a_derived_publication_after_the_takedown_locked_its_input_is_refused(
     published: list[object] = []
     publishing = threading.Thread(
         target=lambda: published.append(
-            publish_version(
+            publish_registered(
                 store,
                 job=job,
                 built=_built(
@@ -463,7 +465,7 @@ def test_a_refused_latest_build_of_a_withdrawn_cv_counts_as_the_check(store, job
     before = _dataset(store, dataset)
     _take_down(store, buckets)
 
-    outcome = publish_version(
+    outcome = publish_registered(
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, version_id=_BASE, read_at=datetime.now(UTC)),
@@ -485,7 +487,7 @@ def test_a_replaced_cv_names_its_replacement_as_next(store, jobs, buckets):
     _copy_version(_REPLACEMENT)
     _take_down(store, buckets, replaced_by=_REPLACEMENT)
 
-    outcome = publish_version(
+    outcome = publish_registered(
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, version_id=_BASE, read_at=datetime.now(UTC)),
@@ -533,7 +535,7 @@ def test_a_refresh_waiting_on_a_takedown_that_commits_is_refused(store, jobs, bu
     published: list[object] = []
     publishing = threading.Thread(
         target=lambda: published.append(
-            publish_version(
+            publish_registered(
                 store,
                 job=job,
                 built=_built(
@@ -567,7 +569,7 @@ def test_a_refresh_waiting_on_a_takedown_that_commits_is_refused(store, jobs, bu
 def test_a_rebuild_of_an_expired_version_records_the_new_release_and_reads(store, jobs, buckets):
     dataset = register_definition(build_deps(store))
     first_read = datetime.now(UTC) - timedelta(days=40)
-    publish_version(
+    publish_registered(
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, version_id=_BASE, read_at=first_read),
@@ -576,7 +578,7 @@ def test_a_rebuild_of_an_expired_version_records_the_new_release_and_reads(store
     _sql("UPDATE datasets.v2_version SET expires_at = now() - interval '1 day'")
     second_read = datetime.now(UTC)
 
-    outcome = publish_version(
+    outcome = publish_registered(
         store,
         job=_claimed(jobs, dataset),
         built=_built(
@@ -610,7 +612,7 @@ def test_a_replacement_that_cannot_be_read_leaves_next_out(store, jobs, buckets)
         _REPLACEMENT,
     )
 
-    outcome = publish_version(
+    outcome = publish_registered(
         store,
         job=_claimed(jobs, dataset),
         built=_built(dataset, version_id=_BASE, read_at=datetime.now(UTC)),
@@ -892,6 +894,34 @@ def test_a_takedown_killed_between_two_versions_is_completed_by_recover(
     monkeypatch.setattr(v2, "release_unkept_holds", release)
 
     assert [row[0] for row in _withdrawals()] == [_BASE]
+    # From the commit of the named version's withdrawal, the versions the walk has not reached
+    # read as withdrawn, and a build over one of them is refused.
+    with store.transaction() as tx:
+        problems = [
+            version_problem(
+                tx, dataset_id=derived_dataset, version_id=v, version=v2.get_version(tx, v)
+            )
+            for v in (_DERIVED, _TWICE_DERIVED)
+        ]
+        listed = v2.list_versions(tx, derived_dataset, limit=10)
+    assert [(p.code, p.detail) for p in problems if p is not None] == [
+        ("version_withdrawn", f"Version {_DERIVED} was withdrawn."),
+        ("version_withdrawn", f"Version {_TWICE_DERIVED} was withdrawn."),
+    ]
+    assert listed == []
+    grandchild = publish_registered(
+        store,
+        job=_claimed(jobs, derived_dataset),
+        built=_built(
+            derived_dataset,
+            version_id="cv_" + "e" * 32,
+            read_at=datetime.now(UTC),
+            inputs={"y": _DERIVED},
+        ),
+        serving=None,
+    )
+    assert isinstance(grandchild, Refused)
+    assert grandchild.problem["code"] == "version_withdrawn"
 
     failures, lines = recover(buckets)
 
@@ -1010,7 +1040,7 @@ def test_a_takedown_and_a_publication_reading_a_derived_id_below_its_input_both_
         target=run,
         args=(
             "publication",
-            lambda: publish_version(
+            lambda: publish_registered(
                 store,
                 job=job,
                 built=_built(

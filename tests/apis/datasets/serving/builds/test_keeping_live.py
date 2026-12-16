@@ -263,20 +263,43 @@ def test_a_keep_of_a_gone_version_answers_version_expired_and_acknowledges_no_ho
     )
 
 
+@pytest.mark.parametrize("withdrawn", ["version", "lineage"])
 def test_a_keep_of_a_withdrawn_version_raises_version_withdrawn_and_leaves_no_hold(
-    store, working, copies
+    store, working, copies, withdrawn: str
 ):
     _publish(store, working)
+    root = "cv_" + "3" * 32
     with store.transaction() as tx:
-        v2.insert_withdrawal(
-            tx, version_id=_VERSION, withdrawn_by="operator", reason="bad", replaced_by=_REPLACEMENT
-        )
+        if withdrawn == "version":
+            v2.insert_withdrawal(
+                tx,
+                version_id=_VERSION,
+                withdrawn_by="operator",
+                reason="bad",
+                replaced_by=_REPLACEMENT,
+            )
+        else:
+            # The version reads `middle`, which reads `root`. `root` is withdrawn, and the
+            # takedown walk has reached neither of the others.
+            middle = "cv_" + "4" * 32
+            tx.execute(
+                "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
+                "release_read_at, facts, files, inputs, expires_at) SELECT %s, dataset_id, "
+                "built_at, read_at, release, release_read_at, facts, '{}', %s::jsonb, "
+                "expires_at FROM datasets.v2_version WHERE id = %s",
+                (middle, f'{{"y": "{root}"}}', _VERSION),
+            )
+            tx.execute(
+                "UPDATE datasets.v2_version SET inputs = %s::jsonb WHERE id = %s",
+                (f'{{"x": "{middle}"}}', _VERSION),
+            )
+            v2.insert_withdrawal(tx, version_id=root, withdrawn_by="operator", reason="bad")
 
     with pytest.raises(keeping.VersionWithdrawn) as raised:
         keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
 
     version, holds = _read(store)
-    assert raised.value.replaced_by == _REPLACEMENT
+    assert raised.value.replaced_by == (_REPLACEMENT if withdrawn == "version" else None)
     assert (version.kept_at, holds, copies.copied) == (None, [], [])
 
 
@@ -1338,6 +1361,193 @@ def test_a_keep_retried_during_its_copy_pays_once(store, working, copies, monkey
     assert _read(store)[0].kept_at is not None
 
 
+def _caller_spend(
+    store: LiveDatasetStore, key: str, *, pin: int = 10
+) -> Callable[[Transaction], v2.HoldCharge | None]:
+    """The pin door's `spend` for the address caller `key`, over a limit ledger on `store`
+    that admits `pin` pins per caller."""
+    return functools.partial(
+        spend_keep_units,
+        _ledger(store, pin=pin),
+        caller=Caller(kind="address", key=key),
+        clock=lambda: datetime.now(UTC),
+    )
+
+
+def _charge(key: str) -> dict[str, str]:
+    return {"pin_budget": "all", "open_pin_budget": "all", "pin": key}
+
+
+def test_two_holders_keeping_during_one_copy_each_pay_through_their_own_allowance(
+    store, working, copies, monkeypatch
+):
+    """Two holders keep one unkept version at once, as two creates with one write token do,
+    the second's copy failing: each is charged once through its own caller's allowance, a third whose caller has no pin
+    left is refused and places no `hold` row, and a release after the version is kept gives
+    nothing back."""
+    _publish(store, working)
+    second = Holder(kind="share", id="Second01:1")
+    copy = copies.copy
+
+    def keep_others_then_copy(
+        object_name: str, *, grant: WriteGrant, size: int, sha256: str
+    ) -> bool:
+        monkeypatch.setattr(copies, "copy", copy)
+        with pytest.raises(keeping.KeepUnfinished):
+            keeping.keep(
+                store,
+                _HookedCopies(copies, _fail),
+                version_id=_VERSION,
+                holder=second,
+                spend=_caller_spend(store, "ip:b"),
+            )
+        with pytest.raises(AllowanceExhausted):
+            keeping.keep(
+                store,
+                copies,
+                version_id=_VERSION,
+                holder=Holder(kind="share", id="Refused1:1"),
+                spend=_caller_spend(store, "ip:c", pin=0),
+            )
+        return copy(object_name, grant=grant, size=size, sha256=sha256)
+
+    monkeypatch.setattr(copies, "copy", keep_others_then_copy)
+    keeping.keep(
+        store, copies, version_id=_VERSION, holder=_HOLDER, spend=_caller_spend(store, "ip:a")
+    )
+    assert _read(store)[0].kept_at is not None
+    assert keeping.release(store, version_id=_VERSION, holder=second)
+
+    assert _charges(store) == [("live", _charge("ip:a")), ("ended", _charge("ip:b"))]
+    assert _spent(store) == {
+        ("all", "pin_budget"): 2,
+        ("all", "open_pin_budget"): 2,
+        ("ip:a", "pin"): 1,
+        ("ip:b", "pin"): 1,
+    }
+
+
+def test_a_holder_releasing_during_anothers_copy_gets_its_own_units_back(
+    store, working, copies, monkeypatch
+):
+    """A second holder keeps, its copy fails, and it releases while the first holder's copy runs: the second
+    caller's units come back and the first caller's charge stands once the version is kept."""
+    _publish(store, working)
+    second = Holder(kind="share", id="Second01:1")
+    copy = copies.copy
+
+    def keep_release_then_copy(
+        object_name: str, *, grant: WriteGrant, size: int, sha256: str
+    ) -> bool:
+        monkeypatch.setattr(copies, "copy", copy)
+        with pytest.raises(keeping.KeepUnfinished):
+            keeping.keep(
+                store,
+                _HookedCopies(copies, _fail),
+                version_id=_VERSION,
+                holder=second,
+                spend=_caller_spend(store, "ip:b"),
+            )
+        assert keeping.release(store, version_id=_VERSION, holder=second)
+        return copy(object_name, grant=grant, size=size, sha256=sha256)
+
+    monkeypatch.setattr(copies, "copy", keep_release_then_copy)
+    keeping.keep(
+        store, copies, version_id=_VERSION, holder=_HOLDER, spend=_caller_spend(store, "ip:a")
+    )
+
+    assert _read(store)[0].kept_at is not None
+    assert _charges(store) == [("live", _charge("ip:a")), ("ended", None)]
+    assert _spent(store) == {
+        ("all", "pin_budget"): 1,
+        ("all", "open_pin_budget"): 1,
+        ("ip:a", "pin"): 1,
+    }
+
+
+def test_a_payer_releasing_during_the_copy_beside_a_free_hold_gets_its_units_back(
+    store, working, copies, monkeypatch
+):
+    """A slot's free keep, which pays nothing, holds the version unkept; a user then pays for
+    a keep and releases during its copy: the user's units come back and the free hold stays
+    uncharged."""
+    _publish(store, working)
+    slot = Holder(kind="share", id="FreeSlot:1")
+    with pytest.raises(keeping.KeepUnfinished):
+        keeping.keep(store, _HookedCopies(copies, _fail), version_id=_VERSION, holder=slot)
+    copy = copies.copy
+
+    def release_then_copy(object_name: str, *, grant: WriteGrant, size: int, sha256: str) -> bool:
+        monkeypatch.setattr(copies, "copy", copy)
+        assert keeping.release(store, version_id=_VERSION, holder=_HOLDER)
+        return copy(object_name, grant=grant, size=size, sha256=sha256)
+
+    monkeypatch.setattr(copies, "copy", release_then_copy)
+    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=_keep_spend(store))
+
+    assert _charges(store) == [("live", None), ("ended", None)]
+    assert _spent(store) == {}
+
+
+def _slot_keep_fails(store: LiveDatasetStore, copies: DirectoryCopies) -> None:
+    """The slot pass's keep, which is given no `spend`, whose copy fails."""
+    with pytest.raises(keeping.KeepUnfinished):
+        keeping.keep(
+            store,
+            _HookedCopies(copies, _fail),
+            version_id=_VERSION,
+            holder=Holder(kind="share", id="FreeSlot:1"),
+        )
+
+
+def _component_pin_fails(store: LiveDatasetStore, copies: DirectoryCopies) -> None:
+    """A component pin through a frame store with no allowances, as `reconcile-slot-holds`
+    builds one, whose copy fails."""
+    frames = LiveFrameStore(
+        snapshots=FakeSnapshotReader(),
+        artifacts=NoV1Artifacts(),  # ty: ignore[invalid-argument-type]
+        graph=None,
+        reference_writer=NoV1Artifacts(),  # ty: ignore[invalid-argument-type]
+        allowances=None,
+        keeping=KeepingDeps(
+            store=store,
+            copies=_HookedCopies(copies, _fail),  # ty: ignore[invalid-argument-type]
+            objects=_keeping(store, copies).objects,
+        ),
+    )
+    with pytest.raises(FrameUnavailable):
+        frames.pin(
+            frame_ref=FrameRef(spec_id=_DATASET, content_version=_VERSION),
+            component_id="cmp_free",
+            holder=Holder(kind="component", id="cmp_free"),
+        )
+
+
+@pytest.mark.parametrize("free_keep", [_slot_keep_fails, _component_pin_fails])
+def test_a_free_keep_during_a_paid_copy_takes_no_charge(
+    store, working, copies, monkeypatch, free_keep
+):
+    """A keep that pays nothing, placed while a paid copy runs, records no charge, and when
+    the payer releases before the copy finishes the payer's units come back."""
+    _publish(store, working)
+    monkeypatch.setenv("DFO_V2_KEEPING", "true")
+    copy = copies.copy
+
+    def free_keep_release_then_copy(
+        object_name: str, *, grant: WriteGrant, size: int, sha256: str
+    ) -> bool:
+        monkeypatch.setattr(copies, "copy", copy)
+        free_keep(store, copies)
+        assert keeping.release(store, version_id=_VERSION, holder=_HOLDER)
+        return copy(object_name, grant=grant, size=size, sha256=sha256)
+
+    monkeypatch.setattr(copies, "copy", free_keep_release_then_copy)
+    keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER, spend=_keep_spend(store))
+
+    assert _charges(store) == [("ended", None), ("live", None)]
+    assert _spent(store) == {}
+
+
 def test_a_keep_whose_copy_finds_its_version_gone_gives_its_units_back(store, working, copies):
     published = _publish(store, working)
     (working.root / published.files["csv"].object_name).unlink()
@@ -1890,3 +2100,63 @@ class _V1Store(_Signer):
 
     def get(self, *, artifact_digest: str, tier: Tier) -> bytes:
         return self._v1.get(artifact_digest=artifact_digest, tier=tier)
+
+
+def _two_paid_keeps_unfinished(store: LiveDatasetStore, copies: DirectoryCopies) -> None:
+    """Two holders' paid keeps, each with a failed copy: two live rows on the unkept version,
+    each charged."""
+    _unfinished_keep(store, copies)
+    with pytest.raises(keeping.KeepUnfinished):
+        keeping.keep(
+            store,
+            _HookedCopies(copies, _fail),
+            version_id=_VERSION,
+            holder=Holder(kind="share", id="Second01:1"),
+            spend=_keep_spend(store),
+        )
+    assert _charges(store) == [("live", _CHARGE), ("live", _CHARGE)]
+    assert _spent(store) == {("all", "pin_budget"): 2}
+
+
+def _takedown_ends_unkept_holds(store: LiveDatasetStore, copies: DirectoryCopies) -> None:
+    """Takedown's statements for an unkept version."""
+    with store.transaction() as tx:
+        v2.lock_version(tx, _VERSION)
+        v2.insert_withdrawal(
+            tx, version_id=_VERSION, withdrawn_by="operator", reason="bad", replaced_by=None
+        )
+        assert v2.release_unkept_holds(tx, _VERSION) == 2
+
+
+@pytest.mark.parametrize("end", [_recover_finds_the_version_gone, _takedown_ends_unkept_holds])
+def test_ending_two_paid_holds_together_gives_each_charge_back(store, working, copies, end):
+    published = _publish(store, working)
+    _two_paid_keeps_unfinished(store, copies)
+    (working.root / published.files["csv"].object_name).unlink()
+
+    end(store, copies)
+
+    assert (_charges(store), _spent(store)) == ([("ended", None), ("ended", None)], {})
+
+
+def test_a_keep_in_place_charges_none_of_its_holders(store, working, copies):
+    """`keep_in_place`, which the pin migration and cited frames run, places `hold` rows that
+    paid nothing and so carry no charge, and a later paying holder of the kept version pays
+    nothing either."""
+    published = _publish(store, working)
+    in_place = dataclasses.replace(published, version_id="cv_" + "9" * 32)
+
+    kept = keeping.keep_in_place(
+        store,
+        version=in_place,
+        holders=[Holder(kind="pin", id="migrated"), Holder(kind="component", id="cmp_cited")],
+    )
+    keeping.keep(
+        store, copies, version_id=in_place.version_id, holder=_HOLDER, spend=_keep_spend(store)
+    )
+
+    assert (kept.written, kept.placed) == (True, 2)
+    with store.transaction() as tx:
+        charges = [hold.charge for hold in v2.live_holds(tx, in_place.version_id)]
+    assert charges == [None, None, None]
+    assert _spent(store) == {}

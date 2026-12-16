@@ -16,6 +16,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
+from dfo_apis.datasets.analysis.builds.ops_proof import (
+    PROOF_CHECKS,
+    ineligible,
+    recipes_identity,
+)
 from dfo_apis.datasets.identities.id_map import MappedId, Reduction, reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base, import_digest
 from dfo_apis.datasets.runtime.config import (
@@ -94,6 +99,7 @@ from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
 from dfo_data_tools.platform.memo import normalise_query
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
+from dfo_data_tools.release.serving.service import get_release_service
 
 
 class MaintenanceSettings(BaseSettings):
@@ -182,9 +188,10 @@ def run_recover(
     job_store: LiveJobStore | None = None,
 ) -> int:
     """Finish the keeps of v2 versions whose `hold` rows have waited `KEEP_RETRY_AFTER` with no
-    `kept_at` (`keeping.recover_keeps`), then restart the failed file jobs that may run again,
-    insert the file jobs a live version lacks, and recover the v2 jobs whose lease lapsed or
-    whose dispatch was lost (`dispatch.recover_jobs`). While `DFO_V2_LIVE_SLOT_PASS` is on, it
+    `kept_at` (`keeping.recover_keeps`), then recover the v2 jobs whose lease lapsed or whose
+    dispatch was lost, ask the queues about the jobs left unclaimed, and restart the failed
+    file jobs that may run again and insert the file jobs a live version lacks, within one
+    budget (`dispatch.recover_jobs`). While `DFO_V2_LIVE_SLOT_PASS` is on, it
     then repairs each live share slot a stopped switch left with more than one `hold` row
     (`repair_slots`). It emits the counts on one line. Then it completes any takedown walk cut
     short, withdrawing each version derived from a withdrawn one that has no withdrawal
@@ -194,8 +201,9 @@ def run_recover(
     check covers each withdrawal with no purge row, and writes the row of each whose registered
     and listed names are all tombstones in both buckets, and lists again each version purged in
     the last `takedown.RELIST_AFTER_PURGE`. Return how many keeps failed again, plus how many
-    jobs were left undispatched, plus one when every queue lookup of the run failed
-    (`RecoveredJobs.lookups_all_failed`), plus how many slot repairs failed, plus how many
+    jobs were left undispatched, plus one when a queue denied a lookup (`RecoveredJobs.lookups_denied`), plus
+    one when the run made lookups and the queues answered none of them
+    (`RecoveredJobs.lookups_unavailable`), plus how many slot repairs failed, plus how many
     objects the check found under purged versions and how many listings or reads failed, plus
     how many withdrawals are overdue, plus one when completing the withdrawals raised, plus
     how many versions the revocation check found. v1 operations are left to the reads that
@@ -240,22 +248,32 @@ def run_recover(
         undispatched_jobs=jobs.undispatched,
         retried_file_jobs=jobs.retried,
         inserted_file_jobs=jobs.inserted,
+        skipped_file_jobs=jobs.skipped,
         repaired_slots=slots.repaired,
         ended_slot_holds=slots.ended,
         failed_slot_repairs=slots.failed,
-        redispatch_rule="queue_lookup" if jobs.queue_lookup else "unclaimed_after",
         task_lookups=jobs.lookups,
         failed_task_lookups=jobs.failed_lookups,
+        denied_task_lookups=jobs.denied_lookups,
+        job_recovery_cut_short=jobs.cut_short,
     )
-    if jobs.lookups_all_failed:
+    if jobs.lookups_denied:
+        emit(
+            "datasets_task_lookups_denied",
+            severity="ERROR",
+            denied_queues=list(jobs.denied_queues),
+            action=(
+                "grant cloudtasks.tasks.get on both task queues to the identity that runs "
+                "`recover`; until then no job left unclaimed in a refusing queue is re-dispatched"
+            ),
+        )
+    if jobs.lookups_unavailable:
         emit(
             "datasets_task_lookups_failed",
             severity="ERROR",
+            task_lookups=jobs.lookups,
             failed_task_lookups=jobs.failed_lookups,
-            action=(
-                "grant cloudtasks.tasks.get on both task queues to the identity that runs "
-                "`recover`, or turn DATASETS_JOB_QUEUE_LOOKUP off"
-            ),
+            action="Cloud Tasks answered none of the run's lookups; check the queues' health",
         )
     completed: list[Completed] = []
     completion_failed = False
@@ -342,7 +360,8 @@ def run_recover(
     return (
         recovered.failed
         + jobs.undispatched
-        + int(jobs.lookups_all_failed)
+        + int(jobs.lookups_denied)
+        + int(jobs.lookups_unavailable)
         + slots.failed
         + len(checked.late)
         + len(checked.failed)
@@ -709,7 +728,10 @@ class IdMapLoad(NamedTuple):
     for another reason under the same taxonomy. `source_missing` `spec_` ids the registry
     has no version 1 definition for. `unproven` `ops_` ids no stored proof ties to their target
     (`ops_proofs.insert_proven_mapping`). `skipped_ambiguous` old ids the reduction dropped for
-    naming more than one target."""
+    naming more than one target, and `skipped_held` those it set aside with no held record
+    (`Reduction.unpublishable`): a reference that is neither `publishable` nor held by the
+    importer, such as an `ops_` id `admin prove-ops` held. `skipped_recipes_changed` the `ops_` ids left unmapped because their recipes are
+    not the ones `admin prove-ops` proved for the report."""
 
     loaded: int
     already_present: int
@@ -720,14 +742,52 @@ class IdMapLoad(NamedTuple):
     source_missing: int
     unproven: int
     skipped_ambiguous: int
+    skipped_held: int
+    skipped_recipes_changed: tuple[str, ...] = ()
 
 
 class Rehearsal(NamedTuple):
-    """A rehearsal's reduced mappings, and the frozen taxonomy and aliases it imported under."""
+    """A rehearsal's reduced mappings, the frozen taxonomy and aliases it imported under, and
+    the graph release `admin prove-ops` proved its `ops_` outcomes on (`graph_release`),
+    `None` when the report states none."""
 
     reduction: Reduction
     taxonomy: Taxonomy
     aliases: dict[str, str]
+    graph_release: str | None = None
+
+
+class ProofChecksStale(ValueError):
+    """A rehearsal report that maps an `ops_` id and states no `proof_checks`, or other ones
+    than `ops_proof.PROOF_CHECKS`: its `ops_` outcomes came from other checks than the ones
+    this image runs, so `admin prove-ops` must run again."""
+
+    refusal = "proof_checks_stale"
+
+    def __init__(self, stated: object) -> None:
+        super().__init__(
+            f"the report states proof_checks {stated!r}, not {PROOF_CHECKS!r}: rerun "
+            "datasets-maintenance admin prove-ops on this snapshot and rehearse again"
+        )
+
+
+class ProofReleaseStale(ValueError):
+    """A rehearsal report that maps an `ops_` id and states another graph release than the one
+    the process serves, or none: its `ops_` outcomes were proved on other inputs, so
+    `admin prove-ops` must run again on the served release."""
+
+    refusal = "proof_release_stale"
+
+    def __init__(self, stated: object, served: str) -> None:
+        super().__init__(
+            f"the report states graph_release {stated!r}, not the served {served!r}: rerun "
+            "datasets-maintenance admin prove-ops on this snapshot and rehearse again"
+        )
+
+
+def _served_release() -> str:
+    """The id of the graph release the process serves, the one `admin prove-ops` proves on."""
+    return get_release_service().snapshot().release_id
 
 
 def read_rehearsal(report: Path, snapshot: Path) -> Rehearsal:
@@ -740,6 +800,8 @@ def read_rehearsal(report: Path, snapshot: Path) -> Rehearsal:
         ValueError: a file is not JSON of the rehearsal's form, the report names another
             snapshot digest, the two name different releases, or the report lacks a
             reference's outcome.
+        ProofChecksStale: The report maps an `ops_` id and states no `proof_checks`, or
+            other ones than `ops_proof.PROOF_CHECKS`.
     """
     try:
         outcomes = json.loads(report.read_bytes())
@@ -758,7 +820,18 @@ def read_rehearsal(report: Path, snapshot: Path) -> Rehearsal:
             )
         if not isinstance(outcome_map, dict):
             raise ValueError("the report's references are not an object")
-        return Rehearsal(reduce_outcomes(references, outcome_map), taxonomy, aliases)
+        reduction = reduce_outcomes(references, outcome_map)
+        if any(old.startswith("ops_") for old in reduction.mapped) and (
+            outcomes.get("proof_checks") != PROOF_CHECKS
+        ):
+            raise ProofChecksStale(outcomes.get("proof_checks"))
+        graph_release = outcomes.get("graph_release")
+        return Rehearsal(
+            reduction,
+            taxonomy,
+            aliases,
+            graph_release=None if graph_release is None else str(graph_release),
+        )
     except (OSError, KeyError, TypeError, ValidationError, json.JSONDecodeError) as exc:
         raise ValueError(f"unreadable rehearsal: {type(exc).__name__}: {exc}") from exc
 
@@ -815,14 +888,25 @@ def _load_one(
 def _load_ops(tx: Transaction, old_id: str, target: MappedId) -> tuple[str, bool]:
     """Write the `ops` mapping of the op-spec id `old_id`, inside `tx`, selected from the
     proofs that tie its recipes to the target (`ops_proofs.insert_proven_mapping`), with
-    support `rows_equal`, in place of any set-aside record of the id. The report's entry names the target and proves nothing, and the load
-    registers nothing.
+    support `rows_equal`, in place of any set-aside record of the id. Each recipe of `old_id` is
+    read under a lock and must itself be eligible for its normal form's proof
+    (`ops_proof.ineligible`). The report's entry names the target and proves nothing, and the
+    load registers nothing.
+
+    The recipes read under the lock must be the ones `admin prove-ops` proved: their
+    identity (`ops_proof.recipes_identity`) equals the report's (`MappedId.recipes`).
 
     Raises:
-        _Refused: `conflicting` when the map has `old_id` elsewhere, and `unproven` when no
-            proof ties every recipe of `old_id` to the target or the target is quarantined.
+        _Refused: `recipes_changed` when the recipes of `old_id` are not the ones the report
+            proved, `conflicting` when the map has `old_id` elsewhere, and `unproven` when a
+            recipe of `old_id` is ineligible, no proof ties every recipe to the target, or the
+            target is quarantined or has no dataset row.
     """
-    if ops_proofs.insert_proven_mapping(tx, old_id=old_id, new_id=target.new_id):
+    recipes = ops_proofs.recipes_of(tx, [old_id], lock=True)
+    if target.recipes is None or recipes_identity(recipes) != target.recipes:
+        raise _Refused("recipes_changed")
+    eligible = {recipe.content_version for recipe in recipes if ineligible(recipe) is None}
+    if ops_proofs.insert_proven_mapping(tx, old_id=old_id, new_id=target.new_id, eligible=eligible):
         delete_held_id(tx, old_id)
         return "loaded", False
     held = get_id_mapping(tx, old_id)
@@ -893,6 +977,7 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
         ),
         0,
     )
+    recipes_changed: list[str] = []
     registered = 0
     registry = LiveSpecRegistry(store=store)
     for old_id, target in sorted(rehearsal.reduction.mapped.items()):
@@ -900,6 +985,9 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
             with store.transaction() as tx:
                 outcome, stored_now = _load_one(tx, rehearsal, old_id, target)
         except _Refused as refused:
+            if refused.outcome == "recipes_changed":
+                recipes_changed.append(old_id)
+                continue
             counts[refused.outcome] += 1
             if refused.collided is not None:
                 with contextlib.suppress(IdentityCollision, IdentityQuarantined):
@@ -930,26 +1018,46 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
         source_missing=counts["source_missing"],
         unproven=counts["unproven"],
         skipped_ambiguous=len(rehearsal.reduction.ambiguous),
+        skipped_held=len(rehearsal.reduction.unpublishable),
+        skipped_recipes_changed=tuple(recipes_changed),
     )
 
 
 def load_id_map_command(*, report: Path, snapshot: Path) -> int:
     """Load the publishable bare-id mappings of a rehearsal into the id map, storing each
     target first (`load_id_map`). Writes one `datasets_id_map_loaded` line with the counts,
-    and exits 1 for a rehearsal it cannot read, a deployment with identity version 2 off, or
-    any refused mapping."""
+    and exits 1 for a rehearsal it cannot read, a report whose `ops_` outcomes come from other
+    proof checks (`ProofChecksStale`) or another graph release than the served one
+    (`ProofReleaseStale`), both before the database opens, a deployment with identity version
+    2 off, any refused mapping, or any `ops_` id skipped because its recipes changed after
+    `admin prove-ops` ran, which a new `admin prove-ops` run settles."""
     try:
         rehearsal = read_rehearsal(report, snapshot)
         if mint_version() != 2:
             raise ValueError("identity version 2 is off, so no target can be stored")
+        if any(old.startswith("ops_") for old in rehearsal.reduction.mapped) and (
+            rehearsal.graph_release != (served := _served_release())
+        ):
+            raise ProofReleaseStale(rehearsal.graph_release, served)
     except ValueError as exc:
-        emit("datasets_maintenance_failed", severity="ERROR", task="load-id-map", error=str(exc))
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="load-id-map",
+            error=str(exc),
+            refusal=getattr(exc, "refusal", "rehearsal_unreadable"),
+        )
         return 1
     try:
         outcome = load_id_map(LiveDatasetStore(connections=shared_pool()), rehearsal)
     finally:
         close_shared_pool()
-    refused = outcome.conflicting + outcome.source_missing + outcome.unproven
+    refused = (
+        outcome.conflicting
+        + outcome.source_missing
+        + outcome.unproven
+        + len(outcome.skipped_recipes_changed)
+    )
     emit(
         "datasets_id_map_loaded",
         severity="ERROR" if refused else "INFO",

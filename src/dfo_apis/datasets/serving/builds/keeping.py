@@ -34,7 +34,9 @@ A process that dies between the steps leaves a `hold` row on a version with no `
 `recover` task (`recover_keeps`) finishes such a keep once its oldest `hold` row is
 `KEEP_RETRY_AFTER` old. A source object that has gone, or a source or pinned object whose bytes
 differ from what `files` records (`CopyDiffers`, logged at ERROR), answers `VersionExpired`, and
-the `hold` rows waiting on that version end, so no keep of it is ever acknowledged. Any other copy
+the `hold` rows waiting on that version end, so no keep of it is ever acknowledged. A prepared
+xlsx or bundle whose source has gone is the exception: a read of the frame needs neither, so the
+keep drops it from `files` and writes its file job again. Any other copy
 failure leaves the `hold` row for the `recover` task (`KeepUnfinished`). The `recover` task leaves
 a withdrawn version alone, so it copies nothing of it. Both outcomes of the copy take the row
 only while it records the canonical Parquet the keep read (`v2_versions.lock_built`). A
@@ -97,15 +99,21 @@ from typing import NamedTuple
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_apis.datasets.serving.builds.expiry import WORKING_LIFECYCLE_AGE
-from dfo_apis.datasets.serving.builds.publication import VERSION_LIFETIME, fenced_withdrawal
+from dfo_apis.datasets.serving.builds.publication import (
+    VERSION_LIFETIME,
+    WORKING_OBJECT_LIFETIME,
+    fenced_withdrawal,
+)
 from dfo_apis.datasets.serving.operations.jobs import (
+    FILE_KINDS,
     FILES_REPLACED,
     KEEP_RETRY_AFTER,
+    FileKind,
+    Job,
     fail_live_file_jobs,
+    insert_file_job,
     insert_file_jobs,
 )
-from dfo_apis.datasets.serving.operations.lease import RUN_DEADLINE_SECONDS
 from dfo_apis.stores.artifacts.named import (
     CopyDiffers,
     NamedCopies,
@@ -132,9 +140,8 @@ logger = logging.getLogger(__name__)
 RECOVER_BATCH = 100
 
 # How long after a working-tier name's registration a version stored unkept from the object
-# under it may serve: the working bucket's lifecycle age less one run's deadline, the margin
-# `expiry.delete_orphaned_registrations` keeps past the same age.
-IMPORTED_OBJECT_LIFETIME = WORKING_LIFECYCLE_AGE - timedelta(seconds=RUN_DEADLINE_SECONDS)
+# under it may serve, as for a published version (`publication.WORKING_OBJECT_LIFETIME`).
+IMPORTED_OBJECT_LIFETIME = WORKING_OBJECT_LIFETIME
 
 
 class _KeepingSettings(BaseSettings):
@@ -253,12 +260,16 @@ class KeepingDeps:
 
 @dataclass(frozen=True)
 class Kept:
-    """An acknowledged keep. `placed` says whether this call wrote the holder's `hold` row, and
-    `copied` how many objects this call copied to the pinned bucket."""
+    """An acknowledged keep. `placed` says whether this call wrote the holder's `hold` row,
+    `copied` how many objects this call copied to the pinned bucket, and `file_jobs` the live
+    file jobs of the prepared files whose objects the keep found gone. `admin
+    backfill-cited-frames` dispatches them after the commit. Every other caller leaves them to
+    the `recover` task."""
 
     version_id: str
     placed: bool
     copied: int
+    file_jobs: tuple[Job, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -318,7 +329,7 @@ def keep(
         VersionUnknown: No v2 version row has the id.
         VersionRebuilt: `built` is given and a build rewrote the row since.
         VersionWithdrawn: The version is withdrawn or replaced, before or during the copy.
-        VersionExpired: The version is past `expires_at`, or an object it names has gone.
+        VersionExpired: The version is past `expires_at`, or an object a read needs has gone.
         KeepUnfinished: A copy failed otherwise. The `hold` row stays for the `recover` task.
         Exception: Whatever `spend` raises, nothing kept, or a store failure of the keep.
     """
@@ -353,8 +364,8 @@ def keep(
                 holder_id=holder.id,
                 charge=charge,
             )
-    copied = _finish(store, copies, version)
-    return Kept(version_id=version_id, placed=placed, copied=copied)
+    copied, file_jobs = _finish(store, copies, version)
+    return Kept(version_id=version_id, placed=placed, copied=copied, file_jobs=file_jobs)
 
 
 def keep_in_place(
@@ -628,6 +639,9 @@ def recover_keeps(
         if version is None or withdrawal is not None:
             continue
         try:
+            # The file jobs a finished keep wrote again are pending with no dispatch, so a later
+            # `recover` run dispatches them once their `updated_at` is older than
+            # `dispatch.ENQUEUE_RECOVERY_SECONDS` (`LiveJobStore.recoverable_jobs`).
             _finish(store, copies, version)
         except VersionExpired:
             expired += 1
@@ -652,11 +666,17 @@ def file_location(version: Version, format_: FileFormat) -> tuple[Tier, str]:
     return tier, version.files[format_].object_name
 
 
-def _finish(store: DatasetStore, copies: NamedCopies, version: Version) -> int:
+def _finish(
+    store: DatasetStore, copies: NamedCopies, version: Version
+) -> tuple[int, tuple[Job, ...]]:
     """Copy the version's files to the pinned bucket and set `kept_at`. Return how many objects
-    this call copied. A missing source, or an object whose bytes differ from `files`, ends the
-    version's live `hold` rows and raises `VersionExpired`. A withdrawal found under the last lock
-    ends the version's unkept `hold` rows and raises `VersionWithdrawn`. A row whose build
+    this call copied and the live file jobs it wrote again. A prepared file (`jobs.FILE_KINDS`, the xlsx and the bundle) whose source
+    object has gone is not copied: the transaction that sets `kept_at` removes it from `files`
+    (`v2_versions.forget_file`) and writes its file job again (`jobs.insert_file_job`), whose
+    worker copies the file it prepares to the pinned bucket (`later_files.record_later_file`).
+    Any other missing source, or an object whose bytes differ from `files`, ends the version's
+    live `hold` rows and raises `VersionExpired`. A withdrawal found under the last lock ends the
+    version's unkept `hold` rows and raises `VersionWithdrawn`. A row whose build
     another build replaced during the copy (`v2_versions.lock_built`) ends nothing and raises
     `KeepUnfinished`, as do a row whose `files` changed otherwise and any other failure. With
     no live `hold` row left, the version's expiry starts (`v2_versions.end_keep`). The names are
@@ -677,11 +697,17 @@ def _finish(store: DatasetStore, copies: NamedCopies, version: Version) -> int:
     if isinstance(grant, v2_versions.Withdrawal):
         raise _withdrawn(version.version_id, grant)
     copied = 0
+    lost: dict[FileKind, RecordedFile] = {}
     try:
-        for recorded in version.files.values():
-            copied += copies.copy(
-                recorded.object_name, grant=grant, size=recorded.bytes, sha256=recorded.sha256
-            )
+        for format_, recorded in version.files.items():
+            try:
+                copied += copies.copy(
+                    recorded.object_name, grant=grant, size=recorded.bytes, sha256=recorded.sha256
+                )
+            except SourceObjectMissing:
+                if format_ not in FILE_KINDS:
+                    raise
+                lost[format_] = recorded
     except ObjectNameTaken as exc:
         withdrawal = fenced_withdrawal(store, version.version_id, inputs=inputs)
         if withdrawal is None:
@@ -721,9 +747,19 @@ def _finish(store: DatasetStore, copies: NamedCopies, version: Version) -> int:
             and locked.row is not None
             and locked.row.files == version.files
         ):
+            file_jobs: list[Job] = []
+            for kind, recorded in lost.items():
+                if v2_versions.forget_file(
+                    tx, version_id=version.version_id, file_format=kind, file=recorded
+                ):
+                    job = insert_file_job(
+                        tx, dataset=version.dataset_id, version_id=version.version_id, kind=kind
+                    )
+                    if job is not None:
+                        file_jobs.append(job)
             v2_versions.mark_kept(tx, version.version_id)
             v2_versions.end_keep(tx, version.version_id, lifetime=VERSION_LIFETIME)
-            return copied
+            return copied, tuple(file_jobs)
     if withdrawal is not None:
         raise VersionWithdrawn(version.version_id, withdrawal.replaced_by, reason=withdrawal.reason)
     # A rebuild gave the expired row other files during the copy.
