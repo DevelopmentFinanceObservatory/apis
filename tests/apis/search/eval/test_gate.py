@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.eval.checks import Verdict
+from dfo_apis.search.eval.checks.base import Verdict
 from dfo_apis.search.eval.gate import Observation, Outcome, exit_code, is_new_case, judge
 
 P, F, U, NA = Verdict.PASS, Verdict.FAIL, Verdict.UNVERIFIABLE, Verdict.NA

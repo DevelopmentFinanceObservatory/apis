@@ -3,7 +3,7 @@
 A single-mode task samples a case adaptively, as the gate's head does, and judges after
 each round whether more samples could change a verdict, so the task scores every sample
 itself. It returns the case's modal sample as a ``ScoredAnswer``: every check's result,
-the derived ``answer`` included, from ``checks.score_with_answer``. ``SearchChecks``
+the derived ``answer`` included, from ``checks.base.score_with_answer``. ``SearchChecks``
 returns those results as labels named after their checks, each with its verdict and
 detail, so the report has the scores the run judged by and no sample is scored twice.
 
@@ -21,8 +21,7 @@ from dfo_evals.checks import verdict
 from dfo_evals.records import Verdict as RecordVerdict
 from pydantic_evals.evaluators import EvaluationReason, Evaluator, EvaluatorContext
 
-from dfo_apis.search.eval.checks import ANSWER
-from dfo_apis.search.eval.checks.base import Result, Verdict
+from dfo_apis.search.eval.checks.base import ANSWER, Result, Verdict
 from dfo_apis.search.eval.corpus_dataset import CaseInputs, CorpusCase
 
 

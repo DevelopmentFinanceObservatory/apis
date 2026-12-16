@@ -14,7 +14,7 @@ from pathlib import Path
 import yaml
 
 from dfo_apis.search.eval.cases import Case, validate_case
-from dfo_apis.search.eval.checks import score_results
+from dfo_apis.search.eval.checks.base import score_results
 from dfo_apis.search.reading.model_reads.extracted import EXTRACTION_CALLS
 from promptlab.e2e_cell import _aggregate, _check_rates, _score_context, run_e2e_cell
 from promptlab.graphcache import GraphCache

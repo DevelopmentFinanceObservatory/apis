@@ -7,7 +7,7 @@ with no core case for it shows only on the nightly.
 """
 
 from dfo_apis.search.eval.cases import ineligibility, load_cases
-from dfo_apis.search.eval.checks import CHECKS
+from dfo_apis.search.eval.checks.base import CHECKS
 from dfo_apis.search.eval.coverage import coverage_gaps
 
 

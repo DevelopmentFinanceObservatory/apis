@@ -14,9 +14,10 @@ from pydantic_evals import Dataset
 
 from dfo_apis.search.eval import evaluator as evaluator_module
 from dfo_apis.search.eval.cases import Case, expectation_hash
-from dfo_apis.search.eval.checks import ANSWER, ScoreContext
 from dfo_apis.search.eval.checks.base import (
+    ANSWER,
     Result,
+    ScoreContext,
     Verdict,
     answer_result,
     infra_error,

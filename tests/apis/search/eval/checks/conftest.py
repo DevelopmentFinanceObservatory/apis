@@ -20,8 +20,7 @@ import httpx
 import pytest
 
 from dfo_apis.search.eval.cases import Case, Family, Gl, validate_case
-from dfo_apis.search.eval.checks import ScoreContext, WireSchema
-from dfo_apis.search.eval.checks.base import MembersRefused
+from dfo_apis.search.eval.checks.base import MembersRefused, ScoreContext, WireSchema
 from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
 from scripts.sentence_golden import spec_dicts
 
