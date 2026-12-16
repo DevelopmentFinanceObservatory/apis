@@ -21,6 +21,7 @@ from dfo_data_tools.release.format import (
     ReleaseFormatError,
     open_release,
     pointer_path,
+    read_activated_pointer,
 )
 from dfo_data_tools.release.jobs import rebuild
 from dfo_data_tools.release.jobs.rebuild import rebuild_dfo_layer
@@ -81,6 +82,17 @@ def test_unchanged_declarations_reproduce_the_stored_release(source: Path, tmp_p
     for ref in manifest.parts:
         rebuilt = tmp_path / "rebuilt" / "parts" / ref.file_name
         assert rebuilt.stat().st_ino == (source / "parts" / ref.file_name).stat().st_ino
+
+
+def test_the_rebuilt_pointer_carries_an_activation_on_the_microsecond_scale(
+    source: Path, tmp_path: Path
+):
+    _rebuild(source, tmp_path / "rebuilt", SLICE_DECLARATIONS)
+
+    pointer = read_activated_pointer((tmp_path / "rebuilt").as_uri())
+    assert pointer is not None
+    assert pointer[0].activation == pointer[1]
+    assert pointer[1] < 10**17
 
 
 def test_a_changed_declaration_rebuilds_the_code_index(source: Path, tmp_path: Path):

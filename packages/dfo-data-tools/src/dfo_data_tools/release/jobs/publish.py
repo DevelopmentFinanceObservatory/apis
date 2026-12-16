@@ -36,6 +36,7 @@ from dfo_data_tools.release.format import (
     FORMAT,
     MANIFESTS_DIR,
     PARTS_DIR,
+    UPGRADES_FROM,
     Manifest,
     Pointer,
     ReleaseFormatError,
@@ -61,19 +62,31 @@ def next_activation(root_uri: str, *, now: Callable[[], float] = time.time) -> i
     Unix time in microseconds.
 
     The replaced document's activation is its field, else its storage epoch
-    (`read_uri_bytes_and_epoch`), else none for a first pointer. The counter term
-    keeps the number rising when the clock steps back. The clock term keeps it above
-    the storage epochs already recorded, and above another format's pointer, which
-    has its own object and no storage relationship to this one. Call it just before
-    the conditional write: a pointer that moved since the writer's read fails the
-    write."""
+    (`read_uri_bytes_and_epoch`), which is also what a document that does not parse
+    gives, so a hold can overwrite a corrupt pointer. A format with no pointer yet
+    takes the pointer of `UPGRADES_FROM` in its place, so a first pointer exceeds the
+    one it supersedes. With no pointer of either, the clock alone decides. The counter
+    term keeps the number rising when the clock steps back. The clock term keeps it above
+    the storage epochs already recorded. Call it just before the conditional write: a
+    pointer that moved since the writer's read fails the write."""
     clock = int(now() * 1_000_000)
-    read = read_uri_bytes_and_epoch(pointer_uri(root_uri))
+    floor = _replaced_activation(root_uri, FORMAT)
+    if floor is None and UPGRADES_FROM is not None:
+        floor = _replaced_activation(root_uri, UPGRADES_FROM)
+    return clock if floor is None else max(floor + 1, clock)
+
+
+def _replaced_activation(root_uri: str, format_version: int) -> int | None:
+    """The activation of the pointer of `format_version`, or `None` when it has none."""
+    read = read_uri_bytes_and_epoch(pointer_uri(root_uri, format_version=format_version))
     if read is None:
-        return clock
+        return None
     data, epoch = read
-    replaced = Pointer.from_json(data).activation
-    return max((epoch if replaced is None else replaced) + 1, clock)
+    try:
+        activation = Pointer.from_json(data).activation
+    except ReleaseFormatError:
+        return epoch
+    return epoch if activation is None else activation
 
 
 class PublishStatus(StrEnum):

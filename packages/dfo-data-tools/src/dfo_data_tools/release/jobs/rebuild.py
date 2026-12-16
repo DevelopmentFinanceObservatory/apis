@@ -32,8 +32,8 @@ truncates its listing of currency units (`GraphReadError`, `GraphCapExceededErro
 declarations refuse the release.
 
 The eval gate copies this file outside its checkouts and runs it as a script in each tree's
-environment (`scripts/stage_eval_data.py`), so it imports only the DFO layer's functions,
-the graph client and its errors, `dfo_data_tools.materialise.vocabulary.errors` and
+environment (`scripts/stage_eval_data.py`), so it imports only the DFO layer's functions, `next_activation` where the tree has it, the graph client
+and its errors, `dfo_data_tools.materialise.vocabulary.errors` and
 `dfo_data_tools.indexes.origin_catalogue.serving.graph_options`, each from the tree's own
 layout, reads every name a tree may lack with `getattr`, and each app serves the code index
 its tree builds.
@@ -67,6 +67,11 @@ from dfo_data_tools.release.format import (
     open_release,
     pointer_path,
 )
+
+try:
+    from dfo_data_tools.release.jobs.publish import next_activation
+except ImportError:  # a tree that predates it
+    next_activation = None
 from dfo_data_tools.release.parts import declarations as declarations_module
 from dfo_data_tools.release.parts import dfo as dfo_module
 from dfo_data_tools.release.parts.declarations import DECLARATIONS, Declarations
@@ -197,7 +202,13 @@ def rebuild_dfo_layer(
     (dest / MANIFESTS_DIR / f"{manifest.release_id}.json").write_bytes(manifest.to_json())
     pointer = dest / pointer_path(format_version=manifest.format)
     pointer.parent.mkdir(parents=True)
-    pointer.write_bytes(Pointer(release_id=manifest.release_id).to_json())
+    # The destination holds no pointer yet, so the activation is the clock's. A tree that
+    # predates `next_activation` writes a pointer without the field.
+    activation = None if next_activation is None else next_activation(dest.as_uri())
+    document = Pointer(release_id=manifest.release_id)
+    if activation is not None:
+        document = dataclasses.replace(document, activation=activation)
+    pointer.write_bytes(document.to_json())
     return manifest
 
 

@@ -25,6 +25,7 @@ from dfo_data_tools.platform.publication.uri import (
 )
 from dfo_data_tools.release.format import (
     FORMAT,
+    UPGRADES_FROM,
     Manifest,
     Pointer,
     StagedPart,
@@ -527,9 +528,10 @@ def _activation(root: str, *, format_version: int = FORMAT) -> int:
     return read[1]
 
 
-def _age_pointer(root: str, *, seconds_ago: float) -> None:
-    """Sets the pointer file's modification time, which is its storage epoch on `file://`."""
-    os.utime(Path(root.removeprefix("file://")) / pointer_path(), (seconds_ago, seconds_ago))
+def _set_pointer_time(root: str, *, epoch_seconds: float) -> None:
+    """Sets the pointer file's modification time, its storage epoch on `file://`, to the Unix
+    time `epoch_seconds`."""
+    os.utime(Path(root.removeprefix("file://")) / pointer_path(), (epoch_seconds, epoch_seconds))
 
 
 def test_a_later_pointer_with_a_lower_storage_epoch_has_a_higher_activation(tmp_path):
@@ -540,7 +542,7 @@ def test_a_later_pointer_with_a_lower_storage_epoch_has_a_higher_activation(tmp_
 
     staged, second = _release(tmp_path / "b", revision="rev-2", blocks="two")
     assert _publish(root, staged, second) is PublishStatus.PUBLISHED
-    _age_pointer(root, seconds_ago=1.0)
+    _set_pointer_time(root, epoch_seconds=1.0)
 
     assert read_pointer(root) == Pointer(release_id=second.release_id)
     assert _activation(root) > activation_a
@@ -553,7 +555,7 @@ def test_every_pointer_move_rises_by_one_under_a_frozen_clock_a_move_back_includ
 
     def observe(step: int) -> None:
         seen.append(_activation(root))
-        _age_pointer(root, seconds_ago=1.0 + step)
+        _set_pointer_time(root, epoch_seconds=1.0 + step)
 
     staged, first = _release(tmp_path / "a", revision="rev-1", blocks="one")
     publish_release(
@@ -596,7 +598,7 @@ def test_a_pointer_without_an_activation_reads_as_its_storage_epoch_and_the_next
     root = (tmp_path / "releases").as_uri()
     staged, first = _release(tmp_path / "a", revision="rev-1", blocks="one")
     write_uri_bytes(pointer_uri(root), Pointer(release_id=first.release_id).to_json())
-    _age_pointer(root, seconds_ago=1_000_000.0)
+    _set_pointer_time(root, epoch_seconds=1_000_000.0)
     epoch = _activation(root)
     assert epoch == int(1_000_000.0 * 1e9)
 
@@ -625,3 +627,55 @@ def test_a_first_pointer_at_a_new_format_exceeds_the_older_format_s_activation(t
     )
 
     assert _activation(root) > _activation(root, format_version=older)
+
+
+def test_a_field_less_pointer_with_an_epoch_above_the_clock_is_exceeded_by_one(tmp_path):
+    root = (tmp_path / "releases").as_uri()
+    staged, first = _release(tmp_path / "a", revision="rev-1", blocks="one")
+    write_uri_bytes(pointer_uri(root), Pointer(release_id=first.release_id).to_json())
+    _set_pointer_time(root, epoch_seconds=4_000_000_000.0)
+    epoch = _activation(root)
+    staged, second = _release(tmp_path / "b", revision="rev-2", blocks="two")
+
+    publish_release(
+        root,
+        staged=staged,
+        manifest=second,
+        expected_pointer_generation=_generation(root),
+        wall_clock=lambda: 1_700_000_000.0,
+    )
+
+    assert _activation(root) == epoch + 1
+
+
+def test_a_hold_overwrites_a_pointer_that_does_not_parse(tmp_path):
+    root = (tmp_path / "releases").as_uri()
+    staged, first = _release(tmp_path / "a", revision="rev-1", blocks="one")
+    assert _publish(root, staged, first) is PublishStatus.PUBLISHED
+    write_uri_bytes(pointer_uri(root), b"{")
+    _set_pointer_time(root, epoch_seconds=1_000.0)
+
+    hold_release(root, first.release_id, wall_clock=lambda: 1_700_000_000.0)
+
+    assert read_pointer(root) == Pointer(release_id=first.release_id, hold=first.release_id)
+    assert _activation(root) == 1_700_000_000_000_000
+
+
+def test_a_first_pointer_at_a_new_format_exceeds_an_older_activation_above_the_clock(tmp_path):
+    root = (tmp_path / "releases").as_uri()
+    assert UPGRADES_FROM is not None
+    write_uri_bytes(
+        pointer_uri(root, format_version=UPGRADES_FROM),
+        Pointer(release_id="old", activation=10**18).to_json(),
+    )
+    staged, manifest = _release(tmp_path / "a", revision="rev-1", blocks="one")
+
+    publish_release(
+        root,
+        staged=staged,
+        manifest=manifest,
+        expected_pointer_generation=None,
+        wall_clock=lambda: 1_700_000_000.0,
+    )
+
+    assert _activation(root) == 10**18 + 1

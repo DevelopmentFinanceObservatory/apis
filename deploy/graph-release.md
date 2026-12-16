@@ -72,7 +72,7 @@ uv run python -m dfo_data_tools.release.jobs.hold retry
 
 All three act on `GRAPH_RELEASE_URI`, or on `--local-dir`, and refuse while a build holds the lease.
 
-The pointer object's storage generation is the release's activation, its epoch. Every pointer write, a hold included, is a conditional write that raises the generation, and a local pointer gives its modification time in nanoseconds. A Datasets head records the activation of the pointer its build read under (`head_activation`), and a release activated after it that gives a source the head read another revision makes the head stale (`dfo_apis.datasets.serving.builds.staleness`), so a hold back to an older release counts as a move.
+The pointer document's `activation` is the release's activation. Every pointer write, a hold and a rebuilt root included, is a conditional write that sets it above the document it replaced. A pointer document without the field gives the pointer object's storage generation, or a local file's modification time in nanoseconds, in its place. Every service replica runs an image that reads the field before the first pointer carrying `activation` is written: an older replica records the generation and a newer one the field, and a head recorded at the larger number holds until the next pointer move. A Datasets head records the activation of the pointer its build read under (`head_activation`), and a release activated after it that gives a source the head read another revision makes the head stale (`dfo_apis.datasets.serving.builds.staleness`), so a hold back to an older release counts as a move.
 
 ## Monitoring
 
