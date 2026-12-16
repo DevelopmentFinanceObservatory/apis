@@ -18,6 +18,7 @@ from dfo_apis.stores.artifacts.inventory import (
     ArtifactLocation,
     InventoryBatch,
 )
+from dfo_apis.stores.artifacts.named import GcsNamedObjects
 from dfo_apis.stores.artifacts.store import (
     ArtifactSink,
     ArtifactStore,
@@ -172,3 +173,8 @@ class RecordingArtifactStore:
     def __init__(self, *, buckets: Mapping[Tier, str], inventory: ArtifactInventory) -> None:
         self.buckets = buckets
         self.inventory = inventory
+
+    def named_objects(self, tier: Tier) -> GcsNamedObjects:
+        """The named-object access to `tier`'s bucket: a client-less stand-in that serves
+        construction and reads nothing."""
+        return GcsNamedObjects(client=None, bucket=self.buckets[tier])  # type: ignore[arg-type]

@@ -46,7 +46,7 @@ class Unwired:
 def fake_deps(**overrides: object) -> Deps:
     """A `Deps` of offline doubles. The head store, the operation store and the other writers
     are the null implementations, the version writer and snapshot reader follow
-    `offline_version_pair`, the task client is a `FakeTaskClient` whose creates run inline (`InlineTaskCreates`), no keeping deps are bound, and every other client or
+    `offline_version_pair`, the task client is a `FakeTaskClient` whose creates run inline (`InlineTaskCreates`), no keeping deps or v2 files are bound, and every other client or
     store is `Unwired` unless `overrides` names it. A `dfo_data_tools.indexes.code_index` override serves every read,
     and without one each read takes `get_index()`. No breadth reader is bound, `now` defaults to
     `utc_now`, and the executors and semaphore follow `settings`."""
@@ -76,6 +76,7 @@ def fake_deps(**overrides: object) -> Deps:
         "analysis_executor": build_analysis_executor(settings),
         "analysis_key_executor": build_analysis_key_executor(settings),
         "keeping": None,
+        "v2_files": None,
     }
     defaults.update(
         offline_version_pair(

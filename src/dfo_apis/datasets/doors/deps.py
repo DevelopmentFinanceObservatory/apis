@@ -55,6 +55,7 @@ from dfo_apis.datasets.runtime.generation import (
 from dfo_apis.datasets.runtime.profile_breadth import open_profile_breadth
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps, keeping_enabled
+from dfo_apis.datasets.serving.builds.stored_v2 import V2Files
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore, OperationStore
 from dfo_apis.datasets.serving.operations.task_client import (
     TaskClient,
@@ -78,7 +79,9 @@ from dfo_apis.datasets.wire.models.publish import MAX_ROWS
 from dfo_apis.datasets.wire.records.versions import HeadStore, VersionLister, VersionRecordWriter
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
+from dfo_apis.stores.database import v2_state
 from dfo_apis.stores.database.clock import Clock, utc_now
+from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -88,6 +91,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotReader,
     stamped_reader,
 )
+from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from dfo_apis.stores.specs.reader import LiveSpecReader, SpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, SpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
@@ -103,6 +107,7 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 from dfo_data_tools.release.serving.service import Release, ReleaseService
 
 # Raw-fetch floor for mint and definition materialisation. `raw_fetch_guard` scales it to each
@@ -169,6 +174,33 @@ class Deps:
     # (`dfo_apis.datasets.doors.stored.pin`). None when the setting was off at start-up, or the
     # store or artefact store is not live.
     keeping: KeepingDeps | None = None
+    # What the version, observations and download doors read a v2 version through when the v1
+    # records have no such version (`dfo_apis.datasets.serving.builds.stored_v2`), which they
+    # take through `stored_v2_files`. None when the store or artefact store is not live.
+    v2_files: V2Files | None = None
+
+    def stored_v2_files(self) -> V2Files | None:
+        """`v2_files` once any v2 version exists (`v2_state.v2_state_exists`), else `None`, so a
+        v1 miss does not make a v2 query, and answers its v1 refusal, before any v2 version exists.
+
+        Raises:
+            SpecRegistryUnavailable: The store had no connection free in time (retryable 503).
+            SpecRegistryStoreError: The store failed (503), as a failed v2 version read does.
+        """
+        files = self.v2_files
+        if files is None:
+            return None
+        try:
+            exists = v2_state.v2_state_exists(files.store)
+        except PoolTimeoutError as exc:
+            raise SpecRegistryUnavailable(
+                f"reading whether v2 state exists failed: {safe_diagnostics(exc)}"
+            ) from None
+        except Exception as exc:
+            raise SpecRegistryStoreError(
+                f"reading whether v2 state exists failed: {safe_diagnostics(exc)}"
+            ) from None
+        return files if exists else None
 
     @property
     def code_index(self) -> CodeIndex:
@@ -277,6 +309,7 @@ class DepsOverrides:
     task_client: TaskClient | None = None
     task_creates: TaskCreates | None = None
     keeping: KeepingDeps | None = None
+    v2_files: V2Files | None = None
     now: Clock = utc_now
 
     def needs_store(self) -> bool:
@@ -494,6 +527,12 @@ async def open_deps(
                 objects={tier: artifact_store.named_objects(tier) for tier in Tier},
             )
 
+        v2_files = overrides.v2_files
+        if v2_files is None and store is not None and isinstance(artifact_store, LiveArtifactStore):
+            v2_files = V2Files(
+                store=store, objects={tier: artifact_store.named_objects(tier) for tier in Tier}
+            )
+
         yield Deps(
             settings=settings,
             registry=_given_or(overrides.registry, lambda: LiveSpecRegistry(store=_store())),
@@ -548,6 +587,7 @@ async def open_deps(
             analysis_executor=analysis_executor,
             analysis_key_executor=analysis_key_executor,
             keeping=keeping,
+            v2_files=v2_files,
         )
 
 
