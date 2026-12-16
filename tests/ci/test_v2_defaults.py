@@ -150,6 +150,7 @@ def test_v2_waits_for_the_push_run_and_checks_the_tip_again(
     result = subprocess.run(
         ["bash", "-c", api + check["run"]],
         env={
+            "GITHUB_REF": "refs/heads/v2",
             "GITHUB_REPOSITORY": "org/apis",
             "GITHUB_SHA": "abc",
             "GITHUB_RUN_ATTEMPT": "2",
@@ -187,6 +188,7 @@ def test_a_v2_rollback_dispatch_skips_the_ci_wait_and_fails_when_the_tip_moved(
     result = subprocess.run(
         ["bash", "-c", api + check["run"]],
         env={
+            "GITHUB_REF": "refs/heads/v2",
             "GITHUB_REPOSITORY": "org/apis",
             "GITHUB_SHA": "abc",
             "GITHUB_RUN_ATTEMPT": "2",

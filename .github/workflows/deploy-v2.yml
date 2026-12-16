@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   ci:
-    if: ${{ !github.event.deleted && !github.event.repository.fork && github.ref == 'refs/heads/v2' }}
+    if: ${{ !github.event.deleted && !github.event.repository.fork && (github.ref == 'refs/heads/v2' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -49,6 +49,11 @@ jobs:
         run: |
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
+          # A dispatch from another ref would otherwise skip both jobs and end green.
+          if [[ "$GITHUB_REF" != refs/heads/v2 ]]; then
+            echo "::error::Dispatch deploy-v2.yml from v2, not $GITHUB_REF."
+            exit 1
+          fi
           if [[ "$ROLLBACK" == true ]]; then
             tip="$(gh api "$repo/git/ref/heads/v2" --jq '.object.sha')"
             if [[ "$tip" != "$GITHUB_SHA" ]]; then
