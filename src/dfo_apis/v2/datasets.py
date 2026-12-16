@@ -3,11 +3,12 @@
 
 - Route 6, `GET /v2/datasets/{id}`, serves the dataset in the `short` class: its `id`, `kind`,
   the canonical public definition of an identity version 2 dataset, its latest version as a
-  route 9 item, or `null` when it has none or the latest is withdrawn, `checked_at` once a
-  build confirmed it, and the link to its versions, with `Cache-Tag` naming the latest
-  version. A quarantined id answers `409 identity_quarantined`. A dataset known only by the
-  definition row an answer stored (`known.Defined`) is served from that row with
-  `latest_version` `null`, and the route writes nothing: route 8 promotes it.
+  route 9 item, or `null` when it has none or the latest is withdrawn, the `sentence` of that
+  latest version's facts, `checked_at` once a build confirmed it, and the link to its
+  versions, with `Cache-Tag` naming the latest version. A quarantined id answers
+  `409 identity_quarantined`. A dataset known only by the definition row an answer stored
+  (`known.Defined`) is served from that row with `latest_version` `null`, and the route
+  writes nothing: route 8 promotes it.
 - Route 8, `POST /v2/datasets/{id}/versions`, runs the request checks (`checks.json_body`), takes
   the body `{}`, and answers the stored latest version (`200`), a version built inside the wait
   (`201`) or the job (`202`), as `builds.request_version` decides. `format=` turns a `200` or
@@ -418,7 +419,7 @@ def dataset_body(tx: Transaction, known: Registered | Defined) -> dict[str, Any]
     """Route 6's body for `known`. Only an identity version 2 dataset has a `definition`: a
     version 1 definition has no public form in the contract's schema. A `Defined` dataset's
     is the canonical definition its row hashes, and it has no dataset row, so no latest
-    version.
+    version. `sentence` is the latest version's, and is left out while the dataset has none.
 
     Raises:
         ProblemError: `identity_quarantined` for a quarantined id.
@@ -436,14 +437,17 @@ def dataset_body(tx: Transaction, known: Registered | Defined) -> dict[str, Any]
         definition = json.loads(stored[known.id].identity_bytes)
     derived = definition is not None and ("inputs" in definition or "steps" in definition)
     body["kind"] = "derived" if derived else "base"
-    if definition is not None:
-        body["definition"] = definition
     dataset = v2_versions.get_dataset(tx, known.id)
     latest = None
     if dataset is not None and dataset.latest_version is not None:
         latest = v2_versions.get_version(tx, dataset.latest_version)
         if latest is not None and v2_versions.get_withdrawal(tx, latest.version_id) is not None:
             latest = None
+    sentence = None if latest is None else latest.facts.get("sentence")
+    if isinstance(sentence, str):
+        body["sentence"] = sentence
+    if definition is not None:
+        body["definition"] = definition
     body["latest_version"] = None if latest is None else version_ref(latest)
     if dataset is not None and dataset.checked_at is not None:
         body["checked_at"] = wire_time(dataset.checked_at)
