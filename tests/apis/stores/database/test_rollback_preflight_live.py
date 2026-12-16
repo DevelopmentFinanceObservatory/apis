@@ -70,12 +70,10 @@ def _version(tx: Transaction, n: int, *, release: str | None = "rel-20261201-001
 
 
 def _floor_safe(store: LiveDatasetStore) -> None:
-    """v2 rows the floor takes back: an unkept version whose only hold was released, and a
-    finished job."""
+    """v2 rows the floor takes back: an unkept version that never had a hold, and a finished
+    job."""
     with store.transaction() as tx:
         _version(tx, 1)
-        v2.insert_hold(tx, version_id=_cv(1), holder_kind="component", holder_id="c1")
-        v2.release_hold(tx, version_id=_cv(1), holder_kind="component", holder_id="c1")
     jobs = LiveJobStore(store=store, backlog_max=100, deadline_seconds=3_600)
     job, _ = jobs.create_or_join(
         kind="build",
@@ -94,6 +92,15 @@ def _live_hold(store: LiveDatasetStore) -> str:
         _version(tx, 2)
         v2.insert_hold(tx, version_id=_cv(2), holder_kind="share", holder_id="s1")
     return _cv(2)
+
+
+def _released_hold(store: LiveDatasetStore) -> str:
+    """A hold placed and released: its holder may have stored the id."""
+    with store.transaction() as tx:
+        _version(tx, 5)
+        v2.insert_hold(tx, version_id=_cv(5), holder_kind="component", holder_id="c1")
+        v2.release_hold(tx, version_id=_cv(5), holder_kind="component", holder_id="c1")
+    return _cv(5)
 
 
 def _kept_unheld(store: LiveDatasetStore) -> str:
@@ -146,6 +153,7 @@ def _releaseless_version(store: LiveDatasetStore) -> str:
     ("seed", "code"),
     [
         pytest.param(_live_hold, "version_held_or_kept", id="live-hold"),
+        pytest.param(_released_hold, "version_held_or_kept", id="released-hold"),
         pytest.param(_kept_unheld, "version_held_or_kept", id="kept-at"),
         pytest.param(_migration_past_floor, "migration_past_floor", id="migration"),
         pytest.param(_active_job, "v2_jobs_active", id="active-job"),
@@ -194,3 +202,29 @@ def test_the_command_exits_1_naming_each_refusal_and_writes_nothing(
     assert lines[-1]["floor_commit"] == rollback_preflight.FLOOR_COMMIT
     with store.transaction() as tx:
         assert v2.live_holds(tx, held)
+
+
+@pytest.mark.parametrize("fault", ["wrong-password", "unnumbered-migration"])
+def test_an_unreadable_store_ends_in_the_preflight_line_naming_the_error(
+    store: LiveDatasetStore,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fault: str,
+):
+    for name, value in live_params().items():
+        monkeypatch.setenv(name, value)
+    if fault == "wrong-password":
+        monkeypatch.setenv("DATASET_STORE_MIGRATOR_DB_PASSWORD", "not-the-password")
+    else:
+        with store.transaction() as tx:
+            tx.execute(
+                "INSERT INTO datasets.dataset_store_schema_migrations (version) "
+                "VALUES ('notes.sql')"
+            )
+
+    assert rollback_preflight.main([]) == 1
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(line["event"], line["severity"]) for line in lines] == [
+        ("datasets_rollback_preflight", "ERROR")
+    ]
+    assert lines[0]["error"]

@@ -1024,12 +1024,16 @@ _LIVE_HOLD = (
     "EXISTS (SELECT 1 FROM datasets.hold h WHERE h.version_id = v.id AND h.released_at IS NULL)"
 )
 
-HELD_OR_KEPT = f"(v.kept_at IS NOT NULL OR {_LIVE_HOLD})"
-"""SQL over `datasets.v2_version v`: the version has a `kept_at` or a live `hold` row."""
+HELD_OR_KEPT = (
+    "(v.kept_at IS NOT NULL OR EXISTS (SELECT 1 FROM datasets.hold h WHERE h.version_id = v.id))"
+)
+"""SQL over `datasets.v2_version v`: the version has a `kept_at` or any `hold` row, live or
+released. A released hold stays as a row, so once a version has had a hold this stays true, and
+a holder may have stored the version's id."""
 
 
 def held_or_kept_versions(tx: Transaction, *, limit: int) -> tuple[int, list[str]]:
-    """How many versions are kept or have a live `hold` row (`HELD_OR_KEPT`), and the first
+    """How many versions have a `kept_at` or any `hold` row (`HELD_OR_KEPT`), and the first
     `limit` of their ids in id order."""
     rows = tx.fetch_all(
         "SELECT v.id, count(*) OVER () AS total FROM datasets.v2_version v "
