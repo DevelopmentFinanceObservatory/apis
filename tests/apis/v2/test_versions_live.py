@@ -59,12 +59,14 @@ from dfo_apis.stores.specs.errors import (
     SpecRegistryStoreError,
 )
 from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.registry import InputMissing
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2 import builds
 from dfo_apis.v2 import datasets as datasets_routes
 from dfo_apis.v2.callers import Tier
 from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.problems import DEFAULT_RETRY_AFTER_SECONDS
 from dfo_apis.v2.rates import CallerRates
 from dfo_apis.v2.runtime import DatasetsRuntime, InlineSlots
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
@@ -604,8 +606,13 @@ def _raise(exc: Exception):
             PoolTimeoutError("no connection free"),
             "service_unavailable",
         ),
+        (
+            (builds, "store_v2_definition"),
+            InputMissing(name="a", input_id="spec_" + "0" * 32),
+            "dataset_unknown",
+        ),
     ],
-    ids=["quarantined", "collision", "registry-store", "pool-timeout"],
+    ids=["quarantined", "collision", "registry-store", "pool-timeout", "input-missing"],
 )
 def test_a_promotion_the_registry_refuses_answers_its_problem(
     store, tmp_path, v2_identity, monkeypatch, target, exc, code
@@ -620,6 +627,9 @@ def test_a_promotion_the_registry_refuses_answers_its_problem(
 
     rule = code_rules()[code]
     assert (response.status_code, response.json()["code"]) == (rule.status, code), response.text
+    if code == "service_unavailable":
+        # The registry's refusal and the pool's timeout ask for one wait.
+        assert response.headers["retry-after"] == str(DEFAULT_RETRY_AFTER_SECONDS)
 
 
 def test_two_concurrent_promotions_register_once_and_join_one_job(store, tmp_path, v2_identity):
@@ -634,7 +644,9 @@ def test_two_concurrent_promotions_register_once_and_join_one_job(store, tmp_pat
         barrier.wait()
         answers.append(
             rig.client.post(
-                f"/v2/datasets/{dataset_id}/versions", content="{}", headers=_NO_WAIT
+                f"/v2/datasets/{dataset_id}/versions",
+                content="{}",
+                headers={**_NO_WAIT, **_SIGNED_IN},
             ).json()
         )
 
@@ -677,7 +689,7 @@ def test_a_malformed_dataset_id_is_not_found(store, tmp_path, method, path):
 def test_a_worker_build_answers_202_and_the_job_read_waits_for_its_success(store, tmp_path):
     rig = _rig(store, tmp_path, sync_budget_rows=1)
 
-    accepted = rig.post(headers={"Prefer": "wait=0"})
+    accepted = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"})
 
     assert accepted.status_code == 202, accepted.text
     job = accepted.json()
@@ -707,7 +719,7 @@ def test_a_job_whose_definition_the_build_cannot_read_fails_with_its_422_and_a_l
     store, tmp_path, monkeypatch, caplog
 ):
     rig = _rig(store, tmp_path, sync_budget_rows=1)
-    job = rig.post(headers={"Prefer": "wait=0"}).json()
+    job = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"}).json()
     monkeypatch.setattr(
         v2_jobs, "resolve_build_requests", _raise(DefinitionNotBuildable("Not buildable."))
     )
@@ -730,7 +742,7 @@ def test_a_full_instance_answers_both_waits_at_once(store, tmp_path):
     rig = _rig(store, tmp_path, sync_budget_rows=1)
     rig.runtime.waits.instance_limit = 0
 
-    accepted = rig.post(headers={"Prefer": "wait=20"})
+    accepted = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=20"})
     read = rig.client.get(accepted.headers["location"], headers={"Prefer": "wait=20"})
 
     assert accepted.status_code == 202, accepted.text
@@ -744,7 +756,7 @@ def test_two_concurrent_requests_join_one_job(store, tmp_path):
     answers: list[dict] = []
 
     def request() -> None:
-        answers.append(rig.post(headers={"Prefer": "wait=0"}).json())
+        answers.append(rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"}).json())
 
     # Each thread carries the test's bound release, as a request carries its scope's.
     threads = [
@@ -865,6 +877,129 @@ def test_an_anonymous_request_with_no_slot_joins_the_inline_build_in_flight(
         rig.client.get(first.headers["location"], headers={"Prefer": "wait=30"}).json()["status"]
         == "succeeded"
     )
+
+
+def test_an_anonymous_build_past_a_lowered_sync_budget_joins_or_is_refused_and_queues_nothing(
+    store, tmp_path
+):
+    rig = _rig(store, tmp_path, sync_budget_rows=1)
+
+    refused = rig.post(headers={"Prefer": "wait=0"})
+
+    assert refused.status_code == 401, refused.text
+    assert refused.json()["code"] == "unauthenticated"
+    assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
+    assert rig.tasks.enqueued == []
+    queued = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"})
+    joined = rig.post(headers={"Prefer": "wait=0"})
+    assert (queued.status_code, joined.status_code) == (202, 202), joined.text
+    assert joined.json()["id"] == queued.json()["id"]
+    assert _sql("SELECT count(*) FROM datasets.operation") == [(1,)]
+
+
+def test_an_anonymous_join_with_every_slot_busy_moves_a_queued_background_build_forward(
+    store, tmp_path
+):
+    rig = _rig(store, tmp_path, slots=2)
+    assert rig.runtime.slots.try_acquire(Tier.SIGNED_IN)
+    background = rig.post("?priority=background", headers=_SIGNED_IN)
+
+    joined = rig.post(headers={"Prefer": "wait=0"})
+
+    assert joined.status_code == 202, joined.text
+    assert (joined.json()["id"], joined.json()["status"]) == (background.json()["id"], "queued")
+    assert rig.tasks.queues == ["background", "default"]
+    assert [count for _id, count in rig.tasks.enqueued] == [0, 1]
+    [(priority,)] = _sql("SELECT priority FROM datasets.operation WHERE kind = 'build'")
+    assert priority == "foreground"
+
+
+def test_an_inline_build_stores_the_tier_it_was_admitted_under(store, tmp_path):
+    rig = _rig(store, tmp_path)
+
+    assert rig.post().status_code == 201
+
+    assert _sql("SELECT options FROM datasets.operation WHERE kind = 'build'") == [
+        ({"tier": "anonymous"},)
+    ]
+
+
+def test_a_party_totals_cut_over_the_class_cap_is_refused_before_any_job(
+    store, tmp_path, monkeypatch
+):
+    from dfo_apis.datasets.admission.ledger import CapacityOverCeiling
+
+    rig = _rig(store, tmp_path)
+    priced: list[int] = []
+
+    def over_cap(stored, *, rows, deps):
+        priced.append(rows)
+        detail = "leaving party totals out holds too many bytes"
+        raise CapacityOverCeiling(detail, detail=detail, ceiling_kind="bytes", count=2, cap=1)
+
+    monkeypatch.setattr(builds, "build_charge", over_cap)
+
+    refused = rig.post(headers=_SIGNED_IN)
+
+    assert (refused.status_code, refused.json()["code"]) == (422, "too_many_rows"), refused.text
+    assert len(priced) == 1
+    assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
+
+
+def test_the_id_check_of_a_version_request_runs_off_the_event_loop(store, tmp_path, monkeypatch):
+    import asyncio
+
+    from dfo_apis.v2.problems import ProblemError
+
+    rig = _rig(store, tmp_path)
+    loops: list[bool] = []
+
+    def check(runtime, dataset_id, *, version_id=None):
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            loops.append(False)
+        else:
+            loops.append(True)
+        raise ProblemError("not_found", detail="No dataset.")
+
+    monkeypatch.setattr(datasets_routes, "_check_dataset_id", check)
+
+    response = rig.client.post(
+        "/v2/datasets/ops_" + "0" * 32 + "/versions", content="{}", headers=_JSON
+    )
+
+    assert response.status_code == 404
+    assert loops == [False]
+
+
+def test_following_next_of_an_expired_version_under_a_moved_dataset_rebuilds_it(store, tmp_path):
+    rig = _rig(store, tmp_path)
+    cv = _built(rig)["id"]
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 second' WHERE id = %s", cv
+    )
+    moved_to = "spec_" + "7" * 32
+    with store.transaction() as tx:
+        assert v2.insert_id_mapping(
+            tx, v2.IdMapping(old_id=rig.dataset, new_id=moved_to, kind="spec_v1", support="single")
+        )
+    expired = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{cv}")
+    assert expired.status_code == 410, expired.text
+    href = expired.json()["next"][0]["href"]
+
+    rebuilt = rig.client.post(href, content="{}", headers=_JSON)
+    after_move = rig.client.post(
+        f"/v2/datasets/{moved_to}/versions?rebuild={cv}", content="{}", headers=_JSON
+    )
+
+    assert rebuilt.status_code == 201, rebuilt.text
+    assert rebuilt.json()["id"] == cv
+    assert after_move.status_code == 201, after_move.text
+    assert after_move.json()["id"] == cv
+    assert _sql("SELECT DISTINCT dataset FROM datasets.operation WHERE kind = 'build'") == [
+        (rig.dataset,)
+    ]
 
 
 def test_a_caller_at_the_queue_cap_joins_a_live_job_and_is_refused_a_new_one(
@@ -1681,7 +1816,7 @@ def test_route_9_lists_versions_newest_first_in_pages(store, tmp_path):
 
 def test_a_failed_job_renders_its_problem_from_the_registry(store, tmp_path):
     rig = _rig(store, tmp_path, sync_budget_rows=1)
-    job = rig.post(headers={"Prefer": "wait=0"}).json()
+    job = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"}).json()
     claimed = rig.runtime.job_store.claim(job["id"], submission_count=0)
     assert claimed is not None
     # A stored body whose status and action disagree with the registry.
@@ -1698,7 +1833,7 @@ def test_a_failed_job_renders_its_problem_from_the_registry(store, tmp_path):
     assert (body["problem"]["status"], body["problem"]["action"]) == (rule.status, rule.action)
     assert body["problem"]["detail"] == "Big."
     # A failed job is not joined: a repeat starts a new one.
-    again = rig.post(headers={"Prefer": "wait=0"})
+    again = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"})
     assert again.status_code == 202
     assert again.json()["id"] != job["id"]
 
@@ -1739,7 +1874,7 @@ def test_a_refused_inline_build_answers_route_8_and_route_12_with_one_problem(
 
 def test_an_unknown_or_old_job_is_not_found(store, tmp_path):
     rig = _rig(store, tmp_path, sync_budget_rows=1)
-    job = rig.post(headers={"Prefer": "wait=0"}).json()
+    job = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"}).json()
     assert rig.client.get("/v2/jobs/job_" + "0" * 26).status_code == 404
     assert rig.client.get("/v2/jobs/nonsense").status_code == 404
     _sql(
@@ -1813,11 +1948,11 @@ def test_a_wait_of_thousands_of_digits_answers_400_and_starts_no_build(store, tm
     rig = _rig(store, tmp_path, sync_budget_rows=1)
     huge = {"Prefer": "wait=" + "9" * 5_000}
 
-    built = rig.post(headers=huge)
+    built = rig.post(headers={**_SIGNED_IN, **huge})
 
     assert (built.status_code, built.json()["code"]) == (400, "request_invalid")
     assert _sql("SELECT count(*) FROM datasets.operation") == [(0,)]
-    job = rig.post(headers={"Prefer": "wait=0"}).json()
+    job = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"}).json()
     polled = rig.client.get(f"/v2/jobs/{job['id']}", headers=huge)
     assert (polled.status_code, polled.json()["code"]) == (400, "request_invalid")
 

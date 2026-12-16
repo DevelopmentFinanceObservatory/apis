@@ -13,7 +13,8 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
+from dfo_apis.datasets.doors.worker import v2_jobs
+from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, tree_estimate
 from dfo_apis.datasets.serving.builds.build import release_read_time
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
@@ -36,6 +37,7 @@ from tests.apis.stores.database.live_database import (
 from tests.apis.v2.support import schema_errors
 from tests.apis.v2.test_versions_live import (
     _JSON,
+    _NO_WAIT,
     _enable_v2_identity,
     _imported,
     _rig,
@@ -291,20 +293,17 @@ def test_a_derived_build_after_its_input_is_taken_down_publishes_nothing(rig):
 
 
 def test_a_derived_build_over_the_ceiling_in_sum_is_refused(rig, monkeypatch: pytest.MonkeyPatch):
-    from dfo_apis.datasets.doors.worker.v2_jobs import build_estimate
-    from dfo_apis.v2 import builds
-
     base = _base(rig)
     compare = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": "sum"}
     derived = _derived(rig, {"inputs": {"a": base, "b": base}, "steps": [compare]})
-    one = build_estimate(base, deps=rig.deps)
+    one = tree_estimate(base, deps=rig.deps, store=rig.store).estimate
     assert one.rows > 0
-    monkeypatch.setattr(builds, "CEILING_ROWS", one.rows)
+    monkeypatch.setattr(v2_jobs, "CEILING_ROWS", one.rows)
 
     refused = _build(rig, derived)
 
     assert refused.json()["code"] == "too_many_rows", refused.text
-    assert build_estimate(derived, deps=rig.deps).rows == 2 * one.rows
+    assert tree_estimate(derived, deps=rig.deps, store=rig.store).estimate.rows == 2 * one.rows
     assert _build(rig, base).status_code == 201
 
 
@@ -458,3 +457,256 @@ def test_a_release_flip_during_a_derived_build_publishes_it_stale_and_the_next_r
     assert second != first
     assert rebuilt.json()["inputs"] == {"aid": second}
     assert rebuilt.json()["id"] != built.json()["id"]
+
+
+# Admission by the whole tree's cost
+
+
+_SIGNED_IN = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": "user:" + "a" * 32}
+
+
+def _with_budget(rig, rows: int) -> None:
+    """Serve route 8 with a synchronous budget of `rows` rows."""
+    settings = rig.runtime.settings.model_copy(update={"sync_budget_rows": rows})
+    rig.runtime = dataclasses.replace(rig.runtime, settings=settings)
+    app = build_v2_app([RouteGroup.DATASETS, RouteGroup.JOBS], datasets=rig.runtime)
+    rig.client = TestClient(app, follow_redirects=False)
+
+
+def _stored_rows(version_id: str, rows: int | None) -> None:
+    """Record `rows` as the version's stored row count, or none."""
+    if rows is None:
+        _sql(
+            "UPDATE datasets.v2_version SET facts = facts #- '{coverage,rows}' WHERE id = %s",
+            version_id,
+        )
+    else:
+        _sql(
+            "UPDATE datasets.v2_version SET facts = jsonb_set(facts, '{coverage,rows}', %s::jsonb) "
+            "WHERE id = %s",
+            json.dumps(rows),
+            version_id,
+        )
+
+
+def _fixed_derive(rig, *versions: tuple[str, str], follow: str | None = None) -> str:
+    """A derived dataset over the fixed inputs `versions`, each a (dataset, version), and the
+    followed dataset `follow`, compared in sum."""
+    inputs: dict = {f"f{n}": {"dataset": d, "version": v} for n, (d, v) in enumerate(versions)}
+    if follow is not None:
+        inputs["g"] = follow
+    names = sorted(inputs)
+    steps = [_rank(names[0])]
+    if len(names) > 1:
+        steps = [
+            {"as": "c", "op": "compare", "input": names[0], "of": names[1], "operation": "sum"}
+        ]
+    return _derived(rig, {"inputs": inputs, "steps": steps})
+
+
+def _operations() -> list[tuple]:
+    return sorted(_sql("SELECT dataset, state FROM datasets.operation WHERE kind = 'build'"))
+
+
+@pytest.mark.parametrize(
+    ("limit", "rows", "headers", "status", "code"),
+    [
+        pytest.param("CEILING_ROWS", 200, _SIGNED_IN, 201, None, id="ceiling-last-allowed"),
+        pytest.param("CEILING_ROWS", 201, _SIGNED_IN, 422, "too_many_rows", id="ceiling-refused"),
+        pytest.param("ANONYMOUS_ROWS", 200, {}, 201, None, id="anonymous-last-allowed"),
+        pytest.param("ANONYMOUS_ROWS", 201, {}, 401, "unauthenticated", id="anonymous-refused"),
+    ],
+)
+def test_a_fixed_only_derive_is_admitted_by_its_stored_rows_at_each_tier(
+    rig, monkeypatch: pytest.MonkeyPatch, limit, rows, headers, status, code
+):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    _stored_rows(first, rows)
+    fixed = _fixed_derive(rig, (base, first))
+    monkeypatch.setattr(v2_jobs, limit, 200)
+
+    response = rig.client.post(
+        f"/v2/datasets/{fixed}/versions", content="{}", headers={**_JSON, **headers}
+    )
+
+    assert response.status_code == status, response.text
+    if code is not None:
+        assert response.json()["code"] == code
+        assert (fixed, "done") not in _operations()
+
+
+@pytest.mark.parametrize(
+    ("rows", "prefer", "status"),
+    [(200, {}, 201), (201, {"Prefer": "wait=0"}, 202)],
+    ids=["inline", "queued"],
+)
+def test_a_fixed_only_derive_past_the_sync_budget_is_queued_not_inline(rig, rows, prefer, status):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    _stored_rows(first, rows)
+    fixed = _fixed_derive(rig, (base, first))
+    _with_budget(rig, 200)
+
+    response = rig.client.post(
+        f"/v2/datasets/{fixed}/versions", content="{}", headers={**_JSON, **_SIGNED_IN, **prefer}
+    )
+
+    assert response.status_code == status, response.text
+    # An inline build has run; a queued one waits for the worker, unclaimed.
+    [(state,)] = _sql(
+        "SELECT state FROM datasets.operation WHERE kind = 'build' AND dataset = %s", fixed
+    )
+    assert state == ("done" if status == 201 else "pending")
+
+
+def test_wide_and_mixed_inputs_sum_and_an_expired_input_counts_its_rebuild(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    _stored_rows(first, 70)
+    monkeypatch.setattr(v2_jobs, "sync_estimate", lambda *a, **k: Estimate(rows=50, requests=3))
+
+    def cost(dataset_id: str):
+        return tree_estimate(dataset_id, deps=rig.deps, store=rig.store)
+
+    wide = _fixed_derive(rig, (base, first), (base, first))
+    mixed = _fixed_derive(rig, (base, first), follow=base)
+    assert cost(wide).estimate == Estimate(rows=140, requests=0)
+    assert cost(mixed).estimate == Estimate(rows=120, requests=3)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s", first
+    )
+    # Expired, the input counts the larger of its stored rows and its rebuild's estimate.
+    assert cost(mixed).estimate == Estimate(rows=120, requests=6)
+    _stored_rows(first, 10)
+    assert cost(mixed).estimate == Estimate(rows=100, requests=6)
+
+
+def test_a_fixed_input_without_a_row_count_is_never_built_inline(rig):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    _stored_rows(first, None)
+    fixed = _fixed_derive(rig, (base, first))
+    assert tree_estimate(fixed, deps=rig.deps, store=rig.store).uncounted
+
+    queued = rig.client.post(
+        f"/v2/datasets/{fixed}/versions", content="{}", headers={**_NO_WAIT, **_SIGNED_IN}
+    )
+    anonymous = _build(rig, fixed)
+
+    assert queued.status_code == 202, queued.text
+    assert queued.json()["status"] == "queued"
+    assert anonymous.status_code == 202, anonymous.text
+    assert anonymous.json()["id"] == queued.json()["id"]
+
+
+def test_an_input_expiring_past_the_limit_after_admission_fails_the_job_and_builds_no_input(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    fixed = _fixed_derive(rig, (base, first))
+    _with_budget(rig, 1)
+    accepted = rig.client.post(
+        f"/v2/datasets/{fixed}/versions", content="{}", headers={**_NO_WAIT, **_SIGNED_IN}
+    )
+    assert accepted.status_code == 202, accepted.text
+    [(options,)] = _sql(
+        "SELECT options FROM datasets.operation WHERE id = %s", accepted.json()["id"]
+    )
+    assert options == {"tier": "signed-in"}
+    # The input expires, and its rebuild would read past the ceiling.
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s", first
+    )
+    monkeypatch.setattr(
+        v2_jobs,
+        "sync_estimate",
+        lambda *a, **k: Estimate(rows=v2_jobs.CEILING_ROWS + 1, requests=1),
+    )
+
+    final = rig.run_worker(accepted.json()["id"])
+
+    assert final.status == "failed"
+    assert final.problem["code"] == "too_many_rows"
+    assert _operations() == sorted([(base, "done"), (fixed, "failed")])
+
+
+@pytest.mark.parametrize("order", ["fails-after-defer", "fails-before-defer"])
+def test_a_derived_job_woken_by_a_failed_input_fails_with_its_problem_and_builds_no_second(
+    rig, monkeypatch: pytest.MonkeyPatch, order
+):
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    input_job = _queued(rig, base, "user:" + "b" * 32)
+    derived_job = _queued(rig, following, "user:" + "c" * 32)
+    problem = {"status": 422, "code": "too_many_rows", "action": "fix", "detail": "Input big."}
+
+    def fail_input() -> None:
+        queued = rig.runtime.job_store.get(input_job.id)
+        claimed = rig.runtime.job_store.claim(
+            input_job.id, submission_count=queued.submission_count
+        )
+        rig.runtime.job_store.fail(input_job.id, attempt=claimed.attempt_count, problem=problem)
+
+    if order == "fails-before-defer":
+        defer = rig.runtime.job_store.defer
+
+        def failing_first(*args, **kwargs):
+            fail_input()
+            return defer(*args, **kwargs)
+
+        monkeypatch.setattr(rig.runtime.job_store, "defer", failing_first)
+        deferred = _deliver(rig, derived_job.id)
+        monkeypatch.setattr(rig.runtime.job_store, "defer", defer)
+    else:
+        deferred = _deliver(rig, derived_job.id)
+        fail_input()
+    assert (deferred.state, deferred.waiting_on) == ("pending", input_job.id)
+
+    final = _deliver(rig, derived_job.id)
+
+    assert final.status == "failed"
+    assert (final.problem["code"], final.problem["detail"]) == ("too_many_rows", "Input big.")
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE dataset = %s", base) == [(1,)]
+
+
+def test_a_withdrawn_fixed_input_answers_its_410(rig):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    fixed = _fixed_derive(rig, (base, first))
+    _take_down(rig, first)
+
+    built = _build(rig, fixed)
+
+    assert built.status_code == 410, built.text
+    assert built.json()["code"] == "version_withdrawn"
+
+
+def test_a_fixed_input_withdrawn_while_the_build_reads_it_answers_its_410(
+    rig, monkeypatch: pytest.MonkeyPatch
+):
+    base = _base(rig)
+    assert _build(rig, base).status_code == 201
+    first = _latest(rig, base)
+    fixed = _fixed_derive(rig, (base, first))
+    build_derived = v2_jobs.build_derived
+
+    def taken_down_first(**kwargs):
+        _take_down(rig, first)
+        return build_derived(**kwargs)
+
+    monkeypatch.setattr(v2_jobs, "build_derived", taken_down_first)
+
+    built = _build(rig, fixed)
+
+    assert built.status_code == 410, built.text
+    assert built.json()["code"] == "version_withdrawn"

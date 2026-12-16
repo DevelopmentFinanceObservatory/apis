@@ -29,23 +29,36 @@ A publication that wrote the version row hands its file jobs to `BuildServices.d
 and one that moved the head of a dataset that live share slots keep a version of hands it
 its pass job too.
 
-A derived dataset's build (`analysis.builds.build.build_derived`) first takes the version of every
-input (`input_versions`). A fixed input is its version, rebuilt from its recorded window when it
-has expired. A rebuild that returns another `cv_` fails the job with `410 version_expired` for
-that input, its `next` naming the rebuilt version. A `rebuild:cv_...` job takes each input
+A derived dataset's build (`analysis.builds.build.build_derived`) first checks its cost: each
+attempt recomputes `tree_estimate` and refuses it under the limits of the tier route 8 admitted
+the job at (`admitted_tier`, stored in the job's `options`) by `limit_problem`, failing the job
+with the problem route 8 would answer and starting no input build. A job resumed while it waits
+on an input's job (`waiting_on`) reads that job first: a failed one fails the job with its
+problem, a live one defers the job again, and any other outcome lets the attempt go on. The
+build then takes the version of every input (`input_versions`). A fixed input is its version,
+rebuilt from its recorded window when it has expired; a withdrawn one fails the job with its
+`410` (`publication.job_withdrawal_problem`), and so does one withdrawn while the build reads it
+(`InputUnreadable`). A rebuild that returns another `cv_` fails the job with
+`410 version_expired` for that input, its `next` naming the rebuilt version. A `rebuild:cv_...` job takes each input
 version the named version recorded the same way, as a fixed input of its recorded dataset. An input that names a dataset is that
 dataset's latest version while its head is fresh (`staleness.dataset_stale_reason`) and the
 version has not expired, else the version a build of it returns. Each input build is the
 input's `build` job (`LiveJobStore.create_or_join`): a new one runs here, inside the
 derived job's slot. When the input's job is live in another caller's hands, the derived job
 goes back on the queue waiting on that job (`LiveJobStore.defer`), using no attempt, and frees
-its slot. The input job's finish dispatches it (`_dispatch_waiters`), and its next attempt reads
-the input's latest version afresh. The `recover` task's re-dispatch of a queued job stays the
+its slot. An input build runs under the derived job's admitted tier. The input job's finish
+dispatches it (`dispatch.dispatch_waiters`), and its next attempt reads the input's outcome. The `recover` task's re-dispatch of a queued job stays the
 fallback. A failed input build fails the derived job with the input's problem. The job records the input versions (`LiveJobStore.record_inputs`)
 before it computes. A `rebuild:cv_...` job reads the inputs, the latest period and the
-`growth` starts the named version recorded. `build_estimate` is the estimate route 8 admits a
-build by: a base dataset's, or for a derived dataset the sum over every base dataset its
-inputs that name a dataset reach, through derived inputs, since each may be built first.
+`growth` starts the named version recorded.
+
+`tree_estimate` is the cost route 8 admits a build by, in rows and source requests: a base
+dataset's estimate (`admission.sync_estimate`), or for a derived dataset the sum over its
+inputs, through nested derived inputs. A followed input counts its `tree_estimate`. A fixed
+input counts the rows its stored facts record (`facts["coverage"]["rows"]`) and no requests,
+or, once expired, the larger of those rows and its dataset's `tree_estimate`, with that
+estimate's requests, since the build rebuilds it. A fixed input with no row, or whose unexpired
+facts record no row count, leaves the tree `uncounted`, which route 8 never runs inline.
 
 `run_file_job` prepares the xlsx or the bundle of a published version (`later_files`), with
 the same progress writes, so the lease renews while it renders. Under one ledger reservation
@@ -65,11 +78,13 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot, sync_estimate
 from dfo_apis.datasets.analysis.builds.build import (
+    InputUnreadable,
     Recorded,
     build_derived,
     derived_definition,
@@ -110,6 +125,7 @@ from dfo_apis.datasets.serving.builds.publication import (
 from dfo_apis.datasets.serving.builds.staleness import ServingRelease, dataset_stale_reason
 from dfo_apis.datasets.serving.heads.heads import SpecNotFound, rehydrate_stored
 from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definition
+from dfo_apis.datasets.serving.operations.dispatch import dispatch_waiters
 from dfo_apis.datasets.serving.operations.jobs import (
     INTERNAL_ERROR,
     FileKind,
@@ -150,6 +166,65 @@ FILE_VERSION_GONE: Mapping[str, object] = {
     "action": "fix",
     "detail": "The version is no longer stored.",
 }
+
+
+# The contract's build limits (`x-limits`): every build, then an anonymous caller's.
+CEILING_ROWS = 2_000_000
+CEILING_REQUESTS = 800
+ANONYMOUS_ROWS = 100_000
+ANONYMOUS_REQUESTS = 40
+
+ANONYMOUS_TIER = "anonymous"
+"""The `options["tier"]` of a build route 8 admitted for an anonymous caller."""
+
+
+@dataclass(frozen=True)
+class TreeEstimate:
+    """The cost of a build's whole tree (`tree_estimate`). `uncounted` says a fixed input's
+    rows are unknown, so the build must not run inline."""
+
+    estimate: Estimate
+    uncounted: bool = False
+
+
+def admitted_tier(job: Job) -> str | None:
+    """The limit tier route 8 admitted `job` under (`options["tier"]`), `None` when it stored
+    none, as for a job inserted by another path."""
+    tier = job.options.get("tier")
+    return tier if isinstance(tier, str) else None
+
+
+def limit_problem(estimate: Estimate, *, tier: str | None) -> Mapping[str, object] | None:
+    """The problem a build of `estimate` is refused with under `tier`'s limits, or `None`
+    within them: over `CEILING_ROWS` or `CEILING_REQUESTS`, `422 too_many_rows` for every
+    tier; then for the anonymous tier, over `ANONYMOUS_ROWS` or `ANONYMOUS_REQUESTS`,
+    `401 unauthenticated` naming `POST /v2/datasets`, where a caller stores a narrower
+    definition. Route 8 and the worker's recheck both refuse by it."""
+    if estimate.rows > CEILING_ROWS or estimate.requests > CEILING_REQUESTS:
+        return {
+            "status": 422,
+            "code": "too_many_rows",
+            "action": "fix",
+            "detail": (
+                f"The build needs about {estimate.rows} rows and {estimate.requests} source "
+                f"requests, over the {CEILING_ROWS:,} rows or {CEILING_REQUESTS} requests any "
+                "build may read. Ask for fewer places, years or members."
+            ),
+        }
+    if tier == ANONYMOUS_TIER and (
+        estimate.rows > ANONYMOUS_ROWS or estimate.requests > ANONYMOUS_REQUESTS
+    ):
+        return {
+            "status": 401,
+            "code": "unauthenticated",
+            "action": "fix",
+            "detail": (
+                f"A build over {ANONYMOUS_ROWS:,} rows or {ANONYMOUS_REQUESTS} source requests "
+                "needs a signed-in caller. Sign in, or post a narrower definition."
+            ),
+            "next": [{"method": "POST", "href": "/v2/datasets"}],
+        }
+    return None
 
 
 class JobRunner(Protocol):
@@ -377,9 +452,22 @@ def _derived_outcome(
     progress: JobProgress,
     lost: Mapping[FileFormat, v2_versions.RecordedFile] | None,
 ) -> Publication | None:
-    """Take the input versions, record them on the job and build the derived version, as the
-    module docstring describes, repairing the row whose files are `lost`. `None` when the job
-    failed for an input."""
+    """Check the tree's cost and the job it waited on, take the input versions, record them
+    on the job and build the derived version, as the module docstring describes, repairing the
+    row whose files are `lost`. `None` when the job failed or went back on the queue."""
+    if job.waiting_on is not None and not _waited_job_settled(
+        job, job_store=job_store, services=services
+    ):
+        return None
+    inputs = (
+        definition["inputs"]
+        if recorded is None
+        else {name: {"version": cv} for name, cv in recorded.inputs.items()}
+    )
+    cost = _inputs_estimate(inputs, deps=deps, store=services.store)
+    if (refused := limit_problem(cost.estimate, tier=admitted_tier(job))) is not None:
+        job_store.fail(job.id, attempt=job.attempt_count, problem=refused)
+        return None
     try:
         if recorded is not None:
             versions = _recorded_versions(
@@ -393,31 +481,70 @@ def _derived_outcome(
         job_store.fail(job.id, attempt=job.attempt_count, problem=failed.problem)
         return None
     except InputBuilding as building:
-        logger.info(
-            "Datasets job %r: input job %r is building; the job goes back on the queue",
-            job.id,
-            building.input_job,
+        _defer(job, building.input_job, job_store=job_store, services=services)
+        return None
+    inputs_recorded = {name: version.version_id for name, version in versions.items()}
+    if job_store.record_inputs(job.id, attempt=job.attempt_count, inputs=inputs_recorded) is None:
+        return None
+    try:
+        return build_derived(
+            job=job,
+            definition=definition,
+            versions=versions,
+            recorded=Recorded.of(None if recorded is None else recorded.resolved_periods),
+            deps=deps,
+            services=services,
+            progress=progress,
+            lost=lost,
         )
-        deferred = job_store.defer(job.id, attempt=job.attempt_count, waiting_on=building.input_job)
-        waited = job_store.get(building.input_job)
-        if deferred is not None and (waited is None or waited.status in ("succeeded", "failed")):
-            # The input's job finished before the deferral committed, so its finish did not find a
-            # waiter: the deferred job dispatches itself.
-            _dispatch(deferred, services=services)
+    except InputUnreadable:
+        withdrawn = _withdrawn_input(versions, store=services.store)
+        if withdrawn is None:
+            raise
+        job_store.fail(job.id, attempt=job.attempt_count, problem=withdrawn)
         return None
-    inputs = {name: version.version_id for name, version in versions.items()}
-    if job_store.record_inputs(job.id, attempt=job.attempt_count, inputs=inputs) is None:
-        return None
-    return build_derived(
-        job=job,
-        definition=definition,
-        versions=versions,
-        recorded=Recorded.of(None if recorded is None else recorded.resolved_periods),
-        deps=deps,
-        services=services,
-        progress=progress,
-        lost=lost,
+
+
+def _waited_job_settled(job: Job, *, job_store: JobStore, services: BuildServices) -> bool:
+    """Whether the attempt of `job`, resumed while it waits on `job.waiting_on`, goes on. A
+    failed waited job fails `job` with its problem and a live one defers `job` again, and
+    both answer `False`. A succeeded or absent one answers `True`."""
+    assert job.waiting_on is not None
+    waited = job_store.get(job.waiting_on)
+    if waited is None or waited.status == "succeeded":
+        return True
+    if waited.status == "failed":
+        job_store.fail(job.id, attempt=job.attempt_count, problem=waited.problem or INTERNAL_ERROR)
+        return False
+    _defer(job, waited.id, job_store=job_store, services=services)
+    return False
+
+
+def _defer(job: Job, input_job: str, *, job_store: JobStore, services: BuildServices) -> None:
+    """Put `job` back on the queue waiting on `input_job` (`LiveJobStore.defer`), and
+    dispatch it at once when `input_job` finished before the deferral committed, since that
+    finish did not find a waiter."""
+    logger.info(
+        "Datasets job %r: input job %r is building; the job goes back on the queue",
+        job.id,
+        input_job,
     )
+    deferred = job_store.defer(job.id, attempt=job.attempt_count, waiting_on=input_job)
+    waited = job_store.get(input_job)
+    if deferred is not None and (waited is None or waited.status in ("succeeded", "failed")):
+        _dispatch(deferred, services=services)
+
+
+def _withdrawn_input(
+    versions: Mapping[str, InputVersion], *, store: DatasetStore
+) -> Mapping[str, object] | None:
+    """The `410` of the first input version, by name, that is withdrawn, or `None`."""
+    with store.transaction() as tx:
+        for _, version in sorted(versions.items()):
+            withdrawal = v2_versions.get_withdrawal(tx, version.version_id)
+            if withdrawal is not None:
+                return job_withdrawal_problem(tx, withdrawal, subject=version.version_id)
+    return None
 
 
 def _recorded_versions(
@@ -525,6 +652,8 @@ def _fixed_version(
 ) -> InputVersion:
     dataset_id, version_id = value["dataset"], value["version"]
     with services.store.transaction() as tx:
+        if (withdrawal := v2_versions.get_withdrawal(tx, version_id)) is not None:
+            raise InputBuildFailed(job_withdrawal_problem(tx, withdrawal, subject=version_id))
         row = v2_versions.get_version(tx, version_id)
         now = v2_versions.database_now(tx)
     if row is None or row.dataset_id != dataset_id:
@@ -571,7 +700,7 @@ def _input_build(
     services: BuildServices,
 ) -> str:
     """The `cv_` the build of `dataset_id` in `mode` returns. A job this call inserts runs here,
-    in the derived job's slot.
+    in the derived job's slot, under the derived job's admitted tier.
 
     Raises:
         InputBuildFailed: The build failed.
@@ -583,10 +712,11 @@ def _input_build(
         dataset=dataset_id,
         mode=mode,
         build_rule=job.build_rule,
-        estimate=build_estimate(dataset_id, deps=deps),
+        estimate=tree_estimate(dataset_id, deps=deps, store=services.store).estimate,
         inline=True,
         priority=job.priority,
         caller=job.caller,
+        options=job.options,
     )
     if inserted and input_job.state == "running":
         run_build_job(job=input_job, job_store=job_store, deps=deps, services=services)
@@ -604,9 +734,9 @@ def _input_build(
     raise InputBuilding(current.id)
 
 
-def build_estimate(dataset_id: str, *, deps: DefinitionDeps) -> Estimate:
-    """The estimate route 8 admits a build of `dataset_id` by, as the module docstring
-    describes. Runs under the request scope or the worker's bound release.
+def tree_estimate(dataset_id: str, *, deps: DefinitionDeps, store: DatasetStore) -> TreeEstimate:
+    """The cost route 8 admits a build of `dataset_id` by, as the module docstring describes.
+    Runs under the request scope or the worker's bound release.
 
     Raises:
         As `resolve_build_requests`.
@@ -615,45 +745,84 @@ def build_estimate(dataset_id: str, *, deps: DefinitionDeps) -> Estimate:
     if derived is None:
         stored, requests = resolve_build_requests(dataset_id=dataset_id, deps=deps)
         query = legacy_build_definition(stored)
-        return sync_estimate(
-            requests,
-            index=deps.coverage.snapshot().index,
-            member_concurrency=deps.member_concurrency,
-            composite=identity_composite(query.identity, code_index=deps.code_index),
+        return TreeEstimate(
+            sync_estimate(
+                requests,
+                index=deps.coverage.snapshot().index,
+                member_concurrency=deps.member_concurrency,
+                composite=identity_composite(query.identity, code_index=deps.code_index),
+            )
         )
+    return _inputs_estimate(derived["inputs"], deps=deps, store=store)
+
+
+def _inputs_estimate(
+    inputs: Mapping[str, Any], *, deps: DefinitionDeps, store: DatasetStore
+) -> TreeEstimate:
+    """The summed cost of a derived build's `inputs`: each a followed dataset id, or a fixed
+    input naming its `version` and, from a definition, its `dataset`."""
     rows = requests = 0
-    for value in derived["inputs"].values():
+    uncounted = False
+    fixed: list[tuple[str, str | None]] = []
+    for value in inputs.values():
         if isinstance(value, str):
-            inner = build_estimate(value, deps=deps)
-            rows += inner.rows
-            requests += inner.requests
-    return Estimate(rows=rows, requests=requests)
+            inner = tree_estimate(value, deps=deps, store=store)
+            rows += inner.estimate.rows
+            requests += inner.estimate.requests
+            uncounted |= inner.uncounted
+        else:
+            fixed.append((value["version"], value.get("dataset")))
+    if fixed:
+        with store.transaction() as tx:
+            now = v2_versions.database_now(tx)
+            found = {version_id: v2_versions.get_version(tx, version_id) for version_id, _ in fixed}
+    # Every input counts, two naming one version included: the build reads each.
+    for version_id, dataset_id in sorted(fixed, key=lambda pair: pair[0]):
+        row = found[version_id]
+        if row is None or (dataset_id is not None and row.dataset_id != dataset_id):
+            uncounted = True
+            continue
+        stored_rows = _stored_rows(row)
+        if row.expires_at is None or row.expires_at > now:
+            if stored_rows is None:
+                uncounted = True
+            else:
+                rows += stored_rows
+            continue
+        rebuild = tree_estimate(row.dataset_id, deps=deps, store=store)
+        rows += max(stored_rows or 0, rebuild.estimate.rows)
+        requests += rebuild.estimate.requests
+        uncounted |= rebuild.uncounted
+    return TreeEstimate(Estimate(rows=rows, requests=requests), uncounted=uncounted)
+
+
+def _stored_rows(version: v2_versions.Version) -> int | None:
+    """The rows `version`'s facts record (`facts["coverage"]["rows"]`), `None` when they
+    record none."""
+    coverage = version.facts.get("coverage")
+    rows = coverage.get("rows") if isinstance(coverage, Mapping) else None
+    return rows if type(rows) is int else None
 
 
 def _dispatch_waiters(job_id: str, *, job_store: JobStore, services: BuildServices) -> None:
-    """Hand each job that waits on the job `job_id` (`LiveJobStore.waiters`) to
-    `BuildServices.dispatch` once that job has succeeded or failed. A job still live, such as
-    one that deferred itself or lost its attempt, leaves its waiters as they are. A failed read
-    is logged and leaves the waiters to the `recover` task."""
+    """Hand each job that waits on the job `job_id` to `BuildServices.dispatch`
+    (`dispatch.dispatch_waiters`) once that job has succeeded or failed. A job still live, such
+    as one that deferred itself or lost its attempt, leaves its waiters as they are. A failed
+    read is logged and leaves the waiters to the `recover` task."""
     if services.dispatch is None:
         return
     try:
         finished = job_store.get(job_id)
-        waiters = (
-            []
-            if finished is None or finished.status not in ("succeeded", "failed")
-            else job_store.waiters(job_id)
-        )
     except Exception:
         logger.warning(
-            "Datasets job %r: reading the jobs that wait on it failed; the recover task "
-            "dispatches them",
+            "Datasets job %r: reading it failed; the recover task dispatches its waiters",
             job_id,
             exc_info=True,
         )
         return
-    for waiter in waiters:
-        _dispatch(waiter, services=services)
+    if finished is None or finished.status not in ("succeeded", "failed"):
+        return
+    dispatch_waiters(job_id, job_store=job_store, dispatch=services.dispatch)
 
 
 def _dispatch(job: Job, *, services: BuildServices) -> None:
@@ -856,15 +1025,24 @@ JOB_RUNNERS: Mapping[JobKind, JobRunner] = {
 }
 
 __all__ = [
+    "ANONYMOUS_REQUESTS",
+    "ANONYMOUS_ROWS",
+    "ANONYMOUS_TIER",
+    "CEILING_REQUESTS",
+    "CEILING_ROWS",
     "FILE_VERSION_GONE",
     "JOB_RUNNERS",
     "REBUILD_MODE_PREFIX",
     "VERSION_GONE",
     "JobRunner",
+    "TreeEstimate",
+    "admitted_tier",
     "job_problem",
     "licence_problem",
+    "limit_problem",
     "not_buildable_problem",
     "resolve_build_requests",
     "run_build_job",
     "run_file_job",
+    "tree_estimate",
 ]
