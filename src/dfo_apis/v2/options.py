@@ -4,8 +4,11 @@ constraint slot of a stored dataset.
 The route serves one list of the dataset's described part (`described_part`, with option
 coverage), picked by `role`:
 
-- `provider`, `recipient` and `place` list the entity options on that role axis
-  (`stores.specs.definition.ROLES`), with their coverage and no parent.
+- `provider`, `recipient` and `place` list the entities on that role axis
+  (`stores.specs.definition.ROLES`) with data, the options the version 1 options door lists
+  for the dataset's identity (`search.engine.app.role_options`): for a bound role the bound
+  entity's peers, and for an open role every entity on the axis, each with its coverage over
+  the dataset's window and no parent.
 - `source`, `unit` and `method` list the facet options on provenance, unit and measurement
   method.
 - `currency` lists the currencies the part's unit conversion converts to
@@ -26,37 +29,49 @@ in the `no-store` class has the bucket's `X-RateLimit-*` headers, and a page in 
 class none, since the edge can serve it to every caller.
 
 A role outside the dataset's roles answers `400 request_invalid`, its detail listing the
-roles it takes, and so does `currency` with any role but `base_year`, `base_year` without it,
+roles it takes, an entity role whose options the options door refuses answers that refusal's
+problem, except a bound place its peers scope cannot anchor on, which lists none, and so does `currency` with any role but `base_year`, `base_year` without it,
 or a currency the part does not convert to. A page has at most `page_size` items, and
 `page_token` names the next page of the same role and currency. A page is in the `short` cache class with an `ETag`, or `no-store` when a read
-behind the part was cut.
+behind the part or behind an entity role's options was cut.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable, Mapping, Sequence
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request, Response
 
+from dfo_apis.search.models.doors.options_door import OptionsFor, OptionsRequest
 from dfo_apis.search.models.doors.response import DefinitePart, Part
 from dfo_apis.search.models.spec.options import SlotOption
 from dfo_apis.search.models.spec.resolved_facts import ConversionCurrency, UnitConversion
 from dfo_apis.search.models.spec.spec import ResolvedSpec
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
 from dfo_apis.v2.answer import edits
-from dfo_apis.v2.answer.described import PARTS, DescribedParts, NotDescribed, described_part
+from dfo_apis.v2.answer.described import (
+    PARTS,
+    DescribedPart,
+    DescribedParts,
+    NotDescribed,
+    described_part,
+)
 from dfo_apis.v2.answer.projection import unit_in_force
 from dfo_apis.v2.caching import CacheClass, cached_response
+from dfo_apis.v2.contract import code_rules
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.search import bound_search_deps
 from dfo_apis.v2.versions import decode_page_token, encode_page_token
-from search.engine.deps import SearchDepsCell
+from search.engine.app import role_options
+from search.engine.deps import SearchDeps, SearchDepsCell
 
 PAGE_SIZE_DEFAULT = 50
 PAGE_SIZE_MAX = 500
@@ -69,6 +84,12 @@ CONVERSION_ROLES = ("currency", "base_year")
 years."""
 
 RESERVED_ROLES = (*ENGINE_ROLES, *FACET_ROLES, *CONVERSION_ROLES)
+
+UNANCHORED_PEERS = frozenset({"unsupported_peers_anchor_type", "mixed_peers_anchor_types"})
+"""The options door's refusals of a bound place whose type its peers scope has no peers for:
+a type other than `Country` and `Continent`, or several places of different types."""
+
+logger = logging.getLogger(__name__)
 
 
 def _dumps(body: object) -> bytes:
@@ -113,13 +134,19 @@ def options_router(
                 raise ProblemError(
                     "not_found", detail=f"{dataset_id} cannot be described: {detail}."
                 ) from exc
-        items = role_items(
-            described.part,
-            role,
-            base_id=dataset_id,
-            base=described.definition,
-            currency=currency,
-        )
+            if role in ENGINE_ROLES:
+                items, cut = await entity_items(described, role, deps=deps)
+            else:
+                items, cut = (
+                    role_items(
+                        described.part,
+                        role,
+                        base_id=dataset_id,
+                        base=described.definition,
+                        currency=currency,
+                    ),
+                    False,
+                )
         page: dict[str, Any] = {"items": items[offset : offset + page_size]}
         headers: dict[str, str] = {}
         if offset + page_size < len(items):
@@ -129,7 +156,7 @@ def options_router(
             page["next_page_token"] = token
             query = request.url.include_query_params(page_token=token)
             headers["Link"] = f'<{query.path}?{query.query}>; rel="next"'
-        cache = CacheClass.NO_STORE if described.cut else CacheClass.SHORT
+        cache = CacheClass.NO_STORE if described.cut or cut else CacheClass.SHORT
         if cache is CacheClass.NO_STORE:
             headers |= admitted.window.headers()
         response = cached_response(request, _dumps(page), cache)
@@ -172,6 +199,72 @@ def _offset(page_token: str, role: str, currency: str | None) -> int:
     return offset
 
 
+async def entity_items(
+    described: DescribedPart, role: str, *, deps: SearchDeps
+) -> tuple[list[dict[str, Any]], bool]:
+    """The `OptionItem`s of the entity role `role` on the dataset `described`, and whether a
+    read behind them was cut.
+
+    The items are the options the version 1 options door lists for the dataset's identity
+    (`role_options`) with coverage, less those whose coverage finds no data in the dataset's
+    window, each with the edit of the dataset that picks it (`_entity_edit`). A place the
+    door's peers scope cannot anchor on (`UNANCHORED_PEERS`) lists none, as a cut page, since
+    the role is one the dataset takes.
+
+    Raises:
+        ProblemError: `request_invalid` at `/role` when the dataset's variables take no
+            `role`, listing the roles they take, and the options door's refusal otherwise.
+    """
+    request = OptionsRequest(
+        identity=described.identity,
+        include_coverage=True,
+        **{"for": OptionsFor(role=ENGINE_ROLES[role])},
+    )
+    try:
+        computed = await role_options(request, deps)
+    except EngineInputError as exc:
+        if exc.code in UNANCHORED_PEERS:
+            logger.info(
+                "route 7 lists no %s options for %s: %s (bound %s)",
+                role,
+                described.dataset_id,
+                exc,
+                described.identity.entities.get(ENGINE_ROLES[role], []),
+            )
+            return [], True
+        raise _entity_refusal(exc, described.part) from exc
+    items = [
+        _item(o, with_counts=False)
+        | _entity_edit(described.dataset_id, described.definition, role, o)
+        for o in _named(computed.options.items)
+        if o.coverage is None or o.coverage.has_data
+    ]
+    return items, computed.transient or computed.degraded
+
+
+def _entity_refusal(exc: EngineInputError, part: Part) -> ProblemError:
+    """The problem for the options door's refusal `exc` of an entity role of `part`'s
+    dataset: `request_invalid` at `/role` listing the roles the dataset takes for a role its
+    variables do not declare (`option_target_invalid`, whose alternatives are the declared
+    role axes), and otherwise the refusal's code where the contract registers it, else
+    `request_invalid`."""
+    if exc.code == "option_target_invalid":
+        entity_roles = [ROLES[a.ref] for a in exc.alternatives or () if a.ref in ROLES]
+        taken = [
+            *sorted(entity_roles),
+            *FACET_ROLES,
+            *CONVERSION_ROLES,
+            *sorted(_slot_properties(part)),
+        ]
+        return ProblemError(
+            "request_invalid",
+            detail=f"This dataset takes role {', '.join(taken)}.",
+            pointer="/role",
+        )
+    code = exc.code if exc.code is not None and exc.code in code_rules() else "request_invalid"
+    return ProblemError(code, detail=str(exc), pointer="/role")
+
+
 def role_items(
     part: Part,
     role: str,
@@ -180,16 +273,13 @@ def role_items(
     base: Mapping[str, Any] | None,
     currency: str | None = None,
 ) -> list[dict[str, Any]]:
-    """The `OptionItem`s `role` lists on `part`, the part of dataset `base_id`, whose
-    public definition is `base` (`identity_entry.base_definition`). With no `base`, no item
-    has an `edit`.
+    """The `OptionItem`s `role`, any role but an entity role (`entity_items`), lists on
+    `part`, the part of dataset `base_id`, whose public definition is `base`
+    (`identity_entry.base_definition`). With no `base`, no item has an `edit`.
 
-    An entity item carries the `edit` of `base_id` that sets its role to the item
-    (`edits.option_edit`, which the answer's scope alternatives use), clearing the role from
-    `open_roles` when `base` leaves it open. The edit reads `base`, the identity version 2
-    definition route 5 edits. A facet or constraint-slot item has no edit form there, so it has
-    no `edit`. A `currency` item and a `base_year` item of `currency` carry the edits that
-    state their unit (`currency_items`, `base_year_items`).
+    A facet or constraint-slot item has no edit form in route 5, so it has no `edit`. A
+    `currency` item and a `base_year` item of `currency` carry the edits that state their unit
+    (`currency_items`, `base_year_items`).
 
     Raises:
         ProblemError: `request_invalid` when `role` is neither a reserved role nor the
@@ -204,14 +294,6 @@ def role_items(
             return currency_items(conversion, base_id=base_id, base=base, in_force=in_force)
         assert currency is not None  # the route refuses base_year without one
         return base_year_items(conversion, currency, base_id=base_id, base=base, in_force=in_force)
-    if role in ENGINE_ROLES:
-        axis = ENGINE_ROLES[role]
-        menus = [] if resolved is None else resolved.entity_options
-        options = [o for menu in menus if menu.role == axis for o in menu.options]
-        return [
-            _item(o, with_counts=False) | _entity_edit(base_id, base, role, o)
-            for o in _named(options)
-        ]
     if role in FACET_ROLES:
         axis = FACET_ROLES[role]
         menus = [] if resolved is None else resolved.facet_options
@@ -383,7 +465,10 @@ def _unit_edit(
 def _entity_edit(
     base_id: str, base: Mapping[str, Any] | None, role: str, option: SlotOption
 ) -> dict[str, Any]:
-    """`{"edit": ...}` for the edit that picks the entity `option` on `role`, or `{}`."""
+    """`{"edit": ...}` for the edit of `base_id` that picks the entity `option` on `role`
+    (`edits.option_edit`, which the answer's scope alternatives use), clearing the role from
+    `open_roles` when `base` leaves it open, or `{}`. The edit reads `base`, the identity
+    version 2 definition route 5 edits."""
     ref = option.value.ref
     assert ref is not None  # `_named` keeps only options with a node
     binding = {"kind": "side", "role": role, "refs": [ref.ref]}

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
@@ -21,7 +22,6 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.v2.answer.described as described_module
 import dfo_apis.v2.options as options_module
-from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.resolved_facts import (
     ConversionCurrency,
     PriceBasisRoute,
@@ -51,11 +51,18 @@ from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import with_member_arcs
 from tests.apis.search.support._search_app import search_app
+from tests.apis.search.test_options_surface import (
+    _LIFE_EXPECTANCY_ARCS,
+    _LIFE_EXPECTANCY_SHAPE,
+    _materialise_graph_for,
+    _place_graph,
+)
 from tests.apis.search.test_served_slot_options import (
     _DEU,
     _FRA,
     _GTM,
     _ODA,
+    _PROJECT_EDUCATION,
     _ROLE_NAMES,
     _ROWS,
     _index_member_nodes,
@@ -76,6 +83,9 @@ pytestmark = pytest.mark.usefixtures(
 
 _PURPOSE = "crsPurpose"
 _MODALITY = "crsCooperationModality"
+_KEN = "country/KEN"
+_GBR = "country/GBR"
+_SOLOLA = "wikidataId/Q178136"
 _SHORT = "public, max-age=0, must-revalidate, s-maxage=60"
 
 
@@ -110,6 +120,13 @@ GERMANY_TO_GUATEMALA = stored_definition(_aid_identity({"origin": [_DEU], "desti
 ANY_DONOR_TO_GUATEMALA = stored_definition(_aid_identity({"destination": [_GTM]}))
 OPEN_DONOR_TO_GUATEMALA = stored_definition(
     _aid_identity({"destination": [_GTM]}) | {"open_roles": ["origin"]}
+)
+OPEN_DONOR_TO_GUATEMALA_TO_2020 = stored_definition(
+    _aid_identity({"destination": [_GTM]})
+    | {
+        "open_roles": ["origin"],
+        "requested_window": {"kind": "range", "start_year": 2019, "end_year": 2020},
+    }
 )
 _NO_FAMILIES = runtime.Taxonomy(families=())
 _NO_FAMILY_RULES = runtime.IdentityRules(baseline=_NO_FAMILIES, working=_NO_FAMILIES, aliases={})
@@ -209,6 +226,8 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Rig:
         _DEU: {"label": "Germany", "type": "Country"},
         _FRA: {"label": "France", "type": "Country"},
         _GTM: {"label": "Guatemala", "type": "Country"},
+        _KEN: {"label": "Kenya", "type": "Country"},
+        _GBR: {"label": "United Kingdom", "type": "Country"},
     }
     graph = FakeGraph(nodes=nodes, obs={})
     materialise_graph = with_member_arcs(
@@ -243,6 +262,7 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Rig:
                 GERMANY_TO_GUATEMALA,
                 ANY_DONOR_TO_GUATEMALA,
                 OPEN_DONOR_TO_GUATEMALA,
+                OPEN_DONOR_TO_GUATEMALA_TO_2020,
                 DERIVED,
             )
         }
@@ -328,52 +348,23 @@ def test_a_route_7_picker_shows_the_rows_and_parents_the_v1_stream_prefetches(ri
     assert rig.llm.calls == []
 
 
-def _with_entity_coverage(resolution):
-    """`resolution` with a 2019 to 2021 window on each entity option. The fixture's graph has
-    no observations, so its entity coverage probes confirm none."""
-    window = TimeWindow(start_year=2019, end_year=2021)
-    coverage = CoverageBare(has_data=True, window=window)
-    (part,) = resolution.parts
-    resolved = part.spec.resolved
-    menus = [
-        menu.model_copy(
-            update={"options": [o.model_copy(update={"coverage": coverage}) for o in menu.options]}
-        )
-        for menu in resolved.entity_options
-    ]
-    spec = part.spec.model_copy(
-        update={"resolved": resolved.model_copy(update={"entity_options": menus})}
-    )
-    return resolution.model_copy(update={"parts": [part.model_copy(update={"spec": spec})]})
-
-
-def test_each_role_class_lists_its_options(rig: Rig, monkeypatch: pytest.MonkeyPatch):
-    counted = described_module.describe_resolution
-
-    async def covered(definition, *, context, option_coverage=False, answer=False, budget=None):
-        resolution = await counted(
-            definition,
-            context=context,
-            option_coverage=option_coverage,
-            answer=answer,
-            budget=budget,
-        )
-        return _with_entity_coverage(resolution)
-
-    monkeypatch.setattr(described_module, "describe_resolution", covered)
+def test_each_role_class_lists_its_options(rig: Rig):
     with rig.v2() as v2:
         donors = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "provider"))
+        recipients = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "recipient"))
         sources = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "source"))
         purposes = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, _PURPOSE))
-        # The dataset binds its recipient and has no subject place, method or unit menu.
+        # The dataset has no method or unit menu.
         empty = {
-            role: _page(_options(v2, ANY_DONOR_TO_GUATEMALA, role))
-            for role in ("recipient", "place", "method", "unit")
+            role: _page(_options(v2, ANY_DONOR_TO_GUATEMALA, role)) for role in ("method", "unit")
         }
-    # Entity options carry coverage and an edit, and never rows or a parent.
+    # Entity options carry coverage over the dataset's window and an edit, and never rows or
+    # a parent.
     assert [(d["id"], d["coverage"], d.keys() - {"label"}) for d in donors] == [
-        (dcid, {"from": 2019, "to": 2021}, {"id", "coverage", "edit"}) for dcid in (_DEU, _FRA)
+        (_DEU, {"from": 2019, "to": 2021}, {"id", "coverage", "edit"}),
+        (_FRA, {"from": 2021, "to": 2021}, {"id", "coverage", "edit"}),
     ]
+    assert [(r["id"], r["coverage"]) for r in recipients] == [(_GTM, {"from": 2019, "to": 2021})]
     assert sources == [
         {
             "id": "provenance/OECDCreditorReportingSystem",
@@ -388,14 +379,109 @@ def test_each_role_class_lists_its_options(rig: Rig, monkeypatch: pytest.MonkeyP
     assert rig.llm.calls == []
 
 
-def test_a_role_the_dataset_does_not_take_answers_400_listing_the_roles_it_takes(rig: Rig):
+# Germany also gives to Kenya, and the United Kingdom gives to Kenya alone.
+_PEER_ROWS = [
+    *_ROWS,
+    (_PROJECT_EDUCATION, "crs", _DEU, _KEN, [2020]),
+    (_PROJECT_EDUCATION, "crs", _GBR, _KEN, [2019]),
+]
+
+
+def test_a_bound_entity_role_lists_the_peers_with_data_and_the_edits_that_pick_them(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+):
+    members = list(dict.fromkeys(row[0] for row in _PEER_ROWS))
+    patch_coverage(monkeypatch, _PEER_ROWS, role_names=dict.fromkeys(members, _ROLE_NAMES))
     with rig.v2() as v2:
-        refused = _options(v2, GERMANY_TO_GUATEMALA, "crsSector")
+        recipients = _page(_options(v2, GERMANY_TO_GUATEMALA, "recipient"))
+        providers = _page(_options(v2, GERMANY_TO_GUATEMALA, "provider"))
+    # Germany's recipients, and Guatemala's providers: the United Kingdom gives to neither.
+    assert [(r["id"], r["label"], r["coverage"]) for r in recipients] == [
+        (_GTM, "Guatemala", {"from": 2019, "to": 2021}),
+        (_KEN, "Kenya", {"from": 2020, "to": 2020}),
+    ]
+    assert [(p["id"], p["coverage"]) for p in providers] == [
+        (_DEU, {"from": 2019, "to": 2021}),
+        (_FRA, {"from": 2021, "to": 2021}),
+    ]
+    assert recipients[1]["edit"] == {
+        "base": GERMANY_TO_GUATEMALA.spec_id,
+        "set": {"roles": {"recipient": [_KEN]}},
+    }
+    assert providers[1]["edit"] == {
+        "base": GERMANY_TO_GUATEMALA.spec_id,
+        "set": {"roles": {"provider": [_FRA]}},
+    }
+
+
+def test_an_open_entity_role_lists_the_entities_with_data_in_the_dataset_window(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+):
+    members = list(dict.fromkeys(row[0] for row in _PEER_ROWS))
+    patch_coverage(monkeypatch, _PEER_ROWS, role_names=dict.fromkeys(members, _ROLE_NAMES))
+    with rig.v2() as v2:
+        providers = _page(_options(v2, OPEN_DONOR_TO_GUATEMALA_TO_2020, "provider"))
+    # France gives to Guatemala in 2021 alone, outside the window, and the United Kingdom
+    # gives to Kenya alone.
+    assert [(p["id"], p["coverage"]) for p in providers] == [(_DEU, {"from": 2019, "to": 2020})]
+    assert providers[0]["edit"] == {
+        "base": OPEN_DONOR_TO_GUATEMALA_TO_2020.spec_id,
+        "set": {"roles": {"provider": [_DEU]}},
+        "clear": ["open_roles.provider"],
+    }
+
+
+# Life expectancy in Sololá, a department, whose type the options door's peers scope has no
+# peers for.
+SOLOLA_LIFE_EXPECTANCY = stored_definition(
+    {
+        "identity_version": "spec1",
+        "shape": _LIFE_EXPECTANCY_SHAPE,
+        "slots": [],
+        "entities": {"observationAbout": [_SOLOLA]},
+        "requested_window": {"kind": "all"},
+    }
+)
+
+
+def test_a_bound_place_the_peers_scope_cannot_anchor_on_lists_no_options(
+    rig: Rig, caplog: pytest.LogCaptureFixture
+):
+    graph = _place_graph()
+    cell = SearchDepsCell()
+    cell.set(
+        search_deps(
+            graph=graph,
+            resolver=make_resolver(graph),
+            llm=rig.llm,
+            sdmx=FakeSdmxClient(observations={}, availability={}),
+            documents=search_documents(),
+            generation=rig.generation,
+            materialise_graph=_materialise_graph_for(graph, arcs=_LIFE_EXPECTANCY_ARCS),
+            skills_index=SimpleNamespace(index=_SKILLS),  # type: ignore[arg-type]
+        ),
+        request_scope=nullcontext,
+    )
+    rig.cell = cell
+    rig.datasets.stored[SOLOLA_LIFE_EXPECTANCY.spec_id] = SOLOLA_LIFE_EXPECTANCY
+    with caplog.at_level(logging.INFO, logger=options_module.__name__), rig.v2() as v2:
+        response = _options(v2, SOLOLA_LIFE_EXPECTANCY, "place")
+    assert _page(response) == []
+    assert response.headers["Cache-Control"] == "no-store"
+    assert "AdministrativeArea1" in caplog.text
+
+
+@pytest.mark.parametrize("role", ["crsSector", "place"])
+def test_a_role_the_dataset_does_not_take_answers_400_listing_the_roles_it_takes(
+    rig: Rig, role: str
+):
+    with rig.v2() as v2:
+        refused = _options(v2, GERMANY_TO_GUATEMALA, role)
     assert refused.status_code == 400
     problem = refused.json()
     assert (problem["code"], problem["pointer"]) == ("request_invalid", "/role")
-    for role in ("provider", "source", "method", _PURPOSE, _MODALITY, "nettingBasis"):
-        assert role in problem["detail"]
+    for taken in ("provider", "source", "method", _PURPOSE, _MODALITY, "nettingBasis"):
+        assert taken in problem["detail"]
 
 
 def test_every_read_is_admitted_as_read_heavy_by_the_minute_and_by_the_day(rig: Rig):

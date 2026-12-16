@@ -827,6 +827,37 @@ class CoverageIndex:
         found = cast("list[str]", pc.unique(filtered[ROLE_COLUMNS[axis]]).to_pylist())
         return frozenset(found) - {ABSENT_ENTITY}
 
+    def axis_years(
+        self,
+        *,
+        variables: Sequence[str],
+        axis: Role,
+        bound: BoundRoles = _NO_BINDING,
+        first_year: int | None = None,
+        last_year: int | None = None,
+    ) -> dict[str, tuple[int, int]]:
+        """The dcids `open_axis` gives, each with the first and last year any of its rows
+        has data within the window."""
+        filtered = self._filtered(
+            variables=variables, bound=bound, first_year=first_year, last_year=last_year
+        )
+        if filtered.num_rows == 0:
+            return {}
+        column = ROLE_COLUMNS[axis]
+        grouped = filtered.group_by([column], use_threads=False).aggregate(
+            ((FIRST_YEAR_COLUMN, "min"), (LAST_YEAR_COLUMN, "max"))
+        )
+        return {
+            dcid: (first, last)
+            for dcid, first, last in zip(
+                key_values(grouped[column]),
+                int_values(grouped[f"{FIRST_YEAR_COLUMN}_min"]),
+                int_values(grouped[f"{LAST_YEAR_COLUMN}_max"]),
+                strict=True,
+            )
+            if dcid != ABSENT_ENTITY
+        }
+
     def headline(
         self,
         *,

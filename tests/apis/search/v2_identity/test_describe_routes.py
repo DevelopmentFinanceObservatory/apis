@@ -31,11 +31,16 @@ from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer.identity_entry import base_definition
 from dfo_apis.v2.edits import edited_definition
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.test_v2_dataset_options import (
     _DEU,
     _FRA,
+    _GTM,
+    _KEN,
     _MODALITY,
+    _PEER_ROWS,
     _PURPOSE,
+    _ROLE_NAMES,
     GERMANY_TO_GUATEMALA,
     OPEN_DONOR_TO_GUATEMALA,
     Rig,
@@ -196,6 +201,45 @@ def test_route_7_edits_name_the_posted_dataset_at_its_identity_version(
         assert picked["identity_version"] == 2
         assert picked["roles"]["provider"] == [donor["id"]]
         assert "provider" not in picked.get("open_roles", [])
+
+
+@pytest.mark.parametrize("party_totals", [None, "kept", "left_out"])
+def test_route_7_lists_the_peers_of_a_bound_role_at_either_identity_version(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, party_totals: str | None
+):
+    """Guatemala's peers with data from any donor, for the open-donor spec1 dataset
+    (`party_totals` None), its import, which keeps party totals, and the import with party
+    totals left out."""
+    members = list(dict.fromkeys(row[0] for row in _PEER_ROWS))
+    patch_coverage(monkeypatch, _PEER_ROWS, role_names=dict.fromkeys(members, _ROLE_NAMES))
+    stored = OPEN_DONOR_TO_GUATEMALA
+    if party_totals is not None:
+        stored = _imported(OPEN_DONOR_TO_GUATEMALA)
+        if party_totals == "left_out":
+            edit = {"base": stored.spec_id, "set": {"party_totals": "left_out"}}
+            dataset_id, canonical = edited_definition(
+                json.loads(stored.identity_bytes),
+                edit,
+                base_id=stored.spec_id,
+                rules=runtime.enabled_rules(),
+            )
+            stored = dataclasses.replace(
+                stored, spec_id=dataset_id, identity=json.loads(canonical), identity_bytes=canonical
+            )
+        assert stored.identity["party_totals"] == party_totals
+        rig.datasets.stored[stored.spec_id] = stored
+    with rig.v2() as v2:
+        recipients = _page(_options(v2, stored, "recipient"))
+
+    # Germany gives to Kenya in 2020 and the United Kingdom in 2019.
+    assert [(r["id"], r["coverage"]) for r in recipients] == [
+        (_GTM, {"from": 2019, "to": 2021}),
+        (_KEN, {"from": 2019, "to": 2020}),
+    ]
+    assert recipients[1]["edit"] == {
+        "base": stored.spec_id,
+        "set": {"roles": {"recipient": [_KEN]}},
+    }
 
 
 def test_a_spec1_base_describes_on_the_version_1_path(rig: Rig):
