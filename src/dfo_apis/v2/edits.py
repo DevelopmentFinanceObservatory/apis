@@ -5,7 +5,7 @@ is replaced whole and every other one stays, and replaces `shape`, `window`, `un
 `open_roles` and `party_totals` whole. `null` inside `facets` is a binding and is kept.
 `clear` lists paths, `roles.<role>`, `open_roles.<role>` or `facets.<axis>`, and returns each
 role or axis it names to unstated. One already unstated stays so. A role is named in the
-grammar of a definition's role names (`stores.specs.v2._role_dcid`), so it may hold a slash,
+grammar of a definition's role names (`stores.specs.v2._role_dcid`), so it may contain a slash,
 a hyphen, a dot or any letter, and is matched in its NFC form, the form a canonical definition
 stores. A facet axis is ASCII letters, digits and underscores. `unit` and `facets.unit` state
 the one unit facet (`definition.engine_definition` reads both into it), so setting
