@@ -533,15 +533,16 @@ def test_an_unkept_version_whose_prepared_file_has_gone_is_kept_and_passes(
     assert _gate_classes(store, rig, _export(), references=[pair]) == {"kept": 1}
 
 
+@pytest.mark.parametrize("lost", ["csv", "xlsx"])
 @pytest.mark.parametrize("slot_cites", [True, False], ids=["pin-and-slot", "pin-alone"])
-def test_a_kept_pin_rebuilt_from_ais_copy_keeps_its_slots_hold_and_takes_no_cited_frames_hold(
-    store, tmp_path: Path, slot_cites
+def test_a_kept_version_that_lost_an_object_is_left_and_failed_by_name(
+    store, tmp_path: Path, slot_cites, lost
 ):
     """A pin with live holders, and a live share slot when `slot_cites`, cite a kept version
-    every one of their holders holds. The pinned bucket lost its CSV and the v1 frame, so the
-    backfill keeps it again from `ai`'s copy, which places the CSV again, for the holders the
-    gate read on it: the pin's, and the slot's own. A slot that already holds the version needs
-    no `cited-frames` hold, which no door would release."""
+    every one of their holders holds. The pinned bucket lost one of its recorded objects, its
+    CSV or a prepared xlsx: the backfill restores no kept version, so it writes nothing, and the
+    pair ends `objects_missing` with the gate naming the object, while `ai`'s copy and the v1
+    frame are both there."""
     rig = _rig(store, tmp_path)
     old, kept = _pin(store, rig, target=_other_dataset(rig))
     _migrate(store, rig)
@@ -553,22 +554,78 @@ def test_a_kept_pin_rebuilt_from_ais_copy_keeps_its_slots_hold_and_takes_no_cite
             version_id=kept,
             holder=slot,
         )
-    (rig.files.pinned.root / f"{kept}/kept/data.csv").unlink()
-    for (name,) in _sql("SELECT object_name FROM datasets.artifact_location WHERE tier = 'pinned'"):
-        (rig.files.pinned.root / name).unlink(missing_ok=True)
+    if lost == "csv":
+        name = f"{kept}/kept/data.csv"
+        (rig.files.pinned.root / name).unlink()
+    else:
+        name = f"{kept}/x.1/data.xlsx"
+        _sql(
+            "UPDATE datasets.v2_version SET files = files || jsonb_build_object('xlsx', "
+            "jsonb_build_object('object', %s::text, 'bytes', 1, 'sha256', %s::text)) "
+            "WHERE id = %s",
+            name,
+            "0" * 64,
+            kept,
+        )
     ai = _ai_copy(rig, old)
     citers = [CitingReference((_OLD, old), slot)] if slot_cites else []
-    assert _gate_classes(store, rig, _export(), references=citers) == {"objects_missing": 1}
+    before = (_state(), _files(rig.files.pinned.root))
 
     backfill = _backfill(store, rig, ai, inventory=citers)
 
-    assert _done(backfill) == [("backfilled", "kept")]
-    assert (rig.files.pinned.root / f"{kept}/kept/data.csv").is_file()
-    with store.transaction() as tx:
-        holds = {(h.holder_kind, h.holder_id) for h in v2.live_holds(tx, kept)}
-    assert holds == {("component", _COMPONENT), ("pin", _PRINCIPAL)} | (
-        {(slot.kind, slot.id)} if slot_cites else set()
+    assert _done(backfill) == [("none", "objects_missing")]
+    assert backfill.failed == 1 and backfill.holds_placed == 0
+    assert (_state(), _files(rig.files.pinned.root)) == before
+    (failing,) = backfill.pairs
+    assert name in failing.judged.detail
+    assert "does not restore" in failing.action_detail
+
+
+def test_a_kept_version_past_its_expiry_no_held_pin_cites_is_kept_from_apis_pinned_frame(
+    store, tmp_path: Path
+):
+    """A conversation cites a kept version whose last hold ended and whose expiry passed, and
+    `ai`'s bucket has no copy. `migrate-pins` never keeps a pair no pin with a live holder
+    cites, so the backfill keeps it in place from the v1 record's canonical frame in apis'
+    pinned bucket, and the gate passes it. A rerun writes nothing."""
+    rig = _rig(store, tmp_path)
+    old, imported = _pin(store, rig, target=_other_dataset(rig), principals=(), pinned=True)
+    empty_ai = DirectoryObjects(tmp_path / "empty-ai")
+    export = _export((_OLD, old, _SERVED))
+    action, _, _ = cited_frames._import(
+        store,
+        (_OLD, old),
+        snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
+        pinned=rig.files.pinned,
+        working=rig.files.objects,
+        working_writes=rig.files.objects,
+        ai_frames=empty_ai,
+        dry_run=False,
     )
+    assert action is cited_frames.Action.IMPORTED
+    keeping.keep(
+        store,
+        DirectoryCopies(rig.files.objects, rig.files.pinned.root),
+        version_id=imported,
+        holder=Holder(kind="component", id=_COMPONENT),
+    )
+    _sql("UPDATE datasets.hold SET released_at = now() WHERE version_id = %s", imported)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 hour' WHERE id = %s",
+        imported,
+    )
+    assert _gate_classes(store, rig, export) == {"kept_expired": 1}
+
+    backfill = _backfill(store, rig, empty_ai, export=export)
+
+    assert _done(backfill) == [("backfilled", "kept")]
+    (done,) = backfill.pairs
+    assert done.action_detail.startswith(f"kept from gs://{rig.files.pinned.bucket}/")
+    with store.transaction() as tx:
+        holds = v2.live_holds(tx, imported)
+    assert {(h.holder_kind, h.holder_id) for h in holds} == {("pin", "cited-frames")}
+    assert _gate_classes(store, rig, export) == {"kept": 1}
+    assert _done(_backfill(store, rig, empty_ai, export=export)) == [("none", "kept")]
 
 
 def test_a_pair_whose_judgement_raises_is_an_error_and_the_run_goes_on(

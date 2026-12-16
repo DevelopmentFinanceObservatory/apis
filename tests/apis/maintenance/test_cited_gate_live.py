@@ -12,8 +12,15 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.maintenance.cited_gate import CitedGate, CitingReference, GateClass, cited_frames_gate
-from dfo_apis.maintenance.conversation_export import ConversationExport
+from dfo_apis.maintenance.cited_gate import (
+    CitedGate,
+    CitingReference,
+    GateClass,
+    Sources,
+    cited_frames_gate,
+    classify,
+)
+from dfo_apis.maintenance.conversation_export import ConversationExport, Role
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
@@ -267,18 +274,60 @@ def test_a_native_v2_version_past_its_expiry_is_excluded_and_reported(store, tmp
     assert _sql("SELECT count(*) FROM datasets.hold WHERE version_id = %s", built) == [(0,)]
 
 
-def test_a_kept_version_whose_prepared_xlsx_has_gone_passes(store, tmp_path: Path):
-    """The gate requires the files a read of the frame needs: the Parquet, the CSV and the
-    codebook. A recorded xlsx missing from the pinned bucket leaves the pair `kept`."""
+@pytest.mark.parametrize("kind", ["xlsx", "bundle"])
+def test_a_kept_version_whose_prepared_file_has_gone_fails_the_gate_naming_it(
+    store, tmp_path: Path, kind
+):
+    """A kept version needs every object its `files` record in the pinned bucket, so a
+    recorded xlsx or bundle missing from it fails the pair as `objects_missing`, by name."""
     rig = _rig(store, tmp_path)
-    _, kept = _pin(store, rig, target=_other_dataset(rig))
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
     _migrate(store, rig)
+    name = f"{kept}/x.1/lost.{kind}"
     _sql(
-        "UPDATE datasets.v2_version SET files = files || jsonb_build_object('xlsx', "
+        "UPDATE datasets.v2_version SET files = files || jsonb_build_object(%s::text, "
         "jsonb_build_object('object', %s::text, 'bytes', 1, 'sha256', %s::text)) WHERE id = %s",
-        f"{kept}/x.1/data.xlsx",
+        kind,
+        name,
         "0" * 64,
         kept,
     )
 
-    assert _classes(_gate(store, rig)) == {"kept": 1}
+    gate = _gate(store, rig)
+
+    ((failing),) = gate.failing
+    assert (failing.content_version, failing.gate_class) == (old, GateClass.OBJECTS_MISSING)
+    assert name in failing.detail
+
+
+@pytest.mark.parametrize("citer", ["orphan-pin", "requested-only"])
+def test_a_pair_no_live_citer_names_is_excluded_before_any_version_row_is_read(
+    store, tmp_path: Path, citer
+):
+    """The exclusion reads the v1 record's revocation and no version row: a store that
+    refuses every transaction still classes the pair."""
+
+    class NoVersionReads:
+        def transaction(self):
+            raise AssertionError("a version row was read")
+
+    rig = _rig(store, tmp_path)
+    named = (
+        Sources(orphan_pin=True)
+        if citer == "orphan-pin"
+        else Sources(roles=frozenset({Role.REQUESTED}))
+    )
+
+    judged = classify(
+        NoVersionReads(),
+        (_OLD, "cv_" + "6" * 32),
+        named,
+        snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
+        pinned=rig.files.pinned,
+        working=rig.files.objects,
+        ai_frames=DirectoryObjects(tmp_path / "empty-ai"),
+    )
+
+    assert judged.gate_class is (
+        GateClass.HOLDER_GONE if citer == "orphan-pin" else GateClass.REQUESTED_ONLY
+    )

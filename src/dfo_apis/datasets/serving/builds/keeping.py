@@ -262,8 +262,9 @@ class KeepingDeps:
 class Kept:
     """An acknowledged keep. `placed` says whether this call wrote the holder's `hold` row,
     `copied` how many objects this call copied to the pinned bucket, and `file_jobs` the live
-    file jobs of the prepared files whose objects the keep found gone, which the caller
-    dispatches after the commit, as a publication's caller does (`Published.file_jobs`)."""
+    file jobs of the prepared files whose objects the keep found gone. `admin
+    backfill-cited-frames` dispatches them after the commit; every other caller leaves them to
+    the `recover` task."""
 
     version_id: str
     placed: bool
@@ -638,7 +639,9 @@ def recover_keeps(
         if version is None or withdrawal is not None:
             continue
         try:
-            # The same `recover` run dispatches the file jobs a finished keep wrote again.
+            # The file jobs a finished keep wrote again are pending with no dispatch, so a later
+            # `recover` run dispatches them once their `updated_at` is older than
+            # `dispatch.ENQUEUE_RECOVERY_SECONDS` (`LiveJobStore.recoverable_jobs`).
             _finish(store, copies, version)
         except VersionExpired:
             expired += 1
