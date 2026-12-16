@@ -1202,8 +1202,7 @@
   "ResolvedEntity.label": {
    "different": 0,
    "equal": 32,
-   "not_evidenced": 11,
-   "text_differs": 1
+   "not_evidenced": 11
   },
   "ResolvedEntity.ref": {
    "different": 0,
