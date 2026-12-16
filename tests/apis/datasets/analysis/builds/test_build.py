@@ -8,7 +8,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from dfo_apis.datasets.analysis.builds.build import derived_facts, input_continuations
+from dfo_apis.datasets.analysis.builds.build import (
+    derived_facts,
+    half_start,
+    input_continuations,
+)
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
@@ -108,3 +112,67 @@ def test_the_continuations_come_from_every_base_version_under_the_inputs():
     found = input_continuations(["cv_derived", "cv_gone", "cv_base"], read=versions.get)
 
     assert found == (_ESTIMATED,)
+
+
+def _half_start_by_rows(rows: list[dict], keys: list[str]) -> str | None:
+    """`half_start`'s rule over Python rows, the form it had before it counted in Arrow."""
+    series: dict[tuple, set[str]] = {}
+    for row in rows:
+        series.setdefault(tuple(row[key] for key in keys), set()).add(row["time_period"])
+    if not series:
+        return None
+    periods = sorted({period for held in series.values() for period in held})
+    need = (len(series) + 1) // 2
+    return next(
+        period for period in periods if sum(period in held for held in series.values()) >= need
+    )
+
+
+@pytest.mark.parametrize("keys", [["recipient"], ["recipient", "measurementMethod"], []])
+@pytest.mark.parametrize(
+    "rows",
+    [
+        pytest.param([], id="empty"),
+        pytest.param(
+            [
+                ("country/KEN", "2018", "Reported"),
+                ("country/KEN", "2019", "Reported"),
+                ("country/UGA", "2019", "Estimated"),
+                ("country/TZA", "2020", "Reported"),
+                ("country/TZA", "2021", "Reported"),
+                ("country/RWA", "2020", "Reported"),
+                ("country/RWA", "2021", "Reported"),
+                ("country/UGA", "2020", "Estimated"),
+                ("country/BDI", "2017", None),
+            ],
+            id="staggered-with-a-null-key",
+        ),
+        pytest.param(
+            [("country/KEN", "2020", "Reported"), ("country/UGA", "2021", "Reported")],
+            id="half-of-two",
+        ),
+    ],
+)
+def test_half_start_counts_in_arrow_as_the_row_rule_does(rows, keys):
+    frame = frame_of_rows(
+        _COLUMNS,
+        [("dcid:SV", recipient, year, 1.0, method, "USD") for recipient, year, method in rows],
+    )
+
+    assert half_start(frame, keys) == _half_start_by_rows(frame.table.to_pylist(), keys)
+
+
+def test_half_start_is_none_when_no_period_has_half_the_lines():
+    frame = frame_of_rows(
+        _COLUMNS,
+        [
+            ("dcid:SV", recipient, year, 1.0, "Reported", "USD")
+            for recipient, year in (
+                ("country/KEN", "2019"),
+                ("country/UGA", "2020"),
+                ("country/TZA", "2021"),
+            )
+        ],
+    )
+
+    assert half_start(frame, ["recipient"]) is None

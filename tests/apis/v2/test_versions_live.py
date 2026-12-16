@@ -44,7 +44,10 @@ from dfo_apis.datasets.serving.builds.engine_query import (
 from dfo_apis.datasets.serving.operations import jobs as jobs_module
 from dfo_apis.datasets.serving.operations.dispatch import RECOVER_PERIOD, recover_jobs
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
-from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.operations.task_client import (
+    ENQUEUE_TIMEOUT_SECONDS,
+    FakeTaskClient,
+)
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
@@ -828,11 +831,12 @@ def _slow_enqueue(
     return slow
 
 
-def test_a_job_read_whose_recovery_outlasts_the_wait_answers_within_it_with_nothing_running(
+def test_a_job_read_whose_recovery_outlasts_the_wait_answers_after_it_with_no_wait_claimed(
     store, tmp_path, monkeypatch: pytest.MonkeyPatch
 ):
     """The job's task create was lost, so the read recovers it, and the create takes 1.3 s:
-    the recovery times it out at the wait's deadline and has ended when the route answers."""
+    the recovery runs once at the full Cloud Tasks timeout and has ended when the route
+    answers, which, past the wait, claims none."""
     rig = _rig(store, tmp_path, sync_budget_rows=1)
     job = rig.post(headers={**_SIGNED_IN, "Prefer": "wait=0"}).json()
     _sql(
@@ -844,17 +848,17 @@ def test_a_job_read_whose_recovery_outlasts_the_wait_answers_within_it_with_noth
 
     # One event loop for the request, as a served instance has.
     with rig.client:
-        started = time.monotonic()
         read = rig.client.get(f"/v2/jobs/{job['id']}", headers={"Prefer": "wait=1"})
-        elapsed = time.monotonic() - started
         running = slow.running
+        enqueued = list(rig.tasks.enqueued)
 
     assert read.status_code == 200, read.text
     assert read.json()["status"] == "queued"
-    assert elapsed < 1.2
+    assert "preference-applied" not in read.headers
     assert running == 0
-    assert len(slow.timeouts) == 1
-    assert 0 < slow.timeouts[0] <= 1
+    assert slow.timeouts == [ENQUEUE_TIMEOUT_SECONDS]
+    # The route 8 dispatch, then the recovery's create of the same submission.
+    assert enqueued == [(job["id"], 0), (job["id"], 0)]
 
 
 def test_a_build_request_whose_dispatch_outlasts_the_wait_answers_once_dispatched(

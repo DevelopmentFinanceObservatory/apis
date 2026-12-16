@@ -1,5 +1,5 @@
-"""`jobs.wait_for_job` and `jobs.recover`: one monotonic deadline bounds the polls and their
-recovering reads."""
+"""`jobs.wait_for_job`: one monotonic deadline bounds the polls, which read the job's row and
+recover nothing."""
 
 from __future__ import annotations
 
@@ -16,68 +16,46 @@ def _job(status: str) -> SimpleNamespace:
     return SimpleNamespace(id="job_" + "0" * 26, status=status)
 
 
-def _reads(
-    monkeypatch: pytest.MonkeyPatch, *, seconds: float, status: str, deadlines: list | None = None
-) -> list[float]:
-    """Make every read take `seconds` and answer a job of `status`; return the reads' starts,
-    and record each read's deadline in `deadlines`."""
+def _reads(monkeypatch: pytest.MonkeyPatch, *, status: str) -> tuple[list[float], list[str]]:
+    """Make every row read answer a job of `status`, and record any recovery; return the reads'
+    starts and the ids of the jobs a recovery was asked for."""
     started: list[float] = []
+    recovered: list[str] = []
 
-    async def read_job(_runtime, _job_id, *, deadline=None):
+    def readable(_runtime, _job_id):
         started.append(time.monotonic())
-        if deadlines is not None:
-            deadlines.append(deadline)
-        await asyncio.sleep(seconds)
         return _job(status)
 
-    monkeypatch.setattr(jobs, "read_job", read_job)
-    return started
+    def claim_and_dispatch_job(job, **_kwargs):
+        recovered.append(job.id)
+        return job
+
+    monkeypatch.setattr(jobs, "_readable", readable)
+    monkeypatch.setattr(jobs, "claim_and_dispatch_job", claim_and_dispatch_job)
+    return started, recovered
 
 
-def test_each_poll_recovers_to_the_waits_deadline(monkeypatch: pytest.MonkeyPatch):
-    deadlines: list = []
-    _reads(monkeypatch, seconds=0, status="succeeded", deadlines=deadlines)
+def test_a_poll_with_little_time_left_reads_the_row_and_claims_no_retry(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    started, recovered = _reads(monkeypatch, status="running")
 
+    # The first poll starts with about 0.35 s left.
     async def wait():
-        deadline = jobs.wait_deadline(0.3)
+        deadline = jobs.wait_deadline(0.6)
         job = await jobs.wait_for_job(None, _job("queued"), deadline=deadline)  # ty: ignore[invalid-argument-type]
         return job, deadline
 
     job, deadline = asyncio.run(wait())
 
-    assert job.status == "succeeded"
-    assert deadlines == [deadline]
-
-
-@pytest.mark.parametrize(
-    ("left", "timeouts"),
-    [
-        pytest.param(None, [jobs.ENQUEUE_TIMEOUT_SECONDS], id="no-wait"),
-        pytest.param(5.0, ["under-5"], id="time-left"),
-        pytest.param(jobs.RECOVERY_FLOOR_SECONDS / 2, [], id="under-the-floor"),
-    ],
-)
-def test_a_recovery_times_out_its_calls_at_the_deadline_or_is_skipped(
-    monkeypatch: pytest.MonkeyPatch, left, timeouts
-):
-    given: list[float] = []
-
-    def recovered(_runtime, job, *, timeout):
-        given.append(timeout)
-        return job
-
-    monkeypatch.setattr(jobs, "_recovered", recovered)
-    deadline = None if left is None else jobs.wait_deadline(left)
-
-    asyncio.run(jobs.recover(None, _job("queued"), deadline=deadline))  # ty: ignore[invalid-argument-type]
-
-    assert [
-        "under-5" if left == 5.0 and 4.5 < timeout <= 5.0 else timeout for timeout in given
-    ] == timeouts
+    assert job.status == "running"
+    assert started
+    assert all(start < deadline for start in started)
+    assert recovered == []
 
 
 def test_a_spent_deadline_starts_no_read(monkeypatch: pytest.MonkeyPatch):
-    started = _reads(monkeypatch, seconds=0, status="succeeded")
+    started, _ = _reads(monkeypatch, status="succeeded")
 
     job = asyncio.run(
         jobs.wait_for_job(None, _job("queued"), deadline=jobs.wait_deadline(0))  # ty: ignore[invalid-argument-type]
@@ -87,7 +65,7 @@ def test_a_spent_deadline_starts_no_read(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_no_read_starts_past_the_deadline(monkeypatch: pytest.MonkeyPatch):
-    started = _reads(monkeypatch, seconds=0, status="running")
+    started, _ = _reads(monkeypatch, status="running")
 
     async def wait():
         deadline = jobs.wait_deadline(0.6)

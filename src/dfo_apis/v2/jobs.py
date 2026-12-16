@@ -13,14 +13,14 @@ and dispatched to the worker, and a queued job whose dispatch was lost is dispat
 makes the read the one `GET` that writes.
 
 `Prefer: wait=N` (at most 60) reads the row every 250 ms until the job ends or the wait runs
-out. The wait runs to one monotonic deadline taken as the request arrives, and every read
-counts against it: each read's recovery passes the time left as the timeout of its Cloud
-Tasks calls, and with less than `RECOVERY_FLOOR_SECONDS` left it is skipped, leaving the job
-to the next read or the `recover` task (`recover`). No read starts past the deadline, and no
-work runs after the route answers. The wait counts against the open waits of the caller and
-the instance (`runtime.OpenWaits`), as route 8's does, and finding no room it answers at once
-with no `Preference-Applied`. Without `Prefer`, or with `wait=0`, the route answers at once,
-after the read's recovery. A job row created more than `JOB_READABLE_FOR` ago
+out. The wait runs to one monotonic deadline taken as the request arrives. The first read
+recovers the job once, its Cloud Tasks calls at their full timeout, before the wait starts,
+and the polls read the row alone (`wait_for_job`), so no read starts past the deadline and no
+work runs after the route answers. A recovery that ends at or past the deadline leaves no wait,
+and the route answers with no `Preference-Applied`. The wait counts against the open waits of
+the caller and the instance (`runtime.OpenWaits`), as route 8's does, and finding no room it
+answers at once with no `Preference-Applied`. Without `Prefer`, or with `wait=0`, the route
+answers at once, after the read's recovery. A job row created more than `JOB_READABLE_FOR` ago
 answers `404 not_found`, as one removed by the daily delete (`delete_terminal_operations`, run
 with `operation_retention_days`, 30) does.
 """
@@ -39,7 +39,6 @@ from fastapi import APIRouter, Request, Response
 
 from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job
 from dfo_apis.datasets.serving.operations.jobs import Job, ready_in
-from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import v2_caller
@@ -50,8 +49,6 @@ from dfo_apis.v2.versions import rebuild_changes, version_href, wire_time
 
 JOB_READABLE_FOR = timedelta(days=30)
 POLL_SECONDS = 0.25
-# The least time a read's recovery is started with: a Cloud Tasks call with less rarely ends.
-RECOVERY_FLOOR_SECONDS = 0.2
 MAX_WAIT_SECONDS = 60
 REBUILD_PREFIX = "rebuild:"
 
@@ -139,10 +136,8 @@ def json_response(
     )
 
 
-def _recovered(runtime: DatasetsRuntime, job: Job, *, timeout: float) -> Job:
-    return claim_and_dispatch_job(
-        job, job_store=runtime.job_store, task_client=runtime.task_client, timeout=timeout
-    )
+def _recovered(runtime: DatasetsRuntime, job: Job) -> Job:
+    return claim_and_dispatch_job(job, job_store=runtime.job_store, task_client=runtime.task_client)
 
 
 def _readable(runtime: DatasetsRuntime, job_id: str) -> Job | None:
@@ -155,28 +150,13 @@ def _readable(runtime: DatasetsRuntime, job_id: str) -> Job | None:
     return job
 
 
-async def recover(runtime: DatasetsRuntime, job: Job, *, deadline: float | None) -> Job:
-    """`job` after its recovery (`claim_and_dispatch_job`), whose Cloud Tasks calls time out at
-    the `time.monotonic` `deadline`, or at `ENQUEUE_TIMEOUT_SECONDS` without one. With less
-    than `RECOVERY_FLOOR_SECONDS` left the recovery is skipped and `job` returned as read: the
-    next read or the `recover` task recovers it. The recovery ends before this returns."""
-    if deadline is None:
-        return await asyncio.to_thread(_recovered, runtime, job, timeout=ENQUEUE_TIMEOUT_SECONDS)
-    remaining = deadline - time.monotonic()
-    if remaining < RECOVERY_FLOOR_SECONDS:
-        return job
-    return await asyncio.to_thread(_recovered, runtime, job, timeout=remaining)
-
-
-async def read_job(
-    runtime: DatasetsRuntime, job_id: str, *, deadline: float | None = None
-) -> Job | None:
-    """The job row after its recovery to `deadline` (`recover`), or `None` for an id that
-    names no readable job (`_readable`)."""
+async def read_job(runtime: DatasetsRuntime, job_id: str) -> Job | None:
+    """The job row after its recovery (`claim_and_dispatch_job`, its Cloud Tasks calls at
+    their full timeout), or `None` for an id that names no readable job (`_readable`)."""
     job = await asyncio.to_thread(_readable, runtime, job_id)
     if job is None:
         return None
-    return await recover(runtime, job, deadline=deadline)
+    return await asyncio.to_thread(_recovered, runtime, job)
 
 
 def wait_deadline(seconds: float) -> float:
@@ -185,9 +165,9 @@ def wait_deadline(seconds: float) -> float:
 
 
 async def wait_for_job(runtime: DatasetsRuntime, job: Job, *, deadline: float) -> Job:
-    """`job` as it stands once it ends or the `time.monotonic` `deadline` passes, read every
-    `POLL_SECONDS`. No read starts at or past the deadline, and each read's recovery runs to
-    it (`recover`)."""
+    """`job` as it stands once it ends or the `time.monotonic` `deadline` passes, its row read
+    every `POLL_SECONDS` with no recovery (`_readable`). No read starts at or past the
+    deadline."""
     while job.status in ("queued", "running"):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -195,7 +175,7 @@ async def wait_for_job(runtime: DatasetsRuntime, job: Job, *, deadline: float) -
         await asyncio.sleep(min(POLL_SECONDS, remaining))
         if deadline - time.monotonic() <= 0:
             break
-        current = await read_job(runtime, job.id, deadline=deadline)
+        current = await asyncio.to_thread(_readable, runtime, job.id)
         if current is not None:
             job = current
     return job
@@ -213,12 +193,12 @@ def jobs_router(cell: RuntimeCell | None = None) -> APIRouter:
         if not _JOB_ID.fullmatch(job_id):
             raise ProblemError("not_found", detail=f"No job {job_id}.")
         wait = prefer_wait(request, default=0)
-        deadline = wait_deadline(wait) if wait else None
-        job = await read_job(runtime, job_id, deadline=deadline)
+        deadline = wait_deadline(wait)
+        job = await read_job(runtime, job_id)
         if job is None:
             raise ProblemError("not_found", detail=f"No job {job_id}.")
         headers: dict[str, str] = {}
-        if deadline is not None:
+        if wait and time.monotonic() < deadline:
             caller = v2_caller(
                 request, principals=runtime.principals, caller=runtime.settings.caller
             )
@@ -244,7 +224,6 @@ __all__ = [
     "json_response",
     "prefer_wait",
     "read_job",
-    "recover",
     "wait_deadline",
     "wait_for_job",
 ]

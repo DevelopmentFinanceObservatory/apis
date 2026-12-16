@@ -51,9 +51,10 @@ import hashlib
 import json
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame, stream_frame_sha256
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
@@ -271,7 +272,6 @@ class StoredVersions:
             dataset=dataset,
             record=record,
             rendering=options,
-            rows=self.rows(version),
             source=version.version_id,
         )
 
@@ -280,7 +280,12 @@ class StoredVersions:
         return version_rows(version, reads=self.reads)
 
     def locate(self, root: ResolvedRoot) -> LocatedRoot:
-        return LocatedRoot.of(root)
+        """`root` with the rows of its version (`rows`), which price its read and the tree's
+        work over it (`computing.run_price`). The resolved root carries none, so the row cap
+        `computing.locate_roots` applies to recorded rows stays off, as for any root whose
+        reader records none, and `computing.read_roots` caps the rows read."""
+        version = self.version(str(root.source))
+        return replace(LocatedRoot.of(root), rows=self.rows(version))
 
     def stored_frame(self, version: Version) -> Frame:
         """The canonical frame `version` stored (`read_version_frame`)."""
@@ -361,18 +366,22 @@ def read_version_frame(version: Version, *, reads: Mapping[Tier, NamedReads]) ->
 
 def half_start(frame: Frame, keys: Sequence[str]) -> str | None:
     """The oldest period at which at least half the lines of `frame` have a value, a line
-    being the rows that share every column of `keys`, or `None` for a frame with no rows."""
-    rows = frame.table.select([*keys, TIME_PERIOD_COLUMN]).to_pylist()
-    series: dict[tuple, set[str]] = {}
-    for row in rows:
-        series.setdefault(tuple(row[key] for key in keys), set()).add(row[TIME_PERIOD_COLUMN])
-    if not series:
+    being the rows that share every column of `keys`, or `None` when no period has, a frame
+    with no rows included.
+    Counted with Arrow group-bys over the frame's columns, so it makes no Python row."""
+    table = frame.table.select([*keys, TIME_PERIOD_COLUMN])
+    if table.num_rows == 0:
         return None
-    periods = sorted({period for held in series.values() for period in held})
-    need = (len(series) + 1) // 2
-    return next(
-        period for period in periods if sum(period in held for held in series.values()) >= need
+    lines = table.group_by(list(keys)).aggregate([]).num_rows if keys else 1
+    need = (lines + 1) // 2
+    held = (
+        table.group_by([*keys, TIME_PERIOD_COLUMN])
+        .aggregate([])
+        .group_by([TIME_PERIOD_COLUMN])
+        .aggregate([([], "count_all")])
     )
+    reached = held.filter(pc.field("count_all") >= need)
+    return pc.min(reached[TIME_PERIOD_COLUMN]).as_py()
 
 
 def build_derived(
@@ -603,7 +612,9 @@ def _start(
             then=lambda computed: start_of(computed.evaluation.frame),
         )
     if start is None:
-        raise DefinitionNotBuildable(f"{input_name} has no rows to start a growth from.")
+        raise DefinitionNotBuildable(
+            f"No period of {input_name} has a value for half its lines to start a growth from."
+        )
     return start
 
 
