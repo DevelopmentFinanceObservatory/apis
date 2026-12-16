@@ -81,7 +81,7 @@ _REFUSAL_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset(
         # Carries the code fixed in NonCurrencyUnitError's/
         # RecipeNotDeclaredError's/RateCoverageGapError's own __init__
         # (dfo_data_tools.materialise.rates.recipes, outside src/search).
-        ("engine/options/surface.py", "exc.code"),
+        ("dfo_apis/search/resolve/options/surface.py", "exc.code"),
         # Same as above, for the resubmit promote door.
         ("dfo_apis/search/resolve/promote_ground.py", "exc.code"),
         # Rewrites a caught EngineInputError's pointer onto the nested

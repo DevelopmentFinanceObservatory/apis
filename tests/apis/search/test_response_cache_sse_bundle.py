@@ -39,6 +39,10 @@ from dfo_apis.search.models.parts.envelope import (
 )
 from dfo_apis.search.resolve import option_coverage, pipeline, place_options
 from dfo_apis.search.resolve.observations import dispatch as obs_dispatch
+from dfo_apis.search.resolve.options import surface
+from dfo_apis.search.resolve.options.options_response_cache import OptionsResponseCache
+from dfo_apis.search.resolve.options.population_memo import PopulationInFlight
+from dfo_apis.search.resolve.options.surface import ComputedOptions
 from dfo_apis.search.resolve.place_options import PlaceOptionsPool
 from dfo_apis.search.resolve.result import RegionResult
 from dfo_apis.search.runtime.degraded_reads import (
@@ -54,10 +58,6 @@ from search.engine import enrichment, response_cache_flow
 from search.engine.app import create_app
 from search.engine.deps import SEARCH_DEPS_SLOT
 from search.engine.events import DoneEvent, Event, ResponseEvent
-from search.engine.options import surface
-from search.engine.options.options_response_cache import OptionsResponseCache
-from search.engine.options.population_memo import PopulationInFlight
-from search.engine.options.surface import ComputedOptions
 from search.engine.response_cache_keys import is_bundle_storable
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request

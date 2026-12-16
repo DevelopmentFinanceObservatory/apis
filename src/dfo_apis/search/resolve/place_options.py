@@ -44,6 +44,16 @@ from dfo_apis.search.models.doors.options_door import OptionsRequest
 from dfo_apis.search.models.doors.response import DefinitePart, ResolveResponse
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import BaseIdentity
+from dfo_apis.search.resolve.options.options_response_cache import (
+    OptionsResponseCache,
+    options_response_cache_key,
+)
+from dfo_apis.search.resolve.options.population_memo import (
+    OptionsPopulationMemo,
+    PopulationInFlight,
+)
+from dfo_apis.search.resolve.options.resolve import ResolvedOptionsTarget, resolve_options_target
+from dfo_apis.search.resolve.options.surface import ComputedOptions, compute_options
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task
@@ -60,13 +70,6 @@ from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from search.engine.envelope import now_ms
 from search.engine.events import PlaceOptionsEvent
-from search.engine.options.options_response_cache import (
-    OptionsResponseCache,
-    options_response_cache_key,
-)
-from search.engine.options.population_memo import OptionsPopulationMemo, PopulationInFlight
-from search.engine.options.resolve import ResolvedOptionsTarget, resolve_options_target
-from search.engine.options.surface import ComputedOptions, compute_options
 
 logger = logging.getLogger(__name__)
 

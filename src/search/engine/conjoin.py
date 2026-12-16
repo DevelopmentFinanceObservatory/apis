@@ -661,7 +661,7 @@ def _build_part(
         envelope_warnings=envelope_warnings,
     )
     # The mint the sources module reads imports the region package, which imports this one.
-    from search.engine.sources.wire import with_entry
+    from dfo_apis.search.resolve.parts.sources.wire import with_entry
 
     if region.origin is not None and part.origin is None:
         part = part.model_copy(update={"origin": region.origin})

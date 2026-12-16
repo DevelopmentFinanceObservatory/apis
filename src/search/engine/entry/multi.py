@@ -12,6 +12,7 @@ from dfo_apis.search.models.parts.envelope import QueryEcho, Warning
 from dfo_apis.search.resolve.composite_answer import ComponentReads
 from dfo_apis.search.resolve.decisions import detect_set_ref
 from dfo_apis.search.resolve.option_coverage import _maybe_build_facet_options
+from dfo_apis.search.resolve.parts.sources.wire import listed_sources
 from dfo_apis.search.resolve.pipeline import merged_scope_choices
 from dfo_apis.search.resolve.result import RegionResult, any_degraded
 from dfo_apis.search.resolve.sentence_events import answer_events
@@ -26,7 +27,6 @@ from search.engine.entry.params import EntryParams
 from search.engine.envelope import now_ms
 from search.engine.events import DoneEvent, DoneTelemetry, Event, LateDepartures
 from search.engine.response_cache_flow import CacheScope
-from search.engine.sources.wire import listed_sources
 
 
 async def _stream_combined_regions(

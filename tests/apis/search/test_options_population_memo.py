@@ -22,6 +22,14 @@ from dfo_apis.search.models.terms.identity import (
     IdentitySlot,
     IdentityWindowAll,
 )
+from dfo_apis.search.resolve.options import population as population_module
+from dfo_apis.search.resolve.options.population import OptionsPopulation
+from dfo_apis.search.resolve.options.population_memo import (
+    OptionsPopulationMemo,
+    PopulationInFlight,
+    _population_key,
+)
+from dfo_apis.search.resolve.options.resolve import resolve_options_target
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
@@ -31,14 +39,6 @@ from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.publication.jobs import Ingestion
-from search.engine.options import population as population_module
-from search.engine.options.population import OptionsPopulation
-from search.engine.options.population_memo import (
-    OptionsPopulationMemo,
-    PopulationInFlight,
-    _population_key,
-)
-from search.engine.options.resolve import resolve_options_target
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     IMPUTED_MEMBER_COUNT,

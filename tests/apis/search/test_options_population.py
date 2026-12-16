@@ -20,6 +20,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentitySlot,
     IdentityWindowAll,
 )
+from dfo_apis.search.resolve.options import population as population_module
+from dfo_apis.search.resolve.options.population import options_population
 from dfo_apis.search.runtime.errors import EngineInputError, classify_refusal
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -38,8 +40,6 @@ from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.options import population as population_module
-from search.engine.options.population import options_population
 from tests.apis.datasets._graph_doubles import FirstPageWithholdingGraphReader
 from tests.data_tools.indexes.statvar_members.conftest import (
     KENYA_LIFE_EXPECTANCY_ARCS,

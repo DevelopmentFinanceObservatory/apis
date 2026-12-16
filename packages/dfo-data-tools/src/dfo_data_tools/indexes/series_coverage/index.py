@@ -1039,7 +1039,7 @@ class CoverageIndex:
 
         Search's answer elects through `elected_family_year` (`retrieval.coverage
         .plan_election`), and a sources row states the year and count its request answers
-        through this function (`search.engine.sources.mint`)."""
+        through this function (`dfo_apis.search.resolve.parts.sources.mint`)."""
         pooled: list[np.ndarray] = []
         for selection in selections:
             read = self._series_read(
