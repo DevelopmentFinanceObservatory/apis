@@ -15111,30 +15111,23 @@
             "description": "the concept the entry was made for ('health'), so a carried entry attaches only to a part asking for that concept; None when the axis has no concept"
           },
           "origin": {
-            "anyOf": [
+            "oneOf": [
               {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/TextOrigin"
-                  },
-                  {
-                    "$ref": "#/components/schemas/ChoiceOrigin"
-                  }
-                ],
-                "discriminator": {
-                  "propertyName": "kind",
-                  "mapping": {
-                    "choice": "#/components/schemas/ChoiceOrigin",
-                    "text": "#/components/schemas/TextOrigin"
-                  }
-                }
+                "$ref": "#/components/schemas/TextOrigin"
               },
               {
-                "type": "null"
+                "$ref": "#/components/schemas/ChoiceOrigin"
               }
             ],
             "title": "Origin",
-            "description": "where the entry was read or switched; None only on a carried entry"
+            "description": "where the entry was read or switched",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "choice": "#/components/schemas/ChoiceOrigin",
+                "text": "#/components/schemas/TextOrigin"
+              }
+            }
           }
         },
         "additionalProperties": false,
@@ -15142,10 +15135,11 @@
         "required": [
           "axis",
           "option_id",
-          "provenance"
+          "provenance",
+          "origin"
         ],
         "title": "Entry",
-        "description": "One explicit or inherited scope entry: an option the user asked for on one axis. An\nexplicit entry states its origin. An inherited entry may omit it, since compile weighs a\ninherited entry by its axis, option and concept alone."
+        "description": "One explicit or carried scope entry: an option the user asked for on one axis."
       },
       "Exclusion": {
         "properties": {
