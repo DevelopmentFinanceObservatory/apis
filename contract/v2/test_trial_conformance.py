@@ -13,6 +13,7 @@ import atexit
 import hashlib
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -154,6 +155,100 @@ def test_options_of_an_entity_role_carry_no_parent():
     )
     assert r.status_code == 200 and r.json()["items"]
     assert all("parent" not in item for item in r.json()["items"])
+
+
+def test_options_list_currencies_and_one_currencys_base_years():
+    name = world("R01")
+    url = f"{base()}/{name}/v2/datasets/{R01['roles']}/options"
+    currencies = httpx.get(url, params={"role": "currency"})
+    assert currencies.status_code == 200, currencies.text
+    assert [item["id"] for item in currencies.json()["items"]] == ["EUR", "USD"]
+    years = httpx.get(url, params={"role": "base_year", "currency": "EUR"})
+    assert years.status_code == 200, years.text
+    assert [item["edit"]["set"]["unit"]["base_year"] for item in years.json()["items"]] == [
+        2021,
+        2022,
+    ]
+    for params in (
+        {"role": "base_year"},
+        {"role": "currency", "currency": "EUR"},
+        {"role": "base_year", "currency": "JPY"},
+    ):
+        r = httpx.get(url, params=params)
+        assert (r.status_code, r.json()["code"], r.json()["pointer"]) == (
+            400,
+            "request_invalid",
+            "/currency",
+        ), params
+
+
+def test_refine_lists_the_base_years_of_the_currency_it_sends():
+    name = world("R01")
+    args = {"dataset": R01["roles"], "role": "base_year", "currency": "USD"}
+    r = run("refine", args, name)
+    assert not is_problem_text(r.text), r.text
+    assert [item["id"] for item in r.structured["items"]] == ["2021", "2022"]
+    assert "currency=USD" in r.api.calls[0]["path"]
+
+
+TOOL_REQUESTS = {
+    "search": [("POST", r"/v2/search/resolve")],
+    "refine": [("GET", r"/v2/datasets/[^/?]+/options\?.*"), ("POST", r"/v2/datasets")],
+    "get_data": [
+        ("POST", r"/v2/datasets/[^/?]+/versions(\?rebuild=[^&]+)?"),
+        ("GET", r"/v2/datasets/[^/?]+/versions/[^/?]+"),
+        ("GET", r"/v2/jobs/[^/?]+"),
+    ],
+    "run_steps": [("POST", r"/v2/datasets")],
+    "chart": [("GET", r"/v2/components/[^/?]+"), ("POST", r"/v2/components")],
+    "describe": [
+        ("GET", r"/v2/datasets/[^/?]+"),
+        ("GET", r"/v2/datasets/[^/?]+/versions/[^/?]+"),
+        ("GET", r"/v2/jobs/[^/?]+"),
+        ("GET", r"/v2/components/[^/?]+"),
+        ("GET", r"/v2/graph/node/detail\?id=.+"),
+    ],
+}
+"""The requests each tool of dfo_tool.py makes, by method and path."""
+
+
+def example_actions() -> list[tuple[str, dict]]:
+    """Every ready request the contract's examples hold: each `next` and each `edit`, which
+    posts to route 5."""
+    found: list[tuple[str, dict]] = []
+
+    def walk(node: object, path: str) -> None:
+        if isinstance(node, dict):
+            if "method" in node and "href" in node:
+                found.append((path, node))
+            for key, value in node.items():
+                if key == "edit":
+                    post = {"method": "POST", "href": "/v2/datasets", "body": value}
+                    found.append((f"{path}/edit", post))
+                else:
+                    walk(value, f"{path}/{key}")
+        elif isinstance(node, list):
+            for i, value in enumerate(node):
+                walk(value, f"{path}/{i}")
+
+    walk(SPEC["components"]["examples"], "#/components/examples")
+    return found
+
+
+def test_every_example_action_executes_on_the_mock():
+    actions = example_actions()
+    assert len(actions) >= 4, actions
+    for path, action in actions:
+        method, href = action["method"], action["href"]
+        if tool := action.get("tool"):
+            assert any(
+                method == m and re.fullmatch(pattern, href) for m, pattern in TOOL_REQUESTS[tool]
+            ), (path, action)
+        if method == "POST" and "body" not in action:
+            continue  # the caller writes the body (NextRequest.body)
+        r = httpx.request(method, f"{base()}/{world('R01')}{href}", json=action.get("body"))
+        code = r.json().get("code") if r.headers.get("content-type", "").endswith("json") else None
+        assert code != "request_invalid", (path, action, r.text)
 
 
 def test_answer_request_shapes():

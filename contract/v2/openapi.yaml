@@ -1658,7 +1658,7 @@ components:
               detail: DFO elected 3 readings and none has data at Kenya.
               params: { elected_count: 3 }
               next:
-                - { tool: get_data, method: GET, href: /v2/datasets/spec_5c020000000000000000000000000000 }
+                - { tool: describe, method: GET, href: /v2/datasets/spec_5c020000000000000000000000000000 }
     AnswerDeclined:
       summary: A question that asks for analysis. The answer has a refusal and no parts.
       value:
@@ -1671,7 +1671,7 @@ components:
           action: fix
           detail: Whether aid works is a question for analysis.
           next:
-            - { tool: run_steps, method: POST, href: /v2/datasets, body: { base: "spec_8e410000000000000000000000000000" } }
+            - { tool: run_steps, method: POST, href: /v2/datasets }
     AnswerCandidatesForAName:
       summary: An ambiguous name. Every candidate is one reading with its own dataset and its own sentence.
       value:
@@ -1777,7 +1777,7 @@ components:
         href: { type: string }
         body:
           type: object
-          description: The body of the request, such as a derive for run_steps.
+          description: The body of the request, such as an edit for refine. A POST without it is the request whose body the caller writes, as run_steps after requires_analysis takes the caller's steps.
 
     # ---------- answer ----------
     Answer:
@@ -2228,13 +2228,28 @@ components:
       type: object
       additionalProperties: false
       required: [verb, phrase]
-      x-provisional: true
-      x-note: Member names only. Types guessed. over and period could be lists or objects.
+      description: One computation the question asks for over the part's data. Search does not perform it. The part answers with the data it needs.
       properties:
-        verb: { type: string }
-        phrase: { type: string, maxLength: 200 }
-        over: {}
-        period: {}
+        verb:
+          type: string
+          enum: [rank, aggregate, growth, share_of, explain, forecast, report]
+        phrase:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*$"
+          description: The words that ask for the computation, such as top 5 donors. One line, with no control characters or line separators, and not blank.
+        over:
+          type: string
+          enum: [place, origin, destination, category, year]
+          description: The axis the computation runs across. Absent when the verb names none, as explain does.
+        period:
+          type: integer
+          minimum: 1000
+          maximum: 2200
+          description: The year a forecast projects to, such as 2050. Only a forecast has it.
+      if: { required: [period] }
+      then: { properties: { verb: { const: forecast } } }
 
     Members:
       type: object
@@ -2723,6 +2738,13 @@ components:
               properties:
                 kind: { type: string, const: choice }
                 choice_id: { type: string, minLength: 1, maxLength: 256, description: The scope choice the switch was made on. }
+      anyOf:
+        - properties: { axis: { const: sector }, option_id: { pattern: "^sector:" } }
+        - properties: { axis: { const: region }, option_id: { pattern: "^region:" } }
+        - properties: { axis: { const: measure_basis }, option_id: { pattern: "^measure_basis:" } }
+        - properties: { axis: { const: provider }, option_id: { pattern: "^provider:" } }
+        - properties: { axis: { const: donor }, option_id: { pattern: "^donor:" } }
+        - properties: { axis: { const: recipient }, option_id: { pattern: "^recipient:" } }
 
     AnswerPartRequest:
       type: object
@@ -2757,9 +2779,12 @@ components:
                 description: The entity as written. A sentence quotes it.
               node:
                 $ref: "#/components/schemas/NodeId"
+                minLength: 1
                 description: Pins the entity. Name resolution is skipped.
               name:
                 type: string
+                minLength: 1
+                maxLength: 128
                 description: The entity's name where the words could name more than one and no node pins it. Not allowed beside node.
               role:
                 type: string
@@ -2771,10 +2796,12 @@ components:
             not: { required: [node, name] }
         time:
           type: string
+          minLength: 1
           maxLength: 100
           description: The years in words, such as 2022, 2015 to 2020, since 2010, latest or last 5 years.
         unit:
           type: string
+          minLength: 1
           maxLength: 100
           description: The unit in words, such as constant 2022 US dollars.
         sources:
@@ -2784,8 +2811,8 @@ components:
             type: object
             additionalProperties: false
             properties:
-              text: { type: string, maxLength: 200 }
-              node: { $ref: "#/components/schemas/NodeId" }
+              text: { type: string, minLength: 1, maxLength: 120 }
+              node: { $ref: "#/components/schemas/NodeId", minLength: 1, maxLength: 200 }
               exclude: { type: boolean, description: true leaves the source out. }
             anyOf:
               - required: [text]

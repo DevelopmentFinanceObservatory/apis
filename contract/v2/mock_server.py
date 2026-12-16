@@ -786,7 +786,16 @@ def get_dataset(ctx: Ctx, id: str) -> Response:
     return ctx.json(dataset_body(ctx, id), cache="short")
 
 
-OPTION_ROLES = ("provider", "recipient", "place", "source", "unit", "method")
+OPTION_ROLES = (
+    "provider",
+    "recipient",
+    "place",
+    "source",
+    "unit",
+    "method",
+    "currency",
+    "base_year",
+)
 
 
 def get_options(ctx: Ctx, id: str) -> Response:
@@ -795,6 +804,17 @@ def get_options(ctx: Ctx, id: str) -> Response:
     role = ctx.query.get("role")
     if not role:
         return ctx.problem("request_invalid", "role is required.", pointer="/role")
+    currency = ctx.query.get("currency")
+    if role == "base_year" and currency is None:
+        return ctx.problem(
+            "request_invalid",
+            "role=base_year lists the base years of one currency, named by currency.",
+            pointer="/currency",
+        )
+    if role != "base_year" and currency is not None:
+        return ctx.problem(
+            "request_invalid", "currency goes with role=base_year only.", pointer="/currency"
+        )
     ds = ctx.world.dataset(id)
     if "derive" in ds:
         return ctx.problem("not_found", "This dataset kind lists no options yet.", pointer="/id")
@@ -806,7 +826,17 @@ def get_options(ctx: Ctx, id: str) -> Response:
             f"role {role!r} is not one this dataset takes. Use one of: {', '.join(valid)}.",
             pointer="/role",
         )
-    items = options.get(role, [])
+    # A fixture lists base_year items by currency, as role=base_year lists one currency's.
+    items = options.get(role, {} if role == "base_year" else [])
+    if role == "base_year":
+        if currency not in items:
+            return ctx.problem(
+                "request_invalid",
+                f"This dataset does not convert to {currency}. role=currency lists the "
+                "currencies it converts to.",
+                pointer="/currency",
+            )
+        items = items[currency]
     size = int(ctx.query.get("page_size", 50))
     start = int(ctx.query.get("page_token") or 0)
     page: dict = {"items": items[start : start + size]}

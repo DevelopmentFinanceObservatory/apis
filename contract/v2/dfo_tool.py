@@ -902,6 +902,8 @@ def tool_refine(api: Api, args: dict) -> tuple[str, Any, dict | None]:
     sid = args["dataset"]
     if "role" in args:
         query = f"role={quote(args['role'])}&page_size={args.get('page_size', OPTIONS_PAGE)}"
+        if "currency" in args:
+            query += f"&currency={quote(args['currency'])}"
         if "page_token" in args:
             query += f"&page_token={quote(args['page_token'])}"
         r = api.request("GET", f"/v2/datasets/{sid}/options?{query}")
@@ -926,6 +928,8 @@ def tool_refine(api: Api, args: dict) -> tuple[str, Any, dict | None]:
             lines.append(f"- {fence(it['label'])} {it['id']}{span}")
         if token := page.get("next_page_token"):
             more = {"dataset": sid, "role": args["role"], "page_token": token}
+            if "currency" in args:
+                more["currency"] = args["currency"]
             if "page_size" in args:
                 more["page_size"] = args["page_size"]
             lines.append(f"More: refine {compact(more)}")
