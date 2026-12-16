@@ -188,8 +188,10 @@ that denies a lookup is asked nothing more in the run, goes on one
 loudly whatever the other lookups answered. Other failed lookups fail it, on
 one `datasets_task_lookups_failed` `ERROR` line, only when every lookup of the run failed;
 otherwise each is a warning. Reads and joins never look a task up, so this run is what
-recovers a lost task. The first two steps leave a quarter of the budget
-(`dispatch.RECOVER_FILE_JOBS_SHARE`) to the third. Third, the file jobs of v2 versions: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed xlsx or bundle jobs, each
+recovers a lost task. Each step has its own share of the budget, `dispatch.RECOVER_LOOKUPS_SHARE`
+for the second and `dispatch.RECOVER_FILE_JOBS_SHARE` for the third, and time a step leaves
+unspent passes to the next. A queue whose create or lookup times out gets no further call in that
+step, and each Cloud Tasks call makes one attempt. Third, the file jobs of v2 versions: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed xlsx or bundle jobs, each
 the newest of its file, failed with action `retry` after fewer than `jobs.JOB_MAX_ATTEMPTS`
 attempts, and inserts a job for up to as many files of live versions that have no file job, or
 whose newest job failed with action `retry` at that cap at least `jobs.FILE_RESTART_BACKOFF` (a
