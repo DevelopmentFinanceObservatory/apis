@@ -67,6 +67,12 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
+from dfo_apis.search.resolve.parts.sources.mint import (
+    GreyedSource,
+    MintedSource,
+    mint_sources,
+    with_offers,
+)
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.scope.composite import composite_exclusions
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
@@ -77,7 +83,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from search.engine.asked import QuestionInputs, note_left_out, part_asked
 from search.engine.envelope import now_ms, with_step_timing
-from search.engine.sources.mint import GreyedSource, MintedSource, mint_sources, with_offers
 
 if TYPE_CHECKING:
     from dfo_apis.search.resolve.result import RegionResult

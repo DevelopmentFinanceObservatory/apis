@@ -48,6 +48,7 @@ from dfo_apis.search.resolve.convertibility import (
     decide_option_units,
     elected_unit_refs,
 )
+from dfo_apis.search.resolve.options.resolve import ResolvedOptionsTarget
 from dfo_apis.search.resolve.resubmit_request import (
     _source_dcids_from_facets_provenance,
     pinned_provenance_scope,
@@ -110,7 +111,6 @@ from search.engine.facet_refusals import (
     facet_satisfies_bindings,
     facets_satisfy_bindings,
 )
-from search.engine.options.resolve import ResolvedOptionsTarget
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles

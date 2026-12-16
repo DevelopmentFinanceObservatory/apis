@@ -89,6 +89,7 @@ from dfo_apis.search.resolve import (
     promote_materialise,
 )
 from dfo_apis.search.resolve.candidates import _Alternate, _materialise_alt_shapes
+from dfo_apis.search.resolve.options.population_memo import _population_key
 from dfo_apis.search.resolve.phase_place_materialise import (
     _declined_open_roles,
     _members_holding_bound_values,
@@ -136,7 +137,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from search.engine import core as search_core
 from search.engine.entry.parsed import _open_axes_for_part
 from search.engine.fanout import _FanOutResult, _run_variables_streaming, _success_directional
-from search.engine.options.population_memo import _population_key
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._binders import RatingBinder, elected_reply

@@ -38,6 +38,8 @@ from dfo_apis.search.families.values.walked_members import (
 from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapeSchema
 from dfo_apis.search.resolve.grounding import _shape_with_taxonomy
+from dfo_apis.search.resolve.options.population import options_population
+from dfo_apis.search.resolve.options.population_memo import _population_key
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.standard_members import (
@@ -52,8 +54,6 @@ from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from search.engine.options.population import options_population
-from search.engine.options.population_memo import _population_key
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._fake_coverage import (

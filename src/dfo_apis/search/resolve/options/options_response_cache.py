@@ -84,6 +84,14 @@ import rfc8785
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
 from dfo_apis.search.models.doors.options_door import OptionsRequest
 from dfo_apis.search.models.terms.identity import IdentityFacetValueNationalCurrency
+from dfo_apis.search.resolve.options.population_memo import _population_key
+from dfo_apis.search.resolve.options.resolve import ResolvedOptionsTarget
+from dfo_apis.search.resolve.options.surface import (
+    _DEFAULT_PEER_TYPE,
+    ComputedOptions,
+    _directional_bound,
+    _entities_with_role,
+)
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
@@ -93,14 +101,6 @@ from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.options.population_memo import _population_key
-from search.engine.options.resolve import ResolvedOptionsTarget
-from search.engine.options.surface import (
-    _DEFAULT_PEER_TYPE,
-    ComputedOptions,
-    _directional_bound,
-    _entities_with_role,
-)
 
 # ---------------------------------------------------------------------------
 # The response cache's key

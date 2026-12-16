@@ -20,8 +20,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowAll,
     IdentityWindowRange,
 )
+from dfo_apis.search.resolve.options.resolve import ResolvedOptionsTarget, resolve_options_target
 from dfo_apis.search.runtime.errors import EngineInputError
-from search.engine.options.resolve import ResolvedOptionsTarget, resolve_options_target
 from tests.apis.search.support._index_slots import unbound_index_slots
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader, kenya_reader
 from tests.data_tools.materialise.conftest import FakeGraphReader

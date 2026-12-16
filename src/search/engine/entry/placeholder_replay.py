@@ -42,6 +42,7 @@ from dfo_apis.search.reading.words.unit_text import (
     UnitNotResolved,
     bind_unit_text,
 )
+from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
 from dfo_apis.search.resolve.phase_place_materialise import unit_alternatives
 from dfo_apis.search.resolve.place_options import PlaceOptionsPool
 from dfo_apis.search.resolve.result import RegionResult, with_entity_words
@@ -58,7 +59,6 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.entry.dataset_entries import resolve_parsed_entries
 from search.engine.entry.parsed import interpret_parts
-from search.engine.options.population_memo import OptionsPopulationMemo
 
 logger = logging.getLogger(__name__)
 

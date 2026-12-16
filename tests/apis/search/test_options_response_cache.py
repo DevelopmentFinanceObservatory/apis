@@ -28,6 +28,14 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityWindowAll,
 )
+from dfo_apis.search.resolve.options import surface
+from dfo_apis.search.resolve.options.options_response_cache import (
+    ComputedOptions,
+    OptionsResponseCache,
+    options_response_cache_key,
+)
+from dfo_apis.search.resolve.options.population import OptionsPopulation
+from dfo_apis.search.resolve.options.resolve import ResolvedOptionsTarget
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_degraded_read
@@ -40,14 +48,6 @@ from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
-from search.engine.options import surface
-from search.engine.options.options_response_cache import (
-    ComputedOptions,
-    OptionsResponseCache,
-    options_response_cache_key,
-)
-from search.engine.options.population import OptionsPopulation
-from search.engine.options.resolve import ResolvedOptionsTarget
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._options_fixtures import (

@@ -11,6 +11,8 @@ from typing import Annotated, NamedTuple
 
 from fastapi import Depends
 
+from dfo_apis.search.resolve.options.options_response_cache import OptionsResponseCache
+from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
 from dfo_apis.search.resolve.place_options import PlaceOptionsPool
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
@@ -30,8 +32,6 @@ from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.web.state import StateSlot
 from dfo_data_tools.platform.web.static_response import FrozenJSON
 from search.catalogue.service import SearchCatalogueService
-from search.engine.options.options_response_cache import OptionsResponseCache
-from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.response_cache_memo import PartMemo
 
 

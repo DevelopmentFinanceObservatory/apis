@@ -55,6 +55,7 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.resolve.composite_answer import ComponentReads
 from dfo_apis.search.resolve.facet_probe import facet_pins, facet_probe, merge_facet_probes
 from dfo_apis.search.resolve.option_coverage import _facet_options, _maybe_build_facet_options
+from dfo_apis.search.resolve.parts.sources import wire
 from dfo_apis.search.resolve.relaunch import _relaunch_slot_options
 from dfo_apis.search.resolve.result import RegionResult
 from dfo_apis.search.resolve.un_system import NO_LABELS
@@ -72,7 +73,6 @@ from search.engine.envelope import now_ms
 from search.engine.events import FacetOptionsEvent, ResponseEvent
 from search.engine.facet_refusals import facet_refusal
 from search.engine.same_shape import collapse_same_shape
-from search.engine.sources import wire
 from search.engine.spec_build import NamedGroup, build_spec
 from tests.apis.search.support._builders import conjoin_spec as _spec
 from tests.apis.search.support._builders import constraint_value_slot as _value_slot

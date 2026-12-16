@@ -43,13 +43,18 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.reading.model_reads.extract import ExtractedDate
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
+from dfo_apis.search.resolve.parts.sources import mint as mint_module
+from dfo_apis.search.resolve.parts.sources.mint import (
+    GreyedSource,
+    MintedSource,
+    SourceOffer,
+    mint_sources,
+)
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from search.engine import core as search_core
-from search.engine.sources import mint as mint_module
-from search.engine.sources.mint import GreyedSource, MintedSource, SourceOffer, mint_sources
 from tests.apis.search.support._fake_coverage import CoverageRow, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve

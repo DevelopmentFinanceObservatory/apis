@@ -17,13 +17,13 @@ from dfo_apis.search.models.terms.identity import (
     IdentitySlot,
     IdentityWindowAll,
 )
-from dfo_apis.search.runtime.errors import EngineInputError
-from search.engine.options.population import OptionsPopulation, options_population
-from search.engine.options.resolve import (
+from dfo_apis.search.resolve.options.population import OptionsPopulation, options_population
+from dfo_apis.search.resolve.options.resolve import (
     _check_entity_role_admission,
     _declared_axis_roles,
     resolve_options_target,
 )
+from dfo_apis.search.runtime.errors import EngineInputError
 from tests.apis.search.support._index_slots import unbound_index_slots
 from tests.apis.search.test_options_population import (
     IDS_BY_CREDITOR,

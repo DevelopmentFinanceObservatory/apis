@@ -60,6 +60,8 @@ from dfo_apis.search.resolve import source_choice as source_choice_module
 from dfo_apis.search.resolve.arcs import standard_bindings_from_arcs
 from dfo_apis.search.resolve.facets import _resolved_facets
 from dfo_apis.search.resolve.named_source import with_named_source
+from dfo_apis.search.resolve.options import surface as surface_module
+from dfo_apis.search.resolve.options.resolve import ResolvedOptionsTarget
 from dfo_apis.search.resolve.pipeline import resolve_variable
 from dfo_apis.search.resolve.result import RegionResult, source_refusal_result
 from dfo_apis.search.resolve.source_choice import (
@@ -102,8 +104,6 @@ from search.engine.core import resolve_async
 from search.engine.entry import raw_text
 from search.engine.entry.parsed import _dedupe_parts_with_indices
 from search.engine.fanout import restated_sources
-from search.engine.options import surface as surface_module
-from search.engine.options.resolve import ResolvedOptionsTarget
 from search.engine.spec_build import build_slot, pair_slot_drafts, with_served_provenance
 from tests.apis.search import test_pool_election as pools
 from tests.apis.search.support._binders import nominee_ratings

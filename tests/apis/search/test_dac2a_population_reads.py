@@ -40,6 +40,9 @@ from dfo_apis.search.render.facts import pins
 from dfo_apis.search.render.facts.pins import identity_pinned_properties
 from dfo_apis.search.resolve import composite_answer
 from dfo_apis.search.resolve.observations.bulk_pair_reads import _bound_key
+from dfo_apis.search.resolve.options.options_response_cache import options_response_cache_key
+from dfo_apis.search.resolve.options.resolve import resolve_options_target
+from dfo_apis.search.resolve.options.surface import compute_options
 from dfo_apis.search.retrieval.clients.materialise_sdmx_cache import entities_key
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.sdmx.query import Among
@@ -54,9 +57,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from search.engine.entry import dataset_entries
-from search.engine.options.options_response_cache import options_response_cache_key
-from search.engine.options.resolve import resolve_options_target
-from search.engine.options.surface import compute_options
 from search.engine.response_cache_keys import part_memo_key
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._harness import offline_resolve
