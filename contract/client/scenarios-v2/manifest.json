@@ -1759,28 +1759,28 @@
   },
   "SlotOption.parent": {
    "different": 0,
-   "equal": 0,
-   "not_evidenced": 43
+   "equal": 22,
+   "not_evidenced": 21
   },
   "SlotOption.relation": {
    "different": 0,
-   "equal": 0,
-   "not_evidenced": 43
+   "equal": 24,
+   "not_evidenced": 19
   },
   "SlotOption.served_rows": {
    "different": 0,
-   "equal": 0,
-   "not_evidenced": 43
+   "equal": 26,
+   "not_evidenced": 17
   },
   "SlotOption.served_rows_exact": {
    "different": 0,
-   "equal": 0,
-   "not_evidenced": 43
+   "equal": 26,
+   "not_evidenced": 17
   },
   "SlotOption.value": {
    "different": 0,
-   "equal": 0,
-   "not_evidenced": 43
+   "equal": 32,
+   "not_evidenced": 11
   },
   "SlotValue.ref": {
    "different": 0,

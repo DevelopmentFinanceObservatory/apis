@@ -180,7 +180,7 @@
    "names": [],
    "question": "savings",
    "refusal": {
-    "action": "stop",
+    "action": "fix",
     "code": "variable_not_resolved",
     "detail": "Could not match \"savings\" to a supported indicator. Try a different wording or a related indicator. No other dataset serves this."
    },

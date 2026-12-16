@@ -323,7 +323,7 @@
    "partial": true,
    "question": "price of tea",
    "refusal": {
-    "action": "stop",
+    "action": "retry",
     "code": "timed_out",
     "detail": "Search reached its time limit before answering this part. Try again, or ask a narrower question. No other dataset serves this."
    },

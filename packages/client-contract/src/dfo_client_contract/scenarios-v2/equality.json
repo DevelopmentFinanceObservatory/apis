@@ -5630,7 +5630,7 @@
    "map": "",
    "member": "SlotOption.coverage",
    "read_by": "ai sdk-python sdk-typescript website",
-   "v1_paths": "event:slot_options:options[].coverage",
+   "v1_paths": "event:slot_options:options[].coverage parts[].spec.resolved.slot_options[].options[].coverage",
    "v2_home": "route 7 GET /v2/datasets/{id}/options: item.coverage",
    "v2_path": "route 7"
   },
@@ -5641,7 +5641,7 @@
    "map": "",
    "member": "SlotOption.parent",
    "read_by": "website",
-   "v1_paths": "event:slot_options:options[].parent",
+   "v1_paths": "event:slot_options:options[].parent parts[].spec.resolved.slot_options[].options[].parent",
    "v2_home": "route 7 GET /v2/datasets/{id}/options: item.parent",
    "v2_path": "route 7"
   },
@@ -5652,7 +5652,7 @@
    "map": "",
    "member": "SlotOption.relation",
    "read_by": "website",
-   "v1_paths": "event:slot_options:options[].relation",
+   "v1_paths": "event:slot_options:options[].relation parts[].spec.resolved.slot_options[].options[].relation",
    "v2_home": "route 7 GET /v2/datasets/{id}/options: item.parent (the website reads only whether the menu is hierarchical)",
    "v2_path": "route 7"
   },
@@ -5663,7 +5663,7 @@
    "map": "",
    "member": "SlotOption.served_rows",
    "read_by": "website",
-   "v1_paths": "event:slot_options:options[].served_rows",
+   "v1_paths": "event:slot_options:options[].served_rows parts[].spec.resolved.slot_options[].options[].served_rows",
    "v2_home": "route 7 GET /v2/datasets/{id}/options: item.rows",
    "v2_path": "route 7"
   },
@@ -5674,7 +5674,7 @@
    "map": "",
    "member": "SlotOption.served_rows_exact",
    "read_by": "website",
-   "v1_paths": "event:slot_options:options[].served_rows_exact",
+   "v1_paths": "event:slot_options:options[].served_rows_exact parts[].spec.resolved.slot_options[].options[].served_rows_exact",
    "v2_home": "route 7 GET /v2/datasets/{id}/options: item.rows_exact",
    "v2_path": "route 7"
   },
@@ -5685,7 +5685,7 @@
    "map": "",
    "member": "SlotOption.value",
    "read_by": "ai sdk-python sdk-typescript website",
-   "v1_paths": "event:slot_options:options[].value",
+   "v1_paths": "event:slot_options:options[].value parts[].spec.resolved.slot_options[].options[].value",
    "v2_home": "route 7 GET /v2/datasets/{id}/options: item.id, item.label",
    "v2_path": "route 7"
   },

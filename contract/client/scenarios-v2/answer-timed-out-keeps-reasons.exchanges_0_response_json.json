@@ -323,7 +323,7 @@
    "partial": true,
    "question": "price of tea",
    "refusal": {
-    "action": "stop",
+    "action": "fix",
     "code": "variable_not_resolved",
     "detail": "Could not match \"price of tea\" to a supported indicator. Try a different wording or a related indicator. No other dataset serves this."
    },
