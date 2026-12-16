@@ -14,8 +14,8 @@ call's usage afterwards. A client states whether it sends an output-token cap wi
 (`capped`). A price row billed per output token admits only a client that does
 (`dfo_apis.v2.limits.prices`). `LLM._fetch_text` sends its call within the output-token limit
 the reservation priced. A call whose outcome or usage is unknown, because it failed after it
-was sent or its reply reported no usage, keeps its reservation. A call that was never sent
-settles to nothing. Under `UNMETERED` the clients reserve nothing and send each call as
+was sent or its reply reported no usage, keeps its reservation. A call proven never sent
+settles to nothing. A retry reserves when it is sent. Under `UNMETERED` the clients reserve nothing and send each call as
 configured.
 
 A comparison call that no answer waits on, such as a shadow binder's, reserves through
@@ -38,8 +38,8 @@ from typing import Literal, Protocol
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SpendHold:
     """A reservation made for calls of `model`: the output tokens per output the reservation
-    priced, `None` for a row priced per call, which bounds no output; what one call of the
-    reservation reserved, `per_call_micros`; and the scope's record of the reservation."""
+    priced, `None` where the scope prices none; what one call of the reservation reserved,
+    `per_call_micros`; and the scope's record of the reservation."""
 
     model: str
     max_output_tokens: int | None
@@ -60,9 +60,16 @@ class SpendScope(Protocol):
         capped: bool,
     ) -> SpendHold:
         """Reserve the most `calls` calls of `model` can cost: `input_tokens` of input over
-        them all, and the model's output-token limit `outputs` times, or the row's per-call
-        bound. `capped` says the client sends the reservation's output-token limit with the
-        call. A refusal raises, and the call is not sent."""
+        them all, and the model's output-token limit `outputs` times. `capped` says the client
+        sends the reservation's output-token limit with the call. A refusal raises, and the
+        call is not sent. A reservation made while the request is being admitted waits for
+        that outcome first."""
+        ...
+
+    def output_cap(self, model: str) -> int | None:
+        """The output-token limit a capped call of `model` is sent with under this scope, or
+        `None` when it is sent with none. Single-flighted calls key on it, so a flight never
+        serves a caller whose call would be sent with another configuration."""
         ...
 
     async def settle(

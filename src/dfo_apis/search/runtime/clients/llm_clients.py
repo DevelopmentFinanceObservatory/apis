@@ -86,10 +86,14 @@ class CallTiming:
         self.sent_at: float | None = None
         # The request's spend scope refused the call's reservation, so it was never sent.
         self.spend_refused = False
+        # A request of the call began to send its headers, so the call may have been billed.
+        self.headers_sent = False
 
-    async def trace(self, _event: str, _info: dict[str, Any]) -> None:
+    async def trace(self, event: str, _info: dict[str, Any]) -> None:
         if self.sent_at is None:
             self.sent_at = asyncio.get_running_loop().time()
+        if event.endswith("send_request_headers.started"):
+            self.headers_sent = True
 
 
 CALL_TIMING: ContextVar[CallTiming | None] = ContextVar("llm_call_timing", default=None)
@@ -704,8 +708,13 @@ def memo_key(
     prompt: str,
     schema: type[BaseModel],
     config: GenerateContentConfig,
+    metered: bool = False,
 ) -> str:
-    """Hash the resolved model, prompt, schema, and generation config.
+    """Hash the resolved model, prompt, schema, generation config and spend policy.
+
+    `config` is the configuration the call is sent with, so a metered call's output-token
+    cap enters it. A metered call's key also names its policy, so a metered and an unmetered
+    call never share a flight or an entry. An unmetered key holds no policy field.
 
     The config dump excludes ``response_schema``. The schema enters as its
     qualified name and a hash of its JSON schema, so a field added without a
@@ -723,6 +732,8 @@ def memo_key(
         "schema_fields": schema_digest(schema),
         "config": config.model_dump(mode="json", exclude={"response_schema"}),
     }
+    if metered:
+        document["spend"] = "metered"
     canonical = json.dumps(
         document, sort_keys=True, separators=(",", ":"), ensure_ascii=True
     ).encode("utf-8")
