@@ -1650,9 +1650,10 @@ def test_a_read_drawing_an_older_frame_after_the_slot_moved_leaves_the_history_o
     door: Door, monkeypatch, slot_pass_on, newest
 ):
     """While the slot pass runs, a live slot read that drew its check's frame, STORED, while
-    another writer moved the check to MOVED and recorded it, records nothing, so the history's
-    newest entry is the frame the slot's check names. With the setting off the read records
-    its frame, as it always has."""
+    another writer moved the check to MOVED and recorded it, records nothing and answers on
+    MOVED, so the history's newest entry, the check and the reply name one frame, and a read
+    naming that frame finds it. With the setting off the read records and answers on its
+    frame, as it always has."""
     if slot_pass_on:
         monkeypatch.setenv("DFO_V2_KEEPING", "1")
         monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "1")
@@ -1669,7 +1670,12 @@ def test_a_read_drawing_an_older_frame_after_the_slot_moved_leaves_the_history_o
             share_id=share["id"],
             slot=1,
             card=card,
-            check=SlotCheck(frame=MOVED, freshness="current", checked_at=now, next_check_at=now),
+            check=SlotCheck(
+                frame=MOVED,
+                freshness="current",
+                checked_at=now,
+                next_check_at=now + timedelta(hours=1),
+            ),
             read=STORED,
         )
         real(**{**kwargs, "frame": MOVED})
@@ -1677,8 +1683,17 @@ def test_a_read_drawing_an_older_frame_after_the_slot_moved_leaves_the_history_o
         return real(**kwargs)
 
     monkeypatch.setattr(store, "record_served", moved_first)
+    monkeypatch.setattr(
+        presentation_retention,
+        "frame_retention",
+        lambda frame_ref, *, snapshot_reader: {"pinned": True},
+    )
 
-    assert door.data(share["id"]).status_code == 200
+    resp = door.data(share["id"])
+    named = door.data(share["id"], spec_id=newest.spec_id, content_version=newest.content_version)
 
+    assert resp.status_code == 200
+    assert resp.json()["frame"]["content_version"] == newest.content_version
+    assert named.status_code == 200, named.json()
     served = door.client.get(f"/api/presentation/shares/{share['id']}/history").json()["served"]
     assert served[0]["frame"]["content_version"] == newest.content_version

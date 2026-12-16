@@ -326,15 +326,43 @@ def serve_on_slot_frame[T](
     revision's stored intent, so a refusal of it leaves as `StoredIntentRefused`
     (`replaying_stored_intent`), since the share's reader cannot change the intent.
 
+    While the slot pass runs, a live slot read whose frame the slot's check has moved off by
+    the time it records (`ShareStore.record_served` with `follow_check`) reads the slot once
+    more by these rules, so the frame it answers on is the one the history's newest entry and
+    the check name.
+
     Raises:
         Any refusal of `draw` on the card's frame.
     """
     assert card.frame is not None
     draw = _replaying(draw)
+    served, recorded = _serve_on_slot_frame_once(
+        share=share, slot=slot, card=card, record=record, deps=deps, draw=draw
+    )
+    if recorded:
+        return served
+    served, _ = _serve_on_slot_frame_once(
+        share=share, slot=slot, card=card, record=record, deps=deps, draw=draw
+    )
+    return served
+
+
+def _serve_on_slot_frame_once[T](
+    *,
+    share: ShareRecord,
+    slot: int,
+    card: ShareCard,
+    record: RevisionRecord,
+    deps: SharesDeps,
+    draw: Callable[[FrameRef], T],
+) -> tuple[SlotServed[T], bool]:
+    """One read of `serve_on_slot_frame`, and whether its record of the frame served was not
+    declined."""
+    assert card.frame is not None
     if share.mode == "live" and (
         kept := kept_slot_check(share=share, slot=slot, card=card, deps=deps)
     ):
-        return _serve_kept(kept, share=share, slot=slot, card=card, draw=draw)
+        return _serve_kept(kept, share=share, slot=slot, card=card, draw=draw), True
     if share.mode == "snapshot":
         frame, freshness, checked_at = card.frame, "current", None
         drawn = draw(frame)
@@ -416,7 +444,7 @@ def serve_on_slot_frame[T](
                 },
             )
         frame, freshness, checked_at = check.frame, check.freshness, check.checked_at
-    deps.share_store.record_served(
+    recorded = deps.share_store.record_served(
         share_id=share.id,
         revision=share.revision,
         slot=slot,
@@ -425,7 +453,8 @@ def serve_on_slot_frame[T](
         rendering=record.frame_rendering,
         follow_check=share.mode == "live" and live_slot_pass_enabled(),
     )
-    return SlotServed(drawn=drawn, frame=frame, freshness=freshness, checked_at=checked_at)
+    served = SlotServed(drawn=drawn, frame=frame, freshness=freshness, checked_at=checked_at)
+    return served, recorded
 
 
 def kept_slot_check(

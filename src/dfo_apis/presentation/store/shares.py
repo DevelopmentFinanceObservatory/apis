@@ -526,14 +526,15 @@ class ShareStore(Protocol):
         frame: FrameRef,
         rendering: Mapping[str, object] | None,
         follow_check: bool = False,
-    ) -> None:
+    ) -> bool:
         """Record that `slot` of the share at `revision` shows `frame` for `card` from now,
         unless the slot's newest entry already shows it or `revision` differs from the share's
         latest. With `follow_check`, which the caller sets while the slot pass may move a
         check, it also records nothing when the share is live and the slot's stored check for
         `card` names another frame. That check is read under the share row lock `switch_slot_check`
         takes, so a read that drew a frame the slot pass or another read has since moved the
-        check off records nothing.
+        check off records nothing. Returns `False` only in that case, so the caller can answer
+        on the check's frame instead.
 
         Raises:
             PresentationStoreUnavailable: The store failed.
@@ -918,10 +919,10 @@ class LiveShareStore:
         frame: FrameRef,
         rendering: Mapping[str, object] | None,
         follow_check: bool = False,
-    ) -> None:
+    ) -> bool:
         shown = (card.component_id, card.revision, frame.spec_id, frame.content_version)
 
-        def write(tx: Transaction) -> None:
+        def write(tx: Transaction) -> bool:
             newest = tx.fetch_one(
                 "SELECT component_id, component_revision, frame_spec_id, frame_content_version "
                 "FROM presentation.served_frame WHERE share_id = %s AND slot = %s "
@@ -929,7 +930,7 @@ class LiveShareStore:
                 (share_id, slot),
             )
             if newest is not None and tuple(newest[name] for name in _SHOWN_COLUMNS) == shown:
-                return
+                return True
             if follow_check:
                 locked = tx.fetch_one(
                     "SELECT mode, deleted_at FROM presentation.share WHERE id = %s "
@@ -948,16 +949,17 @@ class LiveShareStore:
                 (share_id,),
             )
             if latest is None or latest["revision"] != revision:
-                return
+                return True
             if locked is not None and locked["mode"] == "live":
                 held = _slot_check(tx, share_id=share_id, slot=slot, card=card)
                 if held is not None and held.frame != frame:
-                    return
+                    return False
             _record_shown(
                 tx, share_id=share_id, slot=slot, shown=shown, rendering=rendering, at=None
             )
+            return True
 
-        self._in_transaction(f"recording a frame share {share_id!r} served", write)
+        return self._in_transaction(f"recording a frame share {share_id!r} served", write)
 
     def slot_served(
         self, *, share_id: str, slot: int, card: ShareCard, frame: FrameRef
