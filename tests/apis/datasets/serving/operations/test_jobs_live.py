@@ -6,13 +6,16 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from google.api_core.exceptions import NotFound
 
 from dfo_apis.datasets.doors.worker.runner import BACKGROUND_MARKERS
 from dfo_apis.datasets.serving.operations.dispatch import (
+    RECOVER_JOBS_BATCH,
     RecoveredJobs,
     claim_and_dispatch_job,
     dispatch_job_if_due,
@@ -21,6 +24,7 @@ from dfo_apis.datasets.serving.operations.dispatch import (
 from dfo_apis.datasets.serving.operations.jobs import (
     BUILD_INTERRUPTED,
     INTERNAL_ERROR,
+    JOB_KINDS,
     JOB_LEASE_SECONDS,
     OOM_REPEAT_WINDOW,
     QUEUED_REDISPATCH_AFTER,
@@ -33,15 +37,19 @@ from dfo_apis.datasets.serving.operations.jobs import (
 )
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
 from dfo_apis.datasets.serving.operations.store import (
+    _BACKLOG_LOCK_KEY,
     LiveOperationStore,
     OperationBacklogFull,
     fail_abandoned_operations,
 )
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient, LiveTaskClient
+from dfo_apis.maintenance import upkeep
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from tests.apis.datasets.serving.builds._support import DirectoryCopies, DirectoryObjects
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -96,6 +104,18 @@ def store() -> Iterator[LiveDatasetStore]:
 @pytest.fixture
 def jobs(store, clock) -> LiveJobStore:
     return LiveJobStore(store=store, now=clock, backlog_max=20, deadline_seconds=_DEADLINE_SECONDS)
+
+
+@pytest.fixture
+def looking(store, clock) -> LiveJobStore:
+    """`jobs` with `queue_lookup` on (`DATASETS_JOB_QUEUE_LOOKUP`)."""
+    return LiveJobStore(
+        store=store,
+        now=clock,
+        backlog_max=20,
+        deadline_seconds=_DEADLINE_SECONDS,
+        queue_lookup=True,
+    )
 
 
 def _create(jobs: LiveJobStore, *, inline: bool, mode: str = "latest", caller: str | None = None):
@@ -222,7 +242,8 @@ def test_progress_renews_the_lease(jobs, clock):
     assert taken is not None and taken.attempt_count == 2
 
 
-def test_a_read_redispatches_a_lapsed_job_and_a_queued_job_left_unclaimed(jobs, clock):
+def test_a_read_redispatches_a_lapsed_job_and_recover_one_whose_task_is_gone(looking, clock):
+    jobs = looking
     tasks = FakeTaskClient()
     job, _ = _create(jobs, inline=True)
     assert _recover(job, jobs=jobs, tasks=tasks).status == "running"
@@ -237,15 +258,141 @@ def test_a_read_redispatches_a_lapsed_job_and_a_queued_job_left_unclaimed(jobs, 
     _recover(job, jobs=jobs, tasks=tasks)
     assert tasks.enqueued == [(job.id, 1)]
 
-    # The task never reached a worker.
+    # The task left the queue without reaching a worker. A read leaves the dispatched job to
+    # the queue, and `recover` finds the task gone and dispatches a new submission.
+    tasks.queued.clear()
     clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() + 1)
-    again = _recover(job, jobs=jobs, tasks=tasks)
+    assert _recover(job, jobs=jobs, tasks=tasks).submission_count == 1
+    assert recover_jobs(job_store=jobs, task_client=tasks).dispatched == 1
+    assert tasks.lookups == [(job.id, 1, "default")]
     assert tasks.enqueued == [(job.id, 1), (job.id, 2)]
-    assert again.submission_count == 2
     # The superseded task's delivery claims nothing.
     assert jobs.claim(job.id, submission_count=1) is None
     claimed = jobs.claim(job.id, submission_count=2)
     assert claimed is not None and claimed.attempt_count == 2
+
+
+def test_with_the_lookup_off_a_read_redispatches_a_job_left_unclaimed(jobs, clock):
+    """`DATASETS_JOB_QUEUE_LOOKUP` off: a read moves a job dispatched and unclaimed for
+    `QUEUED_REDISPATCH_AFTER` to a new submission without asking the queue."""
+    tasks = FakeTaskClient()
+    job = dispatch_job_if_due(_background_build(jobs), job_store=jobs, task_client=tasks)
+
+    clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() - 1)
+    assert _recover(job, jobs=jobs, tasks=tasks).submission_count == 0
+    clock.advance(2)
+    again = _recover(job, jobs=jobs, tasks=tasks)
+
+    assert (again.submission_count, again.dispatched_at) == (1, clock.at)
+    assert tasks.enqueued == [(job.id, 0), (job.id, 1)]
+    assert tasks.lookups == []
+    assert jobs.claim(job.id, submission_count=0) is None
+    assert jobs.claim(job.id, submission_count=1) is not None
+
+
+class _LookupFails(FakeTaskClient):
+    """A queue whose task lookup cannot answer."""
+
+    def exists(self, **kwargs) -> bool:
+        raise TimeoutError("the lookup timed out")
+
+
+@pytest.mark.parametrize("lookup_fails", [False, True], ids=["task-queued", "lookup-fails"])
+def test_a_job_behind_a_long_build_keeps_its_submission(looking, clock, lookup_fails):
+    """The background queue runs one task at a time, so a dispatched build can wait behind a
+    long one. Neither a read, a join nor `recover` moves it while its task is queued, or while
+    the queue cannot say."""
+    jobs = looking
+    tasks = _LookupFails() if lookup_fails else FakeTaskClient()
+    job = dispatch_job_if_due(_background_build(jobs), job_store=jobs, task_client=tasks)
+    assert (job.submission_count, tasks.queued) == (0, {(job.id, 0, "background")})
+
+    clock.advance(timedelta(minutes=15).total_seconds())
+    read = _recover(job, jobs=jobs, tasks=tasks)
+    joined, created = jobs.create_or_join(
+        kind="build",
+        dataset=_DATASET,
+        mode="latest",
+        build_rule="r1",
+        estimate=_ESTIMATE,
+        inline=False,
+        priority="background",
+    )
+    recovered = recover_jobs(job_store=jobs, task_client=tasks)
+
+    assert (read.submission_count, joined.id, created) == (0, job.id, False)
+    assert recovered == RecoveredJobs(
+        0, 0, 0, queue_lookup=True, lookups=1, failed_lookups=int(lookup_fails)
+    )
+    assert tasks.enqueued == [(job.id, 0)]
+    current = jobs.get(job.id)
+    assert current is not None
+    assert (current.submission_count, current.dispatched_at) == (0, job.dispatched_at)
+    claimed = jobs.claim(job.id, submission_count=0)
+    assert claimed is not None and claimed.attempt_count == 1
+
+
+@pytest.mark.parametrize("lookup_fails", [False, True], ids=["tasks-queued", "lookups-fail"])
+def test_recover_settles_a_lapsed_lease_behind_a_full_batch_of_queue_waiting_jobs(
+    store, looking, clock, monkeypatch, tmp_path, lookup_fails
+):
+    """With `DATASETS_JOB_QUEUE_LOOKUP` on, more than `RECOVER_JOBS_BATCH` jobs waiting in a
+    queue, all older than a lapsed lease, leave the lease to be settled in the same run. The run
+    reports its rule and its lookups, and fails when every lookup fails."""
+    jobs = looking
+    tasks = _LookupFails() if lookup_fails else FakeTaskClient()
+    with store.transaction() as tx:
+        waiting = [
+            insert_file_job(
+                tx, dataset=_DATASET, version_id=f"cv_{i:032x}", kind="xlsx", at=clock()
+            )
+            for i in range(RECOVER_JOBS_BATCH + 1)
+        ]
+    for job in waiting:
+        assert job is not None
+        dispatch_job_if_due(job, job_store=jobs, task_client=tasks)
+    clock.advance(1)
+    build, _ = _create(jobs, inline=False)
+    running = jobs.claim(build.id, submission_count=0)
+    assert running is not None
+    _lapse(clock, running)
+    clock.at = max(clock.at, _T0 + QUEUED_REDISPATCH_AFTER + timedelta(seconds=1))
+    lines: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        upkeep, "emit", lambda event, **fields: lines.append(fields | {"event": event})
+    )
+    objects = DirectoryObjects(tmp_path / "bucket")
+
+    class _Artifacts:
+        def named_objects(self, tier: Tier) -> DirectoryObjects:
+            return objects
+
+        def named_copies(self, *, source: Tier, target: Tier) -> DirectoryCopies:
+            return DirectoryCopies(objects, tmp_path / "pinned")
+
+    monkeypatch.setattr(upkeep, "LiveArtifactStore", _Artifacts)
+
+    failures = upkeep.run_recover(
+        store=store,
+        artifact_store=_Artifacts(),  # ty: ignore[invalid-argument-type]
+        task_client=tasks,
+        job_store=jobs,
+    )
+
+    settled = jobs.get(build.id)
+    assert settled is not None
+    assert (settled.status, settled.submission_count) == ("queued", 1)
+    assert settled.dispatched_at is not None
+    (recovered,) = [line for line in lines if line["event"] == "datasets_recovered"]
+    assert (
+        recovered["redispatch_rule"],
+        recovered["task_lookups"],
+        recovered["failed_task_lookups"],
+    ) == ("queue_lookup", RECOVER_JOBS_BATCH, RECOVER_JOBS_BATCH if lookup_fails else 0)
+    reported = [line["event"] for line in lines if line["event"] == "datasets_task_lookups_failed"]
+    assert (failures, reported) == (
+        (1, ["datasets_task_lookups_failed"]) if lookup_fails else (0, [])
+    )
 
 
 def test_a_lost_create_is_dispatched_again_under_the_same_name(jobs, clock):
@@ -426,7 +573,10 @@ def test_v1_abandonment_reads_both_row_kinds_by_their_lease(store, jobs, clock):
 
     def sweep() -> int:
         return fail_abandoned_operations(
-            store=store, deadline=timedelta(seconds=_DEADLINE_SECONDS), now=clock
+            store=store,
+            deadline=timedelta(seconds=_DEADLINE_SECONDS),
+            kinds=JOB_KINDS,
+            now=clock,
         )
 
     # Past the v2 claim's first lease, inside its renewed one.
@@ -482,13 +632,19 @@ _BACKGROUND_QUEUE = "projects/p/locations/l/queues/background"
 
 
 class _QueueRecordingCloudTasks:
-    """A Cloud Tasks stub that records the queue each create names."""
+    """A Cloud Tasks stub that records the queue each create names and each lookup's task
+    name, and finds no task."""
 
     def __init__(self) -> None:
         self.queues: list[str] = []
+        self.lookups: list[str] = []
 
     def create_task(self, *, request: dict, timeout: float) -> None:
         self.queues.append(request["parent"])
+
+    def get_task(self, *, request: dict, timeout: float) -> None:
+        self.lookups.append(request["name"])
+        raise NotFound("the task is gone")
 
 
 def _two_queue_client(cloud_tasks: _QueueRecordingCloudTasks, *, background: str | None):
@@ -524,16 +680,18 @@ def _background_build(jobs: LiveJobStore) -> Job:
     ],
 )
 def test_a_background_build_and_each_re_dispatch_go_to_the_background_queue(
-    jobs, clock, background, expected
+    looking, clock, background, expected
 ):
     """The first dispatch, `recover`'s re-dispatch of an unclaimed task and the recovery of a
     worker attempt that lapsed all stay on the background queue."""
+    jobs = looking
     cloud_tasks = _QueueRecordingCloudTasks()
     tasks = _two_queue_client(cloud_tasks, background=background)
     job = dispatch_job_if_due(_background_build(jobs), job_store=jobs, task_client=tasks)
 
     clock.advance(QUEUED_REDISPATCH_AFTER.total_seconds() + 1)
     assert recover_jobs(job_store=jobs, task_client=tasks).dispatched == 1
+    assert cloud_tasks.lookups == [f"{expected}/tasks/{job.id}-0"]
     current = jobs.get(job.id)
     assert current is not None
     claimed = jobs.claim(job.id, submission_count=current.submission_count)
@@ -544,13 +702,12 @@ def test_a_background_build_and_each_re_dispatch_go_to_the_background_queue(
     assert cloud_tasks.queues == [expected] * 3
 
 
-@pytest.mark.parametrize("background", [_BACKGROUND_QUEUE, None])
-def test_a_file_job_and_a_foreground_join_go_to_the_default_queue(store, jobs, clock, background):
+def test_a_file_job_and_a_foreground_join_go_to_the_default_queue(store, jobs, clock):
     """A file job is inserted at `background` priority and still takes the default queue. A
     foreground join of a queued background build raises it onto a new submission dispatched
     on the default queue, so the background queue's task is superseded."""
     cloud_tasks = _QueueRecordingCloudTasks()
-    tasks = _two_queue_client(cloud_tasks, background=background)
+    tasks = _two_queue_client(cloud_tasks, background=_BACKGROUND_QUEUE)
     with store.transaction() as tx:
         xlsx = insert_file_job(
             tx, dataset=_DATASET, version_id="cv_" + "f" * 32, kind="xlsx", at=clock()
@@ -564,12 +721,37 @@ def test_a_file_job_and_a_foreground_join_go_to_the_default_queue(store, jobs, c
     assert (raised.submission_count, raised.dispatched_at) == (queued.submission_count + 1, None)
     dispatch_job_if_due(raised, job_store=jobs, task_client=tasks)
 
-    assert cloud_tasks.queues == [_DEFAULT_QUEUE, background or _DEFAULT_QUEUE, _DEFAULT_QUEUE]
+    assert cloud_tasks.queues == [_DEFAULT_QUEUE, _BACKGROUND_QUEUE, _DEFAULT_QUEUE]
     assert jobs.claim(queued.id, submission_count=queued.submission_count) is None
     assert jobs.claim(queued.id, submission_count=raised.submission_count) is not None
     # A running build has nothing to raise, and a later join only joins it.
     joined, wrote_again = _create(jobs, inline=True)
     assert (joined.id, joined.priority, wrote_again) == (queued.id, "foreground", False)
+
+
+def test_a_foreground_join_on_one_shared_queue_keeps_the_queued_task(store, clock):
+    """With no background queue of its own, a raised build keeps its submission and its
+    dispatch, so the task already on the default queue claims it and no second task is
+    created."""
+    shared = LiveJobStore(
+        store=store,
+        now=clock,
+        backlog_max=20,
+        deadline_seconds=_DEADLINE_SECONDS,
+        background_queue=False,
+    )
+    cloud_tasks = _QueueRecordingCloudTasks()
+    tasks = _two_queue_client(cloud_tasks, background=None)
+    queued = dispatch_job_if_due(_background_build(shared), job_store=shared, task_client=tasks)
+
+    raised, wrote = _create(shared, inline=False)
+    dispatch_job_if_due(raised, job_store=shared, task_client=tasks)
+
+    assert wrote and (raised.id, raised.priority) == (queued.id, "foreground")
+    assert (raised.submission_count, raised.dispatched_at) == (0, queued.dispatched_at)
+    assert cloud_tasks.queues == [_DEFAULT_QUEUE]
+    claimed = shared.claim(queued.id, submission_count=0)
+    assert claimed is not None and claimed.attempt_count == 1
 
 
 @pytest.mark.parametrize("background", [_BACKGROUND_QUEUE, None])
@@ -597,3 +779,177 @@ def test_a_pass_job_takes_the_default_queue_and_no_place_in_the_backlog(store, c
 
     assert dispatched.dispatched_at is not None
     assert cloud_tasks.queues == [_DEFAULT_QUEUE]
+
+
+def test_a_store_leaves_every_job_of_a_kind_it_does_not_name(store, jobs, clock):
+    """An image that predates a kind, here one that runs builds alone, neither claims, settles,
+    nor re-dispatches a pending or a running job of that kind: a delivery, a `recover` run and
+    a read leave both rows as they were, and an image that names the kind recovers both."""
+    builds_only = LiveJobStore(
+        store=store,
+        now=clock,
+        backlog_max=20,
+        deadline_seconds=_DEADLINE_SECONDS,
+        kinds=("build",),
+    )
+    with store.transaction() as tx:
+        pending = insert_file_job(
+            tx, dataset=_DATASET, version_id="cv_" + "f" * 32, kind="xlsx", at=clock()
+        )
+        passing = insert_pass_job(tx, dataset=_DATASET, version_id="cv_" + "e" * 32, at=clock())
+    assert pending is not None
+    running = jobs.claim(passing.id, submission_count=0)
+    assert running is not None
+    _lapse(clock, running)
+    before = [jobs.get(pending.id), jobs.get(running.id)]
+    tasks = FakeTaskClient()
+
+    delivered = [
+        builds_only.claim(pending.id, submission_count=0),
+        builds_only.claim(running.id, submission_count=0),
+    ]
+    recovered = recover_jobs(job_store=builds_only, task_client=tasks)
+    read = [_recover(job, jobs=builds_only, tasks=tasks) for job in (pending, running)]
+
+    assert delivered == [None, None]
+    assert recovered == RecoveredJobs(0, 0, 0)
+    assert [job.submission_count for job in read] == [0, 0]
+    assert tasks.enqueued == []
+    assert [jobs.get(pending.id), jobs.get(running.id)] == before
+    # The control: a store that names both kinds recovers both.
+    assert recover_jobs(job_store=jobs, task_client=tasks).dispatched == 2
+    assert sorted(tasks.enqueued) == sorted([(pending.id, 0), (running.id, 1)])
+
+
+def test_the_age_sweep_leaves_a_pending_job_of_a_kind_it_does_not_name(store, clock):
+    """`run_age_operations` fails a pending job of a kind its image names once the operation
+    deadline passes, and leaves a pending job of a kind a later release added."""
+    # A later release widens the kind check, as 1008 did for `pass`.
+    admin = connect_live()
+    try:
+        admin.run("ALTER TABLE datasets.operation DROP CONSTRAINT operation_kind_check")
+        admin.commit()
+    finally:
+        admin.close()
+    with store.transaction() as tx:
+        known = insert_file_job(
+            tx, dataset=_DATASET, version_id="cv_" + "f" * 32, kind="xlsx", at=clock()
+        )
+        later = insert_file_job(
+            tx, dataset=_DATASET, version_id="cv_" + "e" * 32, kind="xlsx", at=clock()
+        )
+        assert known is not None and later is not None
+        tx.execute("UPDATE datasets.operation SET kind = 'later' WHERE id = %s", (later.id,))
+    clock.advance(_DEADLINE_SECONDS + 1)
+
+    upkeep.run_age_operations(store=store, deadline=timedelta(seconds=_DEADLINE_SECONDS), now=clock)
+
+    with store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT id, state FROM datasets.operation WHERE id = ANY(%s)", ([known.id, later.id],)
+        )
+    assert {row["id"]: row["state"] for row in rows} == {known.id: "failed", later.id: "pending"}
+
+
+@pytest.mark.parametrize(("memory", "counted"), [(0.85, 0), (0.86, 1)])
+def test_a_lapse_counts_as_out_of_memory_only_above_the_threshold(jobs, clock, memory, counted):
+    """`memory_fraction` is `real`: a stored 0.85 is at the threshold, not above it."""
+    job, _ = _create(jobs, inline=False)
+    lapsed = _run_attempt(jobs, clock, job, memory=memory)
+    settled = _recover(lapsed, jobs=jobs, tasks=FakeTaskClient())
+
+    assert (settled.status, settled.oom_attempts) == ("queued", counted)
+
+
+def test_a_same_key_caller_that_lost_the_last_slot_joins_the_winner(store, clock):
+    """Two worker requests of one key both read no live job before either takes the backlog
+    lock, at a cap of one. The second to take it reads the key again and joins the first's job
+    instead of being refused at the full backlog or the caller's cap."""
+    pool = _pool(size=3)
+    capped_store = LiveDatasetStore(connections=pool)
+    capped = LiveJobStore(
+        store=capped_store,
+        now=clock,
+        backlog_max=1,
+        deadline_seconds=_DEADLINE_SECONDS,
+    )
+    results: list[tuple[Job, bool]] = []
+    errors: list[BaseException] = []
+
+    def request() -> None:
+        try:
+            results.append(_create(capped, inline=False, caller="key_1"))
+        except BaseException as exc:
+            errors.append(exc)
+
+    racers = [threading.Thread(target=request) for _ in range(2)]
+    try:
+        with store.transaction() as held:
+            held.execute("SELECT pg_advisory_xact_lock(%s)", (_BACKLOG_LOCK_KEY,))
+            for racer in racers:
+                racer.start()
+            with capped_store.transaction() as probe:
+                for _ in range(200):
+                    row = probe.fetch_one(
+                        "SELECT count(*) AS n FROM pg_locks "
+                        "WHERE locktype = 'advisory' AND NOT granted",
+                        (),
+                    )
+                    if row is not None and row["n"] == 2:
+                        break
+                    time.sleep(0.05)
+                else:
+                    pytest.fail("the two requests never waited on the backlog lock")
+        for racer in racers:
+            racer.join(timeout=30)
+    finally:
+        pool.close_all()
+
+    assert errors == []
+    assert sorted(created for _, created in results) == [False, True]
+    assert len({job.id for job, _ in results}) == 1
+
+
+def _deferred_on(jobs: LiveJobStore, clock: _Clock, input_job: Job) -> Job:
+    """A derived build's job, claimed and deferred on `input_job`."""
+    parent, _ = _create(jobs, inline=False, mode=rebuild_mode("cv_" + "9" * 32))
+    claimed = jobs.claim(parent.id, submission_count=0)
+    assert claimed is not None
+    deferred = jobs.defer(parent.id, attempt=claimed.attempt_count, waiting_on=input_job.id)
+    assert deferred is not None and deferred.dispatched_at is None
+    return deferred
+
+
+def test_a_claim_keeps_waiting_on_and_recording_the_inputs_clears_it(jobs, clock):
+    child, _ = _create(jobs, inline=True)
+    deferred = _deferred_on(jobs, clock, child)
+
+    resumed = jobs.claim(deferred.id, submission_count=deferred.submission_count)
+    assert resumed is not None and resumed.waiting_on == child.id
+    recorded = jobs.record_inputs(deferred.id, attempt=resumed.attempt_count, inputs={"a": "b"})
+    assert recorded is not None and recorded.waiting_on is None
+
+
+def test_a_settle_that_fails_a_job_dispatches_its_waiters(jobs, clock):
+    """A job lapses at its attempt cap and a read's settle fails it: the job waiting on it is
+    dispatched then, as the job's own runner would have on its finish."""
+    tasks = FakeTaskClient()
+    child, _ = _create(jobs, inline=True)
+    deferred = _deferred_on(jobs, clock, child)
+    current = jobs.get(child.id)
+    assert current is not None
+    for _ in range(2):
+        _lapse(clock, current)
+        current = _recover(current, jobs=jobs, tasks=tasks)
+        assert current.status == "queued"
+        current = jobs.claim(current.id, submission_count=current.submission_count)
+        assert current is not None
+    assert [job_id for job_id, _ in tasks.enqueued] == [child.id, child.id]
+
+    _lapse(clock, current)
+    failed = _recover(current, jobs=jobs, tasks=tasks)
+
+    assert (failed.status, failed.problem) == ("failed", BUILD_INTERRUPTED)
+    assert tasks.enqueued[2:] == [(deferred.id, deferred.submission_count)]
+    woken = jobs.get(deferred.id)
+    assert woken is not None and woken.dispatched_at is not None

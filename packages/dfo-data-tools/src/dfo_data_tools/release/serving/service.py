@@ -72,6 +72,7 @@ from __future__ import annotations
 import concurrent.futures
 import contextvars
 import ctypes
+import dataclasses
 import functools
 import hashlib
 import json
@@ -106,9 +107,10 @@ from dfo_data_tools.platform.telemetry.request_metrics import INSTANCE_ID
 from dfo_data_tools.release.format import (
     LoadedRelease,
     Manifest,
+    Pointer,
     ReleaseFormatError,
     open_release,
-    read_pointer,
+    read_activated_pointer,
 )
 from dfo_data_tools.release.serving.origin import ReleaseOrigin, origin_view_build
 from dfo_data_tools.release.serving.views import (
@@ -364,6 +366,11 @@ class Release:
     same key takes this release's view."""
     unkeyed: tuple[str, ...] = field(default=(), repr=False)
     """The views built with no key (`ViewReuse.unkeyed`), which `inputs` leaves out."""
+    activation: int | None = None
+    """The storage epoch of the pointer the service read when it bound this release
+    (`dfo_data_tools.release.format.read_activated_pointer`), `None` for a release built outside
+    a service. A later move of the pointer has a higher one, a hold to an older release
+    included, so it orders the releases a process served by when the pointer named them."""
 
     @property
     def served(self) -> bool:
@@ -445,6 +452,20 @@ class Release:
         if not revisions.keys() >= set(members):
             return self.imported_data
         return source_revision(view_inputs=self._view_inputs, members=members, revisions=revisions)
+
+
+_COMPUTED = frozenset({"content_key", "imported_data", "source_revisions", "_view_inputs"})
+"""The `Release` values computed once from its parts and views, which a reactivated release
+(`ReleaseService._reactivated`) takes over."""
+
+
+def _read_pointer(uri: str) -> tuple[Pointer, int]:
+    """The pointer under `uri` with its activation. Raises `FileNotFoundError` when none is
+    published."""
+    read = read_activated_pointer(uri)
+    if read is None:
+        raise FileNotFoundError(f"no release pointer under {uri!r}")
+    return read
 
 
 class LocalFiles:
@@ -561,11 +582,12 @@ class ReleaseService:
         # Written and read under the load lock.
         self._refused: _Refusal | None = None
         # `snapshot()` reads this reference lock-free. The GIL makes its assignment atomic.
-        loaded = self._load(release_id=None)
+        pointer, activation = _read_pointer(uri)
+        loaded = self._load(release_id=pointer.release_id)
         build_ms: dict[str, float] = {}
         wall_started, cpu_started = time.monotonic(), time.process_time()
         thread_cpu_started = time.thread_time()
-        release, _ = self._release(loaded, build_ms=build_ms, served=None)
+        release, _ = self._release(loaded, build_ms=build_ms, served=None, activation=activation)
         build_seconds = time.monotonic() - wall_started
         build_cpu_seconds = time.process_time() - cpu_started
         build_thread_cpu_seconds = time.thread_time() - thread_cpu_started
@@ -592,8 +614,9 @@ class ReleaseService:
         return self._served.release
 
     def serves(self, release: Release) -> bool:
-        """Whether `release` is the served release, without starting a recheck."""
-        return self._served.release is release
+        """Whether `release` is the served release, or the same mapped release under an
+        earlier activation (`_reactivated`), without starting a recheck."""
+        return self._served.release.loaded is release.loaded
 
     def register_swap_guard(
         self, guard: Callable[[], AbstractContextManager[object]]
@@ -673,7 +696,12 @@ class ReleaseService:
         return loaded
 
     def _release(
-        self, loaded: LoadedRelease, *, build_ms: dict[str, float], served: Release | None
+        self,
+        loaded: LoadedRelease,
+        *,
+        build_ms: dict[str, float],
+        served: Release | None,
+        activation: int,
     ) -> tuple[Release, ViewReuse]:
         """`loaded` with its views, with its files until the release dies, and the
         `ViewReuse` that names the views it took from `served` and those it built for want of
@@ -697,9 +725,22 @@ class ReleaseService:
             service=self,
             inputs=reuse.inputs,
             unkeyed=tuple(reuse.unkeyed),
+            activation=activation,
         )
         weakref.finalize(release, self._files.drop, names)
         return release, reuse
+
+    def _reactivated(self, served: Release, activation: int) -> Release:
+        """`served` under the later `activation` of a pointer that names it again: a move back
+        to it, or a replica that missed the moves between. It shares the mapped parts, views
+        and computed keys, and keeps the files for its lifetime."""
+        release = dataclasses.replace(served, activation=activation)
+        vars(release).update(
+            {name: value for name, value in vars(served).items() if name in _COMPUTED}
+        )
+        self._files.hold(served.loaded.file_names)
+        weakref.finalize(release, self._files.drop, served.loaded.file_names)
+        return release
 
     def _maybe_start_recheck(self) -> None:
         if self._recheck_seconds <= 0:
@@ -732,11 +773,11 @@ class ReleaseService:
             with self._load_lock:
                 served = self._served.release
                 replaced = served.release_id
-                pointer = read_pointer(self._uri)
-                if pointer is None:
-                    raise FileNotFoundError(f"no release pointer under {self._uri!r}")
+                pointer, activation = _read_pointer(self._uri)
                 pointer_id = pointer.release_id
                 if pointer_id == replaced:
+                    if served.activation is None or activation > served.activation:
+                        served = self._reactivated(served, activation)
                     self._served = _Served(release=served, checked_at=self._clock())
                     return
                 refused = self._refused
@@ -770,7 +811,9 @@ class ReleaseService:
                     build_ms: dict[str, float] = {}
                     # The views build inside the guards, so they are never resident beside a
                     # frame.
-                    release, reuse = self._release(loaded, build_ms=build_ms, served=served)
+                    release, reuse = self._release(
+                        loaded, build_ms=build_ms, served=served, activation=activation
+                    )
                     del served
                     for prepare, name in zip(preparers, callback_names(preparers), strict=True):
                         with _timed(f"before_serve:{name}", build_ms):

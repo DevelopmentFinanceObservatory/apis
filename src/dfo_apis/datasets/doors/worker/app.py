@@ -100,9 +100,8 @@ from dfo_apis.datasets.runtime.config import (
 from dfo_apis.datasets.runtime.generation import enter_shared_generation, register_place_scope_memo
 from dfo_apis.datasets.runtime.profile_breadth import open_profile_breadth
 from dfo_apis.datasets.serving.builds.build import BuildServices
-from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
+from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due, dispatch_waiters
 from dfo_apis.datasets.serving.operations.jobs import (
-    INTERNAL_ERROR,
     JOB_ID_PREFIX,
     Job,
     JobKind,
@@ -407,8 +406,8 @@ def build_worker_app(
     `datasets_memory_limit_unknown` line where the limit is unknown.
 
     A task for a `job_` id runs a v2 job: the route claims it through `job_store`
-    (`LiveJobStore.claim`) and runs the entry point `job_runners` names for its kind, under the
-    catalogue and release a v1 run binds, with the run's deps and `build_services`. `job_store`
+    (`LiveJobStore.claim`) with the kinds `job_runners` names, and runs the entry point for its
+    kind, under the catalogue and release a v1 run binds, with the run's deps and `build_services`. `job_store`
     defaults to a `LiveJobStore` on the lifespan's store, and `build_services` to that store,
     the working bucket of the lifespan's artefact store (`LiveArtifactStore.named_objects`) for
     writes, both buckets for reads, the copies to the pinned bucket, and the dispatch of file
@@ -745,10 +744,14 @@ def build_worker_app(
         app.add_middleware(RequestMetricsMiddleware)
 
     async def _run_job(job_id: str, *, submission_count: int) -> JSONResponse:
-        """Claims a v2 job for this delivery and runs its kind's entry point. A delivery that
-        finds the job terminal or moved to a later submission answers 200, so the task stops.
-        One inside another attempt's lease answers 409. An entry point that raises answers
-        500 and leaves its lease to lapse."""
+        """Claims a v2 job of a kind `job_runners` names for this delivery and runs its kind's
+        entry point. A delivery that finds the job terminal or moved to a later submission
+        answers 200, so the task stops, and one that finds it failed, as the claim's settle of
+        a lapsed lease leaves it at its attempt cap, first dispatches the jobs that wait on it
+        (`dispatch_waiters`). One for a job of a kind no entry point runs answers 200
+        `unsupported` and leaves the job as it was: no claim, no attempt, no failure, so an
+        image that runs the kind takes it. One inside another attempt's lease answers 409. An
+        entry point that raises answers 500 and leaves its lease to lapse."""
         nonlocal _build_services
         if _build_services is None and _make_build_services is not None:
             with _lock:
@@ -756,7 +759,7 @@ def build_worker_app(
                     _build_services = _make_build_services()
         if _job_store is None or _build_services is None:
             return JSONResponse({"detail": "no job store or build services"}, status_code=503)
-        job = _job_store.claim(job_id, submission_count=submission_count)
+        job = _job_store.claim(job_id, submission_count=submission_count, kinds=list(job_runners))
         if job is None:
             current = _job_store.get(job_id)
             if current is None:
@@ -764,17 +767,23 @@ def build_worker_app(
             if current.submission_count != submission_count:
                 return JSONResponse({"status": "superseded"}, status_code=200)
             if current.state in ("done", "failed"):
+                if current.state == "failed" and _build_services.dispatch is not None:
+                    dispatch_waiters(
+                        job_id, job_store=_job_store, dispatch=_build_services.dispatch
+                    )
                 return JSONResponse({"status": current.status}, status_code=200)
+            if current.kind not in job_runners:
+                logger.warning(
+                    "Datasets worker: job %r has kind %r, which no entry point here runs; "
+                    "left for an image that runs it",
+                    job_id,
+                    current.kind,
+                )
+                return JSONResponse({"status": "unsupported"}, status_code=200)
             return JSONResponse(
                 {"detail": f"job {job_id!r} is claimed by a live attempt"}, status_code=409
             )
-        runner = job_runners.get(job.kind)
-        if runner is None:
-            logger.error(
-                "Datasets worker: job %r has kind %r, which no entry point runs", job_id, job.kind
-            )
-            _job_store.fail(job_id, attempt=job.attempt_count, problem=INTERNAL_ERROR)
-            return JSONResponse({"status": "failed"}, status_code=200)
+        runner = job_runners[job.kind]
         logger.info(
             "Datasets worker: claimed job %r (kind=%s, dataset=%r), attempt %d",
             job_id,

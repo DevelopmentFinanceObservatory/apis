@@ -77,6 +77,7 @@ def _make_scope(cache: ResponseCache | None, *, deadline: float | None = None) -
         coverage=empty_coverage_snapshot(),
         trailing=False,
         skills_index_incomplete=False,
+        mixer_verified=True,
     )
 
 

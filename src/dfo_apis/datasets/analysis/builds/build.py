@@ -13,11 +13,19 @@ computed.
 The relative periods of the tree count from one latest period over every input, by the rule
 `half1`. The version records that period, the rule, each `growth` start it chose and the lines
 left out (`resolved_periods`), and a rebuild of a recorded version (`rebuild=cv_...`) reads its
-inputs, its period and its starts as recorded. The `cv_` hashes the dataset, the rows, every
-input's `cv_` and the period, rule and starts (`version_id.derived_version_id`).
+inputs, its period and its starts as recorded. A tree with a `growth` start the build chose and
+no relative period, such as a `growth` to a year, records the starts alone (`{"from": ...}`),
+and its facts state those starts alone as its `resolved_periods`. The `cv_` hashes the
+dataset, the rows, every input's `cv_` and the period, rule and starts
+(`version_id.derived_version_id`).
 
-The build writes the canonical Parquet and the CSV (`files.write_version_files`), states facts
-from the frame alone (`derived_facts`), records the sources its inputs' versions recorded, and
+The build registers the names of its files under its `cv_` with its input versions
+(`write_grants.register`), which refuses a withdrawn `cv_` or input before anything is
+uploaded and lets an input's takedown find the names, then writes the canonical Parquet and the
+CSV (`files.write_version_files`), states facts
+from the frame (`derived_facts`), each estimate continuation folded into the entry it continues
+by the continuations the base versions under its inputs recorded (`input_continuations`), as a
+base build's facts fold them, records the sources its inputs' versions recorded, and
 publishes (`publication.publish_version`), which locks the input versions and refuses a version
 one of whose inputs is withdrawn.
 
@@ -31,7 +39,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -57,7 +65,12 @@ from dfo_apis.datasets.analysis.runner.requests import (
     SpecRoot,
 )
 from dfo_apis.datasets.render.reshape import RenderReads, entity_roles, reshape_frame
-from dfo_apis.datasets.serving.builds.build import BuildServices, JobProgress, release_read_time
+from dfo_apis.datasets.serving.builds.build import (
+    BuildServices,
+    JobProgress,
+    release_observation,
+    release_read_time,
+)
 from dfo_apis.datasets.serving.builds.engine_query import DefinitionNotBuildable
 from dfo_apis.datasets.serving.builds.facts import (
     files_facts,
@@ -67,11 +80,16 @@ from dfo_apis.datasets.serving.builds.facts import (
     read_entity_fields,
     series_entries,
 )
-from dfo_apis.datasets.serving.builds.files import CsvEnrichment, write_version_files
+from dfo_apis.datasets.serving.builds.files import (
+    CsvEnrichment,
+    attempt_names,
+    write_version_files,
+)
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
+    fenced_withdrawal,
     publish_version,
     refuse_withdrawn,
 )
@@ -80,12 +98,12 @@ from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
-from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing
+from dfo_apis.stores.artifacts.named import NamedReads, ObjectMissing, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database import v2_versions, write_grants
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.v2_versions import Version, VersionSource
+from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Version, VersionSource
 from dfo_apis.stores.specs.derived import column_name
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
@@ -101,6 +119,10 @@ from dfo_data_tools.materialise.output.formats import (
     read_canonical_frame,
 )
 from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
+from dfo_data_tools.materialise.vocabulary.continued_series import (
+    ContinuedSeries,
+    continued_series_of_trace,
+)
 
 HALF_RULE = "half1"
 
@@ -337,9 +359,11 @@ def build_derived(
     deps: DefinitionDeps,
     services: BuildServices,
     progress: JobProgress | None = None,
+    lost: Mapping[FileFormat, RecordedFile] | None = None,
 ) -> Publication:
     """Build the version of `job.dataset`, whose canonical derived definition is `definition`,
-    over the input `versions`, and publish it, as the module docstring describes.
+    over the input `versions`, and publish it, as the module docstring describes, repairing
+    the row whose files are `lost` (`publication.publish_version`).
 
     Raises:
         DefinitionNotBuildable: A summed root sums nothing.
@@ -379,7 +403,7 @@ def build_derived(
         if growth_from:
             resolved["from"] = dict(sorted(growth_from.items()))
     elif growth_from:
-        raise DefinitionNotBuildable("A growth with no from resolved no latest period.")
+        resolved = {"from": dict(sorted(growth_from.items()))}
 
     def chunks() -> Iterator[Frame]:
         yield frame
@@ -389,33 +413,54 @@ def build_derived(
     version_id = derived_version_id(
         dataset_id=job.dataset, rows_sha256=rows_sha256, inputs=inputs, resolved_periods=resolved
     )
-    observation = v2_versions.Observation(
-        release_read_at=release_read_time(release), read_at=read_at
-    )
+    observation = release_observation(release, read_at=read_at)
+    input_ids = sorted(set(inputs.values()))
     with services.store.transaction() as tx:
-        withdrawn = v2_versions.get_withdrawal(tx, version_id) is not None
+        grant = write_grants.register(
+            tx,
+            version_id,
+            "working",
+            attempt_names(version_id=version_id, job_id=job.id, attempt=job.attempt_count),
+            inputs=input_ids,
+        )
         sources = _input_sources(tx, inputs.values())
-    if withdrawn:
-        if progress is not None:
-            progress.stop()
-        return refuse_withdrawn(
-            services.store,
+        continuing = input_continuations(
+            inputs.values(), read=lambda version: v2_versions.get_version(tx, version)
+        )
+    if isinstance(grant, v2_versions.Withdrawal):
+        return _refuse_withdrawn(
+            services,
             job=job,
-            dataset_id=job.dataset,
             version_id=version_id,
             observation=observation,
             sources=sources,
+            inputs=input_ids,
+            progress=progress,
         )
     fields = read_entity_fields(deps.enrichment, frame_refs(chunks), deadline=deps.deadline)
-    files = write_version_files(
-        chunks,
-        version_id=version_id,
-        job_id=job.id,
-        attempt=job.attempt_count,
-        objects=services.objects,
-        enrichment=CsvEnrichment(fields=fields, code_index=deps.code_index),
-        progress=progress,
-    )
+    try:
+        files = write_version_files(
+            chunks,
+            version_id=version_id,
+            job_id=job.id,
+            attempt=job.attempt_count,
+            objects=services.objects,
+            grant=grant,
+            enrichment=CsvEnrichment(fields=fields, code_index=deps.code_index),
+            progress=progress,
+        )
+    except ObjectNameTaken:
+        if fenced_withdrawal(services.store, version_id, inputs=input_ids) is None:
+            raise
+        return _refuse_withdrawn(
+            services,
+            job=job,
+            version_id=version_id,
+            observation=observation,
+            sources=sources,
+            inputs=input_ids,
+            progress=progress,
+        )
     facts = derived_facts(
         chunks,
         rows_sha256=rows_sha256,
@@ -424,6 +469,7 @@ def build_derived(
         release=release.release_id,
         resolved=resolved,
         inputs=inputs,
+        continuing=continuing,
     )
     built = BuiltVersion(
         dataset_id=job.dataset,
@@ -431,6 +477,7 @@ def build_derived(
         read_at=read_at,
         release=release.release_id,
         release_read_at=release_read_time(release),
+        activation=release.activation,
         files=files,
         facts=facts,
         sources=sources,
@@ -446,7 +493,9 @@ def build_derived(
         services.store,
         job=job,
         built=built,
-        serving=ServingRelease(read_at=release_read_time(served), revision=served.source_revision),
+        serving=ServingRelease.of(served),
+        copies=services.copies,
+        lost=lost,
     )
 
 
@@ -496,6 +545,31 @@ def _left_out(
     ]
 
 
+def _refuse_withdrawn(
+    services: BuildServices,
+    *,
+    job: Job,
+    version_id: str,
+    observation: v2_versions.Observation,
+    sources: tuple[VersionSource, ...],
+    inputs: Sequence[str],
+    progress: JobProgress | None,
+) -> Publication:
+    """Refuse the build of `version_id`, withdrawn itself or through one of `inputs`, before
+    it uploads anything more (`publication.refuse_withdrawn`)."""
+    if progress is not None:
+        progress.stop()
+    return refuse_withdrawn(
+        services.store,
+        job=job,
+        dataset_id=job.dataset,
+        version_id=version_id,
+        observation=observation,
+        sources=sources,
+        inputs=inputs,
+    )
+
+
 def _input_sources(tx: Transaction, version_ids: Iterator[str] | Any) -> tuple[VersionSource, ...]:
     """Every source the input versions recorded, once, sorted by source."""
     found: dict[str, VersionSource] = {}
@@ -503,6 +577,31 @@ def _input_sources(tx: Transaction, version_ids: Iterator[str] | Any) -> tuple[V
         for source in v2_versions.version_sources(tx, version_id):
             found.setdefault(source.source, source)
     return tuple(found[name] for name in sorted(found))
+
+
+def input_continuations(
+    version_ids: Iterable[str], *, read: Callable[[str], Version | None]
+) -> tuple[ContinuedSeries, ...]:
+    """The continuations the base versions under `version_ids` recorded, each once, in input
+    order: a version with a manifest by its trace (`continued_series_of_trace`), a derived one by
+    the versions it read, each read with `read`. A version with no row adds none."""
+    found: dict[ContinuedSeries, None] = {}
+    pending, seen = list(version_ids), set[str]()
+    while pending:
+        version_id = pending.pop(0)
+        if version_id in seen:
+            continue
+        seen.add(version_id)
+        version = read(version_id)
+        if version is None:
+            continue
+        if version.manifest is not None:
+            trace = version.manifest.get("trace")
+            if isinstance(trace, Mapping):
+                found.update(dict.fromkeys(continued_series_of_trace(trace)))
+        else:
+            pending.extend(version.inputs[name] for name in sorted(version.inputs))
+    return tuple(found)
 
 
 def derived_facts(
@@ -514,16 +613,22 @@ def derived_facts(
     release: str,
     resolved: Mapping[str, Any] | None,
     inputs: Mapping[str, str],
+    continuing: Sequence[ContinuedSeries] = (),
 ) -> dict[str, object]:
-    """The facts of a derived version, read from its frame: rows, each line's first, latest,
-    lowest and highest values, the span of its periods, the preview, the files, the inputs and the resolved periods."""
-    statistics = SeriesStatisticsSink(continuing=())
+    """The facts of a derived version, read from its frame. They state the rows, the first,
+    latest, lowest and highest values of every line, and the span of its periods. They state
+    the preview, the files, the inputs and the resolved periods, with every `growth` start the
+    build chose. A row `continuing` admits folds into the `series` entry it continues and into
+    `series_total` (`facts.folded_series`)."""
+    statistics = SeriesStatisticsSink(continuing=continuing)
     rows = 0
     for chunk in chunks():
         rows += chunk.table.num_rows
         statistics.write(compute_series_statistics_table(chunk))
     finished = statistics.finish()
-    series = series_entries(finished.data, fields=fields, price_basis=lambda _: None)
+    series = series_entries(
+        finished.data, fields=fields, price_basis=lambda _: None, continuing=continuing
+    )
     span = finished.figures.span
     facts: dict[str, object] = {
         "release": release,
@@ -542,7 +647,7 @@ def derived_facts(
     }
     if resolved is not None:
         facts["resolved_periods"] = {
-            key: resolved[key] for key in ("period", "rule", "left_out") if key in resolved
+            key: resolved[key] for key in ("period", "rule", "left_out", "from") if key in resolved
         }
     return facts
 
@@ -563,6 +668,7 @@ __all__ = [
     "derived_definition",
     "derived_facts",
     "half_start",
+    "input_continuations",
     "input_lines",
     "read_version_frame",
 ]

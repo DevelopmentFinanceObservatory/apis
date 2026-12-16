@@ -3,7 +3,9 @@
 import unicodedata
 from collections.abc import Callable
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import date
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -13,6 +15,16 @@ membership_day: ContextVar[Callable[[], date] | None] = ContextVar("membership_d
 
 # Absolute monotonic limit shared by the publishing task, child writes and DB workers.
 memo_deadline: ContextVar[float] = ContextVar("memo_deadline", default=float("inf"))
+
+
+@dataclass(frozen=True)
+class MemoRow:
+    """One encoded answer or extraction in a single question's publication."""
+
+    key: str
+    payload: bytes
+    datasets: tuple[str, ...]
+    kind: Literal["answer", "extraction"]
 
 
 class _Settings(BaseSettings):

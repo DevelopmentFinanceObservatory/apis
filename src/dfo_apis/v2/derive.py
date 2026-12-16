@@ -11,8 +11,8 @@ in this order:
    (`known.resolve_dataset`): an old id the id map has is replaced by its identity version 2
    id, an `ops_` id the map does not have answers `404 not_found`, an unknown id `404
    dataset_unknown` and a quarantined one `409 identity_quarantined`. The version of a fixed
-   input must have a row of that dataset. A `cv_` the id map has as `pinned_cv` is replaced by
-   the kept version and its dataset. Any other answers `404 dataset_unknown` at the
+   input must have a row of that dataset. An old `cv_` the pinned map maps under the input's
+   dataset (`pinned_map.pinned_version_under`) is replaced by the kept version and its dataset. Any other answers `404 dataset_unknown` at the
    input's `version`. A dataset known only by the definition row an answer stored
    (`known.Defined`) is promoted into the registry (`builds.promote_definition`) once every
    check has passed, since the stored derive names it for good.
@@ -28,12 +28,12 @@ in this order:
    - an `aggregate` by a role at a level over anything but an input that is a base dataset,
      by a role with no code hierarchy whose codes add up to their ancestors (`level_axes` of
      the code index's declarations), or by an `operation` other than `sum`:
-     `rollup_not_summable`;
+     `rollup_not_summable`.
    - a `growth` over a span of periods (a `growth`, or a `rank` over `{"last": n}` with n of 2
-     or more, through any `filter`), or a period counted from the latest period over one:
-     `derived_input_unusable`;
+     or more, through any `filter`), and a `rank` over a span at any period but `latest`, since
+     it ranks each line by its one whole span: `derived_input_unusable`.
    - an `aggregate` by, a `join` by or a `filter` on a column its input lacks, and a
-     `compare` whose sides have different key columns: `role_ambiguous`;
+     `compare` whose sides have different key columns: `role_ambiguous`.
    - a `share` by a column its input lacks: `share_of_key_unknown`.
 
    A `share` by `by` states how it matches `of` (`match`): `keyed` when `of` has the `by`
@@ -63,7 +63,7 @@ from pydantic import ValidationError
 from dfo_apis.datasets.analysis.builds import lines as line_rules
 from dfo_apis.datasets.analysis.builds.lines import PERIOD, VALUE, Lines
 from dfo_apis.datasets.analysis.runner.requests import DEFAULT_MAX_NODES
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.specs.derived import DERIVED, column_name
 from dfo_apis.stores.specs.runtime import enabled_rules
@@ -271,7 +271,8 @@ def _fixed_version(
     tx: Transaction, *, dataset_id: str, version_id: str, pointer: str
 ) -> tuple[str, str]:
     """The dataset and version a fixed input names: `version_id` when it has a row of
-    `dataset_id`, else the version the id map keeps for it, with that version's dataset.
+    `dataset_id`, else the version the pinned map keeps for it under `dataset_id`, with that
+    version's dataset.
 
     Raises:
         ProblemError: at `pointer`, the `410` of a withdrawn or replaced version
@@ -284,8 +285,8 @@ def _fixed_version(
     version = v2_versions.get_version(tx, version_id)
     if version is not None and version.dataset_id == dataset_id:
         return dataset_id, version_id
-    mapping = v2_versions.get_id_mapping(tx, version_id)
-    kept = None if mapping is None else v2_versions.get_version(tx, mapping.new_id)
+    mapping = pinned_map.pinned_version_under(tx, dataset_id, version_id)
+    kept = None if mapping is None else v2_versions.get_version(tx, mapping.new_version)
     if kept is not None:
         return kept.dataset_id, kept.version_id
     raise ProblemError(
@@ -426,16 +427,26 @@ def _check_lines(
 
 
 def _check_periods(step: Mapping[str, Any], source: Lines, *, at: str) -> None:
-    """Refuse a `growth` over a span of periods, a period counted from the latest period over
-    one, and a `growth` whose `from` is not before its `to`."""
-    if source.kind == "span" and (step["op"] == "growth" or line_rules.relative_periods(step)):
+    """Refuse a `growth` over a span of periods, a `rank` over one at any period but `latest`,
+    and a `growth` whose `from` is not before its `to`. A `rank` over a span ranks each line by
+    its one whole span, which `latest`, the default, names."""
+    if source.kind == "span" and step["op"] == "growth":
         raise ProblemError(
             "derived_input_unusable",
             detail=(
-                f"{step['input']} labels each line with one span of periods, so a "
-                f"{step['op']} over it has no period to read."
+                f"{step['input']} labels each line with one span of periods, so a growth "
+                "over it has no period to read."
             ),
             pointer=f"{at}/input",
+        )
+    if source.kind == "span" and step["period"] != "latest":
+        raise ProblemError(
+            "derived_input_unusable",
+            detail=(
+                f"{step['input']} labels each line with one span of periods, so a rank over "
+                "it ranks each whole span and states no period."
+            ),
+            pointer=f"{at}/period",
         )
     if step["op"] != "growth":
         return
