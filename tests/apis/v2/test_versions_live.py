@@ -10,7 +10,6 @@ import json
 import logging
 import os
 import threading
-import time
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
@@ -34,7 +33,7 @@ from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job
 from dfo_apis.datasets.identities.adapter import SpecNotExportable
 from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.serving.builds import later_files, writer_deadline
+from dfo_apis.datasets.serving.builds import later_files
 from dfo_apis.datasets.serving.builds.build import BuildServices, release_read_time
 from dfo_apis.datasets.serving.builds.engine_query import (
     DefinitionNotBuildable,
@@ -111,7 +110,7 @@ class _Files:
 
     def __init__(self, objects: DirectoryObjects) -> None:
         self.objects = objects
-        self.pinned = DirectoryObjects(objects.root.parent / "pinned")
+        self.pinned = DirectoryObjects(objects.root.parent / "pinned", tier="pinned")
 
     def _root(self, tier: StorageTier) -> Path:
         return (self.pinned if tier is StorageTier.pinned else self.objects).root
@@ -354,27 +353,6 @@ def test_an_inline_build_answers_201_then_the_stored_version_200(store, tmp_path
     assert stored.headers["content-location"] == f"/v2/datasets/{rig.dataset}/versions/{cv}"
     assert stored.json() == facts
     assert _sql("SELECT count(*) FROM datasets.operation WHERE kind = 'build'") == [(1,)]
-
-
-def test_an_inline_build_past_its_work_deadline_uploads_nothing(store, tmp_path, monkeypatch):
-    rig = _rig(store, tmp_path)
-    started: list[float] = []
-
-    def now() -> float:
-        # The deadline is counted from the real clock, so the reads run inside it, and every
-        # later check finds it past.
-        started.append(time.monotonic())
-        return started[0] + (0 if len(started) == 1 else builds.INLINE_BUILD_SECONDS)
-
-    monkeypatch.setattr(writer_deadline, "_now", now)
-
-    response = rig.post()
-
-    [(job_id,)] = _sql("SELECT id FROM datasets.operation WHERE kind = 'build'")
-    job = rig.client.get(f"/v2/jobs/{job_id}").json()
-    assert (response.json()["code"], job["status"]) == ("internal_error", "failed")
-    assert rig.files.objects.names() == []
-    assert _sql("SELECT count(*) FROM datasets.v2_version") == [(0,)]
 
 
 def _last_used(dataset_id: str):

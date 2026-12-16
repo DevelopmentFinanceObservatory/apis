@@ -277,7 +277,6 @@ def reconcile_withdrawn(
                     tx,
                     version_id=row.version_id,
                     withdrawn_at=row.withdrawn_at,
-                    writer_deadline=WRITER_DEADLINE,
                     listed_at=listed_at,
                     verified_by=verified_by,
                 )

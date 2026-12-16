@@ -8,11 +8,13 @@ as `read_at`. Under one ledger reservation of the build's charge (`build_charge`
 build charge, or a party-totals cut's price by its estimated rows), every step that reads the
 frame runs in `_build_version`: it materialises the definition, cuts the group totals out of a
 definition that leaves party totals out (`without_party_totals`), mints the `cv_` from the
-dataset id and the canonical rows (`version_id.base_version_id`), stops at a withdrawn `cv_`
-before it uploads anything, reads the graph fields of every node the frame names once
+dataset id and the canonical rows (`version_id.base_version_id`), registers the names its
+files take (`write_grants.register`), which stops at a withdrawn `cv_` before it uploads
+anything, reads the graph fields of every node the frame names once
 (`_read_labels`), which the CSV's enrichment columns, the codebook and the facts all read, and
 whose failure fails the attempt retryable, writes the attempt's files
-(`files.write_version_files`), takes the preview rows, describes
+(`files.write_version_files`), where a name a takedown's tombstone took stops the build as
+withdrawn (`publication.fenced_withdrawal`), takes the preview rows, describes
 the build as v1 describes a version (`facts.describe_build`) and computes the version's facts
 (`facts.version_facts`). It returns a `BuiltVersion`, which has no frame, so the frame is
 freed before the reservation's bytes go back to the ledger. Publication then runs on that
@@ -84,10 +86,15 @@ from dfo_apis.datasets.serving.builds.facts import (
     preview_rows,
     version_facts,
 )
-from dfo_apis.datasets.serving.builds.files import CsvEnrichment, write_version_files
+from dfo_apis.datasets.serving.builds.files import (
+    CsvEnrichment,
+    attempt_names,
+    write_version_files,
+)
 from dfo_apis.datasets.serving.builds.publication import (
     BuiltVersion,
     Publication,
+    fenced_withdrawal,
     publish_version,
     refuse_withdrawn,
 )
@@ -102,9 +109,9 @@ from dfo_apis.datasets.serving.reads.persisted_responses import (
 from dfo_apis.datasets.serving.reads.serve import materialise_definition
 from dfo_apis.datasets.versions.manifests.coverage import year_members
 from dfo_apis.datasets.wire.models.manifest import PartyTotalsLeftOutModel
-from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, NamedReads
+from dfo_apis.stores.artifacts.named import NamedCopies, NamedObjects, NamedReads, ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
-from dfo_apis.stores.database import v2_versions
+from dfo_apis.stores.database import v2_versions, write_grants
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
@@ -315,6 +322,7 @@ def build_and_publish(
                 release_read_at=release_read_time(release), read_at=read_at
             ),
             sources=built.sources,
+            inputs=list(_recorded_inputs(job).values()),
         )
     # Read after the last heartbeat, so a release that flips while it writes reaches the
     # publication's revision comparison.
@@ -394,21 +402,35 @@ def _build_version(
         progress.raise_if_cancelled()
     version_id = base_version_id(dataset_id=job.dataset, rows_sha256=result.frame_sha256)
     sources = version_sources(result.dependencies, release=release)
+    inputs = sorted(set(_recorded_inputs(job).values()))
     # A withdrawn cv_ is refused before its bytes reach the bucket again.
     with services.store.transaction() as tx:
-        if v2_versions.get_withdrawal(tx, version_id) is not None:
-            return _Withdrawn(version_id=version_id, sources=sources)
+        grant = write_grants.register(
+            tx,
+            version_id,
+            "working",
+            attempt_names(version_id=version_id, job_id=job.id, attempt=job.attempt_count),
+            inputs=inputs,
+        )
+    if isinstance(grant, v2_versions.Withdrawal):
+        return _Withdrawn(version_id=version_id, sources=sources)
     left_out_refs = _left_out_refs(left_out or ())
     fields = _read_labels(deps, [*frame_refs(result.frame_chunks), *left_out_refs])
-    files = write_version_files(
-        result.frame_chunks,
-        version_id=version_id,
-        job_id=job.id,
-        attempt=job.attempt_count,
-        objects=services.objects,
-        enrichment=CsvEnrichment(fields=fields, code_index=deps.code_index),
-        progress=progress,
-    )
+    try:
+        files = write_version_files(
+            result.frame_chunks,
+            version_id=version_id,
+            job_id=job.id,
+            attempt=job.attempt_count,
+            objects=services.objects,
+            grant=grant,
+            enrichment=CsvEnrichment(fields=fields, code_index=deps.code_index),
+            progress=progress,
+        )
+    except ObjectNameTaken:
+        if fenced_withdrawal(services.store, version_id, inputs=inputs) is None:
+            raise
+        return _Withdrawn(version_id=version_id, sources=sources)
     preview = preview_rows(result.frame_chunks)
     years = year_members(result, requests=requests, index=snapshot.index)
     if progress is not None:

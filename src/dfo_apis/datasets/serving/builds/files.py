@@ -1,7 +1,8 @@
 """The files a v2 build writes: the canonical Parquet, the CSV of the same rows and the
 codebook a bundle reads.
 
-Each attempt writes under `{cv}/{job_id}.{attempt}/`, create-only (`NamedObjects.create`), so
+Each attempt writes under `{cv}/{job_id}.{attempt}/`, create-only (`NamedObjects.create`), the
+names `attempt_names` gives, which the build registers first (`write_grants.register`), so
 no attempt overwrites another's bytes and a losing attempt's objects are orphans the working
 bucket's lifecycle rule removes. The canonical Parquet is the frame as v1 stores its canonical
 frame (`formats.write_canonical_frame`): one column per axis, node ids and codes, no label
@@ -37,6 +38,7 @@ from dfo_frame_grammar import VALUE_COLUMN, Frame
 
 from dfo_apis.stores.artifacts.named import NamedObjects
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile
+from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.download.bundle import CodeEntry
 from dfo_data_tools.materialise.download.bundle_columns import TableScan, bundle_codes
@@ -190,6 +192,12 @@ def attempt_prefix(*, version_id: str, job_id: str, attempt: int) -> str:
     return f"{version_id}/{job_id}.{attempt}/"
 
 
+def attempt_names(*, version_id: str, job_id: str, attempt: int) -> tuple[str, ...]:
+    """The object names `write_version_files` writes for one build attempt."""
+    prefix = attempt_prefix(version_id=version_id, job_id=job_id, attempt=attempt)
+    return tuple(prefix + name for name in (PARQUET_FILE, CSV_FILE, CODES_FILE))
+
+
 def kept_prefix(version_id: str) -> str:
     """The object-name prefix of the files `admin migrate-pins` writes for a version."""
     return f"{version_id}/{KEPT_DIRECTORY}/"
@@ -252,30 +260,32 @@ def write_version_files(
     job_id: str,
     attempt: int,
     objects: NamedObjects,
+    grant: WriteGrant,
     enrichment: CsvEnrichment,
     progress: RowProgress | None = None,
 ) -> Mapping[FileFormat, RecordedFile]:
     """Write the canonical Parquet, the CSV with its enrichment columns (`enriched_chunks`)
     and the codebook (`codebook`) of the frame `frame_chunks` yields, under the attempt's
-    prefix, and return each file's object name, size and SHA-256. A cancelled `progress` stops
-    the writes between files (`MaterialisationCancelled`)."""
+    prefix, through `grant`, which registered `attempt_names`, and return each file's object
+    name, size and SHA-256. A cancelled `progress` stops the writes between files
+    (`MaterialisationCancelled`)."""
     prefix = attempt_prefix(version_id=version_id, job_id=job_id, attempt=attempt)
     files: dict[FileFormat, RecordedFile] = {}
     name = prefix + PARQUET_FILE
-    with objects.create(name, content_type=MEDIA_TYPES["parquet"]) as sink:
+    with objects.create(name, grant=grant, content_type=MEDIA_TYPES["parquet"]) as sink:
         written = _write_parquet(frame_chunks(), sink)
     files["parquet"] = _recorded(name, written)
     if progress is not None:
         progress.raise_if_cancelled()
     name = prefix + CSV_FILE
-    with objects.create(name, content_type=MEDIA_TYPES["csv"]) as sink:
+    with objects.create(name, grant=grant, content_type=MEDIA_TYPES["csv"]) as sink:
         written = _write_csv(frame_chunks(), enrichment, sink)
     files["csv"] = _recorded(name, written)
     if progress is not None:
         progress.raise_if_cancelled()
     data = codebook(frame_chunks(), enrichment.fields)
     name = prefix + CODES_FILE
-    with objects.create(name, content_type=MEDIA_TYPES["codes"]) as sink:
+    with objects.create(name, grant=grant, content_type=MEDIA_TYPES["codes"]) as sink:
         sink.write(data)
     files["codes"] = recorded_file(name, data)
     return files
@@ -300,6 +310,7 @@ __all__ = [
     "PARQUET_FILE",
     "Codebook",
     "CsvEnrichment",
+    "attempt_names",
     "attempt_prefix",
     "codebook",
     "csv_column_types",

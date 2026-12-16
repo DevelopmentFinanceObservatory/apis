@@ -70,6 +70,7 @@ from tests.apis.datasets.serving.builds._support import (
     DirectoryCopies,
     DirectoryObjects,
     NoV1Artifacts,
+    grant_for,
 )
 from tests.apis.datasets.serving.builds.test_build_live import _built, _claimed
 from tests.apis.presentation.shares.test_share_data_door import (
@@ -154,7 +155,9 @@ class World:
         data = version_id.encode()
         name = f"{version_id}/job.1/data.csv"
         if not (self.working.root / name).exists():
-            with self.working.create(name, content_type="text/csv") as sink:
+            with self.working.create(
+                name, grant=grant_for(self.working, name), content_type="text/csv"
+            ) as sink:
                 sink.write(data)
         read_at = _T0 + timedelta(minutes=minutes)
         outcome = publish_version(
