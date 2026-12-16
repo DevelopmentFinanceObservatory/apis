@@ -9,12 +9,14 @@ import json
 import os
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any, NamedTuple
 
 import pytest
 
 from dfo_apis.datasets.analysis.builds.build import StoredVersions, input_lines
 from dfo_apis.datasets.analysis.builds.ops_proof import OpsProver
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
+from dfo_apis.datasets.analysis.recipes.forms import FROZEN_MARK
 from dfo_apis.datasets.analysis.runner.answers import evaluation_recipe
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.identities.import_v1 import Reference
@@ -331,10 +333,25 @@ def _ops_rehearsal(tmp_path: Path, outcomes: dict[str, dict[str, str]]) -> tuple
 _OPS_OF: dict[str, str] = {}
 
 
-@_live
-def test_a_recipe_the_runner_wrote_is_proven_loaded_and_its_ops_id_answers_308(
-    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
-):
+class _Proved(NamedTuple):
+    rig: Any
+    prover: OpsProver
+    ops_id: str
+    ocv: str
+    derived_id: str
+    head: str
+    body: dict[str, Any]
+    normal_form_hash: str
+
+
+def _proved(
+    store: LiveDatasetStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> _Proved:
+    """A rank over a built base that the analysis runner computed and recorded, as the stored
+    recipe of one `ops_` frame, and the prover over the base's release."""
     rig = _rig(store, tmp_path)
     _enable_v2_identity(monkeypatch, request)
     rules = identity_runtime.enabled_rules()
@@ -376,6 +393,7 @@ def test_a_recipe_the_runner_wrote_is_proven_loaded_and_its_ops_id_answers_308(
     frame = computed.evaluation.tree["frame"]
     ops_id, ocv = frame["spec_id"], frame["content_version"]
     _OPS_OF["recipe"] = ops_id
+    _OPS_OF["sibling"] = ops_id
     _sql(
         "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
         "schema_version, immutable_body, recorded_at, prepared_at, definition, coverage, "
@@ -395,17 +413,50 @@ def test_a_recipe_the_runner_wrote_is_proven_loaded_and_its_ops_id_answers_308(
     )
 
     prover = OpsProver(store=store, source=source, release=release, rules=rules)
+    body = recipe.stored_body()
+    return _Proved(rig, prover, ops_id, ocv, derived_id, head, body, recipe.normal_form_hash)
+
+
+def _store_recipe(proved: _Proved, *, content_version: str, body: dict[str, Any]) -> None:
+    """Store another recipe of `proved.ops_id`'s frames, at `content_version`, sharing the
+    normal form of the first."""
+    replay_key = "rpk_" + hashlib.sha256(content_version.encode()).hexdigest()[:32]
+    _sql(
+        "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
+        "schema_version, immutable_body, recorded_at, prepared_at, definition, coverage, "
+        "citation, trace, warnings) VALUES (%s, 'spec', %s, 1, '{}', now(), now(), '{}', '{}', "
+        "'{}', '{}', '[]')",
+        proved.ops_id,
+        content_version,
+    )
+    _sql(
+        "INSERT INTO datasets.frame_recipe (subject_id, content_version, normal_form_hash, "
+        "replay_key, recipe, recorded_at) VALUES (%s, %s, %s, %s, %s::jsonb, now())",
+        proved.ops_id,
+        content_version,
+        proved.normal_form_hash,
+        replay_key,
+        json.dumps(body),
+    )
+
+
+@_live
+def test_a_recipe_the_runner_wrote_is_proven_loaded_and_its_ops_id_answers_308(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    proved = _proved(store, tmp_path, monkeypatch, request)
+    rig, ops_id, derived_id = proved.rig, proved.ops_id, proved.derived_id
     reference = Reference(key="recipe", spec_id=ops_id, definition=None)
-    outcomes = prove_ops(prover, [reference])
+    outcomes = prove_ops(proved.prover, [reference])
 
     assert outcomes == {
         "recipe": {"status": "publishable", "support": "rows_equal", "candidate": derived_id}
     }
-    [(proved, input_versions)] = _sql(
+    [(target, input_versions)] = _sql(
         "SELECT dataset_id, input_versions FROM datasets.ops_proof WHERE normal_form_hash = %s",
-        recipe.normal_form_hash,
+        proved.normal_form_hash,
     )
-    assert (proved, input_versions) == (derived_id, {"in0": head})
+    assert (target, input_versions) == (derived_id, {"in0": proved.head})
 
     loaded = upkeep.load_id_map(store, upkeep.read_rehearsal(*_ops_rehearsal(tmp_path, outcomes)))
 
@@ -414,3 +465,64 @@ def test_a_recipe_the_runner_wrote_is_proven_loaded_and_its_ops_id_answers_308(
     moved = rig.client.get(f"/v2/datasets/{ops_id}")
     assert moved.status_code == 308, moved.text
     assert moved.headers["location"] == f"/v2/datasets/{derived_id}"
+
+
+@_live
+def test_a_frozen_recipe_of_a_proven_normal_form_keeps_its_ops_id_unmapped(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    proved = _proved(store, tmp_path, monkeypatch, request)
+    reference = Reference(key="sibling", spec_id=proved.ops_id, definition=None)
+    outcomes = prove_ops(proved.prover, [reference])
+    assert outcomes["sibling"]["status"] == "publishable"
+    # A second frame of the id, its recipe accepted as never replaying, shares the proven
+    # normal form.
+    _store_recipe(
+        proved,
+        content_version="ocv_" + "9" * 32,
+        body={**proved.body, FROZEN_MARK: "never replays"},
+    )
+    rerun = OpsProver(
+        store=store,
+        source=proved.prover.source,
+        release=proved.prover.release,
+        rules=proved.prover.rules,
+    )
+
+    assert prove_ops(rerun, [reference]) == {
+        "sibling": {"status": "held", "reason": "not_replayable"}
+    }
+    loaded = upkeep.load_id_map(store, upkeep.read_rehearsal(*_ops_rehearsal(tmp_path, outcomes)))
+
+    assert (loaded.loaded, loaded.unproven) == (0, 1)
+    assert _mappings() == []
+
+
+@_live
+def test_a_proof_whose_dataset_row_is_gone_maps_nothing_until_proven_again(
+    store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+):
+    proved = _proved(store, tmp_path, monkeypatch, request)
+    reference = Reference(key="recipe", spec_id=proved.ops_id, definition=None)
+    outcomes = prove_ops(proved.prover, [reference])
+    assert outcomes["recipe"]["status"] == "publishable"
+    # The daily delete removes the unused definition's dataset row; its proof stays.
+    _sql("DELETE FROM datasets.v2_dataset WHERE dataset_id = %s", proved.derived_id)
+    rehearsal = upkeep.read_rehearsal(*_ops_rehearsal(tmp_path, outcomes))
+
+    refused = upkeep.load_id_map(store, rehearsal)
+
+    assert (refused.loaded, refused.unproven) == (0, 1)
+    assert _mappings() == []
+
+    rerun = OpsProver(
+        store=store,
+        source=proved.prover.source,
+        release=proved.prover.release,
+        rules=proved.prover.rules,
+    )
+    assert prove_ops(rerun, [reference]) == outcomes
+    loaded = upkeep.load_id_map(store, rehearsal)
+
+    assert loaded.loaded == 1
+    assert proved.rig.client.get(f"/v2/datasets/{proved.ops_id}").status_code == 308

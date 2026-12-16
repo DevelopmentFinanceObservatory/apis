@@ -16,23 +16,34 @@ Anything the compiler never writes answers `Held` with a reason code (`HeldReaso
 place it was found: a unit or entity pin, a filter with several predicates or a predicate kind
 other than `category_match` and `ordered_threshold` (`place_level` among them), a rolling entry
 the compiler does not write, a join on several keys, a period that is no four-digit year or
-relative window the compiler writes, and a root read with a rendering other than the
-`groupby` sum it writes. Each such recipe stays on the v1 path.
+relative window the compiler writes, a root read with a rendering other than the `groupby` sum
+it writes, and two roots that read one dataset at two versions, since a definition names each
+input by its dataset alone and reads it at one version. Each such recipe stays on the v1 path.
 
-Three readings of the compiler's output are not one-to-one, so the decompiler picks one form:
+Four readings of the compiler's output are not one-to-one, so the decompiler picks one form:
 a `growth` with no `from` compiles to the literal period the build was given and decompiles to
 that year. A `rank` over a span input compiles to no window and decompiles to `"latest"`. A
-`period` threshold compiles to the year's string and decompiles to the integer year.
+`period` threshold compiles to the year's string and decompiles to the integer year. An
+`aggregate` by `time_period` alone compiles from `by: "period"` and from `by: ["period"]`, and
+decompiles to `["period"]`, the canonical form.
 
 `structural_proof` is the first of the two checks that prove a recipe (`ops_proof`): the
 decompiled definition, its inputs re-pointed to their mapped version 2 datasets and
 canonicalised (`stores.specs.v2.prepare_definition`), is compiled again (`tree.derived_request`)
 and its engine normal form (`dfo_analysis_engine.spec.recipe.normal_form`) must equal the
-legacy tree's with each root re-pointed. Three parts of the normal form are read by the data
-and not by the tree, so both sides leave them out of the comparison: a root rendering's
-`columns` and `enrichment`, which the read resolves from the version's coverage; each rolling
-overlay's `population`, which the run takes from the roots' columns; and the order of the top
-node's `anchor_roots`, compared as a set. The rows check (`out_` digests) covers all three.
+legacy tree's with each root re-pointed. Two parts of the normal form are read by the data and
+not by the tree, so both sides leave them out of the comparison: a root rendering's `columns`
+and `enrichment`, which the read resolves from the version's coverage, and the order of the top
+node's `anchor_roots`, compared as a set. The rows check (`out_` digests) covers both.
+
+Each rolling overlay's `population` decides which observation groups the latest period is
+counted over on every later release, so it is compared in its canonical spelling
+(`dfo_analysis_engine.spec.rolling.canonical_populations`), each dataset it names re-pointed
+through the root map. The candidate's is the one its build fills from its tree
+(`anchor_populations` over each input's frame columns, `MappedRoot.frame_columns`), as the
+runner fills an overlay that states none. A legacy overlay that states none is filled the same
+way from the legacy tree. A legacy population the candidate's differs from, such as one bound
+to a card's selection, which no definition states, is held as `population`.
 
 `classify` counts a batch of referenced recipes for the checkpoint between the decompiler and
 the proof run: how many there are, how many are `Replayable`, and how many of those decompile.
@@ -56,9 +67,17 @@ from dfo_spec_kit.identity import IdentityError
 
 from dfo_analysis_engine.identity.identity import build_op_spec_preimage
 from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.run.calls import build_op_spec, lift_relative_years
 from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_analysis_engine.spec.recipe import normal_form
+from dfo_analysis_engine.spec.rolling import (
+    PairingKeysUnstatedError,
+    PopulationEmptyError,
+    PopulationLevelColumnMissingError,
+    anchor_populations,
+    canonical_populations,
+)
 from dfo_apis.datasets.analysis.builds.lines import PERIOD, Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Replayable, Verdict
@@ -97,6 +116,8 @@ class HeldReason(StrEnum):
     ROOT_RENDERING = "root_rendering"
     ROOT_LEVELS = "root_levels"
     ROOT_UNMAPPED = "root_unmapped"
+    SEVERAL_VERSIONS = "several_versions"
+    POPULATION = "population"
     DEFINITION_INVALID = "definition_invalid"
     COMPILE_FAILED = "compile_failed"
     STRUCTURE_DIFFERS = "structure_differs"
@@ -119,13 +140,14 @@ class Proven:
 
 @dataclass(frozen=True, slots=True)
 class MappedRoot:
-    """The version 2 dataset a legacy root's dataset maps to, its lines, and the role
-    columns of its frame as the build reads it (`planning.role_columns`), which name each
-    column a step states."""
+    """The version 2 dataset a legacy root's dataset maps to, its lines, the role columns of
+    its frame as the build reads it (`planning.role_columns`), which name each column a step
+    states, and every column of that frame, which a rolling population binds."""
 
     dataset_id: str
     lines: Lines
     columns: tuple[str, ...] = ()
+    frame_columns: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +171,7 @@ _YEAR = re.compile(r"^[0-9]{4}$")
 _ROLLING = "rolling"
 _POPULATION = "population"
 _ANCHOR_ROOTS = "anchor_roots"
+_PAIR = "pair"
 _BOUNDS = ("window_start", "window_end")
 _COMPARISONS = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<=", "eq": "=", "ne": "!="}
 _WORDS = {
@@ -258,6 +281,8 @@ class _Decompiler:
         dataset = record["dataset"]
         version = (dataset["spec_id"], dataset["content_version"])
         if (known := self.by_version.get(version)) is None:
+            if dataset["spec_id"] in self.inputs.values():
+                raise _Hold(HeldReason.SEVERAL_VERSIONS, f"{where}.dataset")
             known = f"in{len(self.inputs)}"
             self.by_version[version] = known
             self.inputs[known] = dataset["spec_id"]
@@ -316,7 +341,9 @@ class _Decompiler:
                 return step
             case Verb.COMPARE | Verb.SUM_OF:
                 on = parameters.get("on") or {}
-                if not isinstance(on, Mapping) or any(key != value for key, value in on.items()):
+                if not isinstance(on, Mapping) or any(
+                    _word(key) != _word(value) for key, value in on.items()
+                ):
                     raise _Hold(HeldReason.PARAMETER, f"{within}.on")
                 data, other = SLOTS[verb]
                 assert other is not None
@@ -364,9 +391,9 @@ class _Decompiler:
                 by.append({"role": word, "level": levels[word]})
             else:
                 by.append(word)
-        if not by:
-            raise _Hold(HeldReason.PARAMETER, f"{within}.group_by")
         name = self.name(source, at=f"{at}.inputs.frame_ref", levels=used)
+        if not by:
+            return {"op": "aggregate", "input": name, "by": [PERIOD], "operation": operation}
         by.sort(key=lambda item: item if isinstance(item, str) else item["role"])
         return {"op": "aggregate", "input": name, "by": by, "operation": operation}
 
@@ -528,22 +555,29 @@ def compiled_recipe(
     versions: Mapping[str, InputVersion],
     lines: Mapping[str, Lines],
     columns: Mapping[str, Sequence[str]] | None = None,
+    frame_columns: Mapping[str, Sequence[str]] | None = None,
 ) -> dict[str, Any]:
     """The recipe body (`tree` and `roots`) the derived build of the canonical `definition`
     computes over `versions`, as the runner records it: each step's columns named by the role
     columns of the input its `data` side reads (`columns` by input name, none when left out),
     as the runner names them (`planning.column_for`), its op-spec in the engine's canonical
     form, each relative period lifted into its rolling overlay, and the anchor roots on the top
-    node. A rolling overlay's `population`, which the run takes from its roots' columns, names
-    the first root alone.
+    node. Every rolling overlay states the populations the runner fills from the tree
+    (`planning.fill_populations`), over each input's frame columns (`frame_columns` by input
+    name, none when left out).
 
     Raises:
-        AnalysisRefused: `op_spec_invalid`, for a step the engine refuses, and
-            `role_ambiguous`, for a word on an axis two of an input's columns sit on.
+        AnalysisRefused: `op_spec_invalid`, for a step the engine refuses or a population the
+            tree empties, and `role_ambiguous`, for a word on an axis two of an input's columns
+            sit on.
     """
     request = derived_request(definition, versions=versions, lines=lines)
     by_dataset = {versions[name].dataset_id: tuple(read) for name, read in (columns or {}).items()}
+    framed = {
+        versions[name].dataset_id: tuple(read) for name, read in (frame_columns or {}).items()
+    }
     body = request.model_dump(mode="json", exclude_none=True)
+    rolling: list[dict[str, Any]] = []
     roots: list[dict[str, Any]] = []
     numbered: dict[bytes, int] = {}
 
@@ -582,14 +616,54 @@ def compiled_recipe(
             for bound in _BOUNDS:
                 if bound in parameters and parameters[bound] is None:
                     parameters[bound] = shift_period(_FILLED, overlay[bound]["offset"])
-            parameters[_ROLLING][_POPULATION] = [{"spec_id": _first_root(body["tree"])}]
-        built = build_op_spec({**parameters, **dict.fromkeys(slots, _SLOT_PAIR), "verb": str(verb)})
-        return {"op_spec": build_op_spec_preimage(built), "inputs": slots}
+            rolling.append(overlay)
+        return {"op_spec": {"verb": str(verb), "parameters": parameters}, "inputs": slots}
 
-    tree = walk(body["tree"])
+    def built(node: Mapping[str, Any]) -> dict[str, Any]:
+        if "root" in node:
+            return dict(node)
+        op_spec, slots = node["op_spec"], node["inputs"]
+        spec = build_op_spec(
+            {**op_spec["parameters"], **dict.fromkeys(slots, _SLOT_PAIR), "verb": op_spec["verb"]}
+        )
+        inputs = {slot: built(child) for slot, child in slots.items()}
+        return {"op_spec": build_op_spec_preimage(spec), "inputs": inputs}
+
+    planned = walk(body["tree"])
+    if rolling:
+        root_columns = [framed.get(record["dataset"]["spec_id"], ()) for record in roots]
+        populations = _tree_populations(planned, roots, root_columns)
+        for overlay in rolling:
+            overlay[_POPULATION] = populations
+    tree = built(planned)
     if anchors := body.get(_ANCHOR_ROOTS):
         tree[_ANCHOR_ROOTS] = [root(anchor) for anchor in anchors]
     return {"tree": tree, "roots": roots}
+
+
+def _tree_populations(
+    tree: Mapping[str, Any],
+    roots: Sequence[Mapping[str, Any]],
+    root_columns: Sequence[Sequence[str]],
+) -> list[dict[str, Any]]:
+    """The populations the runner fills a rolling overlay that states none with
+    (`planning.fill_populations`): `anchor_populations` of `tree` over `roots`, each root's
+    frame having `root_columns`.
+
+    Raises:
+        AnalysisRefused: `op_spec_invalid`, for a population the tree empties or leaves
+            without a column it limits to a level, or a pairing that states no keys.
+    """
+    try:
+        return anchor_populations(tree, roots, root_columns=root_columns)
+    except (
+        PopulationEmptyError,
+        PopulationLevelColumnMissingError,
+        PairingKeysUnstatedError,
+    ) as exc:
+        raise AnalysisRefused(
+            EngineRefusal.op_spec_invalid(detail=f"rolling.population: {exc}")
+        ) from exc
 
 
 def _named(
@@ -650,6 +724,7 @@ def structural_proof(
         if record["dataset"]["spec_id"] not in root_map:
             return Held(reason=HeldReason.ROOT_UNMAPPED, at=f"roots.{index}")
     names = decompiled["inputs"]
+    to = {old: mapped.dataset_id for old, mapped in root_map.items()}
     repointed = {
         **decompiled,
         "inputs": {name: root_map[spec_id].dataset_id for name, spec_id in names.items()},
@@ -669,29 +744,115 @@ def structural_proof(
             },
             lines={name: root_map[spec_id].lines for name, spec_id in names.items()},
             columns={name: root_map[spec_id].columns for name, spec_id in names.items()},
+            frame_columns={
+                name: root_map[spec_id].frame_columns for name, spec_id in names.items()
+            },
         )
     except (AnalysisRefused, LookupError, ValueError):
         return Held(reason=HeldReason.COMPILE_FAILED, at="definition")
     legacy_roots = [
-        {
-            **record,
-            "dataset": {
-                **record["dataset"],
-                "spec_id": root_map[record["dataset"]["spec_id"]].dataset_id,
-            },
-        }
+        {**record, "dataset": {**record["dataset"], "spec_id": to[record["dataset"]["spec_id"]]}}
         for record in roots
     ]
-    legacy = _comparable(normal_form(recipe["tree"], legacy_roots))
-    candidate = _comparable(normal_form(compiled["tree"], compiled["roots"]))
-    if legacy != candidate:
+    try:
+        legacy_tree = _legacy_populations(
+            recipe["tree"],
+            legacy_roots,
+            to=to,
+            root_columns=[root_map[record["dataset"]["spec_id"]].frame_columns for record in roots],
+        )
+    except (_Hold, AnalysisRefused) as exc:
+        at = exc.held.at if isinstance(exc, _Hold) else "tree"
+        return Held(reason=HeldReason.POPULATION, at=at)
+    legacy = normal_form(legacy_tree, legacy_roots)
+    candidate = normal_form(compiled["tree"], compiled["roots"])
+    if _comparable(legacy, populations=False) != _comparable(candidate, populations=False):
         return Held(reason=HeldReason.STRUCTURE_DIFFERS, at="tree")
+    if _comparable(legacy, populations=True) != _comparable(candidate, populations=True):
+        return Held(reason=HeldReason.POPULATION, at="tree")
     return Proven(definition=definition)
 
 
-def _comparable(normal: Mapping[str, Any]) -> dict[str, Any]:
+def _legacy_populations(
+    tree: Mapping[str, Any],
+    roots: Sequence[Mapping[str, Any]],
+    *,
+    to: Mapping[str, str],
+    root_columns: Sequence[Sequence[str]],
+) -> dict[str, Any]:
+    """The legacy `tree` with each rolling overlay's population naming the mapped datasets
+    (`to`) in its canonical spelling, and an overlay that states none filled from the tree over
+    the re-pointed `roots`, each root's frame having `root_columns`, as the runner fills it.
+
+    Raises:
+        _Hold: `population`, for a population naming a dataset `to` does not map, or one with
+            no canonical spelling.
+        AnalysisRefused: As `_tree_populations`.
+    """
+    unstated: list[dict[str, Any]] = []
+
+    def walk(node: Mapping[str, Any], at: str) -> dict[str, Any]:
+        if "root" in node:
+            return dict(node)
+        op_spec = dict(node["op_spec"])
+        parameters = dict(op_spec["parameters"])
+        if isinstance(overlay := parameters.get(_ROLLING), Mapping):
+            overlay = dict(overlay)
+            if _POPULATION in overlay:
+                where = f"{at}.op_spec.parameters.{_ROLLING}.{_POPULATION}"
+                repointed = _repointed_populations(overlay[_POPULATION], to, at=where)
+                try:
+                    overlay[_POPULATION] = canonical_populations(repointed)
+                except (LookupError, TypeError, ValueError, AttributeError):
+                    raise _Hold(HeldReason.POPULATION, where) from None
+            else:
+                unstated.append(overlay)
+            parameters[_ROLLING] = overlay
+        op_spec["parameters"] = parameters
+        inputs = {
+            slot: walk(child, f"{at}.inputs.{slot}") for slot, child in node["inputs"].items()
+        }
+        return {**node, "op_spec": op_spec, "inputs": inputs}
+
+    walked = walk(tree, "tree")
+    if unstated:
+        populations = _tree_populations(walked, roots, root_columns)
+        for overlay in unstated:
+            overlay[_POPULATION] = populations
+    return walked
+
+
+def _repointed_populations(populations: object, to: Mapping[str, str], *, at: str) -> list[Any]:
+    """`populations` with each flat population's `spec_id` mapped through `to`, pairings
+    walked side by side.
+
+    Raises:
+        _Hold: `population`, for a list that is not one of populations, or a dataset `to`
+            does not map.
+    """
+    if not isinstance(populations, list):
+        raise _Hold(HeldReason.POPULATION, at)
+    repointed: list[Any] = []
+    for population in populations:
+        if not isinstance(population, Mapping):
+            raise _Hold(HeldReason.POPULATION, at)
+        if _PAIR in population:
+            sides = population[_PAIR]
+            if not isinstance(sides, list):
+                raise _Hold(HeldReason.POPULATION, at)
+            pair = [_repointed_populations(side, to, at=at) for side in sides]
+            repointed.append({**population, _PAIR: pair})
+        elif (mapped := to.get(population.get("spec_id"))) is not None:
+            repointed.append({**population, "spec_id": mapped})
+        else:
+            raise _Hold(HeldReason.POPULATION, at)
+    return repointed
+
+
+def _comparable(normal: Mapping[str, Any], *, populations: bool) -> dict[str, Any]:
     """The normal form `normal` without what the roots' data gives: a root rendering's `columns`
-    and `enrichment`, each rolling `population`, and the order of `anchor_roots`."""
+    and `enrichment`, and the order of `anchor_roots`. Each rolling `population` is kept in
+    its canonical spelling with `populations`, and left out without."""
     if "verb" not in normal:
         rendering = stated_options(normal.get("rendering") or {})
         return {
@@ -704,15 +865,26 @@ def _comparable(normal: Mapping[str, Any]) -> dict[str, Any]:
         }
     parameters = dict(normal["parameters"])
     if isinstance(overlay := parameters.get(_ROLLING), Mapping):
-        parameters[_ROLLING] = {key: value for key, value in overlay.items() if key != _POPULATION}
+        kept = {key: value for key, value in overlay.items() if key != _POPULATION}
+        if populations:
+            kept[_POPULATION] = canonical_populations(overlay.get(_POPULATION) or [])
+        parameters[_ROLLING] = kept
     comparable = {
         **normal,
         "parameters": parameters,
-        "inputs": {slot: _comparable(child) for slot, child in normal["inputs"].items()},
+        "inputs": {
+            slot: _comparable(child, populations=populations)
+            for slot, child in normal["inputs"].items()
+        },
     }
     if anchors := normal.get(_ANCHOR_ROOTS):
-        distinct = {rfc8785.dumps(_comparable(anchor)): anchor for anchor in anchors}
-        comparable[_ANCHOR_ROOTS] = [_comparable(distinct[key]) for key in sorted(distinct)]
+        distinct = {
+            rfc8785.dumps(_comparable(anchor, populations=populations)): anchor
+            for anchor in anchors
+        }
+        comparable[_ANCHOR_ROOTS] = [
+            _comparable(distinct[key], populations=populations) for key in sorted(distinct)
+        ]
     return comparable
 
 

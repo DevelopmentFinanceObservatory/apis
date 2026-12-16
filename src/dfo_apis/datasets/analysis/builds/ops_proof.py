@@ -6,25 +6,38 @@ first: each root names a dataset version (`replay_verdict.Replayable`), and its 
 the version 2 dataset `datasets.id_map` gives it with kind `spec_v1`, or to itself when the
 registry records it at identity version 2. Each mapped dataset must have a head that is not
 stale and was built under the release the proof runs on, read for the lines its definition
-gives (`build.input_lines`) and the role columns of its frame as the derived build reads it
-(`planning.role_columns`), summed over its slots as `tree.derived_request` states.
+gives (`build.input_lines`) and the columns of its frame as the derived build reads it, summed
+over its slots as `tree.derived_request` states: its role columns (`planning.role_columns`),
+which name each column a step states, and every column, which a rolling population binds.
 
 Two checks follow, and both must pass:
 
 1. Structure (`ops_decompile.structural_proof`): the decompiled definition, compiled again,
-   has the legacy tree's engine normal form with each root re-pointed.
+   has the legacy tree's engine normal form with each root and rolling population re-pointed,
+   so a later release counts the latest period over the same observation groups on both.
 2. Rows (`rows_digests`): the legacy tree, its roots and rolling populations re-pointed to the
    mapped datasets' heads, and the definition's tree over the same heads are both computed by
    the analysis runner (`computing.compute_analysis`), and their output digests (`out_`) must be
-   equal. This covers what check 1 leaves out: the roots' columns and enrichment, the rolling
-   populations and the order of the anchor roots.
+   equal on this release. This covers what check 1 leaves out: the roots' columns and
+   enrichment and the order of the anchor roots.
 
-`prove_ops` runs both over the stored recipes of a set of `ops_` ids and stores a proof per
-normal form, registering the proven definition first, since a proof names a registered
-dataset. It builds nothing and publishes nothing. An `ops_` id is proven when every stored
-recipe of its frames is proven to one dataset. A recipe the runner or the grouping refuses
-(a root rendering it does not reproduce, a missing, unsettled or frozen root recipe, a sum that
-sums nothing, or a reshape refusal) is unproven with its reason, and the run goes on.
+A proof is stored per normal form, and a normal form leaves out what makes one stored recipe
+eligible and its sibling not: whether it replays at all (`replay_verdict`), and the versions
+its roots read, so a compare of two versions of one dataset shares the normal form of a compare
+of one version with itself. So each stored recipe is checked first (`ineligible`): a recipe
+that does not replay or does not decompile (`ops_decompile.decompile`) is unproven with its
+reason, whatever proof its normal form has. `admin load-id-map` checks every recipe of an
+`ops_` id the same way, under a lock, before it writes the redirect
+(`ops_proofs.insert_proven_mapping`).
+
+`prove_ops` runs both checks over the stored recipes of a set of `ops_` ids and stores a proof
+per normal form, registering the proven definition first, since a proof names a registered
+dataset. A stored proof whose dataset row the daily delete removed is proven again, which
+registers the definition and writes the row back. The run builds nothing and publishes
+nothing. An `ops_` id is proven when every stored recipe of its frames is proven to one
+dataset. A recipe the runner or the grouping refuses (a root rendering it does not reproduce, a
+missing, unsettled or frozen root recipe, a sum that sums nothing, a reshape refusal, or a tree,
+read or output past a ceiling) is unproven with its reason, and the run goes on.
 """
 
 from __future__ import annotations
@@ -51,6 +64,7 @@ from dfo_apis.datasets.analysis.builds.ops_decompile import (
     HeldReason,
     MappedRoot,
     Proven,
+    decompile,
     structural_proof,
 )
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
@@ -60,6 +74,7 @@ from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.planning import role_columns
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRequest,
+    AnalysisTooLarge,
     DerivedRoot,
     LocatedRoot,
     RecipeFrozen,
@@ -79,6 +94,7 @@ from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.specs.registry import V2Stored, store_v2_definition
 from dfo_apis.stores.specs.v2 import IdentityRules, prepare_definition
 from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, RollupNotSummableError
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
 
 class ProofReason(StrEnum):
@@ -96,6 +112,7 @@ class ProofReason(StrEnum):
     DEFINITION_NOT_BUILDABLE = "definition_not_buildable"
     RESHAPE_REFUSED = "reshape_refused"
     ROWS_DIFFER = "rows_differ"
+    OVER_CEILING = "over_ceiling"
     TARGET_COLLIDED = "target_collided"
     SEVERAL_TARGETS = "several_targets"
 
@@ -112,6 +129,8 @@ _REFUSALS: dict[type[Exception], ProofReason] = {
     ColumnUnknownError: ProofReason.RESHAPE_REFUSED,
     QueryOptionsInvalid: ProofReason.RESHAPE_REFUSED,
     CapabilityUnavailable: ProofReason.RESHAPE_REFUSED,
+    AnalysisTooLarge: ProofReason.OVER_CEILING,
+    OverCeilingError: ProofReason.OVER_CEILING,
 }
 _REFUSED = tuple(_REFUSALS)
 
@@ -177,6 +196,18 @@ type Compute = Callable[[AnalysisRequest, RootSource], str]
 
 def _computed_digest(request: AnalysisRequest, source: RootSource) -> str:
     return compute_analysis(request, source=source).output_digest
+
+
+def ineligible(recipe: StoredRecipe) -> Unproven | None:
+    """Why the stored `recipe` cannot share its normal form's proof, or `None` when it can:
+    it does not replay (`replay_verdict`), or it does not decompile (`decompile`), such as a
+    recipe reading one dataset at two versions."""
+    at = f"{recipe.subject_id}@{recipe.content_version}"
+    if not isinstance(replay_verdict(recipe.body), Replayable):
+        return Unproven(ProofReason.NOT_REPLAYABLE, at=at)
+    if isinstance(held := decompile(recipe.body), Held):
+        return Unproven(held.reason, at=held.at)
+    return None
 
 
 def repointed_recipe(body: Mapping[str, Any], inputs: Inputs) -> dict[str, Any]:
@@ -282,18 +313,21 @@ class OpsProver:
         return OpsOutcome(ops_id=ops_id, dataset_id=targets.pop())
 
     def recipe_proof(self, recipe: StoredRecipe) -> OpsProof | Unproven:
-        """The stored proof of `recipe`'s normal form, or one written now, or why none."""
+        """Why `recipe` is unproven when it is ineligible (`ineligible`), else the stored proof
+        of its normal form whose dataset row stands, or one written now, or why none."""
+        if (refused := ineligible(recipe)) is not None:
+            return refused
         key = recipe.normal_form_hash
         if key not in self.proven:
             with self.store.transaction() as tx:
                 stored = ops_proofs.get_proof(tx, key)
+                if stored is not None and v2_versions.get_dataset(tx, stored.dataset_id) is None:
+                    stored = None
             self.proven[key] = stored if stored is not None else self._proved(recipe)
         return self.proven[key]
 
     def _proved(self, recipe: StoredRecipe) -> OpsProof | Unproven:
         at = f"{recipe.subject_id}@{recipe.content_version}"
-        if not isinstance(replay_verdict(recipe.body), Replayable):
-            return Unproven(ProofReason.NOT_REPLAYABLE, at=at)
         inputs = self.inputs(recipe.body)
         if isinstance(inputs, Unproven):
             return inputs
@@ -375,12 +409,17 @@ class OpsProver:
                     return Unproven(ProofReason.INPUT_UNBUILT, at=at)
                 lines = input_lines(tx, {"inputs": {dataset_id: dataset_id}})[dataset_id]
             try:
-                columns = self._columns(head, lines, dataset_id)
+                frame = self._frame(head, lines, dataset_id)
             except InputUnreadable:
                 return Unproven(ProofReason.INPUT_UNREADABLE, at=at)
             except _REFUSED as exc:
                 return Unproven(_refusal_reason(exc), at=at)
-            roots[old] = MappedRoot(dataset_id=dataset_id, lines=lines, columns=columns)
+            roots[old] = MappedRoot(
+                dataset_id=dataset_id,
+                lines=lines,
+                columns=tuple(role_columns(frame)),
+                frame_columns=tuple(frame.columns),
+            )
             heads[dataset_id] = head.version_id
         return Inputs(roots=roots, heads=heads)
 
@@ -394,11 +433,9 @@ class OpsProver:
             return None
         return version
 
-    def _columns(
-        self, version: v2_versions.Version, lines: Lines, dataset_id: str
-    ) -> tuple[str, ...]:
-        """The role columns of `version`'s frame as the derived build reads it: summed over
-        its slots when its lines keep any (`tree.derived_request`)."""
+    def _frame(self, version: v2_versions.Version, lines: Lines, dataset_id: str) -> Frame:
+        """`version`'s frame as the derived build reads it: summed over its slots when its
+        lines keep any (`tree.derived_request`)."""
         frame = self.source.stored_frame(version)
         if lines.slots:
             if self.source.groupby_index is None:
@@ -407,7 +444,7 @@ class OpsProver:
             frame = grouped_frame(
                 frame, groupby=groupby, code_index=self.source.groupby_index, subject_id=dataset_id
             )
-        return tuple(role_columns(frame))
+        return frame
 
 
 def _mapped_dataset(tx: Transaction, spec_id: str) -> str | None:
@@ -446,6 +483,7 @@ __all__ = [
     "OpsProver",
     "ProofReason",
     "Unproven",
+    "ineligible",
     "rehearsal_outcome",
     "repointed_recipe",
     "rows_digests",

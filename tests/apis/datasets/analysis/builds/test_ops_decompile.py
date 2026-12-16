@@ -117,6 +117,8 @@ _ROUND_TRIPS = [
     _definition(
         {"as": "step0", "op": "aggregate", "input": "in0", "by": "provider", "operation": "max"}
     ),
+    # A total per period, grouped by `time_period` alone.
+    _definition({"as": "step0", "op": "aggregate", "input": "in0", "by": "period"}),
     _definition(
         {"as": "step0", "op": "aggregate", "input": "in0", "by": [{"role": "sector", "level": 2}]}
     ),
@@ -509,6 +511,105 @@ def test_a_recipe_the_runner_records_decompiles_and_proves():
     }
 
     assert decompile(recipe) == definition
+    assert structural_proof(recipe, root_map, rules=RULES) == Proven(
+        definition=_canonical({**definition, "inputs": {"in0": A2, "in1": B2}})
+    )
+
+
+def _recorded_rank(rows: Sequence[tuple[str, str, float]]) -> dict[str, Any]:
+    """The recipe the runner records for a top-1 rank of the latest period of `A`, read over
+    `rows`."""
+    definition = _canonical(
+        _definition({"as": "step0", "op": "rank", "input": "in0", "by": "value", "limit": 1})
+    )
+    request = derived_request(
+        definition,
+        versions={"in0": InputVersion(dataset_id=A, version_id="cv_" + "c" * 32)},
+        lines={"in0": _BY_RECIPIENT},
+    )
+    computed = compute_analysis(request, source=_Frames({A: _frame(rows)}))
+    return copy.deepcopy(dict(recipe_body(computed.evaluation, computed.roots)))
+
+
+_RANK_ROOTS = {
+    A: MappedRoot(
+        dataset_id=A2, lines=_BY_RECIPIENT, columns=("recipient",), frame_columns=_COLUMNS
+    )
+}
+_RANKED = [
+    ("country/KEN", "2019", 4.0),
+    ("country/KEN", "2020", 10.0),
+    ("country/TZA", "2020", 1.0),
+    ("country/UGA", "2020", 30.0),
+]
+
+
+def test_a_recorded_rolling_population_the_tree_gives_proves():
+    recipe = _recorded_rank(_RANKED)
+
+    assert isinstance(structural_proof(recipe, _RANK_ROOTS, rules=RULES), Proven)
+
+
+@pytest.mark.parametrize(
+    "population",
+    [
+        # Bound to Kenya by a card's selection: the legacy rank keeps 2020 while 2021 arrives
+        # for Tanzania and Uganda alone, and the definition, counted over every recipient,
+        # moves to 2021.
+        [{"spec_id": A, "bindings": {"recipient": ["country/KEN"]}}],
+        [{"spec_id": B, "bindings": {}}],
+        "every recipient",
+        [{"spec_id": A, "bindings": {"recipient": 7}}],
+    ],
+    ids=["selection", "unmapped-dataset", "unreadable", "no-canonical-spelling"],
+)
+def test_a_rolling_population_the_definition_cannot_state_is_held(population):
+    recipe = _recorded_rank(_RANKED)
+    _params(recipe)["rolling"]["population"] = population
+
+    outcome = structural_proof(recipe, _RANK_ROOTS, rules=RULES)
+
+    assert isinstance(outcome, Held)
+    assert outcome.reason is HeldReason.POPULATION
+
+
+def test_a_rolling_overlay_stating_no_population_is_filled_from_the_tree():
+    recipe = _recorded_rank(_RANKED)
+    del _params(recipe)["rolling"]["population"]
+
+    assert isinstance(structural_proof(recipe, _RANK_ROOTS, rules=RULES), Proven)
+
+
+def test_two_versions_of_one_dataset_are_held():
+    recipe = _compiled(_canonical(_COMPARE))
+    later = {"spec_id": A, "content_version": "cv_" + "9" * 32}
+    recipe["roots"][1]["dataset"] = later
+
+    outcome = decompile(recipe)
+
+    assert outcome == Held(reason=HeldReason.SEVERAL_VERSIONS, at="roots.1.dataset")
+    assert structural_proof(recipe, ROOT_MAP, rules=RULES) == outcome
+
+
+def test_a_compare_on_two_columns_of_one_role_proves():
+    # The data side names the recipient by its flow axis, the other side by its role.
+    definition = _canonical(_COMPARE)
+    columns = {"in0": ("destination",), "in1": ("recipient",)}
+    recipe = compiled_recipe(
+        definition,
+        versions={
+            name: InputVersion(dataset_id=dataset, version_id="cv_" + "c" * 32)
+            for name, dataset in definition["inputs"].items()
+        },
+        lines=dict.fromkeys(definition["inputs"], _BY_RECIPIENT),
+        columns=columns,
+    )
+    assert _params(recipe)["on"] == {"destination": "recipient"}
+    root_map = {
+        A: MappedRoot(dataset_id=A2, lines=_BY_RECIPIENT, columns=columns["in0"]),
+        B: MappedRoot(dataset_id=B2, lines=_BY_RECIPIENT, columns=columns["in1"]),
+    }
+
     assert structural_proof(recipe, root_map, rules=RULES) == Proven(
         definition=_canonical({**definition, "inputs": {"in0": A2, "in1": B2}})
     )

@@ -16,6 +16,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
+from dfo_apis.datasets.analysis.builds.ops_proof import ineligible
 from dfo_apis.datasets.identities.id_map import MappedId, Reduction, reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base
 from dfo_apis.datasets.runtime.config import (
@@ -785,14 +786,18 @@ def _load_one(
 def _load_ops(tx: Transaction, old_id: str, target: MappedId) -> tuple[str, bool]:
     """Write the `ops` mapping of the op-spec id `old_id`, inside `tx`, selected from the
     proofs that tie its recipes to the target (`ops_proofs.insert_proven_mapping`), with
-    support `rows_equal`. The report's entry names the target and proves nothing, and the load
-    registers nothing.
+    support `rows_equal`. Each recipe of `old_id` is read under a lock and must itself be
+    eligible for its normal form's proof (`ops_proof.ineligible`). The report's entry names
+    the target and proves nothing, and the load registers nothing.
 
     Raises:
-        _Refused: `conflicting` when the map has `old_id` elsewhere, and `unproven` when no
-            proof ties every recipe of `old_id` to the target or the target is quarantined.
+        _Refused: `conflicting` when the map has `old_id` elsewhere, and `unproven` when a
+            recipe of `old_id` is ineligible, no proof ties every recipe to the target, or the
+            target is quarantined or has no dataset row.
     """
-    if ops_proofs.insert_proven_mapping(tx, old_id=old_id, new_id=target.new_id):
+    recipes = ops_proofs.recipes_of(tx, [old_id], lock=True)
+    eligible = {recipe.content_version for recipe in recipes if ineligible(recipe) is None}
+    if ops_proofs.insert_proven_mapping(tx, old_id=old_id, new_id=target.new_id, eligible=eligible):
         return "loaded", False
     held = get_id_mapping(tx, old_id)
     if held is None:
