@@ -8,8 +8,8 @@ from dataclasses import fields, is_dataclass
 import pytest
 from pydantic import BaseModel
 
-from search.engine.region import state as state_module
-from search.engine.region.state import ResolveState
+from dfo_apis.search.resolve import state as state_module
+from dfo_apis.search.resolve.state import ResolveState
 from tests.apis.search import test_aid_dataset_bind_e2e as aid
 from tests.apis.search.support._alternate_replay import observed
 from tests.apis.search.support._binders import ReplyBinder

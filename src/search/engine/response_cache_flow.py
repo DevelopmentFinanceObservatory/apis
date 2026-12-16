@@ -55,6 +55,9 @@ from dfo_apis.search.reading.words.role_text import (
     role_contradicted,
 )
 from dfo_apis.search.reading.words.written_phrase import written_phrase
+from dfo_apis.search.resolve.promote_relaunch import without_relaunches
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.runtime.clients.llm import (
@@ -80,9 +83,6 @@ from dfo_data_tools.platform.vocabulary.roles import (
 from search.engine.enrichment import stream_place_options
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent, RouteEvent
-from search.engine.region.promote_relaunch import without_relaunches
-from search.engine.region.result import RegionResult
-from search.engine.region.state import EngineOptions
 from search.engine.response_cache_keys import (
     KeyedExclusion,
     StoredBundle,

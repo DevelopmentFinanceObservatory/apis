@@ -32,6 +32,25 @@ from dfo_apis.search.render.observations import (
     OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
     OBSERVATIONS_PREVIEW_TOO_LARGE,
 )
+from dfo_apis.search.resolve.facets import facet_admitted
+from dfo_apis.search.resolve.observations import bulk_role_series
+from dfo_apis.search.resolve.observations import fetch as region_fetch
+from dfo_apis.search.resolve.observations.bulk_conversion import (
+    NATIVE_CURRENCY_SELECTION_REASON,
+    BulkConversion,
+    ConvertedPairs,
+)
+from dfo_apis.search.resolve.observations.bulk_role_series import (
+    _bulk_role_series,
+    _narrowest_common_role,
+    _pair_rows,
+    _preview_pairs,
+    _served_pairs,
+)
+from dfo_apis.search.resolve.observations.served_years import no_points_in_served_years
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.result import FacetAxisFilter, RegionResult
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.retrieval.clients.sdmx import official_role_series
 from dfo_apis.search.retrieval.plans.facet_election import (
     merge_role_candidates,
@@ -54,25 +73,6 @@ from dfo_data_tools.materialise.facets.candidates import UnitRequest
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from search.engine.region.facets import facet_admitted
-from search.engine.region.observations import bulk_role_series
-from search.engine.region.observations import fetch as region_fetch
-from search.engine.region.observations.bulk_conversion import (
-    NATIVE_CURRENCY_SELECTION_REASON,
-    BulkConversion,
-    ConvertedPairs,
-)
-from search.engine.region.observations.bulk_role_series import (
-    _bulk_role_series,
-    _narrowest_common_role,
-    _pair_rows,
-    _preview_pairs,
-    _served_pairs,
-)
-from search.engine.region.observations.served_years import no_points_in_served_years
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.result import FacetAxisFilter, RegionResult
-from search.engine.region.state import EngineOptions
 from tests._json_fields import json_fields
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import (

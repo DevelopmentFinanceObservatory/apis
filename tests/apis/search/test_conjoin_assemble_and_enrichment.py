@@ -37,6 +37,13 @@ from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_apis.search.render.parts.no_data import UnlistedPopulation
+from dfo_apis.search.resolve.facet_probe import FacetProbe
+from dfo_apis.search.resolve.result import (
+    AmbiguousEntity,
+    AmbiguousEntityCandidate,
+    RegionResult,
+    RoleNotAdmittedEntity,
+)
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.budgets.deadline import cancel_and_await
 from dfo_data_tools.platform.vocabulary.roles import (
@@ -47,13 +54,6 @@ from search.engine.conjoin import BINDING_FOLDED, assemble_region, combine_regio
 from search.engine.enrichment import _reconcile_after_collapse, _stream_slot_options
 from search.engine.envelope import now_ms
 from search.engine.events import SlotOptionsEvent
-from search.engine.region.facet_probe import FacetProbe
-from search.engine.region.result import (
-    AmbiguousEntity,
-    AmbiguousEntityCandidate,
-    RegionResult,
-    RoleNotAdmittedEntity,
-)
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import build_spec
 from tests.apis.search.support._builders import conjoin_spec as _spec
@@ -1008,11 +1008,11 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
         SpecObservations,
     )
     from dfo_apis.search.render.facts.departure_fact import DepartureFact
+    from dfo_apis.search.resolve import composite_answer
+    from dfo_apis.search.resolve.composite_answer import ComponentReads
     from dfo_apis.search.retrieval.units.departures import warning_key
     from dfo_data_tools.indexes.binding.catalogue import current_catalogue
     from search.engine.events import DoneEvent, DoneTelemetry, ObservationsEvent, serialize_sse
-    from search.engine.region import composite_answer
-    from search.engine.region.composite_answer import ComponentReads
 
     dropped = Warning(code=QUERY_QUALIFIER_DROPPED, severity="info", message="malaria")
     dropped_fact = DepartureFact(code="measure_not_applied", binding_ref=None, asked="malaria")

@@ -14,12 +14,12 @@ from dfo_apis.search.binding.binders.fallback import Fallbacks
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from search.engine.core import resolve_async, resolve_events
 from search.engine.envelope import now_ms
 from search.engine.events import DoneEvent, Event, ResponseEvent, StepEvent
-from search.engine.region.result import RegionResult
 from search.engine.response_cache_flow import CacheScope
 from tests.apis.search.support._binders import KeyedBinder
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

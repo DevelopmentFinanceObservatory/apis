@@ -27,6 +27,27 @@ from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.statvar import StatVar
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.resolve.phase_answer import _assemble_carve_outs
+from dfo_apis.search.resolve.requirements import (
+    answer_terms,
+    judge,
+    record_reading,
+    refusal_terms,
+    settle_answer,
+    settle_candidate_set,
+    with_requirement_departures,
+)
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.state import (
+    MeasureRule,
+    Requirement,
+    ResolveState,
+    code_requirement,
+    qualifier_dropped_warning,
+    unapplied_departure,
+    with_requirement,
+)
+from dfo_apis.search.resolve.unrealisable import unbind_unrealisable
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.materialise.results import (
@@ -42,27 +63,6 @@ from dfo_apis.search.retrieval.units.departures import (
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from search.engine.region.phase_answer import _assemble_carve_outs
-from search.engine.region.requirements import (
-    answer_terms,
-    judge,
-    record_reading,
-    refusal_terms,
-    settle_answer,
-    settle_candidate_set,
-    with_requirement_departures,
-)
-from search.engine.region.result import RegionResult
-from search.engine.region.state import (
-    MeasureRule,
-    Requirement,
-    ResolveState,
-    code_requirement,
-    qualifier_dropped_warning,
-    unapplied_departure,
-    with_requirement,
-)
-from search.engine.region.unrealisable import unbind_unrealisable
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.conftest import minimal_spec
 from tests.fixtures import FakeGraph

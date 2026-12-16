@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from dfo_apis.search.resolve.phase_rank_bind import _read_denominators
 from dfo_apis.search.retrieval.clients.materialise_bridge import observation_facets_via_materialise
 from dfo_apis.search.runtime.degraded_reads import (
     ReadBudget,
@@ -13,7 +14,6 @@ from dfo_apis.search.runtime.degraded_reads import (
 )
 from dfo_apis.search.runtime.errors import GraphDeadlineFailure, graph_read_cut
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
-from search.engine.region.phase_rank_bind import _read_denominators
 from tests.apis.search.test_app import make_client
 from tests.fixtures import FakeGraph
 
@@ -56,7 +56,7 @@ def test_optional_denominator_cut_disallows_cache_even_if_no_denominator_is_sele
     failure = GraphDeadlineFailure.from_cut(_cut())
     with (
         recording_degraded_reads() as lost,
-        patch("search.engine.region.phase_rank_bind.read_denominators", side_effect=failure),
+        patch("dfo_apis.search.resolve.phase_rank_bind.read_denominators", side_effect=failure),
     ):
         asyncio.run(_read_denominators(state, []))
     assert state.denominator_read_failure is failure
@@ -96,7 +96,9 @@ def test_optional_transport_cut_preserves_the_answer_and_bypasses_both_cache_lay
 
     clean, _ = _buffered(None)
     cache = ResponseCache()
-    with patch("search.engine.region.pipeline.with_withheld_warning", side_effect=capped) as read:
+    with patch(
+        "dfo_apis.search.resolve.pipeline.with_withheld_warning", side_effect=capped
+    ) as read:
         for _ in range(2):
             answer, done = _buffered(cache)
             assert answer == clean

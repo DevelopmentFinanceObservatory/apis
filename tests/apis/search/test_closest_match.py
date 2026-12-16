@@ -31,10 +31,10 @@ from dfo_apis.search.reading.matches.measure_verdict import (
 from dfo_apis.search.reading.matches.qualifier_match import declared_measures_named
 from dfo_apis.search.reading.matches.quantity import DenominatorRead
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
+from dfo_apis.search.resolve.admissibility import rule_four_verdicts
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from scripts.sentence_golden import golden_parts
 from search.engine.closest_match import closest_match_fact, reading_inputs, spec_closest_match_fact
-from search.engine.region.admissibility import rule_four_verdicts
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

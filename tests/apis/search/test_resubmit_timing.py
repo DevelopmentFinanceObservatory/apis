@@ -15,7 +15,7 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     ResubmitIdentityPayload,
 )
-from search.engine.region import (
+from dfo_apis.search.resolve import (
     phase_timing,
     promote_bindings,
     promote_edits,
@@ -29,11 +29,11 @@ from search.engine.region import (
     promote_validate,
     resubmit_promote,
 )
-from search.engine.region.resubmit import (
+from dfo_apis.search.resolve.resubmit import (
     resolve_spec_resubmit,
 )
-from search.engine.region.resubmit_promote import _PROMOTE_PHASES
-from search.engine.region.state import EngineOptions
+from dfo_apis.search.resolve.resubmit_promote import _PROMOTE_PHASES
+from dfo_apis.search.resolve.state import EngineOptions
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._builders import unbound_slot as _unbound_slot
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

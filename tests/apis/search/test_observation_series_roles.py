@@ -27,6 +27,10 @@ from dfo_apis.search.models.spec.observations import (
     SeriesStatVarRef,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.observations import fetch as region_fetch
+from dfo_apis.search.resolve.observations.entities import _flat_obs_entities, _observation_entities
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
 from dfo_apis.search.runtime.errors import GraphCapExceededError
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.vocabulary.errors import (
@@ -34,10 +38,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     FacetNotAvailableError,
     UpstreamResponseError,
 )
-from search.engine.region.observations import fetch as region_fetch
-from search.engine.region.observations.entities import _flat_obs_entities, _observation_entities
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._base_identity import make_identity
 from tests.apis.search.support._fake_coverage import (
     FakeCoverageService,

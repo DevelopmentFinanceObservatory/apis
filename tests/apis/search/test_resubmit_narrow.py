@@ -19,11 +19,11 @@ from dfo_apis.search.models.terms.grammar import (
     SlotValue,
     TimeWindow,
 )
+from dfo_apis.search.resolve import related_read
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.retrieval.graph_reads.related import NO_RELATED
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
-from search.engine.region import related_read
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.state import EngineOptions
 from tests.apis.search.support._axis_doubles import axis_confirming_reader
 from tests.apis.search.support._base_identity import (
     PERSON_COUNT_SHAPE,
@@ -569,7 +569,7 @@ def test_a_requested_value_keeps_the_members_carrying_it_or_a_descendant(edited,
     elected members stand."""
     from types import SimpleNamespace
 
-    from search.engine.region.promote_survivors import _narrowed_members
+    from dfo_apis.search.resolve.promote_survivors import _narrowed_members
 
     arcs = {
         "sv_budget": _modality_arcs("CRSCooperationModalityA"),

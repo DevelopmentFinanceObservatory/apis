@@ -19,13 +19,13 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapeSchema
+from dfo_apis.search.resolve.resubmit import (
+    resolve_spec_resubmit,
+)
+from dfo_apis.search.resolve.state import EngineOptions, identity_served_stat_vars
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.reads import default_presence
-from search.engine.region.resubmit import (
-    resolve_spec_resubmit,
-)
-from search.engine.region.state import EngineOptions, identity_served_stat_vars
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.search.support._base_identity import make_base, make_identity

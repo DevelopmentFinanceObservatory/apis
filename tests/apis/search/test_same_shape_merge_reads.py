@@ -20,9 +20,9 @@ from dfo_apis.search.models.doors.request import (
     ResolveOptions,
     ResolveRequest,
 )
+from dfo_apis.search.resolve import option_coverage
 from search.engine.core import resolve_events
 from search.engine.events import FacetOptionsEvent, ResponseEvent
-from search.engine.region import option_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM
 

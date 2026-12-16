@@ -42,6 +42,17 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.resolve.convertibility import (
+    BoundFacetCombinationsCeilingExceededError,
+    bound_facet_refs,
+    decide_option_units,
+    elected_unit_refs,
+)
+from dfo_apis.search.resolve.resubmit_request import (
+    _source_dcids_from_facets_provenance,
+    pinned_provenance_scope,
+)
+from dfo_apis.search.resolve.un_system import NO_LABELS, un_unavailable_warning
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.materialise_bridge import observation_facets_via_materialise
 from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage
@@ -100,17 +111,6 @@ from search.engine.facet_refusals import (
     facets_satisfy_bindings,
 )
 from search.engine.options.resolve import ResolvedOptionsTarget
-from search.engine.region.convertibility import (
-    BoundFacetCombinationsCeilingExceededError,
-    bound_facet_refs,
-    decide_option_units,
-    elected_unit_refs,
-)
-from search.engine.region.resubmit_request import (
-    _source_dcids_from_facets_provenance,
-    pinned_provenance_scope,
-)
-from search.engine.region.un_system import NO_LABELS, un_unavailable_warning
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles

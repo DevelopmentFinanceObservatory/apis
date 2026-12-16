@@ -9,6 +9,8 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.search.models.spec.spec import Spec
+from dfo_apis.search.resolve.composite_answer import ComponentReads
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_apis.search.retrieval.materialise.merged_plan import merged_read_plan
 from dfo_apis.search.retrieval.plans.coverage import CoverageForm
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
@@ -18,8 +20,6 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.materialise.facets.candidates import bound_variable_breadth
 from search.engine import same_shape
-from search.engine.region.composite_answer import ComponentReads
-from search.engine.region.result import RegionResult
 from tests.apis.search.support._fake_coverage import build_coverage_index, empty_coverage_snapshot
 from tests.conftest import minimal_spec
 

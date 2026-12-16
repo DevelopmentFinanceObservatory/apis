@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from search.engine.region import option_coverage
+from dfo_apis.search.resolve import option_coverage
 
 type Build = Callable[..., Any]
 
@@ -29,7 +29,7 @@ def wrap_facet_option_builds(
     modules = [
         module
         for name, module in list(sys.modules.items())
-        if name.startswith("search.engine")
+        if name.startswith(("search.engine", "dfo_apis.search"))
         and getattr(module, "_maybe_build_facet_options", None) is original
     ]
     assert modules, "no engine module binds _maybe_build_facet_options"

@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from dfo_apis.search.models.parts.asked import AskedSet
+from dfo_apis.search.resolve.resubmit_request import confirmed_named_sets, resubmit_named_groups
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
@@ -17,7 +18,6 @@ from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.read_policy import ReadPolicy, interactive_graph_reads
 from dfo_data_tools.datacommons.graph.transport import FrontDoorRefused
-from search.engine.region.resubmit_request import confirmed_named_sets, resubmit_named_groups
 from tests.apis.search.test_graph_client_node_subjects import _group_payload, _GroupGraph
 
 
@@ -224,7 +224,7 @@ def test_losing_attempt_stops_on_next_chunk(monkeypatch, capped) -> None:
 def test_posted_set_cut_marks_resubmit_done(monkeypatch, parts) -> None:
     from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
     from dfo_apis.search.models.parts.asked import AskedQuestion, PartAsked
-    from search.engine.region import resubmit_request
+    from dfo_apis.search.resolve import resubmit_request
     from tests.apis.search import test_dataset_resubmit_trailing as trailing
 
     recorded = AskedSet(

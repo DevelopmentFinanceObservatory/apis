@@ -56,6 +56,20 @@ from dfo_apis.search.reading.model_reads.exclusion_read import ExcludedSource, L
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.observations import provenance_facet_ref
+from dfo_apis.search.resolve import source_choice as source_choice_module
+from dfo_apis.search.resolve.arcs import standard_bindings_from_arcs
+from dfo_apis.search.resolve.facets import _resolved_facets
+from dfo_apis.search.resolve.named_source import with_named_source
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.result import RegionResult, source_refusal_result
+from dfo_apis.search.resolve.source_choice import (
+    allows_un_system,
+    idle_exclusion_warnings,
+    parties_counted,
+    parties_eligible,
+    with_idle_exclusions,
+    with_withheld_composites,
+)
 from dfo_apis.search.retrieval.clients.graph import (
     DetectedSV,
     EngineGraphClient,
@@ -90,20 +104,6 @@ from search.engine.entry.parsed import _dedupe_parts_with_indices
 from search.engine.fanout import restated_sources
 from search.engine.options import surface as surface_module
 from search.engine.options.resolve import ResolvedOptionsTarget
-from search.engine.region import source_choice as source_choice_module
-from search.engine.region.arcs import standard_bindings_from_arcs
-from search.engine.region.facets import _resolved_facets
-from search.engine.region.named_source import with_named_source
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.result import RegionResult, source_refusal_result
-from search.engine.region.source_choice import (
-    allows_un_system,
-    idle_exclusion_warnings,
-    parties_counted,
-    parties_eligible,
-    with_idle_exclusions,
-    with_withheld_composites,
-)
 from search.engine.spec_build import build_slot, pair_slot_drafts, with_served_provenance
 from tests.apis.search import test_pool_election as pools
 from tests.apis.search.support._binders import nominee_ratings
@@ -1504,7 +1504,7 @@ def test_an_exclusion_ranks_on_the_evidence_the_unscoped_question_reaches(
     assert scope is None or isinstance(scope, SourceScope)
     graph = _gdp_graph(nominal_publishers, scores=(0.9, 0.85))
 
-    with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.pipeline"):
         result = _resolve_gdp(graph, scope)
 
     assert [
@@ -1653,7 +1653,7 @@ def test_a_bind_declining_a_part_whose_scope_removed_shapes_refuses_naming_its_s
     )
     llm = _AskLLM()
 
-    with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.pipeline"):
         result = _resolve_flow(
             scope, {_family_member(_CRS): 0.66, _family_member(_DAC2A): 0.61}, llm, "aid"
         )

@@ -5,6 +5,8 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.search.resolve import resubmit_request
+from dfo_apis.search.resolve.resubmit_request import resubmit_named_groups
 from dfo_apis.search.retrieval.clients.graph import (
     EngineGraphClient,
     SubjectsCoverage,
@@ -17,8 +19,6 @@ from dfo_apis.search.runtime.errors import GraphDeadlineFailure, GraphInfraError
 from dfo_data_tools.datacommons.graph import errors, transport
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from dfo_data_tools.platform.single_flight_cache import WaitTimeout
-from search.engine.region import resubmit_request
-from search.engine.region.resubmit_request import resubmit_named_groups
 from tests.apis.search.support._virtual_clock import VirtualRequests
 from tests.fixtures import FakeGraph
 

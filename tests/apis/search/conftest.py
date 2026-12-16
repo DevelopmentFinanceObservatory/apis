@@ -16,9 +16,9 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.families.values import walked_members
+from dfo_apis.search.resolve import grounding, related_read
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.platform.telemetry import trace as _trace_mod
-from search.engine.region import grounding, related_read
 from tests import fixtures
 from tests.apis.search.support._request_log import checked_requests
 from tests.fixtures import PINNED_DATE

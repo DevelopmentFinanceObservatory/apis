@@ -38,6 +38,8 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.heading import heading_for
 from dfo_apis.search.render.parts.departures import departure_text
+from dfo_apis.search.resolve.materialise_step import Departed, family_total_absent_departure
+from dfo_apis.search.resolve.result import RegionResult, with_entity_words
 from dfo_apis.search.retrieval.materialise.results import FamilyTotalAbsent
 from dfo_apis.search.retrieval.units.departures import (
     measure_not_applied,
@@ -47,8 +49,6 @@ from dfo_apis.search.retrieval.units.departures import (
 from search.engine.closest_match import substituted_measure_fact
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
-from search.engine.region.materialise_step import Departed, family_total_absent_departure
-from search.engine.region.result import RegionResult, with_entity_words
 from tests.apis.search.support._builders import conjoin_spec as _spec
 from tests.apis.search.support._conjoin_fixtures import ECON_SHAPE, PERSON_SHAPE, region_result
 

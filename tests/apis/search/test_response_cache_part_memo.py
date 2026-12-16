@@ -31,6 +31,10 @@ from dfo_apis.search.models.terms.entity import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
+from dfo_apis.search.resolve import resubmit as resubmit_module
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, fail_open_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
@@ -39,10 +43,6 @@ from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine import core
 from search.engine.core import ResolveRecord, resolve_events
 from search.engine.events import ObservationsEvent, ResponseEvent
-from search.engine.region import resubmit as resubmit_module
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.result import RegionResult
-from search.engine.region.state import EngineOptions
 from search.engine.response_cache_flow import PartMemoScope
 from search.engine.response_cache_keys import part_memo_key
 from search.engine.response_cache_memo import PartMemo, region_bytes

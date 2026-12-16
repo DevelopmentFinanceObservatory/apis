@@ -37,6 +37,23 @@ from dfo_apis.search.reading.interpretation import Interpretation
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, declared_measures_named
 from dfo_apis.search.reading.matches.quantity import serves_every_form
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve import candidate_collapse, phase_rank_bind, pipeline
+from dfo_apis.search.resolve.candidate_collapse import _record_unheld_values, _unheld_requirement
+from dfo_apis.search.resolve.phase_rank_bind import (
+    _logged_verdicts,
+    _phase_bind,
+    _read_quantity_answer,
+    _read_stated_quantity,
+    _stand_in_declined,
+    judge_value_requirements,
+)
+from dfo_apis.search.resolve.requirements import settle_answer, settle_candidate_set
+from dfo_apis.search.resolve.state import (
+    Requirement,
+    ResolveState,
+    SlotDefaultDisclosure,
+    ValueRule,
+)
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import Recall
@@ -47,23 +64,6 @@ from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.indexes.code_index.model.types import BroadReading
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from search.engine.region import candidate_collapse, phase_rank_bind, pipeline
-from search.engine.region.candidate_collapse import _record_unheld_values, _unheld_requirement
-from search.engine.region.phase_rank_bind import (
-    _logged_verdicts,
-    _phase_bind,
-    _read_quantity_answer,
-    _read_stated_quantity,
-    _stand_in_declined,
-    judge_value_requirements,
-)
-from search.engine.region.requirements import settle_answer, settle_candidate_set
-from search.engine.region.state import (
-    Requirement,
-    ResolveState,
-    SlotDefaultDisclosure,
-    ValueRule,
-)
 from tests.apis.search.retrieval.clients import (
     test_candidates_measure_partition_absent as measure_partition_absent,
 )
@@ -328,7 +328,7 @@ def test_every_binder_runs_the_house_policies_once_per_election(
     request, failed or answered, books it as `jev_bind`. A defect raised outside a request
     and the shadow's detached Jev call book none."""
     caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders")
-    caplog.set_level(logging.INFO, logger="search.engine.region.phase_rank_bind")
+    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.phase_rank_bind")
     state = _state(llm=_SlowRecordingLLM(), binder=binder)
 
     assert asyncio.run(_phase_bind(state)) is None

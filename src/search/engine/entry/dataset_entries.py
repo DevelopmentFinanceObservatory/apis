@@ -34,6 +34,12 @@ from dfo_apis.search.models.parts.assumption import (
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
+from dfo_apis.search.resolve.place_options import PlaceOptionsPool
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.resubmit_request import served_posted_identity
+from dfo_apis.search.resolve.result import RegionResult, any_degraded
+from dfo_apis.search.resolve.state import EngineOptions
+from dfo_apis.search.resolve.whole_totals import stating_wholes
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.budgets.deadline import (
@@ -61,12 +67,6 @@ from search.engine.asked import (
 from search.engine.entry.parsed import confirm_and_interpret, resolve_entities
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.region.place_options import PlaceOptionsPool
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import served_posted_identity
-from search.engine.region.result import RegionResult, any_degraded
-from search.engine.region.state import EngineOptions
-from search.engine.region.whole_totals import stating_wholes
 
 
 def spec_resubmit_input_for_identity(entry: ResubmitIdentityEntry) -> ResubmitIdentityPayload:

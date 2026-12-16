@@ -46,6 +46,9 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.resolve import related_read
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_apis.search.retrieval.clients.graph import SubjectsPage
 from dfo_apis.search.retrieval.graph_reads import related
 from dfo_apis.search.retrieval.graph_reads.related import (
@@ -61,9 +64,6 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine.core import resolve_async
-from search.engine.region import related_read
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.result import RegionResult
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.datasets.identities.test_resolve_definition_members_index import _STAMP
@@ -387,13 +387,13 @@ def test_a_series_code_s_unit_pin_leaves_its_related_measures_every_unit(pin):
     from types import MappingProxyType
 
     from dfo_apis.search.binding.source_code import SeriesCodeMembers
+    from dfo_apis.search.resolve import pipeline
     from dfo_apis.search.retrieval.units.conversion_catalogue import (
         ConversionCatalogue,
         bound_conversion_catalogue,
     )
     from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, unit_held_reads
     from dfo_data_tools.indexes.code_index.model.types import NationalCurrency
-    from search.engine.region import pipeline
     from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
     nodes = {_SV: _var("g/a"), "g/a": _group("g/a"), "Growth": _var("g/a", measured="growth")}

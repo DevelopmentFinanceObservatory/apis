@@ -365,7 +365,7 @@ class _QuantityReadFailsLLM(FakeLLM):
 
 
 def _lose_withheld_re_read(monkeypatch) -> FakeLLM:
-    from search.engine.region import pipeline
+    from dfo_apis.search.resolve import pipeline
 
     async def _lost_re_read(result, graph, *, deadline):
         note_degraded_read("withheld re-read")
@@ -408,7 +408,7 @@ def test_a_first_answer_that_swallowed_a_read_is_not_stored(monkeypatch, lose):
 def _cut_withheld_re_read(monkeypatch) -> list[str]:
     """Run the withheld re-read as a read its own fail-open budget cuts. Returns the list it
     notes each cut in."""
-    from search.engine.region import pipeline
+    from dfo_apis.search.resolve import pipeline
 
     fired: list[str] = []
 

@@ -57,6 +57,24 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowLatest,
     IdentityWindowRange,
 )
+from dfo_apis.search.resolve import (
+    composite_answer,
+    phase_answer,
+    pipeline,
+    place_options,
+    resubmit,
+)
+from dfo_apis.search.resolve.composite_answer import (
+    ComponentReads,
+    CompositeRelaunch,
+    composite_served,
+    read_composite_preview,
+)
+from dfo_apis.search.resolve.probe_results import (
+    _ObsProbeResult,
+)
+from dfo_apis.search.resolve.result import RegionResult
+from dfo_apis.search.resolve.state import EngineOptions, ResolveState
 from dfo_apis.search.retrieval.units.conversion import ConversionPeriod
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.errors import (
@@ -82,24 +100,6 @@ from search.engine.events import (
     ObservationsEvent,
     ResponseEvent,
 )
-from search.engine.region import (
-    composite_answer,
-    phase_answer,
-    pipeline,
-    place_options,
-    resubmit,
-)
-from search.engine.region.composite_answer import (
-    ComponentReads,
-    CompositeRelaunch,
-    composite_served,
-    read_composite_preview,
-)
-from search.engine.region.probe_results import (
-    _ObsProbeResult,
-)
-from search.engine.region.result import RegionResult
-from search.engine.region.state import EngineOptions, ResolveState
 from search.engine.response_cache_memo import PartMemo
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope import test_provider as provider

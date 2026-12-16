@@ -25,6 +25,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.resolve.convertibility import _reads_tables, facet_selections
 from dfo_apis.search.retrieval.download import answer_years, download_facts, window_free
 from dfo_apis.search.retrieval.materialise.role_resolve import role_plan
 from dfo_apis.search.retrieval.plans import plan_series
@@ -72,7 +73,6 @@ from dfo_data_tools.materialise.facets.selection import (
 )
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from search.engine.app import _note_breadth_fallback
-from search.engine.region.convertibility import _reads_tables, facet_selections
 from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,

@@ -13,10 +13,10 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.resolve.grounding import _ground_answer
+from dfo_apis.search.resolve.sentence_events import _build_shape_event
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.engine.region.grounding import _ground_answer
-from search.engine.region.sentence_events import _build_shape_event
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(

@@ -40,6 +40,9 @@ from dfo_apis.search.models.terms.vocab import (
     FacetAxis,
 )
 from dfo_apis.search.render.observations import facet_value_label
+from dfo_apis.search.resolve.facet_probe import NO_PINS, FacetPins, facet_pins
+from dfo_apis.search.resolve.facets import _facet_source_dcid, binding_admits_value
+from dfo_apis.search.resolve.refs import provenance_labels
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import RoleFacetIndex
 from dfo_apis.search.retrieval.plans.elected_dataset import NO_DATASETS, ElectedDatasets, published
@@ -50,9 +53,6 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.facets.candidates import nominal_currency, read_as_datasets
 from dfo_data_tools.platform.wire.named import named_capped
 from dfo_data_tools.platform.wire.problem import Alternative
-from search.engine.region.facet_probe import NO_PINS, FacetPins, facet_pins
-from search.engine.region.facets import _facet_source_dcid, binding_admits_value
-from search.engine.region.refs import provenance_labels
 
 RELEVANT_FACET_AXES = ("provenance", "measurementMethod", "unit")
 """facet_refusal judges every FacetAxis member in ResubmitIdentityPayload.identity.facets.

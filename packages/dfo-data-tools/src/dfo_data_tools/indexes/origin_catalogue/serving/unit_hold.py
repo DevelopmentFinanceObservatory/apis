@@ -7,7 +7,7 @@ coverage and variable election. Variables outside its scope keep all admitted fa
 The facet filter can select a set of unit dcids
 (`UnitRefHold`), each place's national currency
 (`dfo_data_tools.materialise.facets.national_currency.NationalCurrencyHold`), or one currency whatever its ref
-(`search.engine.region.facets.CurrencyHold`).
+(`dfo_apis.search.resolve.facets.CurrencyHold`).
 """
 
 from __future__ import annotations

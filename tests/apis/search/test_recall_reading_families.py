@@ -20,6 +20,7 @@ import pytest
 
 from dfo_apis.search.reading.matches import qualifier_lookup, qualifier_match
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.pipeline import resolve_variable
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, with_reading_families
 from dfo_apis.search.retrieval.graph_reads.interpret import code_phrases, recall
 from dfo_data_tools.indexes.code_index.model.declared_words import CODE_SYNONYMS
@@ -32,7 +33,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
     StatVarRow,
 )
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
-from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import MenuRecordingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

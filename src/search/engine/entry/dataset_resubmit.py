@@ -139,6 +139,30 @@ from dfo_apis.search.models.terms.vocab import (
     ScopeAxis,
 )
 from dfo_apis.search.reading.matches.entity_checks import check_entity_count
+from dfo_apis.search.resolve.composite_answer import (
+    ComponentReads,
+    CompositeRelaunch,
+    settled_composite,
+)
+from dfo_apis.search.resolve.place_options import PlaceOptionsPool
+from dfo_apis.search.resolve.promote_relaunch import bind_relaunches
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.resubmit_request import confirmed_named_sets, served_posted_identity
+from dfo_apis.search.resolve.result import (
+    RegionResult,
+    any_degraded,
+    unserved_scope_refusal,
+    with_runnable_operations,
+)
+from dfo_apis.search.resolve.scope_decision import (
+    bilateral_withheld_warning,
+    carries_withheld,
+    scope_facts,
+    stated_scope_warnings,
+)
+from dfo_apis.search.resolve.sentence_events import answer_events, response_sentence_events
+from dfo_apis.search.resolve.state import EngineOptions
+from dfo_apis.search.resolve.whole_totals import stating_wholes
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.units.departures import warning_key
@@ -197,30 +221,6 @@ from search.engine.entry.placeholder_replay import (
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent, DoneTelemetry, Event, LateDepartures
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.region.composite_answer import (
-    ComponentReads,
-    CompositeRelaunch,
-    settled_composite,
-)
-from search.engine.region.place_options import PlaceOptionsPool
-from search.engine.region.promote_relaunch import bind_relaunches
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.resubmit_request import confirmed_named_sets, served_posted_identity
-from search.engine.region.result import (
-    RegionResult,
-    any_degraded,
-    unserved_scope_refusal,
-    with_runnable_operations,
-)
-from search.engine.region.scope_decision import (
-    bilateral_withheld_warning,
-    carries_withheld,
-    scope_facts,
-    stated_scope_warnings,
-)
-from search.engine.region.sentence_events import answer_events, response_sentence_events
-from search.engine.region.state import EngineOptions
-from search.engine.region.whole_totals import stating_wholes
 from search.engine.response_cache_flow import PartMemoScope
 from search.engine.sources.wire import keeps_origin, listed_sources
 from search.scope.whole import WholeRefusal, derive_whole, whole_error

@@ -42,6 +42,23 @@ from dfo_apis.search.reading.matches.stated_scope import without_scope_phrases
 from dfo_apis.search.reading.matches.surface_resolution import resolve_names
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole, Party, asks_members, role_text_for
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.place_options import PlaceOptionsPool
+from dfo_apis.search.resolve.result import (
+    RegionResult,
+    empty_scope_result,
+    source_code_refusal_result,
+    source_refusal_result,
+    with_dropped_open_roles,
+    with_runnable_operations,
+)
+from dfo_apis.search.resolve.source_choice import (
+    ContestedOrganisation,
+    read_as_party,
+    read_as_source,
+    read_organisations,
+)
+from dfo_apis.search.resolve.state import EngineOptions
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import Detected
@@ -71,26 +88,9 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 from search.engine.events import Event, HeldEvents
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.place_options import PlaceOptionsPool
-from search.engine.region.result import (
-    RegionResult,
-    empty_scope_result,
-    source_code_refusal_result,
-    source_refusal_result,
-    with_dropped_open_roles,
-    with_runnable_operations,
-)
-from search.engine.region.source_choice import (
-    ContestedOrganisation,
-    read_as_party,
-    read_as_source,
-    read_organisations,
-)
-from search.engine.region.state import EngineOptions
 
 if TYPE_CHECKING:
-    from search.engine.region.state import PartExclusions
+    from dfo_apis.search.resolve.state import PartExclusions
 
 
 logger = logging.getLogger(__name__)

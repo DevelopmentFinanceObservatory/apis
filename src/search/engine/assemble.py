@@ -115,7 +115,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.models.terms.grammar import (  # Circular at runtime. Safe under TYPE_CHECKING.
         GraphRef,
     )
-    from search.engine.region.result import RegionResult
+    from dfo_apis.search.resolve.result import RegionResult
 
 # Part-scoped warning for omitted observations in a candidates part.
 OBSERVATIONS_OMITTED = "observations_omitted"

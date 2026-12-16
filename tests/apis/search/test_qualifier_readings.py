@@ -6,7 +6,7 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierReadings
-from search.engine.region.qualifier_readings import match_query_readings, reading_for_shape
+from dfo_apis.search.resolve.qualifier_readings import match_query_readings, reading_for_shape
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

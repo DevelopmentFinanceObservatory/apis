@@ -100,7 +100,7 @@ def _built_frames() -> Iterator[list[Frame]]:
         frames.append(with_recall(*args, **kwargs))
         return frames[-1]
 
-    with patch("search.engine.region.phase_rank_bind.with_recall", recalled):
+    with patch("dfo_apis.search.resolve.phase_rank_bind.with_recall", recalled):
         yield frames
 
 

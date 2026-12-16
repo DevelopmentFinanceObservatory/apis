@@ -23,6 +23,10 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve import availability, candidate_collapse, phase_place_materialise
+from dfo_apis.search.resolve.candidate_grounding import _GroundedCandidates
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.state import EngineOptions, ResolveState
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, DetectLegs, admit_legs
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.materialise_bridge import FACET_PROBE_MAX_PAIRS_PER_POST
@@ -38,10 +42,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc, UnVariable
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.materialise.reads import default_presence, place_scope
-from search.engine.region import availability, candidate_collapse, phase_place_materialise
-from search.engine.region.candidate_grounding import _GroundedCandidates
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.state import EngineOptions, ResolveState
 from tests.apis.search.support._alternate_replay import assert_stand_in_replays
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -1054,11 +1054,11 @@ def test_a_lone_breakdown_warning_names_its_unbound_slots(
     labels: tuple[str, ...], bound: tuple[str, ...], message: str
 ) -> None:
     from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
-    from dfo_apis.search.retrieval.materialise.standard_members import Narrow
-    from search.engine.region.materialise_step import (
+    from dfo_apis.search.resolve.materialise_step import (
         lone_breakdown_absent,
         resubmit_family_total_absent_departure,
     )
+    from dfo_apis.search.retrieval.materialise.standard_members import Narrow
 
     slots = tuple(
         SlotKeyDraft(axis="how", property_dcid=f"p{i}", label=label)
@@ -1252,7 +1252,7 @@ def test_a_resubmit_of_a_breakdown_identity_keeps_its_spec_id(
     spec_id. The slot it leaves open counts as named, as the first answer's phrase named
     it, so neither states that the family has no total."""
     from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
-    from search.engine.region.resubmit import resolve_spec_resubmit
+    from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
 
     graph = hold_wealth_series(bind_catalogue, un_pass=un_pass)
     result = resolve_by_wealth_quintile(graph)
@@ -1317,7 +1317,7 @@ def test_a_resubmit_of_a_breakdown_answer_keeps_its_spec_id_and_names_its_breakd
     `closest_match` departure, though the lone-breakdown first answer, which named none,
     states both."""
     from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
-    from search.engine.region.resubmit import resolve_spec_resubmit
+    from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
 
     if answer == "lone_breakdown":
         result, graph = _resolve_one_breakdown(bind_catalogue)
@@ -1370,7 +1370,7 @@ def test_a_narrowed_part_whose_walk_settles_another_query_raises(bind_catalogue)
     from dfo_apis.search.families.values.walked_members import (
         WalkedMembers,
     )
-    from search.engine.region.grounding import check_breakdown_settled
+    from dfo_apis.search.resolve.grounding import check_breakdown_settled
 
     (answer,) = resolve_by_wealth_quintile(hold_wealth_series(bind_catalogue, un_pass=False)).specs
     query = identity_query(answer.definition.identity)

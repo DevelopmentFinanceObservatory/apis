@@ -7,12 +7,12 @@ from unittest.mock import patch
 import httpx
 import pytest
 
+from dfo_apis.search.resolve import pipeline
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.materialise.reads import default_presence, place_scope
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
-from search.engine.region import pipeline
 from search.eval.bank import CASE_SECONDS, READ_SECONDS, Bank, BankError, data_reads
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 

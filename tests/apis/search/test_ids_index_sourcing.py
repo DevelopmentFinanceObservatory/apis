@@ -51,6 +51,16 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
+from dfo_apis.search.resolve import promote_reread as promote_reread_module
+from dfo_apis.search.resolve.phase_rank_bind import _rank_key
+from dfo_apis.search.resolve.promote_edits import _phase_detect_edits
+from dfo_apis.search.resolve.promote_reread import _elected_members, _phase_reread_arcs
+from dfo_apis.search.resolve.promote_shape import _phase_build_shape
+from dfo_apis.search.resolve.promote_state import _PromoteState
+from dfo_apis.search.resolve.promote_survivors import _phase_resolve_survivors
+from dfo_apis.search.resolve.promote_validate import _phase_validate
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
+from dfo_apis.search.resolve.result import RegionResult
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes, member_group_class
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.binding.release import bound_release
@@ -63,16 +73,6 @@ from dfo_data_tools.indexes.statvar_members.member_groups import DEFAULT_MEMBER_
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from promptlab.expectations import case_stat_vars
 from search.engine.options import population as options_population_module
-from search.engine.region import promote_reread as promote_reread_module
-from search.engine.region.phase_rank_bind import _rank_key
-from search.engine.region.promote_edits import _phase_detect_edits
-from search.engine.region.promote_reread import _elected_members, _phase_reread_arcs
-from search.engine.region.promote_shape import _phase_build_shape
-from search.engine.region.promote_state import _PromoteState
-from search.engine.region.promote_survivors import _phase_resolve_survivors
-from search.engine.region.promote_validate import _phase_validate
-from search.engine.region.resubmit import resolve_spec_resubmit
-from search.engine.region.result import RegionResult
 from search.eval.cases import load_cases
 from tests.apis.search.support._base_identity import destination_entity, make_base
 from tests.apis.search.support._fake_coverage import (

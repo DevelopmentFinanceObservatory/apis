@@ -25,6 +25,17 @@ from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_HAS_DATA_AT_PLA
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve import availability
+from dfo_apis.search.resolve.availability import (
+    _subject_has_data,
+    has_data_where_asked,
+    menu_read_places,
+    read_coverage,
+    read_menu_availability,
+)
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.place_set import PlaceNode, PlaceSet
+from dfo_apis.search.resolve.resubmit import resolve_spec_resubmit
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.standard import standard_resolve
@@ -32,17 +43,6 @@ from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphCapExceededError, GraphInfraError
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
-from search.engine.region import availability
-from search.engine.region.availability import (
-    _subject_has_data,
-    has_data_where_asked,
-    menu_read_places,
-    read_coverage,
-    read_menu_availability,
-)
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.place_set import PlaceNode, PlaceSet
-from search.engine.region.resubmit import resolve_spec_resubmit
 from tests.apis.search.support._base_identity import make_identity
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fail_open_deadline import (

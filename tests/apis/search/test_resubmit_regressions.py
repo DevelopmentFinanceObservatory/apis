@@ -23,11 +23,11 @@ from dfo_apis.search.models.terms.grammar import (
     SlotValue,
     TimeWindow,
 )
-from search.engine.conjoin import _build_part
-from search.engine.region.resubmit import (
+from dfo_apis.search.resolve.resubmit import (
     resolve_spec_resubmit,
 )
-from search.engine.region.state import EngineOptions
+from dfo_apis.search.resolve.state import EngineOptions
+from search.engine.conjoin import _build_part
 from tests.apis.search.support._base_identity import (
     GDP_SHAPE,
     PERSON_COUNT_SHAPE,
@@ -450,14 +450,14 @@ class TestRequestedWindowAppliedToStandardRetrieval:
             raise AssertionError("standard_option_coverage must not be reached")
 
         monkeypatch.setattr(
-            "search.engine.region.option_coverage.standard_option_coverage", _fail_if_called
+            "dfo_apis.search.resolve.option_coverage.standard_option_coverage", _fail_if_called
         )
 
         def _fail_if_facet_called(*args, **kwargs):
             raise AssertionError("facet_options probe must not be reached")
 
         monkeypatch.setattr(
-            "search.engine.region.option_coverage._facet_options", _fail_if_facet_called
+            "dfo_apis.search.resolve.option_coverage._facet_options", _fail_if_facet_called
         )
 
         inp = standard_window_inp(requested_window=WINDOW_REQUESTED)

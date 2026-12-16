@@ -50,6 +50,9 @@ from dfo_apis.search.binding.binders.jev.request import bind_request
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve import phase_rank_bind
+from dfo_apis.search.resolve.pipeline import resolve_variable
+from dfo_apis.search.resolve.state import ResolveState
 from dfo_apis.search.runtime.clients.llm_clients import sum_usage
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, note_degraded_read
 from dfo_apis.search.scope.sources import SourceScope
@@ -60,9 +63,6 @@ from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, In
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
-from search.engine.region import phase_rank_bind
-from search.engine.region.pipeline import resolve_variable
-from search.engine.region.state import ResolveState
 from tests.apis.search.support._binders import MenuRecordingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

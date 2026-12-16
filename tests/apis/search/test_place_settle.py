@@ -34,6 +34,25 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
+from dfo_apis.search.resolve import place_roles
+from dfo_apis.search.resolve.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
+from dfo_apis.search.resolve.phase_intake import oecd_reading
+from dfo_apis.search.resolve.place_context import PlaceContext, UnsettledPlace
+from dfo_apis.search.resolve.place_roles import (
+    PlaceAssignment,
+    PlaceLists,
+    bind_place_roles,
+    bound_entity_refs,
+    group_request_names,
+    part_sets,
+    place_key,
+    request_named_groups,
+    settle_place_sets,
+    settled_roles,
+)
+from dfo_apis.search.resolve.place_set import PlaceNode, PlaceSet
+from dfo_apis.search.resolve.state import ResolveState
+from dfo_apis.search.resolve.whole_totals import named_whole_label
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
 from dfo_apis.search.retrieval.materialise.results import Materialised
@@ -49,25 +68,6 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )
-from search.engine.region import place_roles
-from search.engine.region.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
-from search.engine.region.phase_intake import oecd_reading
-from search.engine.region.place_context import PlaceContext, UnsettledPlace
-from search.engine.region.place_roles import (
-    PlaceAssignment,
-    PlaceLists,
-    bind_place_roles,
-    bound_entity_refs,
-    group_request_names,
-    part_sets,
-    place_key,
-    request_named_groups,
-    settle_place_sets,
-    settled_roles,
-)
-from search.engine.region.place_set import PlaceNode, PlaceSet
-from search.engine.region.state import ResolveState
-from search.engine.region.whole_totals import named_whole_label
 from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
 from tests.fixtures import FakeGraph
 
