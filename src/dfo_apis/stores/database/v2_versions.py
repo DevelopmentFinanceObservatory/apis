@@ -55,11 +55,6 @@ def can_make(files: Mapping[FileFormat, object], file_format: FileFormat) -> boo
     return file_format in files or all(made in files for made in _WRITTEN_FROM[file_format])
 
 
-def written_from(file_format: FileFormat) -> tuple[FileFormat, ...]:
-    """The recorded files a file job reads to write `file_format`."""
-    return _WRITTEN_FROM[file_format]
-
-
 def can_make_sql(files: str, file_format: str) -> str:
     """`can_make` as an SQL condition over the `jsonb` expression `files`, a version's recorded
     files, and the text expression `file_format`."""

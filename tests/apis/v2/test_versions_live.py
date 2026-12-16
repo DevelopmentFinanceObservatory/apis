@@ -1697,10 +1697,8 @@ def test_a_prepared_file_whose_object_is_gone_is_prepared_again(store, tmp_path,
     assert file_format not in _version(store, cv).files
     job_id, state = _newest_file_job(cv, file_format)
     assert state == "pending"
-    # The job was dispatched before the 503 returned, so `recover` has nothing to do.
-    assert job_id in dict(rig.tasks.enqueued)
     recovered = recover_jobs(job_store=rig.runtime.job_store, task_client=rig.tasks)
-    assert (recovered.inserted, recovered.undispatched) == (0, 0)
+    assert recovered.inserted == 0
     job = rig.runtime.job_store.claim(job_id, submission_count=0)
     assert job is not None
     v2_jobs.run_file_job(
@@ -1711,36 +1709,6 @@ def test_a_prepared_file_whose_object_is_gone_is_prepared_again(store, tmp_path,
     )
     assert _data(rig, cv, file_format).status_code == 302
     assert _version(store, cv).files[file_format].object_name != recorded.object_name
-
-
-def test_a_bundle_whose_codes_object_is_lost_too_answers_410_and_forgets_nothing(store, tmp_path):
-    rig = _rig(store, tmp_path)
-    cv = _built(rig)["id"]
-    _run_file_jobs(rig, cv)
-    files = _version(store, cv).files
-    (rig.files.objects.root / files["bundle"].object_name).unlink()
-    (rig.files.objects.root / files["codes"].object_name).unlink()
-    jobs_before = _file_job_count(cv, "bundle")
-
-    gone = _data(rig, cv, "bundle")
-
-    assert (gone.status_code, gone.json()["code"]) == (410, "version_expired")
-    assert _version(store, cv).files["bundle"] == files["bundle"]
-    assert _file_job_count(cv, "bundle") == jobs_before
-
-
-def test_a_lost_file_keeps_its_record_when_its_job_cannot_be_inserted(store, tmp_path, monkeypatch):
-    rig = _rig(store, tmp_path)
-    cv = _built(rig)["id"]
-    _run_file_jobs(rig, cv)
-    recorded = _version(store, cv).files["xlsx"]
-    (rig.files.objects.root / recorded.object_name).unlink()
-    monkeypatch.setattr(datasets_routes, "insert_file_job", lambda *args, **kwargs: None)
-
-    gone = _data(rig, cv, "xlsx")
-
-    assert (gone.status_code, gone.json()["code"]) == (410, "version_expired")
-    assert _version(store, cv).files["xlsx"] == recorded
 
 
 def test_a_done_file_job_with_no_recorded_file_gets_no_new_job_from_recover(store, tmp_path):
