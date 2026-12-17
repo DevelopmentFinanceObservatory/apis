@@ -68,6 +68,7 @@ def build_v2_app(
     datasets_deps: object | None = None,
     search_deps: SearchDepsCell | None = None,
     search_answers: AnswerServices | None = None,
+    edit_checks: Callable[[], EditChecks] | None = None,
     allowed_origins: Collection[str] = (),
 ) -> FastAPI:
     """The `/v2` app serving `groups`.
@@ -91,9 +92,12 @@ def build_v2_app(
     `allowed_origins` too. Route 4's `base` body and the options route read stored definitions
     from the Datasets runtime, and route 4 writes its definition rows there unless
     `search_answers` names another store: `datasets`, or the live runtime built from
-    `datasets_deps` when given. Routes 4 and 7 check each edit they offer by the checks route 5
-    stores by, the same runtime's (`definitions.stored_edit_checks`), unless `search_answers`
-    names others. With neither, those reads answer `503 service_unavailable`.
+    `datasets_deps` when given. With neither, those reads answer `503 service_unavailable`.
+
+    Routes 4 and 7 check each edit they offer by `edit_checks`. Omitted, they check by the
+    checks route 5 stores by (`definitions.stored_edit_checks`) over `datasets` when it is a
+    `DatasetsRuntime`, or over the live runtime built from `datasets_deps`. Building the search
+    group with none of the three raises `RuntimeError`, so no app offers edits it cannot check.
     """
     served: ServedRelease | None = None
     if RouteGroup.SERVICE in groups and release_id is None:
@@ -107,6 +111,14 @@ def build_v2_app(
     live = (builds or (searches and datasets_deps is not None)) and datasets is None
     if searches and search_deps is None:
         raise RuntimeError("the /v2 search group needs the Search surface's dependency cell")
+    if searches and edit_checks is None:
+        if not (isinstance(datasets, DatasetsRuntime) or (datasets is None and live)):
+            raise RuntimeError(
+                "the /v2 search group needs a Datasets runtime or explicit edit checks"
+            )
+
+        def edit_checks() -> EditChecks:
+            return _edit_checks_of(cell)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
@@ -151,15 +163,13 @@ def build_v2_app(
         def store() -> DatasetStore:
             return _dataset_store(cell)
 
-        def checks() -> EditChecks:
-            return _edit_checks_of(cell)
-
+        assert edit_checks is not None  # set above whenever the search group mounts
         include_routes(
             app,
             search_router(
                 search_deps,
                 store=store,
-                checks=checks,
+                checks=edit_checks,
                 answers=search_answers,
                 allowed_origins=origins,
             ),
@@ -188,8 +198,8 @@ def _edit_checks_of(cell: RuntimeCell) -> EditChecks:
     `cell`, which routes 4 and 7 check every edit they offer by.
 
     Raises:
-        ProblemError: `service_unavailable` when no runtime is set, as when the search group
-            mounts without the Datasets surface.
+        ProblemError: `service_unavailable` when no runtime is set, as before the live
+            runtime's startup.
     """
     try:
         runtime = cell.get()

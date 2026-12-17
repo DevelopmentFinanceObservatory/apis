@@ -138,6 +138,7 @@ from search.engine.region.un_system import NO_LABELS, un_unavailable_warning
 from .resolve import ResolvedOptionsTarget
 
 if TYPE_CHECKING:
+    from dfo_apis.stores.specs.definition_plan import DefinitionPlan
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
     from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -1066,6 +1067,7 @@ def compute_options(
     materialise_graph: GraphReader | None = None,
     materialise_sdmx: MaterialiseSdmxClient | None = None,
     coverage: CoverageSnapshot,
+    plan: DefinitionPlan | None,
     directional_coverage: bool = False,
 ) -> ComputedOptions:
     """Build the requested role's options, their warnings and whether a read failed.
@@ -1079,12 +1081,12 @@ def compute_options(
     provenance pin scopes every read (`resubmit_request.pinned_provenance_scope`), so a
     base pin answers at a place a DFO table also contains. `directional_coverage` gives each
     flow-axis option the years its rows cover; route 7 sets it, and the version 1 doors,
-    whose flow-axis options carry no coverage, leave it unset. An identity version 2
-    `req.identity` reads under its definition plan's scope (`resubmit_request.
-    plan_scoped_reads`), bound here so every caller of the options response cache key
-    computes under it, a place-options prefetch included.
+    whose flow-axis options carry no coverage, leave it unset. `plan` is the definition plan
+    of an identity version 2 `req.identity` (`resubmit_request.options_definition_plan`),
+    `None` for a spec1 one; every read runs under its scope (`resubmit_request.
+    plan_scoped_reads`). The caller passes the same plan to the options response cache key,
+    so a result is keyed on the plan it was computed under.
     """
-    plan = options_definition_plan(req.identity)
     # A provenance pin scopes every read before DFO precedence, as resubmit reads it.
     with (
         recording_un_blocked_places() as un_blocked,
@@ -1146,8 +1148,9 @@ def build_options_response(
     materialise_sdmx: MaterialiseSdmxClient | None = None,
     coverage: CoverageSnapshot,
 ) -> OptionsResponse:
-    """`compute_options` in the response envelope. The diagnostics time this call alone.
-    `timing_by_step` is empty."""
+    """`compute_options` in the response envelope, under the definition plan of
+    `req.identity` (`resubmit_request.options_definition_plan`). The diagnostics time this
+    call alone. `timing_by_step` is empty."""
     start_ms = now_ms()
     computed = compute_options(
         req,
@@ -1157,6 +1160,7 @@ def build_options_response(
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
         coverage=coverage,
+        plan=options_definition_plan(req.identity),
     )
     diagnostics = make_diagnostics(build_commit(), list(computed.warnings), {}, now_ms() - start_ms)
     return OptionsResponse(diagnostics=diagnostics, for_=req.for_, options=computed.options)

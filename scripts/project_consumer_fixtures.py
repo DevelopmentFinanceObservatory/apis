@@ -82,6 +82,10 @@ Output manifest
       "consumer": "<name>",
       "release": "...", "as_of": "...", "catalogue_build": "<build id>",
       "contract_sha256": "<sha256 of the packaged contract>",
+      "apis_commit": "<40 hex>",  the apis commit generated from; absent for a consumer
+                                    whose repo is apis, whose copies live in the commit itself
+      "outputs": {"<file name>": "<sha256 of the file's bytes>", ...},  every file written
+                                    beside the manifest, the manifest excluded
       "equality": {"<member>": {...}},  see Same entries
       "route_auto": 0.6, "route_offer": 0.3,
       "counts": {"<status>": n, ...},
@@ -765,8 +769,12 @@ def consumer_outputs(
     release: str,
     as_of: date,
     catalogue_build: str,
+    apis_commit: str | None = None,
 ) -> dict[str, bytes]:
-    """Every file consumer `name` gets in its out dir, by file name, manifest included."""
+    """Every file consumer `name` gets in its out dir, by file name, manifest included.
+
+    `apis_commit`, when given, is recorded in the manifest beside the sha256 of every other file.
+    """
     indent = consumer.get("indent")
     files: dict[str, bytes] = {}
     rows: list[dict[str, Any]] = []
@@ -865,6 +873,12 @@ def consumer_outputs(
     if "imports" in consumer:
         imports, manifest["imports"] = import_answers(reader, consumer["imports"])
         files[IMPORTS_NAME] = dump(imports, indent)
+    manifest["outputs"] = {
+        file_name: hashlib.sha256(content).hexdigest()
+        for file_name, content in sorted(files.items())
+    }
+    if apis_commit is not None:
+        manifest["apis_commit"] = apis_commit
     files[MANIFEST_NAME] = dump(manifest, indent)
     return files
 
@@ -1193,6 +1207,10 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
     unit conversion (`_conversion_equal`). A page missing for a menu, or a problem in place
     of one, is `different`. A part route 4 answered with no dataset is not judged here.
 
+    A `200` page is complete evidence only when route 7 marked it `partial: false`: a menu
+    or conversion judged on a page that is partial, or that states no `partial`, is
+    `not_evidenced` unless another list read on complete pages is `different`.
+
     With no pages (`route_7` None, as for a projected fixture, which calls no route 7)
     every list is `not_evidenced`."""
     if pair.route_7 is None:
@@ -1204,6 +1222,7 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
     }
     called = {call.part for call in route_7_calls(pair.v1, pair.v2)}
     outcomes: set[str] = set()
+    partial: list[bool] = []
     for index, raw in enumerate(pair.v1.get("parts") or []):
         if index not in called:
             continue
@@ -1211,13 +1230,20 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
 
         def items(role: str | None, currency: str | None = None, part: int = index) -> Any:
             page = pages.get((part, role, currency))
-            return None if page is None or page.get("status") != 200 else page.get("items")
+            if page is None or page.get("status") != 200:
+                return None
+            partial.append(page.get("partial") is not False)
+            return page.get("items")
 
         for kind in ("facet", "slot", "entity"):
             if kind not in lists:
                 continue
             for menu in resolved.get(_MENUS[kind]) or []:
+                partial.clear()
                 page = items(_menu_role(kind, menu))
+                if any(partial):
+                    outcomes.add("not_evidenced")
+                    continue
                 stated = [
                     _stated_item(o, with_counts=kind == "slot")
                     for o in menu.get("options") or []
@@ -1228,10 +1254,12 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
                     served = served[: len(stated)]
                 outcomes.add("equal" if served == stated else "different")
         if "conversion" in lists and (conversion := resolved.get("unit_conversion")):
-            outcomes.add("equal" if _conversion_equal(conversion, items) else "different")
+            partial.clear()
+            equal = _conversion_equal(conversion, items)
+            outcomes.add("not_evidenced" if any(partial) else "equal" if equal else "different")
     if "different" in outcomes:
         return "different"
-    return "equal" if outcomes else "not_evidenced"
+    return "equal" if outcomes == {"equal"} else "not_evidenced"
 
 
 def _menu_role(kind: str, menu: Mapping[str, Any]) -> str | None:
@@ -1415,6 +1443,28 @@ def _pairs(values: Sequence[str] | None, flag: str) -> dict[str, str]:
     return out
 
 
+def apis_commit(*, allow_dirty: bool, echo: Callable[[str], None]) -> str:
+    """The commit `REPO_ROOT` is at; `allow_dirty` lets a tree with changes through, with a
+    warning, since the fixtures then differ from the commit.
+
+    Raises:
+        SystemExit: the tree is dirty and `allow_dirty` is false.
+    """
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(REPO_ROOT), *args], check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    commit = git("rev-parse", "HEAD")
+    if not git("status", "--porcelain"):
+        return commit
+    if not allow_dirty:
+        raise SystemExit("the apis tree has uncommitted changes; commit them or pass --allow-dirty")
+    echo(f"warning: the apis tree has uncommitted changes; fixtures are not exactly {commit}")
+    return commit
+
+
 def summary(name: str, manifest_bytes: bytes) -> str:
     """One consumer's counts by status and its not-projected rows grouped by reason."""
     manifest = json.loads(manifest_bytes)
@@ -1443,6 +1493,11 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
         "--coverage", type=Path, default=PROJECTION_COVERAGE, help="recorded coverage snapshot dir"
     )
     parser.add_argument("--check", action="store_true", help="exit 1 when any output changes")
+    parser.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="generate from an uncommitted apis tree, with a warning",
+    )
     args = parser.parse_args(argv)
 
     spec = (
@@ -1455,6 +1510,11 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
     if unknown:
         raise SystemExit(f"unknown consumers: {', '.join(unknown)}")
 
+    commit = (
+        apis_commit(allow_dirty=args.allow_dirty, echo=echo)
+        if any(spec["consumers"][name]["repo"] != "apis" for name in names)
+        else None
+    )
     outputs: list[tuple[Path, dict[str, bytes]]] = []
     unapproved: list[str] = []
     used: set[str] = set()
@@ -1462,7 +1522,9 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
     with bound_build(args.catalogue, coverage=coverage) as catalogue_build:
         for name in names:
             try:
-                files = _outputs(name, spec, repos=repos, refs=refs, build=catalogue_build)
+                files = _outputs(
+                    name, spec, repos=repos, refs=refs, build=catalogue_build, commit=commit
+                )
             except UnapprovedDifferences as exc:
                 unapproved += [str(exc), *(f"  {line}" for line in exc.lines)]
                 continue
@@ -1495,6 +1557,7 @@ def _outputs(
     repos: Mapping[str, str],
     refs: Mapping[str, str],
     build: str,
+    commit: str | None,
 ) -> dict[str, bytes]:
     """Consumer `name`'s outputs.
 
@@ -1508,7 +1571,13 @@ def _outputs(
         raise SystemExit(f"consumer {name} needs --repo {repo}=PATH")
     reader = RepoReader(Path(repos[repo]), refs.get(repo))
     return consumer_outputs(
-        name, consumer, reader, release=release, as_of=as_of, catalogue_build=build
+        name,
+        consumer,
+        reader,
+        release=release,
+        as_of=as_of,
+        catalogue_build=build,
+        apis_commit=None if repo == "apis" else commit,
     )
 
 

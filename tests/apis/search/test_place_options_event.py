@@ -478,6 +478,7 @@ def _kenya_peers_key() -> str:
         build_commit=build_commit(),
         coverage=_COVERAGE,
         catalogue=current_catalogue(),
+        plan=None,
         read=reader_identity(_KENYA_READER),
     )
 

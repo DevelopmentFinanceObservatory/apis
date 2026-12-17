@@ -8,6 +8,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any, Literal
 
+import rfc8785
 from dfo_spec_kit import identity
 from pydantic import TypeAdapter
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -50,13 +51,43 @@ TAXONOMY_FILES = ("cutover.json.gz", "working.json.gz")
 """The files of the gzipped cutover snapshot and the working taxonomy."""
 
 
+def import_digest(taxonomy: Taxonomy, aliases: Mapping[str, str]) -> str:
+    """The import digest of a cutover `taxonomy` and role `aliases`: the SHA-256 over the
+    SHA-256 of the RFC 8785 encoding of the parsed taxonomy, each set in it as a list sorted
+    by its members' encodings, and that of the aliases. It reads the parsed models, so the
+    fields the taxonomy model drops, such as the exporting commit, leave it, and so do a gzip
+    header's timestamp and the process's hash seed."""
+    taxonomy_bytes = rfc8785.dumps(_sorted_sets(taxonomy.model_dump()))
+    digest = hashlib.sha256(hashlib.sha256(taxonomy_bytes).digest())
+    digest.update(hashlib.sha256(rfc8785.dumps(dict(aliases))).digest())
+    return digest.hexdigest()
+
+
+def _sorted_sets(value: Any) -> Any:
+    """`value` with each set a list in the order of its members' RFC 8785 encodings."""
+    if isinstance(value, Mapping):
+        return {key: _sorted_sets(item) for key, item in value.items()}
+    if isinstance(value, (set, frozenset)):
+        return sorted((_sorted_sets(item) for item in value), key=rfc8785.dumps)
+    if isinstance(value, (list, tuple)):
+        return [_sorted_sets(item) for item in value]
+    return value
+
+
 def load_rules(directory: Path) -> IdentityRules:
+    """The identity rules of the taxonomy files in `directory`, with the `import_digest` of the
+    cutover taxonomy and the aliases."""
     cutover, current = (gzip.decompress((directory / name).read_bytes()) for name in TAXONOMY_FILES)
     baseline = Taxonomy.model_validate_json(cutover)
     # Until the working taxonomy first grows, both files contain the same bytes.
     working = baseline if current == cutover else Taxonomy.model_validate_json(current)
     aliases = TypeAdapter(dict[str, str]).validate_json((directory / "aliases.json").read_bytes())
-    return IdentityRules(baseline=baseline, working=working, aliases=aliases)
+    return IdentityRules(
+        baseline=baseline,
+        working=working,
+        aliases=aliases,
+        import_digest=import_digest(baseline, aliases),
+    )
 
 
 def enabled_rules() -> IdentityRules:

@@ -90,6 +90,7 @@ def _pages(part: Any, v1: dict[str, Any], v2: dict[str, Any]) -> list[dict[str, 
             "currency": call.currency,
             "status": 200,
             "items": _served(part)(call.role, call.currency),
+            "partial": False,
         }
         for call in route_7_calls(v1, v2)
     ]
@@ -139,10 +140,17 @@ def test_a_route_7_row_is_judged_on_the_list_it_reads(member: str, outcome: str)
     v2 = {"parts": [{"dataset": {"id": "spec_x"}}]}
     served = _served(_PART)
     pages = [
-        {"part": 0, "role": "recipient", "currency": None, "status": 200, "items": []},
-        {"part": 0, "role": "currency", "currency": None, "status": 200},
-        {"part": 0, "role": "base_year", "currency": "EUR", "status": 200},
-        {"part": 0, "role": "base_year", "currency": "GTQ", "status": 200},
+        {
+            "part": 0,
+            "role": "recipient",
+            "currency": None,
+            "status": 200,
+            "items": [],
+            "partial": False,
+        },
+        {"part": 0, "role": "currency", "currency": None, "status": 200, "partial": False},
+        {"part": 0, "role": "base_year", "currency": "EUR", "status": 200, "partial": False},
+        {"part": 0, "role": "base_year", "currency": "GTQ", "status": 200, "partial": False},
     ]
     for page in pages[1:]:
         page["items"] = served(page["role"], page["currency"])
@@ -310,7 +318,14 @@ def test_an_entity_row_is_judged_against_route_7s_page_for_its_role(items, outco
     in order, each with its id, label and coverage; route 7 lists no option without data."""
     v1 = {"parts": [{"spec": {"resolved": {"entity_options": [_RECIPIENTS]}}}]}
     v2 = {"parts": [{"dataset": {"id": "spec_x"}}]}
-    page = {"part": 0, "role": "recipient", "currency": None, "status": 200, "items": items}
+    page = {
+        "part": 0,
+        "role": "recipient",
+        "currency": None,
+        "status": 200,
+        "items": items,
+        "partial": False,
+    }
     pair = Pair(id="p", v1=v1, v2=v2, response=None, route_7=[page])
     assert [(c.role, c.dataset) for c in route_7_calls(v1, v2)] == [("recipient", "spec_x")]
     for row in load_register():

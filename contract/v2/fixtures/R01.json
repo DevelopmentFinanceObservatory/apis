@@ -1,12 +1,14 @@
 {
  "task": "R01",
  "words": "Conformance world: real edits, rebuild jobs, 501 series.",
+ "note": "The three answers are composed by scripts/contract_examples.py (WORLD_ANSWERS) from parts the offline /v2 app answers: the recorded model bank has no extraction past three parts, and the offline engine offers no measure or alternate alternative. Those two alternatives name a generated dataset and carry no edit, as the contract gives them none.",
  "apply_edits": true,
  "labels": {
   "country/DEU": "Germany",
   "country/KEN": "Kenya",
   "country/UGA": "Uganda",
-  "country/FRA": "France"
+  "country/FRA": "France",
+  "country/TZA": "Tanzania"
  },
  "ids": {
   "roles": "spec_66cf5513b37462be52e7fe7b1791b7a6",
@@ -34,158 +36,176 @@
    ],
    "answer": {
     "status": "definite",
+    "as_of": "2026-06-23",
     "parts": [
      {
       "index": 0,
-      "assumptions": [
+      "status": "definite",
+      "question": "population",
+      "dataset": {
+       "id": "spec_1a4ff5b922b87155baeb863c67ab35a5",
+       "href": "/v2/datasets/spec_1a4ff5b922b87155baeb863c67ab35a5"
+      },
+      "sentence": "Kenya's total population, 1960 to 2024. World Development Indicators.",
+      "tokens": [
        {
-        "code": "window_default",
-        "about": "years",
-        "value": "2010 to the latest year with data",
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
-        "edit": {
-         "base": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
-         "set": {
-          "window": {
-           "kind": "range",
-           "from": 2010
-          }
-         }
-        }
+        "kind": "place",
+        "text": "Kenya",
+        "origin": "asked",
+        "about": "where:",
+        "segment": "heading"
        },
        {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current",
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
-        "edit": {
-         "base": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        }
-       }
-      ],
-      "departures": [
+        "kind": "text",
+        "text": "'s ",
+        "segment": "heading"
+       },
        {
-        "code": "binding_folded",
-        "about": "sector",
-        "asked": "education",
-        "served": "Education, level unspecified",
-        "detail": "The sector you named is one code in this source.",
-        "edit": {
-         "base": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
-         "clear": [
-          "roles.sector"
-         ]
-        }
+        "kind": "measure",
+        "text": "total population",
+        "node": "count",
+        "origin": "asked",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ", ",
+        "segment": "heading"
+       },
+       {
+        "kind": "period",
+        "text": "1960 to 2024",
+        "origin": "asked",
+        "about": "when:",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ".",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": " ",
+        "segment": "byline"
+       },
+       {
+        "kind": "source",
+        "text": "World Development Indicators",
+        "node": "dc/base/WorldDevelopmentIndicators",
+        "origin": "asked",
+        "segment": "byline"
+       },
+       {
+        "kind": "text",
+        "text": ".",
+        "segment": "byline"
        }
       ],
+      "names": [
+       {
+        "kind": "place",
+        "label": "Kenya",
+        "role": "asked",
+        "about": "where:"
+       },
+       {
+        "kind": "measure",
+        "node": "count",
+        "label": "total population",
+        "role": "asked"
+       },
+       {
+        "kind": "period",
+        "label": "1960 to 2024",
+        "role": "asked",
+        "about": "when:"
+       },
+       {
+        "kind": "source",
+        "node": "dc/base/WorldDevelopmentIndicators",
+        "label": "World Development Indicators",
+        "role": "served"
+       },
+       {
+        "kind": "place",
+        "node": "country/KEN",
+        "label": "Kenya",
+        "role": "asked"
+       }
+      ],
+      "coverage": {
+       "kind": "exact",
+       "from": 1960,
+       "to": 2024,
+       "series": 1,
+       "rows": 65,
+       "rows_exact": true,
+       "gaps_known": false
+      },
+      "members": {
+       "count": 5,
+       "exact": false,
+       "served": 1,
+       "digest": "91d0fcd9c112872a49bcbf8318d0ec6822b1a0ec8238257c09186c45993bf451"
+      },
       "alternatives": [
        {
         "relation": "measure",
-        "label": "Measure 0",
+        "label": "rate of population growth",
         "axis": "measure",
-        "about": "Another measure of the same subject, with its definition text.",
         "dataset": {
-         "id": "spec_974bb16eee556279aabede2503760db5",
-         "href": "/v2/datasets/spec_974bb16eee556279aabede2503760db5"
-        },
-        "rows": 20,
-        "rows_exact": true
-       },
-       {
-        "relation": "measure",
-        "label": "Measure 1",
-        "axis": "measure",
-        "about": "Another measure of the same subject, with its definition text.",
-        "dataset": {
-         "id": "spec_99075f30be7198100d3bb5650266c32f",
-         "href": "/v2/datasets/spec_99075f30be7198100d3bb5650266c32f"
-        },
-        "rows": 21,
-        "rows_exact": true
-       },
-       {
-        "relation": "measure",
-        "label": "Measure 2",
-        "axis": "measure",
-        "about": "Another measure of the same subject, with its definition text.",
-        "dataset": {
-         "id": "spec_629ec13b6a3a263df454d8821b5b8790",
-         "href": "/v2/datasets/spec_629ec13b6a3a263df454d8821b5b8790"
-        },
-        "rows": 22,
-        "rows_exact": true
-       },
-       {
-        "relation": "related",
-        "label": "Related 0",
-        "reason": "ODA measures",
-        "about": "A member of the same group of measures.",
-        "dataset": {
-         "id": "spec_9ddcc791e3ffccb2eb4e327303d865c3",
-         "href": "/v2/datasets/spec_9ddcc791e3ffccb2eb4e327303d865c3"
+         "id": "spec_2d1bac8d3baa6e0895cb897828979ead",
+         "href": "/v2/datasets/spec_2d1bac8d3baa6e0895cb897828979ead"
         }
        },
        {
         "relation": "related",
-        "label": "Related 1",
-        "reason": "ODA measures",
-        "about": "A member of the same group of measures.",
+        "label": "Rate of Population Growth",
+        "reason": "dc/g/Demographics",
         "dataset": {
-         "id": "spec_e8089c8679cb3c5504ff12834077a5b6",
-         "href": "/v2/datasets/spec_e8089c8679cb3c5504ff12834077a5b6"
+         "id": "spec_2d1bac8d3baa6e0895cb897828979ead",
+         "href": "/v2/datasets/spec_2d1bac8d3baa6e0895cb897828979ead"
         }
        },
        {
         "relation": "related",
-        "label": "Related 2",
-        "reason": "ODA measures",
-        "about": "A member of the same group of measures.",
+        "label": "Life Expectancy",
+        "reason": "dc/g/Demographics",
         "dataset": {
-         "id": "spec_18037cd2cbcdc5ad99b56691b289f07f",
-         "href": "/v2/datasets/spec_18037cd2cbcdc5ad99b56691b289f07f"
+         "id": "spec_c0cb13e50738ef10fe1ac63eeb8e3538",
+         "href": "/v2/datasets/spec_c0cb13e50738ef10fe1ac63eeb8e3538"
+        }
+       },
+       {
+        "relation": "related",
+        "label": "Population Density",
+        "reason": "dc/g/Demographics",
+        "dataset": {
+         "id": "spec_79aa6a101aa98aa979680cd69d69b91d",
+         "href": "/v2/datasets/spec_79aa6a101aa98aa979680cd69d69b91d"
         }
        },
        {
         "relation": "scope",
-        "axis": "unit",
-        "label": "Current USD",
+        "axis": "source",
+        "label": "WorldDevelopmentIndicators",
+        "node": "dc/base/WorldDevelopmentIndicators",
         "active": true,
         "available": true
        },
        {
         "relation": "scope",
-        "axis": "unit",
-        "label": "Constant USD",
+        "axis": "source",
+        "label": "WikidataPopulation",
+        "node": "dc/base/WikidataPopulation",
         "active": false,
         "available": true,
-        "about": "The measure this source would serve.",
         "edit": {
-         "base": "spec_7692c3ad3540bb803c020b3aee66cd88",
+         "base": "spec_1a4ff5b922b87155baeb863c67ab35a5",
          "set": {
-          "unit": {
-           "currency": "EUR"
-          }
-         }
-        }
-       },
-       {
-        "relation": "scope",
-        "axis": "unit",
-        "label": "Euros",
-        "active": false,
-        "available": true,
-        "about": "The measure this source would serve.",
-        "edit": {
-         "base": "spec_7692c3ad3540bb803c020b3aee66cd88",
-         "set": {
-          "unit": {
-           "currency": "EUR"
+          "facets": {
+           "provenance": "dc/base/WikidataPopulation"
           }
          }
         }
@@ -193,62 +213,40 @@
        {
         "relation": "scope",
         "axis": "source",
-        "label": "A",
-        "active": true,
-        "available": true
+        "label": "Subnational_Demographics_Stats",
+        "node": "dc/base/Subnational_Demographics_Stats",
+        "active": false,
+        "available": true,
+        "edit": {
+         "base": "spec_1a4ff5b922b87155baeb863c67ab35a5",
+         "set": {
+          "facets": {
+           "provenance": "dc/base/Subnational_Demographics_Stats"
+          }
+         }
+        }
        },
        {
         "relation": "scope",
         "axis": "source",
-        "label": "B",
+        "label": "Kenya_Census",
+        "node": "dc/base/Kenya_Census",
         "active": false,
         "available": true,
-        "about": "The measure this source would serve.",
         "edit": {
-         "base": "spec_7692c3ad3540bb803c020b3aee66cd88",
+         "base": "spec_1a4ff5b922b87155baeb863c67ab35a5",
          "set": {
-          "unit": {
-           "currency": "EUR"
+          "facets": {
+           "provenance": "dc/base/Kenya_Census"
           }
          }
         }
        }
       ],
-      "alternatives_truncated": false,
-      "status": "definite",
-      "dataset": {
-       "id": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
-       "href": "/v2/datasets/spec_378ecd5bc3dd43701cbf0c9ec347e5ea"
-      },
-      "sentence": "Aid from Germany to country 0, 2022, in current US dollars, from OECD CRS.",
-      "licence": {
-       "label": "OECD terms",
-       "url": "https://www.oecd.org/terms"
-      },
-      "open_axes": [
-       {
-        "axis": "flow_type",
-        "values": [
-         {
-          "value": "grants",
-          "count": 12
-         },
-         {
-          "value": "loans",
-          "count": 4
-         }
-        ],
-        "distinct": 2,
-        "unstated": 1
-       }
-      ]
+      "alternatives_truncated": false
      }
     ],
-    "guides": [
-     "dfo"
-    ],
-    "sentence": "Aid from Germany to country 0, 2022, in current US dollars, from OECD CRS.",
-    "as_of": "2026-12-12"
+    "sentence": "Kenya's total population, 1960 to 2024. World Development Indicators."
    }
   },
   {
@@ -259,141 +257,114 @@
    ],
    "answer": {
     "status": "no_data",
+    "as_of": "2026-06-23",
     "parts": [
      {
       "index": 0,
-      "assumptions": [
-       {
-        "code": "window_default",
-        "about": "years",
-        "value": "2010 to the latest year with data",
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
-        "edit": {
-         "base": "spec_b91db8ea1ace2e8ca648784873d8bd53",
-         "set": {
-          "window": {
-           "kind": "range",
-           "from": 2010
-          }
-         }
-        }
-       },
-       {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current",
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
-        "edit": {
-         "base": "spec_b91db8ea1ace2e8ca648784873d8bd53",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        }
-       }
-      ],
-      "departures": [
-       {
-        "code": "binding_folded",
-        "about": "sector",
-        "asked": "education",
-        "served": "Education, level unspecified",
-        "detail": "The sector you named is one code in this source.",
-        "edit": {
-         "base": "spec_b91db8ea1ace2e8ca648784873d8bd53",
-         "clear": [
-          "roles.sector"
-         ]
-        }
-       }
-      ],
-      "alternatives": [
-       {
-        "relation": "nearest",
-        "label": "Nearest 0",
-        "sentence": "The nearest reading 0 that has data.",
-        "axis": "window",
-        "dataset": {
-         "id": "spec_9e7fe9fcb086c4e7a21fe051ecbc3c37",
-         "href": "/v2/datasets/spec_9e7fe9fcb086c4e7a21fe051ecbc3c37"
-        }
-       },
-       {
-        "relation": "nearest",
-        "label": "Nearest 1",
-        "sentence": "The nearest reading 1 that has data.",
-        "axis": "window",
-        "dataset": {
-         "id": "spec_2631cb6a7a8d053d464e50b9a012c9af",
-         "href": "/v2/datasets/spec_2631cb6a7a8d053d464e50b9a012c9af"
-        }
-       },
-       {
-        "relation": "alternate",
-        "label": "Alternate reading",
-        "sentence": "The one other reading that has data.",
-        "reason": "only_alternate_has_data",
-        "dataset": {
-         "id": "spec_755e156f63d9970b7e743e20d0b9de92",
-         "href": "/v2/datasets/spec_755e156f63d9970b7e743e20d0b9de92"
-        }
-       }
-      ],
-      "alternatives_truncated": false,
       "status": "no_data",
-      "sentence": "Unemployment of women aged 15 to 24 in country 3, 2023, from ILO.",
+      "question": "female population",
+      "dataset": {
+       "id": "spec_7b87c176e24dbe1d1a747abca7c545cb",
+       "href": "/v2/datasets/spec_7b87c176e24dbe1d1a747abca7c545cb"
+      },
+      "sentence": "Togo's female population.",
       "tokens": [
        {
-        "kind": "text",
-        "text": "Unemployment of women aged 15 to 24 in ",
+        "kind": "place",
+        "text": "Togo",
+        "origin": "asked",
+        "about": "where:",
         "segment": "heading"
        },
        {
-        "kind": "place",
-        "text": "country 3",
-        "node": "country/C3",
+        "kind": "text",
+        "text": "'s ",
+        "segment": "heading"
+       },
+       {
+        "kind": "measure",
+        "text": "female population",
+        "node": "count",
         "origin": "asked",
         "segment": "heading"
        },
        {
         "kind": "text",
-        "text": ", 2023, from ILO.",
+        "text": ".",
         "segment": "heading"
        }
       ],
       "names": [
        {
         "kind": "place",
-        "node": "country/C3",
-        "label": "Country 3",
+        "label": "Togo",
+        "role": "asked",
+        "about": "where:"
+       },
+       {
+        "kind": "measure",
+        "node": "count",
+        "label": "female population",
+        "role": "asked"
+       },
+       {
+        "kind": "place",
+        "node": "country/TGO",
+        "label": "Togo",
         "role": "asked"
        }
       ],
+      "members": {
+       "count": 0,
+       "exact": false
+      },
       "refusal": {
        "code": "no_member_has_data_at_place",
        "action": "fix",
-       "detail": "ILO has no figure for women aged 15 to 24 there.",
-       "alternatives": [
+       "detail": "DFO elected 1 reading. No data for female population. Try a different place, time period, or indicator.",
+       "params": {
+        "elected_count": 1
+       },
+       "next": [
         {
-         "relation": "edit",
-         "label": "All ages",
-         "edit": {
-          "base": "spec_b91db8ea1ace2e8ca648784873d8bd53",
-          "clear": [
-           "facets.age"
-          ]
-         }
+         "tool": "describe",
+         "method": "GET",
+         "href": "/v2/datasets/spec_5a67dd02bc717f46d38af58c65a28645"
         }
        ]
-      }
+      },
+      "alternatives": [
+       {
+        "relation": "nearest",
+        "label": "Total population",
+        "sentence": "Togo's total population, 1960 to 2024. World Development Indicators.",
+        "axis": "how",
+        "dataset": {
+         "id": "spec_5a67dd02bc717f46d38af58c65a28645",
+         "href": "/v2/datasets/spec_5a67dd02bc717f46d38af58c65a28645"
+        }
+       },
+       {
+        "relation": "alternate",
+        "label": "total population",
+        "sentence": "Togo's total population, 1960 to 2024. World Development Indicators.",
+        "dataset": {
+         "id": "spec_e9dd504f1e37352aa264ea33d4e424ca",
+         "href": "/v2/datasets/spec_e9dd504f1e37352aa264ea33d4e424ca"
+        }
+       }
+      ],
+      "alternatives_truncated": false,
+      "warnings": [
+       {
+        "code": "skills_not_matchable",
+        "severity": "warn",
+        "detail": "Skills were requested, but this part resolved to no spec, so it binds no graph nodes to match a skill against."
+       }
+      ]
      }
     ],
-    "guides": [
-     "dfo"
-    ],
-    "as_of": "2026-12-12"
+    "sentence": "Togo's female population."
    }
   },
   {
@@ -403,159 +374,177 @@
     ]
    ],
    "answer": {
-    "status": "mixed",
+    "status": "definite",
+    "as_of": "2026-06-23",
     "parts": [
      {
       "index": 0,
-      "assumptions": [
+      "status": "definite",
+      "question": "population",
+      "dataset": {
+       "id": "spec_1a4ff5b922b87155baeb863c67ab35a5",
+       "href": "/v2/datasets/spec_1a4ff5b922b87155baeb863c67ab35a5"
+      },
+      "sentence": "Kenya's total population, 1960 to 2024. World Development Indicators.",
+      "tokens": [
        {
-        "code": "window_default",
-        "about": "years",
-        "value": "2010 to the latest year with data",
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
-        "edit": {
-         "base": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
-         "set": {
-          "window": {
-           "kind": "range",
-           "from": 2010
-          }
-         }
-        }
+        "kind": "place",
+        "text": "Kenya",
+        "origin": "asked",
+        "about": "where:",
+        "segment": "heading"
        },
        {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current",
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
-        "edit": {
-         "base": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        }
-       }
-      ],
-      "departures": [
+        "kind": "text",
+        "text": "'s ",
+        "segment": "heading"
+       },
        {
-        "code": "binding_folded",
-        "about": "sector",
-        "asked": "education",
-        "served": "Education, level unspecified",
-        "detail": "The sector you named is one code in this source.",
-        "edit": {
-         "base": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
-         "clear": [
-          "roles.sector"
-         ]
-        }
+        "kind": "measure",
+        "text": "total population",
+        "node": "count",
+        "origin": "asked",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ", ",
+        "segment": "heading"
+       },
+       {
+        "kind": "period",
+        "text": "1960 to 2024",
+        "origin": "asked",
+        "about": "when:",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ".",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": " ",
+        "segment": "byline"
+       },
+       {
+        "kind": "source",
+        "text": "World Development Indicators",
+        "node": "dc/base/WorldDevelopmentIndicators",
+        "origin": "asked",
+        "segment": "byline"
+       },
+       {
+        "kind": "text",
+        "text": ".",
+        "segment": "byline"
        }
       ],
+      "names": [
+       {
+        "kind": "place",
+        "label": "Kenya",
+        "role": "asked",
+        "about": "where:"
+       },
+       {
+        "kind": "measure",
+        "node": "count",
+        "label": "total population",
+        "role": "asked"
+       },
+       {
+        "kind": "period",
+        "label": "1960 to 2024",
+        "role": "asked",
+        "about": "when:"
+       },
+       {
+        "kind": "source",
+        "node": "dc/base/WorldDevelopmentIndicators",
+        "label": "World Development Indicators",
+        "role": "served"
+       },
+       {
+        "kind": "place",
+        "node": "country/KEN",
+        "label": "Kenya",
+        "role": "asked"
+       }
+      ],
+      "coverage": {
+       "kind": "exact",
+       "from": 1960,
+       "to": 2024,
+       "series": 1,
+       "rows": 65,
+       "rows_exact": true,
+       "gaps_known": false
+      },
+      "members": {
+       "count": 5,
+       "exact": false,
+       "served": 1,
+       "digest": "91d0fcd9c112872a49bcbf8318d0ec6822b1a0ec8238257c09186c45993bf451"
+      },
       "alternatives": [
        {
         "relation": "measure",
-        "label": "Measure 0",
+        "label": "rate of population growth",
         "axis": "measure",
-        "about": "Another measure of the same subject, with its definition text.",
         "dataset": {
-         "id": "spec_84ebe4819431e453c498dc8adb1292ba",
-         "href": "/v2/datasets/spec_84ebe4819431e453c498dc8adb1292ba"
-        },
-        "rows": 20,
-        "rows_exact": true
-       },
-       {
-        "relation": "measure",
-        "label": "Measure 1",
-        "axis": "measure",
-        "about": "Another measure of the same subject, with its definition text.",
-        "dataset": {
-         "id": "spec_e09f7bd54a8cb08f0ca7eec8831b02ad",
-         "href": "/v2/datasets/spec_e09f7bd54a8cb08f0ca7eec8831b02ad"
-        },
-        "rows": 21,
-        "rows_exact": true
-       },
-       {
-        "relation": "measure",
-        "label": "Measure 2",
-        "axis": "measure",
-        "about": "Another measure of the same subject, with its definition text.",
-        "dataset": {
-         "id": "spec_b70dd20b75b963d240d012cd85a5bec1",
-         "href": "/v2/datasets/spec_b70dd20b75b963d240d012cd85a5bec1"
-        },
-        "rows": 22,
-        "rows_exact": true
-       },
-       {
-        "relation": "related",
-        "label": "Related 0",
-        "reason": "ODA measures",
-        "about": "A member of the same group of measures.",
-        "dataset": {
-         "id": "spec_f27963468bf28796b47aa66ba9ed2588",
-         "href": "/v2/datasets/spec_f27963468bf28796b47aa66ba9ed2588"
+         "id": "spec_2d1bac8d3baa6e0895cb897828979ead",
+         "href": "/v2/datasets/spec_2d1bac8d3baa6e0895cb897828979ead"
         }
        },
        {
         "relation": "related",
-        "label": "Related 1",
-        "reason": "ODA measures",
-        "about": "A member of the same group of measures.",
+        "label": "Rate of Population Growth",
+        "reason": "dc/g/Demographics",
         "dataset": {
-         "id": "spec_de5d9b5d0f2e88dadd07be13e0df78a4",
-         "href": "/v2/datasets/spec_de5d9b5d0f2e88dadd07be13e0df78a4"
+         "id": "spec_2d1bac8d3baa6e0895cb897828979ead",
+         "href": "/v2/datasets/spec_2d1bac8d3baa6e0895cb897828979ead"
         }
        },
        {
         "relation": "related",
-        "label": "Related 2",
-        "reason": "ODA measures",
-        "about": "A member of the same group of measures.",
+        "label": "Life Expectancy",
+        "reason": "dc/g/Demographics",
         "dataset": {
-         "id": "spec_6393d154e0b74e831f15b1648b456f03",
-         "href": "/v2/datasets/spec_6393d154e0b74e831f15b1648b456f03"
+         "id": "spec_c0cb13e50738ef10fe1ac63eeb8e3538",
+         "href": "/v2/datasets/spec_c0cb13e50738ef10fe1ac63eeb8e3538"
+        }
+       },
+       {
+        "relation": "related",
+        "label": "Population Density",
+        "reason": "dc/g/Demographics",
+        "dataset": {
+         "id": "spec_79aa6a101aa98aa979680cd69d69b91d",
+         "href": "/v2/datasets/spec_79aa6a101aa98aa979680cd69d69b91d"
         }
        },
        {
         "relation": "scope",
-        "axis": "unit",
-        "label": "Current USD",
+        "axis": "source",
+        "label": "WorldDevelopmentIndicators",
+        "node": "dc/base/WorldDevelopmentIndicators",
         "active": true,
         "available": true
        },
        {
         "relation": "scope",
-        "axis": "unit",
-        "label": "Constant USD",
+        "axis": "source",
+        "label": "WikidataPopulation",
+        "node": "dc/base/WikidataPopulation",
         "active": false,
         "available": true,
-        "about": "The measure this source would serve.",
         "edit": {
-         "base": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
+         "base": "spec_1a4ff5b922b87155baeb863c67ab35a5",
          "set": {
-          "unit": {
-           "currency": "EUR"
-          }
-         }
-        }
-       },
-       {
-        "relation": "scope",
-        "axis": "unit",
-        "label": "Euros",
-        "active": false,
-        "available": true,
-        "about": "The measure this source would serve.",
-        "edit": {
-         "base": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
-         "set": {
-          "unit": {
-           "currency": "EUR"
+          "facets": {
+           "provenance": "dc/base/WikidataPopulation"
           }
          }
         }
@@ -563,864 +552,809 @@
        {
         "relation": "scope",
         "axis": "source",
-        "label": "A",
-        "active": true,
-        "available": true
+        "label": "Subnational_Demographics_Stats",
+        "node": "dc/base/Subnational_Demographics_Stats",
+        "active": false,
+        "available": true,
+        "edit": {
+         "base": "spec_1a4ff5b922b87155baeb863c67ab35a5",
+         "set": {
+          "facets": {
+           "provenance": "dc/base/Subnational_Demographics_Stats"
+          }
+         }
+        }
        },
        {
         "relation": "scope",
         "axis": "source",
-        "label": "B",
+        "label": "Kenya_Census",
+        "node": "dc/base/Kenya_Census",
         "active": false,
         "available": true,
-        "about": "The measure this source would serve.",
         "edit": {
-         "base": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
+         "base": "spec_1a4ff5b922b87155baeb863c67ab35a5",
          "set": {
-          "unit": {
-           "currency": "EUR"
+          "facets": {
+           "provenance": "dc/base/Kenya_Census"
           }
          }
         }
        }
       ],
-      "alternatives_truncated": false,
-      "status": "definite",
-      "dataset": {
-       "id": "spec_378ecd5bc3dd43701cbf0c9ec347e5ea",
-       "href": "/v2/datasets/spec_378ecd5bc3dd43701cbf0c9ec347e5ea"
-      },
-      "sentence": "Aid from Germany to country 0, 2022, in current US dollars, from OECD CRS.",
-      "licence": {
-       "label": "OECD terms",
-       "url": "https://www.oecd.org/terms"
-      },
-      "open_axes": [
-       {
-        "axis": "flow_type",
-        "values": [
-         {
-          "value": "grants",
-          "count": 12
-         },
-         {
-          "value": "loans",
-          "count": 4
-         }
-        ],
-        "distinct": 2,
-        "unstated": 1
-       }
-      ]
+      "alternatives_truncated": false
      },
      {
       "index": 1,
-      "assumptions": [
+      "status": "definite",
+      "question": "GDP",
+      "dataset": {
+       "id": "spec_92e3e552ec688cc70343570cc732fa3f",
+       "href": "/v2/datasets/spec_92e3e552ec688cc70343570cc732fa3f"
+      },
+      "sentence": "Kenya's GDP in 2020. Current US dollars · World Development Indicators.",
+      "tokens": [
        {
-        "code": "window_default",
-        "about": "years",
-        "value": "2010 to the latest year with data",
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
-        "edit": {
-         "base": "spec_d811d71be13e90fc7792391fcaa87fa3",
-         "set": {
-          "window": {
-           "kind": "range",
-           "from": 2010
-          }
-         }
-        }
+        "kind": "place",
+        "text": "Kenya",
+        "origin": "asked",
+        "about": "where:",
+        "segment": "heading"
        },
        {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current",
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
-        "edit": {
-         "base": "spec_d811d71be13e90fc7792391fcaa87fa3",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        }
-       }
-      ],
-      "departures": [
+        "kind": "text",
+        "text": "'s ",
+        "segment": "heading"
+       },
        {
-        "code": "binding_folded",
-        "about": "sector",
-        "asked": "education",
-        "served": "Education, level unspecified",
-        "detail": "The sector you named is one code in this source.",
-        "edit": {
-         "base": "spec_d811d71be13e90fc7792391fcaa87fa3",
-         "clear": [
-          "roles.sector"
-         ]
-        }
+        "kind": "measure",
+        "text": "GDP",
+        "node": "amount",
+        "origin": "asked",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": " ",
+        "segment": "heading"
+       },
+       {
+        "kind": "period",
+        "text": "in 2020",
+        "origin": "asked",
+        "about": "when:",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ".",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": " ",
+        "segment": "byline"
+       },
+       {
+        "kind": "unit",
+        "text": "Current US dollars",
+        "node": "USDollar",
+        "origin": "asked",
+        "about": "unit:",
+        "segment": "byline"
+       },
+       {
+        "kind": "text",
+        "text": " · ",
+        "segment": "byline"
+       },
+       {
+        "kind": "source",
+        "text": "World Development Indicators",
+        "node": "dc/base/WorldDevelopmentIndicators",
+        "origin": "asked",
+        "segment": "byline"
+       },
+       {
+        "kind": "text",
+        "text": ".",
+        "segment": "byline"
        }
       ],
+      "names": [
+       {
+        "kind": "place",
+        "label": "Kenya",
+        "role": "asked",
+        "about": "where:"
+       },
+       {
+        "kind": "measure",
+        "node": "amount",
+        "label": "GDP",
+        "role": "asked"
+       },
+       {
+        "kind": "period",
+        "label": "in 2020",
+        "role": "asked",
+        "about": "when:"
+       },
+       {
+        "kind": "unit",
+        "node": "USDollar",
+        "label": "Current US dollars",
+        "role": "asked",
+        "about": "unit:"
+       },
+       {
+        "kind": "source",
+        "node": "dc/base/WorldDevelopmentIndicators",
+        "label": "World Development Indicators",
+        "role": "served"
+       },
+       {
+        "kind": "place",
+        "node": "country/KEN",
+        "label": "Kenya",
+        "role": "asked"
+       }
+      ],
+      "coverage": {
+       "kind": "breadth",
+       "from": 2020,
+       "to": 2020,
+       "series": 1,
+       "rows": 65,
+       "rows_exact": false,
+       "gaps_known": false
+      },
+      "members": {
+       "count": 1,
+       "exact": false,
+       "served": 1,
+       "digest": "25dd33af1dfd92b9b177296a1437f7ac58a8b41efe829b98c8ed1a5448f72c70"
+      },
       "alternatives": [
        {
-        "relation": "measure",
-        "label": "Measure 0",
-        "axis": "measure",
-        "about": "Another measure of the same subject, with its definition text.",
-        "dataset": {
-         "id": "spec_bc318f660b06928338012a4df9bc2860",
-         "href": "/v2/datasets/spec_bc318f660b06928338012a4df9bc2860"
-        },
-        "rows": 20,
-        "rows_exact": true
-       },
-       {
-        "relation": "measure",
-        "label": "Measure 1",
-        "axis": "measure",
-        "about": "Another measure of the same subject, with its definition text.",
-        "dataset": {
-         "id": "spec_cd01a78646c52f88ac8010587c2d7e7d",
-         "href": "/v2/datasets/spec_cd01a78646c52f88ac8010587c2d7e7d"
-        },
-        "rows": 21,
-        "rows_exact": true
-       },
-       {
-        "relation": "measure",
-        "label": "Measure 2",
-        "axis": "measure",
-        "about": "Another measure of the same subject, with its definition text.",
-        "dataset": {
-         "id": "spec_d8d113addb28f95c7dfc4a2105e47020",
-         "href": "/v2/datasets/spec_d8d113addb28f95c7dfc4a2105e47020"
-        },
-        "rows": 22,
-        "rows_exact": true
-       },
-       {
         "relation": "related",
-        "label": "Related 0",
-        "reason": "ODA measures",
-        "about": "A member of the same group of measures.",
+        "label": "Gross domestic product growth rate",
+        "reason": "dc/g/EconomicActivity_ActivitySource-GrossDomesticProduction",
         "dataset": {
-         "id": "spec_ecd9d607d137022b6d2b0f930834edb2",
-         "href": "/v2/datasets/spec_ecd9d607d137022b6d2b0f930834edb2"
-        }
-       },
-       {
-        "relation": "related",
-        "label": "Related 1",
-        "reason": "ODA measures",
-        "about": "A member of the same group of measures.",
-        "dataset": {
-         "id": "spec_045b323ac6e4605d33cdc940bf4aa72c",
-         "href": "/v2/datasets/spec_045b323ac6e4605d33cdc940bf4aa72c"
-        }
-       },
-       {
-        "relation": "related",
-        "label": "Related 2",
-        "reason": "ODA measures",
-        "about": "A member of the same group of measures.",
-        "dataset": {
-         "id": "spec_948f55572ad4302425eb0753feb4db24",
-         "href": "/v2/datasets/spec_948f55572ad4302425eb0753feb4db24"
-        }
-       },
-       {
-        "relation": "scope",
-        "axis": "unit",
-        "label": "Current USD",
-        "active": true,
-        "available": true
-       },
-       {
-        "relation": "scope",
-        "axis": "unit",
-        "label": "Constant USD",
-        "active": false,
-        "available": true,
-        "about": "The measure this source would serve.",
-        "edit": {
-         "base": "spec_d811d71be13e90fc7792391fcaa87fa3",
-         "set": {
-          "unit": {
-           "currency": "EUR"
-          }
-         }
-        }
-       },
-       {
-        "relation": "scope",
-        "axis": "unit",
-        "label": "Euros",
-        "active": false,
-        "available": true,
-        "about": "The measure this source would serve.",
-        "edit": {
-         "base": "spec_d811d71be13e90fc7792391fcaa87fa3",
-         "set": {
-          "unit": {
-           "currency": "EUR"
-          }
-         }
+         "id": "spec_9ec33f209cac7aecdced52c34d50fe65",
+         "href": "/v2/datasets/spec_9ec33f209cac7aecdced52c34d50fe65"
         }
        },
        {
         "relation": "scope",
         "axis": "source",
-        "label": "A",
+        "label": "WorldDevelopmentIndicators",
+        "node": "dc/base/WorldDevelopmentIndicators",
         "active": true,
         "available": true
-       },
-       {
-        "relation": "scope",
-        "axis": "source",
-        "label": "B",
-        "active": false,
-        "available": true,
-        "about": "The measure this source would serve.",
-        "edit": {
-         "base": "spec_d811d71be13e90fc7792391fcaa87fa3",
-         "set": {
-          "unit": {
-           "currency": "EUR"
-          }
-         }
-        }
        }
       ],
-      "alternatives_truncated": false,
-      "status": "definite",
-      "dataset": {
-       "id": "spec_d811d71be13e90fc7792391fcaa87fa3",
-       "href": "/v2/datasets/spec_d811d71be13e90fc7792391fcaa87fa3"
-      },
-      "sentence": "Aid from Germany to country 1, 2022, in current US dollars, from OECD CRS.",
-      "licence": {
-       "label": "OECD terms",
-       "url": "https://www.oecd.org/terms"
-      },
-      "open_axes": [
-       {
-        "axis": "flow_type",
-        "values": [
-         {
-          "value": "grants",
-          "count": 12
-         },
-         {
-          "value": "loans",
-          "count": 4
-         }
-        ],
-        "distinct": 2,
-        "unstated": 1
-       }
-      ]
+      "alternatives_truncated": false
      },
      {
       "index": 2,
-      "assumptions": [
+      "status": "definite",
+      "question": "life expectancy",
+      "dataset": {
+       "id": "spec_485b351502a33a077ad1df4ae8466796",
+       "href": "/v2/datasets/spec_485b351502a33a077ad1df4ae8466796"
+      },
+      "sentence": "Kenya's life expectancy, 1960 to 2023. World Development Indicators.",
+      "tokens": [
        {
-        "code": "window_default",
-        "about": "years",
-        "value": "2010 to the latest year with data",
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
-        "edit": {
-         "base": "spec_e2c6d466b2f833d6eaaa4ecdb0f4ef9e",
-         "set": {
-          "window": {
-           "kind": "range",
-           "from": 2010
-          }
-         }
+        "kind": "place",
+        "text": "Kenya",
+        "origin": "asked",
+        "about": "where:",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": "'s ",
+        "segment": "heading"
+       },
+       {
+        "kind": "measure",
+        "text": "life expectancy",
+        "node": "lifeExpectancy",
+        "origin": "asked",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ", ",
+        "segment": "heading"
+       },
+       {
+        "kind": "period",
+        "text": "1960 to 2023",
+        "origin": "asked",
+        "about": "when:",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ".",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": " ",
+        "segment": "byline"
+       },
+       {
+        "kind": "source",
+        "text": "World Development Indicators",
+        "node": "dc/base/WorldDevelopmentIndicators",
+        "origin": "asked",
+        "segment": "byline"
+       },
+       {
+        "kind": "text",
+        "text": ".",
+        "segment": "byline"
+       }
+      ],
+      "names": [
+       {
+        "kind": "place",
+        "label": "Kenya",
+        "role": "asked",
+        "about": "where:"
+       },
+       {
+        "kind": "measure",
+        "node": "lifeExpectancy",
+        "label": "life expectancy",
+        "role": "asked"
+       },
+       {
+        "kind": "period",
+        "label": "1960 to 2023",
+        "role": "asked",
+        "about": "when:"
+       },
+       {
+        "kind": "source",
+        "node": "dc/base/WorldDevelopmentIndicators",
+        "label": "World Development Indicators",
+        "role": "served"
+       },
+       {
+        "kind": "place",
+        "node": "country/KEN",
+        "label": "Kenya",
+        "role": "asked"
+       },
+       {
+        "kind": "unit",
+        "node": "Year",
+        "label": "Year",
+        "role": "assumed"
+       }
+      ],
+      "coverage": {
+       "kind": "exact",
+       "from": 1960,
+       "to": 2023,
+       "series": 1,
+       "rows": 64,
+       "rows_exact": true,
+       "gaps_known": false
+      },
+      "members": {
+       "count": 3,
+       "exact": false,
+       "served": 1,
+       "digest": "8c5ee1c16ecc72f6f7533b90ed1396a1946e16c358af0b4b29ee0a3c35fd53a0"
+      },
+      "alternatives": [
+       {
+        "relation": "related",
+        "label": "Fertility rate of women",
+        "reason": "dc/g/Health",
+        "dataset": {
+         "id": "spec_1e243a8f2ff78856d4ea5b5a0cfd60a7",
+         "href": "/v2/datasets/spec_1e243a8f2ff78856d4ea5b5a0cfd60a7"
         }
        },
        {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current",
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
+        "relation": "scope",
+        "axis": "source",
+        "label": "WorldDevelopmentIndicators",
+        "node": "dc/base/WorldDevelopmentIndicators",
+        "active": true,
+        "available": true
+       }
+      ],
+      "alternatives_truncated": false
+     },
+     {
+      "index": 3,
+      "status": "definite",
+      "question": "fertility rate",
+      "dataset": {
+       "id": "spec_1e243a8f2ff78856d4ea5b5a0cfd60a7",
+       "href": "/v2/datasets/spec_1e243a8f2ff78856d4ea5b5a0cfd60a7"
+      },
+      "sentence": "Kenya's female fertility rate, 1960 to 2023. World Development Indicators.",
+      "tokens": [
+       {
+        "kind": "place",
+        "text": "Kenya",
+        "origin": "asked",
+        "about": "where:",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": "'s ",
+        "segment": "heading"
+       },
+       {
+        "kind": "slot",
+        "text": "female",
+        "node": "Female",
+        "origin": "asked",
+        "about": "how:gender",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": " ",
+        "segment": "heading"
+       },
+       {
+        "kind": "measure",
+        "text": "fertility rate",
+        "node": "fertilityRate",
+        "origin": "asked",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ", ",
+        "segment": "heading"
+       },
+       {
+        "kind": "period",
+        "text": "1960 to 2023",
+        "origin": "asked",
+        "about": "when:",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ".",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": " ",
+        "segment": "byline"
+       },
+       {
+        "kind": "source",
+        "text": "World Development Indicators",
+        "node": "dc/base/WorldDevelopmentIndicators",
+        "origin": "asked",
+        "segment": "byline"
+       },
+       {
+        "kind": "text",
+        "text": ".",
+        "segment": "byline"
+       }
+      ],
+      "names": [
+       {
+        "kind": "place",
+        "label": "Kenya",
+        "role": "asked",
+        "about": "where:"
+       },
+       {
+        "kind": "slot",
+        "node": "Female",
+        "label": "female",
+        "role": "asked",
+        "about": "how:gender"
+       },
+       {
+        "kind": "measure",
+        "node": "fertilityRate",
+        "label": "fertility rate",
+        "role": "asked"
+       },
+       {
+        "kind": "period",
+        "label": "1960 to 2023",
+        "role": "asked",
+        "about": "when:"
+       },
+       {
+        "kind": "source",
+        "node": "dc/base/WorldDevelopmentIndicators",
+        "label": "World Development Indicators",
+        "role": "served"
+       },
+       {
+        "kind": "place",
+        "node": "country/KEN",
+        "label": "Kenya",
+        "role": "asked"
+       }
+      ],
+      "coverage": {
+       "kind": "exact",
+       "from": 1960,
+       "to": 2023,
+       "series": 1,
+       "rows": 64,
+       "rows_exact": true,
+       "gaps_known": false
+      },
+      "members": {
+       "count": 1,
+       "exact": false,
+       "served": 1,
+       "digest": "60080d9f0e2aa5e0956acdac735a2134daf1f42602993054515dc9dab4ea6a99"
+      },
+      "alternatives": [
+       {
+        "relation": "related",
+        "label": "Life Expectancy",
+        "reason": "dc/g/Health",
+        "dataset": {
+         "id": "spec_c0cb13e50738ef10fe1ac63eeb8e3538",
+         "href": "/v2/datasets/spec_c0cb13e50738ef10fe1ac63eeb8e3538"
+        }
+       },
+       {
+        "relation": "scope",
+        "axis": "source",
+        "label": "WorldDevelopmentIndicators",
+        "node": "dc/base/WorldDevelopmentIndicators",
+        "active": true,
+        "available": true
+       },
+       {
+        "relation": "scope",
+        "axis": "source",
+        "label": "Kenya_Census",
+        "node": "dc/base/Kenya_Census",
+        "active": false,
+        "available": true,
         "edit": {
-         "base": "spec_e2c6d466b2f833d6eaaa4ecdb0f4ef9e",
+         "base": "spec_1e243a8f2ff78856d4ea5b5a0cfd60a7",
          "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
+          "facets": {
+           "provenance": "dc/base/Kenya_Census"
           }
          }
         }
+       }
+      ],
+      "alternatives_truncated": false
+     },
+     {
+      "index": 4,
+      "status": "definite",
+      "question": "inward remittances",
+      "dataset": {
+       "id": "spec_880ecaa9c48e5204389a4fb4e79177e3",
+       "href": "/v2/datasets/spec_880ecaa9c48e5204389a4fb4e79177e3"
+      },
+      "sentence": "Kenya's inward remittances, 1970 to 2024. US dollars · World Development Indicators. You named Kenya as a recipient. This measure has no recipients, so this shows the place itself.",
+      "tokens": [
+       {
+        "kind": "place",
+        "text": "Kenya",
+        "origin": "asked",
+        "about": "where:",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": "'s ",
+        "segment": "heading"
+       },
+       {
+        "kind": "measure",
+        "text": "inward remittances",
+        "node": "amount",
+        "origin": "asked",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ", ",
+        "segment": "heading"
+       },
+       {
+        "kind": "period",
+        "text": "1970 to 2024",
+        "origin": "asked",
+        "about": "when:",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ".",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": " ",
+        "segment": "byline"
+       },
+       {
+        "kind": "unit",
+        "text": "US dollars",
+        "node": "USDollar",
+        "origin": "asked",
+        "about": "unit:",
+        "segment": "byline"
+       },
+       {
+        "kind": "text",
+        "text": " · ",
+        "segment": "byline"
+       },
+       {
+        "kind": "source",
+        "text": "World Development Indicators",
+        "node": "dc/base/WorldDevelopmentIndicators",
+        "origin": "asked",
+        "segment": "byline"
+       },
+       {
+        "kind": "text",
+        "text": ".",
+        "segment": "byline"
+       },
+       {
+        "kind": "text",
+        "text": " You named Kenya as a recipient. This measure has no recipients, so this shows the place itself.",
+        "segment": "departure"
+       }
+      ],
+      "names": [
+       {
+        "kind": "place",
+        "label": "Kenya",
+        "role": "asked",
+        "about": "where:"
+       },
+       {
+        "kind": "measure",
+        "node": "amount",
+        "label": "inward remittances",
+        "role": "asked"
+       },
+       {
+        "kind": "period",
+        "label": "1970 to 2024",
+        "role": "asked",
+        "about": "when:"
+       },
+       {
+        "kind": "unit",
+        "node": "USDollar",
+        "label": "US dollars",
+        "role": "asked",
+        "about": "unit:"
+       },
+       {
+        "kind": "source",
+        "node": "dc/base/WorldDevelopmentIndicators",
+        "label": "World Development Indicators",
+        "role": "served"
+       },
+       {
+        "kind": "place",
+        "node": "country/KEN",
+        "label": "Kenya",
+        "role": "asked"
+       },
+       {
+        "kind": "method",
+        "node": "WorldBankEstimate",
+        "label": "WorldBankEstimate",
+        "role": "assumed"
        }
       ],
       "departures": [
        {
-        "code": "binding_folded",
-        "about": "sector",
-        "asked": "education",
-        "served": "Education, level unspecified",
-        "detail": "The sector you named is one code in this source.",
+        "code": "direction_discarded",
+        "about": "where:",
+        "asked": "Kenya",
+        "detail": "You named Kenya as a recipient. This measure has no recipients, so this shows the place itself.",
         "edit": {
-         "base": "spec_e2c6d466b2f833d6eaaa4ecdb0f4ef9e",
+         "base": "spec_880ecaa9c48e5204389a4fb4e79177e3",
          "clear": [
-          "roles.sector"
+          "roles.place"
          ]
         }
        }
       ],
+      "coverage": {
+       "kind": "exact",
+       "from": 1970,
+       "to": 2024,
+       "series": 1,
+       "rows": 55,
+       "rows_exact": true,
+       "gaps_known": false
+      },
+      "members": {
+       "count": 1,
+       "exact": false,
+       "served": 1,
+       "digest": "cb68648b664bc4f55100338e44fcac31e676c55f48a43fd2582c33b01a399aa3"
+      },
       "alternatives": [
        {
-        "relation": "measure",
-        "label": "Measure 0",
-        "axis": "measure",
-        "about": "Another measure of the same subject, with its definition text.",
-        "dataset": {
-         "id": "spec_7f0a0cbd26b15ea1a60789513f2b6de2",
-         "href": "/v2/datasets/spec_7f0a0cbd26b15ea1a60789513f2b6de2"
-        },
-        "rows": 20,
-        "rows_exact": true
-       },
-       {
-        "relation": "measure",
-        "label": "Measure 1",
-        "axis": "measure",
-        "about": "Another measure of the same subject, with its definition text.",
-        "dataset": {
-         "id": "spec_74d7ff957bf9745b35999642d08ac665",
-         "href": "/v2/datasets/spec_74d7ff957bf9745b35999642d08ac665"
-        },
-        "rows": 21,
-        "rows_exact": true
-       },
-       {
-        "relation": "measure",
-        "label": "Measure 2",
-        "axis": "measure",
-        "about": "Another measure of the same subject, with its definition text.",
-        "dataset": {
-         "id": "spec_d7a340c96170f66fd0f3f0ccb4e307a7",
-         "href": "/v2/datasets/spec_d7a340c96170f66fd0f3f0ccb4e307a7"
-        },
-        "rows": 22,
-        "rows_exact": true
-       },
-       {
         "relation": "related",
-        "label": "Related 0",
-        "reason": "ODA measures",
-        "about": "A member of the same group of measures.",
+        "label": "Inward Remittances as a Percentage of Nominal Gross Domestic Production",
+        "reason": "dc/g/Remittance_TransferType-InwardRemittance",
         "dataset": {
-         "id": "spec_a10dcd73d7542b878e1b01265e8d3383",
-         "href": "/v2/datasets/spec_a10dcd73d7542b878e1b01265e8d3383"
-        }
-       },
-       {
-        "relation": "related",
-        "label": "Related 1",
-        "reason": "ODA measures",
-        "about": "A member of the same group of measures.",
-        "dataset": {
-         "id": "spec_2bdf6200eeed99f024f3ebb44619c834",
-         "href": "/v2/datasets/spec_2bdf6200eeed99f024f3ebb44619c834"
-        }
-       },
-       {
-        "relation": "related",
-        "label": "Related 2",
-        "reason": "ODA measures",
-        "about": "A member of the same group of measures.",
-        "dataset": {
-         "id": "spec_fed9fbdfca4ef6b7da8ad583a5ca6de6",
-         "href": "/v2/datasets/spec_fed9fbdfca4ef6b7da8ad583a5ca6de6"
-        }
-       },
-       {
-        "relation": "scope",
-        "axis": "unit",
-        "label": "Current USD",
-        "active": true,
-        "available": true
-       },
-       {
-        "relation": "scope",
-        "axis": "unit",
-        "label": "Constant USD",
-        "active": false,
-        "available": true,
-        "about": "The measure this source would serve.",
-        "edit": {
-         "base": "spec_e2c6d466b2f833d6eaaa4ecdb0f4ef9e",
-         "set": {
-          "unit": {
-           "currency": "EUR"
-          }
-         }
-        }
-       },
-       {
-        "relation": "scope",
-        "axis": "unit",
-        "label": "Euros",
-        "active": false,
-        "available": true,
-        "about": "The measure this source would serve.",
-        "edit": {
-         "base": "spec_e2c6d466b2f833d6eaaa4ecdb0f4ef9e",
-         "set": {
-          "unit": {
-           "currency": "EUR"
-          }
-         }
+         "id": "spec_4d5f65a9be318b491eeb767448c0722c",
+         "href": "/v2/datasets/spec_4d5f65a9be318b491eeb767448c0722c"
         }
        },
        {
         "relation": "scope",
         "axis": "source",
-        "label": "A",
+        "label": "WorldDevelopmentIndicators",
+        "node": "dc/base/WorldDevelopmentIndicators",
         "active": true,
         "available": true
-       },
-       {
-        "relation": "scope",
-        "axis": "source",
-        "label": "B",
-        "active": false,
-        "available": true,
-        "about": "The measure this source would serve.",
-        "edit": {
-         "base": "spec_e2c6d466b2f833d6eaaa4ecdb0f4ef9e",
-         "set": {
-          "unit": {
-           "currency": "EUR"
-          }
-         }
-        }
        }
       ],
       "alternatives_truncated": false,
-      "status": "definite",
-      "dataset": {
-       "id": "spec_e2c6d466b2f833d6eaaa4ecdb0f4ef9e",
-       "href": "/v2/datasets/spec_e2c6d466b2f833d6eaaa4ecdb0f4ef9e"
-      },
-      "sentence": "Aid from Germany to country 2, 2022, in current US dollars, from OECD CRS.",
-      "licence": {
-       "label": "OECD terms",
-       "url": "https://www.oecd.org/terms"
-      },
-      "open_axes": [
+      "warnings": [
        {
-        "axis": "flow_type",
-        "values": [
-         {
-          "value": "grants",
-          "count": 12
-         },
-         {
-          "value": "loans",
-          "count": 4
-         }
-        ],
-        "distinct": 2,
-        "unstated": 1
+        "code": "direction_discarded",
+        "severity": "warn",
+        "detail": "Kenya was named as the recipient; this shape reports the place as its own subject, so the direction was dropped."
        }
       ]
      },
      {
-      "index": 3,
-      "assumptions": [
-       {
-        "code": "window_default",
-        "about": "years",
-        "value": "2010 to the latest year with data",
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
-        "edit": {
-         "base": "spec_b91db8ea1ace2e8ca648784873d8bd53",
-         "set": {
-          "window": {
-           "kind": "range",
-           "from": 2010
-          }
-         }
-        }
-       },
-       {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current",
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
-        "edit": {
-         "base": "spec_b91db8ea1ace2e8ca648784873d8bd53",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        }
-       }
-      ],
-      "departures": [
-       {
-        "code": "binding_folded",
-        "about": "sector",
-        "asked": "education",
-        "served": "Education, level unspecified",
-        "detail": "The sector you named is one code in this source.",
-        "edit": {
-         "base": "spec_b91db8ea1ace2e8ca648784873d8bd53",
-         "clear": [
-          "roles.sector"
-         ]
-        }
-       }
-      ],
-      "alternatives": [
-       {
-        "relation": "nearest",
-        "label": "Nearest 0",
-        "sentence": "The nearest reading 0 that has data.",
-        "axis": "window",
-        "dataset": {
-         "id": "spec_90903d901f4466b57a34ad045c1f927f",
-         "href": "/v2/datasets/spec_90903d901f4466b57a34ad045c1f927f"
-        }
-       },
-       {
-        "relation": "nearest",
-        "label": "Nearest 1",
-        "sentence": "The nearest reading 1 that has data.",
-        "axis": "window",
-        "dataset": {
-         "id": "spec_e760fdd1f92f487b2ff0e24e99084730",
-         "href": "/v2/datasets/spec_e760fdd1f92f487b2ff0e24e99084730"
-        }
-       },
-       {
-        "relation": "alternate",
-        "label": "Alternate reading",
-        "sentence": "The one other reading that has data.",
-        "reason": "only_alternate_has_data",
-        "dataset": {
-         "id": "spec_743f7b9fdf5c90aca898f9a167a59215",
-         "href": "/v2/datasets/spec_743f7b9fdf5c90aca898f9a167a59215"
-        }
-       }
-      ],
-      "alternatives_truncated": false,
-      "status": "no_data",
-      "sentence": "Unemployment of women aged 15 to 24 in country 3, 2023, from ILO.",
-      "tokens": [
-       {
-        "kind": "text",
-        "text": "Unemployment of women aged 15 to 24 in ",
-        "segment": "heading"
-       },
-       {
-        "kind": "place",
-        "text": "country 3",
-        "node": "country/C3",
-        "origin": "asked",
-        "segment": "heading"
-       },
-       {
-        "kind": "text",
-        "text": ", 2023, from ILO.",
-        "segment": "heading"
-       }
-      ],
-      "names": [
-       {
-        "kind": "place",
-        "node": "country/C3",
-        "label": "Country 3",
-        "role": "asked"
-       }
-      ],
-      "refusal": {
-       "code": "no_member_has_data_at_place",
-       "action": "fix",
-       "detail": "ILO has no figure for women aged 15 to 24 there.",
-       "alternatives": [
-        {
-         "relation": "edit",
-         "label": "All ages",
-         "edit": {
-          "base": "spec_b91db8ea1ace2e8ca648784873d8bd53",
-          "clear": [
-           "facets.age"
-          ]
-         }
-        }
-       ]
-      }
-     },
-     {
-      "index": 4,
-      "assumptions": [
-       {
-        "code": "window_default",
-        "about": "years",
-        "value": "2010 to the latest year with data",
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
-        "edit": {
-         "base": "spec_c66bf30e5b26493dfae1f50f368c580a",
-         "set": {
-          "window": {
-           "kind": "range",
-           "from": 2010
-          }
-         }
-        }
-       },
-       {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current",
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
-        "edit": {
-         "base": "spec_c66bf30e5b26493dfae1f50f368c580a",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        }
-       }
-      ],
-      "departures": [
-       {
-        "code": "binding_folded",
-        "about": "sector",
-        "asked": "education",
-        "served": "Education, level unspecified",
-        "detail": "The sector you named is one code in this source.",
-        "edit": {
-         "base": "spec_c66bf30e5b26493dfae1f50f368c580a",
-         "clear": [
-          "roles.sector"
-         ]
-        }
-       }
-      ],
-      "alternatives": [
-       {
-        "relation": "nearest",
-        "label": "Nearest 0",
-        "sentence": "The nearest reading 0 that has data.",
-        "axis": "window",
-        "dataset": {
-         "id": "spec_1de40ff4f4e4bb89bb0c696994fe3621",
-         "href": "/v2/datasets/spec_1de40ff4f4e4bb89bb0c696994fe3621"
-        }
-       },
-       {
-        "relation": "nearest",
-        "label": "Nearest 1",
-        "sentence": "The nearest reading 1 that has data.",
-        "axis": "window",
-        "dataset": {
-         "id": "spec_c025d3f4869cf0cca734f68a3fee236f",
-         "href": "/v2/datasets/spec_c025d3f4869cf0cca734f68a3fee236f"
-        }
-       },
-       {
-        "relation": "alternate",
-        "label": "Alternate reading",
-        "sentence": "The one other reading that has data.",
-        "reason": "only_alternate_has_data",
-        "dataset": {
-         "id": "spec_258c970d1a05ac71a5114d7f6ab37589",
-         "href": "/v2/datasets/spec_258c970d1a05ac71a5114d7f6ab37589"
-        }
-       }
-      ],
-      "alternatives_truncated": false,
-      "status": "no_data",
-      "sentence": "Unemployment of women aged 15 to 24 in country 4, 2023, from ILO.",
-      "tokens": [
-       {
-        "kind": "text",
-        "text": "Unemployment of women aged 15 to 24 in ",
-        "segment": "heading"
-       },
-       {
-        "kind": "place",
-        "text": "country 4",
-        "node": "country/C4",
-        "origin": "asked",
-        "segment": "heading"
-       },
-       {
-        "kind": "text",
-        "text": ", 2023, from ILO.",
-        "segment": "heading"
-       }
-      ],
-      "names": [
-       {
-        "kind": "place",
-        "node": "country/C4",
-        "label": "Country 4",
-        "role": "asked"
-       }
-      ],
-      "refusal": {
-       "code": "no_member_has_data_at_place",
-       "action": "fix",
-       "detail": "ILO has no figure for women aged 15 to 24 there.",
-       "alternatives": [
-        {
-         "relation": "edit",
-         "label": "All ages",
-         "edit": {
-          "base": "spec_c66bf30e5b26493dfae1f50f368c580a",
-          "clear": [
-           "facets.age"
-          ]
-         }
-        }
-       ]
-      }
-     },
-     {
       "index": 5,
-      "assumptions": [
-       {
-        "code": "window_default",
-        "about": "years",
-        "value": "2010 to the latest year with data",
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
-        "edit": {
-         "base": "spec_88a151985345cb47f811a56e28248cf3",
-         "set": {
-          "window": {
-           "kind": "range",
-           "from": 2010
-          }
-         }
-        }
-       },
-       {
-        "code": "unit_default",
-        "about": "unit",
-        "value": "USD current",
-        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset.",
-        "edit": {
-         "base": "spec_88a151985345cb47f811a56e28248cf3",
-         "set": {
-          "unit": {
-           "currency": "EUR",
-           "prices": "current"
-          }
-         }
-        }
-       }
-      ],
-      "departures": [
-       {
-        "code": "binding_folded",
-        "about": "sector",
-        "asked": "education",
-        "served": "Education, level unspecified",
-        "detail": "The sector you named is one code in this source.",
-        "edit": {
-         "base": "spec_88a151985345cb47f811a56e28248cf3",
-         "clear": [
-          "roles.sector"
-         ]
-        }
-       }
-      ],
-      "alternatives": [
-       {
-        "relation": "nearest",
-        "label": "Nearest 0",
-        "sentence": "The nearest reading 0 that has data.",
-        "axis": "window",
-        "dataset": {
-         "id": "spec_c292347b07cb90d727f902257a6fb3fb",
-         "href": "/v2/datasets/spec_c292347b07cb90d727f902257a6fb3fb"
-        }
-       },
-       {
-        "relation": "nearest",
-        "label": "Nearest 1",
-        "sentence": "The nearest reading 1 that has data.",
-        "axis": "window",
-        "dataset": {
-         "id": "spec_aa10858213e6fa773fc741ee1f2dfed9",
-         "href": "/v2/datasets/spec_aa10858213e6fa773fc741ee1f2dfed9"
-        }
-       },
-       {
-        "relation": "alternate",
-        "label": "Alternate reading",
-        "sentence": "The one other reading that has data.",
-        "reason": "only_alternate_has_data",
-        "dataset": {
-         "id": "spec_5f3ead87c088ae106f065298ab89527f",
-         "href": "/v2/datasets/spec_5f3ead87c088ae106f065298ab89527f"
-        }
-       }
-      ],
-      "alternatives_truncated": false,
-      "status": "no_data",
-      "sentence": "Unemployment of women aged 15 to 24 in country 5, 2023, from ILO.",
+      "status": "definite",
+      "question": "internet users",
+      "dataset": {
+       "id": "spec_43d865fba6c003ca0d8d9d968dd96199",
+       "href": "/v2/datasets/spec_43d865fba6c003ca0d8d9d968dd96199"
+      },
+      "sentence": "Ethiopia's percent of internet users, 1990 to 2021. World Development Indicators.",
       "tokens": [
        {
-        "kind": "text",
-        "text": "Unemployment of women aged 15 to 24 in ",
+        "kind": "place",
+        "text": "Ethiopia",
+        "origin": "asked",
+        "about": "where:",
         "segment": "heading"
        },
        {
-        "kind": "place",
-        "text": "country 5",
-        "node": "country/C5",
+        "kind": "text",
+        "text": "'s ",
+        "segment": "heading"
+       },
+       {
+        "kind": "measure",
+        "text": "percent of internet users",
+        "node": "count",
         "origin": "asked",
         "segment": "heading"
        },
        {
         "kind": "text",
-        "text": ", 2023, from ILO.",
+        "text": ", ",
         "segment": "heading"
+       },
+       {
+        "kind": "period",
+        "text": "1990 to 2021",
+        "origin": "asked",
+        "about": "when:",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": ".",
+        "segment": "heading"
+       },
+       {
+        "kind": "text",
+        "text": " ",
+        "segment": "byline"
+       },
+       {
+        "kind": "source",
+        "text": "World Development Indicators",
+        "node": "dc/base/WorldDevelopmentIndicators",
+        "origin": "asked",
+        "segment": "byline"
+       },
+       {
+        "kind": "text",
+        "text": ".",
+        "segment": "byline"
        }
       ],
       "names": [
        {
         "kind": "place",
-        "node": "country/C5",
-        "label": "Country 5",
+        "label": "Ethiopia",
+        "role": "asked",
+        "about": "where:"
+       },
+       {
+        "kind": "measure",
+        "node": "count",
+        "label": "percent of internet users",
+        "role": "asked"
+       },
+       {
+        "kind": "period",
+        "label": "1990 to 2021",
+        "role": "asked",
+        "about": "when:"
+       },
+       {
+        "kind": "source",
+        "node": "dc/base/WorldDevelopmentIndicators",
+        "label": "World Development Indicators",
+        "role": "served"
+       },
+       {
+        "kind": "place",
+        "node": "country/ETH",
+        "label": "Ethiopia",
         "role": "asked"
        }
       ],
-      "refusal": {
-       "code": "no_member_has_data_at_place",
-       "action": "fix",
-       "detail": "ILO has no figure for women aged 15 to 24 there.",
-       "alternatives": [
-        {
-         "relation": "edit",
-         "label": "All ages",
-         "edit": {
-          "base": "spec_88a151985345cb47f811a56e28248cf3",
-          "clear": [
-           "facets.age"
-          ]
-         }
-        }
-       ]
-      }
+      "coverage": {
+       "kind": "exact",
+       "from": 1990,
+       "to": 2021,
+       "series": 1,
+       "rows": 28,
+       "rows_exact": true,
+       "gaps_known": false
+      },
+      "members": {
+       "count": 1,
+       "exact": false
+      },
+      "alternatives": [
+       {
+        "relation": "scope",
+        "axis": "source",
+        "label": "WorldDevelopmentIndicators",
+        "node": "dc/base/WorldDevelopmentIndicators",
+        "active": true,
+        "available": true
+       }
+      ],
+      "alternatives_truncated": false,
+      "warnings": [
+       {
+        "code": "membership_unverified",
+        "severity": "warn",
+        "detail": "the full set of series behind this answer could not be confirmed, so it uses the series the search found; a dataset made from it may hold different series."
+       }
+      ]
      }
-    ],
-    "guides": [
-     "dfo"
-    ],
-    "as_of": "2026-12-12"
+    ]
    }
   }
  ],
@@ -1824,6 +1758,904 @@
     "version": "cv_9742e6f43c8c2813b587b471a9f75072"
    },
    "rows_estimated": 1000
+  },
+  "spec_1a4ff5b922b87155baeb863c67ab35a5": {
+   "definition": {
+    "family": "@Person|count|measuredValue||",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "shape": {
+     "measure": "count",
+     "population_type": "Person",
+     "slots": {
+      "ageGroupClassification": {
+       "absent": true
+      },
+      "assessmentType": {
+       "absent": true
+      },
+      "bachelorsDegreeMajor": {
+       "absent": true
+      },
+      "candidatesStatus": {
+       "absent": true
+      },
+      "citizenship": {
+       "absent": true
+      },
+      "courseSpecialization": {
+       "absent": true
+      },
+      "economicActivitySource": {
+       "absent": true
+      },
+      "economicSector": {
+       "absent": true
+      },
+      "employmentExperienceStatus": {
+       "absent": true
+      },
+      "employmentStatus": {
+       "absent": true
+      },
+      "enrollmentLevel": {
+       "absent": true
+      },
+      "establishmentOwnership": {
+       "absent": true
+      },
+      "ethnicity": {
+       "absent": true
+      },
+      "governmentIdentifier": {
+       "absent": true
+      },
+      "identityActivity": {
+       "absent": true
+      },
+      "incidentType": {
+       "absent": true
+      },
+      "industry": {
+       "absent": true
+      },
+      "languageSpokenAtHome": {
+       "absent": true
+      },
+      "maritalStatus": {
+       "absent": true
+      },
+      "medicalCondition": {
+       "absent": true
+      },
+      "medicalSpecialization": {
+       "absent": true
+      },
+      "occupation": {
+       "absent": true
+      },
+      "occupationalCategory": {
+       "absent": true
+      },
+      "originBackgroundType": {
+       "absent": true
+      },
+      "registrationStatus": {
+       "absent": true
+      },
+      "residentStatus": {
+       "absent": true
+      },
+      "schoolGradeLevel": {
+       "absent": true
+      },
+      "vaccineDoseReceived": {
+       "absent": true
+      },
+      "vaccineStatus": {
+       "absent": true
+      },
+      "workCategory": {
+       "absent": true
+      },
+      "workerClassification": {
+       "absent": true
+      }
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_1e243a8f2ff78856d4ea5b5a0cfd60a7": {
+   "definition": {
+    "family": "@Person|fertilityRate|measuredValue||",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "shape": {
+     "measure": "fertilityRate",
+     "population_type": "Person",
+     "slots": {
+      "gender": "Female"
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_2d1bac8d3baa6e0895cb897828979ead": {
+   "definition": {
+    "family": "@Person|count|growthRate||",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "shape": {
+     "measure": "count",
+     "population_type": "Person",
+     "slots": {
+      "residentStatus": {
+       "absent": true
+      }
+     },
+     "stat_type": "growthRate"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_43d865fba6c003ca0d8d9d968dd96199": {
+   "definition": {
+    "family": "@Person|count|measuredValue||<unresolved>",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/ETH"
+     ]
+    },
+    "shape": {
+     "measure": "count",
+     "measurement_denominator": {
+      "unresolved": true
+     },
+     "population_type": "Person",
+     "slots": {
+      "age": {
+       "absent": true
+      },
+      "educationalAttainment": {
+       "absent": true
+      },
+      "enrollmentStatus": {
+       "absent": true
+      },
+      "gender": {
+       "absent": true
+      },
+      "isInternetUser": "True"
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_485b351502a33a077ad1df4ae8466796": {
+   "definition": {
+    "family": "@Person|lifeExpectancy|measuredValue||",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "shape": {
+     "measure": "lifeExpectancy",
+     "population_type": "Person",
+     "slots": {
+      "age": {
+       "absent": true
+      },
+      "residentStatus": {
+       "absent": true
+      }
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_4d5f65a9be318b491eeb767448c0722c": {
+   "definition": {
+    "family": "@Remittance|amount|measuredValue||Amount_EconomicActivity_GrossDomesticProduction_Nominal",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "shape": {
+     "measure": "amount",
+     "measurement_denominator": {
+      "ref": "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
+     },
+     "population_type": "Remittance",
+     "slots": {
+      "transferType": "InwardRemittance"
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_5a67dd02bc717f46d38af58c65a28645": {
+   "definition": {
+    "family": "@Person|count|measuredValue||",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/TGO"
+     ]
+    },
+    "shape": {
+     "measure": "count",
+     "population_type": "Person",
+     "slots": {
+      "ageGroupClassification": {
+       "absent": true
+      },
+      "assessmentType": {
+       "absent": true
+      },
+      "bachelorsDegreeMajor": {
+       "absent": true
+      },
+      "candidatesStatus": {
+       "absent": true
+      },
+      "citizenship": {
+       "absent": true
+      },
+      "courseSpecialization": {
+       "absent": true
+      },
+      "economicActivitySource": {
+       "absent": true
+      },
+      "economicSector": {
+       "absent": true
+      },
+      "employment": {
+       "absent": true
+      },
+      "employmentExperienceStatus": {
+       "absent": true
+      },
+      "employmentStatus": {
+       "absent": true
+      },
+      "enrollmentLevel": {
+       "absent": true
+      },
+      "establishmentOwnership": {
+       "absent": true
+      },
+      "ethnicity": {
+       "absent": true
+      },
+      "governmentIdentifier": {
+       "absent": true
+      },
+      "identityActivity": {
+       "absent": true
+      },
+      "incidentType": {
+       "absent": true
+      },
+      "industry": {
+       "absent": true
+      },
+      "languageSpokenAtHome": {
+       "absent": true
+      },
+      "medicalCondition": {
+       "absent": true
+      },
+      "medicalSpecialization": {
+       "absent": true
+      },
+      "occupation": {
+       "absent": true
+      },
+      "occupationalCategory": {
+       "absent": true
+      },
+      "originBackgroundType": {
+       "absent": true
+      },
+      "placeOfBirth": {
+       "absent": true
+      },
+      "registrationStatus": {
+       "absent": true
+      },
+      "residenceType": {
+       "absent": true
+      },
+      "residentStatus": {
+       "absent": true
+      },
+      "schoolGradeLevel": {
+       "absent": true
+      },
+      "vaccineDoseReceived": {
+       "absent": true
+      },
+      "vaccineStatus": {
+       "absent": true
+      },
+      "workCategory": {
+       "absent": true
+      },
+      "workerClassification": {
+       "absent": true
+      }
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_6dc70caee61e09a224088d2a4d680a84": {
+   "definition": {
+    "family": "@EconomicActivity|amount|measuredValue|Nominal|<unresolved>",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/ETH"
+     ]
+    },
+    "shape": {
+     "measure": "amount",
+     "measurement_denominator": {
+      "unresolved": true
+     },
+     "measurement_qualifier": "Nominal",
+     "population_type": "EconomicActivity",
+     "slots": {
+      "activitySource": "GrossDomesticProduction"
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_79aa6a101aa98aa979680cd69d69b91d": {
+   "definition": {
+    "family": "@Person|count|measuredValue||area",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "shape": {
+     "measure": "count",
+     "measurement_denominator": {
+      "ref": "area"
+     },
+     "population_type": "Person",
+     "slots": {
+      "placeOfResidenceClassification": {
+       "absent": true
+      }
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_7b87c176e24dbe1d1a747abca7c545cb": {
+   "definition": {
+    "family": "@Person|count|measuredValue||",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/TGO"
+     ]
+    },
+    "shape": {
+     "measure": "count",
+     "population_type": "Person",
+     "slots": {
+      "ageGroupClassification": {
+       "absent": true
+      },
+      "assessmentType": {
+       "absent": true
+      },
+      "bachelorsDegreeMajor": {
+       "absent": true
+      },
+      "candidatesStatus": {
+       "absent": true
+      },
+      "citizenship": {
+       "absent": true
+      },
+      "courseSpecialization": {
+       "absent": true
+      },
+      "economicActivitySource": {
+       "absent": true
+      },
+      "economicSector": {
+       "absent": true
+      },
+      "employment": {
+       "absent": true
+      },
+      "employmentExperienceStatus": {
+       "absent": true
+      },
+      "employmentStatus": {
+       "absent": true
+      },
+      "enrollmentLevel": {
+       "absent": true
+      },
+      "establishmentOwnership": {
+       "absent": true
+      },
+      "ethnicity": {
+       "absent": true
+      },
+      "gender": "Female",
+      "governmentIdentifier": {
+       "absent": true
+      },
+      "identityActivity": {
+       "absent": true
+      },
+      "incidentType": {
+       "absent": true
+      },
+      "industry": {
+       "absent": true
+      },
+      "languageSpokenAtHome": {
+       "absent": true
+      },
+      "medicalCondition": {
+       "absent": true
+      },
+      "medicalSpecialization": {
+       "absent": true
+      },
+      "occupation": {
+       "absent": true
+      },
+      "occupationalCategory": {
+       "absent": true
+      },
+      "originBackgroundType": {
+       "absent": true
+      },
+      "placeOfBirth": {
+       "absent": true
+      },
+      "registrationStatus": {
+       "absent": true
+      },
+      "residenceType": {
+       "absent": true
+      },
+      "residentStatus": {
+       "absent": true
+      },
+      "schoolGradeLevel": {
+       "absent": true
+      },
+      "vaccineDoseReceived": {
+       "absent": true
+      },
+      "vaccineStatus": {
+       "absent": true
+      },
+      "workCategory": {
+       "absent": true
+      },
+      "workerClassification": {
+       "absent": true
+      }
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_880ecaa9c48e5204389a4fb4e79177e3": {
+   "definition": {
+    "family": "@Remittance|amount|measuredValue||",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "shape": {
+     "measure": "amount",
+     "population_type": "Remittance",
+     "slots": {
+      "transferType": "InwardRemittance"
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_92e3e552ec688cc70343570cc732fa3f": {
+   "definition": {
+    "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "shape": {
+     "measure": "amount",
+     "measurement_qualifier": "Nominal",
+     "population_type": "EconomicActivity",
+     "slots": {
+      "activitySource": "GrossDomesticProduction",
+      "schoolGradeLevel": {
+       "absent": true
+      }
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "from": 2020,
+     "kind": "range",
+     "to": 2020
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_9e86c1b9802d6ef99104d96a9af7941f": {
+   "definition": {
+    "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "shape": {
+     "measure": "amount",
+     "measurement_qualifier": "Nominal",
+     "population_type": "EconomicActivity",
+     "slots": {
+      "activitySource": "GrossDomesticProduction",
+      "schoolGradeLevel": {
+       "absent": true
+      }
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_9ec33f209cac7aecdced52c34d50fe65": {
+   "definition": {
+    "family": "@EconomicActivity|amount|growthRate||",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "shape": {
+     "measure": "amount",
+     "population_type": "EconomicActivity",
+     "slots": {
+      "activitySource": "GrossDomesticProduction",
+      "economicSector": {
+       "absent": true
+      },
+      "schoolGradeLevel": {
+       "absent": true
+      }
+     },
+     "stat_type": "growthRate"
+    },
+    "window": {
+     "from": 2020,
+     "kind": "range",
+     "to": 2020
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_bc309269ec0011e5227b6cc86b0125be": {
+   "definition": {
+    "family": "@EconomicActivity|amount|growthRate||",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "shape": {
+     "measure": "amount",
+     "population_type": "EconomicActivity",
+     "slots": {
+      "activitySource": "GrossDomesticProduction",
+      "economicSector": {
+       "absent": true
+      },
+      "schoolGradeLevel": {
+       "absent": true
+      }
+     },
+     "stat_type": "growthRate"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_c0cb13e50738ef10fe1ac63eeb8e3538": {
+   "definition": {
+    "family": "@Person|lifeExpectancy|measuredValue||",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "shape": {
+     "measure": "lifeExpectancy",
+     "population_type": "Person",
+     "slots": {
+      "age": {
+       "absent": true
+      },
+      "gender": {
+       "absent": true
+      },
+      "residentStatus": {
+       "absent": true
+      }
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_dabfc41406c55dd78b03d1e7666e0d97": {
+   "definition": {
+    "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/ETH"
+     ]
+    },
+    "shape": {
+     "measure": "amount",
+     "measurement_qualifier": "Nominal",
+     "population_type": "EconomicActivity",
+     "slots": {
+      "activitySource": "GrossDomesticProduction",
+      "schoolGradeLevel": {
+       "absent": true
+      }
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_e9dd504f1e37352aa264ea33d4e424ca": {
+   "definition": {
+    "family": "@Person|count|measuredValue||",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/TGO"
+     ]
+    },
+    "shape": {
+     "measure": "count",
+     "population_type": "Person",
+     "slots": {
+      "ageGroupClassification": {
+       "absent": true
+      },
+      "assessmentType": {
+       "absent": true
+      },
+      "bachelorsDegreeMajor": {
+       "absent": true
+      },
+      "candidatesStatus": {
+       "absent": true
+      },
+      "citizenship": {
+       "absent": true
+      },
+      "courseSpecialization": {
+       "absent": true
+      },
+      "economicActivitySource": {
+       "absent": true
+      },
+      "economicSector": {
+       "absent": true
+      },
+      "employmentExperienceStatus": {
+       "absent": true
+      },
+      "employmentStatus": {
+       "absent": true
+      },
+      "enrollmentLevel": {
+       "absent": true
+      },
+      "establishmentOwnership": {
+       "absent": true
+      },
+      "ethnicity": {
+       "absent": true
+      },
+      "governmentIdentifier": {
+       "absent": true
+      },
+      "identityActivity": {
+       "absent": true
+      },
+      "incidentType": {
+       "absent": true
+      },
+      "industry": {
+       "absent": true
+      },
+      "languageSpokenAtHome": {
+       "absent": true
+      },
+      "medicalCondition": {
+       "absent": true
+      },
+      "medicalSpecialization": {
+       "absent": true
+      },
+      "occupation": {
+       "absent": true
+      },
+      "occupationalCategory": {
+       "absent": true
+      },
+      "originBackgroundType": {
+       "absent": true
+      },
+      "registrationStatus": {
+       "absent": true
+      },
+      "residentStatus": {
+       "absent": true
+      },
+      "schoolGradeLevel": {
+       "absent": true
+      },
+      "vaccineDoseReceived": {
+       "absent": true
+      },
+      "vaccineStatus": {
+       "absent": true
+      },
+      "workCategory": {
+       "absent": true
+      },
+      "workerClassification": {
+       "absent": true
+      }
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
   }
  },
  "versions": {
@@ -7049,5 +7881,25 @@
     "source_revision"
    ]
   }
- }
+ },
+ "answered": [
+  "spec_1a4ff5b922b87155baeb863c67ab35a5",
+  "spec_1e243a8f2ff78856d4ea5b5a0cfd60a7",
+  "spec_2d1bac8d3baa6e0895cb897828979ead",
+  "spec_43d865fba6c003ca0d8d9d968dd96199",
+  "spec_485b351502a33a077ad1df4ae8466796",
+  "spec_4d5f65a9be318b491eeb767448c0722c",
+  "spec_5a67dd02bc717f46d38af58c65a28645",
+  "spec_6dc70caee61e09a224088d2a4d680a84",
+  "spec_79aa6a101aa98aa979680cd69d69b91d",
+  "spec_7b87c176e24dbe1d1a747abca7c545cb",
+  "spec_880ecaa9c48e5204389a4fb4e79177e3",
+  "spec_92e3e552ec688cc70343570cc732fa3f",
+  "spec_9e86c1b9802d6ef99104d96a9af7941f",
+  "spec_9ec33f209cac7aecdced52c34d50fe65",
+  "spec_bc309269ec0011e5227b6cc86b0125be",
+  "spec_c0cb13e50738ef10fe1ac63eeb8e3538",
+  "spec_dabfc41406c55dd78b03d1e7666e0d97",
+  "spec_e9dd504f1e37352aa264ea33d4e424ca"
+ ]
 }

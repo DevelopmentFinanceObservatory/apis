@@ -276,6 +276,10 @@ class IdentityRules:
     baseline: Taxonomy
     working: Taxonomy
     aliases: Mapping[str, str]
+    import_digest: str = ""
+    """The SHA-256 of what an import reads beside the definition: the parsed cutover taxonomy
+    and the role aliases (`runtime.import_digest`), so two imports with one digest place every
+    definition alike. Empty for rules built from objects rather than packaged files."""
 
     def mint_families(
         self,

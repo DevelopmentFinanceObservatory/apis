@@ -1552,7 +1552,7 @@
     {
       "code": "derived_dataset_unavailable",
       "classification": "refusal",
-      "definition": "A get_data call sets scope, stat_vars \"sum\" or breakdown, which needs a derived dataset this deployment cannot build. The refusal is permanent for the deployment, so a client does not retry. Its fix carries asks, the arguments that asked for the derived dataset.",
+      "definition": "A tool call needs a derived dataset, or steps computed over a stored dataset version, which this deployment cannot build. data-mcp get_data refuses a call that sets scope, stat_vars \"sum\" or breakdown, and a refresh or rolling replay whose recorded root asks for more than the stored version holds; the harness refuses its early get_data call the same way. Their fix carries asks, the arguments or cuts that asked for the derived dataset. analysis-mcp refuses a step over a frame read from a stored dataset version, or over a bare spec_id that names a stored dataset; its fix carries spec_id, and content_version for a frame. The refusal is permanent for the deployment, so a client does not retry.",
       "owning_contract": "mcp",
       "owner": "platform",
       "introduced_in": "v1",

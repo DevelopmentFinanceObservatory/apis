@@ -39,6 +39,12 @@ if TYPE_CHECKING:
 _DATA = {"GRAPH_RELEASE_URI": "graph-release-head", "ORIGIN_CATALOGUE_URI": "origin-catalogue"}
 
 
+def reads_path(root: Path, metadata: Mapping[str, Any]) -> Path:
+    """The reads file of the bank in `root`: the file its manifest names under `reads`, which
+    a top-up writes under a new name, or `reads.json.gz`, the file a recording writes."""
+    return root / metadata.get("reads", "reads.json.gz")
+
+
 def staged_inputs(root: Path) -> dict[str, str]:
     """Fail before opening the app if any local snapshot file differs."""
     inputs = {}
@@ -394,7 +400,7 @@ def run(
     if not 1 <= concurrency <= 8:
         raise BankError("concurrency must be between 1 and 8")
     configure(root, metadata)
-    reads = root / "reads.json.gz"
+    reads = reads_path(root, metadata)
     if not recording and hashlib.sha256(reads.read_bytes()).hexdigest() != metadata["reads_sha256"]:
         raise BankError("recorded reads changed")
     bank = Bank(reads, recording=recording)

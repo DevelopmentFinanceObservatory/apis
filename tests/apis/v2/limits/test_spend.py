@@ -103,7 +103,7 @@ class _Gemini:
         *,
         finish: str = "STOP",
         error: Exception | None = None,
-        usage: bool = True,
+        usage: bool | dict[str, int | None] = True,
         sent: bool = True,
         delay_s: float = 0.0,
     ):
@@ -131,10 +131,13 @@ class _Gemini:
             model_version=None,
             candidates=[SimpleNamespace(finish_reason=SimpleNamespace(name=self.finish))],
             usage_metadata=SimpleNamespace(
-                prompt_token_count=100,
-                candidates_token_count=20,
-                thoughts_token_count=30,
-                cached_content_token_count=0,
+                **{
+                    "prompt_token_count": 100,
+                    "candidates_token_count": 20,
+                    "thoughts_token_count": 30,
+                    "cached_content_token_count": 0,
+                    **(self.usage if isinstance(self.usage, dict) else {}),
+                }
             )
             if self.usage
             else None,
@@ -144,7 +147,7 @@ class _Gemini:
 async def _headers_sent() -> None:
     """Report a request's headers sent, as httpcore's trace does through the transport."""
     if (timing := CALL_TIMING.get()) is not None:
-        await timing.trace("http11.send_request_headers.started", {})
+        await timing.sent.trace("http11.send_request_headers.started", {})
 
 
 def _llm(monkeypatch: pytest.MonkeyPatch, gemini: _Gemini) -> LLM:
@@ -219,27 +222,35 @@ def test_every_gemini_row_sends_its_limit_as_the_cap_and_reserves_it_in_full(mon
 
 
 @pytest.mark.parametrize(
-    ("finish", "error", "usage"),
-    [
-        ("MAX_TOKENS", None, True),
-        ("STOP", RuntimeError("connection reset"), True),
-        ("STOP", None, False),
-    ],
+    ("finish", "error"),
+    [("MAX_TOKENS", None), ("STOP", RuntimeError("connection reset"))],
 )
-def test_a_cut_answer_a_failure_after_sending_or_missing_usage_keeps_the_reservation(
-    monkeypatch, finish, error, usage
-):
+def test_a_cut_answer_or_a_failure_after_sending_keeps_the_reservation(monkeypatch, finish, error):
     events: list = []
     scope = RequestSpend(ledger=_Ledger(events), caller=_CALLER)
-    gemini = _Gemini(events, finish=finish, error=error, usage=usage)
-    if error is None and usage is False:
+    gemini = _Gemini(events, finish=finish, error=error)
+    with pytest.raises(LLMInfraError):
         _ask(_llm(monkeypatch, gemini), scope)
-    else:
-        with pytest.raises(LLMInfraError):
-            _ask(_llm(monkeypatch, gemini), scope)
 
     assert [name for name, _ in events] == ["reserve", "send"]
     assert scope.open_micros == scope.reserved_micros > 0
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [False, {"prompt_token_count": None}, {"candidates_token_count": None}],
+    ids=["no-metadata", "no-prompt-count", "no-candidate-count"],
+)
+def test_a_reply_without_both_token_counts_settles_unmeasured_to_its_reservation(
+    monkeypatch, usage
+):
+    events: list = []
+    scope = RequestSpend(ledger=_Ledger(events), caller=_CALLER)
+    _ask(_llm(monkeypatch, _Gemini(events, usage=usage)), scope)
+
+    reserved = scope.reserved_micros
+    assert events == [("reserve", reserved), ("send", _MODEL), ("settle", reserved)]
+    assert (scope.spent_micros, scope.open_micros) == (reserved, 0)
 
 
 def test_a_call_that_fails_before_its_headers_are_sent_releases_its_reservation(monkeypatch):
@@ -466,6 +477,30 @@ def test_settling_takes_back_each_part_counted_past_those_delivered(delivered, r
     asyncio.run(run())
     assert [e for e in events if e[0] == "release"] == released
     assert scope.counted_parts == delivered
+
+
+def test_a_count_cancelled_while_it_is_written_is_still_taken_back():
+    """The count's thread writes after `count_to` is cancelled; the scope records its day, so
+    settling to no parts takes it back."""
+    events: list = []
+
+    class _SlowCount(_Ledger):
+        def count_parts(self, caller: V2Caller, parts: int, **_: object) -> date:
+            time.sleep(0.05)
+            return super().count_parts(caller, parts)
+
+    scope = RequestSpend(ledger=_SlowCount(events), caller=_CALLER)
+
+    async def run() -> None:
+        counting = asyncio.create_task(scope.count_to(2))
+        await asyncio.sleep(0.01)
+        counting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await counting
+        await scope.settle_parts(0)
+
+    asyncio.run(run())
+    assert events == [("count", 2), ("release", 2, date(2026, 12, 15))]
 
 
 def test_a_settlement_past_the_reservation_is_logged_as_an_overshoot(caplog):

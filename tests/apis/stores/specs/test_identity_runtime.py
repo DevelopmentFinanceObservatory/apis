@@ -14,6 +14,7 @@ import pytest
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.stores.specs import runtime
+from dfo_apis.stores.specs.v2 import select_family
 
 CONTRACT = Path(__file__).resolve().parents[4] / "contract" / "identity-v2"
 
@@ -28,9 +29,42 @@ def test_release_requires_separate_working_and_cutover_files(tmp_path):
     rules = runtime.load_rules(tmp_path)
     assert rules.working == rules.baseline
     assert rules.aliases["later"] == "amount"
+    # The import digest reads the decompressed cutover, so a gzip header's timestamp leaves it.
+    (tmp_path / "cutover.json.gz").write_bytes(
+        gzip.compress((CONTRACT / "taxonomy.fixture.json").read_bytes(), mtime=1)
+    )
+    assert runtime.load_rules(tmp_path).import_digest == rules.import_digest
+    # The digest reads the parsed taxonomy, so the exporting commit leaves it.
+    for commit in ("a" * 40, "b" * 40):
+        exported = json.loads((CONTRACT / "taxonomy.fixture.json").read_bytes())
+        (tmp_path / "cutover.json.gz").write_bytes(
+            gzip.compress(json.dumps({**exported, "exporter_commit": commit}).encode())
+        )
+        assert runtime.load_rules(tmp_path).import_digest == rules.import_digest
+    (tmp_path / "aliases.json").write_text('{"later":"value"}')
+    assert runtime.load_rules(tmp_path).import_digest != rules.import_digest
     (tmp_path / "working.json.gz").write_bytes(gzip.compress(b'{"families":[]}'))
     with pytest.raises(ValueError, match="rewrites family"):
         runtime.load_rules(tmp_path)
+
+
+def test_import_digest_is_the_same_in_every_process():
+    """Two processes with different hash seeds load one import digest."""
+    script = (
+        "from dfo_apis.stores.specs import runtime; print(runtime.runtime_rules().import_digest)"
+    )
+    digests = {
+        subprocess.run(
+            [sys.executable, "-c", script],
+            env={**os.environ, "PYTHONHASHSEED": seed},
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        for seed in ("1", "2")
+    }
+    assert len(digests) == 1
+    assert len(digests.pop()) == 64
 
 
 def test_packaged_taxonomy_names_its_release_and_covers_served_five_tuples():
@@ -45,6 +79,13 @@ def test_packaged_taxonomy_names_its_release_and_covers_served_five_tuples():
         "stat_type": "measuredValue",
     }
     assert rules.working.families_for(shape)
+    # Every UN family lists the provenances publishing it, so a definition pinned to one
+    # selects it.
+    un = [f for f in rules.baseline.families if f.five_tuple.startswith("undata/")]
+    assert un and all(f.datasets for f in un)
+    pinned = {"shape": shape, "facets": {"provenance": {"state": "value", "ref": "undata/p/SDG"}}}
+    selected = select_family(pinned, rules.baseline.families_for(shape))
+    assert selected.id == "@undata/sdg/SERIES-SP_DYN_ADKL|value|measuredValue||"
     # Base and UN variables form one family per five-tuple, whatever their provenances.
     people = {**shape, "population_type": "Person", "measured_property": "count"}
     (family,) = rules.working.families_for(people)

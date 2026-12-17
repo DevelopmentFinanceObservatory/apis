@@ -14,10 +14,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, NamedTuple, get_args
 
-import numpy as np
-import pyarrow as pa
-import pyarrow.compute as pc
-
+import search.engine.region.observations.party_totals as party_totals_rules
 from dfo_apis.search.families.series.member_facts import IndexMemberFacts, MemberFacts
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 from dfo_apis.search.families.values.bound_values import (
@@ -128,8 +125,7 @@ from dfo_data_tools.indexes.code_index.views.members import (
 )
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role, SeriesSelection
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-from dfo_data_tools.indexes.series_coverage.reads.series_years import FacetYears, SeriesYears
-from dfo_data_tools.indexes.series_coverage.schema import VARIABLE_COLUMN, RoleNames
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.statvar_members.role_elections import covers_role_keys
 from dfo_data_tools.materialise.facets.candidates import (
     role_bearing_facet_candidates_of,
@@ -149,10 +145,9 @@ from search.engine.region.facet_probe import NO_PINS, FacetPins, FacetProbe
 from search.engine.region.observations.party_totals import (
     LeftOutTotals,
     TotalsCut,
-    cut_by_variable,
-    holds_declared_total,
-    key_masks,
     mask_bits,
+    retain,
+    retained_with_facets,
 )
 from search.engine.region.probe_results import (
     _OptionEvent,
@@ -352,7 +347,8 @@ class RoleServedFilter:
     build keeps: the coverage rows the read selects are cut as a build cuts its frame
     (`party_totals.coverage_cut`), and a group the cut empties is not served. Where the cut
     cannot be decided from coverage (a unit `conversion`, which a build applies before its
-    cut, or a facet whose period is not a year) or a variable's rows sit in more than one
+    cut, a facet whose period is not a year, or a read of more than
+    `party_totals.SAMPLED_CUT_ROWS` coverage rows) or a variable's rows sit in more than one
     facet group, the count is the uncut one, marked an upper bound where the group's party on
     an open party role is a total the code index declares in the dataset of one of its kept
     facets (`party_totals.holds_declared_total`). The cut never empties an observation group
@@ -407,7 +403,6 @@ class RoleServedFilter:
                 if name is not None
             }
             bound = self._bound(names)
-            totals = self._totals_cut(names)
             found = self.coverage.series_years(
                 variables=svs,
                 bound=bound,
@@ -423,50 +418,29 @@ class RoleServedFilter:
                     coverage_kept_years(counted, role_names) if counted is not None else None
                 ),
                 include=window.opt_in if window is not None else frozenset(),
-                with_facets=totals is not None and conversion is None,
+                with_facets=self._totals_cut(names) is not None
+                and retained_with_facets(self.party_totals, converted=conversion is not None),
+                facets_limit=party_totals_rules.SAMPLED_CUT_ROWS,
             )
             if found is None:
                 continue
-            cut_years = (
-                self._cut_years(found, role_names=role_names, cut=totals)
-                if totals is not None
-                else None
+            retained = retain(
+                found,
+                role_names=role_names,
+                totals=self.party_totals,
+                facet_metadata=metadata,
+                horizon=self.coverage.horizon,
+                converted=conversion is not None,
             )
-            decided, undecided = cut_years if cut_years is not None else (None, frozenset())
-            for at, ((sv, recipient, donor), years) in enumerate(
-                zip(found.keys(), found.year_bits(), strict=True)
-            ):
+            for at, (sv, recipient, donor) in enumerate(found.keys()):
                 kept = found.variables[sv]
-                if decided is not None and sv not in undecided:
-                    years = mask_bits(decided[at].tolist())
-                    if not years:
-                        continue
-                    exact = True
-                else:
-                    exact = kept.groups == 1 and not (
-                        totals is not None
-                        and holds_declared_total(
-                            tuple(
-                                (name, dcid)
-                                for name, dcid in (
-                                    (names.recipient, recipient),
-                                    (names.donor, donor),
-                                )
-                                if name is not None
-                            ),
-                            totals,
-                            provenances={
-                                found_facet.provenance_id
-                                if (found_facet := metadata.get(f))
-                                else None
-                                for f in kept.facet_ids
-                            },
-                        )
-                    )
+                years = mask_bits(retained.masks[at].tolist())
+                if not years:
+                    continue
                 served.setdefault(sv, {})[(sv, f"{recipient}|{donor}")] = SeriesRows(
                     rows=years.bit_count(),
                     exact=counted_exact(
-                        exact and not self.facets_pinned,
+                        bool(retained.group_exact[at]) and not self.facets_pinned,
                         conversion,
                         units=(
                             found_facet.unit if (found_facet := metadata.get(f)) else None
@@ -477,68 +451,6 @@ class RoleServedFilter:
                     bulk_facets=kept.facet_ids if self.bulk_read else frozenset(),
                 )
         return served
-
-    def _cut_years(
-        self, found: SeriesYears, *, role_names: Mapping[Role, str], cut: TotalsCut
-    ) -> tuple[np.ndarray, frozenset[str]] | None:
-        """Each observation group of `found` with the years a build's cut keeps
-        (`party_totals.cut_by_variable` over its coverage rows, `party_totals.key_masks`), and
-        the variables the cut does not decide: those whose rows sit in more than one facet
-        group, and those coverage refuses. None where no variable is decided. Each fallback
-        is logged with its datasets."""
-        metadata = self.coverage.facet_metadata
-
-        def datasets(variables: Iterable[str]) -> list[str]:
-            return sorted(
-                {
-                    str(found_facet.provenance_id)
-                    for sv in variables
-                    for f in found.variables[sv].facet_ids
-                    if (found_facet := metadata.get(f)) is not None
-                }
-            )
-
-        if self.conversion is not None:
-            logger.info(
-                "party totals of a count over %s not cut: a unit conversion runs before the cut",
-                datasets(found.variables),
-            )
-            return None
-        if found.facets is None:
-            return None
-        grouped = sorted(sv for sv, kept in found.variables.items() if kept.groups != 1)
-        if grouped:
-            logger.info(
-                "party totals of a count over %s not cut for %s: their rows sit in more than "
-                "one facet group",
-                datasets(grouped),
-                grouped,
-            )
-        decided = [sv for sv in found.variables if sv not in grouped]
-        if not decided:
-            return None
-        facets = found.facets
-        keep = np.asarray(
-            pc.is_in(
-                pc.cast(facets.rows.column(VARIABLE_COLUMN), pa.string()),
-                value_set=pa.array(decided, pa.string()),
-            ).to_numpy(zero_copy_only=False),
-            dtype=bool,
-        )
-        masks = facets.masks.copy()
-        kept, refused = cut_by_variable(
-            FacetYears(
-                rows=facets.rows.filter(pa.array(keep)),
-                masks=facets.masks[keep],
-                horizon=self.coverage.horizon,
-            ),
-            role_columns=role_names,
-            cut=cut,
-            facet_metadata=metadata,
-            horizon=self.coverage.horizon,
-        )
-        masks[keep] = kept
-        return key_masks(found, masks), frozenset({*grouped, *refused})
 
     def _totals_cut(self, names: RoleNames) -> TotalsCut | None:
         """The party-totals cut of the observation groups of roles `names`, `None` where the
