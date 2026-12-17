@@ -41,6 +41,7 @@ from dfo_apis.search.families.places.named_group import NamedGroup
 from dfo_apis.search.families.series_declarations import declared_side
 from dfo_apis.search.families.shape import (
     ShapeDraft,
+    declared_role_names,
     entities_by_role,
     is_role_bearing,
     required_role_names,
@@ -84,7 +85,11 @@ from dfo_apis.search.reading.words.function_words import (
     FLOW_VERBS,
     FUNCTION_WORDS,
 )
-from dfo_apis.search.reading.words.role_text import asks_members, role_contradicted
+from dfo_apis.search.reading.words.role_text import (
+    asks_members,
+    axis_parties,
+    role_contradicted,
+)
 from dfo_apis.search.render.facts.departure_fact import UndirectedRule
 from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
 from dfo_apis.search.scope.axes.region import (
@@ -1429,7 +1434,9 @@ def assign_named_places(
                 return "role_not_resolved"
             axes_of[undirected[0]][undirected_axis] = named[undirected[0]].reading == "members"
         # Check each occurrence's span. Either contradictory axis refuses the query.
-        if _contradicted_names(state, (name for name in state.entities if name in place_sets)):
+        if _contradicted_names(
+            state, (name for name in state.entities if name in place_sets), shape=shape
+        ):
             return "role_not_resolved"
         by_axis: dict[RoleAxis, list[PlaceSet]] = {"destination": [], "origin": []}
         for key, axes in axes_of.items():
@@ -1914,7 +1921,11 @@ def _untold_groups(state: ResolveState, groups: dict[str, list[str]]) -> dict[st
     }
     if undirected:
         return undirected
-    return {key: texts for key, texts in groups.items() if _contradicted_names(state, texts)}
+    return {
+        key: texts
+        for key, texts in groups.items()
+        if _contradicted_names(state, texts, shape=state.shape_draft)
+    }
 
 
 def _whole_text(state: ResolveState, texts: list[str]) -> bool:
@@ -1975,15 +1986,24 @@ def direction_readings(state: ResolveState) -> tuple[dict[str, RoleAxis], ...]:
     return tuple(readings)
 
 
-def _contradicted_names(state: ResolveState, names: Iterable[str]) -> tuple[str, ...]:
+def _contradicted_names(
+    state: ResolveState, names: Iterable[str], *, shape: ShapeDraft | None
+) -> tuple[str, ...]:
     """The names in `names`, in order, one of whose stated directions the query's
     wording contradicts (`role_text.role_contradicted`): the occurrences the door tied the
-    role to, else every occurrence in the role query."""
+    role to, else every occurrence in the role query. A role whose door named no party is
+    read against the parties `shape`'s declared roles allow on its axis
+    (`role_text.axis_parties`), so "to China" leaves China a debt's creditor."""
+    roles = () if shape is None else declared_role_names(shape)
     return tuple(
         name
         for name in names
         if any(
-            role_contradicted(role, query=state.role_query)
+            role_contradicted(
+                role,
+                query=state.role_query,
+                parties=None if shape is None else axis_parties(roles, role.axis),
+            )
             for role in state.entity_roles.get(name) or ()
         )
     )

@@ -885,6 +885,28 @@ def test_parsed_door_binds_a_declared_creditor_after_to(monkeypatch, variable_te
     _assert_binds_china_as_creditor(monkeypatch, role_query, door_roles)
 
 
+@pytest.mark.parametrize(
+    "preceding",
+    [pytest.param(("to",), id="parser-read-occurrence"), pytest.param(None, id="role-query")],
+)
+def test_a_partyless_origin_after_to_binds_as_a_debts_creditor(
+    monkeypatch, preceding: tuple[str, ...] | None
+):
+    """ "debt owed to China by Kenya", the parser posting China as the origin and Kenya as
+    the destination with no party. A debt's origin is its creditor, whom "to" can name, so
+    the veto reads the "to" before China against the parties the shape allows on the origin
+    (`role_text.axis_parties`) and keeps the role."""
+    door_roles = {
+        "China": [DoorRole(axis="origin", span="China", preceding=preceding)],
+        "Kenya": [
+            DoorRole(
+                axis="destination", span="Kenya", preceding=None if preceding is None else ("by",)
+            )
+        ],
+    }
+    _assert_binds_china_as_creditor(monkeypatch, "debt owed to China by Kenya", door_roles)
+
+
 def _assert_binds_china_as_creditor(
     monkeypatch, role_query: str, door_roles: dict[str, list[DoorRole]]
 ) -> None:

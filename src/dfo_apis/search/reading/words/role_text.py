@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from typing import Literal, get_args
 
@@ -144,14 +145,44 @@ def _preceding_contradicts(
     return any(word in _OPPOSITE_PREPS[axis] for word in preceding)
 
 
-def role_contradicted(role: DoorRole, *, query: str) -> bool:
+# The party a role of a flow, not a debt, places on each axis.
+_FLOW_PARTIES: dict[RoleAxis, Party] = {"origin": "source", "destination": "recipient"}
+
+
+def axis_parties(role_names: Iterable[str], axis: RoleAxis) -> frozenset[Party]:
+    """The parties a measure declaring `role_names` allows on `axis`: a debt role ("creditor",
+    "debtor") as its party, and any other role on the axis as the flow's party, the source
+    on the origin and the recipient on the destination. Empty where no role is on `axis`."""
+    return frozenset(
+        party_for_text(name) or _FLOW_PARTIES[axis]
+        for name in role_names
+        if role_axis_for_text(name) == axis
+    )
+
+
+def role_contradicted(
+    role: DoorRole, *, query: str, parties: AbstractSet[Party] | None = None
+) -> bool:
     """Whether the query's wording contradicts a door-supplied `role`: the words before the
     occurrences the door tied it to (`DoorRole.preceding`), else every occurrence of its
     span in `query` (`contradicts`). The pipeline's veto and the layer-2 cache signal both
-    read it."""
+    read it.
+
+    A role whose door named no party is read against `parties`, those the answer's measure
+    allows on its axis (`axis_parties`), where given: the wording contradicts it only when
+    it contradicts every one of them, and none where the measure allows none. "debt owed to
+    China" reads China, posted as the origin with no party, against a debt's creditor, whom
+    "to" can name, so it vetoes nothing."""
+    candidates = (role.party,) if role.party is not None or parties is None else tuple(parties)
+    if not candidates:
+        return False
     if role.preceding is None:
-        return contradicts(query, span=role.span, axis=role.axis, party=role.party)
-    return _preceding_contradicts(role.preceding, axis=role.axis, party=role.party)
+        return all(
+            contradicts(query, span=role.span, axis=role.axis, party=party) for party in candidates
+        )
+    return all(
+        _preceding_contradicts(role.preceding, axis=role.axis, party=party) for party in candidates
+    )
 
 
 def _occurrence_neighbours(query: str, span: str) -> list[tuple[str | None, str | None]]:
