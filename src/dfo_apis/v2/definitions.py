@@ -26,11 +26,11 @@ has the per-minute window's `X-RateLimit-*` headers. Three forms store:
   the cutover rehearsal runs), so the definition gets the id it got, or would have got, at
   cutover. The imported definition is stored as a restore under that id. The version 1 id is
   looked up first: one the id map has answers `200` with the dataset it maps to, and one the
-  id-map load recorded as refused (`datasets.held_id`) under the taxonomy this process imports
-  under answers `422` with the recorded reason as the code, `merge_unverified` among them.
-  One recorded under another taxonomy is imported again (`_imported`). A definition the importer
-  refuses answers `422` with its reason as the code, such as `no_family`, `pinned_variable`
-  or `placement_error`.
+  id-map load recorded as refused (`datasets.held_id`) answers `422` with the recorded reason as
+  the code, `merge_unverified` among them, whatever the taxonomy digest it was recorded under
+  (`_imported`). Only `admin load-id-map` writes or clears a hold; this route reads it. A
+  definition the importer refuses answers `422` with its reason as the code, such as
+  `no_family`, `pinned_variable` or `placement_error`.
 
 A new or restored definition, and an edit's `set`, have their role members and facet values
 checked against the bound release's graph before anything is stored
@@ -109,17 +109,13 @@ from fastapi import APIRouter, Depends, Request, Response
 from dfo_apis.datasets.identities.import_v1 import (
     Held,
     Reference,
-    import_digest,
     import_publishable,
 )
 from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.stores.database.v2_versions import (
-    HeldId,
     HeldReason,
-    delete_held_id,
     get_held_id,
     get_id_mapping,
-    put_held_id,
 )
 from dfo_apis.stores.specs.registry import InputMissing, InputWithdrawn, V2Stored
 from dfo_apis.stores.specs.runtime import enabled_rules
@@ -281,14 +277,13 @@ def _imported(runtime: DatasetsRuntime, definition: object) -> tuple[Mapping[str
     cutover taxonomy, and its id. A version 1 id the id map has comes back as the id
     it maps to, without a definition, before any import.
 
-    A version 1 id recorded as refused (`datasets.held_id`) under the taxonomy and aliases this
-    process imports under (`import_v1.import_digest`) answers its recorded reason. One recorded
-    under another taxonomy is imported again. A refusal replaces the record with its reason under
-    this taxonomy, and an import removes the record, so the id-map load can map the id.
+    A version 1 id recorded as refused (`datasets.held_id`) answers its recorded reason whatever
+    the taxonomy digest the record states. Only `admin load-id-map` writes or clears a hold, so
+    this function writes no record and reads no digest.
 
     Raises:
         ProblemError: as `v1_id` and `imported_v1` raise, and `422` with the recorded reason as
-            the code for a version 1 id refused under this taxonomy.
+            the code for a held version 1 id.
     """
     old_id = v1_id(definition)
     assert isinstance(definition, dict)
@@ -297,24 +292,11 @@ def _imported(runtime: DatasetsRuntime, definition: object) -> tuple[Mapping[str
         recorded = None if mapping is not None else get_held_id(tx, old_id)
     if mapping is not None:
         return None, mapping.new_id
-    rules = enabled_rules()
-    digest = None if recorded is None else import_digest(rules.baseline, rules.aliases)
-    if recorded is not None and recorded.taxonomy_digest == digest:
+    if recorded is not None:
         raise ProblemError(
             recorded.reason, detail=f"The importer held {old_id}: {recorded.reason}."
         )
-    try:
-        imported = imported_v1(old_id, definition, rules=rules)
-    except ProblemError as exc:
-        if digest is not None:
-            reason = cast("HeldReason", exc.code)
-            with runtime.store.transaction() as tx:
-                put_held_id(tx, old_id, HeldId(reason=reason, taxonomy_digest=digest))
-        raise
-    if digest is not None:
-        with runtime.store.transaction() as tx:
-            delete_held_id(tx, old_id)
-    return imported
+    return imported_v1(old_id, definition, rules=enabled_rules())
 
 
 def v1_id(definition: object) -> str:
