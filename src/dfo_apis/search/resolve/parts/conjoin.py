@@ -61,11 +61,13 @@ from dfo_apis.search.resolve.parts.assemble import (
     build_unsupported_part,
     skills_index_unavailable_warning,
 )
-from dfo_apis.search.resolve.parts.same_shape import (
+from dfo_apis.search.resolve.parts.merged_parts import (
     FacetOptionsReader,
     ScopeReader,
-    collapse_same_shape,
     fold_key,
+)
+from dfo_apis.search.resolve.parts.same_shape import (
+    collapse_same_shape,
 )
 from dfo_apis.search.resolve.records.envelope import (
     make_diagnostics,

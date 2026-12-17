@@ -515,11 +515,11 @@ class RegionResult:
     # no entity refs (`Part.entity_refs` empty), since it binds no place.
     refs_unread: bool = False
     # The leg's part is compared with the others (`ParsedPart.separate`), so the fold
-    # (`same_shape.fold_key`) keeps it its part.
+    # (`merged_parts.fold_key`) keeps it its part.
     separate: bool = False
     # The region answers the Spec a dataset_resubmit identity entry posted, whose identity
     # names the figure it answers, so a same-shape merge never drops its codes under another
-    # entry's (`same_shape._build_merged_slots`).
+    # entry's (`merged_parts._build_merged_slots`).
     posted_identity: bool = False
     # Operations the question asks for over this region's data, echoed onto its
     # part. Like restatement, part assembly reads them from each original region.

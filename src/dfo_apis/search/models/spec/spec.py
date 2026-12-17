@@ -521,7 +521,7 @@ class ResolvedSpec(StrictModel):
     _sentence_facts: SentenceFacts | None = PrivateAttr(default=None)
     # Facts the engine reads and the wire does not include: the code pairs the measure label
     # names, which the sentence renderer keeps silent, and the two versions a same-shape
-    # merge requires its members to share (`same_shape._check_merge_gates`).
+    # merge requires its members to share (`merged_parts._check_merge_gates`).
     _measure_label_named_values: tuple[tuple[str, str], ...] = PrivateAttr(default=())
     _unit_lexicon_version: str | None = PrivateAttr(default=None)
     _declaration_version: str | None = PrivateAttr(default=None)

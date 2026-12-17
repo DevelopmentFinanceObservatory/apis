@@ -31,7 +31,8 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.resolve.parts.same_shape import collapse_same_shape, five_tuple_key
+from dfo_apis.search.resolve.parts.merged_parts import five_tuple_key
+from dfo_apis.search.resolve.parts.same_shape import collapse_same_shape
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.records.spec.spec_build import build_spec
 from tests.apis.search.support._builders import binding_set_slot as _set_slot

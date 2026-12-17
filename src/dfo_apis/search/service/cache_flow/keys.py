@@ -351,7 +351,7 @@ def layer2_key(
     (`role_text.breakdown_axis`), read off phrases with the query's prepositions. The key
     states the variables that have some and adds nothing when none has.
     `separate` runs parallel to `variables` when given and marks each variable compared
-    with the others, which never folds (`same_shape.fold_key`). The key states the marked
+    with the others, which never folds (`merged_parts.fold_key`). The key states the marked
     positions and adds nothing when none is marked.
     `stated_scopes` runs parallel to `variables` when given and has the scope entries and
     total intent each part's words state (`stated_scope.intake_key_document`), None for a

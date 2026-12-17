@@ -25,7 +25,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.resolve.facets.filters import _facet_prices
-from dfo_apis.search.resolve.parts.same_shape import _merged_prices
+from dfo_apis.search.resolve.parts.merged_parts import _merged_prices
 from dfo_apis.search.retrieval.units.conversion import with_unit_conversion
 from dfo_apis.search.retrieval.units.conversion_catalogue import bound_conversion_catalogue
 from dfo_apis.search.retrieval.units.unit_refs import PRICES_UNREAD, UnitPrices
