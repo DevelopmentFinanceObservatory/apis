@@ -83,7 +83,6 @@ if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.reads.pair_rows import (
         PairRows,
     )
-    from dfo_data_tools.indexes.series_coverage.reads.series_years import FacetYears
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 
@@ -271,14 +270,6 @@ class _CoverageRolePairs:
             member=member,
             opposite_role_name=self.opposite_role_name,
             opposite=opposite,
-        )
-
-    def facet_years(self, *, first_year: int | None, last_year: int | None) -> FacetYears | None:
-        return self.rows.facet_years(
-            variable=self.variable,
-            facet_id=self.facet_id,
-            first_year=first_year,
-            last_year=last_year,
         )
 
     def n_obs(self, *, first_year: int | None, last_year: int | None) -> int:
