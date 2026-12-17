@@ -674,13 +674,13 @@ def _listed_slots(shape: ShapeDraft, withheld_measure_axes: frozenset[str]) -> l
 @dataclass(frozen=True, slots=True)
 class CandidateMenu:
     """A phrase of the variable that no code reads in full, and the codes a shape's prompt
-    block offers for it (`phase_rank_bind._candidate_menus`).
+    block offers for it (`menus._candidate_menus`).
 
     `text` is the phrase, `start` and `end` its offsets in the variable. `candidates`
     has the codes available for the shape's family, in menu order
     (`dfo_data_tools.indexes.code_index.model.query.CodeIndex.candidate_codes`). `hits` has those of them that share
     a word of the phrase the shape's reading leaves unread. Only a choice of a hit,
-    or of a descendant of one, reads the phrase (`phase_rank_bind._menu_choices`).
+    or of a descendant of one, reads the phrase (`menus._menu_choices`).
     """
 
     text: str

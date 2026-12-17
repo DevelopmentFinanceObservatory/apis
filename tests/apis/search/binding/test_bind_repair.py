@@ -39,7 +39,7 @@ from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.negation import (
     occurrence_negated,
 )
-from dfo_apis.search.resolve.election.rank_bind.phase import _slot_defaults
+from dfo_apis.search.resolve.election.rank_bind.quantity_reads import _slot_defaults
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.tokens import tokenize

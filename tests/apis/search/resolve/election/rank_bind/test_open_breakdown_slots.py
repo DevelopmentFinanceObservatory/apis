@@ -1,4 +1,4 @@
-"""Pins the breakdown reader (`phase_rank_bind._open_breakdown_slots`): a phrase asking for
+"""Pins the breakdown reader (`query_records._open_breakdown_slots`): a phrase asking for
 a slot's values side by side opens that slot as a ``requested_all`` claim, ahead of the
 partition binding that would otherwise bind it from recall."""
 
@@ -13,7 +13,7 @@ from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.election.rank_bind.phase import _open_breakdown_slots
+from dfo_apis.search.resolve.election.rank_bind.query_records import _open_breakdown_slots
 from tests.apis.search.support._binders import RatingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

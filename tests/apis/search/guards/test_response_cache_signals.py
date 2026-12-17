@@ -57,9 +57,9 @@ _COVERED = {
     ("phase.py", "_phase_bind", "state.query_text"): (2, "whole text"),
     ("phase.py", "_phase_bind", "state.role_query"): (1, "request"),
     ("phase.py", "_phase_prune_and_rank", "state.query_text"): (1, "whole text"),
-    ("phase.py", "_query_records", "state.query_text"): (1, "whole text"),
-    ("phase.py", "_quantity_request", "state.query_text"): (1, "request"),
-    ("phase.py", "_quantity_request", "state.role_query"): (1, "request"),
+    ("query_records.py", "_query_records", "state.query_text"): (1, "whole text"),
+    ("quantity_reads.py", "_quantity_request", "state.query_text"): (1, "request"),
+    ("quantity_reads.py", "_quantity_request", "state.role_query"): (1, "request"),
     ("pipeline.py", "_run_phases", "state.role_query"): (1, "role signal"),
     ("place_roles.py", "_contradicted_names", "state.role_query"): (1, "role signal"),
     ("value_labels.py", "_worded_values", "state.query_text"): (1, "whole text"),
@@ -119,7 +119,7 @@ def test_single_variable_texts_that_differ_key_apart_on_one_extraction(
     layer 2, whatever the words, since the key holds the text whole
     (`Layer2Signals.query_text_value_source`): every read of `ResolveState.query_text`,
     the breakdown words the bind's house policies read among them
-    (`phase_rank_bind._asked_breakdown_properties`), reads text the key holds."""
+    (`house_policy_step._asked_breakdown_properties`), reads text the key holds."""
     keys = set()
     for text in texts:
         signals = compute_layer2_signals(

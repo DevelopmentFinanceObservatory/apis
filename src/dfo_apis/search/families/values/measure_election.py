@@ -549,7 +549,7 @@ def applies_value(requested: str, held: str | None) -> bool:
     apart from its children's, one of its descendants, as a binding of `requested` reads
     (`CodeIndex.expansion`). The one rule for every value the request names, a code term
     (`requirements.judge` on a `CodeRule`), a value named by its graph label or drafted on a
-    slot the elected reading lacks (`phase_rank_bind.judge_value_requirements`), and the
+    slot the elected reading lacks (`query_records.judge_value_requirements`), and the
     stray values the alternate guard pins (`alternate_guard.AlternateJudge`)."""
     return held is not None and held in get_index().expansion(requested)
 
@@ -558,7 +558,7 @@ def applies_one_of(requested: Iterable[str], held: str | None) -> bool:
     """Whether `held` applies any value in a set that the request names together, as a set bound on a slot reads: by membership, `held` applying one of them
     (`applies_value`). The one rule for a value or set the bind drafted on a slot the
     elected reading lacks, in the alternate guard (`AlternateJudge._stray_refusal`) and in
-    the ledger (`phase_rank_bind.judge_value_requirements`)."""
+    the ledger (`query_records.judge_value_requirements`)."""
     return any(applies_value(value, held) for value in requested)
 
 

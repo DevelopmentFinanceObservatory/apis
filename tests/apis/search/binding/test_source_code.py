@@ -82,6 +82,7 @@ from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.answer.candidates import phase_place_materialise
+from dfo_apis.search.resolve.election.rank_bind import house_moves, house_shapes
 from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts import pipeline
@@ -890,7 +891,7 @@ def test_a_code_part_the_model_has_a_choice_on_still_asks_jev(part, llm, phrase,
     """Words beside the code, or a raw-text query with words no extraction reader claims
     (`ResolveState.unclaimed`), which Jev reads in the query, leave the bind a choice, so
     the part asks Jev. A part whose variable text is only the code shows Jev its aggregate
-    StatVar's graph name in place of the code (`phase_rank_bind._bind_variable`)."""
+    StatVar's graph name in place of the code (`quantity_reads._bind_variable`)."""
     # Jev reads no stated quantity, so no form refuses a shape before the bind, and
     # measures and elects the first shape.
     ask = FakeAsk(
@@ -933,7 +934,7 @@ def test_a_code_pinned_bind_drafts_as_jev_and_states_no_model_artefact(monkeypat
         return result
 
     monkeypatch.setattr(jev_assemble, "assemble", counted)
-    monkeypatch.setattr(phase_rank_bind, "code_pinned_bind", recorded)
+    monkeypatch.setattr(house_moves, "code_pinned_bind", recorded)
     llm = _BindLLM()
     part = ParsedPart(variable_text=_DEGG, entities=[ParsedEntity(text="Kenya")], source_code=_DEGG)
     assert _answer(part, monkeypatch, llm, binder=GeminiBinder()).status == "definite"
@@ -973,7 +974,7 @@ def test_a_code_pinned_bind_that_raises_falls_back_to_the_binder(
             code_pinned_bind(request)
         raise KeyError("slot")
 
-    monkeypatch.setattr(phase_rank_bind, "code_pinned_bind", raising)
+    monkeypatch.setattr(house_moves, "code_pinned_bind", raising)
     llm = _BindLLM()
     part = ParsedPart(variable_text=_DEGG, entities=[ParsedEntity(text="Kenya")], source_code=_DEGG)
 
@@ -993,7 +994,7 @@ def _code_pinned_request(monkeypatch: pytest.MonkeyPatch) -> BindRequest:
         requests.append(request)
         return code_pinned_bind(request)
 
-    monkeypatch.setattr(phase_rank_bind, "code_pinned_bind", recorded)
+    monkeypatch.setattr(house_moves, "code_pinned_bind", recorded)
     part = ParsedPart(variable_text=_DEGG, entities=[ParsedEntity(text="Kenya")], source_code=_DEGG)
     assert _answer(part, monkeypatch).status == "definite"
     (request,) = requests
@@ -1055,10 +1056,10 @@ def test_a_code_part_binds_on_its_code_only_when_the_model_has_nothing_to_decide
 
 
 def test_a_code_part_with_a_basis_sibling_beside_its_menu_asks_the_model(monkeypatch):
-    """A basis sibling joins the house policies' pool (`phase_rank_bind._answer_on_basis_sibling`),
+    """A basis sibling joins the house policies' pool (`house_moves._answer_on_basis_sibling`),
     which could move the election, so a code part with one beside its menu calls the bind
     model."""
-    seat = phase_rank_bind._seat_menu_and_siblings
+    seat = house_shapes._seat_menu_and_siblings
 
     def with_sibling(shapes, seats):
         menu, siblings = seat(shapes, seats)

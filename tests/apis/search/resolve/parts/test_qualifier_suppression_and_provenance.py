@@ -20,6 +20,15 @@ from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.election import phase_election as phase_election_module
 from dfo_apis.search.resolve.election import vetted_reply
+from dfo_apis.search.resolve.election.rank_bind import (
+    house_moves,
+    house_policy_step,
+    house_shapes,
+    menus,
+    qualifier_admission,
+    quantity_reads,
+    query_records,
+)
 from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind_module
 from dfo_apis.search.resolve.grounding import related_read as related_read_module
 from dfo_apis.search.resolve.parts.assemble import (
@@ -812,6 +821,13 @@ def test_synthetic_code_system_admission_reaches_both_halves(monkeypatch, search
     search_settings(qualifier_coverage="log")
     index = _synthetic_index()
     monkeypatch.setattr(phase_rank_bind_module, "get_index", lambda: index)
+    monkeypatch.setattr(house_moves, "get_index", lambda: index)
+    monkeypatch.setattr(house_policy_step, "get_index", lambda: index)
+    monkeypatch.setattr(house_shapes, "get_index", lambda: index)
+    monkeypatch.setattr(menus, "get_index", lambda: index)
+    monkeypatch.setattr(qualifier_admission, "get_index", lambda: index)
+    monkeypatch.setattr(quantity_reads, "get_index", lambda: index)
+    monkeypatch.setattr(query_records, "get_index", lambda: index)
     monkeypatch.setattr(phase_election_module, "get_index", lambda: index)
     monkeypatch.setattr(vetted_reply, "get_index", lambda: index)
     monkeypatch.setattr(related_read_module, "get_index", lambda: index)

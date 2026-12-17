@@ -868,7 +868,7 @@ class AlternateJudge:
 
         A two-reading span ("PPP") names a price basis when the elected shape or the
         alternate includes its measure reading, as for the pre-bind collapse
-        (`phase_rank_bind._default_reading`), so "GDP PPP" keeps a PPP alternate beside a
+        (`quantity_reads._default_reading`), so "GDP PPP" keeps a PPP alternate beside a
         nominal election that includes neither reading.
         """
         pins = self.pins

@@ -30,7 +30,7 @@ its scores. Only a pass that merged the UN pool (`phase_intake._merge_un_pool`) 
 both.
 
 The bind menu and the not-electable list beside it are both seated this way
-(`phase_rank_bind._phase_prune_and_rank`, `phase_rank_bind._refused_on_pinned`).
+(`phase_rank_bind._phase_prune_and_rank`, `house_shapes._refused_on_pinned`).
 """
 
 from __future__ import annotations

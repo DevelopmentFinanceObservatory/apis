@@ -84,7 +84,7 @@ def _menu_labels(state: ResolveState, values: Sequence[str]) -> dict[str, str]:
 class SettledMatches(Protocol):
     """What one shape's settling records of the question's codes: the query's qualifier
     matches the shape admits, and the codes the bind model chose from a phrase's candidate
-    menu (`phase_rank_bind._menu_choices`). The elected shape's are on the part's state
+    menu (`menus._menu_choices`). The elected shape's are on the part's state
     (`ResolveState`), an alternate's on its settled reply."""
 
     @property
@@ -110,7 +110,7 @@ def named_values(
     of the words, since the phrase it reads chose it.
 
     This is the one test of a named value, used for an alternate's drafted value absent from its shape (`phase_place_materialise._named_unheld`), a stray value
-    (`phase_rank_bind._stray_requirements`), a value an unbinding drops
+    (`house_moves._stray_requirements`), a value an unbinding drops
     (`unrealisable.unbind_unrealisable`) and a drafted value a candidate leaves unmet
     (`candidate_collapse._record_unheld_values`). A named value refuses or drops. Any other
     is the bind model's alone and departs or opens its slot."""

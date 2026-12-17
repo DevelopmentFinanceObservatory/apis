@@ -1,6 +1,6 @@
 """A word a table notes (`DatasetDeclaration.noted_words`) is read on a part answering from
 that table, and the answer states the note as a ``slot_defaulted`` warning
-(`phase_rank_bind.dataset_noted_words`, `pipeline._stating_noted_words`).
+(`quantity_reads.dataset_noted_words`, `pipeline._stating_noted_words`).
 
 The index and graph are those of `test_recall_reading_families`, with ONE's climate
 finance table noting "aid", "ODA" and "official development assistance", and the CRS the
@@ -244,8 +244,8 @@ def test_aid_on_the_climate_table_is_read_and_its_note_stated(query, variable, e
     "official development assistance" name a CRS flow type the climate rows lack. The
     climate family reads its noted word beside "climate", so the CRS, which reads the word
     alone, leaves at the family election and the recipient house default never reaches it
-    (`phase_rank_bind._phrases_reader`), and the CRS family's record of the flow type
-    refuses nothing (`phase_rank_bind._rival_held_qualifiers`)."""
+    (`quantity_reads._phrases_reader`), and the CRS family's record of the flow type
+    refuses nothing (`qualifier_admission._rival_held_qualifiers`)."""
     recalled = ((CRS_HEALTH.dcid, 0.8), (CLIMATE_TOTAL.dcid, 0.7))
     result = _resolve(query, variable, recalled, CLIMATE_TOTAL.dcid, entities)
 
@@ -708,7 +708,7 @@ def test_a_first_answer_states_the_notes_of_the_tables_it_serves(
     both publish, each noting "aid" in its own words. With the OECD's table not opt-in,
     the answer binds ONE's provenance and states ONE's note alone, the one table it
     serves. Where the OECD's table notes no word, the coverage rule still reads "aid",
-    since ONE's table notes it (`phase_rank_bind._noted_words_read`), so the answer states
+    since ONE's table notes it (`qualifier_admission._noted_words_read`), so the answer states
     ONE's note and no `query_qualifier_dropped` on the word. A part asking for a year
     neither table covers refuses no_observations, and a refusal states no note."""
     shared, rows, index, records, role_names = _climate_aid_shared(

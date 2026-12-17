@@ -63,11 +63,17 @@ from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading
 from dfo_apis.search.resolve.election import phase_election
 from dfo_apis.search.resolve.election.admissibility import rule_four_verdicts
+from dfo_apis.search.resolve.election.rank_bind import house_moves, house_policy_step, house_shapes
 from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
-from dfo_apis.search.resolve.election.rank_bind.phase import (
-    _elected_index,
+from dfo_apis.search.resolve.election.rank_bind import quantity_reads as rank_bind_quantity_reads
+from dfo_apis.search.resolve.election.rank_bind.house_policy_step import (
     _HousePolicyStep,
+)
+from dfo_apis.search.resolve.election.rank_bind.phase import (
     _phase_bind,
+)
+from dfo_apis.search.resolve.election.rank_bind.query_records import (
+    _elected_index,
 )
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.places.decisions import PartyReadingWithdrawn
@@ -497,7 +503,7 @@ def test_a_moved_election_judges_unplaced_on_the_new_shape(route: str):
             policy_choice=PolicyChoice(survivor=0, fired=(), dropped=frozenset(), facts=()),
             redraft=lambda index: [],
         )
-        moved = phase_rank_bind._take_seat(
+        moved = house_moves._take_seat(
             state,
             reply,
             _CRS,
@@ -568,7 +574,7 @@ def test_a_part_moved_to_the_recipient_dataset_keeps_no_stray_value(
     settles with no stray requirement and no refusal. A channel the phrase names keeps the
     CRS shape."""
     reply = _reply(0, _value("crsChannel", "ChannelA", evidence), rated=(0, 1))
-    monkeypatch.setattr(phase_rank_bind, "apply_house_policies", _elect_last_holding)
+    monkeypatch.setattr(house_policy_step, "apply_house_policies", _elect_last_holding)
     state = _state([_CRS, _DAC2A], llm=_StubLLM(reply), frame=_TO_UGANDA)
 
     assert asyncio.run(_phase_bind(state)) is None
@@ -744,8 +750,10 @@ def test_the_menu_rank_never_undoes_a_policy_move(
     part answers with."""
     first = replace(_shape("a", datasets=(_HOUSE["sector"],)), label="aid")
     second = replace(_shape("b", datasets=(_HOUSE["recipient"],)), label="aid")
-    monkeypatch.setattr(phase_rank_bind, "apply_house_policies", _elect_last_holding)
-    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase")
+    monkeypatch.setattr(house_policy_step, "apply_house_policies", _elect_last_holding)
+    caplog.set_level(
+        logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.quantity_reads"
+    )
     state = _state([first, second], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
 
     assert asyncio.run(_phase_bind(state)) is None
@@ -836,8 +844,8 @@ def test_the_policy_step_reads_each_shape_s_facts_once(monkeypatch: pytest.Monke
         contexts.append(frozenset(pool))
         return policy_context_of(frame, admitted, pool, **kwargs)
 
-    monkeypatch.setattr(phase_rank_bind, "shape_facts", facts)
-    monkeypatch.setattr(phase_rank_bind, "context_of", context)
+    monkeypatch.setattr(house_policy_step, "shape_facts", facts)
+    monkeypatch.setattr(house_policy_step, "context_of", context)
     step = _HousePolicyStep(
         shapes=[_CRS, _DAC2A],
         frame=_TO_UGANDA,
@@ -883,7 +891,9 @@ def test_a_binder_that_miscounts_the_policy_step_refuses_the_part(
     """A binder that runs the policy step other than once on an election breaks the
     contract. The part refuses ``variable_not_resolved``, the breach is logged at ERROR,
     and no ``bind_decision`` line vouches for the election."""
-    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase")
+    caplog.set_level(
+        logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.quantity_reads"
+    )
     state = _state([_DAC2A, _CRS], llm=_StubLLM(None))
     state.binder = _MiscountingBinder(output, calls)
 
@@ -953,7 +963,9 @@ def test_each_bind_call_logs_one_bind_decision_line(caplog: pytest.LogCaptureFix
     beside the CRS pick, after the binder's call (`_house_dataset_step`), and the line
     states that move."""
     reply = _reply(0, _value("crsChannel", "ChannelA", "sole_option"), rated=(0, 1))
-    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase")
+    caplog.set_level(
+        logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.quantity_reads"
+    )
 
     for pool in ("ours", "un_system"):
         state = _state([_CRS, _DAC2A], llm=_StubLLM(reply), pool=pool, frame=_TO_UGANDA)
@@ -989,7 +1001,9 @@ def test_each_bind_call_logs_one_bind_decision_line(caplog: pytest.LogCaptureFix
 
 
 def test_a_schema_refusal_logs_a_refused_bind_decision(caplog: pytest.LogCaptureFixture):
-    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase")
+    caplog.set_level(
+        logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.quantity_reads"
+    )
 
     asyncio.run(_phase_bind(_state([_CRS], llm=_StubLLM(None))))
 
@@ -1022,14 +1036,16 @@ def test_the_bind_decision_line_logs_the_verdicts_rule_4_read(
     them (`ResolveState.measure_verdicts`), with no second judgement, so "GDP", the base
     the quantity read quoted, gets none: a shape whose label names "health expenditure"
     holds it, and one that names no declared measure leaves it unknown."""
-    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase")
+    caplog.set_level(
+        logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.quantity_reads"
+    )
     state = _state(
         [_shape("health expenditure"), _shape("aid flows")],
         llm=_StubLLM(_reply(0, rated=(0, 1))),
     )
     state.variable = "health expenditure as a share of GDP"
     state.named_denominator = NamedDenominator(ref=None, base_words="GDP")
-    state.named_measures = phase_rank_bind._named_measure_nouns(
+    state.named_measures = rank_bind_quantity_reads._named_measure_nouns(
         state, declared_measures_named(state.variable)
     )
     # Rule 4's verdicts, as the prune-and-rank phase keeps them.
@@ -1241,7 +1257,9 @@ def test_the_bind_decision_line_records_the_ratings_as_the_reply_wrote_them(
 ):
     """Value added rated within the fraction of the output series joins its pool, and
     nominal output beats it. The line holds the reply's ratings in its own order."""
-    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase")
+    caplog.set_level(
+        logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.quantity_reads"
+    )
     reply = _rated(1, {1: 0.9, 0: 0.85})
     state = _state([_VALUE_ADDED, _OUTPUT], llm=_StubLLM(reply))
 
@@ -1412,9 +1430,12 @@ def _pools(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, ...]]:
         return PolicyChoice(survivor=pool.measuring[-1], fired=(), dropped=frozenset(), facts=())
 
     monkeypatch.setattr(
-        phase_rank_bind, "_family_ref", lambda shape: "amounts" if shape is _SOURCE else None
+        house_policy_step, "_family_ref", lambda shape: "amounts" if shape is _SOURCE else None
     )
-    monkeypatch.setattr(phase_rank_bind, "apply_house_policies", elect_last)
+    monkeypatch.setattr(
+        house_shapes, "_family_ref", lambda shape: "amounts" if shape is _SOURCE else None
+    )
+    monkeypatch.setattr(house_policy_step, "apply_house_policies", elect_last)
     return pools
 
 
@@ -1512,7 +1533,7 @@ def test_a_seat_sharing_a_dataset_with_the_pick_moves_with_the_drafts_it_reads(
         policy_choice=PolicyChoice(survivor=0, fired=(), dropped=frozenset(), facts=()),
     )
 
-    moved = phase_rank_bind._take_seat(
+    moved = house_moves._take_seat(
         state,
         output,
         added,
@@ -1713,7 +1734,7 @@ def test_a_move_to_a_menu_shape_holds_through_the_rank_after_the_election():
         policy_choice=PolicyChoice(survivor=0, fired=(), dropped=frozenset({1}), facts=()),
     )
 
-    state.bind_result = phase_rank_bind._take_seat(
+    state.bind_result = house_moves._take_seat(
         state,
         output,
         _DAC2A,
@@ -1799,8 +1820,10 @@ def test_an_empty_decision_model_moves_only_where_nothing_needs_asking(
     and one keying by a channel, which DAC2a lacks, keeps the CRS on a question nobody is
     asked. The seat line states the verdict, and the answer reads no lost read."""
     search_settings(move_decision_model="")
-    monkeypatch.setattr(phase_rank_bind, "decide", asked := _Asked())
-    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase")
+    monkeypatch.setattr(house_moves, "decide", asked := _Asked())
+    caplog.set_level(
+        logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.quantity_reads"
+    )
     state = _state([pick, _DAC2A], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
 
     with recording_degraded_reads() as lost:
@@ -1845,8 +1868,10 @@ def test_a_channel_the_query_names_keeps_the_crs_s_channel(
     reading its criteria finds "through NGOs" narrows by channel and the CRS keeps the
     election and the channel. The query asks no breakdown, so no split question goes out."""
     search_settings(move_decision_model="gemini-decision-1")
-    monkeypatch.setattr(phase_rank_bind, "decide", judge := _ByCriteria())
-    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase")
+    monkeypatch.setattr(house_moves, "decide", judge := _ByCriteria())
+    caplog.set_level(
+        logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.quantity_reads"
+    )
     state = _state([_CRS, _DAC2A], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
     state.query_text = "aid to Uganda through NGOs"
 
@@ -1914,12 +1939,14 @@ def test_the_move_asks_a_split_only_of_a_breakdown_the_house_table_lacks(
     """Gemini elects a CRS shape keying by a channel, which DAC2a, the recipient default,
     lacks. The move asks ``split|crsChannel`` only where the query holds a breakdown phrase
     that names neither a flow party nor a slot DAC2a keys by
-    (`phase_rank_bind._asks_unplaced_split`), so a decision model reading every split as
+    (`query_records._asks_unplaced_split`), so a decision model reading every split as
     asked keeps the CRS on "by channel" and on a phrase naming no slot, and moves to DAC2a
     on a donor breakdown, an aid-type breakdown, or none."""
     search_settings(move_decision_model="gemini-decision-1")
-    monkeypatch.setattr(phase_rank_bind, "decide", judge := _Splitting())
-    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase")
+    monkeypatch.setattr(house_moves, "decide", judge := _Splitting())
+    caplog.set_level(
+        logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.quantity_reads"
+    )
     state = _state([_CRS, _DAC2A], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
     state.query_text = query
 
@@ -1989,10 +2016,12 @@ def test_the_decision_call_runs_within_the_part_s_deadline(
         lambda **kwargs: real(transport=httpx.MockTransport(answer), **kwargs),
     )
     monkeypatch.setattr(gemini_decision, "_CLIENTS", gemini_decision.LoopLocal())
-    monkeypatch.setattr(phase_rank_bind, "decide", gemini_decision.decide)
+    monkeypatch.setattr(house_moves, "decide", gemini_decision.decide)
     if route == "jev":
         monkeypatch.setattr(phase_rank_bind, "_jev_of", lambda _state: JevBinder(ask=ask))
-    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase")
+    caplog.set_level(
+        logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.quantity_reads"
+    )
     state = _state([_CRS, _DAC2A], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
     state.deadline = None if left is None else time.monotonic() + left
 
@@ -2043,7 +2072,9 @@ def test_a_move_call_cut_while_waiting_for_a_slot_bills_nothing(
     monkeypatch.setattr(jev_client, "SEMAPHORES", LoopLocal())
     monkeypatch.setattr(jev_module, "call_ceiling", lambda ceiling, deadline: min(ceiling, 0.3))
     monkeypatch.setattr(phase_rank_bind, "_jev_of", lambda _state: JevBinder())
-    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase")
+    caplog.set_level(
+        logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.quantity_reads"
+    )
     state = _state([_CRS, _DAC2A], llm=_StubLLM(_reply(0, rated=(0, 1))), frame=_TO_UGANDA)
     state.deadline = time.monotonic() + 60.0
 
@@ -2123,6 +2154,7 @@ def test_every_record_the_phase_keeps_apart_reaches_the_part(
             note("derivation")
         return [_DAC2A], lost
 
+    monkeypatch.setattr(house_shapes, "_house_picks", lambda _state: {"crs": _CRS})
     monkeypatch.setattr(phase_rank_bind, "_house_picks", lambda _state: {"crs": _CRS})
     monkeypatch.setattr(phase_rank_bind, "_prune_and_rank", prune_and_rank)
     monkeypatch.setattr(phase_rank_bind, "_house_shapes_without_election", derive)
@@ -2187,7 +2219,7 @@ def test_the_one_seat_writer_holds_its_seat_through_the_rank(seated: bool):
         policy_choice=PolicyChoice(survivor=0, fired=(), dropped=frozenset(), facts=()),
     )
 
-    state.bind_result = phase_rank_bind._take_seat(
+    state.bind_result = house_moves._take_seat(
         state,
         output,
         _TARGET,
@@ -2271,7 +2303,7 @@ def test_the_basis_record_reads_the_part_as_the_house_policies_do(
         availability=[],
         code_index=get_index(),
         breakdowns=[
-            phase_rank_bind._asked_breakdown_properties(
+            house_policy_step._asked_breakdown_properties(
                 state, {"crsPurpose"}, query_text=query_text
             )
         ],
@@ -2300,7 +2332,7 @@ def test_a_breakdown_names_the_property_its_words_cover_most(query_text: str, na
     state = _state([], llm=_StubLLM(None), frame=_framed({"Kenya": ("destination",)}))
     state.variable = "ODA"
 
-    asked = phase_rank_bind._asked_breakdown_properties(
+    asked = house_policy_step._asked_breakdown_properties(
         state, {"crsPurpose", "crsChannel", "crsTypeOfFlow"}, query_text=query_text
     )
 

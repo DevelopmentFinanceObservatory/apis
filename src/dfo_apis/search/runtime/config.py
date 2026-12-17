@@ -378,7 +378,7 @@ class SearchSettings(BaseSettings):
 
     # -- Qualifier coverage -------------------------------------------------
     # Sets what happens to a word of the variable no reader covers, beside a recognised
-    # code or rated unread beside none (`phase_rank_bind._coverage_records`). "refuse"
+    # code or rated unread beside none (`query_records._coverage_records`). "refuse"
     # records it, so the part refuses qualifier_not_bound with the near match. "log" logs
     # the record it would add, with the binder's ratings, and answers as if it were absent.
     qualifier_coverage: Literal["log", "refuse"] = "refuse"

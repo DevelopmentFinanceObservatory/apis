@@ -29,7 +29,7 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.qualifier_lookup import bindable_codes, normalize
-from dfo_apis.search.resolve.election.rank_bind.phase import judge_value_requirements
+from dfo_apis.search.resolve.election.rank_bind.query_records import judge_value_requirements
 from dfo_apis.search.resolve.grounding.materialise_step import Departed
 from dfo_apis.search.resolve.grounding.state import (
     CodeRule,
@@ -324,7 +324,7 @@ def judge(
     (`shape_reads_measure_axis`). A price-basis `CodeRule`, alone or a `MeasureRule`'s, is
     also met by an answer served under a unit request whose price basis reads as one of its
     codes (`_serves_price_basis`). A `ValueRule` is met or unmet as
-    `phase_rank_bind.judge_value_requirements` decides, and an answer leaving it unmet
+    `query_records.judge_value_requirements` decides, and an answer leaving it unmet
     names it by its slot when its shape has one (`_value_term`). A value of a drafted set
     (origin ``set_value``) is met when the answer's bindings or some selected member include
     it, or the answer leaves its set unmet, and is outside an answer that meets the set by
@@ -730,7 +730,7 @@ def with_requirement_departures(
 
 def record_reading(state: ResolveState, records: Sequence[ResolvedQualifier]) -> None:
     """Set `records`, the elected shape's query records over the final bindings
-    (`phase_rank_bind._resolve_query_qualifiers`), as `state.query_qualifiers`, and record
+    (`query_records._resolve_query_qualifiers`), as `state.query_qualifiers`, and record
     each one no binding covers as a requirement (`_record_unbound`), replacing the previous
     reading's."""
     state.query_qualifiers = list(records)
@@ -782,7 +782,7 @@ def _record_unbound(
 
 def _strays(requirements: Iterable[Requirement]) -> list[Requirement]:
     """The requirements of the values the bind drafted on slots the elected reading lacks
-    and a recorded term supports (`phase_rank_bind._stray_requirements`), one per
+    and a recorded term supports (`house_moves._stray_requirements`), one per
     property."""
     return [
         r
@@ -793,7 +793,7 @@ def _strays(requirements: Iterable[Requirement]) -> list[Requirement]:
 
 def stray_values(requirements: Iterable[Requirement]) -> frozenset[tuple[str, str]]:
     """The (property, value) pairs the bind drafted on slots the elected reading lacks and a
-    recorded term supports (`phase_rank_bind._stray_requirements`), which the request
+    recorded term supports (`house_moves._stray_requirements`), which the request
     names though no binding of the elected reading contains them."""
     return frozenset(
         pair
@@ -808,7 +808,7 @@ def meets_stray_values(
 ) -> bool:
     """Whether an answer of `shape` read under `bindings` meets every value the bind drafted
     on a slot the elected reading lacks (`stray_values`), judged as the ledger judges a
-    value (`phase_rank_bind.judge_value_requirements`). The request identifies each such value,
+    value (`query_records.judge_value_requirements`). The request identifies each such value,
     so it has every answer, the elected reading included. The values drafted on one slot
     are one requirement, met by membership as a set bound on a slot reads: by an answer
     every member of which applies one of them (`measure_election.applies_one_of`), which is the

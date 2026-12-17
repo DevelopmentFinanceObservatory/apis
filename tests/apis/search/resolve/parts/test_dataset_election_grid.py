@@ -157,15 +157,23 @@ from dfo_apis.search.resolve.election.phase_election import (
     judge_coverage,
     settle_shape,
 )
-from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind_module
-from dfo_apis.search.resolve.election.rank_bind.phase import (
+from dfo_apis.search.resolve.election.rank_bind import phase, quantity_reads
+from dfo_apis.search.resolve.election.rank_bind.house_moves import (
+    _stray_requirements,
+)
+from dfo_apis.search.resolve.election.rank_bind.house_shapes import (
     _dataset_candidates,
     _out_of_scope_records,
+)
+from dfo_apis.search.resolve.election.rank_bind.phase import (
     _phase_prune_and_rank,
-    _resolve_query_qualifiers,
-    _stray_requirements,
+)
+from dfo_apis.search.resolve.election.rank_bind.qualifier_admission import (
     _undeclared_qualifiers,
     _unheld_bound_codes,
+)
+from dfo_apis.search.resolve.election.rank_bind.query_records import (
+    _resolve_query_qualifiers,
 )
 from dfo_apis.search.resolve.election.requirements import judge
 from dfo_apis.search.resolve.facets.arcs import standard_bindings_from_arcs
@@ -1542,7 +1550,8 @@ def test_a_named_part_refuses_a_code_only_another_table_holds_once_bound(
     state.variable = variable
     state.shapes_found = [_derived_shape(_SHARED)]
     state.scope = part_scope(named)
-    monkeypatch.setattr(phase_rank_bind_module, "_record_shape_step", _no_record)
+    monkeypatch.setattr(quantity_reads, "_record_shape_step", _no_record)
+    monkeypatch.setattr(phase, "_record_shape_step", _no_record)
     monkeypatch.setattr(
         phase_election_module,
         "get_measure_index",

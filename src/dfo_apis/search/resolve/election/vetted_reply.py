@@ -44,17 +44,23 @@ from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
 from dfo_apis.search.reading.model_reads.extracted import slot_default_answers
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.resolve.election.admissibility import draft_evidence
-from dfo_apis.search.resolve.election.rank_bind.phase import (
-    _admit_qualifier_matches_against_elected_shape,
-    _elected_index,
-    _force_qualifier_bindings,
+from dfo_apis.search.resolve.election.rank_bind.menus import (
     _menu_choices,
+    _unchosen_matches,
+)
+from dfo_apis.search.resolve.election.rank_bind.phase import (
+    _with_named_values,
+)
+from dfo_apis.search.resolve.election.rank_bind.qualifier_admission import (
+    _admit_qualifier_matches_against_elected_shape,
+    _force_qualifier_bindings,
+    _shape_qualifiers,
+    _unheld_bound_codes,
+)
+from dfo_apis.search.resolve.election.rank_bind.query_records import (
+    _elected_index,
     _open_breakdown_slots,
     _open_operation_slots,
-    _shape_qualifiers,
-    _unchosen_matches,
-    _unheld_bound_codes,
-    _with_named_values,
 )
 from dfo_apis.search.resolve.election.sampled_claims import (
     sampled_claim_drafts,
@@ -307,7 +313,7 @@ def _settle_vetted(
     judges no answer, each requirement only an answer can meet
     (`requirements.settle_unanswered`), as every refusal of this stage does. A code term
     the elected shape's reading cannot apply in full refuses once the bindings are
-    final, with the elected shape as its near match (`phase_rank_bind._unavailable_qualifiers`).
+    final, with the elected shape as its near match (`qualifier_admission._unavailable_qualifiers`).
     The elected shape then names the dataset the part is served from wherever its unnamed
     identity would resolve to another at the mint (`_name_served_dataset`), so every later
     read of the part's family names it, from the named places' role keys
@@ -372,7 +378,7 @@ class _SettledReply:
     admitted_ties: tuple[QualifierTie, ...]
     elected_tie_phrases: frozenset[str]
     # The codes the model chose from a phrase's candidate menu that read the phrase
-    # (`phase_rank_bind._menu_choices`), and the query's qualifier matches the shape admits
+    # (`menus._menu_choices`), and the query's qualifier matches the shape admits
     # less those the choices read in place of.
     menu_choices: tuple[QualifierMatch, ...]
     admitted_qualifiers: tuple[QualifierMatch, ...]

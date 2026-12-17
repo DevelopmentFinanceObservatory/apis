@@ -94,7 +94,7 @@ class BindRequest:
 
     `nominated_words` lists, per shape in menu order, the casefolded words of the
     variable that the readers reading no binding leave unread on it
-    (`phase_rank_bind._nominated_words`). Every word `Binder.rate_words_stated` is later
+    (`query_records._nominated_words`). Every word `Binder.rate_words_stated` is later
     asked to rate on the elected shape is among its shape's, so a binder may answer the
     rating from questions it asks in the bind.
     """
@@ -155,11 +155,11 @@ class BindResult:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class StatedWordsRequest:
     """One rating of the words of the variable the coverage readers leave unread on the
-    elected shape over the final bindings (`phase_rank_bind._unrated_words`): the variable
+    elected shape over the final bindings (`query_records._unrated_words`): the variable
     phrase, the elected shape and its index in the bind menu (None for a refused reading
     standing in for a declined menu), the casefolded words, each among the shape's
     `BindRequest.nominated_words`, the final bindings, and the bind call's result. `served`
-    names the members the read served (`phase_rank_bind.served_member_names`), and is
+    names the members the read served (`menus.served_member_names`), and is
     empty before a read. The binder names them only when they differ from the shape's
     label (`stated_words_read.serves_beyond_label`). `on_bind_menu` is False for a shape
     seated after the binder's menu (`ResolveState.bind_menu_size`): a basis sibling, the

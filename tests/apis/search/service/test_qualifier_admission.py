@@ -53,22 +53,32 @@ from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.resolve.election.phase_election import _phase_settle
-from dfo_apis.search.resolve.election.rank_bind.phase import (
+from dfo_apis.search.resolve.election.rank_bind.house_policy_step import (
     _admit_qualifier_matches,
+    _filter_admitted_matches,
+    _read_sources,
+)
+from dfo_apis.search.resolve.election.rank_bind.house_shapes import (
+    _dataset_candidates,
+)
+from dfo_apis.search.resolve.election.rank_bind.menus import (
+    _candidate_menus,
+    _menu_choices,
+)
+from dfo_apis.search.resolve.election.rank_bind.qualifier_admission import (
     _admit_qualifier_matches_against_elected_shape,
     _admit_qualifier_ties,
-    _candidate_menus,
-    _coverage_records,
-    _dataset_candidates,
-    _dataset_stated_words,
-    _filter_admitted_matches,
     _force_qualifier_bindings,
     _log_admitted_qualifiers,
-    _menu_choices,
-    _read_sources,
-    _resolve_query_qualifiers,
     _unbindable_qualifiers,
     _undeclared_qualifiers,
+)
+from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
+    _dataset_stated_words,
+)
+from dfo_apis.search.resolve.election.rank_bind.query_records import (
+    _coverage_records,
+    _resolve_query_qualifiers,
 )
 from dfo_apis.search.resolve.grounding.state import ResolveState, shape_vocabulary
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
@@ -884,7 +894,7 @@ def test_a_term_naming_codes_no_row_holds_follows_the_coverage_mode(search_setti
     the phrase, with evidence "unavailable", and offers the CRS ODA answer as its near
     match. In log mode the part answers, warns once that the phrase was not applied, and
     logs the would-refuse line once. No decision model is set, so the part takes no move
-    to DAC2a, the house rule's dataset (`phase_rank_bind._move_verdict`)."""
+    to DAC2a, the house rule's dataset (`house_moves._move_verdict`)."""
     search_settings(qualifier_coverage=mode, move_decision_model="")
     with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.election.phase_election"):
         result, menu = _resolve_two_ended(
@@ -1904,7 +1914,9 @@ def test_prompt_renders_an_admitted_measure_match_as_fixed_context_too():
 
 def test_trace_names_each_admitted_match_and_its_source(caplog):
     matches = _admit("ODA standard grants for health", [_CRS_SHAPE])
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase"):
+    with caplog.at_level(
+        logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.quantity_reads"
+    ):
         _log_admitted_qualifiers(matches)
     logged = "\n".join(r.getMessage() for r in caplog.records)
     for match in matches:
@@ -2081,7 +2093,9 @@ def _run_e2e(
     graph = FakeGraph(
         nodes=_E2E_NODES, detect=_E2E_DETECT, resolve={"Kenya": _E2E_KEN_DCID}, obs={}
     )
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase"):
+    with caplog.at_level(
+        logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.quantity_reads"
+    ):
         result = asyncio.run(
             resolve_variable(
                 variable,

@@ -32,7 +32,7 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, QualifierMatch
 from dfo_apis.search.reading.model_reads.quantity_read import NONE_OF_THESE, QuantityOutput
 from dfo_apis.search.resolve.election import phase_intake
-from dfo_apis.search.resolve.election.rank_bind.phase import _dataset_candidates
+from dfo_apis.search.resolve.election.rank_bind.house_shapes import _dataset_candidates
 from dfo_apis.search.resolve.grounding.state import EngineOptions, ResolveState, UnLeg, UnPool
 from dfo_apis.search.resolve.parts import pipeline
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable

@@ -72,12 +72,18 @@ from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import (
 )
 from dfo_apis.search.resolve.answer.phase_shared import _elected_flagged_match
 from dfo_apis.search.resolve.election.alternate_guard import AlternateJudge, query_pins
-from dfo_apis.search.resolve.election.rank_bind.phase import (
+from dfo_apis.search.resolve.election.rank_bind.menus import (
     _family_constraints,
-    _named_value_bindings,
-    _selected_members,
-    _value_label_spans,
     value_requirements,
+)
+from dfo_apis.search.resolve.election.rank_bind.phase import (
+    _named_value_bindings,
+)
+from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
+    _value_label_spans,
+)
+from dfo_apis.search.resolve.election.rank_bind.query_records import (
+    _selected_members,
 )
 from dfo_apis.search.resolve.facets.arcs import standard_bindings_from_arcs
 from dfo_apis.search.resolve.grounding import state as region_state

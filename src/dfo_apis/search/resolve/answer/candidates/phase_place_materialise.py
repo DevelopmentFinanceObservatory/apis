@@ -148,7 +148,8 @@ from dfo_apis.search.resolve.election.phase_election import (
     settle_shape,
 )
 from dfo_apis.search.resolve.election.phase_intake import not_admitted_entity
-from dfo_apis.search.resolve.election.rank_bind.phase import _query_records, elect_reply
+from dfo_apis.search.resolve.election.rank_bind.house_moves import elect_reply
+from dfo_apis.search.resolve.election.rank_bind.query_records import _query_records
 from dfo_apis.search.resolve.election.requirements import (
     record_reading,
     settle_answer,
@@ -2682,7 +2683,7 @@ async def _resettle_unbound_part(state: ResolveState, role_keys: RoleKeys) -> Re
     """Settle the dataset the part is served from under the bindings an unbinding leaves,
     returning the refusal of a part no table then serves. On a part a table serves, the
     query records no rating reads are read again over the bindings so settled
-    (`phase_rank_bind._query_records`). Coverage is judged once, on what the read then
+    (`query_records._query_records`). Coverage is judged once, on what the read then
     serves (`phase_election.judge_coverage`), or before the refusal of a part no table
     serves."""
     if (refused := await _settle_served_dataset(state, role_keys)) is not None:

@@ -313,7 +313,7 @@ _FIRST_REQUEST_BASE = GOLDEN.parent / "first_request_corpus-106c737765_p0.json"
 
 def test_a_bind_sends_the_request_it_sent_before_the_house_move_questions():
     """The house move asks its questions in a request of their own after the election
-    (`phase_rank_bind._judge_move`), so a bind's request, here over two DAC1 shapes, is
+    (`house_moves._judge_move`), so a bind's request, here over two DAC1 shapes, is
     byte for byte the one the builder wrote before the move questions."""
     state, questions = bind_request(jev_menu(load_item(_FIRST_REQUEST_ITEM).request))
 

@@ -13,7 +13,7 @@ an item without them nominates none.
 
 `replay` runs an item through the Jev request builders and `jev_assemble`, then through the
 steps the engine applies after a binder returns (`bind.split_stray_bindings`, the menu-rank
-election among the house policies' survivors `phase_rank_bind._elected_index`, and the
+election among the house policies' survivors `query_records._elected_index`, and the
 settlement of the elected shape's bindings `vetted_reply._settle_reply`), and reads
 the result in the form `expected` holds (`canonical`). The items store no query qualifier
 matches, so the settlement forces no query code.
@@ -55,10 +55,14 @@ from dfo_apis.search.families.values.slot_drafts import (
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.election.phase_election import _install_reply
-from dfo_apis.search.resolve.election.rank_bind.phase import (
-    _elected_index,
+from dfo_apis.search.resolve.election.rank_bind.house_policy_step import (
     _HousePolicyStep,
+)
+from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
     _names_base,
+)
+from dfo_apis.search.resolve.election.rank_bind.query_records import (
+    _elected_index,
 )
 from dfo_apis.search.resolve.election.vetted_reply import _settle_reply
 from dfo_apis.search.resolve.grounding.state import ResolveState

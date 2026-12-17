@@ -18,6 +18,12 @@ from dfo_apis.search.families.values.slot_drafts import DraftBindingKind, SlotBi
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.election import vetted_reply
 from dfo_apis.search.resolve.election.phase_election import _install, settle_shape
+from dfo_apis.search.resolve.election.rank_bind import (
+    house_policy_step,
+    house_shapes,
+    menus,
+    quantity_reads,
+)
 from dfo_apis.search.resolve.election.rank_bind.phase import _phase_bind
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.places.place_roles import placed_roles
@@ -201,6 +207,10 @@ def test_phase_bind_withholds_the_declared_constraint_measure_axes_from_the_prom
     monkeypatch.setattr(
         phase_rank_bind_module, "get_measure_index", lambda: _measure_index(_MATERIAL)
     )
+    monkeypatch.setattr(house_policy_step, "get_measure_index", lambda: _measure_index(_MATERIAL))
+    monkeypatch.setattr(house_shapes, "get_measure_index", lambda: _measure_index(_MATERIAL))
+    monkeypatch.setattr(menus, "get_measure_index", lambda: _measure_index(_MATERIAL))
+    monkeypatch.setattr(quantity_reads, "get_measure_index", lambda: _measure_index(_MATERIAL))
     shape = dataclasses.replace(
         _shape(slot_keys=(_MATERIAL_SLOT, _FINISH_SLOT)), slot_taxonomy_index_sourced=True
     )

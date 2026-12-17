@@ -40,7 +40,7 @@ from dfo_apis.search.reading.matches.quantity import (
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
-from dfo_apis.search.resolve.election.rank_bind.phase import _stray_requirements
+from dfo_apis.search.resolve.election.rank_bind.house_moves import _stray_requirements
 from dfo_apis.search.resolve.election.requirements import judge
 from dfo_apis.search.resolve.places.place_set import PlaceNode, PlaceSet
 from dfo_apis.search.resolve.readings import value_labels
@@ -728,7 +728,9 @@ def test_a_bind_answer_naming_no_reading_refuses_variable_not_resolved(llm):
 def test_a_bind_answer_the_schema_refuses_carries_its_usage_and_names_its_detail(caplog):
     """A binding that names no value refuses the part with the call's usage, warns
     `degenerate_binding_detected`, and logs the variable and the refusal's detail."""
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase"):
+    with caplog.at_level(
+        logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.quantity_reads"
+    ):
         result = _resolve_population(_SchemaRefusedLLM())
 
     assert (result.status, result.no_data_reason) == ("no_data", "variable_not_resolved")

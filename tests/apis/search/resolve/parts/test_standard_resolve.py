@@ -16,6 +16,8 @@ from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.resolve.election import vetted_reply
+from dfo_apis.search.resolve.election.rank_bind import house_moves, house_policy_step, house_shapes
+from dfo_apis.search.resolve.election.rank_bind import phase as rank_bind_phase
 from dfo_apis.search.resolve.facets.filters import FilteredAnswer
 from dfo_apis.search.resolve.facets.trailing import settle_trailing
 from dfo_apis.search.resolve.parts.conjoin import assemble_region
@@ -567,11 +569,10 @@ class TestUnrealisableValuesUnbound:
         return beside it."""
         from dfo_apis.search.models.parts.envelope import Warning
         from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
-        from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
         from dfo_apis.search.resolve.parts.assemble import _surviving_qualifier_warnings
 
         phrase = "for women"
-        match_query_qualifiers = phase_rank_bind._match_query_qualifiers
+        match_query_qualifiers = house_policy_step._match_query_qualifiers
 
         def _matching_women(sources, **kwargs):
             read = match_query_qualifiers(sources, **kwargs)
@@ -585,7 +586,9 @@ class TestUnrealisableValuesUnbound:
             matches = {vocabulary: (*own, women) for vocabulary, own in read.matches.items()}
             return replace(read, matches=matches)
 
-        monkeypatch.setattr(phase_rank_bind, "_match_query_qualifiers", _matching_women)
+        monkeypatch.setattr(house_moves, "_match_query_qualifiers", _matching_women)
+        monkeypatch.setattr(house_shapes, "_match_query_qualifiers", _matching_women)
+        monkeypatch.setattr(rank_bind_phase, "_match_query_qualifiers", _matching_women)
         result = _resolve_unemployment(_gender_binding("unbound"), monkeypatch, dropped=(phrase,))
         dropped = Warning(code="query_qualifier_dropped", severity="info", message=phrase)
 
@@ -3200,7 +3203,7 @@ class TestNamedMemberBinding:
         phrase that names one member."""
         from dfo_apis.search.families.values.measure_election import RoleKeys
         from dfo_apis.search.models.doors.request import Operation
-        from dfo_apis.search.resolve.election.rank_bind.phase import _open_operation_slots
+        from dfo_apis.search.resolve.election.rank_bind.query_records import _open_operation_slots
         from dfo_apis.search.retrieval.materialise.standard_members import bind_named_member_values
 
         shape = _named_shape(
@@ -3244,7 +3247,7 @@ class TestNamedMemberBinding:
         from dfo_apis.search.families.shape import SlotKeyDraft
         from dfo_apis.search.families.values.measure_election import RoleKeys
         from dfo_apis.search.models.doors.request import Operation
-        from dfo_apis.search.resolve.election.rank_bind.phase import operation_slot_phrases
+        from dfo_apis.search.resolve.election.rank_bind.house_shapes import operation_slot_phrases
         from dfo_apis.search.retrieval.materialise.standard_members import bind_named_member_values
 
         modality = {"crsCooperationModality": "CRSCooperationModalityC01"}

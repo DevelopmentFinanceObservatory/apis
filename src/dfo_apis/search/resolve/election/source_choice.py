@@ -361,7 +361,7 @@ def _may_publish(
 ) -> bool:
     """Whether one of `provenances`, datasets as a scope contains them
     (`SourceScope.expansions`), may publish `shape`, read as candidacy reads a shape's
-    publishers (`phase_rank_bind._in_scope`): the datasets publishing its family
+    publishers (`house_shapes._in_scope`): the datasets publishing its family
     (`shape_datasets`), else the datasets with the rows the index lists for its
     five-tuple (`shape_listed_rows`), else the datasets that the catalogue associates with
     one of its members (`Catalogue.variable_provenances`,
@@ -550,7 +550,7 @@ def party_possible(
 
     The judgement is a forecast of the pass's. It reads the raw recall in recall order,
     while the pass applies the same rule (`flow_governance.governs`) to the shapes it
-    admitted, in rank order (`phase_rank_bind._role_bearing_outranks`). Where the pass
+    admitted, in rank order (`quantity_reads._role_bearing_outranks`). Where the pass
     admits no flow shape that governs, as when the recall's leading flow family is not
     admitted and a subject-only shape ranks first, the party reading refuses
     `entity_role_not_admitted` on the organisation's words, and the answer says it was read

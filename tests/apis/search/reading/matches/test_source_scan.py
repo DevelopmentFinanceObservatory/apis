@@ -78,10 +78,14 @@ from dfo_apis.search.render.facts.departure_fact import PartyReason
 from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import _election_refusal
 from dfo_apis.search.resolve.election import phase_election, source_choice, vetted_reply
 from dfo_apis.search.resolve.election.phase_election import _phase_settle
-from dfo_apis.search.resolve.election.rank_bind.phase import (
+from dfo_apis.search.resolve.election.rank_bind.house_shapes import (
     _declined_terminal,
-    _phase_prune_and_rank,
     _refusal_before_bind,
+)
+from dfo_apis.search.resolve.election.rank_bind.phase import (
+    _phase_prune_and_rank,
+)
+from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
     _role_bearing_outranks,
 )
 from dfo_apis.search.resolve.election.source_choice import (

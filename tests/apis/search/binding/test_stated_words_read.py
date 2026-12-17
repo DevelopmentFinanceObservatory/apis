@@ -23,7 +23,7 @@ from dfo_apis.search.binding.stated_words_read import (
 from dfo_apis.search.families.shape import SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.reading.interpretation import Interpretation
-from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
+from dfo_apis.search.resolve.election.rank_bind import house_moves
 from dfo_apis.search.resolve.election.rank_bind.phase import _phase_bind, _stand_in_declined
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
@@ -413,7 +413,7 @@ def test_every_shape_seated_after_the_binder_s_menu_is_off_it(
 ):
     """The binder read a menu of one shape. A basis sibling then takes the seat after it
     and the house rule's dataset's derived shape the seat after that, both through the
-    one seat writer (`phase_rank_bind._take_seat`), so the part holds two seats the binder
+    one seat writer (`house_moves._take_seat`), so the part holds two seats the binder
     read no word on. An answer on either is off the binder's menu
     (`ResolveState.bind_menu_size`, `StatedWordsRequest.on_bind_menu`), so Jev rates its
     words in a request of its own; an answer on the menu shape reads the bind's rating and
@@ -429,7 +429,7 @@ def test_every_shape_seated_after_the_binder_s_menu_is_off_it(
     assert state.bind_result is not None
     seated = [state.bind_result.chosen_shape_index]
     for target in shapes[1:]:
-        moved = phase_rank_bind._take_seat(
+        moved = house_moves._take_seat(
             state,
             state.bind_result,
             target,

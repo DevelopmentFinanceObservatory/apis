@@ -14,8 +14,8 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.reading.interpretation import Interpretation
-from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
-from dfo_apis.search.resolve.election.rank_bind.phase import _refusal_before_bind
+from dfo_apis.search.resolve.election.rank_bind import quantity_reads
+from dfo_apis.search.resolve.election.rank_bind.house_shapes import _refusal_before_bind
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
@@ -91,7 +91,7 @@ def test_an_empty_menu_with_no_refusal_recorded_logs_an_error_and_refuses(
     state = _state()
     assert state.capped_shapes == []
 
-    with caplog.at_level(logging.ERROR, logger=phase_rank_bind.__name__):
+    with caplog.at_level(logging.ERROR, logger=quantity_reads.__name__):
         result = _refusal_before_bind(state)
 
     assert (result.status, result.no_data_reason) == ("no_data", "variable_not_resolved")
@@ -105,7 +105,7 @@ def test_a_recorded_refusal_answers_with_its_reason_and_logs_nothing(
     state = _state()
     state.interpretations = replace(state.interpretations, interpretations=(_refused_on_form(),))
 
-    with caplog.at_level(logging.ERROR, logger=phase_rank_bind.__name__):
+    with caplog.at_level(logging.ERROR, logger=quantity_reads.__name__):
         result = _refusal_before_bind(state)
 
     assert (result.status, result.no_data_reason) == ("no_data", "denominator_not_available")

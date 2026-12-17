@@ -23,8 +23,10 @@ from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.resolve.election.alternate_guard import leaves_price_basis_unread
 from dfo_apis.search.resolve.election.phase_election import _phase_settle
 from dfo_apis.search.resolve.election.rank_bind.phase import (
-    _measure_query_matches,
     _phase_prune_and_rank,
+)
+from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
+    _measure_query_matches,
 )
 from dfo_apis.search.resolve.election.requirements import judge, settle_answer
 from dfo_apis.search.resolve.grounding.state import ResolveState

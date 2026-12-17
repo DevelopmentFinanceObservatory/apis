@@ -91,7 +91,7 @@ from dfo_apis.search.resolve.election.phase_election import (
     judge_answer_coverage,
     require_narrowed_out,
 )
-from dfo_apis.search.resolve.election.rank_bind.phase import judge_value_requirements
+from dfo_apis.search.resolve.election.rank_bind.query_records import judge_value_requirements
 from dfo_apis.search.resolve.election.requirements import (
     meets_stray_values,
     settle_answer,
@@ -827,7 +827,7 @@ async def _record_unheld_values(
     elected shape (`election.mentioned_drafts`), that one of `answers`, the candidate set's shapes
     with their bindings, leaves unmet: one requirement per (property, value), however many
     answers leave it unmet, judged as a value the request names (`ValueRule`, origin ``unheld``) by
-    the rule that settles it on each answer (`phase_rank_bind.judge_value_requirements`), a value
+    the rule that settles it on each answer (`query_records.judge_value_requirements`), a value
     drafted in a set judged with that set (`ValueRule.drafted_set`), and named by the value's label
     (`value_labels.draft_value_labels`). Labels are read only for the values the value rules leave
     unmet on some answer (`judge_value_requirements` with `read_words` false), so a set whose every

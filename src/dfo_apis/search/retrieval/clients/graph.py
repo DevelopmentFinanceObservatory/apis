@@ -287,7 +287,7 @@ def with_rival_families(
     basis of (`DetectedSV.basis_of`) and takes their best score. A basis is a scope choice
     of the reading the binder elects, so the binder does not read its shape while one of
     those families stands on the menu, and the shape joins the policies' pool only beside
-    one of them (`phase_rank_bind._HousePolicyStep`): DAC1's ODA amounts at the tail of the
+    one of them (`house_policy_step._HousePolicyStep`): DAC1's ODA amounts at the tail of the
     cut for "greenhouse gas emissions" put no grant equivalents before the binder.
 
     A recalled family only opt-in datasets publish (`opt_in_family`) brings in a row of
@@ -295,7 +295,7 @@ def with_rival_families(
     has its measure values (`default_families_of`), as the CRS family includes the same gross
     disbursement measure as IATI, regardless of other recall results. A part naming no source answers an
     opt-in table only when it names a breakdown no such family offers
-    (`phase_rank_bind._without_unasked_opt_in`), and that rule reads the same families, so
+    (`house_shapes._without_unasked_opt_in`), and that rule reads the same families, so
     every family it compares an opt-in shape against is in the pool. "ODA to Kenya" that
     recalls IATI's rows beside DAC1's provider totals gains the CRS, DAC2a and DAC2b families,
     one of which answers once IATI leaves and DAC1 is refused for want of a recipient. Such

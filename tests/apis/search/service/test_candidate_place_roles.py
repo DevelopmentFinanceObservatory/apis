@@ -67,10 +67,8 @@ from dfo_apis.search.resolve.answer.candidates.build import (
 )
 from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import _phase_place_bindings
 from dfo_apis.search.resolve.election.phase_intake import _party_word_sets
-from dfo_apis.search.resolve.election.rank_bind import (
-    phase as phase_rank_bind,
-)
-from dfo_apis.search.resolve.election.rank_bind.phase import (
+from dfo_apis.search.resolve.election.rank_bind import quantity_reads
+from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
     _dataset_stated_words,
     with_party_reading,
 )
@@ -1489,7 +1487,7 @@ def test_a_part_holding_no_declared_word_binds_no_place(monkeypatch) -> None:
 
     monkeypatch.setattr(place_roles, "bind_place_roles", refuse)
     monkeypatch.setattr(place_roles, "assign_named_places", refuse)
-    monkeypatch.setattr(phase_rank_bind, "parties_of_kind", refuse)
+    monkeypatch.setattr(quantity_reads, "parties_of_kind", refuse)
     shape = _flow_shape("OECDDAC2A")
 
     assert _dataset_stated_words(shape, get_index(), _state_naming("ODA", "country")) == _NOTHING

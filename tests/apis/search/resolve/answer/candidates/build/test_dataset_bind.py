@@ -55,8 +55,17 @@ from dfo_apis.search.render.facts import pins as heading_pins_module
 from dfo_apis.search.render.facts.pins import identity_pinned_properties
 from dfo_apis.search.resolve.answer.candidates.build import alternates as candidates_module
 from dfo_apis.search.resolve.election import source_choice as source_choice_module
+from dfo_apis.search.resolve.election.rank_bind import (
+    house_moves,
+    house_policy_step,
+    house_shapes,
+    menus,
+    qualifier_admission,
+    quantity_reads,
+    query_records,
+)
 from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind_module
-from dfo_apis.search.resolve.election.rank_bind.phase import (
+from dfo_apis.search.resolve.election.rank_bind.house_shapes import (
     _dataset_candidates,
     _out_of_scope_records,
 )
@@ -653,6 +662,13 @@ def two_publishers(monkeypatch) -> CodeIndex:
     monkeypatch.setattr(measure_families, "get_index", lambda: index)
     monkeypatch.setattr(walked_members, "get_index", lambda: index)
     monkeypatch.setattr(phase_rank_bind_module, "get_index", lambda: index)
+    monkeypatch.setattr(house_moves, "get_index", lambda: index)
+    monkeypatch.setattr(house_policy_step, "get_index", lambda: index)
+    monkeypatch.setattr(house_shapes, "get_index", lambda: index)
+    monkeypatch.setattr(menus, "get_index", lambda: index)
+    monkeypatch.setattr(qualifier_admission, "get_index", lambda: index)
+    monkeypatch.setattr(quantity_reads, "get_index", lambda: index)
+    monkeypatch.setattr(query_records, "get_index", lambda: index)
     monkeypatch.setattr(bind_module, "get_index", lambda: index)
     monkeypatch.setattr(heading_pins_module, "get_index", lambda: index)
     return index
@@ -843,6 +859,13 @@ def test_a_scope_leaving_no_shape_names_its_sources_and_the_opt_in_tables(monkey
     for module in (
         bound_values_module,
         phase_rank_bind_module,
+        house_moves,
+        house_policy_step,
+        house_shapes,
+        menus,
+        qualifier_admission,
+        quantity_reads,
+        query_records,
         source_choice_module,
         source_scopes_module,
     ):

@@ -94,7 +94,7 @@ def ratio_twins(index: CodeIndex) -> Mapping[FiveTuple, RatioTwins]:
     4. One class's roles sit inside every other's. That class is the base.
     5. Every row of every class is stored by one set of provenances, so a source scope that
        admits the family's shape admits every class its election may pick
-       (`phase_rank_bind._in_scope` reads the base's rows).
+       (`house_shapes._in_scope` reads the base's rows).
 
     For a bucket that fails a condition, log that condition once and emit no entry. Each
     of its five-tuples then derives a separate shape."""

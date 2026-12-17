@@ -246,7 +246,7 @@ class RegionResult:
     resolved_entity_dcids: Mapping[str, str] = field(default_factory=dict)
     # Whether no measure matched the part's words: shape derivation came back empty
     # (`phase_intake`), or the binder or source scope declined every
-    # shape recall offered (`phase_rank_bind._declined_terminal`, `_refusal_before_bind`).
+    # shape recall offered (`house_shapes._declined_terminal`, `_refusal_before_bind`).
     # `_refusal_before_bind` sets it on a `variable_not_resolved` refusal alone. Entity checks,
     # the admission prune, readings refused on their roles, form or codes, a binder fault, a
     # shape elected and then refused, and every result built outside those exits leave it

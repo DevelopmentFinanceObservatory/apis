@@ -74,7 +74,7 @@ from dfo_apis.search.resolve.election.alternate_guard import (
     query_pins,
     twin_alternates,
 )
-from dfo_apis.search.resolve.election.rank_bind.phase import _named_measure_nouns
+from dfo_apis.search.resolve.election.rank_bind.quantity_reads import _named_measure_nouns
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.readings.qualifier_readings import shape_carries_measure_match

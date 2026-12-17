@@ -40,16 +40,20 @@ from dfo_apis.search.resolve.election.phase_election import (
     judge_coverage,
     settle_shape,
 )
-from dfo_apis.search.resolve.election.rank_bind.phase import (
-    _coverage_reading,
-    _nominated_words,
-    _qualifier_disposition,
-    _resolve_query_qualifiers,
-    _unrated_words,
+from dfo_apis.search.resolve.election.rank_bind.menus import (
     _unread_runs,
-    judge_value_requirements,
     served_member_names,
     value_requirements,
+)
+from dfo_apis.search.resolve.election.rank_bind.qualifier_admission import (
+    _qualifier_disposition,
+)
+from dfo_apis.search.resolve.election.rank_bind.query_records import (
+    _coverage_reading,
+    _nominated_words,
+    _resolve_query_qualifiers,
+    _unrated_words,
+    judge_value_requirements,
 )
 from dfo_apis.search.resolve.election.requirements import (
     Judgement,

@@ -88,7 +88,9 @@ def test_the_stages_inside_shape_book_no_phase_time():
 
 
 def test_the_pool_log_names_each_shape_s_origin(caplog):
-    with caplog.at_level("INFO", logger="dfo_apis.search.resolve.election.rank_bind.phase"):
+    with caplog.at_level(
+        "INFO", logger="dfo_apis.search.resolve.election.rank_bind.quantity_reads"
+    ):
         run()
 
     (record,) = [r for r in caplog.records if r.getMessage().startswith("shape pool:")]

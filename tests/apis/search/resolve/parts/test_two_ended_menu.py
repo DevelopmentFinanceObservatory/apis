@@ -33,7 +33,7 @@ import dataclasses
 import json
 import logging
 from collections.abc import Mapping, Sequence
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Literal
 
 import httpx
@@ -50,6 +50,15 @@ from dfo_apis.search.binding.binders.jev.request import bind_request
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.election import phase_intake
+from dfo_apis.search.resolve.election.rank_bind import (
+    house_moves,
+    house_policy_step,
+    house_shapes,
+    menus,
+    quantity_reads,
+    query_records,
+)
 from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
@@ -57,6 +66,7 @@ from dfo_apis.search.runtime.clients.llm_clients import sum_usage
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, note_degraded_read
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_apis.search.scope.state import AxisRecord
+from dfo_data_tools.indexes.binding import catalogue as binding_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
@@ -871,7 +881,7 @@ def decisions(monkeypatch: pytest.MonkeyPatch) -> _Decisions:
     """The decision model every Gemini-route part in this module asks (`_Decisions`), so
     no test reaches the Decisions API."""
     double = _Decisions()
-    monkeypatch.setattr(phase_rank_bind, "decide", double)
+    monkeypatch.setattr(house_moves, "decide", double)
     return double
 
 
@@ -879,16 +889,16 @@ def decisions(monkeypatch: pytest.MonkeyPatch) -> _Decisions:
 def seat(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """What each bind answers with and what the step after it derives: `elected`, the
     StatVars of the shape each bind call elects once the step has run
-    (`phase_rank_bind._elected_index`), and `derived`, the rows each derivation the step
+    (`query_records._elected_index`), and `derived`, the rows each derivation the step
     ran was asked for."""
     seen = SimpleNamespace(elected=[], derived=[])
-    log = phase_rank_bind._log_bind_decision
-    derive = phase_rank_bind._derive_pool
+    log = house_moves._log_bind_decision
+    derive = phase_intake._derive_pool
 
     def logged(state, decision):
         log(state, decision)
         if decision is not None and not state.bind_result.ask:
-            elected = state.capped_shapes[phase_rank_bind._elected_index(state)]
+            elected = state.capped_shapes[query_records._elected_index(state)]
             seen.elected.append(tuple(elected.sv_arc_facts or ()))
 
     async def derived(state, pool, *, timings):
@@ -896,7 +906,7 @@ def seat(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         return await derive(state, pool, timings=timings)
 
     monkeypatch.setattr(phase_rank_bind, "_log_bind_decision", logged)
-    monkeypatch.setattr(phase_rank_bind, "_derive_pool", derived)
+    monkeypatch.setattr(house_shapes, "_derive_pool", derived)
     return seen
 
 
@@ -1201,7 +1211,7 @@ def test_the_step_after_the_election_keeps_the_answer_it_cannot_move(
     )
     source_scope = None if scope is None else part_scope(*scope[0], excluded=scope[1])
 
-    with caplog.at_level(logging.WARNING, logger=phase_rank_bind.__name__):
+    with caplog.at_level(logging.WARNING, logger=quantity_reads.__name__):
         resolve_two_ended(
             f"{variable} from France to Kenya",
             ["France", "Kenya"],
@@ -1517,7 +1527,7 @@ def test_the_election_moves_only_to_a_table_keeping_what_the_part_asks(
 ) -> None:
     """The binder elects the CRS flows and the house rule names DAC2a, but an answer of
     Jev or the decision model at or over 0.3 says the part asks of the CRS what DAC2a
-    lacks (`phase_rank_bind._move_verdict`): a type of finance the election drafted, a
+    lacks (`house_moves._move_verdict`): a type of finance the election drafted, a
     term the CRS declares it has no code for, which the CRS refuses on, non-concessional
     loans, or a breakdown by the CRS's flow type, and an answer in the middle band keeps
     the CRS too. The election stays on the CRS, Jev is not asked to bind again, and the
@@ -1627,21 +1637,34 @@ def test_a_value_no_table_keys_by_keeps_its_refusal_through_the_move(
 
 
 @pytest.mark.parametrize(
-    "rule", ["without_open_axis_gaps", "on_undirected_axis", "without_unasked_axes"]
+    ("rule", "reader", "also"),
+    [
+        pytest.param(
+            "without_open_axis_gaps", phase_rank_bind, house_moves, id="without_open_axis_gaps"
+        ),
+        pytest.param("on_undirected_axis", phase_rank_bind, house_moves, id="on_undirected_axis"),
+        pytest.param("without_unasked_axes", quantity_reads, None, id="without_unasked_axes"),
+    ],
 )
 def test_a_house_dataset_shape_stands_only_where_the_prune_s_rules_keep_it(
-    monkeypatch: pytest.MonkeyPatch, seat: SimpleNamespace, rule: str
+    monkeypatch: pytest.MonkeyPatch,
+    seat: SimpleNamespace,
+    rule: str,
+    reader: ModuleType,
+    also: ModuleType | None,
 ) -> None:
     """The step after the election runs the prune's per-shape rules over the elected
-    shape and the house rule's dataset's (`phase_rank_bind._kept_beside`), so a rule the
+    shape and the house rule's dataset's (`house_moves._kept_beside`), so a rule the
     prune would drop DAC2a by keeps the CRS, though the house rule names DAC2a for "ODA
     from France to Kenya" and the move would keep the reading."""
-    real = getattr(phase_rank_bind, rule)
+    real = getattr(reader, rule)
 
     def without_dac2a(state, shapes, *args):
         return [s for s in real(state, shapes, *args) if _DAC2A not in (s.datasets or ())]
 
-    monkeypatch.setattr(phase_rank_bind, rule, without_dac2a)
+    monkeypatch.setattr(reader, rule, without_dac2a)
+    if also is not None:
+        monkeypatch.setattr(also, rule, without_dac2a)
 
     resolve_two_ended(
         "ODA from France to Kenya",
@@ -1680,7 +1703,7 @@ def test_an_answer_on_the_seated_table_refuses_as_one_on_the_menu(
     """The election moves from the CRS to DAC2a, seated after the menu, and the answer
     on DAC2a refuses on the words no table reads as an answer on DAC2a elected from the
     menu does: the seat reads the query in DAC2a's vocabulary as the prune reads a menu
-    shape's (`phase_rank_bind._menu_reading`), so the coverage refusal finds
+    shape's (`house_moves._menu_reading`), so the coverage refusal finds
     "ODA" read beside the words it leaves unread."""
     bound: MenuRecordingBinder | _JevDouble = _JevDouble() if binder == "jev" else _PickingBinder()
 
@@ -1737,7 +1760,7 @@ def test_a_seated_menu_sends_its_frame_before_the_availability_read(
 ) -> None:
     """A part seating a menu of two shapes sends its frame as the menu is seated, before
     the menu's availability read, since no seat on a part with no election can follow
-    (`phase_rank_bind._HeldEvents`). The read is stubbed to run at the places the part
+    (`quantity_reads._HeldEvents`). The read is stubbed to run at the places the part
     names."""
     order: list[str] = []
 
@@ -1828,13 +1851,13 @@ def test_the_derivation_s_lost_reads_mark_the_answer_degraded_whether_or_not_it_
     ODA, aid type 106, which no derived shape holds. A shape the lost read kept from the
     derivation might have moved the answer, so no cache stores it."""
     decisions.answers = answers
-    derive = phase_rank_bind._derive_pool
+    derive = phase_intake._derive_pool
 
     async def losing(state, pool, *, timings):
         note_degraded_read("house dataset probe")
         return await derive(state, pool, timings=timings)
 
-    monkeypatch.setattr(phase_rank_bind, "_derive_pool", losing)
+    monkeypatch.setattr(house_shapes, "_derive_pool", losing)
 
     result, _menu = resolve_two_ended(
         query,
@@ -1889,10 +1912,10 @@ def test_jev_is_asked_alone_whether_the_query_splits_or_narrows_the_pick(
     no move question. Jev is asked alone (`JevBinder.judge`), of each slot the CRS keys by
     and DAC2a lacks, whether the query splits or narrows the measure by it, and the seat
     line logs the answers by question id with the rule's verdict
-    (`phase_rank_bind._move_verdict`). Where every answer is under 0.3 the election moves
+    (`house_moves._move_verdict`). Where every answer is under 0.3 the election moves
     to DAC2a; where Jev reads "climate" as narrowing the CRS purpose, the CRS stays. Jev
     binds once either way. Neither query asks a breakdown, so Jev is asked no split
-    question (`phase_rank_bind._asks_unplaced_split`)."""
+    question (`query_records._asks_unplaced_split`)."""
     binder = _JevDouble(CRS_SV, others=1.0, answers=answers)
 
     with caplog.at_level(logging.INFO):
@@ -1961,7 +1984,7 @@ def test_a_house_dataset_shape_on_the_menu_takes_the_move_after_the_election(
 
 
 # "ODA from France to Kenya" asks no breakdown, so the move asks no split question
-# (`phase_rank_bind._asks_unplaced_split`).
+# (`query_records._asks_unplaced_split`).
 _MOVE_IDS = [f"narrow|{prop}" for prop, _label in _CRS_SLOTS_DAC2A_LACKS]
 
 
@@ -2064,10 +2087,10 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
     DAC2a. The decision model answers the move questions on each slot the CRS keys by and
     DAC2a lacks, alone over the variable phrase and the query, with DAC2a's description
     and reading quoted in each, and the seat line logs the answers, the call and the
-    rule's verdict (`phase_rank_bind._move_verdict`). Answers all under 0.3 move the
+    rule's verdict (`house_moves._move_verdict`). Answers all under 0.3 move the
     election; one at 0.3 or over keeps the CRS, logged as a refusal from 0.7. A failed
     call answers nothing and keeps the CRS. The query asks no breakdown, so only the
-    narrowing questions go out (`phase_rank_bind._asks_unplaced_split`)."""
+    narrowing questions go out (`query_records._asks_unplaced_split`)."""
     search_settings(move_decision_model=model)
     asked: list[tuple[dict, dict]] = []
 
@@ -2079,7 +2102,7 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
             return answer
         return DecisionAnswers(nouls=dict.fromkeys(questions, answer), input_tokens=1200, ms=180)
 
-    monkeypatch.setattr(phase_rank_bind, "decide", decide)
+    monkeypatch.setattr(house_moves, "decide", decide)
 
     with caplog.at_level(logging.INFO):
         result, _menu = resolve_two_ended(
@@ -2293,7 +2316,7 @@ def test_a_move_breaking_the_policy_contract_leaves_the_part_as_it_was(
         raise PolicyContractError("house policies moved the election to a shape")
 
     monkeypatch.setattr(phase_rank_bind, step, recorded)
-    monkeypatch.setattr(phase_rank_bind, "reelect", breach)
+    monkeypatch.setattr(house_moves, "reelect", breach)
 
     with caplog.at_level(logging.INFO):
         result, _menu = resolve_two_ended(
@@ -2417,14 +2440,14 @@ def test_a_part_with_no_election_carries_the_derivation_s_lost_reads_on_every_ou
     excluded "imputed multilateral" names DAC2a aid type 106, which the derived shape does
     not hold; and where the derivation gives no shape, so the phase runs once. A shape the
     lost read kept out might have answered, so no cache stores the answer."""
-    derive = phase_rank_bind._derive_pool
+    derive = phase_intake._derive_pool
 
     async def losing(state, pool, *, timings):
         note_degraded_read("house dataset probe")
         shapes = await derive(state, pool, timings=timings)
         return shapes if derives else []
 
-    monkeypatch.setattr(phase_rank_bind, "_derive_pool", losing)
+    monkeypatch.setattr(house_shapes, "_derive_pool", losing)
 
     result, menu = resolve_two_ended(
         query,
@@ -2449,8 +2472,8 @@ def test_a_part_with_no_election_reads_the_next_five_tuple_where_the_first_deriv
     rule's rows over the first derive no shape the measure and role rules admit, the step
     reads the second, here given the same DAC2a rows, so DAC2a's flows join the recall and
     the part binds them."""
-    rows_of = phase_rank_bind._house_rows_without_election
-    derive = phase_rank_bind._derived_house_shapes
+    rows_of = house_shapes._house_rows_without_election
+    derive = house_shapes._derived_house_shapes
     flows: list = []
 
     def rows(state, pick, *, query_text):
@@ -2466,8 +2489,9 @@ def test_a_part_with_no_election_reads_the_next_five_tuple_where_the_first_deriv
             return [], DegradedReads()
         return await derive(state, pick, rows)
 
-    monkeypatch.setattr(phase_rank_bind, "_house_rows_without_election", rows)
-    monkeypatch.setattr(phase_rank_bind, "_derived_house_shapes", derived)
+    monkeypatch.setattr(house_shapes, "_house_rows_without_election", rows)
+    monkeypatch.setattr(house_shapes, "_derived_house_shapes", derived)
+    monkeypatch.setattr(house_moves, "_derived_house_shapes", derived)
 
     with caplog.at_level(logging.INFO):
         _result, menu = resolve_two_ended(
@@ -2499,7 +2523,7 @@ def test_a_part_excluding_the_house_rule_s_dataset_keeps_its_election(
     after the election derives none of its shapes, asks nothing and answers on the CRS. The
     part's own scope decides, as on a request of several parts whose catalogue allows
     every dataset: here the catalogue reads no scope."""
-    catalogue = phase_rank_bind.current_catalogue
+    catalogue = binding_catalogue.current_catalogue
 
     class _Unscoped:
         def __init__(self, inner) -> None:
@@ -2510,7 +2534,9 @@ def test_a_part_excluding_the_house_rule_s_dataset_keeps_its_election(
         def __getattr__(self, name: str):
             return getattr(self._inner, name)
 
-    monkeypatch.setattr(phase_rank_bind, "current_catalogue", lambda: _Unscoped(catalogue()))
+    monkeypatch.setattr(house_shapes, "current_catalogue", lambda: _Unscoped(catalogue()))
+    monkeypatch.setattr(menus, "current_catalogue", lambda: _Unscoped(catalogue()))
+    monkeypatch.setattr(quantity_reads, "current_catalogue", lambda: _Unscoped(catalogue()))
     bound: MenuRecordingBinder | _JevDouble = _JevDouble() if binder == "jev" else _PickingBinder()
     query = "ODA from the United States to Kenya, not from DAC2a"
 
@@ -2546,6 +2572,7 @@ def test_a_house_dataset_shape_of_another_reading_on_the_menu_leaves_its_dataset
         return id(b) not in other and reading(a, b)
 
     monkeypatch.setattr(phase_rank_bind, "same_reading", same)
+    monkeypatch.setattr(house_shapes, "same_reading", same)
 
     with caplog.at_level(logging.INFO):
         resolve_two_ended(
@@ -2611,7 +2638,7 @@ def test_a_failed_derivation_of_the_house_rule_s_dataset_marks_the_answer_degrad
     async def failing(state, pool, *, timings):
         raise TimeoutError("graph")
 
-    monkeypatch.setattr(phase_rank_bind, "_derive_pool", failing)
+    monkeypatch.setattr(house_shapes, "_derive_pool", failing)
 
     result, menu = resolve_two_ended(
         "ODA from France to Kenya",
@@ -2674,6 +2701,11 @@ def test_the_house_rule_s_dataset_follows_a_move_to_a_basis_sibling(
         reading = phase_rank_bind.same_reading
         monkeypatch.setattr(
             phase_rank_bind,
+            "same_reading",
+            lambda a, b: _DAC2A not in _datasets(tuple(b.sv_arc_facts or ())) and reading(a, b),
+        )
+        monkeypatch.setattr(
+            house_shapes,
             "same_reading",
             lambda a, b: _DAC2A not in _datasets(tuple(b.sv_arc_facts or ())) and reading(a, b),
         )
@@ -2741,7 +2773,7 @@ def test_a_decision_call_counts_only_once_its_request_is_sent(
     def client(**kwargs) -> httpx.AsyncClient:
         return real(transport=_Stalling(after_headers=after_headers), **kwargs)
 
-    monkeypatch.setattr(phase_rank_bind, "decide", gemini_decision.decide)
+    monkeypatch.setattr(house_moves, "decide", gemini_decision.decide)
     monkeypatch.setattr(gemini_decision.httpx, "AsyncClient", client)
     monkeypatch.setattr(gemini_decision, "_CLIENTS", gemini_decision.LoopLocal())
     monkeypatch.setattr(gemini_decision, "CEILING_S", 0.05)
@@ -2809,7 +2841,7 @@ def test_a_code_pinned_part_that_seats_no_menu_takes_the_house_rule(
     monkeypatch: pytest.MonkeyPatch, seat: SimpleNamespace, binder: str
 ) -> None:
     """A code-pinned part (`ResolveState.code_pinned`) that seats no menu takes the house
-    rule as any part does (`phase_rank_bind._house_shapes_without_election`): "ODA to
+    rule as any part does (`house_shapes._house_shapes_without_election`): "ODA to
     Kenya excluding the CRS" recalls the CRS flows, which it excludes, and DAC1's donor
     totals, which publish no recipient, so DAC2a's shape is derived, joins them and
     answers."""
@@ -2854,7 +2886,7 @@ def test_a_part_run_again_starts_from_the_state_the_first_run_started_from(
     # identity, which a copy changes. A set's repr follows its order, which a copy changes.
     starts: list[dict[str, tuple[object, str]]] = []
     real = phase_rank_bind._prune_and_rank
-    unread = {*phase_rank_bind._SHARED_FIELDS, "timing", "shapes_found", "var_usage"}
+    unread = {*house_policy_step._SHARED_FIELDS, "timing", "shapes_found", "var_usage"}
 
     async def recorded(state, **kwargs):
         values = {
@@ -2972,10 +3004,10 @@ def test_a_second_run_that_seats_no_menu_hands_on_its_lost_reads(
 
 def test_every_state_field_is_copied_or_shared() -> None:
     """Every field of `ResolveState` is one a snapshot copies whole
-    (`phase_rank_bind._COPIED_FIELDS`), one it shares (`_SHARED_FIELDS`), or the timings,
+    (`house_policy_step._COPIED_FIELDS`), one it shares (`_SHARED_FIELDS`), or the timings,
     and none is two of these. A field added to the state fails here until it is
     classified, so a run that starts again never shares a field it should have copied."""
-    copied, shared = phase_rank_bind._COPIED_FIELDS, phase_rank_bind._SHARED_FIELDS
+    copied, shared = house_policy_step._COPIED_FIELDS, house_policy_step._SHARED_FIELDS
     names = {f.name for f in dataclasses.fields(ResolveState)}
 
     assert copied | shared | {"timing"} == names

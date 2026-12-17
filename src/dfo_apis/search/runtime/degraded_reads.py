@@ -40,7 +40,7 @@ of a request whose record has a cut read (`response_cache_flow.CacheScope`,
 `carry` always hands it on.
 
 A model call that reads the request's words, the house move's questions over the query
-(`phase_rank_bind._judge_move`), notes the text it read with `note_words_read`
+(`house_moves._judge_move`), notes the text it read with `note_words_read`
 (`DegradedReads.words`). It leaves `degraded` and `storable` unchanged. The response cache
 compares each noted text with the text its layer-2 key contains
 (`response_cache_flow.CacheScope`), and stores nothing on layer 2 for a request that read a

@@ -380,7 +380,7 @@ def _simplify_merged_union(refs: list[GraphRef]) -> list[GraphRef]:
     """Drop each of `refs` that descends from another of them.
 
     A fold reads its members as a union, as the bind of one part reads codes a union
-    connective joins (`phase_rank_bind._combine_matches`): HIV/AIDS (13040) folded with
+    connective joins (`qualifier_admission._combine_matches`): HIV/AIDS (13040) folded with
     reproductive health (130) binds 130, since 130 already includes 13040. Codes that do not
     nest keep their values, so health (120) and HIV/AIDS (13040) stay a set.
     """

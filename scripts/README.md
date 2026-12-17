@@ -180,7 +180,7 @@ uv run --no-sync python scripts/measure_house_move_nouls.py gemini-report --out 
 
 Needs the Jev and Gemini keys and the dev graph settings, with `SEARCH_BINDER=jev` and `SEARCH_JEV_TRAFFIC_PCT=100`. A run appends to its file and skips the cases already in it, so `--limit` runs it in chunks.
 
-By hand, to measure the questions that decide the move (`phase_rank_bind._move_verdict`) against their labels on both routes.
+By hand, to measure the questions that decide the move (`house_moves._move_verdict`) against their labels on both routes.
 ## `measure_fold_rss.py`
 
 Measures the resident memory of groupby folds from a stored canonical frame against the bytes the byte ledger grants them (`pricing.stored_render_charge`): each fold alone, then two at once under reservations the ledger admits together. The frame keeps one group a row on its first axis. With `--groups G` its StatVars also carry a `crsFlow` code the groupby sums away, so the render writes about `G` groups; `--alone` skips the pair. `--variant facet` folds a frame with one group summed to an estimated total, `--variant absent` one whose fold refuses a missing member, and `--variant order` one whose rows leave grain order, which the fold of codes (`dfo_data_tools.materialise.output.groupby_codes.collapse_codes`) sums as the plain frame; a fold that ends otherwise stops the run. Prints one JSON line with each fold's rows, groups, grant and peak above idle, the pair's summed grant and joint peak, and the fold's share a row each peak implies, beside `ARROW_FOLD_BYTES_PER_ROW` and `ARROW_FOLD_BYTES_PER_GROUP`.

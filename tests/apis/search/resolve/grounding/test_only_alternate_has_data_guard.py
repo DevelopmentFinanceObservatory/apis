@@ -380,7 +380,9 @@ def test_the_house_policy_elects_the_subject_only_twin_with_data(caplog):
     """On a named place, the subject-only twin with data shares the elected flow's reading
     and the reply rates both alike, so the data-at-places policy elects it in the bind
     call. The part answers it as definite, and no elected shape lacked data."""
-    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase")
+    caplog.set_level(
+        logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.quantity_reads"
+    )
 
     result = _run_role_bearing_one_alt_scenario(
         aid_denominator="GrossDomesticProduction", rated=(0, 1)

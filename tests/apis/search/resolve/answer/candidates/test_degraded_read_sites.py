@@ -31,7 +31,7 @@ from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.resolve.answer.candidates import phase_place_materialise as materialise
 from dfo_apis.search.resolve.answer.candidates.build import nearest_real
 from dfo_apis.search.resolve.answer.reading import ElectionFacts
-from dfo_apis.search.resolve.election.rank_bind.phase import _stray_requirements
+from dfo_apis.search.resolve.election.rank_bind.house_moves import _stray_requirements
 from dfo_apis.search.resolve.facets import convertibility
 from dfo_apis.search.resolve.grounding import ground as grounding
 from dfo_apis.search.resolve.grounding import related_read

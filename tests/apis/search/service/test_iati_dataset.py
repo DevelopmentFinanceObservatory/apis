@@ -2088,7 +2088,7 @@ def test_oda_to_kenya_in_a_year_no_default_table_holds_moves_to_dac2a(
 ):
     """ "ODA to Kenya in 2026" elects the CRS as "ODA to Kenya" does, and neither the CRS
     nor DAC2a holds a 2026 series there, so the coverage cannot set DAC2a below the CRS
-    (`phase_rank_bind._beside_the_seat`) and the step after the election moves the part to
+    (`house_moves._beside_the_seat`) and the step after the election moves the part to
     DAC2a, the house rule's recipient table. The part finds no data in 2026, as "aid to
     Kenya in 2026" does, where the CRS would have fallen back to IATI's 2026 rows."""
     hits = [
@@ -2108,7 +2108,9 @@ def test_oda_to_kenya_in_a_year_no_default_table_holds_moves_to_dac2a(
     )
     llm = _DatedLLM("ODA", date=_IN_2026, entities=(_TO_KENYA,))
     graph = iati_graph("ODA", *members, DAC2A_NET_ODA, broadest, recalled=2)
-    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase")
+    caplog.set_level(
+        logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.quantity_reads"
+    )
 
     response = resolve("ODA to Kenya in 2026", llm, graph)
 

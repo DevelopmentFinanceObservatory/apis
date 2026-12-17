@@ -9,13 +9,17 @@ from typing import cast
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
+from dfo_apis.search.families.values import bound_values
 from dfo_apis.search.reading.interpretation import Interpretation
 from dfo_apis.search.resolve.election import source_choice
+from dfo_apis.search.resolve.election.rank_bind import house_moves, house_shapes, quantity_reads
 from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
-from dfo_apis.search.resolve.election.rank_bind.phase import (
+from dfo_apis.search.resolve.election.rank_bind.house_shapes import (
     _declined_terminal,
-    _phase_prune_and_rank,
     _refused_on_pinned,
+)
+from dfo_apis.search.resolve.election.rank_bind.phase import (
+    _phase_prune_and_rank,
 )
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts.pipeline import _un_pass_skip
@@ -441,15 +445,16 @@ class TestMenuSeatsWholeRoots:
                 ]
 
             monkeypatch.setattr(phase_rank_bind, "judge_pinned_parts", refusing_the_flow)
+            monkeypatch.setattr(house_moves, "judge_pinned_parts", refusing_the_flow)
         outside = [_shape("outside", score=0.9)] if scenario == "scoped" or excludes else []
         if scenario == "excluded-and-outranked":
             # An in-scope reading with a vocabulary of its own, which the excluded reading
             # beats in the five-tuple election.
             sector = SlotKeyDraft(axis="how", property_dcid="economicSector", label="sector")
             outside.append(dataclasses.replace(_shape("inside", score=0.7), slot_keys=(sector,)))
-            elect = phase_rank_bind.elect_five_tuple_family
+            elect = bound_values.elect_five_tuple_family
             monkeypatch.setattr(
-                phase_rank_bind,
+                quantity_reads,
                 "elect_five_tuple_family",
                 lambda shapes, phrases_read, **kwargs: [
                     s for s in elect(shapes, phrases_read, **kwargs) if s.shape_id != "inside"
@@ -461,6 +466,20 @@ class TestMenuSeatsWholeRoots:
             scope = part_scope(named=dataset) if scenario == "scoped" else None
             scope = scope or part_scope(excluded=[dataset])
             # The scope holds every shape but `outside`, and its exclusion is not idle.
+            monkeypatch.setattr(
+                house_shapes,
+                "_dataset_candidates",
+                lambda shapes, given: [
+                    s for s in shapes if given is None or s.shape_id != excluded_shape
+                ],
+            )
+            monkeypatch.setattr(
+                house_moves,
+                "_dataset_candidates",
+                lambda shapes, given: [
+                    s for s in shapes if given is None or s.shape_id != excluded_shape
+                ],
+            )
             monkeypatch.setattr(
                 phase_rank_bind,
                 "_dataset_candidates",
@@ -613,6 +632,16 @@ class TestMenuSeatsWholeRoots:
         assert scope is not None
         scope = dataclasses.replace(scope, allowed=scope.allowed | {un_source})
         monkeypatch.setattr(
+            house_shapes,
+            "_dataset_candidates",
+            lambda found, given: [s for s in found if given is None or s.shape_id not in excluded],
+        )
+        monkeypatch.setattr(
+            house_moves,
+            "_dataset_candidates",
+            lambda found, given: [s for s in found if given is None or s.shape_id not in excluded],
+        )
+        monkeypatch.setattr(
             phase_rank_bind,
             "_dataset_candidates",
             lambda found, given: [s for s in found if given is None or s.shape_id not in excluded],
@@ -661,6 +690,16 @@ def test_an_exclusion_publishing_only_shapes_below_the_floor_removes_nothing(
     dataset = next(iter(get_index().datasets))
     scope = part_scope(excluded=[dataset])
     assert scope is not None
+    monkeypatch.setattr(
+        house_shapes,
+        "_dataset_candidates",
+        lambda found, given: [s for s in found if s.shape_id != "noise"],
+    )
+    monkeypatch.setattr(
+        house_moves,
+        "_dataset_candidates",
+        lambda found, given: [s for s in found if s.shape_id != "noise"],
+    )
     monkeypatch.setattr(
         phase_rank_bind,
         "_dataset_candidates",
@@ -875,7 +914,7 @@ class TestRankKeyOrder:
     """The ranked-shape sort key breaks score ties by breadth."""
 
     def test_the_broader_shape_sorts_first_on_a_score_tie(self):
-        from dfo_apis.search.resolve.election.rank_bind.phase import _rank_key
+        from dfo_apis.search.resolve.election.rank_bind.quantity_reads import _rank_key
 
         broad = _shape("broad", score=0.74, pop_type="FinancialObligation", meas_prop="amount")
         narrow = _shape("narrow", score=0.74, pop_type="FinancialObligation", meas_prop="amount")
@@ -898,7 +937,7 @@ class TestRankKeyOrder:
     ):
         """Two readings of one sentence: the one with data in more countries leads on an
         exact tie, and a higher score still leads whatever its breadth."""
-        from dfo_apis.search.resolve.election.rank_bind.phase import _rank_key
+        from dfo_apis.search.resolve.election.rank_bind.quantity_reads import _rank_key
 
         bind_catalogue(
             restrictive_catalogue(

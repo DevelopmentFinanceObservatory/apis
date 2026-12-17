@@ -1,6 +1,6 @@
 """An answer refuses ``qualifier_not_bound`` on a code term its shape leaves unread that
 another family of its five-tuple and role class records, naming the dataset that records it
-(`phase_rank_bind._rival_held_qualifiers`).
+(`qualifier_admission._rival_held_qualifiers`).
 
 The index and graph are those of `test_recall_reading_families`: CRS health and agriculture
 rows beside ONE's climate finance rows on the FinancialFlow amount, DAC1 ODA commitments

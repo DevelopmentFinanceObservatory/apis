@@ -80,13 +80,19 @@ from dfo_apis.search.resolve.election.phase_intake import (
     _phase_resolve_places,
     un_pool_shapes,
 )
+from dfo_apis.search.resolve.election.rank_bind.house_shapes import (
+    exclusion_records,
+)
 from dfo_apis.search.resolve.election.rank_bind.phase import (
-    _admitted_qualifier_phrases,
     _phase_bind,
     _phase_prune_and_rank,
-    drop_quantity_read,
-    exclusion_records,
+)
+from dfo_apis.search.resolve.election.rank_bind.qualifier_admission import (
+    _admitted_qualifier_phrases,
     question_noted_words,
+)
+from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
+    drop_quantity_read,
     start_quantity_read,
 )
 from dfo_apis.search.resolve.election.requirements import (
@@ -812,7 +818,7 @@ def _excluded_from_the_place(result: RegionResult, state: ResolveState) -> Regio
     of the places and the scoped read did not find any elected member with data at any of them
     (`withheld.elected_series`), the exclusions removed it. The part refuses
     ``qualifier_not_bound`` naming the excluded sources, which marks the scope as settling
-    the answer (`phase_rank_bind.exclusion_records`), so the UN pass does not run. A shape
+    the answer (`house_shapes.exclusion_records`), so the UN pass does not run. A shape
     the probe did not cover keeps `result`."""
     scope = state.scope
     series = elected_series(result)
@@ -1654,7 +1660,7 @@ def _stating_idle_exclusions(result: RegionResult, state: ResolveState) -> Regio
 def _stating_noted_words(result: RegionResult, state: ResolveState) -> RegionResult:
     """`result`, the outcome of the pass `state` resolved, stating the note each dataset a
     reading of it is served from declares on the words of the part some declared dataset
-    notes (`phase_rank_bind.question_noted_words`, `asked.noted_warnings`): a definite
+    notes (`qualifier_admission.question_noted_words`, `asked.noted_warnings`): a definite
     answer's unscoped, each note once however many of its specs are served from a dataset
     declaring it, and each reading's of a candidates part under its spec_id, so a reading
     served from a dataset noting none of the words states none. The words and the
@@ -1963,7 +1969,7 @@ _PHASES: tuple[Callable[[ResolveState], Awaitable[RegionResult | None]], ...] = 
 )
 
 # The phases that run before the first binder call, `_phase_prune_and_rank`'s quantity read
-# (`phase_rank_bind._read_stated_quantity`). A terminal one of them returns is decided by
+# (`quantity_reads._read_stated_quantity`). A terminal one of them returns is decided by
 # reads alone (`RegionResult.binder_awaited`). The early quantity read a Jev binder sends
 # before recall (`start_quantity_read`) decides nothing until that phase takes its answer.
 _BINDER_FREE_PHASES = frozenset(

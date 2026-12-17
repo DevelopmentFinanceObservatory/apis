@@ -577,7 +577,7 @@ def bind_named_member_values(
     lowercased with only their alphanumeric characters. A slot bound to a set that every
     served member satisfies narrows nothing and reads as open (`_without_spanning_sets`),
     so the named member's value replaces the set. A slot of `operation_slots`, one an
-    operation ranks or breaks down over (`phase_rank_bind.operation_slot_phrases`), is the
+    operation ranks or breaks down over (`house_shapes.operation_slot_phrases`), is the
     reader's breakdown and never binds here, whether it arrives unbound or as a set.
 
     The variable phrase is extraction's reading of the request and can reorder its words:

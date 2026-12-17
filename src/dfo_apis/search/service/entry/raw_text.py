@@ -56,6 +56,7 @@ from dfo_apis.search.reading.matches.qualifier_lookup import (
 )
 from dfo_apis.search.reading.matches.qualifier_match import (
     CodedQualifier,
+    holds_words,
     recall_text,
 )
 from dfo_apis.search.reading.matches.source_scan import (
@@ -120,7 +121,7 @@ from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.render.parts.no_data import alternate_preserves_bound_role
 from dfo_apis.search.resolve.answer.composite_answer import ComponentReads
-from dfo_apis.search.resolve.election.rank_bind.phase import holds_words, names_value
+from dfo_apis.search.resolve.election.rank_bind.query_records import names_value
 from dfo_apis.search.resolve.election.source_choice import (
     ContestedOrganisation,
     organisation_exclusion_warning,
@@ -1442,7 +1443,7 @@ def _exclusion_fact(stretch: LeftOut) -> DepartureFact:
 
 
 def _binds_value_named(phrase: str, spec: Spec) -> bool:
-    """Whether `spec` binds a value `phrase` names (`phase_rank_bind.names_value`):
+    """Whether `spec` binds a value `phrase` names (`query_records.names_value`):
     "bilateral" names DAC1 "bilateral ODA" and IDS creditor type "Bilateral", and no name
     of DAC2a "official development assistance". "concessional" names no "official
     non-concessional flow"."""

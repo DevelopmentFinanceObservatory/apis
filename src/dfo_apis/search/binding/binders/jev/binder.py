@@ -352,7 +352,7 @@ class JevBinder:
         deadline: float | None = None,
     ) -> tuple[dict[str, float], JevCall]:
         """Jev's yes probabilities for `questions` (nouls only) over `state`, plus the call
-        record. The house move uses this method (`phase_rank_bind._judge_move`). The call takes `Settings.jev_ceiling_s`, or the
+        record. The house move uses this method (`house_moves._judge_move`). The call takes `Settings.jev_ceiling_s`, or the
         time left before `deadline` (`time.monotonic`) where that is less
         (`deadline.call_ceiling`). A call that shorter ceiling cuts with a request sent
         without waiting for its slot fails as ``deadline_cut``, which the binder's breaker

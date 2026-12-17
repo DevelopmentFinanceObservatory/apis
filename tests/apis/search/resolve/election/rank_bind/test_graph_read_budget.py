@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from dfo_apis.search.resolve.election.rank_bind.phase import _read_denominators
+from dfo_apis.search.resolve.election.rank_bind.quantity_reads import _read_denominators
 from dfo_apis.search.retrieval.clients.materialise_bridge import observation_facets_via_materialise
 from dfo_apis.search.runtime.degraded_reads import (
     ReadBudget,
@@ -57,7 +57,7 @@ def test_optional_denominator_cut_disallows_cache_even_if_no_denominator_is_sele
     with (
         recording_degraded_reads() as lost,
         patch(
-            "dfo_apis.search.resolve.election.rank_bind.phase.read_denominators",
+            "dfo_apis.search.resolve.election.rank_bind.quantity_reads.read_denominators",
             side_effect=failure,
         ),
     ):

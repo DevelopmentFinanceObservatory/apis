@@ -253,22 +253,22 @@ def _unknown_memory_limit(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _offline_decision_model(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
-    """Answer the house move's questions on the Gemini route (`phase_rank_bind.decide`) at
+    """Answer the house move's questions on the Gemini route (`house_moves.decide`) at
     0.1 each in every offline test: no split and no narrowing, so the move to the house
-    rule's dataset stands (`phase_rank_bind._move_verdict`). A test reading the answers
+    rule's dataset stands (`house_moves._move_verdict`). A test reading the answers
     patches `decide` itself; tests marked `live` ask the Decisions API."""
     if request.node.get_closest_marker("live"):
         return
     try:
         from dfo_apis.search.binding.binders.gemini.decision import DecisionAnswers
-        from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
+        from dfo_apis.search.resolve.election.rank_bind import house_moves
     except ImportError:
         return
 
     async def decide(state, questions, *, settings, deadline=None) -> DecisionAnswers:
         return DecisionAnswers(nouls=dict.fromkeys(questions, 0.1), input_tokens=0, ms=0)
 
-    monkeypatch.setattr(phase_rank_bind, "decide", decide)
+    monkeypatch.setattr(house_moves, "decide", decide)
 
 
 @pytest.fixture(autouse=True)

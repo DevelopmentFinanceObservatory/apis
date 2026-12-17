@@ -252,7 +252,7 @@ type MeasureFamily = tuple[MeasurePartition | None, tuple[MeasurePartition, ...]
 @dataclass(frozen=True, slots=True, kw_only=True)
 class BindingElsewhere:
     """The shapes another shape's candidate menu reads as bound elsewhere (`found`,
-    `phase_rank_bind._binding_elsewhere`), beside every input they were built from: the
+    `house_shapes._binding_elsewhere`), beside every input they were built from: the
     recalled shapes, the source scope, the part's pinned matches and its operations."""
 
     shapes: tuple[ShapeDraft, ...]
@@ -581,7 +581,7 @@ class ValueRule:
     """The values a run of the request's words names by its graph label, as (property,
     value) pairs, and the code systems of the code terms the words overlap ("primary
     education" is the text of CRS purpose 11220). An answer applies the run as
-    `phase_rank_bind.judge_value_requirements` decides, and an answer whose shape declares a system in `code_systems` leaves the words to its code readers."""
+    `query_records.judge_value_requirements` decides, and an answer whose shape declares a system in `code_systems` leaves the words to its code readers."""
 
     values: frozenset[tuple[str, str]]
     code_systems: frozenset[str] = frozenset()
@@ -915,7 +915,7 @@ class SlotDefaultDisclosure:
     `slot_defaulted` warnings, the normalised dropped phrases it answers, whose
     entry-level warning those replace, and the broad reading it is, if any
     (`bind_repair.apply_broad_readings`), whose broader value applies the words of its
-    narrow one (`phase_rank_bind.judge_value_requirements`), and whether a `when_named`
+    narrow one (`query_records.judge_value_requirements`), and whether a `when_named`
     word the question states fired it (`bind_repair.FiredDefault.trigger`)."""
 
     warnings: tuple[Warning, ...] = ()
@@ -1083,7 +1083,7 @@ class ResolveState:
     # against its shape, then warnings combine admission across regions.
     dropped_qualifier_phrases: list[str] = field(default_factory=list)
     # This leg's admitted operations. One over `category` opens the slots it names on
-    # the elected shape (`phase_rank_bind._open_operation_slots`).
+    # the elected shape (`query_records._open_operation_slots`).
     operations: tuple[Operation, ...] = ()
     # The filter that removed sources, publisher code and scope phrases from `variable`
     # (`fanout.measure_text`). Apply the same filter to the `share_of` phrase
@@ -1122,8 +1122,8 @@ class ResolveState:
     # The character ranges of the variable phrase that name a party the part binds by a name
     # Search reads it by ("US" in "total US ODA" beside the provider United States), set once at
     # intake (`party_aliases.bound_party_spans`). The coverage rule and the nomination of
-    # unread words (`phase_rank_bind._free_readers`) and the candidate menu
-    # (`phase_rank_bind._candidate_menus`) count these ranges as read, and no other copy of
+    # unread words (`menus._free_readers`) and the candidate menu
+    # (`menus._candidate_menus`) count these ranges as read, and no other copy of
     # their words. The phrase a model reads is unchanged.
     party_alias_spans: tuple[tuple[int, int], ...] = ()
     variable_index: int
@@ -1170,7 +1170,7 @@ class ResolveState:
 
     # What the part asks (`frame.Frame`): its door-time fields from construction, completed
     # with what the offered readings' vocabularies read in its words once the part seats a
-    # reading or refuses on a source exclusion (`phase_rank_bind._hold_offer`), or with the
+    # reading or refuses on a source exclusion (`quantity_reads._hold_offer`), or with the
     # refused readings' when it offers none (`phase_rank_bind._refused_menu`).
     frame: Frame = field(init=False)
 
@@ -1281,7 +1281,7 @@ class ResolveState:
     # All confirmed shapes, before eligibility and ranking filters.
     shapes_found: list[ShapeDraft] = field(default_factory=list)
     # Whether a role-bearing eligible shape outranks the subject-only ones
-    # (`phase_rank_bind._role_bearing_outranks`), set by `_phase_prune_and_rank`.
+    # (`quantity_reads._role_bearing_outranks`), set by `_phase_prune_and_rank`.
     role_bearing_outranks: bool = False
     # The normalisation this leg names, read from its variable and its sidecar qualifier
     # phrases (`quantity.quantity_requirement`), with the form the quantity read states
@@ -1292,16 +1292,16 @@ class ResolveState:
     # and its whole, so the leg reads as the share's numerator measure:
     # `quantity_requirement` drops the forms computed by the share from the variable's requirements
     # (`quantity.share_numerator_requirement`), and the quantity read's share, rate and base
-    # are ignored (`phase_rank_bind._read_quantity_answer`).
+    # are ignored (`quantity_reads._read_quantity_answer`).
     share_spans_variable: bool = field(init=False)
     # The kind and name of each `StatVar` denominator the shapes admitted on their measure
     # and roles divide by, read in one batch before the form rule
-    # (`phase_rank_bind._read_denominators`). The quantity read lists them
+    # (`quantity_reads._read_denominators`). The quantity read lists them
     # (`quantity_read.read_stated_quantity`).
     denominator_reads: dict[str, DenominatorRead] = field(default_factory=dict)
     # The error a failed denominator read raised on a leg that named no form, stored so the
     # read fails the part once the quantity read states a form or names a denominator
-    # (`phase_rank_bind._read_quantity_answer`). `None` when the read succeeded.
+    # (`quantity_reads._read_quantity_answer`). `None` when the read succeeded.
     denominator_read_failure: GraphInfraError | None = None
     # The kinds of those denominators, stored once the requirement names a form, from the
     # leg's phrases or the form the quantity read states. Admissibility, materialise and
@@ -1317,10 +1317,10 @@ class ResolveState:
     # Every name of declared measures the variable contains, partition labels and the quoted base
     # included (`qualifier_match.declared_measures_named`), read once per part by
     # `phase_rank_bind._phase_prune_and_rank`. `named_measures` and the coverage of code terms
-    # by a measure name (`phase_rank_bind._measure_named_ranges`) read it.
+    # by a measure name (`qualifier_admission._measure_named_ranges`) read it.
     declared_names: tuple[NamedMeasure, ...] = ()
     # The measure nouns named outside its places and quoted base,
-    # which admissibility rule 4 judges each shape on (`phase_rank_bind._named_measure_nouns`).
+    # which admissibility rule 4 judges each shape on (`quantity_reads._named_measure_nouns`).
     named_measures: tuple[NamedMeasure, ...] = ()
     # Rule 4's verdict on each of `named_measures` for each admissible shape it judged, by
     # shape id (`admissibility.rule_four_verdicts`), which the `bind_decision` line logs.
@@ -1343,7 +1343,7 @@ class ResolveState:
     # How many shapes were in the binder's menu, set once before the bind
     # (`phase_rank_bind._phase_bind`). Every `capped_shapes` index from it on is a shape the
     # binder read no word on: a basis sibling or the house rule's dataset's derived shape
-    # the election moved to (`phase_rank_bind._take_seat`), or a declined reading standing
+    # the election moved to (`house_moves._take_seat`), or a declined reading standing
     # in (`phase_rank_bind._stand_in_declined`). None before the bind runs.
     bind_menu_size: int | None = None
     # Every reading of the part, admitted or refused, with the admissible ones the bind
@@ -1383,7 +1383,7 @@ class ResolveState:
     variable_matched_qualifier_phrases: frozenset[str] = frozenset()
     # The provenances the part may answer from, compiled from its source mentions
     # (`dfo_apis.search.scope.sources`), or `None` when it names and excludes none. Shape
-    # candidacy (`phase_rank_bind._dataset_candidates`) and every election read it, and the
+    # candidacy (`house_shapes._dataset_candidates`) and every election read it, and the
     # read applies it through the bound catalogue (`pipeline.resolve_variable`).
     scope: SourceScope | None = None
     # The request's catalogue before the part's reads narrow it to `scope`, which a composite
@@ -1396,7 +1396,7 @@ class ResolveState:
     # names no code.
     source_code: SeriesCodeMembers | None = None
     # Whether the part skips the stated quantity read and may bind on its publisher code alone,
-    # decided once before the quantity read (`phase_rank_bind._pins_on_code`): its variable
+    # decided once before the quantity read (`query_records._pins_on_code`): its variable
     # text writes only the code, one shape is admissible and it drops no qualifier phrase.
     # The bind then calls no model when its request leaves the model nothing to decide
     # (`binders.code_pinned.binds_on_code`).
@@ -1408,10 +1408,10 @@ class ResolveState:
     # names a source, and for one that only excludes a reading the menu would have offered
     # without the exclusion and does not offer with it
     # (`phase_rank_bind._phase_prune_and_rank`). A part left with no reading it accepts
-    # refuses naming its sources only then (`phase_rank_bind._declined_terminal`).
+    # refuses naming its sources only then (`house_shapes._declined_terminal`).
     scope_removed_readings: bool = False
     # Whether the part, which only excludes sources, refused `qualifier_not_bound` on its
-    # exclusion (`phase_rank_bind.exclusion_records`, the one place that sets it): the
+    # exclusion (`house_shapes.exclusion_records`, the one place that sets it): the
     # exclusion did not leave any reading that seats, the model declined what it left, or the scoped
     # read found the elected reading's data excluded at the places. Our catalogue has the
     # measure and the part left its publishers out, so the UN pass, which fills gaps in our
@@ -1480,7 +1480,7 @@ class ResolveState:
     # Qualifiers admitted against the capped shapes, then narrowed to the elected shape.
     admitted_qualifiers: tuple[QualifierMatch, ...] = ()
     # The codes the bind model chose for the elected shape from a phrase's candidate menu
-    # that read that phrase, each located at it (`phase_rank_bind._menu_choices`). Vetting
+    # that read that phrase, each located at it (`menus._menu_choices`). Vetting
     # sets them.
     menu_choices: tuple[QualifierMatch, ...] = ()
     # Bind assigns this before any reader. `cast(None)` avoids an invalid sentinel or Optional checks.
@@ -1514,7 +1514,7 @@ class ResolveState:
     bindings: list[SlotBindingDraft] = field(default_factory=list)
     # One requirement per value the bind drafted on a property the elected shape has no
     # slot for, judged as a value the request names and named by its label
-    # (`phase_rank_bind._stray_requirements`). The drafts leave the bind output, bind
+    # (`house_moves._stray_requirements`). The drafts leave the bind output, bind
     # records these in the ledger, and `_resolve_query_qualifiers` records the terms of
     # those that refuse. A part whose answer leaves one a recorded term supports unapplied
     # refuses `qualifier_not_bound` naming it, and a `qualifier_not_bound` refusal of
@@ -1545,7 +1545,7 @@ class ResolveState:
     # `related_read`. The pass waits for them all before it returns (`pipeline._run_phases`).
     related_reads: list[RelatedRead] = field(default_factory=list)
     # Properties whose admitted qualifier matches bound the slot
-    # (`phase_rank_bind._force_qualifier_bindings`). `build_spec` marks their provenance.
+    # (`qualifier_admission._force_qualifier_bindings`). `build_spec` marks their provenance.
     text_recognized_properties: frozenset[str] = frozenset()
     # The text-recognised properties a sector concept the text named bound to its declared
     # grouping (`vetted_reply._bind_query_codes`). `build_spec` marks their provenance
@@ -1562,7 +1562,7 @@ class ResolveState:
     query_qualifiers: list[ResolvedQualifier] = field(default_factory=list)
     # Under `SearchSettings.qualifier_coverage="log"`, the terms the elected answer would
     # refuse on in refuse mode, and each word of the variable with the reader that reads
-    # it (`phase_rank_bind._coverage_reading`), which the pass logs once it ends
+    # it (`query_records._coverage_reading`), which the pass logs once it ends
     # (`phase_election.log_would_refuse`). Empty in refuse mode.
     would_refuse: tuple[ResolvedQualifier, ...] = ()
     word_verdicts: tuple[tuple[str, str], ...] = ()

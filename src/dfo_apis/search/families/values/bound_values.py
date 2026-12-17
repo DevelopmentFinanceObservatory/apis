@@ -1053,7 +1053,7 @@ def elect_five_tuple_family(
        ODA" as one aid type, and nothing beside a rival the index does not include, whose
        variables can name in words what no phrase explicitly records: a debt variable by bilateral
        creditors compares with the CRS as it does without the word. `noted_words` gives
-       the query words a family's datasets note (`phase_rank_bind.dataset_noted_words`).
+       the query words a family's datasets note (`quantity_reads.dataset_noted_words`).
        The family reads them beside a rival only where it reads a phrase of its codes
        that the rival does not read. "Climate ODA from Germany to Kenya" reads "climate"
        on the climate table and not on the CRS, so the table's noted "ODA" reads there

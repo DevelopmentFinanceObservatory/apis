@@ -39,7 +39,7 @@ from dfo_apis.search.resolve.election.alternate_guard import (
     query_pins,
     shape_measure_class,
 )
-from dfo_apis.search.resolve.election.rank_bind.phase import judge_value_requirements
+from dfo_apis.search.resolve.election.rank_bind.query_records import judge_value_requirements
 from dfo_apis.search.resolve.election.requirements import judge, meets_stray_values
 from dfo_apis.search.resolve.grounding.state import Requirement, ValueRule, unapplied_departure
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable

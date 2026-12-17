@@ -16,11 +16,11 @@ at the first that refuses it, so a shape refused on a pinned part passed every o
    "ODA per capita from Norway" (``role_incompatible``. `place_roles.lacks_query_axis`).
 3. form: every normalisation form the question names must be honoured, a form a wording
    pattern names or, where none does, the one the quantity read's model states
-   (`phase_rank_bind._read_stated_quantity`; `quantity.serves_every_form`;
+   (`quantity_reads._read_stated_quantity`; `quantity.serves_every_form`;
    ``denominator_not_available``, pinned part `form`);
 4. named measure: a name of measure nouns in the question, by a label, an
    `also_called` name or a declared acronym of one (`CodeIndex.variable_aliases`, so "GNI
-   per capita" names gross national income) (`phase_rank_bind._named_measure_nouns`),
+   per capita" names gross national income) (`quantity_reads._named_measure_nouns`),
    refuses a shape whose verdict on it is ``contradicts`` (`rule_four_verdicts`) with
    ``variable_not_resolved``: a noun of the shape's population type
    keys on a constraint property every member includes another value on, one neither an
@@ -34,7 +34,7 @@ at the first that refuses it, so a shape refused on a pinned part passed every o
 5. pinned codes: a code the question names on a property in the shape's slots must be
    one included in the shape's family (``qualifier_not_bound``, pinned part `pinned_code`). A
    part naming a source binds first, and its code check runs once the bindings are final
-   (`phase_rank_bind._unavailable_qualifiers`), so the refusal flags the elected identity.
+   (`qualifier_admission._unavailable_qualifiers`), so the refusal flags the elected identity.
 
 The steps around the rules run in a fixed order too: measure and roles. The quantity read.
 the form rule. Named measures. Pinned codes. The refusals written to the part's interpretations.

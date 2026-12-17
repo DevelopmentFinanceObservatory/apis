@@ -3,7 +3,7 @@
 The house move after the election asks, of each slot P the elected shape keys by and the
 house rule's dataset's shape lacks, whether the query splits or narrows the measure by P
 (`jev_request.move_questions`), and the answers decide the move
-(`phase_rank_bind._move_verdict`). This script measures them on the labelled cases in
+(`house_moves._move_verdict`). This script measures them on the labelled cases in
 ``tests/fixtures/house_move_labels.yaml``.
 
 Subcommands:
@@ -105,6 +105,7 @@ def _install_spies(arm: str) -> None:
     """Patch the engine to record into `_record`. Every patch records and calls through."""
     from dfo_apis.search.binding.binders.jev import binder as jev_module
     from dfo_apis.search.resolve.election import phase_intake
+    from dfo_apis.search.resolve.election.rank_bind import house_moves, house_shapes
     from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
 
     derive = phase_intake._derive_pool
@@ -116,8 +117,8 @@ def _install_spies(arm: str) -> None:
         return await derive(state, pool, timings=timings)
 
     _patch(phase_intake, "_derive_pool", derive_pool)
-    if hasattr(phase_rank_bind, "_derive_pool"):
-        _patch(phase_rank_bind, "_derive_pool", derive_pool)
+    if hasattr(house_shapes, "_derive_pool"):
+        _patch(house_shapes, "_derive_pool", derive_pool)
 
     elect = jev_module.JevBinder.elect
 
@@ -174,7 +175,7 @@ def _install_spies(arm: str) -> None:
 
     _patch(phase_rank_bind, "_house_dataset_step", recorded_seat)
 
-    no_election = phase_rank_bind._house_shapes_without_election
+    no_election = house_shapes._house_shapes_without_election
 
     async def recorded_no_election(*args, **kwargs):
         token = _in_seat.set(True)
@@ -187,6 +188,7 @@ def _install_spies(arm: str) -> None:
 
     if arm == "plain":
         _patch(phase_rank_bind, "_house_move_slots", lambda pick, added: ())
+        _patch(house_moves, "_house_move_slots", lambda pick, added: ())
 
 
 class _SeatLines(logging.Handler):
@@ -252,7 +254,7 @@ def run(args: argparse.Namespace) -> None:
         _patch(config, "SETTINGS", config.settings().model_copy(update=update))
     _install_spies(args.arm)
     handler = _SeatLines(level=logging.INFO)
-    logger = logging.getLogger("dfo_apis.search.resolve.election.rank_bind.phase")
+    logger = logging.getLogger("dfo_apis.search.resolve.election.rank_bind.quantity_reads")
     logger.setLevel(logging.INFO)
     logger.addHandler(handler)
 

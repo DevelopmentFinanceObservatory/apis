@@ -439,7 +439,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
 # reads the same way. DAC1, DAC2a and DAC2b read a missing row as unknown, the reading for a table
 # with no zero-row evidence. A question answers from the imputed table only when it names the
 # table, or names or ranks a breakdown such as a sector that no other table of its measure
-# offers, so DAC2a's imputed multilateral line answers the rest (`phase_rank_bind._without_unasked_opt_in`).
+# offers, so DAC2a's imputed multilateral line answers the rest (`house_shapes._without_unasked_opt_in`).
 # Of two tables that can serve one family, the lower rank serves it. DAC1, DAC2a and DAC2b
 # share the CRS five-tuples under their codes (`dac1AidType`, `dac2aAidType`,
 # `dac2bAidType`), and DAC2a's one `attributedAmount` row declares fewer properties than the

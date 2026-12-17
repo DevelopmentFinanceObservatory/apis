@@ -264,7 +264,7 @@ _STANDARD_FIRST = [
     "node_labels_batch",
     *["node_arcs_many"] * 3,
     # The menu's StatVar denominators, read for bind's list and the quantity gate
-    # (`phase_rank_bind._read_denominators`).
+    # (`quantity_reads._read_denominators`).
     "node_arcs_batch",
     "node_labels_batch",
     "default_facet_policies",

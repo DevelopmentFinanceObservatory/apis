@@ -413,7 +413,7 @@ class DatasetDeclaration:
     `label` is the name a sentence uses for the dataset. Its words must describe
     every row the table serves: a phrase the bind model leaves unplaced reads as
     applied when each of its words occurs in the answering table's label
-    (`dfo_apis.search.resolve.election.rank_bind.phase._names_answering_dataset`), so a label
+    (`dfo_apis.search.resolve.election.rank_bind.qualifier_admission._names_answering_dataset`), so a label
     word true of only some rows would drop that qualifier with no refusal.
     `description` says in one plain sentence what the table measures. The bind
     menu's source slot shows it beside the label (`dfo_apis.search.binding.bind`). `opt_in`

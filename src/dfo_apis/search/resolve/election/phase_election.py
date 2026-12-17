@@ -53,24 +53,32 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierMatch,
 )
 from dfo_apis.search.reading.words.written_phrase import written_phrase
-from dfo_apis.search.resolve.election.rank_bind.phase import (
+from dfo_apis.search.resolve.election.rank_bind.house_policy_step import (
     _asked_breakdown_properties,
+    _slot_properties,
+)
+from dfo_apis.search.resolve.election.rank_bind.house_shapes import (
     _bound_code_records,
+    _unread_qualifier_phrases,
+    operation_slot_phrases,
+)
+from dfo_apis.search.resolve.election.rank_bind.menus import (
+    served_member_names,
+    value_requirements,
+)
+from dfo_apis.search.resolve.election.rank_bind.qualifier_admission import (
+    _log_admitted_qualifiers,
+    _withheld_qualifiers,
+)
+from dfo_apis.search.resolve.election.rank_bind.query_records import (
     _coverage_reading,
     _coverage_records,
     _coverage_terms,
-    _log_admitted_qualifiers,
     _query_records,
     _resolve_query_qualifiers,
     _selected_members,
-    _slot_properties,
     _unrated_words,
-    _unread_qualifier_phrases,
-    _withheld_qualifiers,
     judge_value_requirements,
-    operation_slot_phrases,
-    served_member_names,
-    value_requirements,
 )
 from dfo_apis.search.resolve.election.requirements import (
     record_coverage,
@@ -709,7 +717,7 @@ async def judge_coverage(state: ResolveState) -> None:
     (`value_requirements`) in refuse mode, and in log mode the elected answer's unmet ones
     are kept by the same rule (`judge_value_requirements`). Each value the bind drafted on
     a slot the elected shape lacks is a requirement judged by the same rule, which bind
-    recorded (`phase_rank_bind._stray_requirements`), so its query record adds none. Every
+    recorded (`house_moves._stray_requirements`), so its query record adds none. Every
     requirement departs only if the final answer leaves it unapplied
     (`requirements.with_requirement_departures`). Each candidate the part offers beside or
     in place of the elected answer is judged by the same rule on its read
@@ -830,7 +838,7 @@ async def _rated_words(state: ResolveState, answer: ResolveState) -> dict[str, f
     from the shape's label (`stated_words_read.serves_beyond_label`), so a word one of them
     does not state reads as narrower than the answer. Where a served member has no name,
     the request names none and the bind's rating on the label stands, as the coverage rule
-    then reads the named members' words (`phase_rank_bind._member_measure_words`). If the
+    then reads the named members' words (`menus._member_measure_words`). If the
     read serves exactly the member the shape's label names under the final bindings,
     omit its name from the binder request (`_serves_the_labelled_series`)."""
     words = _unrated_words(answer)
@@ -880,7 +888,7 @@ async def _rated_words(state: ResolveState, answer: ResolveState) -> dict[str, f
 
 def _serves_the_labelled_series(answer: ResolveState, served: Mapping[str, str | None]) -> bool:
     """Whether `served` (`served_member_names`) is the sole member of `answer`'s elected
-    shape under the final bindings (`phase_rank_bind._selected_members`). The shape's label
+    shape under the final bindings (`query_records._selected_members`). The shape's label
     may give more context than that member's name: "net disbursements (interest received on
     OOF and export credits, non-grant (DAC type of finance))" labels the variable named
     "Interest received on OOF and export credits (net disbursements)". If the bindings allow
@@ -1195,7 +1203,7 @@ def _part_basis(
     the shape the flow axes it asks about (`Frame.asked_directions`, a place named without
     a direction on the axis read for it, `ResolveState.undirected_axis`), the codes vetting
     admitted on it (`admitted_qualifiers`) and the code systems it asks of `shape` as a
-    breakdown (`phase_rank_bind._asked_breakdown_properties`) give it, its window and the
+    breakdown (`house_policy_step._asked_breakdown_properties`) give it, its window and the
     datasets `shape` is answered from (`scope.basis.applicable_convention`), or from its
     explicit or included measure-basis entry when `shape` measures the basis the entry asks
     for, else from the convention alone. The house policies' context reads the part so too

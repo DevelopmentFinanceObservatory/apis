@@ -29,10 +29,14 @@ from dfo_apis.search.reading.model_reads.extract import (
     extract,
 )
 from dfo_apis.search.resolve.election.phase_election import _phase_settle
-from dfo_apis.search.resolve.election.rank_bind.phase import (
+from dfo_apis.search.resolve.election.rank_bind.house_policy_step import (
     _admit_qualifier_matches,
+)
+from dfo_apis.search.resolve.election.rank_bind.qualifier_admission import (
     _admit_qualifier_ties,
     _force_qualifier_bindings,
+)
+from dfo_apis.search.resolve.election.rank_bind.query_records import (
     _resolve_query_qualifiers,
 )
 from dfo_apis.search.resolve.grounding.state import ResolveState, shape_vocabulary

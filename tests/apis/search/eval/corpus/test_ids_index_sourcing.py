@@ -52,7 +52,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
-from dfo_apis.search.resolve.election.rank_bind.phase import _rank_key
+from dfo_apis.search.resolve.election.rank_bind.quantity_reads import _rank_key
 from dfo_apis.search.resolve.options import population as options_population_module
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit

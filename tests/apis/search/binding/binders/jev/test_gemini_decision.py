@@ -152,7 +152,7 @@ def test_a_call_that_does_not_answer_every_question_raises(
 ) -> None:
     """An error status or a reply missing a question raises a `DecisionFailure` naming the
     error behind it, so the part answers nothing to the move questions
-    (`phase_rank_bind._judge_move`)."""
+    (`house_moves._judge_move`)."""
     _install(monkeypatch, lambda _request: response)
 
     with pytest.raises(DecisionFailure) as raised:
@@ -224,7 +224,7 @@ def test_a_reply_stating_no_input_tokens_counts_none(
 ) -> None:
     """A reply that states no ``total_input_tokens`` answers every question and reads its
     tokens and cost as None, so the part counts the call under ``uncounted_calls``
-    (`phase_rank_bind._MoveJudgement.usage`)."""
+    (`house_moves._MoveJudgement.usage`)."""
     answers = {qid.replace("|", "-"): {"noul": 0.1} for qid in _QUESTIONS}
     _install(monkeypatch, lambda _request: httpx.Response(200, json={"answers": answers, **usage}))
 

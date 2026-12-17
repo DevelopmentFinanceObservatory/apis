@@ -84,7 +84,7 @@ _LABEL_WORD_RE = re.compile(r"[a-z0-9]+")
 # including malaria control", whose union is 120), an exclusion connective removes the
 # second from the first ("health excluding malaria control"), and a comparison connective
 # sets them side by side ("health versus education"). The qualifier coverage rule
-# (`phase_rank_bind._coverage_records`) counts a connective between two code spans as read.
+# (`query_records._coverage_records`) counts a connective between two code spans as read.
 UNION_CONNECTIVES = frozenset({"and", "or", "/", ",", "&", "plus", "including"})
 
 

@@ -50,7 +50,7 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierTie,
 )
 from dfo_apis.search.reading.words.role_text import DoorRole
-from dfo_apis.search.resolve.election.rank_bind.phase import _HousePolicyStep
+from dfo_apis.search.resolve.election.rank_bind.house_policy_step import _HousePolicyStep
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 
 pytestmark = pytest.mark.usefixtures(
@@ -675,7 +675,7 @@ def test_jev_names_real_terms_at_the_policy_bar_only_where_a_policy_chooses(
 
 @pytest.mark.parametrize("named", [0.5, 0.79])
 def test_the_dataset_policy_owns_no_measure_axis_on_the_bind(named: float):
-    """The bind runs no `default_dataset` (`phase_rank_bind._STEP_POLICIES`), so a
+    """The bind runs no `default_dataset` (`house_policy_step._STEP_POLICIES`), so a
     recipient's house dataset, which alone tells the person shape from the place shape,
     does not raise the bar for naming a population to `policy_value`: a population named
     over `measure_value` keeps the shapes that hold it."""

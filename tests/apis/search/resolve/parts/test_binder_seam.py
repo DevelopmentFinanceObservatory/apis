@@ -43,12 +43,17 @@ from dfo_apis.search.resolve.answer.candidates.collapse import (
     _unheld_requirement,
 )
 from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
+from dfo_apis.search.resolve.election.rank_bind import quantity_reads, query_records
 from dfo_apis.search.resolve.election.rank_bind.phase import (
-    _logged_verdicts,
     _phase_bind,
+    _stand_in_declined,
+)
+from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
     _read_quantity_answer,
     _read_stated_quantity,
-    _stand_in_declined,
+)
+from dfo_apis.search.resolve.election.rank_bind.query_records import (
+    _logged_verdicts,
     judge_value_requirements,
 )
 from dfo_apis.search.resolve.election.requirements import settle_answer, settle_candidate_set
@@ -333,7 +338,9 @@ def test_every_binder_runs_the_house_policies_once_per_election(
     request, failed or answered, books it as `jev_bind`. A defect raised outside a request
     and the shadow's detached Jev call book none."""
     caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders")
-    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.phase")
+    caplog.set_level(
+        logging.INFO, logger="dfo_apis.search.resolve.election.rank_bind.quantity_reads"
+    )
     state = _state(llm=_SlowRecordingLLM(), binder=binder)
 
     assert asyncio.run(_phase_bind(state)) is None
@@ -526,7 +533,7 @@ def test_a_share_of_the_whole_variable_leaves_its_measure_nouns_judged():
     assert _read_quantity_answer(state, _read("share", "GDP", 1), _LISTED, _FLOW_SHAPES)
 
     assert state.named_denominator is None
-    assert phase_rank_bind._named_measure_nouns(state, declared_measures_named(variable))
+    assert quantity_reads._named_measure_nouns(state, declared_measures_named(variable))
 
 
 def test_a_failed_denominator_read_is_not_raised_for_the_share_of_s_own_base(
@@ -538,11 +545,11 @@ def test_a_failed_denominator_read_is_not_raised_for_the_share_of_s_own_base(
     def failing_read(*_args, **_kwargs):
         raise GraphInfraError("graph down")
 
-    monkeypatch.setattr(phase_rank_bind, "read_denominators", failing_read)
+    monkeypatch.setattr(quantity_reads, "read_denominators", failing_read)
     variable = "share of bilateral ODA"
     state = _state(llm=_NoCallLLM(), variable=variable, operations=_share_of(variable))
-    asyncio.run(phase_rank_bind._read_denominators(state, _FLOW_SHAPES))
-    denominators = phase_rank_bind._quantity_denominators(state, _FLOW_SHAPES)
+    asyncio.run(quantity_reads._read_denominators(state, _FLOW_SHAPES))
+    denominators = quantity_reads._quantity_denominators(state, _FLOW_SHAPES)
 
     # The failed read lists no denominator, so index 0 is "none of these".
     assert _read_quantity_answer(state, _read("share", "ODA", 0), denominators, _FLOW_SHAPES)
@@ -553,7 +560,7 @@ def test_a_code_only_part_sends_the_quantity_read_the_codes_graph_name():
     """The quantity read runs before the menu is seated, and a part whose text is only its
     series code, with two admissible shapes, sends the bind phrase the bind call reads: the
     graph name of the code's member among the admissible shapes. With one admissible shape
-    the part is code-pinned (`phase_rank_bind._pins_on_code`) and the read sends nothing,
+    the part is code-pinned (`query_records._pins_on_code`) and the read sends nothing,
     since the code fixes the measure."""
     code = SeriesCodeMembers(code="DT.DOD.DECT.CD", provenance="WorldBank/IDS", dcids=("sv_debt",))
     name = "External debt stocks, total (DOD, current US$)"
@@ -572,13 +579,13 @@ def test_a_code_only_part_sends_the_quantity_read_the_codes_graph_name():
     assert (request.variable, request.bind_variable) == ("DT.DOD.DECT.CD", name)
 
     binder.quantity_requests.clear()
-    state.code_pinned = phase_rank_bind._pins_on_code(state, [shape])
+    state.code_pinned = query_records._pins_on_code(state, [shape])
     assert asyncio.run(_read_stated_quantity(state, [shape])) is None
     assert (state.code_pinned, binder.quantity_requests) == (True, [])
 
     # A dropped qualifier phrase Jev reads in the bind keeps the read.
     state.dropped_qualifier_phrases = ["across all debtor types"]
-    assert not phase_rank_bind._pins_on_code(state, [shape])
+    assert not query_records._pins_on_code(state, [shape])
 
 
 _DEBTOR_SLOT = SlotKeyDraft(axis="how", property_dcid="idsDebtorType", label="debtor type")
@@ -770,7 +777,7 @@ def test_a_nominated_reading_holding_part_of_a_typed_set_departs_the_rest(binder
     """The phrase "aid to health and education" elects aid by sector, binding both sectors
     as a set, and nominates an imputed health series whose members carry health alone. The
     candidate set departs "Education" and not "Health"
-    (`phase_rank_bind.judge_value_requirements`). A reading whose members carry each of the
+    (`query_records.judge_value_requirements`). A reading whose members carry each of the
     two departs nothing. Beside a reading holding
     neither, each value is one requirement and departs once."""
     state = _state(llm=llm, binder=binder)
@@ -1111,7 +1118,7 @@ def test_gross_national_income_on_another_property_is_met_by_its_label(read_word
 
 def test_a_part_sends_its_quantity_read_before_recall_ends_and_once(monkeypatch, caplog):
     """A part sends its Jev quantity read when recall starts
-    (`phase_rank_bind.start_quantity_read`), and the read after the shape step takes its
+    (`quantity_reads.start_quantity_read`), and the read after the shape step takes its
     answer, since its shapes divide by nothing, so the part sends one quantity request."""
     caplog.set_level(logging.INFO, logger="dfo_apis.search.binding.binders.fallback")
     ask = FakeAsk()

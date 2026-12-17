@@ -65,7 +65,7 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedOperation,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.election.rank_bind import phase as rank_bind_module
+from dfo_apis.search.resolve.election.rank_bind import quantity_reads
 from dfo_apis.search.resolve.election.rank_bind.phase import _phase_prune_and_rank
 from dfo_apis.search.resolve.grounding.observations.dispatch import PreviewReader
 from dfo_apis.search.resolve.grounding.state import ResolveState
@@ -966,7 +966,7 @@ class _FailingGraph(FakeGraph):
 
 def _refusing_party_reading(refusal: Exception) -> Callable[..., list]:
     """`with_party_reading` raising `refusal` on a part read with a party."""
-    elect = rank_bind_module.with_party_reading
+    elect = quantity_reads.with_party_reading
 
     def refusing(state, shapes, phrases_read):
         if state.party_sets:
@@ -1009,7 +1009,7 @@ def test_a_party_reading_that_fails_or_refuses_leaves_the_base_reply(
 
     monkeypatch.setattr(pipeline_module, "carry", carrying)
     if isinstance(fails, Exception):
-        monkeypatch.setattr(rank_bind_module, "with_party_reading", _refusing_party_reading(fails))
+        monkeypatch.setattr(quantity_reads, "with_party_reading", _refusing_party_reading(fails))
 
     def resolve() -> dict:
         recalled = _party_graph("multilateral ODA", "ODA")
@@ -1049,14 +1049,14 @@ def test_a_withdrawn_party_reading_carries_the_reads_it_swallowed(
         noted.extend(record.reads)
         carry(record, consulted=consulted)
 
-    elect = rank_bind_module.with_party_reading
+    elect = quantity_reads.with_party_reading
 
     def swallowing(state, shapes, phrases_read):
         degraded_reads_module.note_degraded_read("a swallowed read")
         return elect(state, shapes, phrases_read)
 
     monkeypatch.setattr(pipeline_module, "carry", carrying)
-    monkeypatch.setattr(rank_bind_module, "with_party_reading", swallowing)
+    monkeypatch.setattr(quantity_reads, "with_party_reading", swallowing)
     variable = "multilateral education aid"
 
     resolve_scripted(
