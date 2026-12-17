@@ -346,8 +346,8 @@ def verify_forward(
 ) -> list[str]:
     """Check that this image can verify a rollback once an incoming image applies its migrations.
 
-    `incoming` maps the incoming image's migration files to their digests. A file this image
-    holds must carry the same digest, and a file it lacks needs an approval here at the incoming
+    `incoming` maps the incoming image's migration files to their digests. A file in this image
+    must have the same digest, and a file it lacks needs an approval here at the incoming
     digest, which is what `verify_rollback` asks of the recorded row after the migration runs.
     Preconditions read rows at rollback time, so this check reads no database. Return the
     approved files this image lacks. Refusals raise `MigrationChecksumError` naming every file.
