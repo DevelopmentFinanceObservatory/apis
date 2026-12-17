@@ -250,6 +250,20 @@ def parser_source_requests(parts: Sequence[ParsedPart]) -> list[SourceRequest]:
     ]
 
 
+def entity_source_requests(texts: Sequence[str]) -> list[SourceRequest]:
+    """A source request for each entity text in `texts`, not marked as the publisher, so
+    the scan's contested-organisation and party rules decide whether its words name a
+    source (`source_scan.find_source_hits`): "OECD" in "Which OECD datasets do you hold?"
+    names one, and "Kenya" names none."""
+    return [
+        SourceRequest(
+            phrase=text,
+            items=[ExcludedItem(span=text, text=text, kind="source", publisher=False)],
+        )
+        for text in dict.fromkeys(texts)
+    ]
+
+
 def parsed_sources_alone(parts: Sequence[ParsedPart], *, query: str) -> SourcesAlone | None:
     """The sources `query` names when it names them and nothing else, read against the parts
     the parser read from it (`source_scan.sources_alone`), as the raw-text door reads them
