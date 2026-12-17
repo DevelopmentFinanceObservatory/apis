@@ -106,6 +106,10 @@ class MinuteBuckets:
                 while len(self._buckets) > self.max_buckets:
                     self._buckets.popitem(last=False)
                 full_at = after
+            elif take:
+                for key in keys:
+                    if key in self._buckets:
+                        self._buckets.move_to_end(key)
         remaining = (window - (full_at - now)) // _MINUTE_NS
         counted = Window(
             limit=limit,
