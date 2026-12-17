@@ -1,0 +1,15 @@
+{
+  "format_version": 1,
+  "name": "ref-version-member",
+  "description": "A format 3 ref to one /v2 dataset version, named by its dataset and version ids alone.",
+  "ref": {
+    "format_version": 3,
+    "members": [
+      {
+        "dataset": "spec_67170941f9982e1b0525932d4b816168",
+        "version": "cv_0123456789abcdef0123456789abcdef"
+      }
+    ]
+  },
+  "expect": "accept"
+}

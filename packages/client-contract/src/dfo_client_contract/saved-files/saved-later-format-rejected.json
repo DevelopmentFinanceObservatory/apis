@@ -3,7 +3,7 @@
   "name": "saved-later-format-rejected",
   "description": "A reader refuses a dfo.format_version it does not know.",
   "metadata": {
-    "dfo.format_version": "4",
+    "dfo.format_version": "5",
     "dfo.sentence": "Net disbursements to Ethiopia from 96 providers for official development assistance in 2022. Current US dollars · OECD DAC2a.",
     "dfo.citation": "{\"text\": \"OECD DAC2A (2026), via the Development Finance Observatory\", \"sources\": [{\"ref\": \"provenance/OECDDAC2A\", \"label\": \"OECD DAC2A\", \"licence\": \"OECD Terms and Conditions\", \"licence_url\": \"https://www.oecd.org/en/about/terms-conditions.html\", \"url\": \"https://data-explorer.oecd.org/vis?tm=dac2a&pg=0&snb=1&df[ds]=dsDisseminateFinalDMZ&df[id]=DSD_DAC2%40DF_DAC2A&df[ag]=OECD.DCD.FSD&df[vs]=1.6&dq=.DPGC.206.USD.Q&lom=LASTNPERIODS&lo=5&to[TIME_PERIOD]=false&isAvailabilityDisabled=false&page=0\"}]}",
     "dfo.sources": "[\"OECD DAC2A\"]",

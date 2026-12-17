@@ -1,5 +1,7 @@
 """Both deploy jobs compare a rollback image with the order PostgreSQL recorded."""
 
+import io
+import json
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -8,6 +10,8 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.presentation.store import migrate as presentation_migrate
+from dfo_apis.stores.database import migrate as datasets_migrate
 from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.migrate import (
     _BOOKKEEPING_TABLE,
@@ -19,6 +23,7 @@ from dfo_apis.stores.database.migrate import (
     apply_pending,
     discover_migrations,
     migration_content_hash,
+    verify_forward,
     verify_rollback,
 )
 from tests.apis.stores.database.conftest import RecordingConnection
@@ -309,6 +314,8 @@ def test_rollback_across_pinned_redirect_moves_needs_an_empty_map(tmp_path, name
         "1013_v2_hold_charge.sql",
         "1014_v2_ops_proof.sql",
         "1015_v2_head_activation.sql",
+        "1018_daily_count.sql",
+        "1019_held_id.sql",
     ],
 )
 def test_rollback_across_additive_migrations_is_approved_at_its_digest(tmp_path, name):
@@ -322,3 +329,63 @@ def test_identical_store_is_read_only(run_image):
 def test_rollback_never_applies_pending_migrations(run_image):
     with pytest.raises(MigrationChecksumError, match=_DEV):
         run_image([_BASE, _DEV], [_row(_BASE, 0)])
+
+
+_DAILY = "1018_daily_count.sql"
+
+
+@pytest.mark.parametrize(
+    ("incoming", "refused"),
+    [
+        ({_BASE: _HASH}, None),
+        ({_BASE: _HASH, _DAILY: _ROLLBACK_SAFE[(_BOOKKEEPING_TABLE, _DAILY)].digest}, None),
+        ({_BASE: _HASH, "1020_unreviewed.sql": _HASH}, "1020_unreviewed.sql"),
+        ({_BASE: _HASH, _DAILY: _HASH}, _DAILY),
+        ({_BASE: "edited"}, _BASE),
+    ],
+    ids=["same-image", "approved", "unapproved", "approved-at-another-digest", "edited-shared"],
+)
+def test_forward_preflight_refuses_what_this_image_cannot_roll_back_across(
+    tmp_path, incoming, refused
+):
+    (tmp_path / _BASE).write_text(_SQL)
+
+    def run():
+        return verify_forward(incoming=incoming, migrations_dir=tmp_path)
+
+    if refused is None:
+        assert run() == sorted(incoming.keys() - {_BASE})
+    else:
+        with pytest.raises(MigrationChecksumError, match=refused):
+            run()
+
+
+def test_forward_preflight_reads_approvals_for_its_own_table(tmp_path):
+    (tmp_path / _BASE).write_text(_SQL)
+    digest = _ROLLBACK_SAFE[(_BOOKKEEPING_TABLE, _DAILY)].digest
+    with pytest.raises(MigrationChecksumError, match=_DAILY):
+        verify_forward(
+            incoming={_DAILY: digest},
+            migrations_dir=tmp_path,
+            bookkeeping_table="presentation.presentation_store_schema_migrations",
+        )
+
+
+@pytest.mark.parametrize("module", [datasets_migrate, presentation_migrate])
+def test_the_running_image_checks_the_incoming_manifest_from_stdin(module, monkeypatch, capsys):
+    """The deploy pipes one image's `manifest` into another image's `verify-forward`."""
+    monkeypatch.delenv("DATASET_STORE_MIGRATOR_DB_USER", raising=False)
+    assert module.main(["manifest"]) == 0
+    manifest = json.loads(capsys.readouterr().out)
+    assert manifest["migrations"]
+
+    def verify(text):
+        monkeypatch.setattr("sys.stdin", io.StringIO(text))
+        return module.main(["verify-forward"])
+
+    assert verify(json.dumps(manifest)) == 0
+    manifest["migrations"]["9999_unreviewed.sql"] = _HASH
+    assert verify(json.dumps(manifest)) == 1
+    assert "9999_unreviewed.sql" in capsys.readouterr().err
+    other = "datasets.other_schema_migrations"
+    assert verify(json.dumps({"bookkeeping_table": other, "migrations": {}})) == 1
