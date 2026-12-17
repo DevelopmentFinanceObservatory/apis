@@ -1252,15 +1252,19 @@ def deletable_marked(tx: Transaction, *, marked_before: timedelta, limit: int) -
     return [cast(str, row["id"]) for row in rows]
 
 
-def lock_pinned_copy(tx: Transaction, version_id: str) -> bool:
-    """Hold the same KEY SHARE lock as a new hold while copying to a kept version.
-    A delete that got there first may clear the keep. In that case the caller must
-    check the version again. Takedown takes NO KEY UPDATE, compatible with this lock,
-    and can still tombstone the registered name during the copy."""
+def lock_pinned_copy(tx: Transaction, version: Version, *, job_id: str, attempt: int) -> bool:
+    """Start a copy only for the kept build and file attempt that requested it.
+    A delete, a rebuild under the same id, or a new claim can win between the
+    first check and the grant. Hold KEY SHARE on the version alone through the
+    copy so takedown can still fail the job and tombstone its registered name.
+    The caller fences the attempt and build again before recording the file."""
     row = tx.fetch_one(
-        "SELECT id FROM datasets.v2_version WHERE id = %s AND kept_at IS NOT NULL "
-        "FOR KEY SHARE SKIP LOCKED",
-        (version_id,),
+        "SELECT v.id FROM datasets.v2_version v WHERE v.id = %s AND v.kept_at IS NOT NULL "
+        "AND v.files -> 'parquet' ->> 'object' IS NOT DISTINCT FROM %s::text "
+        "AND EXISTS (SELECT 1 FROM datasets.operation WHERE id = %s "
+        "AND state = 'running' AND attempt_count = %s) "
+        "FOR KEY SHARE OF v SKIP LOCKED",
+        (version.version_id, version.build_token, job_id, attempt),
     )
     return row is not None
 

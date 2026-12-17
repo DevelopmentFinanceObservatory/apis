@@ -644,7 +644,7 @@ def record_later_file(
                 return completed is not None
         if copies is None:
             raise ValueError(f"version {version_id} is kept and its {kind} needs the pinned copy")
-        result = _copy_pinned(store, copies, version, file)
+        result = _copy_pinned(store, copies, version, file, job=job)
         if isinstance(result, v2_versions.Withdrawal):
             with store.transaction() as tx:
                 if fence_job(tx, job_id=job.id, attempt=job.attempt_count) is None:
@@ -656,10 +656,10 @@ def record_later_file(
 
 
 def _copy_pinned(
-    store: DatasetStore, copies: NamedCopies, version: Version, file: RecordedFile
+    store: DatasetStore, copies: NamedCopies, version: Version, file: RecordedFile, *, job: Job
 ) -> bool | v2_versions.Withdrawal:
     """Register the name before copying so takedown can tombstone it. Return True
-    when the pinned copy exists, False when the caller must recheck the keep, or
+    when the pinned copy exists, False when the caller must recheck the job and version, or
     the withdrawal that refused the registration or took the name.
 
     Raises:
@@ -674,7 +674,9 @@ def _copy_pinned(
         return grant
     try:
         with store.transaction() as tx:
-            if not v2_versions.lock_pinned_copy(tx, version.version_id):
+            if not v2_versions.lock_pinned_copy(
+                tx, version, job_id=job.id, attempt=job.attempt_count
+            ):
                 return False
             copies.copy(file.object_name, grant=grant, size=file.bytes, sha256=file.sha256)
     except ObjectNameTaken:
