@@ -99,6 +99,7 @@ from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
 from search.engine.entry.parsed_fields import (
     extracted_dates,
+    measure_text,
     read_qualifiers,
     unapplied_qualifiers,
     unit_text,
@@ -127,7 +128,6 @@ from search.engine.region.place_options import PlaceOptionsPool, replayed_place_
 from search.engine.region.refs import confirm_dcids_present
 from search.engine.region.result import RegionResult, any_degraded, with_entity_words
 from search.engine.region.sentence_events import answer_events
-from search.engine.region.state import qualifier_dropped_warning
 from search.engine.response_cache_flow import CacheScope
 from search.engine.sources.wire import listed_sources
 
@@ -285,7 +285,8 @@ class PartsInterpretation:
     the name (`surface_resolution.resolve_names`). Its `entity_words` map every identity
     that is not its row's text to that text (`entity_checks.part_entities`), the words bind masks
     and its refusals quote (`RegionResult.entity_words`). Its `unit_texts` are its unit
-    text, or its posted unit written in the unit grammar (`parsed_fields.unit_text`). Its
+    text, or its posted unit written in the unit grammar (`parsed_fields.unit_text`), and a
+    unit member the grammar cannot state ("PPP") joins its `variable_texts`. Its
     `qualifiers` and `dropped_phrases` are its posted qualifiers as coded qualifiers and
     dropped phrases (`parsed_fields.read_qualifiers`), and its `quantities` its posted
     quantity.
@@ -419,11 +420,13 @@ def interpret_parts(
     dates_and_warnings = [_time_for_part(p) for p in parts]
     role_queries_and_warnings = [_role_query_for_part(p) for p in parts]
     warnings = _per_part_warnings(parts, dates_and_warnings, role_queries_and_warnings)
-    for i, (_, dropped_members) in enumerate(unit_readings):
-        warnings[i].extend(qualifier_dropped_warning(member) for member in dropped_members)
-        warnings[i].extend(exclusion_warnings[i])
+    for i, part_warnings in enumerate(exclusion_warnings):
+        warnings[i].extend(part_warnings)
     return PartsInterpretation(
-        variable_texts=variable_texts,
+        variable_texts=[
+            measure_text(text, unit_words)
+            for text, (_, unit_words) in zip(variable_texts, unit_readings, strict=True)
+        ],
         entities=[[e.identity for e in (p.entities or [])] for p in parts],
         entity_surfaces=[e.surfaces for e in entities],
         entity_words=[e.words for e in entities],

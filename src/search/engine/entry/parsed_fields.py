@@ -34,6 +34,7 @@ from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.role_text import breakdown_axis, party_nouns_axis
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.reading.words.unit_lexicon import AMBIGUOUS_ISO_CODES, CURRENCY_ALIASES
+from dfo_apis.search.reading.words.unit_text import split_unit_phrases
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
@@ -71,39 +72,44 @@ def extracted_dates(dates: Sequence[ParsedDate], *, current_year: int) -> list[E
     return out
 
 
-def _currency_words(code: str) -> str | None:
-    """The unit grammar's words for ISO `code` alone: the code, or for a code that collides
-    with an English word ("ALL", "TOP") its first registered name. None when the grammar
-    has neither."""
-    if code not in ISO_4217_CODES:
-        return None
-    if code not in AMBIGUOUS_ISO_CODES:
+def _currency_words(code: str) -> str:
+    """The unit grammar's words for currency `code` alone: an ISO code that collides with no
+    English word, else its first registered name, else the code as posted ("PPP"), which the
+    grammar then cannot bind."""
+    if code not in ISO_4217_CODES or code not in AMBIGUOUS_ISO_CODES:
         return code
-    return next((alias for alias, named in CURRENCY_ALIASES.items() if named == code), None)
+    return next((alias for alias, named in CURRENCY_ALIASES.items() if named == code), code)
 
 
 def unit_text(unit: ParsedUnit) -> tuple[str | None, list[str]]:
-    """`unit` written in the unit grammar (`unit_text.bind_unit_text`), and the members the
-    grammar cannot state, each as the words a warning quotes.
+    """`unit` as the raw-text door reads a unit phrase: the text its members bind as in the
+    unit grammar (`unit_text.bind_unit_text`), and the members the grammar cannot state.
 
-    The text names each posted member and nothing else, so completion fills the rest from
-    the deployment's defaults as it fills an unnamed member of typed unit text. A currency
-    the registry lacks is left out. None when no member is left."""
-    words: list[str] = []
-    dropped: list[str] = []
-    if unit.currency == "local":
-        words.append(LOCAL_CURRENCY_PHRASE)
-    elif unit.currency is not None:
-        currency = _currency_words(unit.currency)
-        if currency is None:
-            dropped.append(unit.currency)
-        else:
-            words.append(currency)
+    Each member is written as a phrase (a currency, then "constant 2015 prices" or "current
+    prices") and split as the raw-text door splits its dropped phrases
+    (`unit_text.split_unit_phrases`). The text names each member it claims and nothing else,
+    so completion fills the rest from the deployment's defaults as it fills an unnamed
+    member of typed unit text; None when it claims none. A local currency is claimed
+    without the split, since the grammar binds it only once the answer's roles are bound.
+    A member left over ("PPP", or a
+    currency the registry lacks) stays with the measure's words, as the raw-text door's
+    variable keeps a unit phrase the binder cannot read (`extracted.peeled_variable`): "GDP
+    per capita" in PPP reads as the measure "GDP per capita PPP"."""
+    phrases: list[str] = []
+    if unit.currency is not None and unit.currency != "local":
+        phrases.append(_currency_words(unit.currency))
     if unit.base_year is not None:
-        words.append(f"constant {unit.base_year} prices")
+        phrases.append(f"constant {unit.base_year} prices")
     elif unit.prices is not None:
-        words.append(f"{unit.prices} prices")
-    return (" ".join(words) or None), dropped
+        phrases.append(f"{unit.prices} prices")
+    claimed, rest = split_unit_phrases(phrases)
+    local = [LOCAL_CURRENCY_PHRASE] if unit.currency == "local" else []
+    return (" ".join([*local, *([claimed] if claimed else [])]) or None), rest
+
+
+def measure_text(variable_text: str, unit_words: Sequence[str]) -> str:
+    """`variable_text` followed by the `unit_words` its unit could not state (`unit_text`)."""
+    return " ".join([variable_text, *unit_words])
 
 
 def without_excluded(part: ParsedPart) -> tuple[ParsedPart, list[Warning]]:

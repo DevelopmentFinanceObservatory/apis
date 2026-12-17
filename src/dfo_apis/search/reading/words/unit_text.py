@@ -55,7 +55,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, cast
 
@@ -687,6 +687,24 @@ def names_unit_request(text: str) -> bool:
     basis). The raw-text door hands such a phrase on as the part's `unit_text`. Any
     other phrase stays a dropped phrase."""
     return isinstance(_parse(text, bound_roles=frozenset()), _Assembled)
+
+
+def split_unit_phrases(phrases: Sequence[str]) -> tuple[str | None, list[str]]:
+    """The unit text the dropped `phrases` bind as, and the phrases left over.
+
+    A phrase joins the unit text when it binds independently and the text so far plus the
+    phrase still binds (`names_unit_request`), so a second phrase that conflicts
+    with the first ("in euros", "in yen") stays dropped, and a bare year ("in 2020") never
+    becomes the base year of a currency another phrase names. Phrases are taken in query
+    order."""
+    claimed: list[str] = []
+    rest: list[str] = []
+    for phrase in phrases:
+        if names_unit_request(phrase) and names_unit_request(" ".join([*claimed, phrase])):
+            claimed.append(phrase)
+        else:
+            rest.append(phrase)
+    return (" ".join(claimed) or None), rest
 
 
 def with_unit_lexicon_version(spec: Spec, outcome: BoundUnitRequest) -> Spec:

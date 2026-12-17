@@ -689,8 +689,8 @@ class ParsedPart(StrictModel):
         exclude_if=is_none,
         description=(
             "this part's unit as members, in place of unit_text. Best effort: a member the "
-            "unit grammar cannot state (a currency code the registry lacks) is left out with "
-            "a query_qualifier_dropped warning, and a unit the answer's data cannot be "
+            "unit grammar cannot state (PPP, or a currency code the registry lacks) is read "
+            "with the measure's words, and a unit the answer's data cannot be "
             "converted to answers unconverted with the same warning, as the raw-text "
             "door's typed unit phrase does. Posting both unit and unit_text refuses "
             "request_invalid"

@@ -116,7 +116,11 @@ from dfo_apis.search.reading.words.role_text import (
     breakdown_axis,
     every_member_breakdown_axis,
 )
-from dfo_apis.search.reading.words.unit_text import names_price_basis, names_unit_request
+from dfo_apis.search.reading.words.unit_text import (
+    names_price_basis,
+    names_unit_request,
+    split_unit_phrases,
+)
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.render.parts.no_data import alternate_preserves_bound_role
@@ -1055,7 +1059,7 @@ class _ExtractionPrep:
     `per_variable_date_requests` runs parallel to `unique` too: `date_request`, or a
     forecasting variable's window without its target years.
     `unit_text` is the dropped phrases that bind as one unit request
-    (`_split_unit_phrases`). They stay out of `dropped_qualifier_phrases`.
+    (`split_unit_phrases`). They stay out of `dropped_qualifier_phrases`.
     `text` is the query with each stretch it asks to leave out blanked, which every reader of
     its words takes. `unclaimed` are the stretches of `text` that have a word no part,
     entity, date, unit, operation or source mention claims
@@ -1484,24 +1488,6 @@ def _held_by_one(phrase: str, narrowing: Sequence[tuple[str, ...]]) -> bool:
     return sum(folded in words for words in narrowing) == 1
 
 
-def _split_unit_phrases(phrases: Sequence[str]) -> tuple[str | None, list[str]]:
-    """The unit text the dropped `phrases` bind as, and the phrases left over.
-
-    A phrase joins the unit text when it binds independently and the text so far plus the
-    phrase still binds (`unit.bind.names_unit_request`), so a second phrase that conflicts
-    with the first ("in euros", "in yen") stays dropped, and a bare year ("in 2020") never
-    becomes the base year of a currency another phrase names. Phrases are taken in query
-    order."""
-    claimed: list[str] = []
-    rest: list[str] = []
-    for phrase in phrases:
-        if names_unit_request(phrase) and names_unit_request(" ".join([*claimed, phrase])):
-            claimed.append(phrase)
-        else:
-            rest.append(phrase)
-    return (" ".join(claimed) or None), rest
-
-
 def _part_unit_text(own: str | None, shared: str | None) -> str | None:
     """A part's unit request: the unit text extraction peeled from its variable
     (`ExtractionResult.unit_texts`) with the request-wide `shared` one, or its alone
@@ -1515,7 +1501,7 @@ def _part_unit_text(own: str | None, shared: str | None) -> str | None:
 
 def _dropped_phrase_fact(phrase: str) -> DepartureFact | None:
     """The departure of a phrase extraction dropped as naming no code and binding as no unit
-    request (`_split_unit_phrases`): a price basis the binder refuses ("constant 2022
+    request (`split_unit_phrases`): a price basis the binder refuses ("constant 2022
     dollars" beside a second currency), which the unit token clears; else a request
     the answer could apply (`departures.names_request`: "fragile states"), which no one
     slot clears. Operation wording ("Trend in", "compare the") writes none, and its
@@ -1707,7 +1693,7 @@ def _prepare_extraction(
         for phrase in dropped
         if _applied_unplaced(phrase, left_out, applied=scan.source_stretches)
     }
-    unit_text, dropped_qualifier_phrases = _split_unit_phrases(
+    unit_text, dropped_qualifier_phrases = split_unit_phrases(
         [phrase for phrase in dropped if phrase not in naming_sources]
     )
     # An operation whose phrase only asks for one value per member of a flow role is a

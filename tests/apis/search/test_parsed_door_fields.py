@@ -260,14 +260,6 @@ def test_a_posted_unit_reads_back_as_its_members(prices, base_year, read_prices)
     assert failures == []
 
 
-def test_a_unit_member_the_grammar_cannot_state_is_dropped_and_the_rest_kept() -> None:
-    assert unit_text(ParsedUnit(currency="XQZ", base_year=2015)) == (
-        "constant 2015 prices",
-        ["XQZ"],
-    )
-    assert unit_text(ParsedUnit(currency="local")) == ("local currency", [])
-
-
 @pytest.mark.parametrize(
     ("dates", "window"),
     [
