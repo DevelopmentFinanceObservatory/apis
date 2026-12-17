@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict
 
@@ -78,12 +78,20 @@ def component_revision(
     return ComponentRevision.model_validate(row) if row is not None else None
 
 
-def mapped_id(tx: Transaction, old_id: str) -> str | None:
-    """Return the canonical id of a mapped v1 component or page."""
+def mapped_revision(tx: Transaction, component_id: str, old_id: str, revision: int) -> int | None:
+    """Translate a saved revision even when the head has since changed."""
     row = tx.fetch_one(
-        "SELECT comp_id FROM presentation.v2_component_map WHERE old_id = %s", (old_id,)
+        """
+        SELECT revision FROM presentation.v2_component_revision
+        WHERE component_id = %s AND (
+            (editing_state->>'legacy_component_id' = %s AND editing_state->>'legacy_revision' = %s)
+            OR (editing_state->>'legacy_share_id' = %s AND editing_state->>'legacy_share_revision' = %s)
+        )
+        ORDER BY revision LIMIT 1
+        """,
+        (component_id, old_id, str(revision), old_id, str(revision)),
     )
-    return str(row["comp_id"]) if row is not None else None
+    return cast(int, row["revision"]) if row else None
 
 
 def revision_entries(tx: Transaction, revision: ComponentRevision) -> list[RevisionEntry]:

@@ -18,6 +18,7 @@ from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     live_database,  # noqa: F401 (fixture)
 )
+from tests.apis.v2.test_components_routes import _client
 
 copies = dataset_fixtures.copies
 store = dataset_fixtures.store
@@ -160,6 +161,12 @@ def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentati
     assert _map(presentation, store, copies).deferred == 0
     first = mapping.mapped_component_id(presentation, "oldOneAb")
     assert first
+    client = _client(presentation)
+    old = "/v2/components/oldOneAb"
+    alias = client.get(old + "?revision=1&expand=items", follow_redirects=False)
+    assert alias.status_code == 308, alias.text
+    assert alias.headers["cache-control"] == "no-store"
+    assert alias.headers["location"] == f"/v2/components/{first}?expand=items&revision=1"
     legacy = LiveShareStore(store=presentation)
     legacy.replace_share(
         share_id="oldOneAb",
@@ -168,8 +175,14 @@ def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentati
         renderings={},
     )
     assert mapping.mapped_component_id(presentation, "oldOneAb") is None
+    assert client.get(old, follow_redirects=False).status_code == 404
     assert _map(presentation, store, copies).deferred == 0
     assert mapping.mapped_component_id(presentation, "oldOneAb") == first
+    assert (
+        client.get(old + "?revision=1", follow_redirects=False).headers["location"]
+        == f"/v2/components/{first}?revision=1"
+    )
+    assert client.get(old + "?revision=3", follow_redirects=False).status_code == 404
     with presentation.transaction() as tx:
         row = tx.fetch_one(
             "SELECT state_seq FROM presentation.v2_component WHERE id = %s", (first,)

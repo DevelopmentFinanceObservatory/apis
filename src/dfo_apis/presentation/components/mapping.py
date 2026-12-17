@@ -69,20 +69,23 @@ class MappingDeferred(Exception):
 def mapped_component_id(presentation: DatasetStore, old_id: str) -> str | None:
     """Resolve a current map, leaving missing or stale identities on the v1 reader."""
     with presentation.transaction() as tx:
-        mapped = _current(tx, old_id)
-        if mapped is None:
+        return current_alias(tx, old_id)
+
+
+def current_alias(tx: Transaction, old_id: str) -> str | None:
+    """Resolve the alias in the same transaction that checks the target's visibility."""
+    mapped = _current(tx, old_id)
+    if mapped is None:
+        return None
+    if mapped["authority"] == "v1":
+        observed = v2_components.legacy_stamp(tx, old_id, kind=cast(LegacyKind, mapped["map_kind"]))
+        if observed != (
+            mapped["legacy_revision"],
+            mapped["legacy_owner"],
+            mapped["legacy_deleted_at"],
+        ):
             return None
-        if mapped["authority"] == "v1":
-            observed = v2_components.legacy_stamp(
-                tx, old_id, kind=cast(LegacyKind, mapped["map_kind"])
-            )
-            if observed != (
-                mapped["legacy_revision"],
-                mapped["legacy_owner"],
-                mapped["legacy_deleted_at"],
-            ):
-                return None
-        return cast(str, mapped["id"])
+    return cast(str, mapped["id"])
 
 
 def reconcile_owners(presentation: DatasetStore, owners: Mapping[str, str | None]) -> int:
