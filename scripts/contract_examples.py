@@ -9,15 +9,18 @@ its operation, with a body that validates against that status's schema.
     .venv/bin/python scripts/contract_examples.py --write
     .venv/bin/python scripts/contract_examples.py --check
 
+R01's answers to the MCP tool's page tests are composed from parts the same app answers
+(`WORLD_ANSWERS`), and checked the same way.
+
 The examples' actions run again on the contract mock (`contract/v2/mock_server.py`) in its
 world R01 (`contract/v2/fixtures/R01.json`), whose `answered` datasets are the ones the
 examples reach: each dataset an answer names, each `base` of an edit and each dataset a `next`
 reads, as route 6 serves it.
 
 The app runs at identity version 2 (`DFO_V2_IDENTITY`), where route 5 serves. `--write`
-replaces each example's `value` with the answered body and R01's `answered` datasets with the
-served ones. `--check` exits 1 when an example or R01's `answered` datasets differ from what
-the app serves, naming them. Both exit 2, naming the routes, when a route an
+replaces each example's `value` with the answered body, and R01's composed answers and its
+`answered` datasets with the served ones. `--check` exits 1 when an example, a composed answer
+or R01's `answered` datasets differ from what the app serves, naming them. Both exit 2, naming the routes, when a route an
 example or one of its actions needs is not mounted on this tree, so a tree without route 4
 never passes a check it cannot run.
 
@@ -57,6 +60,34 @@ EXAMPLES: dict[str, dict[str, Any]] = {
     "AnswerCandidates": {"question": "GDP of Ethiopia"},
 }
 """The route 4 request body that answers each example."""
+
+WORLD_ANSWERS: dict[str, dict[str, Any]] = {
+    "one part with alternatives": {
+        "parts": ["population of Kenya"],
+        "measure": "population growth rate in Kenya",
+    },
+    "no data part": {
+        "parts": ["female population of Togo"],
+        "alternate": "total population of Togo",
+    },
+    "six parts": {
+        "parts": [
+            "population of Kenya",
+            "GDP of Kenya in 2020",
+            "life expectancy in Kenya",
+            "fertility rate in Kenya",
+            "inward remittances to Kenya",
+            "internet users in Ethiopia",
+        ],
+        "measure": "population growth rate in Kenya",
+    },
+}
+"""R01's answers to the MCP tool's page tests, by the words that match each, composed from the
+first part the offline app answers to each question. The recorded model bank holds no
+extraction past three parts, and the offline engine offers no `measure` or `alternate`
+alternative, so the six-part answer joins six one-part answers, and a `measure` or `alternate`
+alternative names the dataset of the part the app answers to its question. The contract gives
+neither relation an edit."""
 
 
 def _template(path: str) -> str:
@@ -169,18 +200,13 @@ def documented(spec: dict[str, Any], method: str, href: str) -> dict[int, str]:
     }
 
 
-def answer_and_check(spec: dict[str, Any], client: Any, name: str) -> dict[str, Any]:
-    """The body route 4 answers for example `name`, after every action in it answered a
-    documented status with a valid body."""
+def check_actions(spec: dict[str, Any], client: Any, name: str, body: object) -> None:
+    """Send every action in `body` to the app, and exit naming the first that answers a status
+    the contract does not document for it, or a body that its schema refuses."""
     registry = Registry().with_resource(
         "urn:dfo",
         Resource.from_contents({"$schema": "https://json-schema.org/draft/2020-12/schema", **spec}),
     )
-    response = client.request(*ANSWER, json=EXAMPLES[name])
-    statuses = documented(spec, *ANSWER)
-    if response.status_code not in statuses:
-        raise SystemExit(f"{name}: route 4 answered {response.status_code}: {response.text}")
-    body = response.json()
     for pointer, action in actions(body):
         r = client.request(action["method"], action["href"], json=action.get("body"))
         schemas = documented(spec, action["method"], action["href"])
@@ -191,7 +217,78 @@ def answer_and_check(spec: dict[str, Any], client: Any, name: str) -> dict[str, 
         )
         if errors := [e.message for e in validator.iter_errors(r.json())]:
             raise SystemExit(f"{name}{pointer}: {errors[:3]}")
+
+
+def answer(spec: dict[str, Any], client: Any, name: str, request: dict[str, Any]) -> dict[str, Any]:
+    """The body route 4 answers to `request`, at a status the contract documents."""
+    response = client.request(*ANSWER, json=request)
+    if response.status_code not in documented(spec, *ANSWER):
+        raise SystemExit(f"{name}: route 4 answered {response.status_code}: {response.text}")
+    return response.json()
+
+
+def answer_and_check(spec: dict[str, Any], client: Any, name: str) -> dict[str, Any]:
+    """The body route 4 answers for example `name`, after every action in it answered a
+    documented status with a valid body."""
+    body = answer(spec, client, name, EXAMPLES[name])
+    check_actions(spec, client, name, body)
     return body
+
+
+def compose(spec: dict[str, Any], client: Any, words: str) -> dict[str, Any]:
+    """R01's answer to `words` (`WORLD_ANSWERS`), without the release and question the mock
+    adds, after it validated as an answer and every action in it answered a documented status
+    with a valid body."""
+    recipe = WORLD_ANSWERS[words]
+    answered: dict[str, dict[str, Any]] = {}
+
+    def first_part(question: str) -> dict[str, Any]:
+        answered[question] = answer(spec, client, words, {"question": question})
+        (part, *_) = answered[question]["parts"]
+        return part
+
+    parts: list[dict[str, Any]] = [
+        first_part(question) | {"index": i} for i, question in enumerate(recipe["parts"])
+    ]
+    if "measure" in recipe:
+        other = first_part(recipe["measure"])
+        alternative = {
+            "relation": "measure",
+            "label": _measure_text(other),
+            "axis": "measure",
+            "dataset": other["dataset"],
+        }
+        parts[0]["alternatives"] = [alternative, *parts[0].get("alternatives", [])]
+    if "alternate" in recipe:
+        other = first_part(recipe["alternate"])
+        alternative = {
+            "relation": "alternate",
+            "label": _measure_text(other),
+            "sentence": other["sentence"],
+            "dataset": other["dataset"],
+        }
+        parts[0]["alternatives"] = [*parts[0].get("alternatives", []), alternative]
+    statuses = {part["status"] for part in parts}
+    body = {
+        "status": statuses.pop() if len(statuses) == 1 else "mixed",
+        "as_of": answered[recipe["parts"][0]]["as_of"],
+        "parts": parts,
+    }
+    if len(parts) == 1 and "sentence" in parts[0]:
+        body["sentence"] = parts[0]["sentence"]
+    validator = jsonschema.Draft202012Validator(
+        {"$ref": "#/components/schemas/Answer", "components": spec["components"]}
+    )
+    full = {"release": "0" * 64, "question": words, **body}
+    if errors := [e.message for e in validator.iter_errors(full)]:
+        raise SystemExit(f"{words}: {errors[:3]}")
+    check_actions(spec, client, words, body)
+    return body
+
+
+def _measure_text(part: dict[str, Any]) -> str:
+    """The words of the measure `part` names in its sentence."""
+    return next(t["text"] for t in part["tokens"] if t["kind"] == "measure")
 
 
 def _offline_app() -> Any:
@@ -232,14 +329,20 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         with TestClient(app) as client:
             answered = {name: answer_and_check(spec, client, name) for name in EXAMPLES}
-            entries = world_entries(client, set().union(*map(reached, answered.values())))
+            composed = {words: compose(spec, client, words) for words in WORLD_ANSWERS}
+            bodies = [*answered.values(), *composed.values()]
+            entries = world_entries(client, set().union(*map(reached, bodies)))
     differs = [
         n for n, body in answered.items() if spec["components"]["examples"][n]["value"] != body
     ]
     world = json.loads(WORLD.read_text())
     held = {i: world["datasets"].get(i) for i in world.get("answered", [])}
+    answers = {entry["match"][0][0]: entry for entry in world["answers"]}
+    if set(answers) != set(WORLD_ANSWERS):
+        print(f"R01 answers without a recipe, or recipes without an answer: {sorted(answers)}")
+        return 2
     if args.check:
-        if held != entries:
+        if held != entries or any(answers[w]["answer"] != b for w, b in composed.items()):
             differs.append(WORLD.name)
         if differs:
             print(f"examples that differ from the served answer: {differs}")
@@ -253,8 +356,13 @@ def main(argv: list[str] | None = None) -> int:
         world["datasets"].pop(dataset_id, None)
     world["datasets"].update(entries)
     world["answered"] = sorted(entries)
+    for words, body in composed.items():
+        answers[words]["answer"] = body
     WORLD.write_text(json.dumps(world, indent=1, ensure_ascii=False) + "\n")
-    print(f"wrote {len(differs)} of {len(answered)} examples and {len(entries)} R01 datasets")
+    print(
+        f"wrote {len(differs)} of {len(answered)} examples, {len(composed)} R01 answers and "
+        f"{len(entries)} R01 datasets"
+    )
     return 0
 
 
