@@ -2140,7 +2140,9 @@ async def _v2_leg(
             if reply.status_code == 200:
                 # Route 7 reads the definition rows route 4 wrote from the dataset store.
                 case.stored.rows.update(case.definitions.rows)
-                pages = await _route_7_pages(client, v1, reply.json())
+                pages = await _route_7_pages(
+                    client, v1, reply.json(), definitions=case.definitions.rows
+                )
     finally:
         _CASE.reset(token)
         bank.case = case_id
@@ -2163,7 +2165,11 @@ async def _v2_leg(
 
 
 async def _route_7_pages(
-    client: httpx.AsyncClient, v1: Mapping[str, Any], v2: Mapping[str, Any]
+    client: httpx.AsyncClient,
+    v1: Mapping[str, Any],
+    v2: Mapping[str, Any],
+    *,
+    definitions: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Route 7's answer to each read that judges the option menus of the v1 answer `v1`
     against the v2 answer `v2` (`project_consumer_fixtures.route_7_calls`), on the same app:
@@ -2181,6 +2187,13 @@ async def _route_7_pages(
         if call.currency is not None:
             params["currency"] = call.currency
         page: dict[str, Any] = {"part": call.part, "role": call.role, "currency": call.currency}
+        # The actions apply to the stored dataset, even if v1 selected different members.
+        if (
+            call.role in {"provider", "recipient", "place"}
+            and definitions
+            and call.dataset in definitions
+        ):
+            page["definition"] = definitions[call.dataset]["definition"]
         items: list[Any] = []
         partial = False
         while True:

@@ -19,9 +19,10 @@ per projected answer, and its `equality.json`. `--check` writes nothing and exit
 file would change or a file the old manifest lists would be left stale. Any run exits 1,
 writing nothing, when a pair
 differs in a way the approved list does not cover (see Same entries). A run of every consumer
-of the built-in manifest also exits 1, writing nothing, when a surface entry of the approved
-list licenses no key for any consumer that names one of its surfaces
-(`unused_surface_entries`). The same inputs give byte-identical output.
+of the built-in manifest writes nothing when a surface entry of the approved list licenses
+no key for any consumer that names one of its surfaces (`unused_surface_entries`). That
+returns 1 on generation, or 3 if it is the only issue in a check. The same inputs give
+byte-identical output.
 
 Input manifest
 ==============
@@ -327,6 +328,7 @@ MANIFEST_NAME = "manifest.json"
 EQUALITY_NAME = "equality.json"
 IMPORTS_NAME = "imports.json"
 IMPORTS_FORMAT = 1
+UNUSED_APPROVALS = 3
 IDENTITY_POINTER = "**/identity"
 """Where an import source holds its identity version 1 definitions: any member `identity`."""
 MANIFEST_FORMAT = 3
@@ -1248,7 +1250,9 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
                     continue
                 if kind == "entity" and page:
                     dataset = _v2_dataset(pair.v2["parts"], index)
-                    if not _entity_actions_match(raw["spec"], page, dataset, role):
+                    recorded = pages[index, role, None].get("definition")
+                    identity = recorded or (raw["spec"].get("definition") or {}).get("identity")
+                    if not _entity_actions_match(identity, menu, page, dataset, role):
                         return "different"
                 stated = [
                     _stated_item(o, with_counts=kind == "slot")
@@ -1269,24 +1273,33 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
 
 
 def _entity_actions_match(
-    spec: Mapping[str, Any],
+    identity: Mapping[str, Any] | None,
+    menu: Mapping[str, Any],
     page: Sequence[Mapping[str, Any]],
     dataset: str | None,
     role: str | None,
 ) -> bool:
-    """Check each offered action from the original membership. The website submits a
-    toggle. Route 5 can refuse an action, in which case route 7 omits it."""
+    """Check selection and the website's toggle against the dataset route 4 wrote.
+    Older replays only have the v1 identity. Unknown coverage can omit actions."""
     from dfo_apis.stores.specs.runtime import runtime_rules
     from dfo_apis.v2.answer.edits import public_of
+    from dfo_apis.v2.edits import edited_definition
+    from dfo_apis.v2.problems import ProblemError
 
-    if not any({"edit", "add", "remove"}.intersection(item) for item in page):
-        return True
-    identity = (spec.get("definition") or {}).get("identity")
+    covered = {
+        _stated_item(option, with_counts=False)["id"]
+        for option in menu.get("options") or []
+        if (option.get("coverage") or {}).get("has_data")
+    }
     base = public_of(identity) if identity else None
     if not base or not dataset or not role:
-        return False
+        return all(
+            item.get("id") not in covered
+            and not {"coverage", "edit", "add", "remove"}.intersection(item)
+            for item in page
+        )
     members = set(base.get("roles", {}).get(role, []))
-    aliases = runtime_rules().aliases
+    rules = runtime_rules()
 
     def binding(refs: list[str]) -> dict[str, Any]:
         edit: dict[str, Any] = {"base": dataset, "set": {"roles": {role: refs}}}
@@ -1298,17 +1311,24 @@ def _entity_actions_match(
         ref = item.get("id")
         if not isinstance(ref, str):
             return False
-        member = aliases.get(ref, ref)
-        if "edit" in item and item["edit"] != binding([ref]):
+        member = rules.aliases.get(ref, ref)
+        expected = {"edit": binding([ref])}
+        if member not in members:
+            expected["add"] = binding(sorted(members | {member}))
+        elif len(members) > 1:
+            expected["remove"] = binding(sorted(members - {member}))
+        offered = {"edit", "add", "remove"}.intersection(item)
+        if any(key not in expected or item[key] != expected[key] for key in offered):
             return False
-        if "add" in item and (
-            member in members or item["add"] != binding(sorted(members | {member}))
-        ):
-            return False
-        kept = members - {member}
-        if "remove" in item and (
-            member not in members or not kept or item["remove"] != binding(sorted(kept))
-        ):
+        if ref not in covered and "coverage" not in item and not offered:
+            continue
+        for key in expected.keys() - offered:
+            if key == "edit" and members == {member}:
+                continue
+            try:
+                edited_definition(base, expected[key], base_id=dataset, rules=rules)
+            except ProblemError:
+                continue
             return False
     return True
 
@@ -1545,11 +1565,19 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
     )
     parser.add_argument("--check", action="store_true", help="exit 1 when any output changes")
     parser.add_argument(
+        "--check-producer",
+        action="append",
+        metavar="NAME=REV",
+        help="expect this API commit in the named consumer manifest during --check",
+    )
+    parser.add_argument(
         "--allow-dirty",
         action="store_true",
         help="generate from an uncommitted apis tree, with a warning",
     )
     args = parser.parse_args(argv)
+    if args.check_producer and not args.check:
+        parser.error("--check-producer is only valid with --check")
 
     spec = (
         json.loads(args.manifest.read_text(encoding="utf-8")) if args.manifest else DEFAULT_MANIFEST
@@ -1566,6 +1594,23 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
         if any(spec["consumers"][name]["repo"] != "apis" for name in names)
         else None
     )
+    producers = _pairs(args.check_producer, "--check-producer")
+    for name, revision in producers.items():
+        if name not in names or spec["consumers"][name]["repo"] == "apis":
+            parser.error(f"unexpected --check-producer consumer: {name}")
+        producers[name] = subprocess.check_output(
+            [
+                "git",
+                "-C",
+                str(REPO_ROOT),
+                "rev-parse",
+                "--verify",
+                "--end-of-options",
+                f"{revision}^{{commit}}",
+            ],
+            text=True,
+        ).strip()
+        echo(f"Expected {name} fixture producer: {producers[name]}")
     outputs: list[tuple[Path, dict[str, bytes]]] = []
     unapproved: list[str] = []
     used: set[str] = set()
@@ -1574,7 +1619,12 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
         for name in names:
             try:
                 files = _outputs(
-                    name, spec, repos=repos, refs=refs, build=catalogue_build, commit=commit
+                    name,
+                    spec,
+                    repos=repos,
+                    refs=refs,
+                    build=catalogue_build,
+                    commit=producers.get(name, commit),
                 )
             except UnapprovedDifferences as exc:
                 unapproved += [str(exc), *(f"  {line}" for line in exc.lines)]
@@ -1593,7 +1643,7 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
         surfaces = {s for name in names for s in spec["consumers"][name].get("surfaces") or ()}
         if unused := unused_surface_entries(used, surfaces):
             echo(f"surface entries that licensed no key: {', '.join(unused)}")
-            return 1
+            return UNUSED_APPROVALS if args.check and not changed else 1
     if args.check:
         return int(bool(changed))
     for directory, files in outputs:

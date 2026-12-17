@@ -165,6 +165,10 @@ def test_a_rerun_is_byte_identical_and_check_sees_a_change(repo: Path, tmp_path:
     assert all((first / p).read_bytes() == (second / p).read_bytes() for p in written)
 
     assert _run(repo, first, "--check") == 0
+    assert _run(repo, first, "--check", "--check-producer", "contract=HEAD") == 0
+    assert _run(repo, first, "--check", "--check-producer", "contract=HEAD^") == 1
+    with pytest.raises(SystemExit):
+        _run(repo, first, "--check-producer", "contract=HEAD")
     scenario = repo / "answer-declined.json"
     document = json.loads(scenario.read_text(encoding="utf-8"))
     document["exchanges"][0]["response"]["json"]["query_echo"]["raw_query"] = "a new question"
@@ -419,3 +423,8 @@ def test_a_full_run_fails_on_a_surface_entry_no_consumer_fixture_applies(
     assert not out.exists()
 
     assert main([*argv, "--consumer", "contract"], echo=lambda _: None) == 0
+
+    lines.clear()
+    assert main([*argv, "--check"], echo=lines.append) == 3
+    assert lines[-2] == "All projected files match."
+    assert lines[-1].startswith("surface entries that licensed no key")

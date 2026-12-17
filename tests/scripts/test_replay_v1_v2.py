@@ -1946,6 +1946,12 @@ def test_the_case_reads_every_page_of_route_7_and_keeps_its_problems():
 @pytest.mark.parametrize(
     ("action", "refs", "change", "different"),
     [
+        pytest.param("stored", ["GHA", "KEN", "NGA"], {}, False, id="stored-members"),
+        pytest.param("none", [], {}, True, id="all-actions-missing"),
+        pytest.param("edit-only", [], {}, True, id="add-missing"),
+        pytest.param("add-only", [], {}, True, id="edit-missing"),
+        pytest.param("unknown", [], {}, False, id="coverage-unknown"),
+        pytest.param("no-remove", [], {}, True, id="remove-missing"),
         pytest.param("edit", ["KEN"], {}, False, id="replace"),
         pytest.param("edit", ["KEN"], {"base": "spec_other"}, True, id="other-part"),
         pytest.param("edit", ["UGA"], {}, True, id="other-country"),
@@ -1966,8 +1972,10 @@ def test_route_7_entity_choice_changes_only_the_named_country(action, refs, chan
     )
     spec = json.loads(scenario.read_bytes())["exchanges"][0]["response"]["json"]["parts"][0]["spec"]
     spec["definition"]["identity"]["entities"]["destination"] = ["country/GHA", "country/NGA"]
-    country = "country/GHA" if action == "remove" else "country/KEN"
+    country = "country/GHA" if action in {"remove", "no-remove"} else "country/KEN"
     option = {"value": {"ref": {"ref": country, "label": country}}}
+    if action != "unknown":
+        option["coverage"] = {"has_data": True}
     menu = {"role": "destination", "options": [option]}
     spec["resolved"] = {"entity_options": [menu]}
     v1 = {"parts": [{"spec": spec}]}
@@ -1975,8 +1983,23 @@ def test_route_7_entity_choice_changes_only_the_named_country(action, refs, chan
     selection = {"recipient": [f"country/{ref}" for ref in refs]}
     toggle = {"base": "spec_x", "set": {"roles": selection}, **change}
     item = {"id": country, "label": country, "edit": edit}
-    item[action] = toggle
+    if action in {"edit", "add-only"}:
+        item["add"] = {
+            "base": "spec_x",
+            "set": {"roles": {"recipient": ["country/GHA", country, "country/NGA"]}},
+        }
+    if action in {"edit", "add", "remove"}:
+        item[action] = toggle
+    if action in {"none", "unknown", "add-only"}:
+        del item["edit"]
     page = {"part": 0, "role": "recipient", "status": 200, "items": [item], "partial": False}
+
+    if action == "stored":
+        from dfo_apis.v2.answer.edits import public_of
+
+        page["definition"] = public_of(spec["definition"]["identity"])
+        spec["definition"]["identity"]["entities"]["destination"] = ["country/UGA"]
+        item["add"] = toggle
 
     differences, evidenced = route_7_differences(v1, _SLOT_V2, [page])
 
