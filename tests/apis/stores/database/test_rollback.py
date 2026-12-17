@@ -15,6 +15,7 @@ from dfo_apis.stores.database import migrate as datasets_migrate
 from dfo_apis.stores.database.dbapi import DBAPIConnection
 from dfo_apis.stores.database.migrate import (
     _BOOKKEEPING_TABLE,
+    _PRESENTATION_TABLE,
     _ROLLBACK_SAFE,
     MIGRATIONS_DIR,
     MigrationChecksumError,
@@ -218,13 +219,16 @@ def test_a_precondition_runs_only_for_a_missing_migration(tmp_path, monkeypatch)
     assert (_PRECONDITION, ()) not in conn.executed
 
 
-def _rollback_across(tmp_path: Path, name: str, setup: str = ""):
+def _rollback_across(
+    tmp_path: Path, name: str, setup: str = "", *, table: str = _BOOKKEEPING_TABLE
+):
     """Run `verify_rollback` for an image missing `name`, with the migration's own precondition
     answered by SQLite tables built from `setup`."""
-    approval = _ROLLBACK_SAFE[(_BOOKKEEPING_TABLE, name)]
+    approval = _ROLLBACK_SAFE[(table, name)]
     (tmp_path / _BASE).write_text(_SQL)
     db = sqlite3.connect(":memory:")
     db.execute("ATTACH DATABASE ':memory:' AS datasets")
+    db.execute("ATTACH DATABASE ':memory:' AS presentation")
     db.executescript(setup)
 
     def answer(sql, _params):
@@ -236,7 +240,11 @@ def _rollback_across(tmp_path: Path, name: str, setup: str = ""):
     )
     try:
         return verify_rollback(
-            connect=lambda: cast(DBAPIConnection, conn), migrations_dir=tmp_path, substitutions={}
+            connect=lambda: cast(DBAPIConnection, conn),
+            migrations_dir=tmp_path,
+            substitutions={},
+            bookkeeping_schema=table.split(".")[0],
+            bookkeeping_table=table,
         )
     finally:
         db.close()
@@ -389,3 +397,81 @@ def test_the_running_image_checks_the_incoming_manifest_from_stdin(module, monke
     assert "9999_unreviewed.sql" in capsys.readouterr().err
     other = "datasets.other_schema_migrations"
     assert verify(json.dumps({"bookkeeping_table": other, "migrations": {}})) == 1
+
+
+@pytest.mark.parametrize(
+    ("name", "schema", "live", "drained"),
+    [
+        (
+            "1020_v2_component_settlement.sql",
+            "CREATE TABLE datasets.component_settlement (intent_key TEXT, state TEXT);",
+            "INSERT INTO datasets.component_settlement VALUES ('intent', 'reserved');",
+            "UPDATE datasets.component_settlement SET state = 'settled';",
+        ),
+        (
+            "1021_v2_live_components.sql",
+            _OPERATION,
+            _operation("component_pass", "pending"),
+            "UPDATE datasets.operation SET state = 'succeeded';",
+        ),
+        (
+            "1021_v2_live_components.sql",
+            _OPERATION,
+            _operation("component_pass", "running"),
+            "UPDATE datasets.operation SET state = 'failed';",
+        ),
+    ],
+)
+def test_component_rollback_requires_drained_work(tmp_path, name, schema, live, drained):
+    with pytest.raises(RollbackPreconditionError, match=name):
+        _rollback_across(tmp_path, name, schema + live)
+    assert _rollback_across(tmp_path, name, schema + live + drained) == []
+
+
+_PRESENTATION = """
+CREATE TABLE presentation.v2_component (id TEXT);
+CREATE TABLE presentation.v2_component_map (comp_id TEXT, authority TEXT);
+CREATE TABLE presentation.component_write (state TEXT);
+CREATE TABLE presentation.component_subject (state TEXT);
+CREATE TABLE presentation.component_withdrawal (component_id TEXT, released_at TEXT);
+INSERT INTO presentation.v2_component VALUES ('mapped');
+INSERT INTO presentation.v2_component_map VALUES ('mapped', 'v1');
+"""
+
+
+@pytest.mark.parametrize(
+    ("name", "change"),
+    [
+        (
+            "1001_component_write.sql",
+            "INSERT INTO presentation.component_write VALUES ('committed');",
+        ),
+        (
+            "1001_component_write.sql",
+            "INSERT INTO presentation.component_subject VALUES ('deleted');",
+        ),
+        ("1002_v2_component_map.sql", "INSERT INTO presentation.v2_component VALUES ('native');"),
+        ("1002_v2_component_map.sql", "UPDATE presentation.v2_component_map SET authority='v2';"),
+        (
+            "1003_component_withdrawal.sql",
+            "INSERT INTO presentation.component_withdrawal VALUES ('mapped',NULL);",
+        ),
+    ],
+)
+def test_older_reader_requires_legacy_authority_and_completed_cleanup(tmp_path, name, change):
+    assert _rollback_across(tmp_path, name, _PRESENTATION, table=_PRESENTATION_TABLE) == []
+    with pytest.raises(RollbackPreconditionError, match=name):
+        _rollback_across(tmp_path, name, _PRESENTATION + change, table=_PRESENTATION_TABLE)
+
+
+def test_presentation_approvals_use_the_presentation_ledger():
+    assert _PRESENTATION_TABLE == presentation_migrate._BOOKKEEPING_TABLE
+    approved = {
+        name: review.digest
+        for (table, name), review in _ROLLBACK_SAFE.items()
+        if table == _PRESENTATION_TABLE
+    }
+    assert "1000_v2_component.sql" in approved
+    for path in discover_migrations(presentation_migrate.MIGRATIONS_DIR):
+        if int(path.name.split("_", 1)[0]) >= 1000:
+            assert approved[path.name] == migration_content_hash(path)
