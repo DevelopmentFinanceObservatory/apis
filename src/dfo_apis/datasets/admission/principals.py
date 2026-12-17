@@ -128,6 +128,8 @@ class Principal:
                 return RefreshNotPermitted(presented=self.presented is not None)
             case Grant.verify:
                 return VerifyNotPermitted(presented=self.presented is not None)
+            case Grant.component_accounts:
+                raise ValueError("the website account operations raise their own refusal")
             case Grant.share_import:
                 raise ValueError(
                     "the share import route raises its own refusal "
