@@ -5,6 +5,7 @@ alone writes an `ops` mapping, in the run that proved it."""
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import os
@@ -35,7 +36,7 @@ from dfo_apis.datasets.analysis.recipes.forms import FROZEN_MARK
 from dfo_apis.datasets.analysis.runner.answers import evaluation_recipe
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.analysis.runner.requests import AnalysisBounds
-from dfo_apis.datasets.identities.import_v1 import Reference, import_digest
+from dfo_apis.datasets.identities.import_v1 import Reference
 from dfo_apis.maintenance import prove_ops as prove_ops_module
 from dfo_apis.maintenance import upkeep
 from dfo_apis.maintenance.cli import main
@@ -59,7 +60,7 @@ from tests.apis.v2.test_versions_live import (
     _CONTRACT,
     _JSON,
     _V2_DEFINITION,
-    _enable_v2_identity,
+    _enable_v2_identity as _enable_fixture_identity,
     _imported,
     _rig,
     _sql,
@@ -87,6 +88,17 @@ def _live[F: Callable[..., object]](test: F) -> F:
     for mark in marks:
         test = mark(test)
     return test
+
+
+_SERVED_DIGEST = "e" * 64
+
+
+def _enable_v2_identity(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    """Identity version 2 over the fixture taxonomy, with the import digest a load writes on
+    each held record."""
+    _enable_fixture_identity(monkeypatch, request)
+    served = dataclasses.replace(identity_runtime.runtime_rules(), import_digest=_SERVED_DIGEST)
+    monkeypatch.setattr(identity_runtime, "runtime_rules", lambda: served)
 
 
 def _rehearsal(
@@ -195,14 +207,39 @@ def test_a_rehearsal_it_cannot_read_is_refused(tmp_path: Path, spoil: str):
         upkeep.read_rehearsal(report, snapshot)
 
 
-def test_the_command_refuses_an_unreadable_rehearsal_before_opening_the_database(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("spoil", "refusal"),
+    [
+        ("unreadable", "rehearsal_unreadable"),
+        ("other aliases", "rehearsal_taxonomy_differs"),
+    ],
+)
+def test_the_command_refuses_a_rehearsal_before_opening_the_database(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    capsys: pytest.CaptureFixture[str],
+    spoil: str,
+    refusal: str,
 ):
+    """An unreadable rehearsal, or one imported under other aliases than the image serves,
+    whose held records would state a taxonomy it did not import under."""
     report, snapshot = _rehearsal(tmp_path)
-    report.write_text("[]")
+    if spoil == "unreadable":
+        report.write_text("[]")
+    else:
+        _enable_v2_identity(monkeypatch, request)
+        document = json.loads(snapshot.read_text())
+        document["aliases"] = {"later": "amount"}
+        snapshot.write_text(json.dumps(document))
+        bound = json.loads(report.read_text())
+        bound["snapshot_sha256"] = hashlib.sha256(snapshot.read_bytes()).hexdigest()
+        report.write_text(json.dumps(bound))
     monkeypatch.setattr(upkeep, "shared_pool", lambda: pytest.fail("opened the database"))
 
     assert main(["admin", "load-id-map", str(report), str(snapshot)]) == 1
+    (line,) = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert line["refusal"] == refusal
 
 
 @pytest.fixture
@@ -400,7 +437,7 @@ def test_a_held_record_made_under_another_taxonomy_is_replaced(
     _enable_v2_identity(monkeypatch, request)
     source_id, dataset_id, _ = _imported(rig)
     rehearsal = upkeep.read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=dataset_id))
-    digest_b = import_digest(rehearsal.taxonomy, rehearsal.aliases)
+    digest_b = _SERVED_DIGEST
     digest_a = "0" * 64 if recorded == "taxonomy-a" else digest_b
     with store.transaction() as tx:
         v2.put_held_id(tx, _HELD, v2.HeldId("merge_unverified", digest_a))

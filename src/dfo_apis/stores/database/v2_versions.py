@@ -1055,7 +1055,7 @@ def get_id_mapping(tx: Transaction, old_id: str) -> IdMapping | None:
 @dataclass(frozen=True, slots=True)
 class HeldId:
     """An old id the importer set aside: its `reason`, and the digest of the taxonomy and aliases
-    the import that set it aside ran under (`import_v1.import_digest`)."""
+    the import that set it aside ran under (`IdentityRules.import_digest`)."""
 
     reason: HeldReason
     taxonomy_digest: str
