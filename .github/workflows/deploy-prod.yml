@@ -23,6 +23,10 @@ on:
         description: On a rollback, the full commit to roll back to, an ancestor of the dispatched commit. Empty deploys the dispatched commit.
         type: string
         default: ""
+      skip_migration_preflight:
+        description: Deploy even when the serving image cannot verify a rollback across the new migrations
+        type: boolean
+        default: false
 
 permissions:
   contents: read

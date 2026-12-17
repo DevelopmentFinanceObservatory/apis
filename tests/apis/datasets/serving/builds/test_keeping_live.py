@@ -325,7 +325,11 @@ def _fail() -> None:
     raise OSError("the pinned bucket did not answer")
 
 
-def test_a_keep_whose_copy_fails_leaves_its_hold_for_recover(store, working, copies):
+@pytest.mark.parametrize("row", ["unexpired", "expired-before-recover", "unbuilt-marked"])
+def test_a_keep_whose_copy_fails_leaves_its_hold_for_recover(store, working, copies, row):
+    """`recover` finishes the keep, also when the row's `expires_at` passed after the keep
+    placed its `hold`, and also on an expired row no release built that carries a mark, as a
+    v1 pin's version stored over a kept, expired row is: every pending keep is `recover`'s."""
     _publish(store, working)
 
     with pytest.raises(keeping.KeepUnfinished):
@@ -333,6 +337,20 @@ def test_a_keep_whose_copy_fails_leaves_its_hold_for_recover(store, working, cop
     version, holds = _read(store)
     assert version.kept_at is None
     assert len(holds) == 1
+    if row != "unexpired":
+        with store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.v2_version SET expires_at = now() - interval '1 minute' "
+                "WHERE id = %s",
+                (_VERSION,),
+            )
+    if row == "unbuilt-marked":
+        with store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.v2_version SET release = NULL, delete_marked_at = now() "
+                "WHERE id = %s",
+                (_VERSION,),
+            )
 
     recovered = keeping.recover_keeps(store, copies, older_than=timedelta(0))
 
@@ -2141,26 +2159,3 @@ def test_ending_two_paid_holds_together_gives_each_charge_back(store, working, c
     end(store, copies)
 
     assert (_charges(store), _spent(store)) == ([("ended", None), ("ended", None)], {})
-
-
-def test_a_keep_in_place_charges_none_of_its_holders(store, working, copies):
-    """`keep_in_place`, which the pin migration and cited frames run, places `hold` rows that
-    paid nothing and so carry no charge, and a later paying holder of the kept version pays
-    nothing either."""
-    published = _publish(store, working)
-    in_place = dataclasses.replace(published, version_id="cv_" + "9" * 32)
-
-    kept = keeping.keep_in_place(
-        store,
-        version=in_place,
-        holders=[Holder(kind="pin", id="migrated"), Holder(kind="component", id="cmp_cited")],
-    )
-    keeping.keep(
-        store, copies, version_id=in_place.version_id, holder=_HOLDER, spend=_keep_spend(store)
-    )
-
-    assert (kept.written, kept.placed) == (True, 2)
-    with store.transaction() as tx:
-        charges = [hold.charge for hold in v2.live_holds(tx, in_place.version_id)]
-    assert charges == [None, None, None]
-    assert _spent(store) == {}

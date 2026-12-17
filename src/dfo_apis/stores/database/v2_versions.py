@@ -145,9 +145,13 @@ class Version:
     def build_token(self) -> str | None:
         """The object name of the canonical Parquet `files` records, `None` when it records
         none. Every build attempt writes under an attempt prefix (`files.attempt_prefix`) and
-        `admin migrate-pins` under `{cv}/kept/`, so the name changes with every rewrite of the
-        row's build columns and stays when a file job adds an xlsx or a bundle. A finisher that
-        read the row earlier compares it under the row lock (`lock_built`)."""
+        `admin migrate-pins` under a directory of the Parquet's content hash
+        (`{cv}/kept/{sha}/`), so the token follows the Parquet: it changes with every build
+        attempt and every staging of other Parquet bytes, and stays when a file job adds an
+        xlsx or a bundle or a staging changes only the CSV. A finisher that read the row earlier
+        compares the token under the row lock (`lock_built`). Every rewrite of the build columns
+        also fails the version's live file jobs, and a keep's finisher compares the whole
+        `files`."""
         parquet = self.files.get("parquet")
         return None if parquet is None else parquet.object_name
 
@@ -509,8 +513,12 @@ def lock_built(tx: Transaction, version_id: str, token: str | None) -> LockedVer
     return locked
 
 
-def refresh_expired_version(tx: Transaction, version: Version) -> bool:
-    """Rewrite a version that expired at or before `version.built_at` with every column the
+def refresh_expired_version(
+    tx: Transaction, version: Version, *, expired_by: datetime | None = None
+) -> bool:
+    """Rewrite a version that expired at or before `expired_by`, by default `version.built_at`
+    (`keeping.store_in_place` passes the database clock, since a build kept from a v1 pin
+    carries the pin's preparation time), with every column the
     new build wrote (`_BUILD_COLUMNS`): its files, facts, release, reads, window, periods,
     inputs, manifest, `built_at` and `expires_at`, and clear its `kept_at` and `released_at`,
     since the new files are unkept working objects. A version kept before still has its old
@@ -526,18 +534,7 @@ def refresh_expired_version(tx: Transaction, version: Version) -> bool:
         "kept_at = NULL, released_at = NULL, "
         "delete_marked_at = COALESCE(delete_marked_at, CASE WHEN kept_at IS NOT NULL THEN now() END) "
         "WHERE id = %s AND expires_at IS NOT NULL AND expires_at <= %s RETURNING id",
-        (*values, version.version_id, version.built_at),
-    )
-    return row is not None
-
-
-def set_unkept_expiry(tx: Transaction, version_id: str, expires_at: datetime) -> bool:
-    """Set the `expires_at` of the unkept row of `version_id`, and return whether it did. A
-    kept row stays as it was."""
-    row = tx.fetch_one(
-        "UPDATE datasets.v2_version SET expires_at = %s "
-        "WHERE id = %s AND kept_at IS NULL RETURNING id",
-        (expires_at, version_id),
+        (*values, version.version_id, version.built_at if expired_by is None else expired_by),
     )
     return row is not None
 
@@ -564,24 +561,21 @@ def replace_build(
     version: Version,
     *,
     expected: Mapping[FileFormat, RecordedFile],
-    expired: bool = False,
 ) -> bool:
     """Write the build `version` onto the unexpired row of the same `cv_` whose `files` are
     still `expected`, the files a repair found an object of missing: every column the build
     wrote (`_BUILD_COLUMNS`) but `expires_at`, the files whole, so an xlsx or bundle written
     from the old CSV goes with it. The row keeps its `kept_at`, `released_at`, `cited_at`,
     `delete_marked_at`, `expires_at` and `hold` rows. Return whether it did. A row whose
-    `files` moved since stays as it was, and so does an expired one unless `expired` is set,
-    as when proven kept files replace an expired row (`keeping.keep_in_place`). The caller
-    locks the row first (`lock_version`) and replaces the version's sources with the same
+    `files` moved since stays as it was, and so does an expired one. The caller locks the row first (`lock_version`) and replaces the version's sources with the same
     build's (`record_version_sources`)."""
     columns = _BUILD_COLUMNS.removesuffix(", expires_at")
     values = _build_values(version)[:-1]
     row = tx.fetch_one(
         f"UPDATE datasets.v2_version SET ({columns}) = ROW({', '.join(['%s'] * len(values))}) "
         "WHERE id = %s AND files = %s::jsonb "
-        "AND (%s OR expires_at IS NULL OR expires_at > %s) RETURNING id",
-        (*values, version.version_id, _files_json(expected), expired, version.built_at),
+        "AND (expires_at IS NULL OR expires_at > %s) RETURNING id",
+        (*values, version.version_id, _files_json(expected), version.built_at),
     )
     return row is not None
 
@@ -1120,7 +1114,13 @@ def mark_kept(tx: Transaction, version_id: str) -> bool:
     `delete_marked_at`, since its pinned objects are wanted again, and, while the version has a
     live `hold` row, clear its `expires_at` and `released_at`. Return whether the version
     exists. The caller locks the version row first (`lock_version`), so the `hold` check reads
-    after every release that committed before the lock."""
+    after every release that committed before the lock.
+
+    `kept_at` says every file a read needs is in the pinned bucket and no delete of the
+    version's pinned prefix has started since. The caller sets it only after it verified or
+    wrote each file while a live `hold` row of the version stood, which no delete passes
+    (`_DELETABLE`), and the delete clears it in a transaction that commits before its first
+    object delete (`unkeep_for_delete`)."""
     row = tx.fetch_one(
         "UPDATE datasets.v2_version v SET kept_at = COALESCE(v.kept_at, now()), "
         "delete_marked_at = NULL, "
@@ -1162,7 +1162,10 @@ def release_unkept_holds(tx: Transaction, version_id: str) -> int:
 
 def unkept_versions(tx: Transaction, *, older_than: timedelta, limit: int) -> list[str]:
     """Up to `limit` versions with no `kept_at` and no withdrawal that have a live `hold` row placed
-    more than `older_than` ago, the oldest such `hold` row first."""
+    more than `older_than` ago, the oldest such `hold` row first. Every such row's files are
+    working objects, so `recover` finishes the keep or ends its `hold` rows. A row past its
+    `expires_at` is listed like any other, so a keep that started before the row expired is
+    finished or ended."""
     rows = tx.fetch_all(
         "SELECT h.version_id FROM datasets.hold h "
         "JOIN datasets.v2_version v ON v.id = h.version_id "
@@ -1232,9 +1235,12 @@ def mark_expired_kept(tx: Transaction, *, limit: int) -> list[str]:
 
 # A marked version whose pinned objects may go: marked at least the given interval ago, not
 # cited, not withdrawn, with no live `hold` and no live v1 reference (`_V1_REFERENCED`). A keep
-# clears the mark (`mark_kept`), so a keep placed after the mark wins. A withdrawal voids a mark
-# made before it: the pinned names of a withdrawn version have its tombstones, and a delete would
-# let a create-only write still in flight land under the withdrawn `cv_`.
+# clears the mark (`mark_kept`), so a keep placed after the mark wins, and a live `hold` keeps
+# the prefix while a keep copies under it. The delete reads it twice under
+# the version's row lock: before it clears `kept_at`, and again before its first object delete.
+# A withdrawal voids a mark made before it: the pinned names of a withdrawn version have its
+# tombstones, and a delete would let a create-only write still in flight land under the
+# withdrawn `cv_`.
 _DELETABLE = (
     f"v.delete_marked_at <= now() - %s::interval AND v.cited_at IS NULL AND NOT {_LIVE_HOLD} "
     f"AND NOT {_WITHDRAWN} AND NOT {_V1_REFERENCED}"
@@ -1263,10 +1269,23 @@ def still_deletable(tx: Transaction, version_id: str, *, marked_before: timedelt
     return row is not None
 
 
+def unkeep_for_delete(tx: Transaction, version_id: str) -> bool:
+    """Clear the version's `kept_at` before the delete of its pinned objects starts, in a
+    transaction of its own that commits first, so a delete that dies part way leaves an unkept
+    marked row, which no read takes from the pinned bucket and the next run deletes, and never
+    a kept row over missing objects. The mark stays. Return whether the version exists. The
+    caller locks the version row first and reads `_DELETABLE` under the lock."""
+    row = tx.fetch_one(
+        "UPDATE datasets.v2_version SET kept_at = NULL WHERE id = %s RETURNING id",
+        (version_id,),
+    )
+    return row is not None
+
+
 def end_pinned(tx: Transaction, version_id: str) -> bool:
-    """Record that the version's pinned objects are deleted: clear its `kept_at` and
-    `delete_marked_at`, so its row stays as an unkept version's does. Return whether the
-    version exists. The caller locks the version row first."""
+    """Record that the version's pinned objects are deleted: clear its `delete_marked_at`, so
+    its row stays as an unkept version's does (`unkeep_for_delete` cleared its `kept_at`).
+    Return whether the version exists. The caller locks the version row first."""
     row = tx.fetch_one(
         "UPDATE datasets.v2_version SET kept_at = NULL, delete_marked_at = NULL "
         "WHERE id = %s RETURNING id",

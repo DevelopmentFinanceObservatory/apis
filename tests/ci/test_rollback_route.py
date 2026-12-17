@@ -88,7 +88,7 @@ def test_a_rollback_dispatch_deploys_the_named_ancestor(tmp_path: Path, compare:
         pytest.param(_FLOOR, "true", "diverged", "not an ancestor", id="not-an-ancestor"),
         pytest.param(_FLOOR, "true", "behind", "not an ancestor", id="newer-than-the-tip"),
         pytest.param(_FLOOR, "false", "ahead", "only with rollback", id="without-rollback"),
-        pytest.param("088ef3576", "true", "ahead", "40-character", id="short-sha"),
+        pytest.param("c479ef9c2", "true", "ahead", "40-character", id="short-sha"),
     ],
 )
 def test_a_target_that_is_not_a_reviewed_rollback_deploys_nothing(

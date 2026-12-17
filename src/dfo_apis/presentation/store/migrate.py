@@ -11,7 +11,12 @@ from dfo_apis.presentation.store.connection import PresentationStoreSettings
 from dfo_apis.presentation.store.errors import PresentationStoreConfigError
 from dfo_apis.stores.database import connection as dataset_store_connection
 from dfo_apis.stores.database.errors import DatasetStoreError
-from dfo_apis.stores.database.migrate import apply_pending, verify_rollback
+from dfo_apis.stores.database.migrate import (
+    OFFLINE_COMMANDS,
+    apply_pending,
+    run_offline_command,
+    verify_rollback,
+)
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 _BOOKKEEPING_SCHEMA = "presentation"
@@ -23,8 +28,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(prog="python -m dfo_apis.presentation.store.migrate")
-    parser.add_argument("command", choices=["up", "verify-rollback"])
+    parser.add_argument("command", choices=["up", "verify-rollback", *OFFLINE_COMMANDS])
     args = parser.parse_args(argv)
+    if args.command in OFFLINE_COMMANDS:
+        return run_offline_command(
+            args.command, migrations_dir=MIGRATIONS_DIR, bookkeeping_table=_BOOKKEEPING_TABLE
+        )
     run = verify_rollback if args.command == "verify-rollback" else apply_pending
 
     try:
