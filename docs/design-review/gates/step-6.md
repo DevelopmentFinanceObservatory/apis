@@ -1,6 +1,6 @@
 # Step 6 · Nodes, components and the v1 clean-up
 
-Jorge Rivera claimed Step 6 with Claude Code on 17 December 2026. **Design written, stopped for owner review.** No Step 6 pull request is open. The caller inventory found callers the plan does not name. The design absorbs them, with the website answering every issued v1 link, and the owner sets the mirrors' `Sunset` length and the decisions below before the build starts (08 section 8). Nothing from Step 6 merges into `v2` before the [Step 5](step-5.md) gate passes and the [Step 5½](step-5-half.md) checks pass. Component writes also wait for the [Step 4](step-4.md) gate.
+Jorge Rivera claimed Step 6 with Claude Code on 17 December 2026. **Design written, stopped for owner review.** No Step 6 pull request is open. The caller inventory found callers the plan does not name. The design absorbs them, with the website answering every issued v1 link, and the owner has settled the decisions below (08 section 8). Nothing from Step 6 merges into `v2` before the [Step 5](step-5.md) gate passes and the [Step 5½](step-5-half.md) checks pass. Component writes also wait for the [Step 4](step-4.md) gate.
 
 ## Brief
 
@@ -34,9 +34,8 @@ Decided by the owner on 17 December 2026:
 - Group facts stay off route 14 until a consumer reads them. 05 "Node" and the check drop them, and `07-migration.md` section 9 gains a later item with that trigger (`seams.md` 1).
 - v1 and v2 component rows stay in step through a map that runs every `recover` period, and a v1 write to an id edited under `/v2` answers `409` (`component-writes.md` 5).
 
-Open, and needed before the build starts:
+- The website's Graph and Presentation mirrors carry a `Sunset` date 30 days after the v2 groups are on in production. A mirrored v1 group is deleted once that date has passed and the log line shows a week of zero first-party calls. A 30-day read of the website request log runs first, and a group with an outside caller on `/api/v1/graph/*` or `/api/v1/presentation/*` takes six months. The website answers every issued v1 link for good from one data file in the contract (`callers.md` 10).
+- `search` and `conversation` shares stay read-only v1 rows until the website renders them from v2 reads (`component-writes.md` 1).
+- Four contract changes take the recommended values: `308` from old component and share ids on route 18 (`component-writes.md` 2), a page staying readable when takedown withdraws one of its items (`component-writes.md` 3), each revision counting one component write (`component-writes.md` 4), and `api` pinning the token keys from a secret file in place of keys the website publishes (`access.md`). Each pull request that builds one changes the contract text with it.
 
-1. The `Sunset` length on the website's Graph and Presentation mirrors. A mirrored v1 group is deleted once its `Sunset` date has passed and the log line shows a week of zero first-party calls, and the website answers every issued v1 link for good from one data file in the contract (`callers.md` 10). The options are 30 days from the day the v2 groups are on in production, six months (register decision 8's starting value), or the zero-call week alone. The recommendation is 30 days, if a 30-day read of the website request log finds no outside caller on `/api/v1/graph/*` or `/api/v1/presentation/*`.
-2. Keep `search` and `conversation` shares as read-only v1 rows until the website renders them from v2 reads (`component-writes.md` 1).
-
-Four more change the contract of record and need the owner's answer before the pull request that builds them: `308` from old component and share ids on route 18 (`component-writes.md` 2), a page staying readable when takedown withdraws one of its items (`component-writes.md` 3), each revision counting one component write (`component-writes.md` 4), and `api` pinning the token keys from a secret file in place of keys the website publishes (`access.md`). The other decisions in `seams.md` and `access.md` change no contract text, and the build starts from their recommended values unless the owner changes them.
+The other decisions in `seams.md` and `access.md` change no contract text, and the build starts from their recommended values.
