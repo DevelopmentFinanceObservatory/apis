@@ -149,6 +149,30 @@ def test_to_parsed_posts_roles_members_exclusions_sources_and_scale():
 
 
 @pytest.mark.parametrize(
+    ("entities", "posted"),
+    [
+        (
+            [
+                TargetEntity(text="Africa", role="destination"),
+                TargetEntity(text="Africa", role="destination", members=True),
+            ],
+            [{"text": "Africa", "role_text": "destination", "members": True}],
+        ),
+        (
+            [TargetEntity(text="Africa", role="destination"), TargetEntity(text="Africa")],
+            [{"text": "Africa", "role_text": "destination"}, {"text": "Africa"}],
+        ),
+    ],
+    ids=["same-side-folds", "other-side-stays"],
+)
+def test_to_parsed_folds_a_place_mentioned_twice_on_one_side(entities, posted):
+    """A place mentioned twice on one side posts once, asking for its members when any
+    mention does, since the door refuses one end that both asks and does not ask for them."""
+    (part,) = _parts(Target(kind="resolution", parts=[AID], entities=entities))
+    assert part == ParsedPart.model_validate({"variable_text": "aid", "entities": posted})
+
+
+@pytest.mark.parametrize(
     ("unit", "dates", "posted"),
     [
         (TargetUnit(), [], {"variable_text": "aid"}),

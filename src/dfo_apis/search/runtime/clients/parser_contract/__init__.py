@@ -555,6 +555,21 @@ def _door_entity(entity: TargetEntity) -> dict[str, Any]:
     return posted
 
 
+def _folded_entities(posted: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`posted`, a part's door entities, with the mentions of one place on one side folded
+    into one entity: the same text, role and exclusion. The folded entity asks for its
+    members when any mention does, since the door refuses one end that both asks and does
+    not ask for them. First-seen order."""
+    folded: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for entity in posted:
+        key = (entity["text"], entity.get("role_text"), entity.get("excluded", False))
+        if key not in folded:
+            folded[key] = dict(entity)
+        elif entity.get("members"):
+            folded[key]["members"] = True
+    return list(folded.values())
+
+
 def to_parsed(target: Target, *, query: str) -> ParsedInput:
     """Return `target` as a parsed-door request.
 
@@ -565,7 +580,8 @@ def to_parsed(target: Target, *, query: str) -> ParsedInput:
     scope words such as net and bilateral. Fields at their defaults are left out, so the
     request carries only what the target states. `analysis` goes at the top as its Studio
     routing value (`STUDIO_ROUTES`), left out at none. A part's code goes to `source_code`,
-    and to `variable_text` as well when the part has no measure.
+    and to `variable_text` as well when the part has no measure. A part's mentions of one
+    place on one side post as one entity (`_folded_entities`).
 
     Raises:
         pydantic.ValidationError: The door refuses the request, as for more parts or longer
@@ -593,7 +609,7 @@ def _door_part(
     if part.code is not None:
         posted["source_code"] = part.code
     if entities:
-        posted["entities"] = [_door_entity(e) for e in entities]
+        posted["entities"] = _folded_entities([_door_entity(e) for e in entities])
     if entries := door_dates(dates):
         posted["dates"] = entries
     if unit := door_unit(part.unit):
