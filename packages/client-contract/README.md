@@ -289,3 +289,31 @@ uv run --no-sync contract/tools/validate_client_contract.py
 # Replay the rule vectors through a reference implementation of each rule
 uv run --no-sync pytest packages/client-contract/tests/test_rules.py packages/client-contract/tests/test_analysis_rules.py
 ```
+
+### Retired website routes
+
+`route-tombstones.json` lists the website paths whose compatibility responses
+can be enabled by group. The path is stored in its unversioned `/api` form and
+also matches the corresponding `/api/v1` path. Parameters match URL segments.
+`{ref+}` also matches slash-delimited graph ids. A row can exclude literal final
+segments in `except_last` to distinguish a node from a subroute.
+
+A redirect row returns `308` for `GET` or `HEAD` with an empty query. It names
+the equivalent `GET` in `next`. A request with any query on that path, or a
+matching request on any other tombstone row, receives `410 route_removed` with
+`action: stop`, the row's detail, and any recovery requests. Request selectors,
+including grouping, file type and bundle contents, are part of the issued result.
+For a saved card or slot, recover the displayed version and the row selection
+before downloading. The all-rows file of a version can include other rows.
+
+The Explorer's schema, terms, usage, checks and schema search paths and
+`GET /api/presentation/shares/{id}` stay on their existing compatibility paths
+for the readers that still use them. The share-slot rows have their own
+activation group so those readers can stay available until their replacements
+are verified.
+
+Archived links issued at the old website Cloud Run hostname can meet its ingress
+restriction before they reach the gateway. Use the same path and query at
+`https://developmentfinance.org` to reach the site's recovery response. Apply
+that recovery only to links whose original website origin is verified. The
+Cloud Run ingress policy remains in effect.

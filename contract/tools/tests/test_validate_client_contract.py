@@ -174,6 +174,46 @@ def test_the_real_contract_is_valid(package_dir: Path) -> None:
     assert validator.main() == 0
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("path", "/api/graph/node/{missing+}", "malformed route pattern"),
+        ("path", "/api/graph/node/{ref}/{ref}", "malformed route pattern"),
+        ("next", [{"method": "GET", "href": "https://example.test/"}], "does not match"),
+        ("next", [{"method": "GET", "href": "/v2/../admin"}], "local /v2 request"),
+        (
+            "next",
+            [{"method": "GET", "href": "/v2/graph/node/detail?id={missing}"}],
+            "parameter absent",
+        ),
+    ],
+)
+def test_route_tombstones_refuse_invalid_patterns_and_recovery_requests(
+    package_dir: Path, field: str, value: Any, message: str
+) -> None:
+    def change(document: Any) -> None:
+        row = next(row for row in document["routes"] if row["path"] == "/api/graph/node/{ref+}")
+        row[field] = value
+
+    _edit(package_dir / "route-tombstones.json", change)
+    assert any(
+        "route-tombstones.json" in problem and message in problem
+        for problem in validator.validate()
+    )
+
+
+def test_route_tombstones_refuse_overlapping_graph_uses(package_dir: Path) -> None:
+    def change(document: Any) -> None:
+        row = next(row for row in document["routes"] if row["path"] == "/api/graph/node/{ref+}")
+        del row["except_last"]
+
+    _edit(package_dir / "route-tombstones.json", change)
+    assert any(
+        "overlaps" in problem and "/graph/node/" in problem and "/members" in problem
+        for problem in validator.validate()
+    )
+
+
 def test_a_second_validation_checks_only_what_changed(
     package_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

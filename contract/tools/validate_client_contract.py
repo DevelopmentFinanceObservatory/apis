@@ -57,7 +57,7 @@ document validates against its schema, then what the schemas cannot express:
   included, is an active code registered with its status or a code
   `proxy-codes.json` lists with its status. A document with a proxy code is
   `application/problem+json` and carries PROXY_PROBLEM_MEMBERS, its own
-  status and `retryable` true, or false for `invalid_api_key`, and no 202's
+  status and `retryable` true, or false for `invalid_api_key` and `route_removed`, and no 202's
   operation reads `done`.
 - Each Search answer whose parts all hold a PART_STATUSES status states
   the top-level status they give: their one status, else `mixed`.
@@ -243,6 +243,7 @@ _CONTRACT_SCHEMAS = (
     "actions.schema.json",
     "client-codes.schema.json",
     "proxy-codes.schema.json",
+    "route-tombstones.schema.json",
     "warning-codes.schema.json",
     "scenario.schema.json",
     "dataset-ref.schema.json",
@@ -858,7 +859,7 @@ PROXY_PROBLEM_MEMBERS = ("type", "title", "status", "detail", "code", "trace_id"
 PROXY_PROBLEM_MEDIA = "application/problem+json"
 # A proxy code whose problem document is `retryable: false`, because the same
 # call refused again gets the same answer. Every other proxy code is retryable.
-PROXY_NOT_RETRYABLE = frozenset({"invalid_api_key"})
+PROXY_NOT_RETRYABLE = frozenset({"invalid_api_key", "route_removed"})
 
 
 def _check_proxy_problem(label: str, response: Mapping[str, Any]) -> list[str]:
@@ -880,6 +881,163 @@ def _check_proxy_problem(label: str, response: Mapping[str, Any]) -> list[str]:
         problems.append(
             f"{label}: a proxy problem document is not retryable: {str(retryable).lower()}"
         )
+    if body.get("code") == "route_removed" and (
+        body.get("action") != "stop" or not isinstance(body.get("next"), list)
+    ):
+        problems.append(f"{label}: route_removed must name its stop action and recovery requests")
+    return problems
+
+
+_ROUTE_PARAMETER = re.compile(r"\{(dataset|version|ops|ocv|revision|id2?|digest|ref)(\+)?\}")
+_ROUTE_LITERAL = re.compile(r"[A-Za-z0-9_-]+")
+_SAFE_ROUTE_SEGMENT = r"[A-Za-z0-9_.-]+"
+_ROUTE_SEGMENTS = {
+    "dataset": r"(?:spec|ops)_[a-f0-9]{32}",
+    "version": r"(?:cv|ocv)_[a-f0-9]{32}",
+    "ops": r"ops_[a-f0-9]{32}",
+    "ocv": r"ocv_[a-f0-9]{32}",
+    "revision": r"[0-9]+",
+    "id": _SAFE_ROUTE_SEGMENT,
+    "id2": _SAFE_ROUTE_SEGMENT,
+    "digest": r"(?:sha256:)?[a-f0-9]{64}",
+    "ref": _SAFE_ROUTE_SEGMENT,
+}
+_ROUTE_GROUPS = {
+    "datasets": "datasets",
+    "graph": "graph",
+    "components": "presentation",
+    "share-writes": "presentation",
+    "share-slots": "presentation",
+    "search": "search",
+}
+
+
+def _route_parts(path: str) -> tuple[str, ...] | None:
+    parts = tuple(path.split("/")[1:])
+    parameters: set[str] = set()
+    for part in parts:
+        if _ROUTE_LITERAL.fullmatch(part):
+            continue
+        match = _ROUTE_PARAMETER.fullmatch(part)
+        if match is None:
+            return None
+        name, greedy = match.groups()
+        if name in parameters or (greedy and name != "ref"):
+            return None
+        parameters.add(name)
+    return parts
+
+
+def _route_segment_accepts(pattern: str, segment: str) -> bool:
+    parameter = _ROUTE_PARAMETER.fullmatch(pattern)
+    if parameter is None:
+        return pattern == segment
+    return (
+        segment not in {".", ".."}
+        and re.fullmatch(_ROUTE_SEGMENTS[parameter[1]], segment) is not None
+    )
+
+
+def _route_at_depth(parts: tuple[str, ...], depth: int) -> tuple[str, ...] | None:
+    if depth < len(parts):
+        return None
+    if "{ref+}" not in parts:
+        return parts if len(parts) == depth else None
+    at = parts.index("{ref+}")
+    return (*parts[:at], *("{ref}",) * (depth - len(parts) + 1), *parts[at + 1 :])
+
+
+def _route_overlap(
+    left: tuple[str, ...], right: tuple[str, ...], excluding: Collection[str]
+) -> str | None:
+    # Each pattern has at most one variable-width segment. After the fixed prefixes
+    # and suffixes fit without overlap, growing a shared width cannot create a new case.
+    for depth in range(max(len(left), len(right)), len(left) + len(right) + 1):
+        a = _route_at_depth(left, depth)
+        b = _route_at_depth(right, depth)
+        if a is None or b is None:
+            continue
+        witness: list[str] = []
+        for i, (part, other) in enumerate(zip(a, b, strict=True)):
+            excluded = excluding if i == depth - 1 else ()
+            candidates = [part, other]
+            for seed in range(len(excluded) + 1):
+                candidates.extend(
+                    (
+                        f"node{seed}",
+                        str(seed),
+                        f"spec_{seed:032x}",
+                        f"ops_{seed:032x}",
+                        f"cv_{seed:032x}",
+                        f"ocv_{seed:032x}",
+                        f"{seed:064x}",
+                    )
+                )
+            common = next(
+                (
+                    candidate
+                    for candidate in candidates
+                    if candidate not in excluded
+                    and _route_segment_accepts(part, candidate)
+                    and _route_segment_accepts(other, candidate)
+                ),
+                None,
+            )
+            if common is None:
+                break
+            witness.append(common)
+        else:
+            return "/" + "/".join(witness)
+    return None
+
+
+def _route_next_problem(href: str, captures: set[str]) -> str | None:
+    names = set(re.findall(r"\{([a-z0-9]+)\}", href))
+    if names - captures:
+        return f"next uses a parameter absent from the legacy path: {sorted(names - captures)}"
+    target = re.sub(r"\{[a-z0-9]+\}", "node", href)
+    parsed = urlsplit(target)
+    if (
+        parsed.scheme
+        or parsed.netloc
+        or re.search(r"[\s\\#%{}]", target)
+        or parsed.path.split("/")[1:2] != ["v2"]
+        or any(part in {"", ".", ".."} for part in parsed.path.split("/")[2:])
+    ):
+        return "next must name a local /v2 request"
+    return None
+
+
+def _check_route_tombstones(document: dict[str, Any]) -> list[str]:
+    """The website matcher has an unambiguous pattern and only local recovery requests."""
+    problems: list[str] = []
+    prior: list[tuple[dict[str, Any], tuple[str, ...]]] = []
+    for row in document["routes"]:
+        path = row["path"]
+        label = f"route-tombstones.json: {path}"
+        parts = _route_parts(path)
+        if parts is None or parts[:2] != ("api", _ROUTE_GROUPS[row["group"]]):
+            problems.append(f"{label}: malformed route pattern for its group")
+            continue
+        captures = {match[1] for part in parts if (match := _ROUTE_PARAMETER.fullmatch(part))}
+        problems.extend(
+            f"{label}: {fault}"
+            for request in row["next"]
+            if (fault := _route_next_problem(request["href"], captures))
+        )
+        for earlier, before in prior:
+            methods = sorted(set(earlier["methods"]) & set(row["methods"]))
+            if methods and (
+                witness := _route_overlap(
+                    parts,
+                    before,
+                    set(row.get("except_last", ())) | set(earlier.get("except_last", ())),
+                )
+            ):
+                problems.append(
+                    f"{label}: overlaps {earlier['path']} on {', '.join(methods)} {witness}"
+                )
+        prior.append((row, parts))
     return problems
 
 
@@ -5516,6 +5674,15 @@ def validate() -> list[str]:
         )
     )
     proxy_rows = [] if errors else proxy_codes["codes"]
+    tombstones = _load(PACKAGE_DIR / "route-tombstones.json")
+    tombstone_errors = _schema_problems(
+        "route-tombstones.json", validators["route-tombstones.schema.json"], tombstones
+    )
+    problems.extend(tombstone_errors or _check_route_tombstones(tombstones))
+    if proxy_rows and not any(
+        row["code"] == "route_removed" and row["status"] == 410 for row in proxy_rows
+    ):
+        problems.append("proxy-codes.json: retired routes need route_removed with status 410")
     warning_codes = _load(PACKAGE_DIR / "warning-codes.json")
     errors = _schema_problems(
         "warning-codes.json", validators["warning-codes.schema.json"], warning_codes
