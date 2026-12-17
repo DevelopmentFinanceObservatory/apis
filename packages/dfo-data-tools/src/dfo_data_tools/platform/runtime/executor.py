@@ -5,7 +5,11 @@ Work that counts the threads it starts binds a holder with `holding_threads`. Ev
 future submitted under it, from the block or from tasks and threads that inherit its context,
 goes to the holder: through the default executor (`SaturationTrackingExecutor`), a
 `ContextCarryingExecutor`, `submit_with_context`, `submit_detached` and
-`run_in_executor_with_context`. A bare `submit` to another pool is not held.
+`run_in_executor_with_context`. A bare `submit` to another pool is not held, so the answer
+path submits through these: graph reads and their hedges (`read_policy.ReadPolicy.run`), the
+place-check probes (`place_scope.check_lists`) and same-shape reads, whose private loop runs
+on a `ContextCarryingExecutor`. A thread started outside any pool passes its future to
+`hold_thread`, as the SDMX hedge sends do (`sdmx.hedge`).
 """
 
 from __future__ import annotations
