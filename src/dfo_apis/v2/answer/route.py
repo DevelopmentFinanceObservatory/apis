@@ -56,8 +56,10 @@ forbidden`, and maps the body to the engine's request
 refuse). The parts an answer asks are counted in the caller's daily `answer` count by the
 answer's first reservation, in the same statement (`RequestSpend`). Parts no reservation
 counted, those of an answer that did not call a model and a question's parts past its first,
-are counted once the run ends, before the first `part` event. Every admitted response has the
-bucket's `X-RateLimit-*` headers; a capacity refusal takes no token and has none.
+are counted one at a time, each after its rows are written and before its `part` event
+leaves, under the hard deadline (`SpendLedger.count`), so an answer that fails is charged
+only the parts it sent. Every admitted response
+has the bucket's `X-RateLimit-*` headers; a capacity refusal takes no token and has none.
 """
 
 from __future__ import annotations
@@ -236,7 +238,6 @@ async def answer_events(
                     await run
         if "question" in body and len(projected.answer["parts"]) > 1:
             spend.add_parts(len(projected.answer["parts"]) - 1)
-        await _by_deadline(spend.count_pending(), budget.hard)
     answer = projected.answer
     # The quarantine read's statement runs under the deadline too (`quarantined_named`).
     with request_deadline(budget.hard):
@@ -250,8 +251,16 @@ async def answer_events(
         if "route" in answer:
             interpretation["route"] = answer["route"]
         yield await emit("interpretation", interpretation)
-    for part in answer["parts"]:
+    # The first parts are those a reservation counted; each later one is counted as it is
+    # sent, after its rows are written and before it leaves, so a failure charges only the
+    # parts already sent.
+    reserved = len(answer["parts"]) - spend.pending_parts
+    for position, part in enumerate(answer["parts"]):
+        await stored_rows("part", part, named=named, definitions=definitions, deadline=budget.hard)
+        if position >= reserved:
+            await _by_deadline(spend.count_pending(deadline=budget.hard, parts=1), budget.hard)
         yield await emit("part", part)
+    await _by_deadline(spend.count_pending(deadline=budget.hard), budget.hard)
     yield await emit("result", answer)
 
 
@@ -330,8 +339,28 @@ async def emitted(
     deadline: float,
 ) -> AnswerEvent:
     """The event `kind` with `data`, once the definition row of every dataset id `data` names
-    is stored: the rows `named` has not yet written go to `definitions` in one statement,
-    bounded by `deadline` (`_by_deadline`).
+    is stored (`stored_rows`).
+
+    Raises:
+        ProblemError: `upstream_unavailable` when the rows cannot be written, and
+            `internal_error`, logged, when `data` names an id missing from `named`.
+        TimeoutError: the rows were not written by `deadline`.
+    """
+    await stored_rows(kind, data, named=named, definitions=definitions, deadline=deadline)
+    return AnswerEvent(kind, data)
+
+
+async def stored_rows(
+    kind: str,
+    data: object,
+    *,
+    named: Named,
+    definitions: DatasetStore,
+    deadline: float,
+) -> None:
+    """Store the definition row of every dataset id `data`, a `kind` event's data, names:
+    the rows `named` has not yet written go to `definitions` in one statement, bounded by
+    `deadline` (`_by_deadline`).
 
     Raises:
         ProblemError: `upstream_unavailable` when the rows cannot be written, and
@@ -353,7 +382,6 @@ async def emitted(
             asyncio.to_thread(write_named, definitions, rows, deadline=deadline), deadline
         )
         named.wrote(rows)
-    return AnswerEvent(kind, data)
 
 
 async def _engine_answer(

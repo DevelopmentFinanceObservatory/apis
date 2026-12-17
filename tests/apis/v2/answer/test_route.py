@@ -445,13 +445,16 @@ def _two_parts_apart() -> tuple[Resolution, set[str], set[str]]:
 def test_a_second_parts_row_failure_is_an_error_with_no_id_of_that_part_sent():
     response, first, second_only = _two_parts_apart()
     streamed_rows, buffered_rows = Definitions(fail_on=1), Definitions(fail_on=1)
+    streamed_ledger, buffered_ledger = Ledger(), Ledger()
     with _recorded({"main": response}):
 
         async def run() -> tuple[Reply, Reply]:
             streamed = await call(
-                _app(_services(streamed_rows, Ledger())), {"question": "q"}, sse=True
+                _app(_services(streamed_rows, streamed_ledger)), {"question": "q"}, sse=True
             )
-            buffered = await call(_app(_services(buffered_rows, Ledger())), {"question": "q"})
+            buffered = await call(
+                _app(_services(buffered_rows, buffered_ledger)), {"question": "q"}
+            )
             await _drained()
             return streamed, buffered
 
@@ -462,6 +465,8 @@ def test_a_second_parts_row_failure_is_an_error_with_no_id_of_that_part_sent():
         assert set(rows.rows) == first
     events = streamed.events()
     assert [kind for kind, _ in events] == ["accepted", "interpretation", "part", "error"]
+    # The answer made no model call, so each part is counted as it is sent: the one sent.
+    assert streamed_ledger.counted == buffered_ledger.counted == [1]
     error = events[-1][1]
     assert (error["code"], error["status"], error["action"]) == (
         "upstream_unavailable",
@@ -479,12 +484,13 @@ def test_a_failed_row_write_on_a_candidate_id_is_an_error_on_both_transports():
     response = _offline("cand-r3")
     assert isinstance(response, Resolution)
     rows = (Definitions(), Definitions(fail_on=0), Definitions(fail_on=0))
+    ledgers = (Ledger(), Ledger(), Ledger())
     with _recorded({"main": response}):
 
         async def run() -> tuple[Reply, Reply, Reply]:
-            whole = await call(_app(_services(rows[0], Ledger())), {"question": "q"})
-            streamed = await call(_app(_services(rows[1], Ledger())), {"question": "q"}, sse=True)
-            buffered = await call(_app(_services(rows[2], Ledger())), {"question": "q"})
+            whole = await call(_app(_services(rows[0], ledgers[0])), {"question": "q"})
+            streamed = await call(_app(_services(rows[1], ledgers[1])), {"question": "q"}, sse=True)
+            buffered = await call(_app(_services(rows[2], ledgers[2])), {"question": "q"})
             await _drained()
             return whole, streamed, buffered
 
@@ -500,6 +506,8 @@ def test_a_failed_row_write_on_a_candidate_id_is_an_error_on_both_transports():
     assert not SPEC_ID.search(streamed.body.decode())
     assert (buffered.status, buffered.json()["code"]) == (503, "upstream_unavailable")
     assert rows[1].rows == rows[2].rows == {}
+    assert ledgers[0].counted == [1]
+    assert ledgers[1].counted == ledgers[2].counted == []
 
 
 def test_a_client_that_leaves_mid_run_still_gets_its_rows_and_memo_written():
@@ -808,7 +816,7 @@ def test_a_parts_body_with_no_model_call_counts_its_parts_when_emitted():
     with _recorded({"main": response}):
         reply = asyncio.run(call(_app(_services(Definitions(), ledger)), body))
     assert reply.status == 200
-    assert ledger.counted == [2]
+    assert ledger.counted == [1, 1]
     assert reply.json()["question"] == "aid to Kenya; aid to Ghana"
 
 
@@ -817,7 +825,7 @@ def test_a_question_with_no_model_call_counts_every_part_of_its_answer_once():
     with _recorded({"main": _PANEL["weo-044"]}):
         asyncio.run(call(_app(_services(Definitions(), ledger)), {"question": "q"}))
     assert ledger.reserved_parts == []
-    assert ledger.counted == [3]
+    assert ledger.counted == [1, 1, 1]
 
 
 def test_the_minute_bucket_refuses_rate_limited_with_its_headers():
