@@ -11,16 +11,11 @@ import httpx
 import pytest
 
 from dfo_apis.search.reading.matches.quantity import QuantityOutput
-from dfo_apis.search.reading.model_reads.extract import (
-    EXTRACT_VERSION,
-    Extraction,
-    _extraction_system,
-)
 from dfo_apis.search.reading.model_reads.quantity_read import _QUANTITY_SYSTEM_PROMPT
 from dfo_apis.search.runtime.clients.llm import LLM
 from search.eval.bank import Bank, BankError, data_reads, neutral, read_key
 from search.eval.bank_cli import fixed_day, offline, staged_inputs
-from search.eval.bank_model import BankModel, model_key, stage_versions
+from search.eval.bank_model import BankModel, stage_versions
 
 
 def test_prompt_and_schema_versions_match_reviewed_stages() -> None:
@@ -28,21 +23,6 @@ def test_prompt_and_schema_versions_match_reviewed_stages() -> None:
     assert stage_versions() == json.loads(lock.read_text()), (
         "Re-record the bank after changing a stage"
     )
-    assert stage_versions()["extract"] == EXTRACT_VERSION
-
-
-def test_year_normalisation_preserves_the_query_and_seed() -> None:
-    def key(year: int, prompt: str = "2025", seed: int = 1) -> str:
-        return model_key(
-            system=_extraction_system(year),
-            prompt=prompt,
-            schema=Extraction,
-            sampling={"seed": seed},
-        )
-
-    assert key(2025) == key(2027)
-    assert key(2025) != key(2025, "2027")
-    assert key(2025) != key(2025, seed=2)
 
 
 def test_model_raw_sample_is_parsed_again_on_replay(tmp_path: Path) -> None:
@@ -103,13 +83,13 @@ def test_streamed_data_replay_and_sticky_miss(tmp_path: Path) -> None:
 
 
 def test_clock_is_pinned_across_domains() -> None:
-    from dfo_apis.search.reading.model_reads import extract
+    from dfo_apis.search.retrieval.plans import read_plan
     from dfo_data_tools.materialise.vocabulary.window import current_year
     from search.engine import core
 
     day = date(2035, 5, 6)
     with fixed_day(day):
-        assert core.datetime.now().date() == extract.date.today() == day
+        assert core.datetime.now().date() == read_plan.date.today() == day
         assert current_year() == day.year
 
 

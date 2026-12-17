@@ -15,11 +15,10 @@ from dfo_apis.search.models.spec.coverage import CoverageBreadth
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.statvar import DateRange
 from dfo_apis.search.reading.matches.quantity import QuantityOutput
-from dfo_apis.search.reading.model_reads.extract import Extraction
-from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
@@ -45,6 +44,7 @@ from tests.apis.search.support._harness import (
     walk_options,
 )
 from tests.apis.search.support._quantity import NO_QUANTITY
+from tests.apis.search.support._reading import entity, target
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -876,13 +876,14 @@ class _TwoPartExtractLLM:
     "from all donors" dropped, and elects the first shape with no bindings."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema.__name__ == "Extraction":
-            return Extraction(
-                kind="resolution",
-                variables=["aid", "GDP"],
-                entities=[ExtractedEntity(text="Kenya")],
-                dates=[],
-                dropped_qualifiers=["from all donors"],
+        if schema is Target:
+            return Target.model_validate(
+                target(
+                    measures=[
+                        {"measure": m, "qualifiers": ["from all donors"]} for m in ["aid", "GDP"]
+                    ],
+                    entities=[entity("Kenya")],
+                )
             ), None
         if schema is QuantityOutput:
             return NO_QUANTITY

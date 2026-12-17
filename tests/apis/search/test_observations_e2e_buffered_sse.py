@@ -45,6 +45,7 @@ from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
+    "common_readings",
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
     "_pin_extract_date",
@@ -265,7 +266,7 @@ def test_sse_streams_trailing_observations_event_and_response_stays_null():
         materialise_sdmx=materialise_sdmx,
     )
     client = TestClient(app, raise_server_exceptions=False)
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+    with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
         resp = client.post(
@@ -310,7 +311,7 @@ def test_sse_observations_default_off():
         materialise_sdmx=materialise_sdmx,
     )
     client = TestClient(app, raise_server_exceptions=False)
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+    with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
         resp = client.post(

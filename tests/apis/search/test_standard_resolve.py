@@ -561,13 +561,13 @@ class TestUnrealisableValuesUnbound:
         assert _departures(result) == []
 
     def test_a_dropped_phrase_the_raw_text_bound_refuses_once_in_its_own_words(self, monkeypatch):
-        """Extraction dropped "for women" and the raw text bound it to Female, which no
+        """The reading dropped "for women" and the raw text bound it to Female, which no
         member holds. The part refuses on it once, in the request's words, on its slot; the
         phrase stays admitted, so the request-wide dropped-qualifier warning does not
         return beside it."""
         from dfo_apis.search.models.parts.envelope import Warning
         from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
-        from search.engine.assemble import _surviving_qualifier_warnings
+        from search.engine.assemble import unapplied_qualifier_warnings
         from search.engine.region import phase_rank_bind
 
         phrase = "for women"
@@ -591,7 +591,8 @@ class TestUnrealisableValuesUnbound:
 
         assert _refusal(result) == ("qualifier_not_bound", [(phrase, "gender")])
         assert _departures(result) == []
-        assert _surviving_qualifier_warnings([dropped], [phrase], [result]) == []
+        admitted = frozenset(result.admitted_qualifier_phrases)
+        assert unapplied_qualifier_warnings([dropped], [phrase], admitted=admitted) == []
 
     def test_an_engine_chosen_value_no_member_holds_is_dropped_silently(self, monkeypatch):
         without = _resolve_unemployment(_gender_binding("unbound"))

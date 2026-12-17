@@ -16,10 +16,8 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.search.models.terms.vocab
 from dfo_apis.search.models.doors.response import Resolution
-from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
 from dfo_apis.search.runtime.clients.llm import LLM
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.read_tally import UNPHASED, ReadTally
@@ -33,6 +31,7 @@ from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, s
 from tests.apis.search.support._builders import value_slot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, member_walk_reader, resolve_log_lines
+from tests.apis.search.support._reading import HEALTH_ODA, patch_reading, script_readings, target
 from tests.apis.search.support._refusal_detail import assert_names_plainly
 from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
@@ -43,7 +42,21 @@ pytestmark = pytest.mark.usefixtures(
     "_pin_extract_date",
     "_related_reads_inline",
     "_reset_trace_id",
+    "_scripted_readings",
 )
+
+
+# The readings of the data-bearing queries the app tests post.
+_READINGS = {
+    "health ODA grants from USA to Ethiopia": HEALTH_ODA,
+    "fertility rate in Kenya": target(measures=["fertility rate"], entities=["Kenya"]),
+}
+
+
+@pytest.fixture
+def _scripted_readings(monkeypatch):
+    """Answer the fallback read of each query in `_READINGS` with its reading."""
+    script_readings(monkeypatch, _READINGS)
 
 
 def make_client(*, graph=None, llm=None, sdmx=None) -> TestClient:
@@ -232,21 +245,14 @@ class TestResolveEndpoint:
             retryable=True,
         )
 
-    @pytest.mark.reads_exclusions
-    @pytest.mark.parametrize("failing", ["Extraction", "ExclusionRead"])
-    def test_503_on_llm_infra_error(self, failing):
-        # An LLM that raises LLMInfraError at extract, or at the exclusion read while
-        # extraction succeeds, routes to 503
-        from dfo_apis.search.reading.matches.exclusion_admission import ExclusionRead
+    def test_503_on_llm_infra_error(self):
+        # An LLM that raises LLMInfraError at the fallback read routes to 503. The query is
+        # one `_READINGS` does not script, so the read reaches the LLM.
         from dfo_apis.search.runtime.errors import LLMInfraError
 
         class _ErrorLLM:
             async def generate_structured(self, *, prompt, system, schema):
-                if schema.__name__ == failing:
-                    raise LLMInfraError("simulated LLM error")
-                if schema is ExclusionRead:
-                    return ExclusionRead(exclusions=[]), None
-                return Extraction(kind="resolution", variables=["health ODA grants"]), None
+                raise LLMInfraError("simulated LLM error")
 
         client = make_client(llm=_ErrorLLM())
 
@@ -255,7 +261,7 @@ class TestResolveEndpoint:
             json={
                 "input": {
                     "kind": "raw_text",
-                    "query": "health ODA grants from USA to Ethiopia",
+                    "query": "health ODA grants to Ethiopia",
                 }
             },
         )
@@ -1099,8 +1105,6 @@ def test_resolve_logs_one_line_with_caller_flags_transport_cache_and_timing(tran
     assert "include_skills" not in logged
     assert logged["transport"] == transport
     assert logged["cache"] in {"inactive", "miss", "hit layer1", "hit layer2"}
-    # With neither the response cache nor an extraction store, nothing judges the samples.
-    assert logged["extraction_agreed"] is None
     timing = body["diagnostics"]["timing_ms"]
     assert logged["total_ms"] == timing["total"]
     assert logged["by_step"] == timing.get("by_step")
@@ -1300,24 +1304,12 @@ class _CountingMemo(ResponseCache):
         return await super().acquire(key)
 
 
-class _CountingStore(MemoryExtractionStore):
-    """An extraction store, counting its reads."""
-
-    def __init__(self) -> None:
-        super().__init__(max_bytes=1 << 24)
-        self.reads = 0
-
-    def get(self, key: str) -> str | None:
-        self.reads += 1
-        return super().get(key)
-
-
 class _StoredLLM(LLM):
-    """The production client type (`app._open_search_deps`) with a memo and an extraction
-    store, whose provider call answers from `FakeLLM`'s recorded bank."""
+    """The production client type (`app._open_search_deps`) with a memo, whose provider
+    call answers from `FakeLLM`'s recorded bank."""
 
-    def __init__(self, *, memo: _CountingMemo, store: _CountingStore) -> None:
-        super().__init__(memo=memo, extraction_store=store)
+    def __init__(self, *, memo: _CountingMemo) -> None:
+        super().__init__(memo=memo)
         self._bank = FakeLLM()
 
     async def _fetch_text(self, *, prompt, config):
@@ -1327,31 +1319,30 @@ class _StoredLLM(LLM):
         return answer.model_dump_json(), usage
 
 
-def test_skip_cache_reads_no_llm_memo_and_no_extraction_store(monkeypatch):
-    """A default request reads the production client's LLM memo and extraction store.
-    A skip_cache request reads neither."""
+def test_skip_cache_reads_no_llm_memo(monkeypatch):
+    """A default request reads the production client's LLM memo. A skip_cache request does
+    not."""
     monkeypatch.setenv("DFO_CALLER_PRINCIPAL", _PRINCIPAL)
-    memo, store = _CountingMemo(), _CountingStore()
+    memo = _CountingMemo()
     graph = FakeGraph()
     app = search_app(
         graph=graph,
         resolver=make_resolver(graph),
-        llm=_StoredLLM(memo=memo, store=store),
+        llm=_StoredLLM(memo=memo),
         sdmx=FakeSdmxClient(),
         materialise_graph=member_walk_reader(graph),
         response_cache=ResponseCache(),
     )
     client = TestClient(app, raise_server_exceptions=True)
-    reads: list[tuple[int, int]] = []
+    reads: list[int] = []
     for skip_cache in (None, True):
-        before = (memo.reads, store.reads)
+        before = memo.reads
         resp = _post(client, headers=_API_KEY_CALLER, skip_cache=skip_cache)
         assert resp.status_code == 200
-        reads.append((memo.reads - before[0], store.reads - before[1]))
+        reads.append(memo.reads - before)
 
-    assert reads[0][0] > 0
-    assert reads[0][1] > 0
-    assert reads[1] == (0, 0)
+    assert reads[0] > 0
+    assert reads[1] == 0
 
 
 @pytest.mark.parametrize(
@@ -1383,16 +1374,6 @@ def test_skip_cache_refuses_a_request_made_without_an_api_key(monkeypatch, heade
 # ---------------------------------------------------------------------------
 
 
-def _extract_two_variables(query: str, *, llm=None):
-    async def _inner() -> tuple[ExtractionResult, None]:
-        extraction = Extraction(
-            kind="resolution", variables=["fast", "slow"], entities=[], dates=[]
-        )
-        return ExtractionResult(extraction=extraction, qualifiers={}), None
-
-    return _inner()
-
-
 def test_json_route_answers_the_partial_200_when_a_leg_runs_past_the_soft_deadline(
     monkeypatch, search_settings
 ):
@@ -1401,7 +1382,7 @@ def test_json_route_answers_the_partial_200_when_a_leg_runs_past_the_soft_deadli
     so its reads are bounded by the hard cap. The 2 s grace bounds only a slow runner's cancel and
     thread hop, which fails the test red with a 504 and never passes it falsely."""
     search_settings(request_timeout_s=0.3, finalise_grace_s=2.0)
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _extract_two_variables)
+    patch_reading(monkeypatch, target(measures=["fast", "slow"]))
     release = threading.Event()
     deadlines_seen: list[float | None] = []
     budgets: list[RequestBudget] = []

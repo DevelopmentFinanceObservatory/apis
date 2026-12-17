@@ -30,6 +30,7 @@ from tests.apis.search.test_parts_shape import ETHIOPIA_POP_OBS, mixed_obs_app, 
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
+    "common_readings",
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
     "_pin_extract_date",
@@ -256,7 +257,7 @@ def test_sse_response_carries_facet_metadata_while_trailing_event_has_series():
         materialise_sdmx=materialise_sdmx,
     )
     client = TestClient(app, raise_server_exceptions=False)
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+    with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
         resp = client.post(

@@ -10,9 +10,8 @@ from pydantic import BaseModel
 
 from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
-from dfo_apis.search.reading.matches.exclusion_admission import ExclusionRead
 from dfo_apis.search.reading.matches.quantity import QuantityOutput
-from dfo_apis.search.reading.model_reads.extract import Extraction
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from tests.fixtures.keys import fixture_key
 
 
@@ -45,7 +44,7 @@ def test_a_prompt_change_moves_the_key_under_one_schema():
 def test_every_recorded_key_is_a_current_fixture_key_shape():
     bank = json.loads((Path(__file__).parent / "llm_responses.json").read_text())
     pattern = re.compile(
-        r"^(Extraction|_UniversalBindOutput|QuantityOutput|StatedWordsOutput|ExclusionRead)"
+        r"^(Target|_UniversalBindOutput|QuantityOutput|StatedWordsOutput)"
         r"@[0-9a-f]{12}:[0-9a-f]{40}$"
     )
     keys = [key for key in bank if not key.startswith("_comment")]
@@ -54,11 +53,10 @@ def test_every_recorded_key_is_a_current_fixture_key_shape():
     current = {
         fixture_key(schema, "", "").split(":")[0]
         for schema in (
-            Extraction,
+            Target,
             _UniversalBindOutput,
             QuantityOutput,
             StatedWordsOutput,
-            ExclusionRead,
         )
     }
     assert {key.split(":")[0] for key in keys} == current

@@ -88,8 +88,7 @@ PARSED_MAX_SOURCE_MENTION_CHARS = 120
 PARSED_MAX_PART_SOURCES = 8
 _PARSED_MAX_SOURCE_CODE_CHARS = 64
 PARSED_MAX_RAW_QUERY_CHARS = 2000
-# At least extract's MAX_OPERATIONS, the most one query can include, so every part
-# the engine echoes posts back unrefused. A test pins the relation.
+# The most operations one posted part includes.
 PARSED_MAX_PART_OPERATIONS = 8
 # One declared default per identity slot (BaseIdentity.slots has at most 64), two flow
 # roles and the place scope: the most assumptions one part includes.
@@ -106,13 +105,12 @@ MAX_EXCLUDED_SOURCES = 32
 _PARSED_MAX_CARRIED_ENTRIES = 16
 # A user's message, which can quote a pasted answer beside the question.
 _PARSED_MAX_USER_MESSAGE_CHARS = 4000
-# Equal to config's max_dropped_qualifier_length, the length a dropped qualifier keeps;
-# extract discards an operation whose phrase is longer. A test pins the relation.
+# Equal to config's max_dropped_qualifier_length, the length a dropped qualifier keeps.
+# A test pins the relation.
 PARSED_MAX_OPERATION_PHRASE_CHARS = 200
 
 
-# The latest year a forecast's `target_year` names. Extract reads a target year from
-# query text under the same bound, so every operation it echoes posts back unrefused.
+# The latest year a forecast's `target_year` names.
 MAX_FORECAST_TARGET_YEAR = 2200
 
 # Control characters (newlines among them) and the Unicode line and paragraph
@@ -1702,10 +1700,10 @@ class ResolveOptions(StrictModel):
         default=False,
         description=(
             "when true (the default is false), the request neither reads nor writes the "
-            "answer caches: the response cache, its dataset_resubmit part memo, the LLM "
-            "memo and the extraction store, so it extracts, recalls and binds as a "
-            "first-time query does. The graph, SDMX, rate-table and options client caches "
-            "and the Studio router's verdict memo still serve it. Any vouched user: "
+            "answer caches: the response cache, its dataset_resubmit part memo and the "
+            "LLM memo, so it reads, recalls and binds as a first-time query does. The "
+            "graph, SDMX, rate-table and options client caches still serve it. Any "
+            "vouched user: "
             "caller (an API-key request to POST /api/search/resolve) may set it; "
             "any other caller is refused request_invalid (400) with pointer "
             "/response_options/skip_cache."

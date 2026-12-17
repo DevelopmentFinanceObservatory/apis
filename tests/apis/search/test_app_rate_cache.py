@@ -8,11 +8,11 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache, RequestRateTables
 from search.engine.app import create_app
 from search.engine.region.result import RegionResult
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._reading import READ_WITH_GEMINI, fallback_read, target
 from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
@@ -50,14 +50,7 @@ def _client(*, rate_cache: RateTableCache | None) -> TestClient:
     )
 
 
-async def _fake_extract(query, *, llm):
-    return (
-        ExtractionResult(
-            extraction=Extraction(kind="resolution", variables=["gdp"], entities=[], dates=[]),
-            qualifiers={},
-        ),
-        None,
-    )
+_fake_extract = fallback_read(target(measures=["gdp"]))
 
 
 def test_buffered_resolve_forwards_injected_rate_cache_to_resolve_variable():
@@ -70,7 +63,7 @@ def test_buffered_resolve_forwards_injected_rate_cache_to_resolve_variable():
 
     client = _client(rate_cache=sentinel)
     with (
-        patch("search.engine.entry.raw_text.extract", _fake_extract),
+        patch(READ_WITH_GEMINI, _fake_extract),
         patch("search.engine.fanout.resolve_variable", _fake_resolve_variable),
     ):
         resp = client.post(
@@ -92,7 +85,7 @@ def test_sse_resolve_forwards_injected_rate_cache_to_resolve_variable():
 
     client = _client(rate_cache=sentinel)
     with (
-        patch("search.engine.entry.raw_text.extract", _fake_extract),
+        patch(READ_WITH_GEMINI, _fake_extract),
         patch("search.engine.fanout.resolve_variable", _fake_resolve_variable),
     ):
         resp = client.post(
@@ -116,7 +109,7 @@ def test_surface_with_no_rate_cache_still_serves():
 
     client = _client(rate_cache=None)
     with (
-        patch("search.engine.entry.raw_text.extract", _fake_extract),
+        patch(READ_WITH_GEMINI, _fake_extract),
         patch("search.engine.fanout.resolve_variable", _fake_resolve_variable),
     ):
         resp = client.post(
@@ -147,7 +140,7 @@ def test_deployed_lifespan_builds_and_reuses_one_shared_rate_cache(search_settin
         sdmx=FakeSdmxClient(),
     )
     with (
-        patch("search.engine.entry.raw_text.extract", _fake_extract),
+        patch(READ_WITH_GEMINI, _fake_extract),
         patch("search.engine.fanout.resolve_variable", _fake_resolve_variable),
         TestClient(app) as client,
     ):

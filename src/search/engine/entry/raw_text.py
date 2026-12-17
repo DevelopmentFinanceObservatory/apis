@@ -9,11 +9,10 @@ to (`parsed.handle`). A blank query, or a reading the parsed door refuses, answe
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator
 from contextlib import aclosing
 
 from dfo_apis.search.models.doors.request import RawTextInput
-from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
@@ -85,10 +84,9 @@ async def _no_variables_response(
     params: EntryParams,
     extract_usage: dict | None,
     timing: dict[str, int],
-    warnings: Sequence[Warning] = (),
 ) -> AsyncGenerator[Event]:
     """Terminal response when the read ran but gave no request the parsed door answers:
-    reports variable_not_resolved with the query's stripped text, and `warnings`.
+    reports variable_not_resolved with the query's stripped text.
     """
     echo = make_query_echo(query, extract_skipped=False)
     skills_warnings = [
@@ -111,7 +109,7 @@ async def _no_variables_response(
         build_no_data_part(
             "variable_not_resolved",
             variable_text=query.strip(),
-            warnings=list(warnings),
+            warnings=[],
             include_skills=params.include_skills,
             skills_index=params.skills_index,
         ),

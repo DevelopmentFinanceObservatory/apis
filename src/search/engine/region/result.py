@@ -613,8 +613,9 @@ class RegionResult:
     # an ambiguous name's row with these words as its text, so the parsed door settles it
     # as this region did. A name absent here resolved as itself.
     entity_surfaces: Mapping[str, str] = field(default_factory=dict)
-    # Whether the part's door asks for a flow side's members in the question's words
-    # (`"by donor"`). Doors post `open_roles`. A side read whole states its way back to the members in that form.
+    # Whether the part was read from a question, which asks for a flow side's members in
+    # its words (`"by donor"`), where a client posts `open_roles`. A side read whole states
+    # its way back to the members in that form.
     members_in_words: bool = False
     # The places the answer binds for each entity text of the part, by that text
     # (`place_roles.bound_entity_refs`), read once the part's places have settled. A text

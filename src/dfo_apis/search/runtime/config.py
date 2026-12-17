@@ -111,9 +111,6 @@ SEARCH_RECIPE_CLASSES: tuple[str, ...] = _MATERIALISE_RECIPE_CLASSES
 # the three currencies for "francs" or "kr" or the three spec roles.
 SEARCH_MAX_UNIT_ALTERNATIVES: int = 10
 
-# Distinguishes an unset derived default from an explicit value.
-_UNSET_DERIVED_DEFAULT = -1
-
 # Connection limit for the Jev client's pool (`binders.jev_client._LIMITS`). The binder's
 # slots stay below it (`_validate_bounds`).
 JEV_POOL_CONNECTIONS = 100
@@ -465,15 +462,6 @@ class SearchSettings(BaseSettings):
     # their parts pin and names they resolve (`entity_checks.check_entity_count`).
     max_entities: int = 96
 
-    # Raw mention cap, checked alongside max_entities before scanning entity spans.
-    # max_entities limits distinct names. This cap bounds repeats because span processing visits
-    # every occurrence. The default is max_entities * 4. An environment value overrides it.
-    max_entity_occurrences: int = _UNSET_DERIVED_DEFAULT
-
-    # At most 20 dropped qualifiers per extraction. The densest corpus query has 2.
-    # the cap bounds qualifier-to-variable scans to 120 comparisons at 6 variables.
-    max_dropped_qualifiers: int = 20
-
     # Truncated phrases retain coded qualifiers because the matcher reads their leading text.
     # The 200-character cap matches SEARCH_MAX_VARIABLE_TEXT_CHARS.
     max_dropped_qualifier_length: int = 200
@@ -677,13 +665,6 @@ class SearchSettings(BaseSettings):
     def _capability_version_stripped(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value
 
-    @model_validator(mode="after")
-    def _derive_defaults(self) -> "SearchSettings":
-        """Set dependent field defaults before ``_validate_bounds`` checks them."""
-        if self.max_entity_occurrences == _UNSET_DERIVED_DEFAULT:
-            self.max_entity_occurrences = self.max_entities * 4
-        return self
-
     @functools.cached_property
     def capability_version(self) -> str:
         """Capability token in problem details and capabilities, distinct from
@@ -823,18 +804,9 @@ class SearchSettings(BaseSettings):
             raise ValueError(f"SEARCH_MAX_VARIABLES must be >= 1; got {self.max_variables!r}")
         if self.max_entities < 1:
             raise ValueError(f"SEARCH_MAX_ENTITIES must be >= 1; got {self.max_entities!r}")
-        if self.max_entity_occurrences < self.max_entities:
-            raise ValueError(
-                "SEARCH_MAX_ENTITY_OCCURRENCES must be >= SEARCH_MAX_ENTITIES "
-                f"({self.max_entities!r}); got {self.max_entity_occurrences!r}"
-            )
 
     def _validate_bind_and_cache_bounds(self) -> None:
         """Dropped-qualifier limits, bind/detect caps, and read-cache sizes."""
-        if self.max_dropped_qualifiers < 1:
-            raise ValueError(
-                f"SEARCH_MAX_DROPPED_QUALIFIERS must be >= 1; got {self.max_dropped_qualifiers!r}"
-            )
         if self.max_dropped_qualifier_length < 1:
             raise ValueError(
                 "SEARCH_MAX_DROPPED_QUALIFIER_LENGTH must be >= 1; got "

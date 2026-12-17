@@ -149,19 +149,17 @@ def wired(monkeypatch):
     """Wire the real app fallback to a replay client, avoiding credentials and network access.
 
     Patching `warm` and `_get_client` preserves the shared `LLM(memo=...)` path."""
-    import dfo_apis.search.reading.model_reads.extracted as extracted_module
     import dfo_apis.search.runtime.clients.llm as llm_module
     import dfo_apis.search.runtime.clients.llm_clients as llm_clients_module
     import search.engine.app as app_module
 
     capture = _LogCapture()
-    # The loggers of the modules whose records the tests assert on: the app ("LLM memo built"),
-    # extraction ("Extraction store hit") and the LLM client ("LLM memo hit"), each named by its
+    # The loggers of the modules whose records the tests assert on: the app ("LLM memo built")
+    # and the LLM client ("LLM memo hit"), each named by its
     # module so it follows the module. An existing handler skips the app's setLevel call, so set
     # INFO for capture.
     search_loggers = [
-        logging.getLogger(module.__name__)
-        for module in (app_module, extracted_module, llm_clients_module)
+        logging.getLogger(module.__name__) for module in (app_module, llm_clients_module)
     ]
     previous_levels = [search_logger.level for search_logger in search_loggers]
     for search_logger in search_loggers:
@@ -173,7 +171,7 @@ def wired(monkeypatch):
     # The app's own LLM symbol, restored to the real class.
     monkeypatch.setattr(app_module, "LLM", llm_module.LLM)
     try:
-        with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+        with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
             mock_date.today.return_value = PINNED_DATE
             mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
             with TestClient(app, raise_server_exceptions=False) as test_client:
@@ -235,15 +233,14 @@ def test_app_builds_a_shared_memoised_llm_and_a_repeat_costs_no_gemini_call(wire
 
     second = _body(_resolve(client, sse=False))
 
-    # Two extraction samples, one bind and one quantity read, on the first request only.
+    # One reading, one quantity read and one bind, on the first request only.
     assert calls_after_first == [
-        "Extraction",
-        "Extraction",
+        "Target",
         "QuantityOutput",
         "_UniversalBindOutput",
     ]
     assert replay_client.models.calls == calls_after_first
-    assert "Extraction store hit" in capture.messages
+    assert "LLM memo hit: schema=Target" in capture.messages
     assert "LLM memo hit: schema=_UniversalBindOutput" in capture.messages
     assert "LLM memo hit: schema=QuantityOutput" in capture.messages
 
@@ -279,8 +276,7 @@ def test_sse_transport_shares_the_same_memo(wired):
     frames = parse_sse(response.text)
     assert replay_client.models.calls == calls_after_first
     assert calls_after_first == [
-        "Extraction",
-        "Extraction",
+        "Target",
         "QuantityOutput",
         "_UniversalBindOutput",
     ]
@@ -317,7 +313,7 @@ def test_an_injected_llm_without_a_memo_still_calls_the_model(wired, monkeypatch
             generation=FakeGeneration(),
         )
 
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+    with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
         with TestClient(_unmemoised_app(), raise_server_exceptions=False) as plain_client:
@@ -333,8 +329,7 @@ def test_an_injected_llm_without_a_memo_still_calls_the_model(wired, monkeypatch
     assert (
         replay_client.models.calls
         == [
-            "Extraction",
-            "Extraction",
+            "Target",
             "QuantityOutput",
             "_UniversalBindOutput",
         ]
@@ -350,8 +345,7 @@ def test_a_live_answer_without_usage_metadata_is_not_logged_as_a_memo_hit(wired)
 
     _body(_resolve(client, sse=False))
     assert replay_client.models.calls == [
-        "Extraction",
-        "Extraction",
+        "Target",
         "QuantityOutput",
         "_UniversalBindOutput",
     ]
@@ -359,8 +353,7 @@ def test_a_live_answer_without_usage_metadata_is_not_logged_as_a_memo_hit(wired)
 
     _body(_resolve(client, sse=False))
     assert replay_client.models.calls == [
-        "Extraction",
-        "Extraction",
+        "Target",
         "QuantityOutput",
         "_UniversalBindOutput",
     ]

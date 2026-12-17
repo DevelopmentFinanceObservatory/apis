@@ -345,6 +345,8 @@ class PartsInterpretation:
     the requirements judging its answers on them, and its `organisation_exclusions` those
     leaving out an organisation by its bare name (`parsed_fields.parsed_exclusions`).
     `query_text` is the request's query with each admitted stretch blanked.
+    `members_in_words` is whether the parts were read from a query, whose asker lists a
+    side's members in words (`RegionResult.members_in_words`).
     """
 
     variable_texts: list[str]
@@ -370,6 +372,7 @@ class PartsInterpretation:
     exclusions: list[PartExclusions]
     organisation_exclusions: list[tuple[OrganisationExclusion, ...]]
     query_text: str = ""
+    members_in_words: bool = False
 
     def interpreted(
         self, region: RegionResult, position: int, *, max_candidates: int | None = None
@@ -443,6 +446,7 @@ class PartsInterpretation:
             ),
             asked_exclusions=asked or region.asked_exclusions,
             restatement=restatement,
+            members_in_words=self.members_in_words or region.members_in_words,
             parsed_form=restatement,
         )
 
@@ -599,6 +603,7 @@ def interpret_parts(
         exclusions=exclusions.per_part,
         organisation_exclusions=exclusions.organisations,
         query_text=exclusions.text,
+        members_in_words=parser_query is not None,
     )
 
 

@@ -16,11 +16,10 @@ from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED, 
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.statvar import StatVar
 from dfo_apis.search.reading.matches.quantity import QuantityOutput
-from dfo_apis.search.reading.model_reads.extract import Extraction
-from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, CodeSystemDeclaration, IndexStamp
-from search.engine.assemble import _surviving_qualifier_warnings, build_definite_part
+from search.engine.assemble import build_definite_part
 from search.engine.region import phase_election as phase_election_module
 from search.engine.region import phase_rank_bind as phase_rank_bind_module
 from search.engine.region import related_read as related_read_module
@@ -37,6 +36,7 @@ from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.apis.search.support._quantity import NO_QUANTITY
+from tests.apis.search.support._reading import target
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -94,7 +94,8 @@ E2E_OBS = {
 
 
 class _ExtractAndBindLLM:
-    """Returns scripted extraction and drafts no CRS-axis bindings."""
+    """Reads Kenya and `variables`, each with `dropped_qualifiers`, and drafts no CRS-axis
+    bindings."""
 
     def __init__(
         self, dropped_qualifiers: list[str], variables: tuple[str, ...] = (E2E_QUERY,)
@@ -103,18 +104,19 @@ class _ExtractAndBindLLM:
         self._variables = list(variables)
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema.__name__ == "Extraction":
-            return Extraction(
-                kind="resolution",
-                variables=self._variables,
-                entities=[ExtractedEntity(text="Kenya")],
-                dates=[],
-                dropped_qualifiers=self._dropped,
-            ), None
+        if schema is Target:
+            parts = [{"measure": v, "qualifiers": self._dropped} for v in self._variables]
+            return Target.model_validate(target(measures=parts, entities=["Kenya"])), None
         if schema is QuantityOutput:
             return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=[]), None
+
+
+def _warnings(response) -> list:
+    """The response's warnings and each part's, where the parsed door files a dropped
+    qualifier's."""
+    return [*response.diagnostics.warnings, *(w for p in response.parts for w in p.warnings)]
 
 
 def e2e_graph() -> FakeGraph:
@@ -140,7 +142,7 @@ def test_admitted_dropped_qualifier_suppresses_warning_and_sentence_note():
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
     assert response.status == "definite"
-    codes = [w.code for w in response.diagnostics.warnings]
+    codes = [w.code for w in _warnings(response)]
     assert QUERY_QUALIFIER_DROPPED not in codes
     part = response.parts[0]
     assert part.status == "definite"
@@ -164,7 +166,7 @@ def test_two_dropped_qualifiers_keeps_only_the_unadmitted_one():
         ),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
-    warnings = [w for w in response.diagnostics.warnings if w.code == QUERY_QUALIFIER_DROPPED]
+    warnings = [w for w in _warnings(response) if w.code == QUERY_QUALIFIER_DROPPED]
     assert len(warnings) == 1
     assert "an entirely unrelated qualifier" in warnings[0].message
     assert "standard grants" not in warnings[0].message
@@ -191,7 +193,7 @@ def test_unadmitted_dropped_qualifier_survives_unchanged(phrase):
         llm=_ExtractAndBindLLM(dropped_qualifiers=[phrase]),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
-    warnings = [w for w in response.diagnostics.warnings if w.code == QUERY_QUALIFIER_DROPPED]
+    warnings = [w for w in _warnings(response) if w.code == QUERY_QUALIFIER_DROPPED]
     assert len(warnings) == 1
     assert warnings[0].message == f'The requested qualifier "{phrase}" was not applied.'
     assert warnings[0].message not in response.parts[0].spec.resolved.rendered_sentence
@@ -208,14 +210,9 @@ def test_terminal_before_election_reports_no_admitted_phrases():
             self._dropped = dropped_qualifiers
 
         async def generate_structured(self, *, prompt, system, schema):
-            if schema.__name__ == "Extraction":
-                return Extraction(
-                    kind="resolution",
-                    variables=[E2E_QUERY],
-                    entities=[ExtractedEntity(text="Kenya")],
-                    dates=[],
-                    dropped_qualifiers=self._dropped,
-                ), None
+            if schema is Target:
+                part = {"measure": E2E_QUERY, "qualifiers": self._dropped}
+                return Target.model_validate(target(measures=[part], entities=["Kenya"])), None
             if schema is QuantityOutput:
                 return NO_QUANTITY
             assert schema.__name__ == "_UniversalBindOutput"
@@ -230,7 +227,7 @@ def test_terminal_before_election_reports_no_admitted_phrases():
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
     assert response.parts[0].status == "no_data"
-    warnings = [w for w in response.diagnostics.warnings if w.code == QUERY_QUALIFIER_DROPPED]
+    warnings = [w for w in _warnings(response) if w.code == QUERY_QUALIFIER_DROPPED]
     assert len(warnings) == 1
     assert warnings[0].message == 'The requested qualifier "standard grants" was not applied.'
 
@@ -293,7 +290,7 @@ def test_dropped_qualifier_absent_from_variable_text_is_still_admitted():
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
     assert response.status == "definite"
-    codes = [w.code for w in response.diagnostics.warnings]
+    codes = [w.code for w in _warnings(response)]
     assert QUERY_QUALIFIER_DROPPED not in codes
     part = response.parts[0]
     assert part.status == "definite"
@@ -307,7 +304,7 @@ def test_dropped_qualifier_absent_from_variable_text_is_still_admitted():
 
 
 def test_two_variable_query_attributes_its_dropped_qualifier_to_the_leg_that_can_admit_it():
-    """The N>=2 entry broadcasts dropped phrases to each leg; admission by the ODA leg suppresses
+    """A reading that gives each leg the same qualifier: admission by the ODA leg suppresses
     the request-wide warning even though the sibling leg has no data.
     """
     response = offline_resolve(
@@ -318,7 +315,7 @@ def test_two_variable_query_attributes_its_dropped_qualifier_to_the_leg_that_can
         ),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
-    warnings = [w for w in response.diagnostics.warnings if w.code == QUERY_QUALIFIER_DROPPED]
+    warnings = [w for w in _warnings(response) if w.code == QUERY_QUALIFIER_DROPPED]
     assert warnings == []
 
     oda_part = next(p for p in response.parts if p.variable_text == "ODA")
@@ -329,39 +326,6 @@ def test_two_variable_query_attributes_its_dropped_qualifier_to_the_leg_that_can
         if s.key.property is not None and s.key.property.ref == "crsTypeOfFinance"
     )
     assert finance_slot.binding.kind == "value"
-
-
-def test_surviving_qualifier_warnings_is_request_wide_across_regions():
-    """_surviving_qualifier_warnings drops a phrase once ANY region admitted
-    it, not only the first."""
-    admitted_region = RegionResult(
-        variable_text="a",
-        status="no_data",
-        specs=(),
-        no_data_reason="variable_not_resolved",
-        warnings=(),
-        timing_by_step={},
-        admitted_qualifier_phrases=frozenset({"standard grants"}),
-    )
-    unadmitted_region = RegionResult(
-        variable_text="b",
-        status="no_data",
-        specs=(),
-        no_data_reason="variable_not_resolved",
-        warnings=(),
-        timing_by_step={},
-    )
-    warnings = [
-        Warning(
-            code=QUERY_QUALIFIER_DROPPED,
-            severity="degraded",
-            message='The requested qualifier "Standard Grants" was not applied.',
-        )
-    ]
-    survivors = _surviving_qualifier_warnings(
-        warnings, ["Standard Grants"], [unadmitted_region, admitted_region]
-    )
-    assert survivors == []
 
 
 # ---------------------------------------------------------------------------

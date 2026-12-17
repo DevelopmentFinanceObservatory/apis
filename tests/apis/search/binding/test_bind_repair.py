@@ -15,7 +15,6 @@ from dfo_apis.search.binding.bind_repair import (
     FiredDefault,
     apply_declared_defaults,
     apply_named_exclusions,
-    declared_default_slots_named,
     defaulted_slot_notes,
     defaulted_slots_named,
     label_named_in_text,
@@ -818,12 +817,6 @@ class TestDefaultedSlotsNamed:
         assert defaulted_slots_named(defaulted, index=get_index(), texts=texts) == expected
         # The CRS default declares no note, so it speaks only where the query names its slot.
         assert defaulted_slot_notes(defaulted, index=get_index()) == []
-
-    def test_declared_default_slots_named_reads_only_slots_with_a_default(self):
-        """Every declared plain name appears, but only the flow slot has a default."""
-        text = "aid flows by sector, instrument and modality"
-
-        assert declared_default_slots_named(text, index=get_index()) == ("crsTypeOfFlow",)
 
 
 def _dac1_shape() -> ShapeDraft:

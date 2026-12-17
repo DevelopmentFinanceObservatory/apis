@@ -35,11 +35,7 @@ The extraction's entities and measures and the code index then place each hit:
 - An organisation the read marks as the publisher is the source of the numbers. One the
   entity pack names that the read does not mark is contested (`SourceHit.contested`):
   "Ghana debt service to the World Bank", "World Bank GNI of Denmark". The scan reads it as
-  a source, and the raw-text door also builds the part's reading with the organisation as
-  an entity, which scans the query with the organisation among `parties`. Before the part's
-  pass the data decide which readings of each organisation are possible, and where both are,
-  the extraction decides: an organisation whose role it states reads as a party, any other
-  hit as the source (`region.source_choice.read_organisations`). Beside a measure, treat
+  a source. Beside a measure, treat
   an unmarked organisation absent from the pack as a party if it contains an
   organisation entity, if an entity contains it inside the request phrase, or if it lies
   inside a measure. For example, "European Union Eurostat" with the entity "European Union".

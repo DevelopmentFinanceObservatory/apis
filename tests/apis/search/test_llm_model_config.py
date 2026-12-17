@@ -19,6 +19,7 @@ from dfo_apis.search.runtime.clients.llm_clients import (
     thinking_config_for_model,
 )
 from tests.apis.search.support._harness import make_request, offline_resolve
+from tests.apis.search.support._reading import ReadingLLM, target
 from tests.fixtures import FakeLLM
 
 pytestmark = pytest.mark.usefixtures(
@@ -229,19 +230,19 @@ class TestForStageClone:
 
 
 class TestForStageWiring:
-    """Extraction and bind calls receive the thinking levels configured for their stages."""
+    """Reading and bind calls receive the thinking levels configured for their stages."""
 
-    def test_extract_and_bind_calls_see_configured_thinking_levels(self, search_settings):
+    def test_reading_and_bind_calls_see_configured_thinking_levels(self, search_settings):
         # Force the instance's own thinking_level to None regardless of ambient
         # env, so the assertion below is deterministic.
         search_settings(llm_thinking_level=None)
 
         class _RecordingLLM(LLM):
-            """Records (schema_name, thinking_level) per call, delegating to FakeLLM."""
+            """Records (schema_name, thinking_level) per call, delegating to a ReadingLLM."""
 
             def __init__(self) -> None:
                 super().__init__()
-                self._fake = FakeLLM()
+                self._fake = ReadingLLM(target(measures=["total population"], entities=["India"]))
                 self.calls: list[tuple[str, str | None]] = []
 
             async def generate_structured(self, *, prompt, system, schema):
@@ -252,11 +253,8 @@ class TestForStageWiring:
 
         recorder = _RecordingLLM()
         offline_resolve(make_request("total population India"), llm=recorder)
-        # Both extraction samples, the reseeded one too, keep extract's own level.
         assert recorder.calls == [
-            ("Extraction", None),
-            ("Extraction", None),
-            ("QuantityOutput", "minimal"),
+            ("Target", None),
             ("_UniversalBindOutput", "minimal"),
         ]
 

@@ -1,7 +1,6 @@
 """Pins the raw_text door's one read path (`entry.parser_read`): the parser service's
 reading answers through the parsed door, and the Gemini fallback on the parser's contract
-reads every query the service does not answer, through the same door. The Gemini extraction
-is never called."""
+reads every query the service does not answer, through the same door."""
 
 from __future__ import annotations
 
@@ -13,8 +12,6 @@ import pytest
 
 from dfo_apis.search.models.doors.request import ParsedInput, RawTextInput, ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
-from dfo_apis.search.reading.model_reads import extract as extract_module
-from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.clients.parser_contract import PROMPT_DIGEST, Target, to_parsed
@@ -22,7 +19,6 @@ from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMinter
 from search.engine.core import ResolveRecord, resolve_async
 from search.engine.entry import parsed as parsed_entry
-from search.engine.entry import raw_text
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader
 from tests.fixtures import FakeGraph, FakeLLM
@@ -70,7 +66,7 @@ def _ok(target: dict, *, model: str = _MODEL) -> httpx.Response:
 
 class _ReadingLLM(FakeLLM):
     """The recorded bank, with the contract prompt answered by `target` for every query.
-    `reads` lists the fallback's user messages. An Extraction call fails the test."""
+    `reads` lists the fallback's user messages."""
 
     def __init__(self, target: dict | None = None) -> None:
         super().__init__()
@@ -78,24 +74,11 @@ class _ReadingLLM(FakeLLM):
         self.reads: list[str] = []
 
     async def generate_structured(self, *, prompt: str, system: str, schema):
-        if schema is Extraction:
-            raise AssertionError("the Gemini extraction was called")
         if schema is Target:
             self.reads.append(prompt)
             usage = {"input_tokens": 7, "output_tokens": 3, "cached_tokens": 0}
             return Target.model_validate(self.target), usage
         return await super().generate_structured(prompt=prompt, system=system, schema=schema)
-
-
-@pytest.fixture(autouse=True)
-def _no_extraction(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fail any call of the Gemini extraction, whatever client it is given."""
-
-    async def refuse(*args: object, **kwargs: object) -> None:
-        raise AssertionError("the Gemini extraction was called")
-
-    monkeypatch.setattr(extract_module, "extract", refuse)
-    monkeypatch.setattr(raw_text, "extract", refuse)
 
 
 def _serve(

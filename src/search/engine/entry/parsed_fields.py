@@ -144,17 +144,15 @@ def measure_text(variable_text: str, unit_words: Sequence[str]) -> str:
 def forecast_reading(
     dates: Sequence[ExtractedDate], operations: Sequence[Operation], *, today_year: int
 ) -> tuple[list[ExtractedDate], tuple[Operation, ...]]:
-    """A part's dates and the forecast it asks for, as the raw-text door reads a future year.
+    """A part's dates and the forecast it asks for.
 
     A part that posts no forecast and dates a forecast can target, lying wholly after
     `today_year` (`dates.is_forecast_target`), asks for one: "aid to Ethiopia in 2030". The
-    forecast targets the latest year its dates give (`dates.date_target_year`), as
-    `dates.targeted_forecast` targets a forecast whose phrase names none; its phrase is that
-    year, and its target years leave the dates (`dates.without_forecast_targets`),
-    so the part resolves over the years with data, as `extract.target_forecasts` and
-    `extract.drop_forecast_years` read the extraction's forecast. A posted forecast is taken
-    as given with its dates, and a part with no such date asks for none: both return
-    `dates` and no operation."""
+    forecast targets the latest year its dates give (`dates.date_target_year`); its phrase
+    is that year, and its target years leave the dates (`dates.without_forecast_targets`),
+    so the part resolves over the years with data. A posted forecast is taken as given with
+    its dates, and a part with no such date asks for none: both return `dates` and no
+    operation."""
     if any(op.verb == "forecast" for op in operations) or not any(
         is_forecast_target(d, today_year=today_year) for d in dates
     ):

@@ -1,15 +1,17 @@
 """End-to-end tests for operations on the raw-text and parsed doors, and for the
 options and slot token an entity_ambiguous part carries.
 
-An operation rides on the part of the variable extract assigned it, and its phrase
-reaches that variable's bind the way a dropped qualifier's does, with no
-query_qualifier_dropped warning and no sentence note. The fixture is the fixture CRS
+An operation rides on the part it names, and its phrase reaches that part's bind the way
+a dropped qualifier's does, with no query_qualifier_dropped warning and no sentence note.
+On the raw-text door a ranked party qualifier ("top 5 donors") reads as a rank over that
+side, and a year after the current one as a forecast. The fixture is the fixture CRS
 index with the query "standard grants", which leaves crsTypeOfFlow open for the binder.
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 
 import pytest
 from dfo_spec_kit.registry import load_registry
@@ -33,12 +35,7 @@ from dfo_apis.search.models.doors.response import (
 )
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED, SLOT_DEFAULTED
 from dfo_apis.search.reading.matches.quantity import QuantityOutput
-from dfo_apis.search.reading.model_reads.extract import Extraction
-from dfo_apis.search.reading.model_reads.extracted import (
-    ExtractedEntity,
-    ExtractedOperation,
-)
-from dfo_apis.search.reading.words.extracted_date import ExtractedDate
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from search.engine.core import resolve_events
 from search.engine.events import ResponseEvent, SentenceEvent
 from tests.apis.search.binding.test_bind import (
@@ -51,6 +48,7 @@ from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.apis.search.support._quantity import NO_QUANTITY
+from tests.apis.search.support._reading import date, entity, target
 from tests.apis.search.test_declared_default_e2e import filter_for
 from tests.apis.search.test_qualifier_suppression_and_provenance import (
     E2E_KEN_DCID,
@@ -75,17 +73,17 @@ EMPTY_SDMX = FakeSdmxClient(observations={}, availability={})
 
 
 class ScriptedLLM:
-    """Return a scripted extraction, record every bind prompt by variable, and claim
-    `requested_all_phrase` on crsTypeOfFlow when one is given."""
+    """Answer a scripted reading (a `Target`), record every bind prompt by variable, and
+    claim `requested_all_phrase` on crsTypeOfFlow when one is given."""
 
-    def __init__(self, extraction: Extraction, *, requested_all_phrase: str | None = None):
-        self._extraction = extraction
+    def __init__(self, reading: dict, *, requested_all_phrase: str | None = None):
+        self._reading = reading
         self._phrase = requested_all_phrase
         self.bind_prompts: dict[str, str] = {}
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema.__name__ == "Extraction":
-            return self._extraction, None
+        if schema is Target:
+            return Target.model_validate(self._reading), None
         if schema is QuantityOutput:
             return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
@@ -110,11 +108,17 @@ class ScriptedLLM:
         return elected_reply(0, bindings=bindings, also_plausible=[]), None
 
 
-def extraction(**fields) -> Extraction:
-    return Extraction(
-        kind="resolution",
-        **{"variables": [QUERY], "entities": [ExtractedEntity(text="Kenya")], **fields},
-    )
+def reading(
+    *measures: str,
+    entities: Sequence[str | dict] = ("Kenya",),
+    qualifiers: Sequence[str] = (),
+    dates: Sequence[dict] = (),
+) -> dict:
+    """The reading of `measures` (`QUERY` alone by default) at `entities`, the first
+    measure with `qualifiers`."""
+    named = measures or (QUERY,)
+    parts = [{"measure": named[0], "qualifiers": list(qualifiers)}, *named[1:]]
+    return target(measures=parts, entities=entities, dates=list(dates))
 
 
 def _query_qualifier_warnings(response) -> list[str]:
@@ -149,13 +153,7 @@ def _slot_defaulted_warnings(response) -> list[str]:
 def test_a_rank_operation_rides_on_its_part_with_the_donor_axis_open_and_no_warning():
     """'top 5 donors for standard grants' carries rank over origin, binds no donor, and
     neither warns nor notes that the phrase went unapplied."""
-    llm = ScriptedLLM(
-        extraction(
-            operations=[
-                ExtractedOperation(verb="rank", variable=0, phrase="top 5 donors", over="origin")
-            ]
-        )
-    )
+    llm = ScriptedLLM(reading(qualifiers=["top 5 donors"]))
     response = offline_resolve(
         make_request("top 5 donors for standard grants in Kenya"),
         graph=e2e_graph_for(QUERY),
@@ -168,7 +166,7 @@ def test_a_rank_operation_rides_on_its_part_with_the_donor_axis_open_and_no_warn
     assert part.status == "definite"
     assert part.operations == [rank]
     assert part.restatement is not None
-    assert part.restatement.operations == [rank]
+    assert part.restatement.qualifiers == ["top 5 donors"]
     assert not any(e.role == "origin" for e in part.spec.resolved.entities)
     assert _query_qualifier_warnings(response) == []
     assert "was not applied" not in (part.spec.resolved.rendered_sentence or "")
@@ -206,22 +204,14 @@ class OpenFlowAndSectorBindLLM(ScriptedLLM):
 
 @pytest.mark.parametrize("phrase", ["Which sectors got the most", "Which got the most"])
 def test_a_rank_over_sectors_of_aid_keeps_the_oda_default_and_the_sector_slot_open(phrase):
-    """Both recorded readings of "Which sectors got the most aid in Kenya in 2022?": the
-    phrase names the sector slot or no slot, never the flow slot, so "aid" still
-    defaults the flow to ODA and the sector slot stays open for the rank."""
+    """Both readings of "Which sectors got the most aid in Kenya in 2022?", posted as a
+    rank over category: the phrase names the sector slot or no slot, never the flow slot,
+    so "aid" still defaults the flow to ODA and the sector slot stays open for the
+    rank."""
     response = offline_resolve(
-        make_request("Which sectors got the most aid in Kenya in 2022?"),
+        _posted_rank("Which sectors got the most aid in Kenya in 2022?", "aid", phrase),
         graph=e2e_graph_for("aid"),
-        llm=OpenFlowAndSectorBindLLM(
-            Extraction(
-                kind="resolution",
-                variables=["aid"],
-                entities=[ExtractedEntity(text="Kenya")],
-                operations=[
-                    ExtractedOperation(verb="rank", variable=0, phrase=phrase, over="category")
-                ],
-            )
-        ),
+        llm=OpenFlowAndSectorBindLLM(reading("aid")),
         sdmx=EMPTY_SDMX,
     )
 
@@ -254,63 +244,58 @@ def _graph_through_2022(variable: str) -> FakeGraph:
 
 
 @pytest.mark.parametrize(
-    ("query", "variable", "phrase", "dropped", "qualifier_warnings", "departs"),
+    ("query", "variable", "phrase", "qualifiers", "qualifier_warnings", "departs"),
     [
         # "most" is operation wording: the phrase keeps its warning and departs not at all.
         (
             "Which flows got the most aid in Kenya in 2022?",
             "aid",
             "Which got the most",
-            "Which flows got the most aid in Kenya in 2022",
+            ["flows got the most aid"],
             ['The requested qualifier "flows got the most aid" was not applied.'],
             [],
         ),
-        ("top 5 flows of aid to Kenya", "aid", "top 5", "top 5 flows", [], []),
+        ("top 5 flows of aid to Kenya", "aid", "top 5", ["flows"], [], []),
         (
             "top 5 sectors by aid flows in Kenya",
             "aid",
             "top 5 sectors by aid flows",
-            "top 5 sectors by aid flows",
+            ["sectors by aid flows"],
             ['The requested qualifier "sectors by aid flows" was not applied.'],
             ["sectors by aid flows"],
         ),
-        ("top 5 aid flows to Kenya", "aid flows", "top 5", "top 5 aid flows", [], []),
-        ("top 5 flows of aid to Kenya", "flows of aid", "top 5", "top 5 flows of aid", [], []),
+        ("top 5 aid flows to Kenya", "aid flows", "top 5", [], [], []),
+        ("top 5 flows of aid to Kenya", "flows of aid", "top 5", [], [], []),
         (
             "Which aid flows to Kenya were largest in 2022?",
             "aid flows",
             "Which were largest",
-            "Which aid flows to Kenya were largest in 2022",
+            [],
             [],
             [],
         ),
     ],
 )
 def test_a_rank_whose_phrase_opens_no_flow_slot_states_the_oda_default(
-    query, variable, phrase, dropped, qualifier_warnings, departs
+    query, variable, phrase, qualifiers, qualifier_warnings, departs
 ):
     """A rank over flows whose phrase names no slot, or two, opens nothing, and bind
     claims nothing, so "aid" defaults the flow to ODA. The query names the flow slot, so
-    the part warns slot_defaulted, and the sentence does not repeat it. A qualifier that asked for
-    no more than the flow ("flows") loses its warning to that default; one that asked for
-    more keeps it, and departs unless it is operation wording ("flows got the most aid").
-    When the trim's variable exit takes the qualifier ("top 5 aid flows" beside "aid
-    flows"), the default still warns."""
+    the part warns slot_defaulted, and the sentence does not repeat it. A qualifier that
+    asked for no more than the flow ("flows") loses its warning to that default; one that
+    asked for more keeps it, and departs unless it is operation wording ("flows got the
+    most aid"). A part posting no qualifier beside a measure naming flows ("aid flows")
+    still warns the default."""
     response = offline_resolve(
-        make_request(query),
-        graph=_graph_through_2022(variable),
-        llm=OpenFlowAndSectorBindLLM(
-            Extraction(
-                kind="resolution",
-                variables=[variable],
-                entities=[ExtractedEntity(text="Kenya")],
-                operations=[
-                    ExtractedOperation(verb="rank", variable=0, phrase=phrase, over="category")
-                ],
-                dropped_qualifiers=[dropped],
-                dates=[ExtractedDate(kind="point", start="2022")] if "2022" in query else [],
-            )
+        _posted_rank(
+            query,
+            variable,
+            phrase,
+            qualifiers=qualifiers,
+            time_text="2022" if "2022" in query else None,
         ),
+        graph=_graph_through_2022(variable),
+        llm=OpenFlowAndSectorBindLLM(reading(variable)),
         sdmx=EMPTY_SDMX,
     )
 
@@ -331,60 +316,47 @@ _NORWAY_DCID = "country/NOR"
 
 
 @pytest.mark.parametrize(
-    ("query", "extraction", "slot_warnings"),
+    ("query", "scripted", "slot_warnings"),
     [
         (
             "aid flows between Norway and Kenya",
-            Extraction(
-                kind="resolution",
-                variables=["aid flows"],
-                entities=[ExtractedEntity(text="Norway"), ExtractedEntity(text="Kenya")],
-            ),
+            reading("aid flows", entities=["Norway", "Kenya"]),
             [_ODA_DEFAULT_NOTE],
         ),
         (
             "aid flows to Kenya",
-            Extraction(
-                kind="resolution",
-                variables=["aid"],
-                entities=[ExtractedEntity(text="Kenya")],
-                dropped_qualifiers=["flows"],
-            ),
+            reading("aid", qualifiers=["flows"]),
             [_ODA_DEFAULT_NOTE],
         ),
         (
             "aid flows to Kenya",
-            Extraction(
-                kind="resolution", variables=["aid"], entities=[ExtractedEntity(text="Kenya")]
-            ),
+            reading("aid"),
             [_ODA_DEFAULT_NOTE],
         ),
         (
             "aid to Kenya",
-            Extraction(
-                kind="resolution", variables=["aid"], entities=[ExtractedEntity(text="Kenya")]
-            ),
+            reading("aid"),
             [],
         ),
     ],
     ids=["recorded-aid-flows", "flows-dropped", "flows-in-query-only", "aid-to-kenya"],
 )
-def test_a_flow_default_warns_only_where_the_query_names_flows(query, extraction, slot_warnings):
+def test_a_flow_default_warns_only_where_the_query_names_flows(query, scripted, slot_warnings):
     """With no operation and bind claiming nothing, "aid" defaults the flow to ODA. The
     part warns slot_defaulted when the variable, a dropped qualifier or the query names
-    the flow: the extraction recorded for "aid flows between Norway and Kenya" carries
-    "aid flows" as its variable. A dropped "flows" warns through slot_defaulted alone,
+    the flow: the reading of "aid flows between Norway and Kenya" carries "aid flows" as
+    its measure. A dropped "flows" warns through slot_defaulted alone,
     with no unapplied-qualifier note. "aid to Kenya" names no flow and does not warn."""
     graph = FakeGraph(
         nodes={**E2E_NODES, _NORWAY_DCID: {"label": "Norway", "type": "Country"}},
-        detect={extraction.variables[0]: {"svs": [E2E_SV_DCID], "cosine_scores": [0.9]}},
+        detect={scripted["parts"][0]["measure"]: {"svs": [E2E_SV_DCID], "cosine_scores": [0.9]}},
         resolve={"Kenya": E2E_KEN_DCID, "Norway": _NORWAY_DCID},
         obs=E2E_OBS,
     )
     response = offline_resolve(
         make_request(query),
         graph=graph,
-        llm=OpenFlowAndSectorBindLLM(extraction),
+        llm=OpenFlowAndSectorBindLLM(scripted),
         sdmx=EMPTY_SDMX,
     )
 
@@ -413,14 +385,7 @@ def test_a_flow_breakdown_keeps_its_warning_beside_the_default(dropped, departs)
     response = offline_resolve(
         make_request(f"aid to Kenya {dropped}"),
         graph=e2e_graph_for("aid"),
-        llm=OpenFlowAndSectorBindLLM(
-            Extraction(
-                kind="resolution",
-                variables=["aid"],
-                entities=[ExtractedEntity(text="Kenya")],
-                dropped_qualifiers=[dropped],
-            )
-        ),
+        llm=OpenFlowAndSectorBindLLM(reading("aid", qualifiers=[dropped])),
         sdmx=EMPTY_SDMX,
     )
 
@@ -448,13 +413,7 @@ def test_the_final_sentence_event_states_no_slot_default():
                     response_options=ResolveOptions(),
                 ),
                 graph=e2e_graph_for("aid flows"),
-                llm=OpenFlowAndSectorBindLLM(
-                    Extraction(
-                        kind="resolution",
-                        variables=["aid flows"],
-                        entities=[ExtractedEntity(text="Kenya")],
-                    )
-                ),
+                llm=OpenFlowAndSectorBindLLM(reading("aid flows")),
                 sdmx=EMPTY_SDMX,
             )
         ]
@@ -480,13 +439,7 @@ def test_a_first_answer_warns_slot_defaulted_and_its_resubmit_does_not():
             response_options=ResolveOptions(),
         ),
         graph=graph,
-        llm=OpenFlowAndSectorBindLLM(
-            Extraction(
-                kind="resolution",
-                variables=["aid flows"],
-                entities=[ExtractedEntity(text="Kenya")],
-            )
-        ),
+        llm=OpenFlowAndSectorBindLLM(reading("aid flows")),
         sdmx=EMPTY_SDMX,
     )
     part = first.parts[0]
@@ -507,85 +460,11 @@ def test_a_first_answer_warns_slot_defaulted_and_its_resubmit_does_not():
             response_options=ResolveOptions(),
         ),
         graph=graph,
-        llm=OpenFlowAndSectorBindLLM(Extraction(kind="resolution", variables=[], entities=[])),
+        llm=OpenFlowAndSectorBindLLM(reading()),
         sdmx=EMPTY_SDMX,
     )
     assert isinstance(again.parts[0], DefinitePart)
     assert _slot_defaulted_warnings(again) == []
-
-
-class _AskingBindLLM(ScriptedLLM):
-    """Bind asks instead of electing a shape."""
-
-    async def generate_structured(self, *, prompt, system, schema):
-        result, usage = await super().generate_structured(
-            prompt=prompt, system=system, schema=schema
-        )
-        if schema.__name__ == "_UniversalBindOutput":
-            result.ask = "no shape matches"
-        return result, usage
-
-
-@pytest.mark.parametrize(
-    ("llm_type", "expected"),
-    [
-        (ScriptedLLM, []),
-        (_AskingBindLLM, ['The requested qualifier "standard grants" was not applied.']),
-    ],
-    ids=["elected", "bind-asks"],
-)
-def test_what_a_rank_leaves_of_a_qualifier_warns_only_when_the_answer_did_not_apply_it(
-    llm_type, expected
-):
-    """The rank accounts for "top 5 donors" in "top 5 donors of standard grants"; the
-    region then reports "standard grants" unless the elected shape applied it."""
-    variable = "ODA standard grants"
-    llm = llm_type(
-        Extraction(
-            kind="resolution",
-            variables=[variable],
-            entities=[ExtractedEntity(text="Kenya")],
-            operations=[
-                ExtractedOperation(verb="rank", variable=0, phrase="top 5 donors", over="origin")
-            ],
-            dropped_qualifiers=["top 5 donors of standard grants"],
-        )
-    )
-    response = offline_resolve(
-        make_request("top 5 donors of ODA standard grants in Kenya"),
-        graph=e2e_graph_for(variable),
-        llm=llm,
-        sdmx=EMPTY_SDMX,
-    )
-
-    assert _query_qualifier_warnings(response) == expected
-
-
-def test_a_requested_all_claim_on_an_operation_phrase_opens_its_slot():
-    """Bind validates an operation phrase as it validates a dropped one, so a
-    requested_all claim on it suppresses the declared crsTypeOfFlow default."""
-    phrase = "top 5 flow types"
-    response = offline_resolve(
-        make_request(f"{phrase} for standard grants in Kenya"),
-        graph=e2e_graph_for(QUERY),
-        llm=ScriptedLLM(
-            extraction(
-                operations=[
-                    ExtractedOperation(verb="rank", variable=0, phrase=phrase, over="category")
-                ]
-            ),
-            requested_all_phrase=phrase,
-        ),
-        sdmx=EMPTY_SDMX,
-    )
-
-    part = response.parts[0]
-    assert part.status == "definite"
-    flow_filter = filter_for(part.spec, "crsTypeOfFlow")
-    assert flow_filter.binding_kind == "unbound"
-    assert flow_filter.provenance != "declared_default"
-    assert part.operations == [Operation(verb="rank", phrase=phrase, over="category")]
-    assert _query_qualifier_warnings(response) == []
 
 
 class _UnclaimedOpenBindLLM(ScriptedLLM):
@@ -602,32 +481,33 @@ class _UnclaimedOpenBindLLM(ScriptedLLM):
         return result, usage
 
 
+def _posted_rank(
+    query: str,
+    variable: str,
+    phrase: str,
+    *,
+    qualifiers: Sequence[str] = (),
+    time_text: str | None = None,
+) -> ResolveRequest:
+    """The parsed door's request for `variable` at Kenya ranked over category by
+    `phrase`, as a client posts it for `query`."""
+    part = ParsedPart(
+        variable_text=variable,
+        entities=[ParsedEntity(text="Kenya")],
+        operations=[Operation(verb="rank", phrase=phrase, over="category")],
+        qualifiers=list(qualifiers),
+        time_text=time_text,
+    )
+    return ResolveRequest(input=ParsedInput(parts=[part], raw_query=query, user_message=query))
+
+
 def _rank_over_category(phrase: str, llm_type: type[ScriptedLLM]):
     return offline_resolve(
-        make_request(f"{phrase} for standard grants in Kenya"),
+        _posted_rank(f"{phrase} for standard grants in Kenya", QUERY, phrase),
         graph=e2e_graph_for(QUERY),
-        llm=llm_type(
-            extraction(
-                operations=[
-                    ExtractedOperation(verb="rank", variable=0, phrase=phrase, over="category")
-                ]
-            )
-        ),
+        llm=llm_type(reading()),
         sdmx=EMPTY_SDMX,
     )
-
-
-def test_an_operation_over_the_category_its_phrase_names_opens_that_slot_with_no_bind_claim():
-    """'top 5 flow types' names the flow slot, so the slot stays open for the rank
-    though bind leaves it open without a requested_all claim."""
-    response = _rank_over_category("top 5 flow types", _UnclaimedOpenBindLLM)
-    part = response.parts[0]
-
-    assert part.status == "definite"
-    flow_filter = filter_for(part.spec, "crsTypeOfFlow")
-    assert flow_filter.binding_kind == "unbound"
-    assert flow_filter.provenance != "declared_default"
-    assert _slot_defaulted_warnings(response) == []
 
 
 def test_an_operation_over_another_category_leaves_the_flow_default_in_place():
@@ -645,46 +525,9 @@ def test_an_operation_over_another_category_leaves_the_flow_default_in_place():
     assert flow_filter.provenance == "declared_default"
 
 
-def test_an_operation_phrase_sends_bind_the_prompt_a_dropped_qualifier_did():
-    """A phrase extract records as an operation instead of a dropped qualifier renders
-    into the same bind prompt but for the frame, which states the operation and the axis it
-    opens."""
-    as_dropped = ScriptedLLM(extraction(dropped_qualifiers=["top 5 donors"]))
-    as_operation = ScriptedLLM(
-        extraction(
-            operations=[
-                ExtractedOperation(verb="rank", variable=0, phrase="top 5 donors", over="origin")
-            ]
-        )
-    )
-    for llm in (as_dropped, as_operation):
-        offline_resolve(
-            make_request("top 5 donors for standard grants in Kenya"),
-            graph=e2e_graph_for(QUERY),
-            llm=llm,
-            sdmx=EMPTY_SDMX,
-        )
-
-    operation_prompt = as_operation.bind_prompts[QUERY]
-    assert "DROPPED QUALIFIERS" in operation_prompt
-    assert "  operations: rank over origin [extraction]\n" in operation_prompt
-    assert "  open roles: origin [extraction]\n" in operation_prompt
-    as_frame_without = operation_prompt.replace(
-        "  operations: rank over origin [extraction]\n", "  operations: none [extraction]\n"
-    ).replace("  open roles: origin [extraction]\n", "  open roles: none [extraction]\n")
-    assert as_frame_without == as_dropped.bind_prompts[QUERY]
-
-
 def test_only_the_variable_an_operation_names_carries_it_or_sends_it_to_bind():
     """In a two-variable query the other leg's part and bind prompt stay untouched."""
-    llm = ScriptedLLM(
-        extraction(
-            variables=[QUERY, RESOLVE_DETECT_QUERY],
-            operations=[
-                ExtractedOperation(verb="rank", variable=0, phrase="top 5 donors", over="origin")
-            ],
-        )
-    )
+    llm = ScriptedLLM(reading(QUERY, RESOLVE_DETECT_QUERY, qualifiers=["top 5 donors"]))
     graph = FakeGraph(
         nodes={**E2E_NODES, **RESOLVE_NODES},
         detect={
@@ -712,89 +555,43 @@ def test_only_the_variable_an_operation_names_carries_it_or_sends_it_to_bind():
 
 def test_a_forecast_resolves_over_the_years_the_data_holds():
     """'standard grants in Kenya in 2030' forecasts: the target year leaves the dates,
-    the part carries the operation, and nothing warns."""
+    the part carries the operation named by that year, and nothing warns."""
     response = offline_resolve(
         make_request("standard grants in Kenya in 2030"),
         graph=e2e_graph_for(QUERY),
-        llm=ScriptedLLM(
-            extraction(
-                operations=[ExtractedOperation(verb="forecast", variable=0, phrase="in 2030")],
-                dates=[ExtractedDate(kind="point", start="2030")],
-            )
-        ),
+        llm=ScriptedLLM(reading(dates=[date("point", "2030")])),
         sdmx=EMPTY_SDMX,
     )
 
     part = response.parts[0]
     assert part.status == "definite"
-    assert part.operations == [Operation(verb="forecast", phrase="in 2030", target_year=2030)]
+    assert part.operations == [Operation(verb="forecast", phrase="2030", target_year=2030)]
     assert part.restatement is not None
     assert part.restatement.time_text is None
-    assert part.restatement.operations == part.operations
+    assert _years(part.restatement) == [2030]
     assert _query_qualifier_warnings(response) == []
-
-
-def test_a_forecast_on_one_variable_leaves_the_other_variable_its_year():
-    """'forecast standard grants and population in Kenya in 2050' forecasts grants only,
-    so the grants part resolves over the data's years and the population part keeps 2050."""
-    llm = ScriptedLLM(
-        extraction(
-            variables=[QUERY, RESOLVE_DETECT_QUERY],
-            operations=[ExtractedOperation(verb="forecast", variable=0, phrase="forecast")],
-            dates=[ExtractedDate(kind="point", start="2050")],
-        )
-    )
-    graph = FakeGraph(
-        nodes={**E2E_NODES, **RESOLVE_NODES},
-        detect={
-            QUERY: {"svs": [E2E_SV_DCID], "cosine_scores": [0.9]},
-            RESOLVE_DETECT_QUERY: {"svs": [RESOLVE_SV], "entities": []},
-        },
-        resolve=RESOLVE_RESOLVE,
-        obs=E2E_OBS,
-    )
-    response = offline_resolve(
-        make_request("forecast standard grants and population in Kenya in 2050"),
-        graph=graph,
-        llm=llm,
-        sdmx=EMPTY_SDMX,
-    )
-
-    by_variable = {part.variable_text: part for part in response.parts}
-    forecast, population = by_variable[QUERY], by_variable[RESOLVE_DETECT_QUERY]
-    assert forecast.operations == [Operation(verb="forecast", phrase="forecast", target_year=2050)]
-    assert forecast.restatement is not None
-    assert forecast.restatement.time_text is None
-    assert population.restatement is not None
-    assert population.restatement.time_text == "2050"
 
 
 @pytest.mark.parametrize("door", ["parsed", "dataset_resubmit"])
 def test_a_reposted_forecast_part_keeps_its_target_year(door):
-    """'forecast standard grants in Kenya to 2050' with the phrase "forecast": 2050 leaves
-    the part's time_text and rides on the operation, so the part posted back on its own
-    still forecasts to 2050."""
+    """'forecast standard grants in Kenya to 2050': the restatement keeps 2050 as its date,
+    so the part posted back on its own still forecasts to 2050."""
     response = offline_resolve(
         make_request("forecast standard grants in Kenya to 2050"),
         graph=e2e_graph_for(QUERY),
-        llm=ScriptedLLM(
-            extraction(
-                operations=[ExtractedOperation(verb="forecast", variable=0, phrase="forecast")],
-                dates=[ExtractedDate(kind="point", start="2050")],
-            )
-        ),
+        llm=ScriptedLLM(reading(dates=[date("point", "2050")])),
         sdmx=EMPTY_SDMX,
     )
-    forecast = Operation(verb="forecast", phrase="forecast", target_year=2050)
+    forecast = Operation(verb="forecast", phrase="2050", target_year=2050)
     restatement = response.parts[0].restatement
     assert restatement is not None
-    assert restatement.time_text is None
-    assert restatement.operations == [forecast]
+    assert response.parts[0].operations == [forecast]
+    assert _years(restatement) == [2050]
 
     reposted = offline_resolve(
         _posted(door, restatement),
         graph=e2e_graph_for(QUERY),
-        llm=ScriptedLLM(extraction()),
+        llm=ScriptedLLM(reading()),
         sdmx=EMPTY_SDMX,
     )
 
@@ -802,41 +599,12 @@ def test_a_reposted_forecast_part_keeps_its_target_year(door):
     assert part.status == "definite"
     assert part.operations == [forecast]
     assert part.restatement is not None
-    assert part.restatement.operations == [forecast]
+    assert _years(part.restatement) == [2050]
 
 
-def test_a_cue_away_from_its_place_leaves_its_qualifier_unapplied_with_a_departure():
-    """Kenya's cue "fragile states" stands away from Kenya, so it credits no words to the
-    trim, and "fragile states" stays an unapplied qualifier the answer reports."""
-    query = "top 5 donors for standard grants to Kenya in fragile states"
-    response = offline_resolve(
-        make_request(query),
-        graph=e2e_graph_for(QUERY),
-        llm=ScriptedLLM(
-            extraction(
-                entities=[
-                    ExtractedEntity(
-                        text="Kenya", span="Kenya", cue="fragile states", role="recipient"
-                    )
-                ],
-                operations=[
-                    ExtractedOperation(
-                        verb="rank", variable=0, phrase="top 5 donors", over="origin"
-                    )
-                ],
-                dropped_qualifiers=["top 5 donors in fragile states"],
-            )
-        ),
-        sdmx=EMPTY_SDMX,
-    )
-
-    part = response.parts[0]
-    assert part.status == "definite"
-    assert _query_qualifier_warnings(response) == [
-        'The requested qualifier "fragile states" was not applied.'
-    ]
-    assert "fragile states" not in (part.spec.resolved.rendered_sentence or "")
-    assert _measures_not_applied(part) == ["fragile states"]
+def _years(part: ParsedPart) -> list[int | None]:
+    """The start year of each date `part` posts."""
+    return [d.start for d in part.dates or ()]
 
 
 # ---------------------------------------------------------------------------
@@ -866,15 +634,7 @@ def _congo_graph() -> FakeGraph:
 
 def _ambiguous_congo_llm() -> ScriptedLLM:
     return ScriptedLLM(
-        extraction(
-            entities=[
-                ExtractedEntity(text="Kenya"),
-                ExtractedEntity(text="Congo", role="recipient", cue="to"),
-            ],
-            operations=[
-                ExtractedOperation(verb="rank", variable=0, phrase="top 5 donors", over="origin")
-            ],
-        )
+        reading(entities=["Kenya", entity("Congo", "destination")], qualifiers=["top 5 donors"])
     )
 
 
@@ -886,7 +646,7 @@ def _ambiguous_request() -> ResolveRequest:
 
 
 def test_an_ambiguous_part_carries_an_option_per_candidate_that_resolves_when_posted():
-    """Each option pins Kenya, pins Congo to its candidate, and keeps the operation;
+    """Each option pins Kenya, pins Congo to its candidate, and keeps the rank's words;
     posting the DRC option's part as a dataset_resubmit parsed entry resolves."""
     graph = _congo_graph()
     response = offline_resolve(
@@ -903,10 +663,10 @@ def test_an_ambiguous_part_carries_an_option_per_candidate_that_resolves_when_po
     for option, candidate in zip(options, candidates, strict=True):
         (query_part,) = option.data_query.parts
         assert query_part.variable_text == QUERY
-        assert query_part.operations == [rank]
+        assert query_part.qualifiers == ["top 5 donors"]
         assert [(e.text, e.role_text, e.dcid) for e in query_part.entities or ()] == [
             ("Kenya", None, E2E_KEN_DCID),
-            ("Congo", "to", candidate.ref),
+            ("Congo", "destination", candidate.ref),
         ]
 
     (picked,) = [o for o in options if o.data_query.parts[0].entities[1].dcid == "country/COD"]
@@ -940,14 +700,7 @@ def test_a_group_named_beside_an_ambiguous_wording_is_echoed_unpinned():
         resolve={},
         obs=E2E_OBS,
     )
-    llm = ScriptedLLM(
-        extraction(
-            entities=[
-                ExtractedEntity(text="G7", role="source", cue="from"),
-                ExtractedEntity(text="Congo", role="recipient", cue="to"),
-            ]
-        )
-    )
+    llm = ScriptedLLM(reading(entities=[entity("G7", "origin"), entity("Congo", "destination")]))
     request = ResolveRequest(
         input={"kind": "raw_text", "query": "standard grants from the G7 to Congo"},
         response_options=ResolveOptions(),
@@ -960,8 +713,8 @@ def test_a_group_named_beside_an_ambiguous_wording_is_echoed_unpinned():
     options = part.no_data.options
     assert [o.data_query.parts[0].entities for o in options] == [
         [
-            ParsedEntity(text="G7", role_text="from"),
-            ParsedEntity(text="Congo", role_text="to", dcid=dcid),
+            ParsedEntity(text="G7", role_text="origin"),
+            ParsedEntity(text="Congo", role_text="destination", dcid=dcid),
         ]
         for dcid in ("country/COD", "country/COG")
     ]
@@ -991,17 +744,11 @@ def test_an_ambiguous_wording_is_its_own_slot_token_in_the_sentence():
 def test_an_ambiguous_name_on_both_axes_asks_each_end_and_restates_both():
     """Congo named on both axes asks one choice per end, and the restatement lists it once
     per axis. Each option pins its candidate on its own end alone, beside Kenya pinned, and
-    keeps the operation."""
+    keeps the rank's words."""
     llm = ScriptedLLM(
-        extraction(
-            entities=[
-                ExtractedEntity(text="Kenya"),
-                ExtractedEntity(text="Congo", role="source", cue="from"),
-                ExtractedEntity(text="Congo", role="recipient", cue="to"),
-            ],
-            operations=[
-                ExtractedOperation(verb="rank", variable=0, phrase="top 5 donors", over="origin")
-            ],
+        reading(
+            entities=["Kenya", entity("Congo", "origin"), entity("Congo", "destination")],
+            qualifiers=["top 5 donors"],
         )
     )
     response = offline_resolve(
@@ -1022,8 +769,8 @@ def test_an_ambiguous_name_on_both_axes_asks_each_end_and_restates_both():
     assert part.restatement is not None
     assert [(e.text, e.role_text) for e in part.restatement.entities or ()] == [
         ("Kenya", None),
-        ("Congo", "from"),
-        ("Congo", "to"),
+        ("Congo", "origin"),
+        ("Congo", "destination"),
     ]
     assert [group.text for group in part.no_data.ambiguous_entities] == ["Congo", "Congo"]
     assert len(part.no_data.options) == 4
@@ -1033,13 +780,11 @@ def test_an_ambiguous_name_on_both_axes_asks_each_end_and_restates_both():
         assert option.entity_choice == group
         (query_part,) = option.data_query.parts
         assert query_part.variable_text == QUERY
-        assert query_part.operations == [
-            Operation(verb="rank", phrase="top 5 donors", over="origin")
-        ]
+        assert query_part.qualifiers == ["top 5 donors"]
         assert [(e.text, e.role_text, e.dcid) for e in query_part.entities or ()] == [
             ("Kenya", None, E2E_KEN_DCID),
-            ("Congo", "from", origin),
-            ("Congo", "to", destination),
+            ("Congo", "origin", origin),
+            ("Congo", "destination", destination),
         ]
 
 
@@ -1048,16 +793,10 @@ def test_an_ambiguous_name_on_both_axes_asks_each_end_and_restates_both():
 # ---------------------------------------------------------------------------
 
 
-def _raw_text_rank_bind_prompt() -> tuple[str, ParsedPart]:
-    """Resolve the rank query on the raw-text door; return its bind prompt and the
-    restatement a client would post back."""
-    llm = ScriptedLLM(
-        extraction(
-            operations=[
-                ExtractedOperation(verb="rank", variable=0, phrase="top 5 donors", over="origin")
-            ]
-        )
-    )
+def _raw_text_rank_bind_prompt() -> tuple[str, ParsedPart, list[Operation]]:
+    """Resolve the rank query on the raw-text door; return its bind prompt, the
+    restatement a client would post back, and the part's operations."""
+    llm = ScriptedLLM(reading(qualifiers=["top 5 donors"]))
     response = offline_resolve(
         make_request("top 5 donors for standard grants in Kenya"),
         graph=e2e_graph_for(QUERY),
@@ -1066,7 +805,7 @@ def _raw_text_rank_bind_prompt() -> tuple[str, ParsedPart]:
     )
     restatement = response.parts[0].restatement
     assert restatement is not None
-    return llm.bind_prompts[QUERY], restatement
+    return llm.bind_prompts[QUERY], restatement, response.parts[0].operations
 
 
 def _posted(door: str, part: ParsedPart) -> ResolveRequest:
@@ -1079,16 +818,17 @@ def _posted(door: str, part: ParsedPart) -> ResolveRequest:
 def test_a_posted_rank_operation_reaches_bind_as_the_raw_text_door_sends_it(door):
     """Posting the raw-text door's restatement back sends its operation phrase to bind
     beside the dropped phrases, so the donor axis stays open and the answer keeps the
-    shape the raw-text door gave it."""
-    raw_prompt, restatement = _raw_text_rank_bind_prompt()
-    llm = ScriptedLLM(extraction())
+    shape and the rank the raw-text door gave it."""
+    raw_prompt, restatement, operations = _raw_text_rank_bind_prompt()
+    llm = ScriptedLLM(reading())
     response = offline_resolve(
         _posted(door, restatement), graph=e2e_graph_for(QUERY), llm=llm, sdmx=EMPTY_SDMX
     )
 
     part = response.parts[0]
     assert part.status == "definite"
-    assert part.operations == restatement.operations
+    assert part.operations == operations
+    assert operations == [Operation(verb="rank", phrase="top 5 donors", over="origin")]
     assert not any(e.role == "origin" for e in part.spec.resolved.entities)
     assert _dropped_section(llm.bind_prompts[QUERY]) == _dropped_section(raw_prompt)
     assert "  top 5 donors" in llm.bind_prompts[QUERY]
@@ -1098,7 +838,7 @@ def test_a_posted_rank_operation_reaches_bind_as_the_raw_text_door_sends_it(door
 def test_a_posted_part_without_operations_sends_bind_no_dropped_phrases(door):
     """A part with no operations adds nothing to bind's prompt, so recorded bind
     responses for the parsed doors still replay."""
-    llm = ScriptedLLM(extraction())
+    llm = ScriptedLLM(reading())
     part = ParsedPart(variable_text=QUERY, entities=[ParsedEntity(text="Kenya")])
     offline_resolve(_posted(door, part), graph=e2e_graph_for(QUERY), llm=llm, sdmx=EMPTY_SDMX)
 
@@ -1118,7 +858,7 @@ def test_a_requested_all_claim_on_a_posted_operation_phrase_opens_its_slot(door)
     response = offline_resolve(
         _posted(door, part),
         graph=e2e_graph_for(QUERY),
-        llm=ScriptedLLM(extraction(), requested_all_phrase=phrase),
+        llm=ScriptedLLM(reading(), requested_all_phrase=phrase),
         sdmx=EMPTY_SDMX,
     )
 
@@ -1141,7 +881,7 @@ def test_a_posted_operation_over_a_named_category_opens_its_slot_with_no_bind_cl
     response = offline_resolve(
         _posted(door, part),
         graph=e2e_graph_for(QUERY),
-        llm=_UnclaimedOpenBindLLM(extraction()),
+        llm=_UnclaimedOpenBindLLM(reading()),
         sdmx=EMPTY_SDMX,
     )
 
@@ -1159,13 +899,7 @@ def test_every_door_the_registry_names_warns_slot_defaulted(door):
     response = offline_resolve(
         request,
         graph=e2e_graph_for("aid flows"),
-        llm=OpenFlowAndSectorBindLLM(
-            Extraction(
-                kind="resolution",
-                variables=["aid flows"],
-                entities=[ExtractedEntity(text="Kenya")],
-            )
-        ),
+        llm=OpenFlowAndSectorBindLLM(reading("aid flows")),
         sdmx=EMPTY_SDMX,
     )
 

@@ -14,14 +14,14 @@ from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.response import NoDataPart
 from dfo_apis.search.reading.matches.quantity import QuantityOutput
-from dfo_apis.search.reading.model_reads.extract import Extraction
-from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import RatingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._reading import target
 from tests.apis.search.test_qualifier_suppression_and_provenance import E2E_SV_DCID, e2e_graph_for
 from tests.fixtures import make_resolver
 
@@ -162,20 +162,15 @@ def test_non_concessional_aid_still_refuses_qualifier_not_bound():
 
 
 class _ExtractFlowOpenLLM(_FlowOpenLLM):
-    """Adds scripted raw-text extraction of Kenya and the requested variables."""
+    """Adds a scripted raw-text reading of Kenya and the requested variables."""
 
     def __init__(self, variables: list[str]) -> None:
         self._variables = variables
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema.__name__ == "Extraction":
-            return Extraction(
-                kind="resolution",
-                variables=self._variables,
-                entities=[ExtractedEntity(text="Kenya")],
-                dates=[],
-                dropped_qualifiers=[],
-            ), None
+        if schema is Target:
+            reading = target(measures=self._variables, entities=["Kenya"])
+            return Target.model_validate(reading), None
         return await super().generate_structured(prompt=prompt, system=system, schema=schema)
 
 
@@ -186,7 +181,7 @@ def _flow_filters(response) -> list:
 
 
 def test_single_variable_raw_query_naming_aid_defaults_the_flow_type():
-    """A single extracted variable lets the default match "aid" in the raw query."""
+    """A single read measure lets the default match "aid" in the raw query."""
     response = offline_resolve(
         make_request("How much aid did Kenya get?"),
         graph=e2e_graph_for("funding"),
@@ -201,7 +196,7 @@ def test_single_variable_raw_query_naming_aid_defaults_the_flow_type():
 
 
 def test_two_variable_raw_query_naming_aid_leaves_the_flow_type_open():
-    """Two extracted variables leave "aid" unattributed, so both flow slots stay open. The
+    """Two read measures leave "aid" unattributed, so both flow slots stay open. The
     grant-equivalent flow both parts elect does not state "loans", as the binder rates it,
     so that part refuses on it, flagging the flow with its slot open. "loans" names
     `CRSTypeOfFinance400`, which only IATI rows hold, so the CRS shape records it as

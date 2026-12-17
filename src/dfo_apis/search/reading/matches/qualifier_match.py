@@ -1,8 +1,8 @@
 """Match code and measure text without deciding whether a query uses that vocabulary.
 
 `match_qualifiers` returns only spans naming one row. Callers need independent
-reason to admit the matched code system. `match_qualifier_ties` exposes
-ambiguous all-code spans for a later election. Both read every code system;
+reason to admit the matched code system. `read_qualifiers` also returns the
+ambiguous all-code spans (`QualifierTie`) for a later election. Both read every code system;
 `read_by_vocabulary` reads each text once per shape vocabulary, the code systems one
 shape declares. `QualifierMatch.code_dcid` and `label` are graph text safe for
 prompts. `matched_text` is raw query text and stays out of prompts. The normalised
@@ -698,7 +698,8 @@ def match_qualifiers(
 def read_qualifiers(
     query: str, index: CodeIndex, measure_index: MeasureIndex | None = None
 ) -> tuple[tuple[QualifierMatch, ...], tuple[QualifierTie, ...]]:
-    """`match_qualifiers` and `match_qualifier_ties` of `query`, from one scan."""
+    """`match_qualifiers` of `query` and its ambiguous all-code spans (`QualifierTie`), in
+    query order, from one scan. A span touching a measure value is never a tie."""
     reading = _read(query, _lexicon(index, measure_index), None)
     return reading.matches, reading.ties
 

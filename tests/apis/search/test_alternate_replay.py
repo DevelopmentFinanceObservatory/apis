@@ -56,7 +56,6 @@ from tests.apis.search.support._quantity import NO_QUANTITY
 # The aid fixtures' coverage and recorded exclusion reads, applied to every question here.
 from tests.apis.search.test_aid_dataset_bind_e2e import (  # noqa: F401 (autouse fixtures)
     _coverage,
-    _read_recorded_exclusions,
 )
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
@@ -71,7 +70,6 @@ pytestmark = pytest.mark.usefixtures(
     "_related_reads_inline",
     "_reset_trace_id",
     "_coverage",
-    "_read_recorded_exclusions",
 )
 
 

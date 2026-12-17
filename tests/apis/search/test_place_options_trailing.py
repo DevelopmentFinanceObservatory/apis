@@ -32,6 +32,7 @@ from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
+    "common_readings",
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
     "_pin_extract_date",
@@ -100,7 +101,7 @@ def _parse_sse(text: str) -> list[tuple[str, dict]]:
 
 
 def _pinned_date_patch():
-    p = patch("dfo_apis.search.reading.model_reads.extract.date")
+    p = patch("dfo_apis.search.retrieval.plans.read_plan.date")
     return p
 
 

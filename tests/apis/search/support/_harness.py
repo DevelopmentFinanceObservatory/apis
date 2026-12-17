@@ -890,7 +890,7 @@ def frozen_monotonic_clock(monkeypatch) -> FakeClock:
 
 
 def run_pinned(coro):
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+    with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
         return asyncio.run(coro)
@@ -1225,16 +1225,14 @@ def _materialise_graph(
 def _offline(pac: bool | None) -> Iterator[None]:
     """Pin the extraction date, so fixture keys stay stable across calendar days, and set
     `seam_default` to `pac` when given."""
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+    with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         # Preserve real `date(*args)` construction during the patch.
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         if pac is None:
             yield
             return
-        base = config.settings().model_dump(
-            exclude={"capability_version_override", "jev_api_key", "max_entity_occurrences"}
-        )
+        base = config.settings().model_dump(exclude={"capability_version_override", "jev_api_key"})
         overridden = config.SearchSettings.model_validate({**base, "seam_default": pac})
         with patch.object(config, "SETTINGS", overridden):
             yield

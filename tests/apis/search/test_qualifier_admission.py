@@ -45,8 +45,8 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierTie,
     declared_measures_named,
     governing_connectives,
-    match_qualifier_ties,
     match_qualifiers,
+    read_qualifiers,
 )
 from dfo_apis.search.reading.matches.quantity import DenominatorRead, QuantityOutput
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
@@ -761,7 +761,7 @@ def test_admit_qualifier_ties_keeps_a_tie_the_variable_and_the_query_text_both_c
 
 
 def test_admit_qualifier_ties_drops_when_no_shape_declares_either_property():
-    ties = match_qualifier_ties("budget support", _REAL_INDEX)
+    ties = read_qualifiers("budget support", _REAL_INDEX)[1]
     promoted, admitted_ties, _unheld = _admit_qualifier_ties(
         [_DEMOGRAPHIC_SHAPE], {shape_vocabulary(_DEMOGRAPHIC_SHAPE): ties}, holds=held_codes
     )
@@ -1028,7 +1028,7 @@ def test_vet_election_drops_a_tie_the_model_never_bound():
 
 def test_vet_election_zero_count_stays_silent_when_the_tie_is_owned_elsewhere():
     # variable_matched_qualifier_phrases empty here mirrors a tie found only
-    # in a dropped_qualifier_phrase -- entry/raw_text.py already warns on
+    # in a dropped_qualifier_phrase -- the entry door already warns on
     # that phrase unconditionally, so `_phase_settle` must not warn a
     # second time.
     state = _vet_state(
@@ -1606,7 +1606,7 @@ def test_query_text_none_matches_nothing_the_same_as_before_this_fix():
 def test_query_text_ownership_set_credits_a_query_text_only_match():
     # The second return value -- the set QUERY_QUALIFIER_DROPPED restricts
     # itself to -- must carry a query_text-only match too: nothing else ever
-    # warns on query_text's own phrases the way entry/raw_text.py already
+    # warns on query_text's own phrases the way the entry door already
     # warns on dropped_qualifier_phrases.
     owned = query_qualifiers(
         "agricultural funding",

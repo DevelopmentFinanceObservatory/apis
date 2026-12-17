@@ -316,7 +316,6 @@ async def _send(
     state: JSONContent,
     questions: dict[str, JevQuestion],
     *,
-    model: str | None,
     deadline: float,
     semaphore: asyncio.Semaphore,
     attempt: _Attempt,
@@ -339,7 +338,7 @@ async def _send(
         )
         attempt.sent = True
         try:
-            return await client.system_one(state, questions, model=model, retry=retry)
+            return await client.system_one(state, questions, retry=retry)
         except TypeSafeError as exc:
             raise _jev_error(exc) from exc
 
@@ -349,7 +348,6 @@ async def _ask_chunks(
     chunks: list[dict[str, JevQuestion]],
     *,
     settings: SearchSettings,
-    model: str | None,
     semaphores: LoopLocal[asyncio.Semaphore],
     slots: int,
     ceiling: float,
@@ -375,7 +373,6 @@ async def _ask_chunks(
                             client,
                             state,
                             chunk,
-                            model=model,
                             deadline=deadline,
                             semaphore=semaphore,
                             attempt=attempt,
@@ -420,12 +417,10 @@ async def ask(
     questions: Mapping[str, JevQuestion],
     *,
     settings: SearchSettings,
-    model: str | None = None,
     ceiling: float | None = None,
 ) -> JevResponse:
-    """Jev's answers to `questions` over `state`, from `model`, `Settings.jev_model` when
-    None, within `ceiling` seconds
-    where that is shorter than `Settings.jev_ceiling_s`.
+    """Jev's answers to `questions` over `state`, from `Settings.jev_model`, within
+    `ceiling` seconds where that is shorter than `Settings.jev_ceiling_s`.
 
     Raises:
         ValueError: `state`, or `state` with one question, exceeds the request budget.
@@ -446,7 +441,6 @@ async def ask(
             state,
             chunks,
             settings=settings,
-            model=model,
             semaphores=semaphores,
             slots=slots,
             ceiling=settings.jev_ceiling_s

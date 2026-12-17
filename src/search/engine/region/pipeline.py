@@ -56,7 +56,6 @@ from dfo_apis.search.render.facts.departure_fact import DepartureFact, StatedDir
 from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient, late_families_of
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.graph_reads.interpret import Detected
 from dfo_apis.search.retrieval.units.departures import (
     dataset_defaulted,
     measure_shown_instead,
@@ -261,7 +260,6 @@ async def resolve_variable(
     measure_words: Callable[[str], str] = str,
     open_axes: frozenset[RoleAxis] = frozenset(),
     query_text: str | None = None,
-    unclaimed: tuple[str, ...] = (),
     qualifiers: tuple[CodedQualifier, ...] | None = None,
     pac: bool,
     graph: EngineGraphClient,
@@ -284,7 +282,6 @@ async def resolve_variable(
     options: EngineOptions | None = None,
     door: EntryPath = "parsed",
     scope_intake: ScopeIntake | None = None,
-    detected: Detected | None = None,
     sources_alone: str | None = None,
 ) -> RegionResult:
     """Run recall, binding, materialisation, and answer assembly for one variable.
@@ -306,9 +303,7 @@ async def resolve_variable(
     request that leave something out and qualify this part, with the requirements judging
     its answers on them (`state.exclusion_requirements`). The result names those every
     answer meets (`RegionResult.met_exclusions`). `query_text` adds the query, each such stretch blanked,
-    as a match source for a single-variable request, and `unclaimed` the stretches of it no
-    reader of the extraction claims, whose measure values the part names
-    (`ResolveState.unclaimed`). `qualifiers` adds a typed source. Its phrase-relative spans stay separate from variable spans. The raw-text door
+    as a match source for a single-variable request. `qualifiers` adds a typed source. Its phrase-relative spans stay separate from variable spans. The raw-text door
     supplies both qualifier inputs.
 
     `admission` checks derived shape roles before election. Direct callers default to
@@ -343,8 +338,6 @@ async def resolve_variable(
     part's frame (`ResolveState.frame`). A direct caller states them as the parsed door's does.
     `scope_intake` is the part's posted scope entries and total intent, which every
     resolution of the part starts its `ResolveState.scope_selection` from. None posts none.
-    `detected` is a detection of the part's recall text the door already made under the
-    part's scope, which recall reuses (`interpret.recall`).
     `sources_alone` is the request's words for the tables the part covers, set when the
     request's text names sources and nothing else (`ResolveState.sources_alone`). Each
     pass's result records whether those words name a measure it rests on
@@ -417,11 +410,9 @@ async def resolve_variable(
         timing: dict[str, int],
         party_words_off: bool,
         scope: SourceScope | None = source_scope,
-        recall_detection: Detected | None = detected,
     ) -> ResolveState:
         """A resolution of the part in `pool`. `scope` is the part's source scope, unless a
-        pass reads it under another, and `recall_detection` the door's detection, made
-        under the part's scope."""
+        pass reads it under another."""
         return ResolveState(
             sources_alone=sources_alone,
             party_words_off=party_words_off,
@@ -429,7 +420,6 @@ async def resolve_variable(
             entities=entities,
             date_request=date_request,
             detect_query=detect_query,
-            detected=recall_detection,
             role_query=role_query,
             entity_roles=entity_roles or {},
             member_entities=member_entities,
@@ -440,7 +430,6 @@ async def resolve_variable(
             measure_words=measure_words,
             open_axes=open_axes,
             query_text=query_text,
-            unclaimed=unclaimed,
             qualifiers=qualifiers,
             door=door,
             pool=pool,
@@ -567,7 +556,6 @@ async def resolve_variable(
                                     timing={},
                                     party_words_off=party_words_off,
                                     scope=scope,
-                                    recall_detection=None,
                                 ),
                                 started=default_pass,
                             )
@@ -1836,7 +1824,7 @@ def _admitted_phrases(
     state: ResolveState, result: RegionResult, every_member: Mapping[str, RoleAxis]
 ) -> frozenset[str]:
     """The phrases the part's `result` admits, which no dropped-qualifier warning names
-    (`assemble._surviving_qualifier_warnings`). Only a vetted election can report qualifier
+    (`assemble.unapplied_qualifier_warnings`). Only a vetted election can report qualifier
     matches: earlier terminals may include pre-bind candidates without a forced binding or
     elected shape, and admit only what their refusal names. A measure value is admitted
     when the elected shape includes it or every final answer meets it

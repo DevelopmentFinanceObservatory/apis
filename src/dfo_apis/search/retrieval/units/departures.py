@@ -88,7 +88,6 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.render.facts.departure_fact import (
     DepartureFact,
-    PartyReason,
     SummedCode,
     UndirectedRule,
     UnservedMembers,
@@ -256,29 +255,6 @@ def direction_discarded(name: str, axis: RoleAxis) -> DepartureFact:
     """A place `name` the request's words put on the flow `axis` (`DoorRole.stated`),
     which the answer reads as its subject."""
     return DepartureFact(code="direction_discarded", binding_ref=WHERE_REF, asked=name, over=axis)
-
-
-def organisation_read_as_source(words: str) -> DepartureFact:
-    """An organisation the request named as a party to a flow, in its words `words`, which
-    the answer reads as the source of the data, the only reading the data allow: the data
-    that best matches the request does not list it as a party to a flow
-    (`source_choice.choose_reading`). Naming another source clears it."""
-    return DepartureFact(code="organisation_read_as_source", binding_ref=SOURCE_REF, asked=words)
-
-
-def organisation_read_as_party(
-    words: str, *, reason: PartyReason, listed_by: str | None = None
-) -> DepartureFact:
-    """An organisation the request named, in its words `words`, which the answer reads as a
-    party to the flow for `reason`. `listed_by` names the other sources that list it as a
-    party, for `named_source`. No slot edit clears it."""
-    return DepartureFact(
-        code="organisation_read_as_party",
-        binding_ref=None,
-        asked=words,
-        shown=listed_by,
-        party_reason=reason,
-    )
 
 
 def direction_inferred(

@@ -25,6 +25,7 @@ from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
+    "common_readings",
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
     "_pin_extract_date",
@@ -83,7 +84,7 @@ def _post(exc: Exception, *, sse: bool):
 
     headers = {"Accept": "text/event-stream"} if sse else {}
     with (
-        patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date,
+        patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date,
         patch("search.engine.region.observations.fetch.materialise_preview", _raise),
     ):
         mock_date.today.return_value = PINNED_DATE

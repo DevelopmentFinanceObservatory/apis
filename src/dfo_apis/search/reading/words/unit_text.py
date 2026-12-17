@@ -102,7 +102,6 @@ __all__ = [
     "UnitNotResolved",
     "UnitRequestUnsupported",
     "bind_unit_text",
-    "names_price_basis",
     "names_unit_request",
     "unit_text_naming",
     "with_unit_lexicon_version",
@@ -674,17 +673,11 @@ def unit_text_naming(text: str, currency: IdentityCurrency) -> str | None:
     return None
 
 
-def names_price_basis(text: str) -> bool:
-    """Whether `text` names a price basis ("constant 2022 dollars", "in real terms"), read
-    with the binder's lexicon. A dropped phrase that does is cleared by the unit token."""
-    return bool(classify(tokenise(normalise(text))).price_bases)
-
-
 def names_unit_request(text: str) -> bool:
     """Whether `bind_unit_text` binds `text` with no entity roles bound: it names a
     currency, a price basis, or a year beside a currency or "prices", and nothing the
     binder refuses (an unknown token, an ambiguous currency, a conflicting year or
-    basis). The raw-text door hands such a phrase on as the part's `unit_text`. Any
+    basis). `split_unit_phrases` hands such a phrase on as the part's unit text. Any
     other phrase stays a dropped phrase."""
     return isinstance(_parse(text, bound_roles=frozenset()), _Assembled)
 

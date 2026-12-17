@@ -24,9 +24,8 @@ from dfo_apis.search.models.doors.request import (
     ResubmitPlaceholderEntry,
 )
 from dfo_apis.search.reading.matches.quantity import QuantityOutput
-from dfo_apis.search.reading.model_reads.extract import Extraction
-from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.config import SEARCH_MAX_PARTS
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
@@ -41,6 +40,7 @@ from tests.apis.search.support._fake_coverage import empty_coverage_snapshot, pa
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import materialise_double_from_obs, with_member_arcs
 from tests.apis.search.support._quantity import NO_QUANTITY
+from tests.apis.search.support._reading import entity, target
 from tests.apis.search.support._search_app import search_app
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
@@ -92,29 +92,26 @@ class ShapeZeroLLM:
         return elected_reply(0), None
 
 
-class _ExtractionLLM(ShapeZeroLLM):
+class _ReadingLLM(ShapeZeroLLM):
     """Reads every query as `variable` over `entities`, and elects shape 0 with no
     bindings."""
 
-    def __init__(self, variable: str, *entities: ExtractedEntity) -> None:
+    def __init__(self, variable: str, *entities: dict) -> None:
         self.variable = variable
         self.entities = list(entities)
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is Extraction:
-            extraction = Extraction(
-                kind="resolution", variables=[self.variable], entities=self.entities
+        if schema is Target:
+            reading = Target.model_validate(
+                target(measures=[self.variable], entities=self.entities)
             )
-            return extraction, None
+            return reading, None
         return await super().generate_structured(prompt=prompt, system=system, schema=schema)
 
 
-def _congo_extraction_llm(span: str) -> _ExtractionLLM:
-    """Reads every query as the fertility rate of the Democratic Republic of the Congo,
-    named in the query by `span`."""
-    return _ExtractionLLM(
-        FERTILITY, ExtractedEntity(text="Democratic Republic of the Congo", span=span)
-    )
+def _congo_reading_llm(words: str) -> _ReadingLLM:
+    """Reads every query as the fertility rate of the place the query names by `words`."""
+    return _ReadingLLM(FERTILITY, entity(words))
 
 
 def fertility_client(llm: FakeLLM | ShapeZeroLLM | None = None) -> TestClient:
@@ -230,10 +227,10 @@ def _raw_part(client: TestClient, query: str) -> dict:
 
 
 def test_a_name_the_query_words_leave_open_asks_its_choice_in_those_words():
-    """The extraction names "Congo" the Democratic Republic of the Congo, but "Congo" names
-    two countries, so the choice quotes the user's word. An option posts that word pinned
+    """The reading names "Congo", which names two countries, so the choice quotes the
+    user's word. An option posts that word pinned
     to its candidate, and settles the part under it."""
-    client = fertility_client(_congo_extraction_llm("Congo"))
+    client = fertility_client(_congo_reading_llm("Congo"))
 
     part = _raw_part(client, "fertility rate in Congo")
 
@@ -259,19 +256,17 @@ def test_a_name_the_query_words_leave_open_asks_its_choice_in_those_words():
 
 
 @pytest.mark.parametrize(
-    ("name", "span", "query", "asked"),
+    ("name", "query", "asked"),
     [
-        ("Congo", "congo", "fertility rate in congo", "Congo"),
-        ("Democratic Republic of the Congo", "congo", "fertility rate in congo", "congo"),
-        ("Congo", "Kongo", "fertility rate in Congo", "Congo"),
+        ("Congo", "fertility rate in congo", "Congo"),
+        ("congo", "fertility rate in congo", "congo"),
     ],
-    ids=["case only", "lower-case span", "ungrounded span"],
+    ids=["case only", "lower-case name"],
 )
-def test_a_choice_quotes_the_words_its_rows_post(name, span, query, asked):
-    """The refusal quotes the words its resolution read, the extracted name where the span
-    differs from it only in case or is not in the query, and its restatement row posts
-    those words, so posting the restatement back asks the same choice."""
-    client = fertility_client(_ExtractionLLM(FERTILITY, ExtractedEntity(text=name, span=span)))
+def test_a_choice_quotes_the_words_its_rows_post(name, query, asked):
+    """The refusal quotes the name the reading posts, and its restatement row posts those
+    words, so posting the restatement back asks the same choice."""
+    client = fertility_client(_ReadingLLM(FERTILITY, entity(name)))
 
     part = _raw_part(client, query)
 
@@ -289,11 +284,7 @@ def test_a_choice_quotes_the_words_its_rows_post(name, span, query, asked):
 def test_an_ambiguous_name_beside_an_unresolved_one_is_quoted_in_the_users_word():
     """ "Narnia" names no place, so the part refuses entity_not_resolved, and the refusal
     quotes "Congo" as the user wrote it."""
-    llm = _ExtractionLLM(
-        FERTILITY,
-        ExtractedEntity(text="Democratic Republic of the Congo", span="Congo"),
-        ExtractedEntity(text="Narnia"),
-    )
+    llm = _ReadingLLM(FERTILITY, entity("Congo"), entity("Narnia"))
     client = fertility_client(llm)
 
     part = _raw_part(client, "fertility rate in Congo and Narnia")
@@ -309,10 +300,10 @@ _ROC = "Republic of the Congo"
 _IBRD = "InternationalBankForReconstructionAndDevelopment"
 _IDA = "InternationalDevelopmentAssociation"
 # "World Bank" names both of its lending arms.
-_WORLD_BANK = ExtractedEntity(text="World Bank", span="World Bank")
+_WORLD_BANK = entity("World Bank")
 
 
-def _congo_flow_client(*entities: ExtractedEntity) -> TestClient:
+def _congo_flow_client(*entities: dict) -> TestClient:
     """A flow StatVar over the two Congos and the World Bank's two lending arms, with
     every query read as aid over `entities`."""
     graph = FakeGraph(
@@ -329,17 +320,13 @@ def _congo_flow_client(*entities: ExtractedEntity) -> TestClient:
         detect={"aid": {"svs": [FLOW_SV], "cosine_scores": [0.9]}},
         obs={},
     )
-    return choice_client(graph, _ExtractionLLM("aid", *entities))
+    return choice_client(graph, _ReadingLLM("aid", *entities))
 
 
-def _congo_to_congo(*extra: ExtractedEntity) -> tuple[TestClient, dict]:
-    """The part "aid from Congo to Congo" answers, read as the Democratic Republic of the
-    Congo to the Republic of the Congo, beside `extra`, and its client."""
-    client = _congo_flow_client(
-        ExtractedEntity(text=_DRC, span="Congo", role="source", cue="from"),
-        ExtractedEntity(text=_ROC, span="Congo", role="recipient", cue="to"),
-        *extra,
-    )
+def _congo_to_congo(*extra: dict) -> tuple[TestClient, dict]:
+    """The part "aid from Congo to Congo" answers, read as Congo at each end, beside
+    `extra`, and its client."""
+    client = _congo_flow_client(entity("Congo", "origin"), entity("Congo", "destination"), *extra)
     query = "aid from Congo to Congo" + (" by the World Bank" if extra else "")
     return client, _raw_part(client, query)
 
@@ -359,9 +346,9 @@ def _congo_rows(rows: list[dict]) -> list[tuple[str, str | None, str | None]]:
 
 
 def test_two_names_written_alike_ask_each_choice_apart():
-    """ "Congo" names two countries, and the extraction reads "aid from Congo to Congo" as
-    the Democratic Republic of the Congo to the Republic of the Congo. Each end is asked
-    apart in the user's word, and each row posts that word under its own name. An option
+    """ "Congo" names two countries, and the reading posts "aid from Congo to Congo" with
+    Congo at each end. Each end is asked apart in the user's word, and each row posts that
+    word on its own side. An option
     settles its own end and asks the other again, and an option of that settles the
     part."""
     client, part = _congo_to_congo()
@@ -374,13 +361,13 @@ def test_two_names_written_alike_ask_each_choice_apart():
         for group in no_data["ambiguous_entities"]
     ] == [("Congo", {COD, COG})] * 2
     assert [o["mentions"] for o in no_data["options"]] == [["Congo"]] * 4
-    ends = [("Congo", _DRC, "from"), ("Congo", _ROC, "to")]
+    ends = [("Congo", None, "origin"), ("Congo", None, "destination")]
     assert _congo_rows(part["restatement"]["entities"]) == ends
     assert [_pins(o) for o in no_data["options"]] == [
-        [("from", COD), ("to", None)],
-        [("from", COG), ("to", None)],
-        [("from", None), ("to", COD)],
-        [("from", None), ("to", COG)],
+        [("origin", COD), ("destination", None)],
+        [("origin", COG), ("destination", None)],
+        [("origin", None), ("destination", COD)],
+        [("origin", None), ("destination", COG)],
     ]
     # Each slot and each option names its own group, so a menu per group pins one end.
     assert [
@@ -392,11 +379,11 @@ def test_two_names_written_alike_ask_each_choice_apart():
     for option in no_data["options"]:
         menus.setdefault(option["entity_choice"], []).append(_pins(option))
     assert menus == {
-        0: [[("from", COD), ("to", None)], [("from", COG), ("to", None)]],
-        1: [[("from", None), ("to", COD)], [("from", None), ("to", COG)]],
+        0: [[("origin", COD), ("destination", None)], [("origin", COG), ("destination", None)]],
+        1: [[("origin", None), ("destination", COD)], [("origin", None), ("destination", COG)]],
     }
     for option in no_data["options"]:
-        # The pinned end posts its words and the dcid alone, and the other keeps its name.
+        # The pinned end posts its words and the dcid alone, and the other its words.
         assert [
             (text, None if dcid else name, role_text)
             for (text, name, role_text), (_, dcid) in zip(ends, _pins(option), strict=True)
@@ -409,7 +396,8 @@ def test_two_names_written_alike_ask_each_choice_apart():
         # Each option of the end asked again pins that end alone, and the first pick holds.
         settled = {role: dcid for role, dcid in _pins(option) if dcid}
         assert [_pins(o) for o in again["options"]] == [
-            [(role, settled.get(role, ref)) for role in ("from", "to")] for ref in (COD, COG)
+            [(role, settled.get(role, ref)) for role in ("origin", "destination")]
+            for ref in (COD, COG)
         ]
         _assert_options_settle(client, again)
 
@@ -419,8 +407,8 @@ def test_one_name_on_both_ends_asks_each_choice_apart():
     asks its own choice, each option pins its own row alone, the restatement states both
     rows, and two picks bind each end to its own country."""
     client = _congo_flow_client(
-        ExtractedEntity(text="Congo", role="source", cue="from"),
-        ExtractedEntity(text="Congo", role="recipient", cue="to"),
+        entity("Congo", "origin"),
+        entity("Congo", "destination"),
     )
 
     part = _raw_part(client, "aid from Congo to Congo")
@@ -430,14 +418,14 @@ def test_one_name_on_both_ends_asks_each_choice_apart():
     assert no_data["entity_terms"] == ["Congo", "Congo"]
     assert [group["text"] for group in no_data["ambiguous_entities"]] == ["Congo", "Congo"]
     assert _congo_rows(part["restatement"]["entities"]) == [
-        ("Congo", None, "from"),
-        ("Congo", None, "to"),
+        ("Congo", None, "origin"),
+        ("Congo", None, "destination"),
     ]
     assert [(o["entity_choice"], _pins(o)) for o in no_data["options"]] == [
-        (0, [("from", COD), ("to", None)]),
-        (0, [("from", COG), ("to", None)]),
-        (1, [("from", None), ("to", COD)]),
-        (1, [("from", None), ("to", COG)]),
+        (0, [("origin", COD), ("destination", None)]),
+        (0, [("origin", COG), ("destination", None)]),
+        (1, [("origin", None), ("destination", COD)]),
+        (1, [("origin", None), ("destination", COG)]),
     ]
     for option in no_data["options"]:
         answered = client.post("/api/search/resolve", json={"input": option["data_query"]})
@@ -447,7 +435,7 @@ def test_one_name_on_both_ends_asks_each_choice_apart():
         _assert_options_settle(client, again)
 
     again = _no_data(client, no_data["options"][0]["data_query"]["parts"][0])
-    (chosen,) = [o for o in again["options"] if _pins(o) == [("from", COD), ("to", COG)]]
+    (chosen,) = [o for o in again["options"] if _pins(o) == [("origin", COD), ("destination", COG)]]
     settled = client.post("/api/search/resolve", json={"input": chosen["data_query"]})
     assert settled.status_code == 200, settled.text
     (answered,) = settled.json()["parts"]
@@ -503,8 +491,8 @@ def test_choosing_another_entity_keeps_two_names_written_alike_apart():
     options = part["no_data"]["options"]
     (bank_option, _) = [o for o in options if o["mentions"] == ["World Bank"]]
     assert _congo_rows(_posted(bank_option)) == [
-        ("Congo", _DRC, "from"),
-        ("Congo", _ROC, "to"),
+        ("Congo", None, "origin"),
+        ("Congo", None, "destination"),
     ]
 
     again = _no_data(client, bank_option["data_query"]["parts"][0])
@@ -512,32 +500,8 @@ def test_choosing_another_entity_keeps_two_names_written_alike_apart():
     assert again["reason"] == "entity_ambiguous"
     assert [group["text"] for group in again["ambiguous_entities"]] == ["Congo", "Congo"]
     assert [_pins(o) for o in again["options"]] == [
-        [("from", ref), ("to", None), (None, _IBRD)] for ref in (COD, COG)
-    ] + [[("from", None), ("to", ref), (None, _IBRD)] for ref in (COD, COG)]
-
-
-def test_choosing_another_entity_keeps_a_name_its_words_leave_open_ambiguous():
-    """The extraction names "Congolese" Congo, which names two countries, and "Congolese"
-    alone names none. Choosing the World Bank's lender posts the Congo row in the user's
-    word under its name, so the next refusal asks the Congo choice again."""
-    client = _congo_flow_client(
-        ExtractedEntity(text="World Bank", span="World Bank", role="source", cue="from"),
-        ExtractedEntity(text="Congo", span="Congolese", role="recipient", cue="to"),
-    )
-    part = _raw_part(client, "aid from the World Bank to Congolese")
-
-    options = part["no_data"]["options"]
-    (bank_option, _) = [o for o in options if o["mentions"] == ["World Bank"]]
-    (_, congo) = _posted(bank_option)
-    assert congo == {"text": "Congolese", "name": "Congo", "role_text": "to"}
-
-    again = _no_data(client, bank_option["data_query"]["parts"][0])
-
-    assert again["reason"] == "entity_ambiguous"
-    assert [group["text"] for group in again["ambiguous_entities"]] == ["Congolese"]
-    assert [_pins(o) for o in again["options"]] == [
-        [("from", _IBRD), ("to", ref)] for ref in (COD, COG)
-    ]
+        [("origin", ref), ("destination", None), (None, _IBRD)] for ref in (COD, COG)
+    ] + [[("origin", None), ("destination", ref), (None, _IBRD)] for ref in (COD, COG)]
 
 
 def _pins(option: dict) -> list[tuple[str | None, str | None]]:
@@ -549,14 +513,14 @@ def _pins(option: dict) -> list[tuple[str | None, str | None]]:
 
 
 def test_a_name_the_query_words_settle_keeps_its_name():
-    """ "DR Congo" names one country, so the part answers under the extraction's name."""
-    client = fertility_client(_congo_extraction_llm("DR Congo"))
+    """ "DR Congo" names one country, so the part answers under the reading's words."""
+    client = fertility_client(_congo_reading_llm("DR Congo"))
 
     part = _raw_part(client, "fertility rate in DR Congo")
 
     assert part["status"] == "definite"
-    assert part["restatement"]["entities"] == [{"text": "Democratic Republic of the Congo"}]
-    assert part["entity_refs"] == [{"text": "Democratic Republic of the Congo", "refs": [COD]}]
+    assert part["restatement"]["entities"] == [{"text": "DR Congo"}]
+    assert part["entity_refs"] == [{"text": "DR Congo", "refs": [COD]}]
 
 
 def test_an_ambiguous_source_offers_each_candidate_and_each_option_resolves_it(
@@ -1141,7 +1105,7 @@ _CHOICE_CASES = {
     ),
     "entity-raw-text": (
         lambda llm: fertility_client(llm),
-        lambda: _congo_extraction_llm("Congo"),
+        lambda: _congo_reading_llm("Congo"),
         {"kind": "raw_text", "query": "fertility rate in Congo"},
         "entity_ambiguous",
     ),
@@ -1168,10 +1132,10 @@ _CHOICE_CASES = {
     ),
     "role-raw-text": (
         _flow_client_over,
-        lambda: _ExtractionLLM(
+        lambda: _ReadingLLM(
             "aid",
-            ExtractedEntity(text="Norway", span="Norway"),
-            ExtractedEntity(text="Kenya", span="Kenya"),
+            entity("Norway"),
+            entity("Kenya"),
         ),
         {"kind": "raw_text", "query": "aid between Norway and Kenya"},
         "role_not_resolved",
