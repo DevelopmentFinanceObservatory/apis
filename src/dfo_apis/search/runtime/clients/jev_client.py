@@ -57,6 +57,7 @@ from typesafe_sdk import (
 from dfo_apis.search.runtime.clients import spend
 from dfo_apis.search.runtime.clients.jev_split import JEV_REQUEST_TOKENS, split_questions
 from dfo_apis.search.runtime.clients.loop_local import LoopLocal
+from dfo_apis.search.runtime.clients.sent import SentRequests
 from dfo_apis.search.runtime.config import JEV_POOL_CONNECTIONS
 from dfo_data_tools.platform.telemetry.request_metrics import timed_read
 
@@ -228,25 +229,40 @@ class _LoopLocalTransport(httpx2.AsyncBaseTransport):
 
 class _ModelTransport(httpx2.AsyncBaseTransport):
     """Measure each chunk and SDK retry separately, and count each request a chunk sends on
-    its `_Attempt` (`_SENDING`), its SDK retry included. Under a metered scope a retry
-    reserves its own request just before it is sent (`_reserve_requests`)."""
+    its `_Attempt` (`_SENDING`), its SDK retry included, by the shared definition of sent
+    (`sent.SentRequests`). Under a metered scope a request that follows a sent one is a retry
+    that reserves its own request just before it is sent (`_reserve_requests`), and settles
+    that reservation to nothing when it was never sent."""
 
     def __init__(self, transport: httpx2.AsyncBaseTransport) -> None:
         self._transport = transport
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        if (attempt := _SENDING.get()) is not None:
-            if attempt.requests and attempt.scope is not None:
-                # A retry reserves when it is sent, in the UTC day it is sent, and a refused
-                # reservation leaves it unsent.
-                try:
-                    hold = await _reserve_requests(attempt.scope, model=attempt.model, requests=1)
-                except Exception as refused:
-                    raise _RetryRefused(refused) from refused
-                attempt.retries.append(hold)
-            attempt.requests += 1
-        with timed_read("model"):
-            return await self._transport.handle_async_request(request)
+        attempt = _SENDING.get()
+        if attempt is None:
+            with timed_read("model"):
+                return await self._transport.handle_async_request(request)
+        hold: spend.SpendHold | None = None
+        if attempt.requests and attempt.scope is not None:
+            # A retry reserves when it is sent, in the UTC day it is sent, and a refused
+            # reservation leaves it unsent.
+            try:
+                hold = await _reserve_requests(attempt.scope, model=attempt.model, requests=1)
+            except Exception as refused:
+                raise _RetryRefused(refused) from refused
+            attempt.retries.append(hold)
+        attempt.wire.attach(request.extensions)
+        before = attempt.requests
+        try:
+            with timed_read("model"):
+                return await self._transport.handle_async_request(request)
+        finally:
+            if hold is not None and attempt.scope is not None and attempt.requests == before:
+                # Shielded, so a cancellation that ended the retry still releases it.
+                attempt.retries.remove(hold)
+                await asyncio.shield(
+                    attempt.scope.settle(hold, input_tokens=0, output_tokens=0, calls=0)
+                )
 
     async def aclose(self) -> None:
         await self._transport.aclose()
@@ -347,15 +363,20 @@ def _jev_error(exc: TypeSafeError) -> JevError:
 class _Attempt:
     """One chunk's request: whether every slot was taken when it asked for one (`queued`),
     whether it has its slot and started (`sent`), and how many HTTP requests it sent, the
-    SDK's retry included (`requests`). Under a metered `scope` the reservations its retries
-    took as they were sent are `retries`, for calls of `model`."""
+    SDK's retry included (`requests`, counted on `wire`). Under a metered `scope` the
+    reservations its retries took as they were sent are `retries`, for calls of `model`."""
 
     queued: bool = False
     sent: bool = False
-    requests: int = 0
+    wire: SentRequests = field(default_factory=SentRequests)
     scope: spend.SpendScope | None = None
     model: str = ""
     retries: list[spend.SpendHold] = field(default_factory=list)
+
+    @property
+    def requests(self) -> int:
+        """The requests that began to send their headers (`sent.SentRequests`)."""
+        return self.wire.count
 
 
 class _RetryRefused(Exception):

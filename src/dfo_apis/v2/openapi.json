@@ -1395,7 +1395,7 @@
     "summary": "Route 7. Choices for one role or facet, with coverage",
     "x-route": 7,
     "x-cache-class": "short",
-    "x-cache-class-exception": "no-store when built from a cut read",
+    "x-cache-class-exception": "no-store on a page with partial true",
     "x-caller": "any",
     "x-metered": "read-heavy, for reads that reach the origin",
     "x-reads-headers": [
@@ -10071,7 +10071,8 @@
     "type": "object",
     "additionalProperties": false,
     "required": [
-     "items"
+     "items",
+     "partial"
     ],
     "properties": {
      "items": {
@@ -10079,6 +10080,10 @@
       "items": {
        "$ref": "#/components/schemas/OptionItem"
       }
+     },
+     "partial": {
+      "type": "boolean",
+      "description": "true when a read behind the listing was cut, on every page of that listing, or when the edit check of an item on this page went unanswered. An item that carries an edit was checked and posts to route 5 as it is; an item without one has no edit to offer. A partial page answers Cache-Control no-store, and a reread can list other items, so a listing is complete only when a walk of its pages finds partial false on every one."
      },
      "next_page_token": {
       "type": "string"

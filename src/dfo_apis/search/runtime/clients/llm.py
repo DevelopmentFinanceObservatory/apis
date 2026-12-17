@@ -617,8 +617,9 @@ class LLM:
         is set on a copy of `config` here; the memo key names the same limit
         (`_sent_config`). A call that fails or is cancelled before any request began to send
         its headers (`CallTiming.headers_sent`) was never sent and releases its reservation. A
-        call that fails once sent keeps its reservation, and so do an answer the limit cut
-        short, which raises `LLMInfraError`, and an answer whose reply reports no usage. A refused
+        call that fails once sent keeps its reservation, and so does an answer the limit cut
+        short, which raises `LLMInfraError`. A reply that lacks its prompt or candidate token
+        count settles as one unmeasured call, at the whole reservation. A refused
         reservation is marked on the call's `CallTiming`, so a memo leader's followers know the
         call was never sent."""
         client = self._client()
@@ -666,11 +667,16 @@ class LLM:
                     f"Gemini API error: the answer passed {hold.max_output_tokens} output tokens"
                 )
             meta = getattr(response, "usage_metadata", None)
-            if meta is not None:
+            prompt_tokens = getattr(meta, "prompt_token_count", None)
+            candidate_tokens = getattr(meta, "candidates_token_count", None)
+            if prompt_tokens is None or candidate_tokens is None:
+                # Settled as one unmeasured call, which charges the whole reservation.
+                await scope.settle(hold, input_tokens=0, output_tokens=0, calls=0, unmeasured=1)
+            else:
                 await scope.settle(
                     hold,
-                    input_tokens=getattr(meta, "prompt_token_count", 0) or 0,
-                    output_tokens=(getattr(meta, "candidates_token_count", 0) or 0)
+                    input_tokens=prompt_tokens,
+                    output_tokens=candidate_tokens
                     + (getattr(meta, "thoughts_token_count", 0) or 0),
                     calls=1,
                 )
