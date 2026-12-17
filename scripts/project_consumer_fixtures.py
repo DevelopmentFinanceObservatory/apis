@@ -1486,17 +1486,17 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
     if unapproved:
         echo("\n".join(unapproved))
         return 1
+    # Show stale copies even if a separate approval has no recorded example.
+    changed = [line for directory, files in outputs for line in changes(directory, files)]
+    if args.check:
+        echo("\n".join(changed) if changed else "All projected files match.")
     if args.manifest is None and not args.consumer:
         surfaces = {s for name in names for s in spec["consumers"][name].get("surfaces") or ()}
         if unused := unused_surface_entries(used, surfaces):
             echo(f"surface entries that licensed no key: {', '.join(unused)}")
             return 1
-    changed = [line for directory, files in outputs for line in changes(directory, files)]
     if args.check:
-        if changed:
-            echo("\n".join(changed))
-            return 1
-        return 0
+        return int(bool(changed))
     for directory, files in outputs:
         write(directory, files)
     return 0

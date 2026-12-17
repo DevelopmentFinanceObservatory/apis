@@ -352,4 +352,10 @@ def test_a_full_run_fails_on_a_surface_entry_no_consumer_fixture_applies(
     assert unused
     assert set(unused) <= set(named)
 
+    lines.clear()
+    assert main([*argv, "--check"], echo=lines.append) == 1
+    assert "new      " in lines[-2]
+    assert lines[-1].startswith("surface entries that licensed no key")
+    assert not out.exists()
+
     assert main([*argv, "--consumer", "contract"], echo=lambda _: None) == 0

@@ -78,6 +78,8 @@ def _copy_errors(root: Path) -> list[str]:
         if not (root / path).is_file() or (root / path).read_bytes() != contract.read_bytes()
     ]
     ai = root / fixtures.DEFAULT_MANIFEST["consumers"]["ai"]["out"]
+    if not (ai / fixtures.MANIFEST_NAME).is_file():
+        return [*errors, "Missing AI manifest"]
     rows = json.loads((ai / fixtures.MANIFEST_NAME).read_bytes())["rows"]
     originals = {row["v2"]: row["v1_sha256"] for row in rows if "v2" in row}
     saved = {
@@ -125,12 +127,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                     parser.error("install the website candidate's dependencies first")
                 (root / "node_modules").symlink_to(modules, target_is_directory=True)
             project += ["--repo", f"{name}={scratch}"]
-        if fixtures.main(project):
-            return 1
+        status = fixtures.main(project)
         errors = _copy_errors(root)
         for error in errors:
             print(error)
-        return int(bool(errors))
+        if not errors:
+            print("The contract copies and saved AI originals match.")
+        return status or int(bool(errors))
 
 
 if __name__ == "__main__":
