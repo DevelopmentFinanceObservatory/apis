@@ -1,7 +1,7 @@
 {
- "approved_list_sha256": "c6b72b92a98714c294b0967750dc73a14a50ad849e5bcc26dc78b674d6618f93",
+ "approved_list_sha256": "14c66f91102ae1616e5baf73eaf3e8ba5eebc14578cf3e67dc41ab6b3fb9e4bf",
  "consumer": "contract",
- "contract_sha256": "c7b033f83b5885f67019d1c7a499f0c2d00df2c44e49ebc0d1fd3f6c4f376667",
+ "contract_sha256": "d1d859b918fbe209f3b1b90a6e9131bae1f6ced11a6b33426237eb4f082ae8d5",
  "differences": {
   "answer-candidates-choose-fetch.exchanges_0_response_json.json": [
    {
@@ -1334,10 +1334,12 @@
   ]
  },
  "entries": {
+  "asked_source_named": "A source the question asks or excludes is a v2 name of that role on its node, which v1 restates as a source of that polarity.",
   "component_flags_as_warnings": "A variable summed or spliced from components is a stat_vars flag in v1 and a warning of the same code in v2.",
   "concept_label_stated_where_v1_states": "The concept label has no member beyond the question and the tokens.",
   "declined_place_dropped": "A declined answer drops scope.place: the question names no data to show.",
   "elected_count_in_detail": "The refusal detail holds the v1 message, after the count of readings DFO elected and before the closing sentence when no dataset serves.",
+  "expanded_children_in_panel": "expanded_to_children appears only in v2, since v1 dropped it from its part; the Why panel leaves out loose_match.",
   "flags_only_v2_states": "loose_match and expanded_to_children appear only in v2; v1 held the first in spec confidence and dropped the second from its part.",
   "gap_departures": "An unbound qualifier, an unrecognised measure term and a dropped stated or carried choice are departures in v2.",
   "open_axis_values_at_the_cap": "An open axis lists its first values up to the contract's cap and states the distinct count.",
@@ -1348,10 +1350,8 @@
   "rows_are_download_rows": "coverage.rows is the download's row count where the read states one, which can differ from the observation count.",
   "scope_active_on_digest": "The active scope choice is the active scope alternative on its axis, by label.",
   "served_years_without_window": "v1 states served years only for a window the question asks; v2 states the years of every exact coverage.",
-  "slot_node_in_panel": "A slot token holds the bound value as its node; v1 serves bound slots by route 6, so its answer holds none.",
   "source_alternative_without_edit": "A source alternative carries an edit exactly when its request changes the part's provenance alone; any other request is a new question that route 7's options post.",
   "source_token_is_served_provenance": "Where the question names no source, the part's source tokens name the served facet's provenance alone; the upstream source is route 14's read.",
-  "source_token_is_served_provenance_panel": "The Why panel's source node is the served facet's provenance.",
   "time_text_stated_where_v1_states": "The parsed time text is in the part's tokens where v1's sentence states it.",
   "tokens_per_part": "Tokens are per part, each part's heading and byline a stretch of the v1 sentence plan, a definite part closing with its own departures and assumptions, which a folded v1 plan states once, and a no_data part names its elected reading; the folded sentence is answer.sentence."
  },
@@ -1364,13 +1364,6 @@
      "v2_only": {
       "served:1995-2024": "served_years_without_window"
      }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:CRSPurposeCode12220": "slot_node_in_panel",
-      "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel"
-     }
     }
    }
   ],
@@ -1380,12 +1373,6 @@
      "v1_only": {},
      "v2_only": {
       "served:1970-2025": "served_years_without_window"
-     }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:provenance/WorldBankInternationalDebtStatistics": "source_token_is_served_provenance_panel"
      }
     }
    },
@@ -1397,12 +1384,6 @@
      "v1_only": {},
      "v2_only": {
       "served:1970-2025": "served_years_without_window"
-     }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:provenance/WorldBankInternationalDebtStatistics": "source_token_is_served_provenance_panel"
      }
     }
    },
@@ -1420,9 +1401,8 @@
     "why_panel": {
      "v1_only": {},
      "v2_only": {
-      "assumption:expanded_to_children": "flags_only_v2_states",
-      "departure:stated_choice_not_applied": "gap_departures",
-      "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel"
+      "assumption:expanded_to_children": "expanded_children_in_panel",
+      "departure:stated_choice_not_applied": "gap_departures"
      }
     }
    },
@@ -1437,9 +1417,8 @@
     "why_panel": {
      "v1_only": {},
      "v2_only": {
-      "assumption:expanded_to_children": "flags_only_v2_states",
-      "departure:stated_choice_not_applied": "gap_departures",
-      "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel"
+      "assumption:expanded_to_children": "expanded_children_in_panel",
+      "departure:stated_choice_not_applied": "gap_departures"
      }
     }
    },
@@ -1460,35 +1439,6 @@
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:DAC2aAidType206": "slot_node_in_panel",
-      "node:provenance/ONEDAC2aBilateral": "source_token_is_served_provenance_panel"
-     }
-    }
-   }
-  ],
-  "choose-beside-followed-source.exchanges_1_response_json.json": [
-   {},
-   {
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel"
-     }
-    }
-   }
-  ],
-  "choose-beside-followed-source.exchanges_2_response_json.json": [
-   {},
-   {
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel"
-     }
     }
    }
   ],
@@ -1499,13 +1449,6 @@
      "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
-     }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:DAC2aAidType206": "slot_node_in_panel",
-      "node:provenance/ONEDAC2aBilateral": "source_token_is_served_provenance_panel"
      }
     }
    }
@@ -1518,13 +1461,6 @@
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:DAC2aAidType206": "slot_node_in_panel",
-      "node:provenance/ONEDAC2aBilateral": "source_token_is_served_provenance_panel"
-     }
     }
    }
   ],
@@ -1536,13 +1472,6 @@
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:DAC2aAidType206": "slot_node_in_panel",
-      "node:provenance/ONEDAC2aBilateral": "source_token_is_served_provenance_panel"
-     }
     }
    }
   ],
@@ -1553,13 +1482,6 @@
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:DAC2aAidType206": "slot_node_in_panel",
-      "node:provenance/ONEDAC2aBilateral": "source_token_is_served_provenance_panel"
-     }
     }
    }
   ],
@@ -1569,13 +1491,6 @@
      "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
-     }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:DAC2aAidType206": "slot_node_in_panel",
-      "node:provenance/ONEDAC2aBilateral": "source_token_is_served_provenance_panel"
      }
     }
    }
@@ -1588,13 +1503,6 @@
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:DAC2aAidType206": "slot_node_in_panel",
-      "node:provenance/ONEDAC2aBilateral": "source_token_is_served_provenance_panel"
-     }
     }
    }
   ],
@@ -1604,13 +1512,6 @@
      "v1_only": {},
      "v2_only": {
       "served:1995-2024": "served_years_without_window"
-     }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:CRSPurposeCode12220": "slot_node_in_panel",
-      "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel"
      }
     }
    }
@@ -1622,13 +1523,6 @@
      "v2_only": {
       "served:2019-2021": "served_years_without_window"
      }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:CRSPurposeCode12220": "slot_node_in_panel",
-      "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel"
-     }
     }
    }
   ],
@@ -1638,13 +1532,6 @@
      "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
-     }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:DAC2aAidType206": "slot_node_in_panel",
-      "node:provenance/ONEDAC2aBilateral": "source_token_is_served_provenance_panel"
      }
     }
    }
@@ -1656,24 +1543,6 @@
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:DAC2aAidType206": "slot_node_in_panel",
-      "node:provenance/ONEDAC2aBilateral": "source_token_is_served_provenance_panel"
-     }
-    }
-   }
-  ],
-  "fetch-spec-narrowed.exchanges_1_response_json.json": [
-   {
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:CRSPurposeCode12220": "slot_node_in_panel",
-      "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel"
-     }
     }
    }
   ],
@@ -1683,13 +1552,6 @@
      "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
-     }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:DAC2aAidType206": "slot_node_in_panel",
-      "node:provenance/ONEDAC2aBilateral": "source_token_is_served_provenance_panel"
      }
     }
    }
@@ -1701,13 +1563,6 @@
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:DAC2aAidType206": "slot_node_in_panel",
-      "node:provenance/ONEDAC2aBilateral": "source_token_is_served_provenance_panel"
-     }
     }
    }
   ],
@@ -1718,13 +1573,6 @@
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:DAC2aAidType206": "slot_node_in_panel",
-      "node:provenance/ONEDAC2aBilateral": "source_token_is_served_provenance_panel"
-     }
     }
    }
   ],
@@ -1734,23 +1582,6 @@
      "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
-     }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:DAC2aAidType206": "slot_node_in_panel",
-      "node:provenance/ONEDAC2aBilateral": "source_token_is_served_provenance_panel"
-     }
-    }
-   }
-  ],
-  "search-sources-offered.exchanges_1_response_json.json": [
-   {
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel"
      }
     }
    }
@@ -1764,11 +1595,9 @@
      }
     },
     "why_panel": {
-     "v1_only": {
-      "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel"
-     },
+     "v1_only": {},
      "v2_only": {
-      "node:provenance/OECDCreditorReportingSystem": "source_token_is_served_provenance_panel"
+      "node:provenance/OECDCreditorReportingSystem": "asked_source_named"
      }
     }
    },
@@ -1777,13 +1606,6 @@
      "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
-     }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:DAC2aAidType206": "slot_node_in_panel",
-      "node:provenance/ONEDAC2aBilateral": "source_token_is_served_provenance_panel"
      }
     }
    }
@@ -1795,13 +1617,6 @@
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
      }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:DAC2aAidType206": "slot_node_in_panel",
-      "node:provenance/ONEDAC2aBilateral": "source_token_is_served_provenance_panel"
-     }
     }
    },
    {
@@ -1809,13 +1624,6 @@
      "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
-     }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:DAC2aAidType206": "slot_node_in_panel",
-      "node:provenance/ONEDAC2aBilateral": "source_token_is_served_provenance_panel"
      }
     }
    }
@@ -1826,13 +1634,6 @@
      "v1_only": {},
      "v2_only": {
       "warning:sums_components": "component_flags_as_warnings"
-     }
-    },
-    "why_panel": {
-     "v1_only": {},
-     "v2_only": {
-      "node:DAC2aAidType206": "slot_node_in_panel",
-      "node:provenance/ONEDAC2aBilateral": "source_token_is_served_provenance_panel"
      }
     }
    }

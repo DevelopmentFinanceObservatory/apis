@@ -112,6 +112,8 @@ class RequestSpend:
     outcome is unknown, which keep their reservation. `overshoot_micros` is what settled calls
     cost past their reservations. `refusal` is the first refusal the ledger raised, kept so the
     route answers it even where code between the route and the model call caught it.
+    `skipped_settles` counts the settlements and part releases the ledger skipped on a store
+    fault, each of which keeps its full hold until the UTC day row expires.
     """
 
     def __init__(self, *, ledger: SpendLedger, caller: V2Caller, parts: int = 0) -> None:
@@ -123,6 +125,7 @@ class RequestSpend:
         self.open_micros = 0
         self.overshoot_micros = 0
         self.refusal: ProblemError | None = None
+        self.skipped_settles = 0
         # The parts counted, by the UTC day that counted them.
         self._counted: Counter[date] = Counter()
         # The outcome of the reservation that admits the request: `None` until one is
@@ -260,7 +263,7 @@ class RequestSpend:
         if admitting:
             self._admitted()
         self._counted[reservation.day] += parts
-        await asyncio.to_thread(self._ledger.settle, reservation, 0)
+        self._note_settled(await asyncio.to_thread(self._ledger.settle, reservation, 0))
 
     def _refused(self, refused: ProblemError) -> ProblemError:
         if self.refusal is None:
@@ -304,7 +307,12 @@ class RequestSpend:
             )
         self.open_micros -= reserved
         self.spent_micros += actual
-        await asyncio.to_thread(self._ledger.settle, held.reservation, actual)
+        self._note_settled(await asyncio.to_thread(self._ledger.settle, held.reservation, actual))
+
+    def _note_settled(self, written: bool | None) -> None:
+        """Count a settlement or release the ledger skipped (`written` False)."""
+        if written is False:
+            self.skipped_settles += 1
 
     @property
     def counted_parts(self) -> int:
@@ -314,7 +322,9 @@ class RequestSpend:
     async def count_to(self, parts: int, *, deadline: float | None = None) -> None:
         """Count parts until `parts` are counted, before the answer delivers them. A count the
         store cannot write, or that `deadline`, a `time.monotonic` instant, cuts, is skipped
-        (`SpendLedger.count_parts`), and the next `count_to` counts its parts again.
+        (`SpendLedger.count_parts`), and the next `count_to` counts its parts again. The count
+        runs in a worker thread that a cancellation does not stop; a cancelled `count_to`
+        records the day of a count that thread writes, so `settle_parts` can take it back.
 
         Raises:
             CountExhausted: the count would pass the tier's daily limit.
@@ -323,11 +333,26 @@ class RequestSpend:
         if missing <= 0:
             return
         self.pending_parts = max(0, self.pending_parts - missing)
-        day = await asyncio.to_thread(
-            self._ledger.count_parts, self.caller, missing, deadline=deadline
+        counting = asyncio.ensure_future(
+            asyncio.to_thread(self._ledger.count_parts, self.caller, missing, deadline=deadline)
         )
+        try:
+            day = await asyncio.shield(counting)
+        except asyncio.CancelledError:
+            await _finish(self._record_count(counting, missing))
+            raise
         if day is not None:
             self._counted[day] += missing
+
+    async def _record_count(self, counting: asyncio.Future[date | None], parts: int) -> None:
+        """Record the day of the count `counting` writes, for a `count_to` cancelled while it
+        was written. A refused or skipped count records nothing."""
+        try:
+            day = await counting
+        except Exception:
+            return
+        if day is not None:
+            self._counted[day] += parts
 
     async def settle_parts(self, delivered: int) -> None:
         """Settle the parts counted to the `delivered` parts, taking back every part counted
@@ -343,7 +368,9 @@ class RequestSpend:
             excess -= parts
             self._counted[day] -= parts
             if parts:
-                await asyncio.to_thread(self._ledger.release_parts, self.caller, parts, day=day)
+                self._note_settled(
+                    await asyncio.to_thread(self._ledger.release_parts, self.caller, parts, day=day)
+                )
 
 
 class UnboundedCall(LookupError):

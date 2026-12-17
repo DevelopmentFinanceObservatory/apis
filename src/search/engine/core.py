@@ -16,7 +16,7 @@ import time
 from collections.abc import AsyncGenerator, Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import aclosing, asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
 from typing import Protocol
@@ -180,6 +180,9 @@ class ResolveRecord:
     (`studio_router.RouteRecord`), None for a request that is not routed. `graph_reads`
     tallies the graph requests the pipeline sent, by the leg phase that sent them
     (`dfo_data_tools.datacommons.graph.read_tally`), None until `resolve_events` binds it.
+    `stages` lists each stage a route marks after the pipeline (`mark`), in order, with the
+    milliseconds from `started`, the record's creation. `metrics_noted` says the request's
+    metrics already have the line's fields (`note_metrics`).
     """
 
     cache: str = "inactive"
@@ -196,6 +199,13 @@ class ResolveRecord:
     parser_replay: ReplayRecord | None = None
     studio_route: RouteRecord | None = None
     graph_reads: ReadTally | None = None
+    started: float = field(default_factory=time.monotonic)
+    stages: list[tuple[str, int]] = field(default_factory=list)
+    metrics_noted: bool = False
+
+    def mark(self, stage: str) -> None:
+        """Record that `stage` ended now."""
+        self.stages.append((stage, round((time.monotonic() - self.started) * 1000)))
 
 
 @asynccontextmanager
@@ -350,6 +360,9 @@ def _log_resolve(
     whose error was swallowed is backfilled as `no_data`/`variable_not_resolved`, so only
     `degraded_leg` tells it from a real miss.
 
+    `stages` lists `{stage, ms}` for each stage the route marked after the pipeline
+    (`ResolveRecord.mark`), in order, empty when it marks none.
+
     `query_hmac` is the HMAC-SHA-256 hex of `normalise_query(query).casefold()` for a raw_text
     query, the text the response cache keys on with case folded, under `SEARCH_QUERY_HMAC_KEY`.
     It is null for other input kinds, on a parser replay and when the key is unset. It counts
@@ -385,21 +398,8 @@ def _log_resolve(
         outcome = response.kind
     inp = request.input
     done = record.done
-    timed_out = done.timed_out if done is not None else None
-    if record.error_code == refusal.TIMEOUT_DEFAULT.code:
-        timed_out = True
-    if (metrics := current_metrics.get()) is not None:
-        metrics.fields.update(
-            cache_result=record.cache,
-            problem_code=record.error_code,
-            answered=response is not None and done is not None,
-            timed_out=timed_out,
-            degraded=done.degraded_leg if done is not None else None,
-            query_hmac=_query_hmac(inp) if record.parser_replay is None else None,
-            model_usage=sum_usage(response.diagnostics.llm_usage, record.second_sample_usage)
-            if response is not None
-            else None,
-        )
+    timed_out = _timed_out(record)
+    note_metrics(request, record)
     graph_by_phase = (
         {
             phase: {"requests": reads.requests, "request_ms": round(reads.ms)}
@@ -478,9 +478,44 @@ def _log_resolve(
                 "timed_out": timed_out,
                 "degraded_leg": done.degraded_leg if done is not None else None,
                 "query_hmac": _query_hmac(inp) if record.parser_replay is None else None,
+                "stages": [{"stage": stage, "ms": ms} for stage, ms in record.stages],
                 "trace": trace,
             }
         ),
+    )
+
+
+def _timed_out(record: ResolveRecord) -> bool | None:
+    """True for a request the hard cap or another timeout failed, else the `done` event's
+    flag, None before `done`."""
+    if record.error_code == refusal.TIMEOUT_DEFAULT.code:
+        return True
+    return record.done.timed_out if record.done is not None else None
+
+
+def note_metrics(request: ResolveRequest, record: ResolveRecord) -> None:
+    """Put the resolve's fields on the request's metrics (`current_metrics`) once.
+
+    `resolve_line` notes them when it writes the line. A route whose line follows the
+    response, which the metrics middleware logs when it ends, notes them before the response
+    leaves.
+    """
+    metrics = current_metrics.get()
+    if metrics is None or record.metrics_noted:
+        return
+    record.metrics_noted = True
+    response = record.response
+    done = record.done
+    metrics.fields.update(
+        cache_result=record.cache,
+        problem_code=record.error_code,
+        answered=response is not None and done is not None,
+        timed_out=_timed_out(record),
+        degraded=done.degraded_leg if done is not None else None,
+        query_hmac=_query_hmac(request.input) if record.parser_replay is None else None,
+        model_usage=sum_usage(response.diagnostics.llm_usage, record.second_sample_usage)
+        if response is not None
+        else None,
     )
 
 

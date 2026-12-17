@@ -4,10 +4,11 @@ replayed through both routes from a bank recorded over the offline fakes."""
 from __future__ import annotations
 
 import asyncio
+import json
 from contextlib import nullcontext
 from datetime import date
 from pathlib import Path
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -35,7 +36,7 @@ from scripts.replay_v1_v2 import (
 )
 from scripts.replay_v1_v2 import _route_7_pages as route_7_pages
 from search.eval.bank import Bank, BankError
-from tests.apis.search.support._search_app import search_app
+from tests.scripts.replay_v2_app_probe import offline_app
 
 _ENTRY = Entry(
     id="example",
@@ -333,13 +334,6 @@ def _leading(*tokens: tuple[str, str]) -> tuple[dict, dict]:
     v1 = {"sentence_plan": plan, "parts": [{"status": "definite"}]}
     part = [{"kind": kind, "segment": "heading", "text": text} for kind, text in tokens]
     return v1, {"parts": [{"status": "definite", "dataset": {"id": "d"}, "tokens": part}]}
-
-
-def _panel_node(kind: str) -> tuple[dict, dict]:
-    """A v2 part whose `kind` name holds a node the v1 part names nowhere."""
-    v1 = {"parts": [{"status": "definite", "spec": {"resolved": {}}}]}
-    name = {"kind": kind, "label": "basic education", "node": "CRSPurposeCode112", "role": "asked"}
-    return v1, {"parts": [{"status": "definite", "names": [name]}]}
 
 
 _REFUSED_IN_ITS_OWN_WORDS = [
@@ -822,10 +816,10 @@ def test_an_ambiguous_name_is_judged_by_its_readings_only_under_entity_ambiguous
         ("e,row,NoData.message,part,definite,definite,,,nothing,r", "no check named"),
         ("e,row,NoData.message,whole,definite,definite,,,tokens,r", "scope"),
         ("e,surface,why_panel,part,definite,definite,,node:,tokens,r", "no check named"),
-        ("e,row,NoData.message,part,definite,definite,,,slot_nodes,r", "no check named"),
-        ("e,surface,ai_digest,part,definite,definite,,node:,slot_nodes,r", "no surface"),
-        ("e,surface,why_panel,part,definite,definite,,thing:,slot_nodes,r", "key kinds"),
-        ("e,surface,why_panel,part,definite,definite,,,slot_nodes,r", "key kinds"),
+        ("e,row,NoData.message,part,definite,definite,,,asked_sources,r", "no check named"),
+        ("e,surface,ai_digest,part,definite,definite,,node:,asked_sources,r", "no surface"),
+        ("e,surface,why_panel,part,definite,definite,,thing:,asked_sources,r", "key kinds"),
+        ("e,surface,why_panel,part,definite,definite,,,asked_sources,r", "key kinds"),
     ],
     ids=[
         "any-member",
@@ -899,22 +893,6 @@ def _restated(role: str, polarity: str) -> tuple[dict, dict]:
     return {"parts": [{"restatement": restatement}]}, {"parts": [{"names": [name]}]}
 
 
-def _panel_provenance(role: str, *, v1_excludes: bool) -> tuple[dict, dict]:
-    facets = {"provenance": {"ref": "provenance/DAC2a"}}
-    slot = {
-        "key": {"axis": "source", "property": {"ref": "provenance"}},
-        "binding": {"value": {"ref": {"ref": "provenance/OECD"}}},
-    }
-    v1 = {"spec": {"resolved": {"facets": facets, "slots": [slot]}}}
-    if v1_excludes:
-        v1["excluded_sources"] = ["provenance/CRS"]
-    names = [
-        {"kind": "source", "node": "provenance/DAC2a", "role": "provider_reported"},
-        {"kind": "source", "node": "provenance/CRS", "role": role},
-    ]
-    return {"parts": [v1]}, {"parts": [{"names": names}]}
-
-
 def _flags(confidence: str, warning: str) -> tuple[dict, dict]:
     v1 = {"spec": {"resolved": {"confidence": confidence}}}
     return {"parts": [v1]}, {"parts": [{"warnings": [{"code": warning}]}]}
@@ -942,8 +920,6 @@ def _served(window: dict | None, requested: dict | None) -> tuple[dict, dict]:
 @pytest.mark.parametrize(
     ("check", "pair", "keys"),
     [
-        ("slot_nodes", _panel_node("slot"), ([], ["node:CRSPurposeCode112"])),
-        ("slot_nodes", _panel_node("place"), ([], [])),
         (
             "over_cap",
             _sources(CAPS["scope"] + 2, CAPS["scope"]),
@@ -953,16 +929,6 @@ def _served(window: dict | None, requested: dict | None) -> tuple[dict, dict]:
         ("asked_sources", _restated("asked", "include"), ([], ["node:dc/s/WorldBank"])),
         ("asked_sources", _restated("excluded", "exclude"), ([], ["node:dc/s/WorldBank"])),
         ("asked_sources", _restated("asked", "exclude"), ([], [])),
-        (
-            "served_provenance_panel",
-            _panel_provenance("excluded", v1_excludes=True),
-            (["node:provenance/OECD"], ["node:provenance/CRS", "node:provenance/DAC2a"]),
-        ),
-        (
-            "served_provenance_panel",
-            _panel_provenance("excluded", v1_excludes=False),
-            (["node:provenance/OECD"], ["node:provenance/DAC2a"]),
-        ),
         ("derived_flags", _flags("low", "loose_match"), ([], ["warning:loose_match"])),
         ("derived_flags", _flags("high", "loose_match"), ([], [])),
         (
@@ -988,15 +954,11 @@ def _served(window: dict | None, requested: dict | None) -> tuple[dict, dict]:
         ("served_years", _served(None, {"kind": "latest"}), ([], [])),
     ],
     ids=[
-        "slot-node",
-        "place-node",
         "sources-past-the-cap",
         "sources-at-the-cap",
         "asked-source",
         "excluded-source",
         "asked-source-v1-excludes",
-        "served-excluded-and-slot-bound",
-        "excluded-v1-keeps",
         "loose-reading",
         "close-reading",
         "sums-flag-and-warning",
@@ -1206,39 +1168,6 @@ def test_the_list_opens_with_the_ambiguous_name_and_every_entry_has_a_reason():
     assert APPROVED.exists()
 
 
-def _offline_app(*, llm, generation, rate_cache, deps_cell=None):
-    from dfo_data_tools.indexes.skills_index.shared import SharedSkillsIndex
-    from dfo_data_tools.indexes.skills_index.types import SkillsIndex
-    from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-    from tests.fixtures import FakeGraph, make_resolver
-
-    graph = FakeGraph()
-    skills = Mock(spec=SharedSkillsIndex)
-    skills.index = SkillsIndex(
-        skills={}, node_to_skills={}, issues=(), may_omit_published_skills=False
-    )
-    skills.ready = AsyncMock(return_value=skills.index)
-    skills.wait_for_first_build_attempt = AsyncMock()
-    application = search_app(
-        graph=graph,
-        resolver=make_resolver(graph),
-        sdmx=FakeSdmxClient(),
-        llm=llm,
-        skills_index=skills,
-        rate_cache=rate_cache,
-        generation=generation,
-    )
-    application.router.lifespan_context = lambda _: nullcontext()
-    if deps_cell is not None:
-        from fastapi import Request
-
-        from search.engine.deps import SEARCH_DEPS_SLOT
-
-        deps = SEARCH_DEPS_SLOT(Request({"type": "http", "app": application}))
-        deps_cell.set(deps, request_scope=nullcontext)
-    return application
-
-
 _LONG_QUESTION = "GDP India " + "for each year " * 160
 """A raw-text query past 2000 characters, which route 4's schema refuses."""
 
@@ -1267,7 +1196,7 @@ def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_ca
 
     long = {"input": {"kind": "raw_text", "query": _LONG_QUESTION}}
     assert len(_LONG_QUESTION) > 2000
-    monkeypatch.setattr("search.engine.app.create_app", _offline_app)
+    monkeypatch.setattr("search.engine.app.create_app", offline_app)
     recording = Bank(tmp_path / "reads.gz", recording=True)
     with patch.object(LLM, "_fetch_text", sample):
         asyncio.run(run_cases(recording, requests={"std-02": build_request(cases["std-02"])}))
@@ -1780,6 +1709,97 @@ def test_the_run_refuses_a_corpus_the_bank_did_not_record(monkeypatch, corpus):
         bound_requests(metadata, ())
 
 
+def _topped_bank(root: Path, monkeypatch: pytest.MonkeyPatch, *, live: str) -> dict:
+    """A full bank in `root` holding one read, with every input of `top_up` but the bank's
+    files stubbed: the staged release records `dc_serving_revision` "rev-a", the mixer
+    serves `live`, and the replay adds one read, `model-added`. Returns the replayed cases."""
+    import gzip
+    import hashlib
+    from types import SimpleNamespace
+
+    from search.eval.bank import canonical
+
+    reads = root / "reads.json.gz"
+    reads.write_bytes(gzip.compress(canonical({"http-kept": 1}).encode(), mtime=0))
+    metadata = {
+        "scope": "full",
+        "files": {"graph-release-head/x": "1"},
+        "stages": {"bind": "1"},
+        "reads_sha256": hashlib.sha256(reads.read_bytes()).hexdigest(),
+    }
+    (root / "manifest.json").write_text(canonical(metadata) + "\n")
+    replayed: dict = {}
+
+    async def replaying(bank, requests, **_):
+        replayed.update(requests)
+        bank.remember("model-added", 2)
+        return {}
+
+    release = SimpleNamespace(manifest=SimpleNamespace(dc_serving_revision="rev-a"))
+    monkeypatch.setattr("search.eval.bank_cli.staged_inputs", lambda _root: metadata["files"])
+    monkeypatch.setattr("search.eval.bank_cli.configure", lambda *_: None)
+    monkeypatch.setattr("search.eval.bank_cli.replay_inputs", lambda *_, **__: nullcontext())
+    monkeypatch.setattr("search.eval.bank_model.stage_versions", lambda: metadata["stages"])
+    monkeypatch.setattr(
+        "dfo_data_tools.indexes.binding.release.bound_release_or_none", lambda: release
+    )
+    monkeypatch.setattr("scripts.replay_v1_v2._serving_revision", lambda: live)
+    monkeypatch.setattr("scripts.replay_v1_v2.bound_requests", lambda *_: {"a": {}})
+    monkeypatch.setattr("scripts.replay_v1_v2.replay", replaying)
+    return replayed
+
+
+def _bank_reads(root: Path) -> dict:
+    """The reads of the bank in `root`, refusing a reads file its manifest's digest does not
+    name, as a replay does."""
+    import gzip
+    import hashlib
+
+    from search.eval.bank_cli import reads_path
+
+    metadata = json.loads((root / "manifest.json").read_text())
+    reads = reads_path(root, metadata)
+    assert hashlib.sha256(reads.read_bytes()).hexdigest() == metadata["reads_sha256"]
+    return json.loads(gzip.decompress(reads.read_bytes()))
+
+
+def test_a_top_up_stopped_after_writing_its_reads_leaves_a_usable_bank(tmp_path, monkeypatch):
+    """The manifest swap is the top-up's only commit point: a top-up stopped once its new
+    reads and manifest are written still leaves a bank whose manifest names reads with its
+    digest, and the next top-up runs over it."""
+    from scripts.replay_v1_v2 import top_up
+
+    _topped_bank(tmp_path, monkeypatch, live="rev-a")
+    with (
+        patch("scripts.replay_v1_v2.shutil.rmtree", side_effect=KeyboardInterrupt),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        top_up(tmp_path)
+
+    assert _bank_reads(tmp_path) == {"http-kept": 1, "model-added": 2}
+    assert top_up(tmp_path)["added"] == {}
+    assert _bank_reads(tmp_path) == {"http-kept": 1, "model-added": 2}
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "manifest.json",
+        json.loads((tmp_path / "manifest.json").read_text())["reads"],
+    ]
+
+
+def test_a_top_up_refuses_when_the_mixer_serves_another_revision_than_the_staged_release(
+    tmp_path, monkeypatch
+):
+    from scripts.replay_v1_v2 import top_up
+
+    replayed = _topped_bank(tmp_path, monkeypatch, live="rev-b")
+    manifest = (tmp_path / "manifest.json").read_bytes()
+    with pytest.raises(BankError):
+        top_up(tmp_path)
+
+    assert replayed == {}
+    assert (tmp_path / "manifest.json").read_bytes() == manifest
+    assert _bank_reads(tmp_path) == {"http-kept": 1}
+
+
 def test_a_full_run_fails_on_an_approval_no_pair_used():
     entries = load_approved()
     result = report({}, entries, corpus={}, full=True)
@@ -1821,6 +1841,7 @@ _SLOT_PAGE = {
     "currency": None,
     "status": 200,
     "items": [{"id": "ModalityB", "label": "pooled", "rows": 7, "rows_exact": True, "edit": {}}],
+    "partial": False,
 }
 
 
@@ -1830,15 +1851,23 @@ _SLOT_PAGE = {
         pytest.param([_SLOT_PAGE], False, id="page-states-the-menu"),
         pytest.param([], True, id="no-page"),
         pytest.param(None, True, id="pair-without-pages"),
+        pytest.param([_SLOT_PAGE | {"partial": True}], None, id="cut-page"),
+        pytest.param(
+            [{k: v for k, v in _SLOT_PAGE.items() if k != "partial"}], None, id="unmarked"
+        ),
     ],
 )
 def test_a_held_route_7_row_is_judged_against_the_page_the_case_read(pages, different):
     """A slot menu the v1 part prefetched on a part route 4 named a dataset for is judged
     against route 7's page; with no page, as for a pair recorded before the replay read
-    route 7, every slot row v1 holds differs. The slot stream event, which the buffered
-    menu mirrors, is judged with it."""
+    route 7, every slot row v1 holds differs. A `200` page route 7 marked partial, or did
+    not mark complete, evidences no row. The slot stream event, which the buffered menu
+    mirrors, is judged with it."""
     out, evidenced = route_7_differences(_SLOT_V1, _SLOT_V2, pages)
 
+    if different is None:
+        assert (out, evidenced) == ([], set())
+        return
     slot_rows = {
         r["member"]
         for r in load_register()
@@ -1855,8 +1884,8 @@ def test_a_part_route_4_named_no_dataset_for_reads_no_route_7():
 
 
 def test_the_case_reads_every_page_of_route_7_and_keeps_its_problems():
-    """Two pages of the slot menu's role, followed by its token, and a problem for the
-    currency, each kept as route 7 answered it."""
+    """Two pages of the slot menu's role, followed by its token, partial when either page
+    is, and a problem for the currency, each kept as route 7 answered it."""
     import httpx
 
     seen: list[dict[str, str]] = []
@@ -1868,8 +1897,10 @@ def test_the_case_reads_every_page_of_route_7_and_keeps_its_problems():
         if query["role"] == "currency":
             return httpx.Response(503, json={"code": "service_unavailable"})
         if "page_token" not in query:
-            return httpx.Response(200, json={"items": [{"id": "a"}], "next_page_token": "t"})
-        return httpx.Response(200, json={"items": [{"id": "b"}]})
+            return httpx.Response(
+                200, json={"items": [{"id": "a"}], "partial": True, "next_page_token": "t"}
+            )
+        return httpx.Response(200, json={"items": [{"id": "b"}], "partial": False})
 
     v1 = {
         "parts": [
@@ -1898,6 +1929,7 @@ def test_the_case_reads_every_page_of_route_7_and_keeps_its_problems():
             "currency": None,
             "status": 200,
             "items": [{"id": "a"}, {"id": "b"}],
+            "partial": True,
         },
         {
             "part": 0,
@@ -1944,7 +1976,7 @@ def test_route_7_entity_choice_changes_only_the_named_country(action, refs, chan
     toggle = {"base": "spec_x", "set": {"roles": selection}, **change}
     item = {"id": country, "label": country, "edit": edit}
     item[action] = toggle
-    page = {"part": 0, "role": "recipient", "status": 200, "items": [item]}
+    page = {"part": 0, "role": "recipient", "status": 200, "items": [item], "partial": False}
 
     differences, evidenced = route_7_differences(v1, _SLOT_V2, [page])
 

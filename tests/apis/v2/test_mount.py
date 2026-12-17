@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -21,6 +22,7 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.search import bound_search_deps
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.deps import SEARCH_DEPS_SLOT, SearchDeps, SearchDepsCell
+from tests.apis.v2.support import fake_graph_checks
 
 _SETTINGS = (
     "DFO_V2_MOUNT_SERVICE",
@@ -63,6 +65,17 @@ def composed(monkeypatch: pytest.MonkeyPatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("DFO_BUILD_COMMIT", "c0ffee")
     return dfo_apis_app.create_app
+
+
+def _checked_by_fake_graph(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have the composed app's `/v2` build pass the empty graph's edit checks by name, since
+    `composed` runs no Datasets surface for the search group's default checks."""
+    build = v2_mount.build_v2_app
+
+    def checked(*args, **kwargs):
+        return build(*args, edit_checks=fake_graph_checks(), **kwargs)
+
+    monkeypatch.setattr(v2_mount, "build_v2_app", checked)
 
 
 def test_the_service_group_answers_behind_the_platform_layers_only_when_set(
@@ -152,6 +165,7 @@ def test_the_v2_lifespan_runs_inside_the_app_lifespan() -> None:
 def test_the_search_group_reads_the_bundle_the_search_lifespan_sets(
     composed, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _checked_by_fake_graph(monkeypatch)
     cells: list[SearchDepsCell | None] = []
     build = v2_mount.build_v2_app
 
@@ -197,6 +211,7 @@ def test_the_search_group_reads_the_bundle_the_search_lifespan_sets(
 def test_the_search_group_refuses_to_start_with_an_unpriced_configured_model(
     composed, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _checked_by_fake_graph(monkeypatch)
     monkeypatch.delitem(PRICES, search_config.settings().engine_model)
     monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
     with pytest.raises(UnpricedModel), TestClient(composed()):
@@ -225,8 +240,34 @@ def test_the_search_group_refuses_to_build_without_the_search_cell() -> None:
         build_v2_app([RouteGroup.SEARCH])
 
 
+@pytest.mark.parametrize(
+    "datasets",
+    [
+        None,
+        # A stand-in with the members a runtime's checks read is no Datasets runtime.
+        SimpleNamespace(store=object(), definition_deps=lambda: None),
+    ],
+    ids=["no-runtime", "runtime-stand-in"],
+)
+def test_the_search_group_refuses_to_build_without_a_datasets_runtime_or_edit_checks(
+    datasets,
+) -> None:
+    with pytest.raises(RuntimeError, match="edit checks"):
+        build_v2_app([RouteGroup.SEARCH], search_deps=SearchDepsCell(), datasets=datasets)
+
+
+def test_the_composed_search_group_refuses_to_build_without_the_datasets_surface(
+    composed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DFO_V2_MOUNT_SEARCH", "true")
+    with pytest.raises(RuntimeError, match="edit checks"):
+        composed()
+
+
 def test_the_search_group_fails_startup_before_the_search_lifespan_set_its_cell() -> None:
-    v2 = build_v2_app([RouteGroup.SEARCH], search_deps=SearchDepsCell())
+    v2 = build_v2_app(
+        [RouteGroup.SEARCH], search_deps=SearchDepsCell(), edit_checks=fake_graph_checks()
+    )
     with pytest.raises(RuntimeError, match="search group"), TestClient(v2):
         pass
 

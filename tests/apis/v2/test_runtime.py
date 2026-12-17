@@ -1,5 +1,6 @@
 """`dfo_apis.v2.runtime`: the open waits per process and the GCS version files."""
 
+import json
 from contextlib import ExitStack
 from typing import cast
 
@@ -9,6 +10,9 @@ from google.cloud import storage
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.artifacts.store import LiveArtifactStore
 from dfo_apis.stores.artifacts.store import Tier as StorageTier
+from dfo_apis.stores.database.errors import DatasetStoreError
+from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.v2 import runtime as v2_runtime
 from dfo_apis.v2.runtime import OpenWaits, _GcsVersionFiles
 from tests.apis.stores.artifacts.conftest import FakeGCSClient, RecordingArtifactInventory
 
@@ -30,6 +34,26 @@ def test_a_wait_is_open_while_its_caller_and_the_instance_have_room(held, caller
             assert opened is admitted
     with waits.holding(caller) as reopened:
         assert reopened
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [DatasetStoreError("pool closed"), OSError("connection reset")],
+    ids=["store", "driver"],
+)
+def test_a_held_digest_read_that_fails_is_logged_and_startup_goes_on(
+    monkeypatch, capsys, failure: Exception
+):
+    def fail(store: DatasetStore) -> dict[str, int]:
+        raise failure
+
+    monkeypatch.setattr(v2_runtime, "report_stale_holds", fail)
+
+    v2_runtime._report_stale_holds(cast("DatasetStore", object()))
+
+    (line,) = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert (line["event"], line["severity"]) == ("datasets_held_digests_unchecked", "WARNING")
+    assert line["error"].startswith(type(failure).__name__)
 
 
 def test_a_version_file_is_read_before_a_cached_url_is_reused(monkeypatch):

@@ -19,14 +19,20 @@ retry reserves again, when it is sent, in the day and hour it is sent.
 | anonymous    | `tier:anonymous`, day and hour     | the anonymous share, a part of it an hour   |
 | signed-in    | `tier:other`, day                  | the rest of the daily ceiling               |
 | first-party  | `tier:other`, day                  | the rest of the daily ceiling               |
+| every tier   | `tier:total`, day                  | the daily ceiling                           |
+
+Every reservation also adds to the `tier:total` day row, limited by the whole daily ceiling, in
+the same statement. The shares are read from the current `SpendSettings` on each call, so two
+revisions with different splits, or a split changed during the day, can each admit a share's
+reservation; the total row still holds the day to the ceiling.
 
 A spent share refuses `503 model_unavailable` with `Retry-After` until the window ends
 (`SpendExhausted`). A daily count over the tier's limit (`x-limits` in the contract) refuses
 `429 allowance_exhausted` with the `X-RateLimit-*` headers of the row that refused
 (`CountExhausted`).
 
-Every reservation writes the share's one spend row for the day, so concurrent reservations of
-a share queue on that row's lock. A statement waits at most `LOCK_TIMEOUT` (500 ms) for a lock
+Every reservation writes the share's spend row and the total row for the day, so concurrent
+reservations queue on the total row's lock. A statement waits at most `LOCK_TIMEOUT` (500 ms) for a lock
 and then runs within 50 ms more. Postgres counts a statement's lock wait inside its statement
 timeout, so `STATEMENT_TIMEOUT` is the two together. The store borrows a pooled connection
 within 250 ms (`spend.SPEND_BORROW_TIMEOUT_S`), and under a count's `deadline` no later than
@@ -34,7 +40,9 @@ it. A reservation the store cannot write
 raises `LedgerUnavailable`, `503 model_unavailable`, since a model call runs only with its
 reservation. A count without a model call (`count`, for an answer's parts or a `read-heavy`
 read) that the store cannot write is skipped, and the request is served. A correction or a release the
-store cannot write is skipped too, which keeps the full reservation or count.
+store cannot write is skipped too, which keeps the full reservation or count. A correction or a
+release runs under its own deadline, `CLEANUP_BOUND_S` from when it starts, in place of the
+request's, so one made after the request's deadline has passed still writes.
 
 The ledger is synchronous over a `DatasetStore`. Async callers run it in a worker thread.
 """
@@ -67,7 +75,11 @@ _LOCK_TIMEOUT_MS = 500
 _STATEMENT_TIMEOUT_MS = 550
 LOCK_TIMEOUT = f"{_LOCK_TIMEOUT_MS}ms"
 STATEMENT_TIMEOUT = f"{_STATEMENT_TIMEOUT_MS}ms"
+# The bound of a correction or a release: a borrow, a lock wait and a statement.
+CLEANUP_BOUND_S = 1.0
 SPEND_CLASS = "spend"
+# The caller key of the day row every reservation adds to, limited by the whole ceiling.
+TOTAL_KEY = "tier:total"
 ANSWER_CLASS = "answer"
 READ_HEAVY_CLASS = "read-heavy"
 BUILD_CLASS = "build"
@@ -230,12 +242,15 @@ ON CONFLICT ON CONSTRAINT daily_count_window DO UPDATE
 RETURNING d.caller_key, d.class, d.hour
 """
 
+# The share's rows and the total row, locked in `_ADD_SQL`'s order.
 _SETTLE_SQL = """
 WITH locked AS (
     SELECT caller_key, class, day, hour
       FROM datasets.daily_count
-     WHERE caller_key = %s AND class = 'spend' AND day = %s AND (hour IS NULL OR hour = %s)
-     ORDER BY hour NULLS FIRST
+     WHERE class = 'spend' AND day = %s
+       AND ((caller_key = %s AND (hour IS NULL OR hour = %s))
+            OR (caller_key = %s AND hour IS NULL))
+     ORDER BY caller_key, hour NULLS FIRST
        FOR UPDATE
 )
 UPDATE datasets.daily_count AS d
@@ -278,7 +293,8 @@ class SpendLedger:
 
         Raises:
             CountExhausted: the `answer` count would pass the tier's daily limit.
-            SpendExhausted: the share's day, or the anonymous hour, would pass its ceiling.
+            SpendExhausted: the share's day, the anonymous hour, or the whole day would pass
+                its ceiling.
             LedgerUnavailable: the store failed or the statement timed out.
         """
         now = now or datetime.now(UTC)
@@ -297,7 +313,14 @@ class SpendLedger:
                 day=day,
                 spend_micros=max_cost_micros,
                 spend_limit_micros=daily_ceiling,
-            )
+            ),
+            _Add(
+                caller_key=TOTAL_KEY,
+                metered_class=SPEND_CLASS,
+                day=day,
+                spend_micros=max_cost_micros,
+                spend_limit_micros=self._settings.ceiling_micros,
+            ),
         ]
         if hour is not None:
             adds.append(
@@ -315,31 +338,34 @@ class SpendLedger:
         try:
             self._add(adds, f"reserving spend of {caller.key!r}")
         except _Refused as refused:
-            raise self._refusal(refused, now) from None
+            raise self._refusal(refused, now, share=share) from None
         except _StoreFailed:
             raise LedgerUnavailable() from None
         return Reservation(share=share, day=day, hour=hour, amount_micros=max_cost_micros)
 
-    def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
-        """Correct the reservation's rows once, from the amount reserved to `actual_cost_micros`,
-        charging at most the amount reserved, so no correction takes a row past the ceiling
-        its reservation was admitted under. A store fault skips the correction, which keeps the
-        full reservation."""
+    def settle(self, reservation: Reservation, actual_cost_micros: int) -> bool:
+        """Correct the reservation's rows, its share's and the total row, once, from the amount
+        reserved to `actual_cost_micros`, charging at most the amount reserved, so no correction
+        takes a row past the ceiling its reservation was admitted under. A store fault skips
+        the correction, which keeps the full reservation, and returns False. Runs under the
+        ledger's own deadline (`CLEANUP_BOUND_S`)."""
         charged = min(actual_cost_micros, reservation.amount_micros)
         try:
-            with self._transaction("settling a reservation") as tx:
+            with self._transaction("settling a reservation", cleanup=True) as tx:
                 tx.execute(
                     _SETTLE_SQL,
                     (
-                        reservation.share.key,
                         reservation.day,
+                        reservation.share.key,
                         reservation.hour,
+                        TOTAL_KEY,
                         reservation.amount_micros,
                         charged,
                     ),
                 )
         except _StoreFailed:
-            return
+            return False
+        return True
 
     def count(
         self,
@@ -387,15 +413,16 @@ class SpendLedger:
         add = self._count_add(caller, parts, utc_day(now))
         return add.day if self._write_count(add, now, deadline=deadline) else None
 
-    def release_parts(self, caller: V2Caller, parts: int, *, day: date) -> None:
+    def release_parts(self, caller: V2Caller, parts: int, *, day: date) -> bool:
         """Take `parts` back from the caller's daily `answer` count of `day`, the day that
         counted them, never below zero. A store fault skips the release, which keeps them
-        counted."""
+        counted, and returns False. Runs under the ledger's own deadline (`CLEANUP_BOUND_S`)."""
         try:
-            with self._transaction(f"releasing parts of {caller.key!r}") as tx:
+            with self._transaction(f"releasing parts of {caller.key!r}", cleanup=True) as tx:
                 tx.execute(_RELEASE_SQL, (parts, caller.key, ANSWER_CLASS, day))
         except _StoreFailed:
-            return
+            return False
+        return True
 
     def _write_count(self, add: _Add, now: datetime, *, deadline: float | None) -> bool:
         """Whether `add` was written; `False` when the store skipped it.
@@ -407,7 +434,7 @@ class SpendLedger:
         try:
             self._add([add], doing, deadline=deadline)
         except _Refused as refused:
-            raise self._refusal(refused, now) from None
+            raise self._refusal(refused, now, share=None) from None
         except _StoreFailed:
             return False
         return True
@@ -436,14 +463,21 @@ class SpendLedger:
         )
 
     @contextmanager
-    def _transaction(self, doing: str, *, deadline: float | None = None) -> Generator[Transaction]:
+    def _transaction(
+        self, doing: str, *, deadline: float | None = None, cleanup: bool = False
+    ) -> Generator[Transaction]:
         """A transaction whose borrow and statements run under the store's borrow timeout and
         the lock and statement timeouts, each cut to the time `deadline`, a `time.monotonic`
-        instant, leaves. A store fault, a timeout or a deadline passed before the first
-        statement raises `_StoreFailed` after the transaction rolls back."""
+        instant, leaves. The request's bound deadline narrows `deadline`; a `cleanup`
+        transaction binds `CLEANUP_BOUND_S` from now in its place. A store fault, a timeout or
+        a deadline passed before the first statement raises `_StoreFailed` after the
+        transaction rolls back."""
         failed = False
-        # The store cuts its borrow to the bound deadline, the earlier of the two.
-        narrowed = bounded_deadline(deadline)
+        # The store cuts its borrow to the bound deadline.
+        if cleanup:
+            deadline = narrowed = time.monotonic() + CLEANUP_BOUND_S
+        else:
+            narrowed = bounded_deadline(deadline)
         bound = request_deadline(narrowed) if narrowed is not None else contextlib.nullcontext()
         try:
             with bound, self._store.transaction() as tx:
@@ -497,7 +531,8 @@ class SpendLedger:
                 if add.row not in written:
                     raise _Refused(add, _read_row(tx, add))
 
-    def _refusal(self, refused: _Refused, now: datetime) -> ProblemError:
+    def _refusal(self, refused: _Refused, now: datetime, *, share: Share | None) -> ProblemError:
+        """The problem of `refused`. A refusal by the total row reports the caller's `share`."""
         add = refused.add
         used = refused.used or {}
         if add.metered_class == SPEND_CLASS:
@@ -507,7 +542,8 @@ class SpendLedger:
                 used=_bigint(used, "spend_micros"),
                 reset_seconds=_seconds_to_hour_end(now) if hourly else seconds_to_reset(now),
             )
-            share = Share.ANONYMOUS if add.caller_key == Share.ANONYMOUS.key else Share.OTHER
+            if add.caller_key != TOTAL_KEY or share is None:
+                share = Share.ANONYMOUS if add.caller_key == Share.ANONYMOUS.key else Share.OTHER
             return SpendExhausted(share=share, hourly=hourly, window=window)
         window = Window(
             limit=add.count_limit or 0,
@@ -545,9 +581,11 @@ def _read_row(tx: Transaction, add: _Add) -> Mapping[str, object] | None:
 __all__ = [
     "ANSWER_CLASS",
     "BUILD_CLASS",
+    "CLEANUP_BOUND_S",
     "RATE_LIMIT_HEADERS",
     "READ_HEAVY_CLASS",
     "SPEND_CLASS",
+    "TOTAL_KEY",
     "WRITE_CLASS",
     "CountExhausted",
     "LedgerUnavailable",

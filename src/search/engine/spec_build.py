@@ -133,7 +133,12 @@ from dfo_apis.search.models.terms.vocab import (
     QuantityForm,
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.retrieval.download import answer_years, download_facts, window_free
+from dfo_apis.search.retrieval.download import (
+    answer_years,
+    download_facts,
+    download_years,
+    window_free,
+)
 from dfo_apis.search.retrieval.graph_reads.derive import upstream_source
 from dfo_apis.search.retrieval.plans.held_back import held_back, plan_runs
 from dfo_apis.search.retrieval.plans.read_plan import (
@@ -174,6 +179,10 @@ from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import ORIGINS
 from dfo_data_tools.indexes.unit_words.price_basis import price_basis_option_label
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
+from search.engine.region.observations.party_totals import (
+    definition_party_totals,
+    retained_rows,
+)
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
@@ -1732,12 +1741,23 @@ def build_spec(
         conversion_catalogue = current_conversion_catalogue()
         conversion = counted_conversion(plan, identity_doc.facets, catalogue=conversion_catalogue)
         if coverage_index is not None:
+            # A definition leaving party totals out downloads the rows a build of it keeps.
+            totals = definition_party_totals(identity_doc)
             download = download_facts(
                 plan,
                 coverage_index,
                 requested_window=requested_window,
                 conversion=conversion,
                 provenance=provenance.ref if provenance is not None else None,
+                retained=None
+                if totals is None
+                else retained_rows(
+                    plan,
+                    coverage_index,
+                    totals=totals,
+                    years=download_years(plan, requested_window),
+                    conversion=conversion,
+                ),
             )
         free = window_free(plan)
         if free is not None:

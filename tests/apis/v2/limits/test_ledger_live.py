@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
@@ -24,6 +25,7 @@ from dfo_apis.v2.limits.ledger import (
     SpendLedger,
 )
 from dfo_apis.v2.limits.prices import SpendSettings
+from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     connect_live,
@@ -88,6 +90,35 @@ def test_a_call_costing_more_than_an_average_answer_is_corrected_to_its_cost(led
     assert _spend(store, "other", "2026-12-14") == 503_000 <= _SETTINGS.other_micros
     ledger.settle(costly, 450_000)
     assert _spend(store, "other", "2026-12-14") == 453_000 <= _SETTINGS.other_micros
+    assert _spend(store, "total", "2026-12-14") == 453_000
+
+
+def test_a_split_changed_during_the_day_still_holds_the_day_to_the_ceiling(store):
+    """US$6 reserved under a 40/60 split fills the signed-in share of a US$10 day. US$5 for
+    anonymous callers under a 50/50 split fits that share, and the total row refuses it."""
+    split = {"ceiling_usd": Decimal(10), "anonymous_hourly_fraction": Decimal(1)}
+    forty = SpendLedger(store=store, settings=SpendSettings(**split))
+    fifty = SpendLedger(
+        store=store, settings=SpendSettings(**split, anonymous_share=Decimal("0.5"))
+    )
+    forty.reserve(_SIGNED_IN, 6_000_000, now=_NOON)
+    with pytest.raises(SpendExhausted) as refused:
+        fifty.reserve(_ANONYMOUS, 5_000_000, now=_NOON)
+    assert (refused.value.share, refused.value.hourly) == ("anonymous", False)
+    assert (refused.value.window.limit, refused.value.window.used) == (10_000_000, 6_000_000)
+    assert _spend(store, "anonymous", "2026-12-14") is None
+    assert _spend(store, "total", "2026-12-14") == 6_000_000
+
+
+def test_a_settlement_and_a_release_after_the_request_deadline_still_write(ledger, store):
+    """Cleanup binds its own deadline, so one run after the request's has passed writes."""
+    reservation = ledger.reserve(_SIGNED_IN, 5_000, parts=3, now=_NOON)
+    with request_deadline(time.monotonic() - 1):
+        ledger.settle(reservation, 1_000)
+        ledger.release_parts(_SIGNED_IN, 2, day=date(2026, 12, 14))
+    assert _spend(store, "other", "2026-12-14") == 1_000
+    assert _spend(store, "total", "2026-12-14") == 1_000
+    assert _count(store, _SIGNED_IN.key) == 1
 
 
 def test_a_settlement_past_its_reservation_charges_the_reservation(ledger, store):
@@ -336,7 +367,8 @@ def test_the_daily_sweep_deletes_rows_older_than_the_retention(ledger, store):
         ledger.reserve(_ANONYMOUS, 1_000, parts=1, now=_NOON.replace(day=day))
 
     # Three days before the 14th is the 11th: the rows of the 10th go, those of the 11th stay.
-    assert delete_aged_daily_counts(store=store, now=lambda: _NOON) == 3
+    # Each day has a count, an anonymous day and hour, and a total.
+    assert delete_aged_daily_counts(store=store, now=lambda: _NOON) == 4
     with store.transaction() as tx:
         days = {str(row["day"]) for row in tx.fetch_all("SELECT day FROM datasets.daily_count")}
     assert days == {"2026-12-11", "2026-12-14"}

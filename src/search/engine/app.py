@@ -110,6 +110,7 @@ from dfo_apis.search.runtime.errors import (
 )
 from dfo_apis.search.runtime.extraction_store import build_extraction_store
 from dfo_apis.search.runtime.response_cache import ResponseCache, reduced_cache_layers
+from dfo_apis.stores.specs.definition_plan import DefinitionPlan
 from dfo_apis.v2.problems import problem_response
 from dfo_data_tools.datacommons.graph.read_policy import interactive_graph_reads
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -706,7 +707,8 @@ async def role_options(
     An identity version 2 `body.identity` is read under its definition plan's scope
     (`resubmit_request.plan_scoped_reads`), the datasets a build and a describe of it read,
     the plan read once the identity validates (`resubmit_request.options_definition_plan`).
-    The plan follows from the identity, which the cache key holds.
+    The one plan reaches both the cache key and the compute, so a definition that leaves
+    party totals out never shares options with one that keeps them.
 
     Raises:
         EngineInputError: a refusal `resolve_options_target` or `compute_options` raises,
@@ -718,12 +720,17 @@ async def role_options(
     """
     plan = options_definition_plan(body.identity)
     with plan_scoped_reads(plan):
-        return await _role_options(body, deps, directional_coverage=directional_coverage)
+        return await _role_options(body, deps, plan=plan, directional_coverage=directional_coverage)
 
 
 async def _role_options(
-    body: OptionsRequest, deps: SearchDeps, *, directional_coverage: bool
+    body: OptionsRequest,
+    deps: SearchDeps,
+    *,
+    plan: DefinitionPlan | None,
+    directional_coverage: bool,
 ) -> ComputedOptions:
+    # `plan` is the one definition plan both the cache key and the compute read.
     # The options population is derived through the materialise `GraphReader`.
     materialise_graph = deps.materialise_graph
     if materialise_graph is None:
@@ -758,6 +765,7 @@ async def _role_options(
             materialise_graph=materialise_graph,
             materialise_sdmx=deps.materialise_sdmx,
             coverage=coverage_snapshot,
+            plan=plan,
             directional_coverage=directional_coverage,
         )
 
@@ -771,6 +779,7 @@ async def _role_options(
             coverage=coverage_snapshot,
             catalogue=catalogue,
             read=reader_identity(materialise_graph),
+            plan=plan,
             directional_coverage=directional_coverage,
         )
         # A shared compute reads by its flight's deadline, so this request's deadline never

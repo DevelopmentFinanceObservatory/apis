@@ -23,6 +23,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowAll,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
+from dfo_apis.stores.specs.definition_plan import DefinitionPlan
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
@@ -363,6 +364,30 @@ def test_same_shape_and_slots_share_a_key_across_different_anchors():
     memo.get_or_derive(ghana, graph)
 
     assert _graph_calls(graph) == calls_after_first, "a different anchor must still hit"
+
+
+def test_plans_differing_only_in_party_totals_derive_one_population():
+    """Party totals cut rows, and a population holds variables, so two definition plans that
+    differ only in whether they leave party totals out read one memo entry."""
+    query = _identity().model_dump(mode="json", exclude_none=True)
+    kept, left_out = (
+        DefinitionPlan(
+            query=query,
+            family=None,
+            composite_datasets=frozenset(),
+            party_totals_left_out=left,
+        )
+        for left in (False, True)
+    )
+    memo = OptionsPopulationMemo(enabled=True, max_entries=10)
+    graph = kenya_reader()
+
+    first = memo.get_or_derive(BaseIdentity.model_validate(kept.query), graph)
+    calls_after_first = _graph_calls(graph)
+    second = memo.get_or_derive(BaseIdentity.model_validate(left_out.query), graph)
+
+    assert second == first
+    assert _graph_calls(graph) == calls_after_first
 
 
 def test_a_different_slot_binding_is_a_different_key():

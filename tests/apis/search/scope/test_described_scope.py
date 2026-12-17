@@ -36,6 +36,7 @@ from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader, offline_resolve
 from tests.apis.v2.answer.test_route import _SKILLS, Definitions, Ledger, _services, call
 from tests.apis.v2.options_support import FailingLLM, StoredDatasets
+from tests.apis.v2.support import fake_graph_checks
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -106,6 +107,7 @@ def _route_4(stored: StoredDefinition, graph: FakeGraph) -> dict[str, Any]:
         [RouteGroup.SEARCH],
         datasets=StoredDatasets({stored.spec_id: stored}).runtime(graph=graph),
         search_deps=cell,
+        edit_checks=fake_graph_checks(graph),
         search_answers=_services(Definitions(), Ledger()),
     )
     reply = asyncio.run(call(app, {"base": stored.spec_id}))

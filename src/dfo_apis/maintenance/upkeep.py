@@ -17,7 +17,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
 from dfo_apis.datasets.identities.id_map import MappedId, Reduction, reduce_outcomes
-from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base, import_digest
+from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base
 from dfo_apis.datasets.runtime.config import (
     DEFAULT_OPERATION_DEADLINE_SECONDS,
     DatasetsConfigError,
@@ -89,7 +89,7 @@ from dfo_apis.stores.dataset_records.warning_formats import rewrite_old_formats
 from dfo_apis.stores.specs.errors import IdentityCollision, IdentityQuarantined
 from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
-from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
+from dfo_apis.stores.specs.runtime import enabled_rules, import_digest, mint_version
 from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
 from dfo_data_tools.platform.memo import normalise_query
 from dfo_data_tools.platform.publication.jobs import emit
@@ -879,12 +879,18 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
     redirect `admin prove-ops --map` wrote (`_load_ops`). A refused mapping writes nothing, so
     a redirect always reaches a stored dataset, and a mapping replaces any set-aside record of
     its old id. Each set-aside old id of the reduction is then written to `datasets.held_id`
-    with its reason and the digest of the rehearsal's taxonomy and aliases
-    (`import_v1.import_digest`), in one transaction per id, in place of a record made under
+    with its reason and the import digest of the rules this process serves
+    (`IdentityRules.import_digest`), in one transaction per id, in place of a record made under
     another taxonomy, which route 5's import form answers. An old id is either mapped or set
     aside: a mapping deletes its set-aside record. A second load under the same taxonomy writes
     nothing. A target the registry has other bytes under is quarantined
-    (`LiveSpecRegistry.register_definition`)."""
+    (`LiveSpecRegistry.register_definition`).
+
+    Raises:
+        ValueError: the rehearsal imported under another cutover taxonomy or other aliases
+            than the process serves (`serving_digest`), before anything is written.
+    """
+    digest = serving_digest(rehearsal)
     counts = dict.fromkeys(
         (
             "loaded",
@@ -915,9 +921,7 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
             continue
         counts[outcome] += 1
         registered += stored_now
-    held = rehearsal.reduction.held
-    digest = import_digest(rehearsal.taxonomy, rehearsal.aliases) if held else ""
-    for old_id, reason in sorted(held.items()):
+    for old_id, reason in sorted(rehearsal.reduction.held.items()):
         try:
             with store.transaction() as tx:
                 record = HeldId(reason=reason, taxonomy_digest=digest)
@@ -938,6 +942,27 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
     )
 
 
+def serving_digest(rehearsal: Rehearsal) -> str:
+    """The import digest of the identity rules this process serves (`runtime.enabled_rules`),
+    which a held record of `rehearsal` states.
+
+    Raises:
+        ValueError: the rehearsal's taxonomy and aliases give another import digest
+            (`runtime.import_digest`) than the served cutover taxonomy and aliases, so its held
+            records would state a taxonomy it did not import under, or the served rules carry
+            no import digest.
+    """
+    rules = enabled_rules()
+    if not rules.import_digest:
+        raise ValueError("the identity rules this image serves carry no import digest")
+    if import_digest(rehearsal.taxonomy, rehearsal.aliases) != rules.import_digest:
+        raise ValueError(
+            "the rehearsal imported under another cutover taxonomy or other aliases than "
+            "this image serves"
+        )
+    return rules.import_digest
+
+
 def load_id_map_command(*, report: Path, snapshot: Path) -> int:
     """Load the publishable bare-id mappings of a rehearsal into the id map, storing each
     target first (`load_id_map`). Writes one `datasets_id_map_loaded` line with the counts,
@@ -955,6 +980,17 @@ def load_id_map_command(*, report: Path, snapshot: Path) -> int:
             task="load-id-map",
             error=str(exc),
             refusal="rehearsal_unreadable",
+        )
+        return 1
+    try:
+        serving_digest(rehearsal)
+    except ValueError as exc:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="load-id-map",
+            error=str(exc),
+            refusal="rehearsal_taxonomy_differs",
         )
         return 1
     try:
