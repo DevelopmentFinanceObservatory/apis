@@ -31,8 +31,6 @@ _MEMBERS = (
     Entity(dcid="country/FRA", name="France", kind="country", graph_types=("Country",)),
     Entity(dcid="country/DEU", name="Germany", kind="country", graph_types=("Country",)),
 )
-# The fixture code index holds `DACCountriesTotal` as the total of `groups/OECD.DAC`,
-# published on the origin side, and no total of the European Union.
 _DAC = Group(members=_MEMBERS, entity=None, dcid="groups/OECD.DAC", label="DAC")
 _EU = Group(members=_MEMBERS, entity=None, dcid="EuropeanUnion", label="European Union")
 
@@ -109,17 +107,16 @@ def test_a_misspelt_place_stays_an_entity() -> None:
 
 
 @pytest.mark.parametrize(
-    ("query", "text", "group", "members"),
+    ("query", "text", "group"),
     [
-        ("Imputed multilateral ODA from DAC donors", "DAC", _DAC, False),
-        ("Imputed multilateral ODA from EU members", "EU", _EU, True),
-        ("ODA from DAC countries", "DAC", _DAC, True),
+        ("Imputed multilateral ODA from DAC donors", "DAC", _DAC),
+        ("Imputed multilateral ODA from EU members", "EU", _EU),
     ],
-    ids=["dq-mls-006", "dq-mls-007", "dq-crs-005"],
+    ids=["dq-mls-006", "dq-mls-007"],
 )
-def test_a_group_named_as_a_party_reads_as_its_published_total(query, text, group, members) -> None:
-    """ "DAC donors" names the DAC as the donor and asks for the DAC countries' total; "EU
-    members", whose group has no total, and "DAC countries" name the members."""
+def test_a_group_a_member_noun_names_lists_its_members(query, text, group) -> None:
+    """A plural member noun ("DAC donors", "EU members") lists the group's members, even
+    where the source publishes the group's total."""
     request = _request(
         query,
         {
@@ -128,25 +125,9 @@ def test_a_group_named_as_a_party_reads_as_its_published_total(query, text, grou
         },
     )
     (part,) = _read(request, _Resolver({text: group}))
-    assert part.entities is not None
-    (entity,) = part.entities
-    assert bool(entity.members) is members
-    interpreted = interpret_parts([part], pointer_prefixes=["/input/parts/0"], query=query)
-    assert (text in interpreted.member_entities[0]) is members
-
-
-def test_a_group_whose_side_is_listed_keeps_its_members() -> None:
-    """A rank over the donors lists them, so "top DAC donors" ranks the members."""
-    request = _request(
-        "top 5 DAC donors of imputed multilateral ODA",
-        {
-            "variable_text": "imputed multilateral ODA",
-            "entities": [{"text": "DAC", "role_text": "origin", "members": True}],
-            "qualifiers": ["top 5 donors"],
-        },
-    )
-    (part,) = _read(request, _Resolver({"DAC": _DAC}))
     assert part == request.parts[0]
+    interpreted = interpret_parts([part], pointer_prefixes=["/input/parts/0"], query=query)
+    assert text in interpreted.member_entities[0]
 
 
 @pytest.mark.parametrize(

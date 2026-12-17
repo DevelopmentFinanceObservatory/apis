@@ -190,15 +190,6 @@ def states_direction(query: str, *, span: str) -> bool:
     )
 
 
-def party_noun_after(query: str, *, span: str, axis: RoleAxis) -> bool:
-    """Whether a role noun naming `axis` follows an occurrence of `span` in `query`: "DAC
-    donors" names the DAC as a donor, "EU members" and "DAC countries" name no role."""
-    return any(
-        after is not None and _noun_axis(after) == axis
-        for _, after in _occurrence_neighbours(query, span)
-    )
-
-
 def parsed_role_query(part: ParsedPart) -> str:
     """The query the parsed door checks `part`'s role text against: its variable text and
     each entity's text, space-separated so direction cues stay local."""

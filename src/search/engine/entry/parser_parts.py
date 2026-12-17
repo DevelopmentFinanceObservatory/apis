@@ -1,22 +1,14 @@
 """Read a parser service reply's parts as the raw-text door's extraction reads the query.
 
 The parser posts every place, group and party it finds as an entity, with the side of the
-flow it stands on and whether a plural noun names the group's members. Two of those postings
-read differently on the raw-text door, where the extraction keeps the words in the measure
-or names the group as one party, and `read_parser_parts` gives the parsed door the same
-reading. Both rules read the request's one batch of entity resolutions (`fanout`
-`_resolve_entities_bounded`, which the legs read again from the resolver's cache) and the code
-index:
-
-- A party class with no place behind it stays in the measure's words. "multilateral
-  creditors" in "Ghana debt service to multilateral creditors" resolves to nothing, so it is
-  a word of the measure ("debt service to multilateral creditors"), whose bind reads the
-  creditor class, and no entity of the part (`_unplaced`).
-- A group named as a party of its side reads as the total the source publishes for it. "DAC
-  donors" names the DAC on the origin side, and DAC2a publishes the DAC countries' total
-  there (`CodeIndex.totals_by_group`), so the part asks for the DAC whole, which binds
-  `DACCountriesTotal`, and not for its 32 members (`_reads_whole`). "EU members" and "DAC
-  countries" name the members, and the group's members answer as before.
+flow it stands on. A party class with no place behind it reads differently on the raw-text
+door, where the extraction keeps its words in the measure, and `read_parser_parts` gives the
+parsed door the same reading from the request's one batch of entity resolutions (`fanout`
+`_resolve_entities_bounded`, which the legs read again from the resolver's cache):
+"multilateral creditors" in "Ghana debt service to multilateral creditors" resolves to
+nothing, so it is a word of the measure ("debt service to multilateral creditors"), whose
+bind reads the creditor class, and no entity of the part (`_unplaced`). A group a plural
+member noun names ("DAC donors", "EU members") lists its members as posted.
 
 The parser fixes a place's spelling and posts no words of the query for it, so
 `parser_name_corrections` finds the words a corrected name stands for, which the answer
@@ -33,19 +25,16 @@ from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, So
 from dfo_apis.search.reading.matches.source_scan import SourcesAlone, sources_alone
 from dfo_apis.search.reading.matches.source_spans import unclaimed_stretches
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
-from dfo_apis.search.reading.words.role_text import breakdown_axis, party_noun_after
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.scope.sources import source_dictionary
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET
 from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from dfo_data_tools.indexes.entity_resolution.types import Group, NotFound, Resolution, Resolved
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
-from search.engine.entry.parsed_fields import qualifier_phrases, rank_axis
+from dfo_data_tools.indexes.entity_resolution.types import NotFound, Resolution, Resolved
+from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
+from search.engine.entry.parsed_fields import qualifier_phrases
 from search.engine.fanout import _resolve_entities_bounded
 from search.engine.region.whole_totals import named_whole
 
@@ -56,8 +45,7 @@ async def read_parser_parts(
     parts: Sequence[ParsedPart], *, query: str, resolver: EntityResolver, deadline: float
 ) -> list[ParsedPart]:
     """`parts`, which the parser service read from `query`, each with its unplaced party
-    classes moved into its measure (`_unplaced`) and its groups named as a party of their
-    side read whole (`_reads_whole`). Only entities on a flow side (`role_text`) without a
+    classes moved into its measure (`_unplaced`). Only entities on a flow side (`role_text`) without a
     pin are read, in one resolver call bounded by `deadline`; a part with none is returned as
     posted, and when the call fails every part is."""
     names = list(dict.fromkeys(entity.identity for part in parts for entity in _directed(part)))
@@ -70,8 +58,7 @@ async def read_parser_parts(
             "parser parts: entity resolution failed; parts read as posted", exc_info=True
         )
         return list(parts)
-    index = get_index()
-    return [_read_part(part, query=query, resolutions=resolutions, index=index) for part in parts]
+    return [_read_part(part, query=query, resolutions=resolutions) for part in parts]
 
 
 def _directed(part: ParsedPart) -> list[ParsedEntity]:
@@ -84,10 +71,9 @@ def _directed(part: ParsedPart) -> list[ParsedEntity]:
 
 
 def _read_part(
-    part: ParsedPart, *, query: str, resolutions: Mapping[str, Resolution], index: CodeIndex
+    part: ParsedPart, *, query: str, resolutions: Mapping[str, Resolution]
 ) -> ParsedPart:
     directed = {id(entity) for entity in _directed(part)}
-    listed = _listed_axes(part, query=query)
     kept: list[ParsedEntity] = []
     measure = part.variable_text
     for entity in part.entities or ():
@@ -96,8 +82,6 @@ def _read_part(
             kept.append(entity)
         elif _unplaced(entity, resolution):
             measure = _with_words(measure, entity.text, query=query)
-        elif _reads_whole(entity, resolution, query=query, listed=listed, index=index):
-            kept.append(entity.model_copy(update={"members": None}))
         else:
             kept.append(entity)
     if measure == part.variable_text and kept == list(part.entities or ()):
@@ -115,47 +99,6 @@ def _unplaced(entity: ParsedEntity, resolution: Resolution) -> bool:
         and not resolution.removed
         and named_whole(entity.identity, None) is None
     )
-
-
-def _reads_whole(
-    entity: ParsedEntity,
-    resolution: Resolution,
-    *,
-    query: str,
-    listed: frozenset[RoleAxis],
-    index: CodeIndex,
-) -> bool:
-    """Whether a group `entity` asked for as its members reads as the one party the source
-    publishes for it: the query names it with a role noun of its side straight after its
-    words (`role_text.party_noun_after`, "DAC donors"), the part lists no member of that
-    side (`_listed_axes`), and the code index has a total for the group
-    (`CodeIndex.totals_by_group`) published on that side."""
-    axis = role_axis_for_text(entity.role_text)
-    if not entity.members or axis is None or axis in listed:
-        return False
-    if not party_noun_after(query, span=entity.text, axis=axis):
-        return False
-    match resolution:
-        case Group(dcid=dcid, entity=node):
-            group = dcid or (None if node is None else node.dcid)
-        case Resolved(entity=node):
-            group = node.dcid
-        case _:
-            return False
-    total = None if group is None else index.totals_by_group.get(group)
-    return total is not None and total.publishes(axis, ANY_DATASET)
-
-
-def _listed_axes(part: ParsedPart, *, query: str) -> frozenset[RoleAxis]:
-    """The sides `part` asks one value per member of: its open roles, its operations' sides,
-    and the side each of its qualifier or breakdown phrases ranks (`parsed_fields.rank_axis`,
-    "top 5 donors") or breaks down (`role_text.breakdown_axis`, "by donor"), whether or not
-    an entity of the part binds that side."""
-    sides: set[str | None] = {role_axis_for_text(word) for word in part.open_roles or ()}
-    sides |= {operation.over for operation in part.operations}
-    for phrase in qualifier_phrases(part):
-        sides |= {rank_axis(phrase), breakdown_axis(phrase, query=query)}
-    return frozenset(axis for axis in sides if axis == "origin" or axis == "destination")
 
 
 def _with_words(measure: str, words: str, *, query: str) -> str:
