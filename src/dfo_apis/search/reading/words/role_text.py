@@ -248,20 +248,6 @@ def states_direction(query: str, *, span: str) -> bool:
     )
 
 
-def written_role_word(query: str, *, span: str, axis: RoleAxis) -> str | None:
-    """The role word `query` writes for the place it writes as `span` on `axis`: the
-    first word straight before an occurrence of its words, past an article, that names
-    that side (`role_axis_for_text`: "from" for origin, "to" for destination), else None."""
-    return next(
-        (
-            before
-            for before, _ in _occurrence_neighbours(query, span)
-            if before is not None and role_axis_for_text(before) == axis
-        ),
-        None,
-    )
-
-
 def parsed_role_query(part: ParsedPart) -> str:
     """The query the parsed door checks `part`'s role text against: its variable text and
     each entity's text, space-separated so direction cues stay local."""
