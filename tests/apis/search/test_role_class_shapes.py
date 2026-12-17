@@ -1702,7 +1702,10 @@ def _open_creditor_promote_state(
         inp=cast(
             Any,
             SimpleNamespace(
-                identity=SimpleNamespace(facets=None, open_roles=posted_open), populations={}
+                identity=SimpleNamespace(facets=None, open_roles=posted_open, identity_version=1),
+                populations={},
+                composite=None,
+                minted_as=None,
             ),
         ),
         graph=cast(Any, FakeGraph(raise_on_call=True)),
