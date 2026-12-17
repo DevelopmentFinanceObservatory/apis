@@ -364,6 +364,8 @@ def test_a_quarantined_id_appears_in_no_event_buffered_or_streamed(case):
     ]
     assert refusals
     assert {r["code"] for r in refusals} == {"identity_quarantined"}
+    listed = contract.document()["paths"]["/v2/search/resolve"]["post"]["x-refusal-codes"]
+    assert "identity_quarantined" in listed
     assert {r["action"] for r in refusals} == {contract.code_rules()["identity_quarantined"].action}
 
 
