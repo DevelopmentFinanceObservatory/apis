@@ -5,7 +5,8 @@ A v1 content version hashes the frame alone, so two v1 datasets with the same ro
 old `cv_`. A v2 `cv_` hashes the dataset and the rows, so each of them maps to a kept
 version of its dataset. Every read here takes the old `cv_` with a dataset: no redirect, release or
 revocation joins on a bare old `cv_`. `datasets-maintenance admin migrate-pins` and
-`admin backfill-cited-frames` write the rows (`keeping.keep_in_place`).
+`admin backfill-cited-frames` write the rows (`pin_migration.map_pair`,
+`keeping.store_in_place`).
 
 Every function runs inside a caller's `Transaction`.
 """

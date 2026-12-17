@@ -122,10 +122,11 @@ the settings `sweep` reads and the graph release settings.
 `admin migrate-pins [--dry-run]` runs by hand, once, when Presentation switches to v2 ids,
 after `admin load-id-map` and with identity version 2 on. It keeps each version record with live `pin` or `presentation_draft` references as a v2
 version (`dfo_apis.maintenance.pin_migration`): it writes the canonical Parquet and the CSV of
-the pinned rows to the pinned bucket under `{cv}/kept/`, then in one transaction per pin the
-version row kept in place with a file job for its xlsx and its bundle, a `hold` row for the
-principal or component that made each pin, and a `pinned_version_map` row from the v1 pair
-(old dataset, old `cv_`) to the kept one, which `/v2` answers with a `308`. The kept `cv_` is the one a v2 build of
+the pinned rows to the working bucket under `{cv}/kept/{sha}/`, then in one transaction per
+pin the unkept version row with a file job for its xlsx and its bundle and a
+`pinned_version_map` row from the v1 pair (old dataset, old `cv_`) to it, then keeps it with a
+`hold` row for the principal or component that made each pin, copying the files to the pinned
+bucket. `/v2` answers the old pair with a `308` to the kept version. The kept `cv_` is the one a v2 build of
 the same rows mints, and the pinned rows must hash to the old `cv_`. A pin it cannot keep that
 way writes nothing and goes on one `datasets_pin_unmigrated` `WARNING` line with its outcome and
 evidence, and a pin whose migration raises is logged and counted as `error` while the run goes
@@ -138,44 +139,60 @@ reads the two bucket settings, the
 runtime database settings and Presentation's database settings.
 
 `admin backfill-cited-frames --ai-bucket BUCKET --conversation-export NAME --sha256 HEX
-[--dry-run]` runs by hand, after `admin migrate-pins`, with identity version 2 on
-(`dfo_apis.maintenance.cited_frames`). It first reads `ai`'s conversation export `NAME` from
-`BUCKET` and refuses it, with exit 1, when its bytes do not hash to `HEX`, its header's pair
-count differs from its lines, or it was generated more than 24 hours ago. It then classes each
-pair of live pins, live references (card heads and live share slots) and the export as
-`admin cited-frames-gate` does, acts on each pair it can repair, and classes that pair again.
-A pair a live holder's pin cites is kept from the frame `ai`'s frame bucket `BUCKET` keeps
-under the same pair once its rows mint the old `cv_`: its canonical Parquet and CSV go to the
-pinned bucket under `{cv}/kept/`, and it is kept as `migrate-pins` would, with the version row,
-a file job for its xlsx and its bundle, a `hold` row for each holder and a `pinned_version_map`
-row, in one transaction. Any other pair with no servable version is imported: its canonical
-Parquet and CSV go to the working bucket under `{cv}/kept/`, and one transaction writes an
-unkept version row, its file jobs and a `pinned_version_map` row. Every pair with a servable
-version that is not kept for its citers, an import included, is then kept from its stored
-objects: they are copied to the pinned bucket, and the version takes a `hold` row for each pin
-holder, or for the `pin` holder `cited-frames` when no live holder's pin cites the pair, which
-no door releases. It writes one `datasets_cited_frame_skipped` `WARNING` line per
+[--dry-run] [--accept DATASET_ID@VERSION_ID=REASON]...` runs by hand, after `admin
+migrate-pins`, with identity version 2 on (`dfo_apis.maintenance.cited_frames`). It first reads
+`ai`'s conversation export `NAME` from `BUCKET` and refuses it, with exit 1, when its bytes do
+not hash to `HEX`, its header's pair count differs from its lines, or it was generated more than
+24 hours ago. It then classes each pair of live pins, live references (card heads and live share
+slots) and the export as `admin cited-frames-gate` does, acts on each pair it can repair, and
+classes that pair again. A pair a live holder's pin cites is kept from the frame `ai`'s frame
+bucket `BUCKET` keeps under the same pair once its rows mint the old `cv_`: its canonical
+Parquet and CSV are staged in the working bucket under `{cv}/kept/{sha}/`, and it is kept as
+`migrate-pins` would, with the version row, a file job for its xlsx and its bundle and a
+`pinned_version_map` row in one transaction, then a `hold` row for each holder. Any other pair
+with no servable version is imported: its canonical Parquet and CSV go to the working bucket
+under `{cv}/kept/{sha}/`, and one transaction writes an unkept version row, its file jobs and a
+`pinned_version_map` row. Every pair with a servable version that is not kept for its citers, an
+import included, is then kept from its stored objects: they are copied to the pinned bucket, and
+the version takes a `hold` row for each pin holder and each live reference's own holder, and for
+the `pin` holder `cited-frames` for a conversation or a reference with no holder of its own,
+which no door releases. A card head's holder is its component. A live share slot cites the pair
+it serves under the slot's holder while the slot pass keeps the slot, and under `cited-frames`
+otherwise, since a settle then ends every hold of that holder; a slot serving a frame other than
+its card's also cites the card's frame under the card's component, since a read draws it
+`stale`. A slot's hold is placed by settling the slot (`slot_pass.settle_slot`), under its lock,
+on the version it then serves. It writes one `datasets_cited_frame_skipped` `WARNING` line per
 pair whose final class fails the gate or whose action was refused, with the action, the class
-and the evidence, then one `datasets_cited_frames_backfilled` line with the count of each
-class and each action. An action that raises is logged and reported as `error` while the run
-goes on. It exits 1 when any final class fails the gate or any action raised. `--dry-run`
-writes nothing and names the action each pair would take, and a rerun writes nothing for a
-pair that passes. It reads `BUCKET` and writes nothing to it, so its identity needs object
+and the evidence, the accepted and unmatched lines `admin cited-frames-gate` writes, then one
+`datasets_cited_frames_backfilled` line with the count of each class and each action. An action
+that raises is logged and reported as `error` while the run goes on. An `--accept` takes the
+gate's form and passes the same `v2_expired` pairs. It exits 1 when any final class fails the
+gate and no `--accept` passes it, any action raised, or an `--accept` passed no pair.
+`--dry-run` writes nothing and names the action each pair would take, and a rerun writes nothing
+for a pair that passes. It reads `BUCKET` and writes nothing to it, so its identity needs object
 read on that bucket.
 
-`admin cited-frames-gate --ai-bucket BUCKET --conversation-export NAME --sha256 HEX` runs by
-hand after `admin backfill-cited-frames`, before the cutover (`dfo_apis.maintenance.cited_gate`).
-It writes nothing. It refuses the export as the backfill does, then classes every pair of live
-pins, live references and the export: only `kept` passes, a kept version with a live `hold`
-row of each holder its citers need, no withdrawal, and its Parquet, CSV and codebook in the
-pinned bucket; `derived_frame`, `revoked`, `dataset_unmapped` and `holder_gone` are excluded by
-rule, and so are `requested_only`, `never_served` and `aged_out` when only the export lists the
-pair, `aged_out` only when `BUCKET` has no frame of it either. Any other class fails, `imported`,
-`v2_version` and `kept_unheld` among them until the backfill keeps the pair. It writes one `datasets_cited_frame_failing` `WARNING`
-line per failing pair, then one `datasets_cited_frames_gate` line with the count of each class
-and the passed, excluded and failed totals. It exits 1 when an input cannot be read, or when any
-pair fails or could not be judged, and 0 only with every pair passing or excluded. It reads the
-settings `backfill-cited-frames` reads.
+`admin cited-frames-gate --ai-bucket BUCKET --conversation-export NAME --sha256 HEX
+[--accept DATASET_ID@VERSION_ID=REASON]...` runs by hand after `admin backfill-cited-frames`,
+before the cutover (`dfo_apis.maintenance.cited_gate`). It writes nothing. It refuses the export
+as the backfill does, then classes every pair of live pins, live references and the export: only
+`kept` passes, a kept version with a live `hold` row of each holder its citers need, no
+withdrawal, and its Parquet, CSV and codebook in the pinned bucket; `derived_frame`, `revoked`,
+`dataset_unmapped` and `holder_gone` are excluded by rule, and so are `requested_only`,
+`never_served` and `aged_out` when only the export lists the pair, `aged_out` only when `BUCKET`
+has no frame of it either. Any other class fails, `imported`, `v2_version` and `kept_unheld`
+among them until the backfill keeps the pair, and `v2_expired`, a version of its own dataset past
+its expiry that no backfill restores. An `--accept` passes one `v2_expired` pair by name and
+records the owner's reason; no other class can be accepted. It writes one
+`datasets_cited_frame_failing` `WARNING` line per failing pair, one `datasets_cited_frame_accepted`
+`WARNING` line per accepted pair with its reason, one `datasets_cited_frame_accept_unmatched`
+`ERROR` line per `--accept` that matched no `v2_expired` pair, then one
+`datasets_cited_frames_gate` line with the count of each class and the passed, excluded,
+accepted, unmatched and failed totals. It exits 1 when an input cannot be read or an `--accept`
+names a pair twice, when any pair fails or could not be judged, or when an `--accept` matched no
+pair, since a stale list is an error, and 0 only with every pair passing, excluded or accepted.
+An `--accept` not of the form `DATASET_ID@VERSION_ID=REASON` exits 2 as argparse does. It reads
+the settings `backfill-cited-frames` reads.
 
 `admin repair-definition-rows` runs by hand, once per environment, with identity version 2 on
 (`dfo_apis.maintenance.definition_repair`). It deletes each identity version 2 definition row
@@ -971,7 +988,7 @@ from pathlib import Path
 
 from dfo_apis.datasets.serving.builds.takedown import VERSION_ID
 from dfo_apis.maintenance.cited_frames import backfill_cited_frames_command
-from dfo_apis.maintenance.cited_gate import cited_frames_gate_command
+from dfo_apis.maintenance.cited_gate import AcceptEntry, cited_frames_gate_command
 from dfo_apis.maintenance.definition_repair import repair_definition_rows_command
 from dfo_apis.maintenance.descriptions import (
     backfill_descriptions,
@@ -1025,6 +1042,15 @@ def _version_id(value: str) -> str:
     if VERSION_ID.fullmatch(value) is None:
         raise argparse.ArgumentTypeError(f"{value!r} is not a cv_ id")
     return value
+
+
+def cited_accept_flag(value: str) -> AcceptEntry:
+    """A `cited-frames-gate --accept DATASET_ID@VERSION_ID=REASON` flag."""
+    pair, _, reason = value.partition("=")
+    dataset_id, _, version_id = pair.partition("@")
+    if not dataset_id or not version_id or not reason.strip():
+        raise argparse.ArgumentTypeError(f"{value!r} is not DATASET_ID@VERSION_ID=REASON")
+    return dataset_id, version_id, reason.strip()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1111,6 +1137,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     cited_frames.add_argument("--conversation-export", required=True, metavar="NAME")
     cited_frames.add_argument("--sha256", required=True, metavar="HEX")
     cited_frames.add_argument("--dry-run", action="store_true")
+    cited_frames.add_argument(
+        "--accept",
+        action="append",
+        dest="accepts",
+        type=cited_accept_flag,
+        metavar="DATASET_ID@VERSION_ID=REASON",
+        help="leave one v2_expired pair out of the failures, as cited-frames-gate does",
+    )
     cited_frames.set_defaults(
         run=functools.partial(backfill_cited_frames_command, inventory=reference_citers)
     )
@@ -1122,6 +1156,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     cited_gate.add_argument("--ai-bucket", required=True, metavar="BUCKET")
     cited_gate.add_argument("--conversation-export", required=True, metavar="NAME")
     cited_gate.add_argument("--sha256", required=True, metavar="HEX")
+    cited_gate.add_argument(
+        "--accept",
+        action="append",
+        dest="accepts",
+        type=cited_accept_flag,
+        metavar="DATASET_ID@VERSION_ID=REASON",
+        help="pass one v2_expired pair by name, recording the reason; an entry that matches "
+        "no v2_expired pair fails the gate",
+    )
     cited_gate.set_defaults(
         run=functools.partial(cited_frames_gate_command, references=reference_citers)
     )

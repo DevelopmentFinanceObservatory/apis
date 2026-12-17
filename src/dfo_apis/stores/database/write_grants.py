@@ -203,7 +203,7 @@ def renew_stale(
 # claim. A build attempt's names sit under
 # `{cv}/{job_id}.{attempt}/` (`files.attempt_prefix`), and the attempt has the claim while the
 # job row is `running` at that attempt, lapsed lease or not, until the job store settles it. Any
-# other name, such as a kept file under `{cv}/kept/`, has no attempt and needs a version row to
+# other name, such as a kept file under `{cv}/kept/{sha}/`, has no attempt and needs a version row to
 # be written.
 _ORPHANED = (
     "w.tier = 'working' AND w.registered_at < now() - %s::interval "

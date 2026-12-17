@@ -1,5 +1,6 @@
 """`datasets-maintenance admin migrate-pins` (`dfo_apis.maintenance.pin_migration`): a v1 pin
-becomes a v2 version kept in place, with a hold and a pinned map row, over a migrated
+becomes a kept v2 version, staged in the working bucket, stored with its pinned map row and
+copied to the pinned bucket by a keep with a hold per holder, over a migrated
 Postgres clone. The v1 pin is made from a v2 build's rows, so the frame and the record are
 what a mint stores; buckets are directories."""
 
@@ -9,15 +10,16 @@ import hashlib
 import os
 from collections.abc import Collection, Iterator, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from dfo_frame_grammar import mint_content_version
+from google.api_core.exceptions import ServiceUnavailable
 
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
-from dfo_apis.datasets.serving.builds import expiry, frame_record
+from dfo_apis.datasets.serving.builds import expiry, frame_record, keeping
 from dfo_apis.datasets.serving.builds.keeping import KeepingDeps
 from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
@@ -27,6 +29,8 @@ from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactRefer
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
 from dfo_apis.maintenance import pin_migration, upkeep
+from dfo_apis.maintenance.cited_gate import GateClass, cited_frames_gate
+from dfo_apis.maintenance.conversation_export import ConversationExport
 from dfo_apis.maintenance.pin_migration import Outcome, PinMigration, migrate_pins
 from dfo_apis.maintenance.reconciliation import sweep_tier
 from dfo_apis.maintenance.references import (
@@ -182,7 +186,8 @@ def _migrate(
         store,
         snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
         pinned=rig.files.pinned,
-        pinned_writes=rig.files.pinned,
+        working=rig.files.objects,
+        working_writes=rig.files.objects,
         copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root),
         missing_components=lambda ids: [i for i in ids if i in gone],
         dry_run=dry_run,
@@ -211,6 +216,28 @@ def _state() -> list[list[tuple]]:
     ]
 
 
+def staged_name(store: LiveDatasetStore, rig: _Rig, old: str, kept: str) -> str:
+    """The name a migration of the pinned `old` stages and keeps the CSV under as `kept`,
+    from the rows of the rig's first build. Call it while that build is unexpired."""
+    response = rig.post()
+    assert response.status_code in (200, 201), response.text
+    with store.transaction() as tx:
+        built = v2.get_version(tx, response.json()["id"])
+    assert built is not None
+    data = (rig.files.objects.root / built.files["parquet"].object_name).read_bytes()
+    frame, _ = pin_migration.proven_rows(data, old_id=old, source="the rig's build")
+    encoded = pin_migration.kept_files(frame)
+    return pin_migration.recorded_kept_files(kept, encoded)["csv"].object_name
+
+
+def kept_name(store: LiveDatasetStore, kept: str) -> str:
+    """The object name of the CSV the row of `kept` records."""
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+    assert version is not None
+    return version.files["csv"].object_name
+
+
 def _other_dataset(rig: _Rig) -> str:
     return register_definition(rig.deps, window={"kind": "latest"})
 
@@ -233,8 +260,8 @@ def test_a_pin_becomes_a_kept_version_with_its_holds_and_a_map_row(store, tmp_pa
     assert version.kept_at is not None and version.expires_at is None
     assert version.release is None
     assert {f: r.object_name for f, r in version.files.items()} == {
-        "parquet": f"{kept}/kept/canonical.parquet",
-        "csv": f"{kept}/kept/data.csv",
+        "parquet": f"{kept}/kept/{version.files['parquet'].sha256[:16]}/canonical.parquet",
+        "csv": f"{kept}/kept/{version.files['csv'].sha256[:16]}/data.csv",
     }
     for recorded in version.files.values():
         data = (rig.files.pinned.root / recorded.object_name).read_bytes()
@@ -546,7 +573,10 @@ def test_a_takedown_of_a_migrated_version_revokes_its_old_pair(store, tmp_path: 
 
     assert outcome.withdrawn == [kept]
     assert outcome.revoked == [pinned_map.PinnedPair(_OLD, old, kept)]
-    assert outcome.tombstoned == sorted(f"pinned:{r.object_name}" for r in version.files.values())
+    # The files were staged in the working bucket and copied to the pinned one.
+    assert sorted(outcome.tombstoned) == sorted(
+        f"{tier}:{r.object_name}" for r in version.files.values() for tier in ("pinned", "working")
+    )
     assert rig.files.pinned.live_names(f"{kept}/") == []
     assert (rig.files.pinned.root / digest).is_file()
     assert _sql(
@@ -557,6 +587,53 @@ def test_a_takedown_of_a_migrated_version_revokes_its_old_pair(store, tmp_path: 
     ]
     rerun = take_down(store, buckets, version_id=kept, reason="licence", withdrawn_by="test")
     assert (rerun.already, rerun.revoked) == ([kept], [])
+
+
+@pytest.mark.parametrize("existing", ["same", "other_support", "other_version"])
+def test_map_pair_over_a_withdrawn_version_revokes_a_pair_mapped_to_it(
+    store, tmp_path: Path, existing: str
+):
+    """A map row of the pair naming the withdrawn version, whatever its `support` (an `id_map`
+    row moved into the pinned map has `single`), is the pair's mapping: `map_pair` leaves it as
+    it is and revokes the pair. A row naming another version is a conflict, and nothing is
+    written."""
+    rig = _rig(store, tmp_path)
+    target = _other_dataset(rig)
+    old, kept = _pin(store, rig, target=target)
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "VALUES (%s, 'test', 'licence')",
+        kept,
+    )
+    support, named = {
+        "same": ("rows_equal", kept),
+        "other_support": ("single", kept),
+        "other_version": ("rows_equal", "cv_" + "f" * 32),
+    }[existing]
+    _sql(
+        "INSERT INTO datasets.pinned_version_map (old_dataset, old_version, dataset_id, "
+        "new_version, support) VALUES (%s, %s, %s, %s, %s)",
+        _OLD,
+        old,
+        target,
+        named,
+        support,
+    )
+    mapping = pinned_map.PinnedMapping(_OLD, old, target, kept, "rows_equal")
+
+    raised = keeping.MappingConflict if existing == "other_version" else keeping.VersionWithdrawn
+    with pytest.raises(raised):
+        pin_migration.map_pair(store, mapping)
+
+    revoked = _sql(
+        "SELECT 1 FROM datasets.version_revocation WHERE subject_id = %s AND content_version = %s",
+        _OLD,
+        old,
+    )
+    assert bool(revoked) is (existing != "other_version")
+    with store.transaction() as tx:
+        stored = pinned_map.get_pinned_mapping(tx, _OLD, old)
+    assert stored is not None and (stored.new_version, stored.support) == (named, support)
 
 
 @pytest.mark.parametrize("withdrawn", ["version", "lineage"])
@@ -758,7 +835,8 @@ def test_a_pin_that_raises_is_counted_as_an_error_and_the_run_goes_on(
         store,
         snapshots=snapshots,
         pinned=rig.files.pinned,
-        pinned_writes=rig.files.pinned,
+        working=rig.files.objects,
+        working_writes=rig.files.objects,
         copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root),
         missing_components=lambda ids: [],
     )
@@ -984,8 +1062,8 @@ def test_a_built_version_past_its_expiry_or_missing_its_objects_takes_the_proven
     assert version.kept_at is not None and version.expires_at is None
     assert version.release is None and sources == []
     assert {f: r.object_name for f, r in version.files.items()} == {
-        "parquet": f"{kept}/kept/canonical.parquet",
-        "csv": f"{kept}/kept/data.csv",
+        "parquet": f"{kept}/kept/{version.files['parquet'].sha256[:16]}/canonical.parquet",
+        "csv": f"{kept}/kept/{version.files['csv'].sha256[:16]}/data.csv",
     }
     for recorded in version.files.values():
         data = (rig.files.pinned.root / recorded.object_name).read_bytes()
@@ -1005,12 +1083,12 @@ def test_a_built_version_past_its_expiry_or_missing_its_objects_takes_the_proven
 
 def test_an_expired_row_with_other_bytes_at_the_destination_is_a_failed_keep(store, tmp_path: Path):
     rig = _rig(store, tmp_path)
-    _, kept = _pin(store, rig, target=rig.dataset)
+    old, kept = _pin(store, rig, target=rig.dataset)
+    taken = rig.files.pinned.root / staged_name(store, rig, old, kept)
     _sql(
         "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
         kept,
     )
-    taken = rig.files.pinned.root / kept / "kept" / "data.csv"
     taken.parent.mkdir(parents=True)
     taken.write_bytes(b"other bytes")
     before = _state()
@@ -1019,10 +1097,269 @@ def test_an_expired_row_with_other_bytes_at_the_destination_is_a_failed_keep(sto
 
     assert _counts(migration) == {"keep_failed": 1}
     assert migration.failed == 1
-    # The pair's map row comes first (`map_pair`), and the failed keep writes nothing else.
+    # The staged build replaced the expired row with its map row, then the keep's copy met the
+    # other bytes and ended its `hold` rows. The row stays unkept and expires as an import
+    # does, and the other bytes stay until an operator deletes them; each rerun until then
+    # fails the same way.
     after = _state()
-    assert after[:4] + after[5:] == before[:4] + before[5:]
+    assert after[0] + after[3] == before[0] + before[3]
     assert [row[3] for row in after[4]] == [kept]
+    assert all(row[3] is not None for row in after[2] if row[0] == kept)
+    assert _sql(
+        "SELECT kept_at IS NULL, delete_marked_at IS NULL, expires_at > now() "
+        "FROM datasets.v2_version WHERE id = %s",
+        kept,
+    ) == [(True, True, True)]
+    assert taken.read_bytes() == b"other bytes"
+
+
+def _gate_class(store: LiveDatasetStore, rig: _Rig, old: str) -> GateClass:
+    """The cited gate's class of the pin of (`_OLD`, `old`)."""
+    gate = cited_frames_gate(
+        store,
+        snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
+        pinned=rig.files.pinned,
+        working=rig.files.objects,
+        ai_frames=DirectoryObjects(rig.files.objects.root.parent / "no-ai"),
+        missing_components=lambda ids: [],
+        references=(),
+        export=ConversationExport(
+            object_name="exports/conversation-frames/v1/20261215T090000Z.jsonl",
+            generated_at=datetime(2026, 12, 15, tzinfo=UTC),
+            pairs=(),
+        ),
+    )
+    (judged,) = [j for j in gate.judged if (j.spec_id, j.content_version) == (_OLD, old)]
+    return judged.gate_class
+
+
+@pytest.mark.parametrize("failure", ["unregistered", "other_bytes", "transient"])
+def test_a_failed_staged_keep_leaves_no_map_row_to_a_missing_row_and_a_rerun_keeps_it(
+    store, tmp_path: Path, monkeypatch, failure
+):
+    """The map row is written with the version row (`keeping.store_in_place`), so a keep that
+    fails leaves no map row naming a `cv_` with no row, which the gate would class
+    `mapping_conflict` for good. A store refused for an unregistered dataset, and a staging
+    that failed, leave the pair as it was. A copy that met other bytes in the pinned bucket
+    ends the keep's `hold` rows and leaves the stored row unkept, which the gate classes
+    `imported`. Each rerun then keeps the pin."""
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    before = _gate_class(store, rig, old)
+    taken = rig.files.pinned.root / staged_name(store, rig, old, kept)
+    if failure == "unregistered":
+        monkeypatch.setattr(keeping.v2_versions, "registered_identity_version", lambda tx, d: None)
+    elif failure == "other_bytes":
+        taken.parent.mkdir(parents=True)
+        taken.write_bytes(b"other bytes")
+    else:
+
+        def unavailable(*args, **kwargs):
+            raise ServiceUnavailable("working write failed")
+
+        monkeypatch.setattr(pin_migration, "place_kept_files", unavailable)
+
+    failed = _migrate(store, rig)
+
+    assert _counts(failed) == {"error" if failure == "transient" else "keep_failed": 1}
+    assert (
+        _sql(
+            "SELECT m.new_version FROM datasets.pinned_version_map m WHERE NOT EXISTS "
+            "(SELECT 1 FROM datasets.v2_version v WHERE v.id = m.new_version)"
+        )
+        == []
+    )
+    gate_class = _gate_class(store, rig, old)
+    assert gate_class is (GateClass.IMPORTED if failure == "other_bytes" else before)
+
+    monkeypatch.undo()
+    if failure == "other_bytes":
+        # The keep's `hold` rows ended. The stray object stays until an operator removes it.
+        assert not _sql(
+            "SELECT 1 FROM datasets.hold WHERE version_id = %s AND released_at IS NULL", kept
+        )
+        taken.unlink()
+    rerun = _migrate(store, rig)
+
+    assert _counts(rerun) == {"migrated": 1}
+    assert _gate_class(store, rig, old) is GateClass.KEPT
+
+
+@pytest.mark.parametrize("failure", [None, "mapping_conflict"], ids=["kept", "mapping_conflict"])
+def test_a_rerun_over_a_kept_row_whose_holds_ended_keeps_it_with_no_byte_moved(
+    store, tmp_path: Path, monkeypatch, failure
+):
+    """A rerun over a kept, unexpired version whose `hold` rows ended keeps it again through
+    `keeping.keep`, which places the `hold` rows and clears its `expires_at`, with nothing
+    staged or copied. A map row that fails places no `hold`, and the row's expiry runs on, so
+    the row never stays kept with no `hold` and no `expires_at`."""
+    rig = _rig(store, tmp_path)
+    _, kept = _pin(store, rig, target=_other_dataset(rig))
+    assert _counts(_migrate(store, rig)) == {"migrated": 1}
+    _sql("UPDATE datasets.hold SET released_at = now() WHERE version_id = %s", kept)
+    _sql(
+        "UPDATE datasets.v2_version SET released_at = now(), expires_at = now() + "
+        "interval '1 day' WHERE id = %s",
+        kept,
+    )
+    staged = sorted(rig.files.objects.names(f"{kept}/"))
+    if failure == "mapping_conflict":
+
+        def conflict(store, mapping):
+            raise keeping.MappingConflict(mapping)
+
+        monkeypatch.setattr(pin_migration, "map_pair", conflict)
+
+    rerun = _migrate(store, rig)
+
+    held = _sql("SELECT 1 FROM datasets.hold WHERE version_id = %s AND released_at IS NULL", kept)
+    row = _sql(
+        "SELECT kept_at IS NOT NULL, expires_at IS NULL, expires_at > now() "
+        "FROM datasets.v2_version WHERE id = %s",
+        kept,
+    )
+    assert sorted(rig.files.objects.names(f"{kept}/")) == staged
+    if failure is None:
+        assert (_counts(rerun), rerun.holds_placed, len(held)) == ({"migrated": 1}, 2, 2)
+        assert row == [(True, True, None)]
+    else:
+        assert (_counts(rerun), held) == ({"mapping_conflict": 1}, [])
+        assert row == [(True, False, True)]
+
+
+def test_a_rerun_over_an_expired_kept_row_with_reencoded_bytes_keeps_it_under_new_names(
+    store, tmp_path: Path, monkeypatch
+):
+    """A kept version past its expiry, whose `hold` rows ended, is staged again by a rerun
+    whose encoder writes other bytes, as a writer upgrade does. The staged names carry the
+    content hash, so the new files go under new names beside the old pinned copies, and the
+    version is kept again with a new `build_token`."""
+    rig = _rig(store, tmp_path)
+    _, kept = _pin(store, rig, target=_other_dataset(rig))
+    assert _counts(_migrate(store, rig)) == {"migrated": 1}
+    with store.transaction() as tx:
+        before = v2.get_version(tx, kept)
+    assert before is not None
+    _sql("UPDATE datasets.hold SET released_at = now() WHERE version_id = %s", kept)
+    _sql(
+        "UPDATE datasets.v2_version SET released_at = now(), expires_at = now() - "
+        "interval '1 day' WHERE id = %s",
+        kept,
+    )
+    encode = pin_migration.kept_files
+
+    def reencoded(frame):
+        # Nothing in the run reads the rows back from the kept files.
+        return {file_format: data + b"\n" for file_format, data in encode(frame).items()}
+
+    monkeypatch.setattr(pin_migration, "kept_files", reencoded)
+
+    rerun = _migrate(store, rig)
+
+    with store.transaction() as tx:
+        after = v2.get_version(tx, kept)
+    assert _counts(rerun) == {"migrated": 1}
+    assert after is not None and after.kept_at is not None and after.expires_at is None
+    for file_format in ("parquet", "csv"):
+        assert after.files[file_format].object_name != before.files[file_format].object_name
+    assert after.build_token != before.build_token
+    for recorded in (*after.files.values(), before.files["parquet"], before.files["csv"]):
+        data = (rig.files.pinned.root / recorded.object_name).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == recorded.sha256
+
+
+def test_a_keep_left_unfinished_after_its_pin_went_is_finished_by_recover(
+    store, tmp_path: Path, monkeypatch
+):
+    """A copy that fails after the version is stored leaves the keep's `hold` row on an unkept
+    row whose files are staged working objects. When the pin's references go before any
+    rerun, the `recover` task still finishes the keep from those objects: no rerun of the
+    command owns it."""
+    rig = _rig(store, tmp_path)
+    _, kept = _pin(store, rig, target=_other_dataset(rig))
+    copy = DirectoryCopies.copy
+
+    def unavailable(*args, **kwargs):
+        raise ServiceUnavailable("pinned copy failed")
+
+    monkeypatch.setattr(DirectoryCopies, "copy", unavailable)
+    assert _counts(_migrate(store, rig)) == {"keep_failed": 1}
+    live = "SELECT 1 FROM datasets.hold WHERE version_id = %s AND released_at IS NULL"
+    assert len(_sql(live, kept)) == 1
+    monkeypatch.setattr(DirectoryCopies, "copy", copy)
+    _sql("UPDATE datasets.artifact_reference SET removed_at = now()")
+
+    recovered = keeping.recover_keeps(
+        store, DirectoryCopies(rig.files.objects, rig.files.pinned.root), older_than=timedelta(0)
+    )
+
+    assert recovered == keeping.RecoveredKeeps(finished=1, expired=0, failed=0)
+    assert len(_sql(live, kept)) == 1
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+    assert version is not None and version.kept_at is not None
+    for recorded in version.files.values():
+        assert (rig.files.pinned.root / recorded.object_name).is_file()
+
+
+@pytest.mark.parametrize("case", ["kept_expired", "unkept_expired_held", "withdrawn"])
+def test_store_in_place_over_an_existing_row_of_the_cv(store, tmp_path: Path, case: str):
+    """`keeping.store_in_place` over each row it can meet under its locks. A kept row past its
+    expiry with no `hold` takes the staged build, unkept and marked, with a fresh `expires_at`
+    and its file jobs. An unkept row past its expiry with a live `hold` is a pending keep, so
+    the store is refused and writes nothing. A withdrawn `cv_` gets the map row and the v1
+    revocation of the pair before the store answers withdrawn."""
+    rig = _rig(store, tmp_path)
+    old, kept = _pin(store, rig, target=rig.dataset)
+    holder = keeping.Holder(kind="component", id="cmp_earlier")
+    with store.transaction() as tx:
+        built = v2.get_version(tx, kept)
+    assert built is not None
+    if case == "kept_expired":
+        copies = DirectoryCopies(rig.files.objects, rig.files.pinned.root)
+        keeping.keep(store, copies, version_id=kept, holder=holder)
+        keeping.release(store, version_id=kept, holder=holder)
+    elif case == "unkept_expired_held":
+        with store.transaction() as tx:
+            v2.insert_hold(tx, version_id=kept, holder_kind=holder.kind, holder_id=holder.id)
+    else:
+        buckets = {Tier.working: rig.files.objects, Tier.pinned: rig.files.pinned}
+        take_down(store, buckets, version_id=kept, reason="licence", withdrawn_by="test")
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
+        kept,
+    )
+    mapping = pinned_map.PinnedMapping(_OLD, old, rig.dataset, kept, "rows_equal")
+    staged = replace(built, release=None)
+
+    if case == "kept_expired":
+        stored = keeping.store_in_place(store, version=staged, mapping=mapping)
+        assert (stored.written, stored.mapped) == (True, True)
+    else:
+        refused = (
+            keeping.VersionExpired if case == "unkept_expired_held" else keeping.VersionWithdrawn
+        )
+        with pytest.raises(refused):
+            keeping.store_in_place(store, version=staged, mapping=mapping)
+
+    with store.transaction() as tx:
+        row = v2.get_version(tx, kept)
+        mapped = pinned_map.get_pinned_mapping(tx, _OLD, old)
+    revoked = _sql("SELECT subject_id, content_version FROM datasets.version_revocation")
+    assert row is not None
+    if case == "kept_expired":
+        assert (row.kept_at, row.release) == (None, None)
+        assert row.delete_marked_at is not None
+        assert row.expires_at is not None and row.expires_at > datetime.now(UTC)
+        assert (mapped, revoked) == (mapping, [])
+        assert ("xlsx",) in _sql(
+            "SELECT kind FROM datasets.operation WHERE fingerprint LIKE %s AND state = 'pending'",
+            kept + ":%",
+        )
+    elif case == "unkept_expired_held":
+        assert (row.release, mapped, revoked) == (built.release, None, [])
+    else:
+        assert (mapped, revoked) == (mapping, [(_OLD, old)])
 
 
 def test_the_kept_series_fold_continuations_by_the_rule_the_stored_facts_use(
