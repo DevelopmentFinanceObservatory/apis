@@ -112,6 +112,7 @@ from dfo_apis.datasets.identities.import_v1 import (
     import_publishable,
 )
 from dfo_apis.search.scope.edits import ScopeTableError
+from dfo_apis.search.scope.stored_scope import read_stored_scope
 from dfo_apis.stores.database.v2_versions import (
     HeldReason,
     get_held_id,
@@ -140,7 +141,6 @@ from dfo_apis.v2.scope_edit import (
 from dfo_apis.v2.versions import withdrawal_problem
 from dfo_apis.v2.whole_edit import checked_whole, stored_base, unreadable_base, whole_definition
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
-from search.engine.entry.dataset_resubmit import read_stored_scope
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _OPS_ID = r"^ops_[0-9a-f]{32}$"

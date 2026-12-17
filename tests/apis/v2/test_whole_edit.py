@@ -23,6 +23,7 @@ from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityWindowLatest
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.edits import ScopeTableError
+from dfo_apis.search.scope.stored_scope import read_stored_scope
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2 import definitions, scope_edit, whole_edit
 from dfo_apis.v2.known import KnownDataset, KnownDefinition
@@ -32,7 +33,7 @@ from dfo_apis.v2.whole_edit import StoredWhole, stored_base, stored_whole, whole
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine import core as search_core
-from search.engine.entry.dataset_resubmit import _compiled_scope, read_stored_scope
+from search.engine.entry.dataset_resubmit import _compiled_scope
 from search.engine.region import whole_totals
 from search.scope import side
 from search.scope.whole import WholeRefusal
