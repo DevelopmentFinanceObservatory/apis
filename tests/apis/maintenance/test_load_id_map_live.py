@@ -92,15 +92,15 @@ def _live[F: Callable[..., object]](test: F) -> F:
     return test
 
 
-_SERVED_DIGEST = "e" * 64
-
-
-def _enable_v2_identity(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+def _enable_v2_identity(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> str:
     """Identity version 2 over the fixture taxonomy, with the import digest a load writes on
-    each held record."""
+    each held record, which it returns."""
     _enable_fixture_identity(monkeypatch, request)
-    served = dataclasses.replace(identity_runtime.runtime_rules(), import_digest=_SERVED_DIGEST)
+    rules = identity_runtime.runtime_rules()
+    digest = identity_runtime.import_digest(rules.baseline, rules.aliases)
+    served = dataclasses.replace(rules, import_digest=digest)
     monkeypatch.setattr(identity_runtime, "runtime_rules", lambda: served)
+    return digest
 
 
 def _rehearsal(
@@ -436,10 +436,9 @@ def test_a_held_record_made_under_another_taxonomy_is_replaced(
     load under taxonomy B: the load replaces the record with B's reason and digest. A record
     made under B's own taxonomy for another reason is refused as conflicting."""
     rig = _rig(store, tmp_path)
-    _enable_v2_identity(monkeypatch, request)
+    digest_b = _enable_v2_identity(monkeypatch, request)
     source_id, dataset_id, _ = _imported(rig)
     rehearsal = upkeep.read_rehearsal(*_rehearsal(tmp_path, source=source_id, target=dataset_id))
-    digest_b = _SERVED_DIGEST
     digest_a = "0" * 64 if recorded == "taxonomy-a" else digest_b
     with store.transaction() as tx:
         v2.put_held_id(tx, _HELD, v2.HeldId("merge_unverified", digest_a))

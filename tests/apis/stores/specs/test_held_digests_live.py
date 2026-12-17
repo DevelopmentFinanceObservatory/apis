@@ -38,42 +38,36 @@ def store() -> Iterator[LiveDatasetStore]:
         pool.close_all()
 
 
-@pytest.mark.parametrize(
-    ("argv", "exit_status"),
-    [([], held_digests.REFUSED_EXIT), (["--allow-stale"], 0)],
-    ids=["refused", "override"],
-)
 def test_a_record_under_another_digest_is_named_beside_the_serving_digest(
     store: LiveDatasetStore,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    argv: list[str],
-    exit_status: int,
 ):
     for name, value in live_params().items():
         monkeypatch.setenv(name, value)
     serving = runtime_rules().import_digest
     with store.transaction() as tx:
         v2.put_held_id(tx, "spec_" + "a" * 32, v2.HeldId("no_family", serving))
-    assert held_digests.main(argv) == 0
-    assert json.loads(capsys.readouterr().out)["stale_digests"] == []
+    assert held_digests.main([]) == 0
+    checked = json.loads(capsys.readouterr().out)
+    assert (checked["stale_digests"], checked["stale_ids"]) == ([], 0)
 
     with store.transaction() as tx:
         v2.put_held_id(tx, "spec_" + "b" * 32, v2.HeldId("merge_unverified", _STALE))
         v2.put_held_id(tx, "spec_" + "c" * 32, v2.HeldId("no_family", _STALE))
 
-    assert held_digests.main(argv) == exit_status
+    assert held_digests.main([]) == held_digests.STALE_EXIT
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [(line["event"], line["severity"]) for line in lines] == [
-        ("datasets_held_digest_stale", "ERROR"),
-        ("datasets_held_digests_checked", "ERROR"),
+        ("datasets_held_digest_stale", "WARNING"),
+        ("datasets_held_digests_checked", "WARNING"),
     ]
     assert (lines[0]["held_digest"], lines[0]["serving_digest"], lines[0]["held_ids"]) == (
         _STALE,
         serving,
         2,
     )
-    assert lines[1]["stale_digests"] == [_STALE]
+    assert (lines[1]["stale_digests"], lines[1]["stale_ids"]) == ([_STALE], 2)
 
 
 def test_an_unreadable_store_is_unchecked(
