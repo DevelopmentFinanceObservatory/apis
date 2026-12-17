@@ -550,7 +550,7 @@ def test_rate_cache_omitted_serves_existing_fixture_unchanged():
 
 # ---------------------------------------------------------------------------
 # A composite component's read in the years it serves: the plan elected under 1973 to
-# 2024, the composite serving a span inside it (`fetch_dispatch._span_read`).
+# 2024, the composite serving a span inside it (`fetch_dispatch.span_read`).
 # ---------------------------------------------------------------------------
 
 _KEN = (("observationAbout", "country/KEN"),)
@@ -657,7 +657,7 @@ def _whole_window(monkeypatch: pytest.MonkeyPatch) -> None:
     keeps the span afterwards."""
     monkeypatch.setattr(
         fetch_dispatch,
-        "_span_read",
+        "span_read",
         lambda _dispatch, *, served, selected: SpanRead(served=plan_window(served)),
     )
 
@@ -853,11 +853,11 @@ def test_a_span_read_ranks_every_facet_it_dispatches_at_each_series():
         ),
         PlanSeries(stat_var="Count_Person", role_tuple=uga, candidates=(first,), group=(first,)),
     )
-    dispatch = fetch_dispatch._Dispatch(
+    dispatch = fetch_dispatch.Dispatch(
         stat_var="Count_Person", bound=(), series=series, years=_ELECTED
     )
 
-    span = fetch_dispatch._span_read(
+    span = fetch_dispatch.span_read(
         dispatch,
         served=TimeWindow(start_year=2011, end_year=2024, include=["partial"]),
         selected=frozenset({"1"}),

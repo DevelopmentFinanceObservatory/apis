@@ -55,10 +55,10 @@ from dfo_apis.search.resolve.answer import composite_answer
 from dfo_apis.search.resolve.answer.composite_answer import ComponentReads
 from dfo_apis.search.resolve.grounding.observations import dispatch
 from dfo_apis.search.resolve.parts import same_shape
-from dfo_apis.search.resolve.parts.enrichment import _reconcile_after_collapse, _stream_slot_options
+from dfo_apis.search.resolve.parts.enrichment import reconcile_after_collapse, stream_slot_options
 from dfo_apis.search.resolve.records.events import DoneEvent, ObservationsEvent, ResponseEvent
 from dfo_apis.search.resolve.records.probe_results import (
-    _ObsProbeResult,
+    ObsProbeResult,
 )
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.runtime.budgets.concurrency import create_owned_task, scoped_concurrency
@@ -189,8 +189,8 @@ def _spec(spec_id: str, observations: SpecObservations | None = None) -> Spec:
 def _relaunch(observations: SpecObservations):
     """A member's own relaunch: a task sending `observations` under its spec_id."""
 
-    def launch(spec_id: str) -> asyncio.Task[_ObsProbeResult]:
-        async def events() -> _ObsProbeResult:
+    def launch(spec_id: str) -> asyncio.Task[ObsProbeResult]:
+        async def events() -> ObsProbeResult:
             return (ObservationsEvent(spec_id=spec_id, observations=observations),), ()
 
         return create_owned_task(events())
@@ -218,7 +218,7 @@ def _member(name: str, index: int, own: SpecObservations, *, streamed: bool) -> 
 
 
 def _merged(*members: RegionResult, reads: ComponentReads | None) -> RegionResult:
-    return same_shape._finalize_merged_region(
+    return same_shape.finalize_merged_region(
         list(members),
         _spec("merged"),
         preview_reads=reads,
@@ -246,7 +246,7 @@ def _preview_of(*, streamed: bool) -> tuple[SpecObservations, list[tuple[str, st
         _member("uganda", 1, _UGA_OWN, streamed=streamed),
     ]
     if not streamed:
-        (merged,) = same_shape._read_merged_previews([_merged(*members, reads=_reads())])
+        (merged,) = same_shape.read_merged_previews([_merged(*members, reads=_reads())])
         assert merged.observations_relaunch is None
         observations = merged.spec.resolved.observations
         assert observations is not None
@@ -259,7 +259,7 @@ def _preview_of(*, streamed: bool) -> tuple[SpecObservations, list[tuple[str, st
                 for member in members
                 if (launch := member.observations_relaunch) is not None
             ]
-            (streaming,), stale = _reconcile_after_collapse(
+            (streaming,), stale = reconcile_after_collapse(
                 running, [_merged(*running, reads=_reads())]
             )
             assert set(stale) == {member.observations_task for member in running}
@@ -400,7 +400,7 @@ def test_a_degraded_buffered_merged_read_marks_the_leg_degraded(
     plan_reads = _PlanReads(outcome)
     monkeypatch.setattr(composite_answer, "PreviewReader", plan_reads)
     if path == "resubmit":
-        monkeypatch.setattr(same_shape, "_merged_preview_read", lambda _group, _plan: None)
+        monkeypatch.setattr(same_shape, "merged_preview_read", lambda _group, _plan: None)
     request = ResolveRequest(
         input=DatasetResubmitInput(
             entries=[
@@ -454,7 +454,7 @@ def test_buffered_merges_read_their_previews_together(monkeypatch):
         for _ in range(2)
     ]
 
-    read = same_shape._read_merged_previews(groups)
+    read = same_shape.read_merged_previews(groups)
 
     assert [region.spec.resolved.observations for region in read] == [_MERGED_READ] * 2
 
@@ -474,10 +474,10 @@ def test_a_streamed_merged_read_that_swallowed_a_read_leaves_the_stream_incomple
                 _member("kenya", 0, _KEN_OWN, streamed=True),
                 _member("uganda", 1, _UGA_OWN, streamed=True),
             ]
-            (streaming,), _stale = _reconcile_after_collapse(
+            (streaming,), _stale = reconcile_after_collapse(
                 members, [_merged(*members, reads=_reads())]
             )
-            async for _event in _stream_slot_options(
+            async for _event in stream_slot_options(
                 [streaming],
                 deadline=time.monotonic() + 5,
                 warnings_out=[],
@@ -519,7 +519,7 @@ def test_a_buffered_merged_read_runs_to_its_deadline_past_the_fail_open_budget(
         _member("uganda", 1, _UGA_OWN, streamed=False),
     ]
 
-    (merged,) = same_shape._read_merged_previews([_merged(*members, reads=reads)])
+    (merged,) = same_shape.read_merged_previews([_merged(*members, reads=reads)])
 
     observations = merged.spec.resolved.observations
     assert observations is not None
@@ -623,7 +623,7 @@ def test_members_whose_reads_disagree_preview_no_plan(other):
     read, so it previews by a resubmit."""
     group = [_previewing("kenya", _KENYA_READ), _previewing("uganda", other)]
 
-    assert same_shape._merged_preview_read(group, cast(Any, "plan")) is None
+    assert same_shape.merged_preview_read(group, cast(Any, "plan")) is None
 
 
 def test_members_reads_union_into_the_plan_read():
@@ -636,7 +636,7 @@ def test_members_reads_union_into_the_plan_read():
     )
     group = [_previewing("kenya", _KENYA_READ), _previewing("uganda", uganda)]
 
-    read = same_shape._merged_preview_read(group, cast(Any, "plan"))
+    read = same_shape.merged_preview_read(group, cast(Any, "plan"))
 
     assert read is not None
     assert (read.sv_dcids, read.obs_entities, read.plan) == (

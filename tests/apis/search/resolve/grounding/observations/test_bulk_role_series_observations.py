@@ -41,11 +41,11 @@ from dfo_apis.search.resolve.grounding.observations.bulk_conversion import (
     ConvertedPairs,
 )
 from dfo_apis.search.resolve.grounding.observations.bulk_role_series import (
-    _bulk_role_series,
-    _narrowest_common_role,
-    _pair_rows,
-    _preview_pairs,
-    _served_pairs,
+    narrowest_common_role,
+    pair_facet_points,
+    preview_pairs,
+    serve_bulk_role_series,
+    served_pairs,
 )
 from dfo_apis.search.resolve.grounding.observations.served_years import no_points_in_served_years
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
@@ -525,13 +525,13 @@ def test_role_bearing_overflow_unit_request_natively_satisfied_falls_through_to_
         )
     }
     captured_plans: list = []
-    real_bulk_role_series = bulk_role_series._bulk_role_series
+    real_bulk_role_series = bulk_role_series.serve_bulk_role_series
 
     def _capture(*args, **kwargs):
         captured_plans.append(args[0])
         return real_bulk_role_series(*args, **kwargs)
 
-    monkeypatch.setattr(fetch_dispatch, "_bulk_role_series", _capture)
+    monkeypatch.setattr(fetch_dispatch, "serve_bulk_role_series", _capture)
 
     observations, warn = build_observations_planned(
         [_SV],
@@ -1176,13 +1176,13 @@ def test_a_pair_serves_no_point_of_a_facet_another_member_selects() -> None:
         declared=NO_DECLARED_POLICIES,
     )
 
-    rows = _pair_rows(
+    rows = pair_facet_points(
         _SV,
         [_facet(dates=["2020"], facet_id="FM1"), _facet(dates=["2021"], value=2.0, facet_id="FM2")],
         plan=plan,
         include=None,
     )
-    served = _served_pairs(plan, {(_SV, pair): rows}, ranked_by_series=(), estimated=frozenset())
+    served = served_pairs(plan, {(_SV, pair): rows}, ranked_by_series=(), estimated=frozenset())
 
     assert served.points == {(_SV, pair): [("2020", 0.0)]}
     assert served.stated[(_SV, pair)]["measurementMethod"] == "Commitment"
@@ -1214,7 +1214,7 @@ def test_a_pair_a_continuation_extends_states_the_selection_s_method() -> None:
         candidates=merge_role_candidates({_SV: list(candidates.values())}, [_SV]),
         declared=NO_DECLARED_POLICIES,
     )
-    rows = _pair_rows(
+    rows = pair_facet_points(
         _SV,
         [
             _facet(dates=["2020"], value=1.0, facet_id="FM1"),
@@ -1223,7 +1223,7 @@ def test_a_pair_a_continuation_extends_states_the_selection_s_method() -> None:
         plan=plan,
         include=None,
     )
-    served = _served_pairs(
+    served = served_pairs(
         plan, {(_SV, pair): rows}, ranked_by_series=(), estimated=frozenset({"FM4"})
     )
 
@@ -1266,7 +1266,7 @@ def test_merged_candidates_keep_or_drop_whole_and_preview_pairs_in_sorted_order(
         unit="EUR",
     )
     merged = merge_role_candidates({_SV: [usd_narrow, eur, usd_wide]}, [_SV])
-    preview = _preview_pairs(
+    preview = preview_pairs(
         BulkPlan(
             members=(_SV,),
             years=None,
@@ -1804,7 +1804,7 @@ def test_a_read_in_served_years_keeps_the_facet_its_own_window_elects(monkeypatc
         }
     )
 
-    region_fetch._build_observations(
+    region_fetch.build_observations(
         own,
         [_SV],
         entities,
@@ -1859,7 +1859,7 @@ def test_a_read_in_served_years_picks_counts_and_shows_their_series_alone(
                 }
             }
         )
-        observations, warn = region_fetch._build_observations(
+        observations, warn = region_fetch.build_observations(
             plan,
             [_SV],
             entities,
@@ -1922,7 +1922,7 @@ def test_a_read_in_served_years_lists_them_alone_only_for_annual_facets(
     )
     caplog.set_level(logging.INFO, logger=fetch_dispatch.logger.name)
 
-    observations, _warn = region_fetch._build_observations(
+    observations, _warn = region_fetch.build_observations(
         bulk_plan(
             [_SV],
             entities,
@@ -2001,7 +2001,7 @@ def test_a_converted_read_in_served_years_counts_and_converts_their_points_alone
         )
     }
 
-    observations, warn = region_fetch._build_observations(
+    observations, warn = region_fetch.build_observations(
         bulk_plan(
             [_SV], entities, coverage=coverage, window=TimeWindow(start_year=2010, end_year=2020)
         ),
@@ -2143,7 +2143,7 @@ def test_a_read_in_served_years_serves_the_points_a_mint_of_its_window_keeps(
                 }
             }
         )
-        observations, _warn = _bulk_role_series(
+        observations, _warn = serve_bulk_role_series(
             read_plan,
             [_SV],
             sdmx=sdmx,
@@ -2177,7 +2177,7 @@ def _read_in_years(monkeypatch, window, years: frozenset[int], *, covered=(2019,
             }
         }
     )
-    observations, _warn = region_fetch._build_observations(
+    observations, _warn = region_fetch.build_observations(
         bulk_plan([_SV], entities, coverage=coverage, window=window),
         [_SV],
         entities,
@@ -2439,9 +2439,9 @@ def test_narrowest_common_role_filters_on_the_role_with_fewest_dcids_every_pair_
 ) -> None:
     if expected is ValueError:
         with pytest.raises(ValueError):
-            _narrowest_common_role(to_fetch)
+            narrowest_common_role(to_fetch)
     else:
-        assert _narrowest_common_role(to_fetch) == expected
+        assert narrowest_common_role(to_fetch) == expected
 
 
 def test_preview_pairs_takes_stat_vars_newest_year_first_round_robin_up_to_the_limit() -> None:
@@ -2484,7 +2484,7 @@ def test_preview_pairs_takes_stat_vars_newest_year_first_round_robin_up_to_the_l
     merged = merge_role_candidates(index, [sv_b, sv_c, sv_a])
 
     member_years = {sv_b: 2022, sv_a: 2021, sv_c: 2019}
-    preview = _preview_pairs(
+    preview = preview_pairs(
         BulkPlan(
             members=(sv_b, sv_c, sv_a),
             years=None,

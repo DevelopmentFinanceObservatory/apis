@@ -28,7 +28,7 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     qualifier_occurrences,
     read_by_vocabulary,
 )
-from dfo_apis.search.resolve.election.rank_bind.qualifier_admission import _combine_matches
+from dfo_apis.search.resolve.election.rank_bind.qualifier_admission import combine_matches
 from dfo_data_tools.indexes.code_index.model.declared_words import (
     CODE_SYNONYMS,
     MEASURE_WORD_SYNONYMS_KEPT,
@@ -1465,7 +1465,7 @@ def test_climate_finance_for_adaptation_binds_the_adaptation_only_part():
     reading = read_text(variable, _climate_index(), vocabularies=[_CLIMATE_VOCABULARY])
     matches = reading.by_vocabulary[_CLIMATE_VOCABULARY].matches
     assert [m.code_dcid for m in matches] == [_CLIMATE_TOTAL, _CLIMATE_ADAPTATION]
-    combination = _combine_matches(variable, matches, _climate_index())
+    combination = combine_matches(variable, matches, _climate_index())
     assert combination.values == {_CLIMATE_SYSTEM: (_CLIMATE_ADAPTATION,)}
 
 

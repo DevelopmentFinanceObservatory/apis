@@ -165,8 +165,8 @@ def unit_request_for_materialise(request: IdentityUnitRequest) -> UnitRequest:
     return UnitRequest(currency=currency, prices=request.prices, base_year=request.base_year)
 
 
-_BOUND_FACET_COMBINATIONS_MAX = 60
-"""Ceiling on the Cartesian product `_bound_facet_combinations` enumerates
+BOUND_FACET_COMBINATIONS_MAX = 60
+"""Ceiling on the Cartesian product `bound_facet_combinations` enumerates
 across every Set-bound axis in one `bound_facets` mapping (`provenance`/
 `measurementMethod`, the only two Set-capable bound_facets axes -- `unit`
 is always `state="request"`, never Set-bound). Checked at the point of
@@ -199,11 +199,11 @@ binding into a hard refusal instead of up to 1024 (or 1,048,576) real
 graph probes."""
 
 
-_REQUEST_PROBE_BUDGET_MAX = 10_000
-"""Ceiling on `len(sv_dcids) * _combination_count(bound_facets)`: the total
+REQUEST_PROBE_BUDGET_MAX = 10_000
+"""Ceiling on `len(sv_dcids) * facet_combination_count(bound_facets)`: the total
 probe count one `decide_spec_unit` or `decide_option_units` call would pay
 across every StatVar it decides, checked once before the combination loop
-starts. `_BOUND_FACET_COMBINATIONS_MAX` bounds the product for a single
+starts. `BOUND_FACET_COMBINATIONS_MAX` bounds the product for a single
 `sv_dcids` entry; since `bound_facets` does not vary by `sv`, that bound is
 already sound on its own. What it leaves open is the UNDER-ceiling case:
 a legitimate combination width multiplied across every StatVar in a large
@@ -223,7 +223,7 @@ MAX`'s own derivation above, is 1 or 2; the single largest ever found in
 this repository's tests is 3. A 3,812-member population under a typical
 2-wide binding pays 7,624 probes -- ordinary, legitimate traffic that must
 not refuse. 10,000 sits above that with room (about 1.3x), the same "wide
-margin, not a tight fit" spirit `_BOUND_FACET_COMBINATIONS_MAX`'s own
+margin, not a tight fit" spirit `BOUND_FACET_COMBINATIONS_MAX`'s own
 derivation uses, while sitting well below the 42,000 probes a 700-member
 population would pay under a binding at the per-entry ceiling (700 * 60) --
 the exact pathological combination this guard exists to refuse before it
@@ -231,7 +231,7 @@ starts; nothing upstream caps `sv_dcids` at 700 any more (see this
 docstring's own opening paragraph), so a wider population than that pays
 proportionally more probes, still refused by this same ceiling once the
 product crosses it. As with
-`_BOUND_FACET_COMBINATIONS_MAX`, widen this only from a measured real
+`BOUND_FACET_COMBINATIONS_MAX`, widen this only from a measured real
 request that legitimately needed more, not by analogy to a cap on a
 different quantity."""
 
@@ -281,7 +281,7 @@ def bound_facet_refs(
     return refs
 
 
-def _combination_count(bound_facets: Mapping[str, BoundFacetRefs]) -> int:
+def facet_combination_count(bound_facets: Mapping[str, BoundFacetRefs]) -> int:
     """Count combinations without enumeration, treating each string or `None` as one choice."""
     return math.prod(
         1 if value is None or isinstance(value, str) else len(value)
@@ -289,7 +289,7 @@ def _combination_count(bound_facets: Mapping[str, BoundFacetRefs]) -> int:
     )
 
 
-def _bound_facet_combinations(
+def bound_facet_combinations(
     bound_facets: Mapping[str, BoundFacetRefs],
 ) -> Iterator[dict[str, str | None]]:
     """Yield the Cartesian product of bound-facet choices in axis order.
@@ -304,10 +304,10 @@ def _bound_facet_combinations(
         else [(axis, member) for member in value]
         for axis, value in bound_facets.items()
     ]
-    combination_count = _combination_count(bound_facets)
-    if combination_count > _BOUND_FACET_COMBINATIONS_MAX:
+    combination_count = facet_combination_count(bound_facets)
+    if combination_count > BOUND_FACET_COMBINATIONS_MAX:
         raise BoundFacetCombinationsCeilingExceededError(
-            combination_count, _BOUND_FACET_COMBINATIONS_MAX
+            combination_count, BOUND_FACET_COMBINATIONS_MAX
         )
     for combo in product(*axis_choices):
         yield dict(combo)
@@ -436,10 +436,10 @@ def decide_option_units(
 
 def _check_probe_budget(stat_vars: int, bound_facets: Mapping[str, BoundFacetRefs]) -> None:
     """Refuse a decision whose probes, `stat_vars` times the bound-facet combinations,
-    pass `_REQUEST_PROBE_BUDGET_MAX`, before any probe."""
-    probe_budget = stat_vars * _combination_count(bound_facets)
-    if probe_budget > _REQUEST_PROBE_BUDGET_MAX:
-        raise BoundFacetCombinationsCeilingExceededError(probe_budget, _REQUEST_PROBE_BUDGET_MAX)
+    pass `REQUEST_PROBE_BUDGET_MAX`, before any probe."""
+    probe_budget = stat_vars * facet_combination_count(bound_facets)
+    if probe_budget > REQUEST_PROBE_BUDGET_MAX:
+        raise BoundFacetCombinationsCeilingExceededError(probe_budget, REQUEST_PROBE_BUDGET_MAX)
 
 
 def _decide_group(
@@ -468,7 +468,7 @@ def _decide_group(
     last_unavailable: FacetNotAvailableError | DefaultFacetUndefinedError | None = None
     decided = False
     by_member: dict[str, list[Mapping[str, FacetSelection]]] = {}
-    for combo in _bound_facet_combinations(bound_facets):
+    for combo in bound_facet_combinations(bound_facets):
         facet_bindings: dict[str, FacetBinding] = {
             axis: FacetBinding(state="bound", ref=ref) for axis, ref in combo.items()
         }
@@ -570,7 +570,7 @@ def _facet_years(facet: Facet, years: PlanYears) -> set[int]:
     return set(range(first, last + 1))
 
 
-def _pair_rows(served: Sequence[tuple[PlanSeries, Facet, PlanYears]]) -> _ServedRows:
+def pair_rows(served: Sequence[tuple[PlanSeries, Facet, PlanYears]]) -> _ServedRows:
     """Build one block per served facet year and observation group's role tuple.
     Pair only the entities the group binds."""
     rows: _ServedRows = set()
@@ -580,7 +580,7 @@ def _pair_rows(served: Sequence[tuple[PlanSeries, Facet, PlanYears]]) -> _Served
     return rows
 
 
-def _bulk_member_rows(candidates: Sequence[RoleFacetCandidate], years: YearBounds) -> _ServedRows:
+def bulk_member_rows(candidates: Sequence[RoleFacetCandidate], years: YearBounds) -> _ServedRows:
     """A member's rows in a bulk read of `candidates`, its candidates under the elected facet
     and the facets continuing it (`BulkPlan.served_candidates`): for each candidate and each
     year of `years`, the years the read serves the member in (`BulkPlan.member_years`), that
@@ -614,7 +614,7 @@ def _bulk_member_rows(candidates: Sequence[RoleFacetCandidate], years: YearBound
     return rows
 
 
-def _served_keys(plan: ReadPlan) -> dict[str, dict[_FacetKey, Callable[[], _ServedRows]]]:
+def served_facet_keys(plan: ReadPlan) -> dict[str, dict[_FacetKey, Callable[[], _ServedRows]]]:
     """Each `StatVar`'s facet keys `plan` serves rows under (`rate_years.served_keys`), each
     with the expansion of those rows (`_ServedRows`), which runs only for a key whose rows
     convert.
@@ -622,12 +622,12 @@ def _served_keys(plan: ReadPlan) -> dict[str, dict[_FacetKey, Callable[[], _Serv
     A pair read expands each observation group's served facets under the key. Under
     `latest`, check only the year of each group's served period (`PairPlan.series_dates`). A
     bulk read expands each served member's candidates under the lead's key
-    (`_bulk_member_rows`)."""
+    (`bulk_member_rows`)."""
     keys = served_keys(plan)
     if isinstance(plan, BulkPlan):
         return {
             sv: {
-                key: partial(_bulk_member_rows, plan.served_candidates(sv), plan.member_years(sv))
+                key: partial(bulk_member_rows, plan.served_candidates(sv), plan.member_years(sv))
                 for key in by_key
             }
             for sv, by_key in keys.items()
@@ -646,14 +646,14 @@ def _served_keys(plan: ReadPlan) -> dict[str, dict[_FacetKey, Callable[[], _Serv
                 (series, f, years)
             )
     return {
-        sv: {key: partial(_pair_rows, rows[sv, key]) for key in by_key}
+        sv: {key: partial(pair_rows, rows[sv, key]) for key in by_key}
         for sv, by_key in keys.items()
     }
 
 
 def served_units(plan: ReadPlan) -> frozenset[str | None]:
     """The facet units `plan` serves rows under, `None` for a facet stating none."""
-    return frozenset(unit for by_key in _served_keys(plan).values() for unit, _ in by_key)
+    return frozenset(unit for by_key in served_facet_keys(plan).values() for unit, _ in by_key)
 
 
 def facet_selections(
@@ -727,7 +727,7 @@ class DatedFacetReader(Protocol):
     ) -> dict[str, dict[str, list[Facet]]]: ...
 
 
-def _dated_plan(
+def dated_plan(
     plan: PairPlan, reader: DatedFacetReader, *, deadline: float | None
 ) -> PairPlan | None:
     """Re-read facets for served place groups whose dates are incomplete
@@ -802,7 +802,7 @@ def _coverage(
     # Rows no conversion reads survive as served. Their keys expand only when an
     # omission makes survival decide the outcome.
     native: list[Callable[[], _ServedRows]] = []
-    for sv, by_key in _served_keys(plan).items():
+    for sv, by_key in served_facet_keys(plan).items():
         for key, role_years in by_key.items():
             selections = facet_selections(elected.get(sv, ()), key)
             if selections is None:
@@ -885,7 +885,7 @@ def unit_coverage(
     convert, with its refusal, and the rows the conversion omits.
 
     The rows are the years and entities `plan`, narrowed to the elected units, serves
-    (`_served_keys`). Each `StatVar`'s facet keys are decided before any row is expanded, so
+    (`served_facet_keys`). Each `StatVar`'s facet keys are decided before any row is expanded, so
     a natively satisfied or ref-form unit expands none unless survival decides the
     outcome. Members whose conversion decisions are equal
     (`dfo_data_tools.materialise.conversion.member_conversion.coverage_decision`) read the same tables through the
@@ -945,7 +945,7 @@ def unit_coverage(
         or dated_facets is None
     ):
         return coverage
-    dated = _dated_plan(plan, dated_facets, deadline=deadline)
+    dated = dated_plan(plan, dated_facets, deadline=deadline)
     return coverage if dated is None else check(dated)
 
 
@@ -1187,7 +1187,7 @@ def unit_request_period(
 
     The served years run from the first to the last year the plan serves
     (`read_plan.served_dates`). The years that convert are those `converted_years` gives for
-    the rows the elected units convert (`_reads_tables`). The offers read the same
+    the rows the elected units convert (`reads_conversion_tables`). The offers read the same
     availability, so a period never starts before a year they state.
 
     None when the plan serves `latest` or no dated year, its facets name no single recipe or
@@ -1202,7 +1202,7 @@ def unit_request_period(
     converted = converted_years(
         plan,
         unit_request,
-        lambda sv, key: _reads_tables(facet_selections(elected.get(sv, ()), key)),
+        lambda sv, key: reads_conversion_tables(facet_selections(elected.get(sv, ()), key)),
         years=frozenset(range(served[0], served[1] + 1)),
         declared_roles=declared_roles,
         catalogue=catalogue,
@@ -1354,7 +1354,7 @@ def _omitted_params(
     }
 
 
-def _reads_tables(selections: Mapping[str, FacetSelection] | None) -> bool:
+def reads_conversion_tables(selections: Mapping[str, FacetSelection] | None) -> bool:
     """Whether rows served under `selections` (`facet_selections`) read conversion tables:
     a request-form unit other than a current-price request for the facet's currency,
     which is natively satisfied, as `member_conversion.coverage_decision` reads it."""

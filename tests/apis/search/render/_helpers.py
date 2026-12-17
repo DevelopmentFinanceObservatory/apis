@@ -66,7 +66,7 @@ from dfo_apis.search.models.terms.vocab import (
     Axis,
 )
 from dfo_apis.search.render.plan import render_sentence, render_sentence_plan
-from dfo_apis.search.resolve.records.spec.spec_parts import _resolved_entities, _resolved_stat_vars
+from dfo_apis.search.resolve.records.spec.spec_parts import resolved_entities, stat_var_counts
 from scripts.sentence_golden import spec_stating_facts
 
 
@@ -185,7 +185,7 @@ def _spec(
         resolved=ResolvedSpec(
             shape=shape,
             slots=slots or [],
-            stat_vars=_resolved_stat_vars(
+            stat_vars=stat_var_counts(
                 members,
                 member_count=None,
                 member_count_exact=True,
@@ -193,7 +193,7 @@ def _spec(
                 identity=identity_doc,
                 provenance=None,
             ),
-            entities=_resolved_entities(entities or [], parties={}, datasets=()),
+            entities=resolved_entities(entities or [], parties={}, datasets=()),
             coverage=coverage,
             scope=scope,
             facets=facets or {},

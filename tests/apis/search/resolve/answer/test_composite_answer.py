@@ -85,7 +85,7 @@ from dfo_apis.search.resolve.records.events import (
     ResponseEvent,
 )
 from dfo_apis.search.resolve.records.probe_results import (
-    _ObsProbeResult,
+    ObsProbeResult,
 )
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.resubmit import (
@@ -485,7 +485,7 @@ def test_a_composite_states_modelled_values_exactly_when_a_component_read_contin
 
 
 def _narrowed_to(start: int, end: int) -> Any:
-    """`definite_answer._over_conversion_period` narrowing every answer to `start` to `end`, as a
+    """`definite_answer.partial_conversion_answer` narrowing every answer to `start` to `end`, as a
     unit request whose conversion tables cover those years alone narrows it
     (`_narrowed_to_period`)."""
 
@@ -495,7 +495,7 @@ def _narrowed_to(start: int, end: int) -> Any:
         period = ConversionPeriod(
             served=(_WINDOW[0], _WINDOW[-1]), years=(start, end), limited_by="exchange_rates"
         )
-        mat_result, filtered, _shown = definite_answer._narrowed_to_period(
+        mat_result, filtered, _shown = definite_answer.narrowed_to_period(
             state, mat_result, admission, period, requested=None
         )
         return mat_result, filtered
@@ -533,7 +533,7 @@ def test_an_unread_composite_resolves_the_component_its_narrowed_plan_cannot_sta
     components = _Components(first, estimated=False)
     monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", components)
     if narrowing == "conversion-period":
-        monkeypatch.setattr(definite_answer, "_over_conversion_period", _narrowed_to(2016, 2019))
+        monkeypatch.setattr(definite_answer, "partial_conversion_answer", _narrowed_to(2016, 2019))
         request = _fresh()
     else:
         document = first.definition.identity.model_dump(mode="json", exclude_none=True)
@@ -1028,7 +1028,7 @@ def test_a_component_reads_under_its_own_pin_whatever_scope_the_part_read_under(
     spec, components = streamed_composite(monkeypatch)
     relaunch = CompositeRelaunch(spec=spec, reads=_reads(_coverage(monkeypatch)))
 
-    async def run() -> _ObsProbeResult:
+    async def run() -> ObsProbeResult:
         async with scoped_concurrency():
             with scoped_reads(frozenset({provider._CRS})):
                 task = relaunch(spec.spec_id)
@@ -1048,13 +1048,13 @@ def test_the_answer_s_composite_facts_read_the_catalogue_the_preview_reads(monke
     the component years the answer states are the years the preview filters by."""
     first, _ = streamed_composite(monkeypatch)
     kept: list[tuple[RegionResult, ResolveState]] = []
-    preview = pipeline_phases._with_composite_preview
+    preview = pipeline_phases.with_composite_preview
 
     async def capture(result: RegionResult, state: ResolveState) -> RegionResult:
         kept.append((result, state))
         return await preview(result, state)
 
-    monkeypatch.setattr(pipeline_phases, "_with_composite_preview", capture)
+    monkeypatch.setattr(pipeline_phases, "with_composite_preview", capture)
     scopes: list[frozenset[str] | None] = []
     mint = resubmit.composite_mint
 
@@ -1063,13 +1063,13 @@ def test_the_answer_s_composite_facts_read_the_catalogue_the_preview_reads(monke
         return mint(identity, coverage=coverage, **kwargs)
 
     monkeypatch.setattr(resubmit, "composite_mint", recording)
-    decide = definite_answer._decide_answer_scope
+    decide = definite_answer.decide_answer_scope
 
     def narrowed_decide(*args: Any, **kwargs: Any) -> Any:
         with scoped_reads(frozenset({provider._CRS, provider._IMPUTED})):
             return decide(*args, **kwargs)
 
-    monkeypatch.setattr(phase_answer, "_decide_answer_scope", narrowed_decide)
+    monkeypatch.setattr(phase_answer, "decide_answer_scope", narrowed_decide)
     held = composite.pinned_component_years
 
     def narrowed(identity: Any, *, facts: Any) -> composite.YearCounts:
@@ -1100,19 +1100,19 @@ def test_the_answer_s_composite_facts_read_the_catalogue_the_preview_reads(monke
 
 
 def test_a_fresh_composite_answer_launches_none_of_its_table_s_trailing_tasks(monkeypatch):
-    """A fresh answer minted as the composite reaches `_with_scope_choices` holding no slot
+    """A fresh answer minted as the composite reaches `with_scope_choices` holding no slot
     options, place options or preview task of the table it read, nor a closure relaunching
     them, so none streams under the composite's spec_id. Its preview reads each component
     (`composite_answer.CompositeRelaunch`)."""
     first, _ = streamed_composite(monkeypatch)
     arrived: list[RegionResult] = []
-    real = pipeline_phases._with_scope_choices
+    real = pipeline_phases.with_scope_choices
 
     def capture(result: RegionResult) -> RegionResult:
         arrived.append(result)
         return real(result)
 
-    monkeypatch.setattr(pipeline_phases, "_with_scope_choices", capture)
+    monkeypatch.setattr(pipeline_phases, "with_scope_choices", capture)
 
     observed(stream_events(_fresh()))
 
@@ -1306,7 +1306,7 @@ def test_cancelling_the_composite_task_cancels_every_component_read(monkeypatch)
             raise
         raise AssertionError("a component read ended on its own")
 
-    monkeypatch.setattr(composite_answer, "_read_component", read)
+    monkeypatch.setattr(composite_answer, "read_component", read)
 
     async def run() -> tuple[BaseException | None, list[int]]:
         async with scoped_concurrency():
@@ -1357,7 +1357,7 @@ def test_the_spliced_headline_under_latest_reads_and_states_each_component_in_it
         )
         return SpecObservations(series=[series], total_obs=1, truncated=False), ()
 
-    monkeypatch.setattr(composite_answer, "_resubmit_preview", resubmit)
+    monkeypatch.setattr(composite_answer, "resubmit_preview", resubmit)
 
     reads = _reads(facts.coverage)
     served = composite_served(identity, reads=reads)
@@ -1613,7 +1613,7 @@ def test_two_merged_composites_preview_both_members_places(monkeypatch, streamed
             observations_relaunch=CompositeRelaunch(spec=own, reads=reads) if streamed else None,
         )
 
-    region = same_shape._finalize_merged_region(
+    region = same_shape.finalize_merged_region(
         [member(provider._KEN, 0), member(_UGA, 1)],
         with_destinations(spec, "merged", provider._KEN, _UGA),
         preview_reads=reads,
@@ -1633,7 +1633,7 @@ def test_two_merged_composites_preview_both_members_places(monkeypatch, streamed
         relaunch = region.observations_relaunch
         assert isinstance(relaunch, CompositeRelaunch)
 
-        async def run() -> _ObsProbeResult:
+        async def run() -> ObsProbeResult:
             async with scoped_concurrency():
                 return await relaunch("merged")
 
@@ -1642,7 +1642,7 @@ def test_two_merged_composites_preview_both_members_places(monkeypatch, streamed
         assert event.spec_id == "merged"
         observations = event.observations
     else:
-        (region,) = same_shape._read_merged_previews([region])
+        (region,) = same_shape.read_merged_previews([region])
         assert region.observations_relaunch is None
         observations = region.spec.resolved.observations
 

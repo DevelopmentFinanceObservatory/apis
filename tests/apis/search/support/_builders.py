@@ -44,10 +44,10 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.resolve.answer.candidates.build.alternates import (
-    _Alternate,
-    _Candidate,
-    _materialise_alt_shapes,
+    Alternate,
+    Candidate,
     alternate_representative,
+    materialise_alt_shapes,
     walk_alternate,
 )
 from dfo_apis.search.resolve.facets.arcs import standard_bindings_from_arcs
@@ -337,13 +337,13 @@ def materialise_alternates(
     graph: Any,
     role_class_walks: RoleClassWalks | None = None,
     **kwargs: Any,
-) -> tuple[list[_Candidate], UnsupportedDraft | None]:
+) -> tuple[list[Candidate], UnsupportedDraft | None]:
     """Walk each alternate under its place context's roles and the bindings of the StatVar
     it is offered as (`alternate_representative`), as a registry twin is walked
-    (`alternate_plans._walk_plan`), through `role_class_walks` when given, and
+    (`alternate_plans.walk_plan`), through `role_class_walks` when given, and
     materialise the ones the walk keeps, as candidate admission does."""
 
-    def walked(shape: ShapeDraft, place: PlaceContext) -> _Alternate | None:
+    def walked(shape: ShapeDraft, place: PlaceContext) -> Alternate | None:
         rep_sv = alternate_representative(
             shape, elected_bindings=elected_bindings, elected_has_data=elected_has_data
         )
@@ -362,7 +362,7 @@ def materialise_alternates(
         for shape, place in zip(shapes, places, strict=True)
         if (alternate := walked(shape, place)) is not None
     ]
-    read = _materialise_alt_shapes(
+    read = materialise_alt_shapes(
         [alternate for alternate, _ in kept],
         places=[place for _, place in kept],
         graph=graph,

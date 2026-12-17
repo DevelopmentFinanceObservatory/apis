@@ -55,8 +55,8 @@ from dfo_apis.search.resolve.facets.facet_refusals import (
 )
 from dfo_apis.search.resolve.facets.un_system import NO_LABELS, un_unavailable_warning
 from dfo_apis.search.resolve.grounding.resubmit_request import (
-    _source_dcids_from_facets_provenance,
     pinned_provenance_scope,
+    source_dcids_from_facets_provenance,
 )
 from dfo_apis.search.resolve.options.resolve import ResolvedOptionsTarget
 from dfo_apis.search.resolve.records.envelope import make_diagnostics, now_ms
@@ -137,7 +137,7 @@ _PEER_TYPES: frozenset[str] = frozenset({"Country", "Continent"})
 # observationAbout entity is bound at all (a legal, likely-common request --
 # "nothing picked yet, which places have data?"). "children" has no analogous
 # default -- see _observation_about_options_set's no-anchor branch.
-_DEFAULT_PEER_TYPE = "Country"
+DEFAULT_PEER_TYPE = "Country"
 
 # "children" scope: anchor typeOf -> the child typeOf to enumerate under the
 # anchor itself. One level deep per anchor type. An anchor type absent from
@@ -169,7 +169,7 @@ def _date_request_from_window(window: RequestedWindow | None) -> DateRequest | N
     raise ValueError(f"unknown RequestedWindow kind: {window!r}")  # pragma: no cover
 
 
-def _entities_with_role(entities: list[ResolvedEntity], role: str) -> list[ResolvedEntity]:
+def entities_with_role(entities: list[ResolvedEntity], role: str) -> list[ResolvedEntity]:
     return [e for e in entities if e.role == role]
 
 
@@ -200,12 +200,12 @@ def _resolve_scope_target(req: OptionsRequest, target: ResolvedOptionsTarget) ->
     more than one distinct anchor dcid under "children"
     (children_anchor_ambiguous).
     """
-    anchors = _entities_with_role(list(target.anchors), "observationAbout")
+    anchors = entities_with_role(list(target.anchors), "observationAbout")
     scope = req.for_.scope or "peers"
 
     if scope == "peers":
         if not anchors:
-            return _PEERS_ROOT, _DEFAULT_PEER_TYPE
+            return _PEERS_ROOT, DEFAULT_PEER_TYPE
         anchor_types = {a.entity_type for a in anchors}
         if len(anchor_types) > 1:
             raise EngineInputError(
@@ -337,7 +337,7 @@ def _decide_elected_units(
             "bound unit request's own convertibility"
         )
     bound_facets = bound_facet_refs(
-        facet_bindings, _source_dcids_from_facets_provenance(facet_bindings)
+        facet_bindings, source_dcids_from_facets_provenance(facet_bindings)
     )
     try:
         elected = decide_option_units(
@@ -549,7 +549,7 @@ def _filter_present_by_facets(
     ]
 
 
-def _build_observation_about_options(
+def build_observation_about_options(
     graph: EngineGraphClient,
     present: list[str],
     *,
@@ -613,7 +613,7 @@ def _build_observation_about_options(
     return items
 
 
-def _observation_about_options_set(
+def observation_about_options_set(
     req: OptionsRequest,
     target: ResolvedOptionsTarget,
     *,
@@ -724,7 +724,7 @@ def _observation_about_options_set(
             facets_batch = None
             warning = _coverage_probe_failed()
 
-    items = _build_observation_about_options(
+    items = build_observation_about_options(
         graph,
         present,
         include_coverage=include_coverage,
@@ -762,13 +762,13 @@ def _directional_opposite_bound(target: ResolvedOptionsTarget, *, axis: RoleAxis
     "nothing to narrow by" outcome.
     """
     other_axis = _OTHER_FLOW_AXIS[axis]
-    other_dcids = [e.ref for e in _entities_with_role(list(target.anchors), other_axis)]
+    other_dcids = [e.ref for e in entities_with_role(list(target.anchors), other_axis)]
     if not other_dcids:
         return {}
     return {_COVERAGE_ROLE_FOR_AXIS[other_axis]: frozenset(other_dcids)}
 
 
-def _directional_bound(target: ResolvedOptionsTarget, *, axis: RoleAxis) -> BoundRoles:
+def directional_bound(target: ResolvedOptionsTarget, *, axis: RoleAxis) -> BoundRoles:
     """The coverage roles an options read of `axis` lists under: the opposite axis's bound
     entities (`_directional_opposite_bound`), or the members it is open within where a posted
     composite binds it to a population (`ResolvedOptionsTarget.within`), and, where the
@@ -804,7 +804,7 @@ def _directional_window_years(window: RequestedWindow | None) -> tuple[int | Non
     return window.start_year, window.end_year
 
 
-def _directional_options_set(
+def directional_options_set(
     target: ResolvedOptionsTarget,
     *,
     graph: EngineGraphClient,
@@ -827,7 +827,7 @@ def _directional_options_set(
         coverage_index.open_axis(
             variables=sv_dcids,
             axis=_COVERAGE_ROLE_FOR_AXIS[axis],
-            bound=_directional_bound(target, axis=axis),
+            bound=directional_bound(target, axis=axis),
             first_year=first_year,
             last_year=last_year,
         )
@@ -904,7 +904,7 @@ def compute_options(
         pinned_provenance_scope(target.facets, code_index=get_index()),
     ):
         if req.for_.role == "observationAbout":
-            options, probe_warning = _observation_about_options_set(
+            options, probe_warning = observation_about_options_set(
                 req,
                 target,
                 graph=graph,
@@ -915,7 +915,7 @@ def compute_options(
                 coverage_snapshot=coverage,
             )
         else:
-            options = _directional_options_set(
+            options = directional_options_set(
                 target, graph=graph, axis=cast(RoleAxis, req.for_.role), coverage_snapshot=coverage
             )
             probe_warning = None

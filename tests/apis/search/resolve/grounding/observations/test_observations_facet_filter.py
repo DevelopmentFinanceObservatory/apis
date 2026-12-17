@@ -19,10 +19,10 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.resolve.facets.filters import (
-    _facet_source_dcid,
+    facet_source_dcid,
 )
 from dfo_apis.search.resolve.grounding.observations import fetch_dispatch
-from dfo_apis.search.resolve.grounding.resubmit_request import _facet_filter_from_bindings
+from dfo_apis.search.resolve.grounding.resubmit_request import facet_filter_from_bindings
 from dfo_apis.search.resolve.records.result import FacetAxisFilter
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -69,7 +69,7 @@ def _provenance_filter(*allowed: str) -> dict:
     allowed_set = frozenset(allowed)
     return {
         "provenance": FacetAxisFilter(
-            predicate=lambda f: _facet_source_dcid(f) in allowed_set,
+            predicate=lambda f: facet_source_dcid(f) in allowed_set,
         )
     }
 
@@ -298,7 +298,7 @@ def test_facet_filter_request_form_unit_matching_the_unconstrained_pick_carries_
     materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     graph = FakeGraph(currency_units={"USD": "USD", "EUR": "EUR", "GBP": "GBP"})
     request = IdentityUnitRequest(currency="USD", prices="current")
-    filter_ = _facet_filter_from_bindings(
+    filter_ = facet_filter_from_bindings(
         graph, [], {"unit": IdentityFacetValueRequest(request=request)}, deadline=None
     )
     observations, warn = build_observations_planned(
@@ -320,7 +320,7 @@ def test_facet_filter_request_form_unit_no_table_entry_yields_predicate_rejectin
     materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     graph = FakeGraph(currency_units={"USD": "USD", "EUR": "EUR", "GBP": "GBP"})
     request = IdentityUnitRequest(currency="JPY", prices="current")
-    filter_ = _facet_filter_from_bindings(
+    filter_ = facet_filter_from_bindings(
         graph, [], {"unit": IdentityFacetValueRequest(request=request)}, deadline=None
     )
     observations, warn = build_observations_planned(

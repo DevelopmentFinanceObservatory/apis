@@ -58,7 +58,7 @@ from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.resolve.grounding.observations import dispatch as _observations_dispatch_mod
 from dfo_apis.search.resolve.options import relaunch as _relaunch_mod
 from dfo_apis.search.resolve.parts import pipeline as _pipeline_mod
-from dfo_apis.search.resolve.parts.enrichment import _launch_trailing_tasks
+from dfo_apis.search.resolve.parts.enrichment import launch_trailing_tasks
 from dfo_apis.search.resolve.records.events import StepEvent
 from dfo_apis.search.resolve.records.facet_probe import facet_probe
 from dfo_apis.search.resolve.records.result import RegionResult
@@ -69,7 +69,7 @@ from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope.tables import AxisTable
 from dfo_apis.search.service.core import resolve_events
 from dfo_apis.search.service.entry import dataset_resubmit as _dataset_resubmit_mod
-from dfo_apis.search.service.entry.dataset_entries import _build_candidates_region
+from dfo_apis.search.service.entry.dataset_entries import build_candidates_region
 from dfo_apis.search.service.surface.request_helpers import DEGRADED_LEG_HEADER
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -1143,7 +1143,7 @@ def test_a_parsed_entry_whose_error_was_swallowed_marks_the_answer_degraded(monk
 
 # ---------------------------------------------------------------------------
 # 7. A parsed entry's trailing tasks: this door maps
-#    enrichment._launch_trailing_tasks over every region, including a
+#    enrichment.launch_trailing_tasks over every region, including a
 #    parsed entry's own RegionResult (region/pipeline.py) -- which, unlike a
 #    promote region (region/resubmit_promote.py), already carries a LIVE
 #    slot_options_task/observations_task from its own eager streaming launch,
@@ -1185,7 +1185,7 @@ def test_launch_trailing_tasks_guards_against_relaunching_a_live_parsed_task():
         observations_relaunch=relaunch_observations,
     )
 
-    launched = _launch_trailing_tasks(region, launch_slot_options=True, launch_observations=True)
+    launched = launch_trailing_tasks(region, launch_slot_options=True, launch_observations=True)
 
     assert calls == [], f"expected no relaunch calls for a region with a live task, got {calls}"
     assert launched.slot_options_task is already_running_slot_task
@@ -1310,8 +1310,8 @@ def test_failing_request_cancels_and_awaits_live_parsed_trailing_tasks(
 
     slot_tasks: list[asyncio.Task] = []
     obs_tasks: list[asyncio.Task] = []
-    real_launch_slot_options = _relaunch_mod._launch_slot_options_task
-    real_launch_observations = _observations_dispatch_mod._launch_observations_task
+    real_launch_slot_options = _relaunch_mod.launch_slot_options_task
+    real_launch_observations = _observations_dispatch_mod.launch_observations_task
 
     async def _held_open(task: asyncio.Task):
         # The probe's handle stays live until the request's cleanup cancels it, however
@@ -1330,9 +1330,9 @@ def test_failing_request_cancels_and_awaits_live_parsed_trailing_tasks(
         obs_tasks.append(task)
         return task
 
-    monkeypatch.setattr(_relaunch_mod, "_launch_slot_options_task", _counting_launch_slot_options)
+    monkeypatch.setattr(_relaunch_mod, "launch_slot_options_task", _counting_launch_slot_options)
     monkeypatch.setattr(
-        _observations_dispatch_mod, "_launch_observations_task", _counting_launch_observations
+        _observations_dispatch_mod, "launch_observations_task", _counting_launch_observations
     )
 
     entries = [
@@ -1384,15 +1384,15 @@ def test_successful_streaming_request_keeps_parsed_trailing_tasks_alive_after_re
 ):
     """The cleanup for a failing exit must
     NOT also sweep a successful request's own parsed trailing tasks -- those
-    handles are load-bearing, consumed downstream by `_launch_trailing_tasks`
+    handles are load-bearing, consumed downstream by `launch_trailing_tasks`
     and the streaming combiner. Matters as much as the leak test above: a
     blanket cancel-on-every-exit would pass that test while quietly breaking
     every request that streams option coverage or observations for a parsed
     entry."""
     slot_tasks: list[asyncio.Task] = []
     obs_tasks: list[asyncio.Task] = []
-    real_launch_slot_options = _relaunch_mod._launch_slot_options_task
-    real_launch_observations = _observations_dispatch_mod._launch_observations_task
+    real_launch_slot_options = _relaunch_mod.launch_slot_options_task
+    real_launch_observations = _observations_dispatch_mod.launch_observations_task
 
     def _counting_launch_slot_options(*args, **kwargs):
         task = real_launch_slot_options(*args, **kwargs)
@@ -1404,15 +1404,15 @@ def test_successful_streaming_request_keeps_parsed_trailing_tasks_alive_after_re
         obs_tasks.append(task)
         return task
 
-    monkeypatch.setattr(_relaunch_mod, "_launch_slot_options_task", _counting_launch_slot_options)
+    monkeypatch.setattr(_relaunch_mod, "launch_slot_options_task", _counting_launch_slot_options)
     monkeypatch.setattr(
-        _observations_dispatch_mod, "_launch_observations_task", _counting_launch_observations
+        _observations_dispatch_mod, "launch_observations_task", _counting_launch_observations
     )
 
     # A single parsed entry, same isolation
     # test_parsed_entry_streaming_launches_exactly_one_slot_options_and_observations_probe
     # uses: a sibling identity/candidates entry also fires
-    # `_launch_observations_task` through its own `_launch_trailing_tasks`
+    # `launch_observations_task` through its own `launch_trailing_tasks`
     # relaunch, which would conflate that (already load-bearing, unrelated)
     # call with the one this test is pinning.
     entries = [
@@ -1468,8 +1468,8 @@ def test_parsed_entry_streaming_launches_exactly_one_slot_options_and_observatio
     carries (see _launch_trailing_tasks' own docstring)."""
     slot_tasks: list[asyncio.Task] = []
     obs_tasks: list[asyncio.Task] = []
-    real_launch_slot_options = _relaunch_mod._launch_slot_options_task
-    real_launch_observations = _observations_dispatch_mod._launch_observations_task
+    real_launch_slot_options = _relaunch_mod.launch_slot_options_task
+    real_launch_observations = _observations_dispatch_mod.launch_observations_task
 
     def _counting_launch_slot_options(*args, **kwargs):
         task = real_launch_slot_options(*args, **kwargs)
@@ -1481,9 +1481,9 @@ def test_parsed_entry_streaming_launches_exactly_one_slot_options_and_observatio
         obs_tasks.append(task)
         return task
 
-    monkeypatch.setattr(_relaunch_mod, "_launch_slot_options_task", _counting_launch_slot_options)
+    monkeypatch.setattr(_relaunch_mod, "launch_slot_options_task", _counting_launch_slot_options)
     monkeypatch.setattr(
-        _observations_dispatch_mod, "_launch_observations_task", _counting_launch_observations
+        _observations_dispatch_mod, "launch_observations_task", _counting_launch_observations
     )
 
     entry = ResubmitParsedEntry(
@@ -1681,7 +1681,7 @@ def test_dynamic_refusal_picks_lowest_index_even_when_it_finishes_last(monkeypat
 
 @pytest.mark.unrecorded_requests
 def test_region_assembly_failure_still_cancels_live_parsed_trailing_tasks(monkeypatch):
-    """`_placeholder_region` is faulted directly here, standing in for any
+    """`placeholder_region` is faulted directly here, standing in for any
     future exception the region-assembly loop could raise, to prove the
     request's own concurrency scope (`dfo_apis.search.runtime.budgets.concurrency`, opened by
     `core.resolve_events`) -- not a patch keyed to one specific raise site --
@@ -1700,7 +1700,7 @@ def test_region_assembly_failure_still_cancels_live_parsed_trailing_tasks(monkey
     def _boom(entry, index):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr("dfo_apis.search.service.entry.dataset_resubmit._placeholder_region", _boom)
+    monkeypatch.setattr("dfo_apis.search.service.entry.dataset_resubmit.placeholder_region", _boom)
 
     slot_tasks: list[asyncio.Task] = []
     obs_tasks: list[asyncio.Task] = []
@@ -1715,9 +1715,9 @@ def test_region_assembly_failure_still_cancels_live_parsed_trailing_tasks(monkey
         obs_tasks.append(task)
         return task
 
-    monkeypatch.setattr(_relaunch_mod, "_launch_slot_options_task", _stalling_launch_slot_options)
+    monkeypatch.setattr(_relaunch_mod, "launch_slot_options_task", _stalling_launch_slot_options)
     monkeypatch.setattr(
-        _observations_dispatch_mod, "_launch_observations_task", _stalling_launch_observations
+        _observations_dispatch_mod, "launch_observations_task", _stalling_launch_observations
     )
 
     entries = [
@@ -1819,9 +1819,9 @@ def test_parsed_fanout_timeout_cancels_a_completed_sibling_parsed_trailing_tasks
         _pass_the_deadline_once_both_launched()
         return task
 
-    monkeypatch.setattr(_relaunch_mod, "_launch_slot_options_task", _stalling_launch_slot_options)
+    monkeypatch.setattr(_relaunch_mod, "launch_slot_options_task", _stalling_launch_slot_options)
     monkeypatch.setattr(
-        _observations_dispatch_mod, "_launch_observations_task", _stalling_launch_observations
+        _observations_dispatch_mod, "launch_observations_task", _stalling_launch_observations
     )
 
     entries = [
@@ -1865,12 +1865,12 @@ def test_parsed_fanout_timeout_cancels_a_completed_sibling_parsed_trailing_tasks
 def test_parsed_fanout_infra_error_cancels_a_completed_sibling_parsed_trailing_tasks(
     monkeypatch,
 ):
-    """`_run_variables_streaming` itself raises the `EngineInfraError` a
+    """`run_variables_streaming` itself raises the `EngineInfraError` a
     failing leg's `resolve_variable` call raised (`fanout._stream_one_variable`
     routes ANY `EngineInfraError` straight to a `_TaskFailed` marker, never
     degrading it to a no_data placeholder even under `degrade_on_error=True`)
     -- after every leg has finished, one (GDP growth) via that error, its
-    sibling (fertility rate) via a real `RegionResult`. `_run_variables_streaming`
+    sibling (fertility rate) via a real `RegionResult`. `run_variables_streaming`
     raises before ever reaching its own `out.regions` assignment, so the
     completed sibling's already-live trailing tasks are reachable to no
     caller at all: the fan-out cancels them itself on that exit -- see its
@@ -1905,9 +1905,9 @@ def test_parsed_fanout_infra_error_cancels_a_completed_sibling_parsed_trailing_t
         obs_tasks.append(task)
         return task
 
-    monkeypatch.setattr(_relaunch_mod, "_launch_slot_options_task", _stalling_launch_slot_options)
+    monkeypatch.setattr(_relaunch_mod, "launch_slot_options_task", _stalling_launch_slot_options)
     monkeypatch.setattr(
-        _observations_dispatch_mod, "_launch_observations_task", _stalling_launch_observations
+        _observations_dispatch_mod, "launch_observations_task", _stalling_launch_observations
     )
 
     entries = [
@@ -1966,7 +1966,7 @@ def test_request_scope_cleanup_survives_a_self_cancellation_landing_on_the_first
     Two parsed entries both resolve `definite` here (no stall needed), so
     both regions carry LIVE slot_options_task/observations_task handles,
     each registered with the request scope the moment it was created,
-    before the door ever reaches its combiner. `_stream_combined_regions` --
+    before the door ever reaches its combiner. `stream_combined_regions` --
     the next thing `handle` calls -- is replaced with a stand-in that
     self-cancels the current task (simulating the disconnect) and then
     raises synchronously, so the cancellation is pending, undelivered, at
@@ -1999,9 +1999,9 @@ def test_request_scope_cleanup_survives_a_self_cancellation_landing_on_the_first
         obs_tasks.append(task)
         return task
 
-    monkeypatch.setattr(_relaunch_mod, "_launch_slot_options_task", _stalling_launch_slot_options)
+    monkeypatch.setattr(_relaunch_mod, "launch_slot_options_task", _stalling_launch_slot_options)
     monkeypatch.setattr(
-        _observations_dispatch_mod, "_launch_observations_task", _stalling_launch_observations
+        _observations_dispatch_mod, "launch_observations_task", _stalling_launch_observations
     )
 
     def _boom_stream_combined_regions(*args, **kwargs):
@@ -2014,7 +2014,7 @@ def test_request_scope_cleanup_survives_a_self_cancellation_landing_on_the_first
         raise RuntimeError("boom")
 
     monkeypatch.setattr(
-        "dfo_apis.search.service.entry.dataset_resubmit._stream_combined_regions",
+        "dfo_apis.search.service.entry.dataset_resubmit.stream_combined_regions",
         _boom_stream_combined_regions,
     )
 
@@ -2062,7 +2062,7 @@ def test_request_scope_cleanup_survives_a_self_cancellation_landing_on_the_first
 
 # ---------------------------------------------------------------------------
 # 10. The candidates shrink rule's one-survivor and zero-survivor branches
-#     (dataset_entries._build_candidates_region), otherwise uncovered.
+#     (dataset_entries.build_candidates_region), otherwise uncovered.
 # ---------------------------------------------------------------------------
 
 
@@ -2118,7 +2118,7 @@ def test_build_candidates_region_one_survivor_collapses_to_definite(repeats: int
         ),
     ]
 
-    region = _build_candidates_region(entry, promoted, index=2)
+    region = build_candidates_region(entry, promoted, index=2)
 
     assert region.status == "definite"
     assert region.spec is survivor_spec
@@ -2176,7 +2176,7 @@ def test_build_candidates_region_zero_survivors_collapses_to_no_data():
         ),
     ]
 
-    region = _build_candidates_region(entry, promoted, index=1)
+    region = build_candidates_region(entry, promoted, index=1)
 
     assert region.status == "no_data"
     assert region.no_data_reason == "no_observations"
@@ -2395,7 +2395,7 @@ def test_a_scope_switch_onto_or_off_a_composite_restates_the_region_group(
     scope = SimpleNamespace(
         compiled=SimpleNamespace(identity=compiled_identity, spec_id="spec_compiled")
     )
-    monkeypatch.setattr(_dataset_resubmit_mod, "_compiled_scope", lambda *a, **k: scope)
+    monkeypatch.setattr(_dataset_resubmit_mod, "compiled_scope", lambda *a, **k: scope)
     seen = []
 
     def _capture(*, inp, **_kwargs):

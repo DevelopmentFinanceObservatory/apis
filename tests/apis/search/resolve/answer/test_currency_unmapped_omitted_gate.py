@@ -18,7 +18,7 @@ from dfo_apis.search.resolve.grounding.observations.dispatch import PreviewRead
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.records.facet_probe import FacetProbe
 from dfo_apis.search.resolve.resubmit import finalize as promote_finalize
-from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
+from dfo_apis.search.resolve.resubmit.steps.state import PromoteState
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.materialise.results import Materialised
@@ -96,7 +96,7 @@ def fresh_state(*, materialise_graph: GraphReader = _MATERIALISE_GRAPH) -> Resol
 def _fresh() -> tuple[object, list]:
     state = fresh_state()
     state.unit_coverage = _OMITTED
-    setup = definite_answer._DefiniteSetup(
+    setup = definite_answer.DefiniteSetup(
         available_at_place=None,
         confidence=None,
         obs_entities={},
@@ -111,12 +111,12 @@ def _fresh() -> tuple[object, list]:
         t0=0,
         facet_bindings=None,
     )
-    result = definite_answer._bound_unit_refusal(state, _mat_result(), setup)
+    result = definite_answer.bound_unit_refusal(state, _mat_result(), setup)
     return result, state.warnings
 
 
 def _resubmit() -> tuple[object, list]:
-    state = _PromoteState(
+    state = PromoteState(
         inp=cast(ResubmitIdentityPayload, None),
         graph=_GRAPH,
         sdmx=cast(EngineSdmxClient, None),
@@ -130,7 +130,7 @@ def _resubmit() -> tuple[object, list]:
         coverage=empty_coverage_snapshot(),
     )
     state.unit_coverage = _OMITTED
-    return promote_finalize._bound_unit_refusal(state, _mat_result()), state.warnings
+    return promote_finalize.bound_unit_refusal(state, _mat_result()), state.warnings
 
 
 @pytest.mark.parametrize(
@@ -160,14 +160,14 @@ def test_a_bulk_latest_gate_reads_the_plan_its_read_serves(monkeypatch, search_s
     state = fresh_state(materialise_graph=two_flow_graph())
     state.bound_unit_outcome = cast(BoundUnitRequest, object())
     state.unit_elected_selections = two_flow_elected()
-    monkeypatch.setattr(definite_answer, "_gate_carve_out", lambda *_args: False)
+    monkeypatch.setattr(definite_answer, "gate_carve_out", lambda *_args: False)
     monkeypatch.setattr(
         definite_answer,
-        "_answer_observation_entities",
+        "answer_observation_entities",
         lambda *_args: ({"financingRecipient": [KEN], "financingProvider": [DONOR]}, None),
     )
 
-    assert definite_answer._runs_unit_conversion(state, mat, plan) is True
+    assert definite_answer.runs_unit_conversion(state, mat, plan) is True
     assert isinstance(state.unit_gate_plan, BulkPlan)
     assert state.unit_gate_plan.member_years(SV) == (2020, 2020)
     assert state.unit_gate_plan.member_years(SECOND_FLOW) == (2020, 2020)

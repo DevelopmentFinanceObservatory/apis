@@ -26,7 +26,7 @@ from dfo_apis.search.resolve.answer.candidates.build import grounding as candida
 from dfo_apis.search.resolve.grounding import materialise_step as materialise_step_module
 from dfo_apis.search.resolve.grounding.observations import dispatch as preview_dispatch
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
-from dfo_apis.search.resolve.parts.conjoin import _build_part
+from dfo_apis.search.resolve.parts.conjoin import build_part
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.scope.sources import SourceScope
@@ -316,7 +316,7 @@ def test_bound_unit_can_confirm_only_the_second_provider(monkeypatch):
             None,
         )
 
-    monkeypatch.setattr(preview_dispatch, "_build_observations", _unit_match)
+    monkeypatch.setattr(preview_dispatch, "build_observations", _unit_match)
     # Conversion uses a separate materialise client.
     # This test checks the entity list in the fetch.
     materialise_body = csv_header(["creditor", "debtor"]) + csv_row(
@@ -361,14 +361,14 @@ def test_bound_unit_can_confirm_only_the_second_provider(monkeypatch):
 def test_candidate_filtering_keeps_every_named_provider(monkeypatch):
     """Both candidate shapes depend on the second provider. Each filter keeps both origins."""
     captured: list[list[str] | None] = []
-    real_observation_entities = candidate_grounding_module._observation_entities
+    real_observation_entities = candidate_grounding_module.observation_entities
 
     def _record_observation_entities(*args, **kwargs):
         captured.append(kwargs.get("origin_dcids"))
         return real_observation_entities(*args, **kwargs)
 
     monkeypatch.setattr(
-        candidate_grounding_module, "_observation_entities", _record_observation_entities
+        candidate_grounding_module, "observation_entities", _record_observation_entities
     )
     alt_arcs = declaring_arcs(observation_properties=["creditor", "debtor"])
     alt_arcs["measuredProperty"] = {"nodes": [{"dcid": "amountAlt"}]}
@@ -562,7 +562,7 @@ def test_unplaceable_declared_role_refuses_role_incompatible_before_bind():
     assert not result.flagged_match
     assert "bind" not in result.timing_by_step
 
-    part = _build_part(
+    part = build_part(
         result,
         representative=result,
         folded=False,

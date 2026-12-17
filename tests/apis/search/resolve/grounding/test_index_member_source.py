@@ -37,9 +37,9 @@ from dfo_apis.search.families.values.walked_members import (
 )
 from dfo_apis.search.models.spec.spec_id import mint_identity
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapeSchema
-from dfo_apis.search.resolve.grounding.ground import _shape_with_taxonomy
+from dfo_apis.search.resolve.grounding.ground import shape_with_taxonomy
 from dfo_apis.search.resolve.options.population import options_population
-from dfo_apis.search.resolve.options.population_memo import _population_key
+from dfo_apis.search.resolve.options.population_memo import population_key
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.standard_members import (
@@ -488,7 +488,7 @@ def test_options_population_reads_the_dataset_the_identity_names():
     named_population = options_population(named, graph=graph)
     assert len(named_population.stat_var_dcids) == IMPUTED_MEMBER_COUNT
     assert set(named_population.stat_var_dcids) <= _imputed_rows()
-    assert _population_key(plain) != _population_key(named)
+    assert population_key(plain) != population_key(named)
 
 
 def test_a_set_pinned_identity_keys_its_options_population_apart_from_the_unpinned_one():
@@ -500,7 +500,7 @@ def test_a_set_pinned_identity_keys_its_options_population_apart_from_the_unpinn
     pinned_identity = BaseIdentity.model_validate(pinned)
 
     assert identity_query(pinned_identity).scope is not None
-    assert _population_key(BaseIdentity.model_validate(plain)) != _population_key(pinned_identity)
+    assert population_key(BaseIdentity.model_validate(plain)) != population_key(pinned_identity)
 
 
 def test_the_measure_family_holds_one_datasets_rows():
@@ -550,7 +550,7 @@ def test_slot_taxonomy_offers_the_one_value_of_a_slot_the_five_tuple_pins():
         shape, slot_keys=(SlotKeyDraft(axis="how", property_dcid=AID_TYPE, label="aid type"),)
     )
 
-    taxonomy = _shape_with_taxonomy(shape).slot_taxonomy
+    taxonomy = shape_with_taxonomy(shape).slot_taxonomy
 
     assert taxonomy is not None
     assert taxonomy[f"how:{AID_TYPE}"] == [IMPUTED_MULTILATERAL]

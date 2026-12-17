@@ -10,7 +10,7 @@ from typing import cast
 import pytest
 
 from dfo_apis.search.resolve.answer.candidates import collapse as candidate_collapse
-from dfo_apis.search.resolve.answer.candidates.admission import _AlternatesAdmission
+from dfo_apis.search.resolve.answer.candidates.admission import AlternatesAdmission
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
@@ -84,7 +84,7 @@ def test_assemble_candidates_grounds_off_the_event_loop(monkeypatch) -> None:
         try:
             with pytest.raises(_GroundingStopped):
                 await candidate_collapse.assemble_candidates(
-                    no_elected_state(), _AlternatesAdmission(), rate_cache=None
+                    no_elected_state(), AlternatesAdmission(), rate_cache=None
                 )
         finally:
             await setter

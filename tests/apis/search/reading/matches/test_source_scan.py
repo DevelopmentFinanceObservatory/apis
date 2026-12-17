@@ -75,18 +75,18 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
 )
 from dfo_apis.search.render.facts.departure_fact import PartyReason
-from dfo_apis.search.resolve.answer.candidates.alternate_plans import _election_refusal
+from dfo_apis.search.resolve.answer.candidates.alternate_plans import election_refusal
 from dfo_apis.search.resolve.election import phase_election, source_choice, vetted_reply
 from dfo_apis.search.resolve.election.phase_election import _phase_settle
 from dfo_apis.search.resolve.election.rank_bind.house_shapes import (
-    _declined_terminal,
-    _refusal_before_bind,
+    declined_terminal,
+    refusal_before_bind,
 )
 from dfo_apis.search.resolve.election.rank_bind.phase import (
     _phase_prune_and_rank,
 )
 from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
-    _role_bearing_outranks,
+    role_bearing_outranks,
 )
 from dfo_apis.search.resolve.election.source_choice import (
     ContestedOrganisation,
@@ -103,7 +103,7 @@ from dfo_apis.search.resolve.election.source_choice import (
 )
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts.conjoin import combine_regions
-from dfo_apis.search.resolve.parts.pipeline_phases import _with_pass_facts
+from dfo_apis.search.resolve.parts.pipeline_phases import with_pass_facts
 from dfo_apis.search.resolve.records.envelope import now_ms
 from dfo_apis.search.resolve.records.events import (
     DoneEvent,
@@ -136,7 +136,7 @@ from dfo_apis.search.scope.sources import (
 )
 from dfo_apis.search.service.core import resolve_events
 from dfo_apis.search.service.entry import extraction_prep, raw_text
-from dfo_apis.search.service.fanout import _FanOutResult, _run_variables_streaming
+from dfo_apis.search.service.fanout import FanOutResult, run_variables_streaming
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -763,7 +763,7 @@ def _door_reads_the_requests(monkeypatch: pytest.MonkeyPatch) -> None:
     """The door's read returns `_REQUESTS`' requests for its query beside whatever the test
     has it leave out, and a prep built for a query takes them unless given its own."""
     admit = raw_text.admit_exclusions
-    prepare = raw_text._prepare_extraction
+    prepare = raw_text.prepare_extraction
 
     def _admit(query: str, read: ExclusionRead, **kwargs: Any) -> QueryReading:
         if not read.requests:
@@ -779,7 +779,7 @@ def _door_reads_the_requests(monkeypatch: pytest.MonkeyPatch) -> None:
         )
 
     monkeypatch.setattr(raw_text, "admit_exclusions", _admit)
-    monkeypatch.setattr(raw_text, "_prepare_extraction", _prepare)
+    monkeypatch.setattr(raw_text, "prepare_extraction", _prepare)
 
 
 @pytest.mark.parametrize(("query", "variables", "entity_spans", "requests", "mentions"), _SCANS)
@@ -939,7 +939,7 @@ def test_the_raw_text_door_reads_a_source_entity_as_the_source_alone(
         ],
     )
     with bound_catalogue(catalogue):
-        prep = raw_text._prepare_extraction(
+        prep = raw_text.prepare_extraction(
             extraction, ExtractionResult(extraction=extraction, qualifiers={}), query=query
         )
 
@@ -1161,21 +1161,21 @@ def _gate_extraction(
 
 def _refused_region(variable: str, recall: str) -> RegionResult:
     """The refusal a part's recall ends in, built where the engine builds it: "declined"
-    where the binder declines every shape recall offered (`_declined_terminal`), "elected"
+    where the binder declines every shape recall offered (`declined_terminal`), "elected"
     where the mint refuses the elected shape (`FamilyNotResolvableError`), "admission" where
     no recalled shape admits the place, as the admission prune refuses, and "binder-fault"
     as a binder contract breach or a refused bind reply refuses. A "before-bind-" prefix
     refuses on the reason that follows it, as a part every reading of which refused on
-    that reason refuses before the bind (`_refusal_before_bind`)."""
+    that reason refuses before the bind (`refusal_before_bind`)."""
     shape = _bare_shape("Census", score=0.9, recalled=True)
     state = _bare_state([shape])
     state.variable = variable
     match recall:
         case "declined":
-            return _declined_terminal(state)
+            return declined_terminal(state)
         case "elected":
             state.shape_draft = shape
-            return _election_refusal(state, FamilyNotResolvableError("a member at fault"))
+            return election_refusal(state, FamilyNotResolvableError("a member at fault"))
         case "admission":
             return state.no_data("entity_role_not_admitted")
         case "binder-fault":
@@ -1185,7 +1185,7 @@ def _refused_region(variable: str, recall: str) -> RegionResult:
             state.interpretations = InterpretationSet(
                 interpretations=(Interpretation(shape=shape, reason=reason),)
             )
-            return _refusal_before_bind(state)
+            return refusal_before_bind(state)
     raise AssertionError(recall)
 
 
@@ -1249,7 +1249,7 @@ async def _elected_region(
     "elected-named" an adolescent birth rate shape and "elected-publisher" a series labelled
     "UNHCR refugees". "elected-replay" elects person count from `_CENSUS_MENU` with
     the adolescent birth rate shape beside it, then settles a copy of the part on that
-    shape, as a stand-in replay does (`phase_place_materialise._replayed_election`), which
+    shape, as a stand-in replay does (`phase_place_materialise.replayed_election`), which
     the part adopts with "elected-replay-adopted" and drops otherwise. Ranking sends the
     part's `frame` and `step(shape)` events, and the bind its `shape` and `step(bind)`
     events. "elected-unheld" elects person count and installing it refuses the part
@@ -1263,7 +1263,7 @@ async def _elected_region(
     person count, person count after adolescent birth rate), or with a "-candidates" suffix
     offers two readings: person count and adolescent birth rate after "elected-replay",
     person count and household count otherwise. The result records whether the words name
-    a measure it rests on, as the pass's does (`pipeline_phases._with_pass_facts`). On a text
+    a measure it rests on, as the pass's does (`pipeline_phases.with_pass_facts`). On a text
     naming more than sources (`sources_alone` unset) it records nothing."""
     if recall.startswith("elected-named"):
         menu, elected = (_ADOLESCENT_BIRTH_RATE,), _ADOLESCENT_BIRTH_RATE
@@ -1285,16 +1285,16 @@ async def _elected_region(
     index = [shape.shape_id for shape in state.capped_shapes].index(elected.shape_id)
     state.bind_result = elected_reply(index, bindings=[], also_plausible=[])
     if recall == "elected-unheld":
-        install = phase_election._install
+        install = phase_election.install
 
         def _unheld(state: ResolveState, settled: Any) -> RegionResult:
             assert install(state, settled) is None
             return state.no_data("qualifier_not_bound")
 
-        with patch.object(phase_election, "_install", _unheld):
+        with patch.object(phase_election, "install", _unheld):
             refused = await _phase_settle(as_bound(state))
         assert refused is not None
-        return _with_pass_facts(refused, state)
+        return with_pass_facts(refused, state)
     assert await _phase_settle(as_bound(state)) is None
     if recall.startswith("elected-replay"):
         assert state.pre_election is not None
@@ -1305,12 +1305,12 @@ async def _elected_region(
         )
         replay.bind_result = elected_reply(named, bindings=[], also_plausible=[])
         assert await _phase_settle(as_bound(replay)) is None
-        words_name = vetted_reply._words_name_the_election
+        words_name = vetted_reply.words_name_the_election
         assert not words_name(state) and words_name(replay)
         if recall.startswith("elected-replay-adopted"):
             state.adopt(replay)
     if recall == "elected-named-relabelled":
-        words_name = vetted_reply._words_name_the_election
+        words_name = vetted_reply.words_name_the_election
         assert words_name(state)
         state.shape_draft = dataclasses.replace(state.shape_draft, label="Fertility")
         assert not words_name(state)
@@ -1329,8 +1329,8 @@ async def _elected_region(
     elif recall.endswith("-definite"):
         region = region_result(_offered_spec(state.shape_draft, variable), variable)
     else:
-        region = _election_refusal(state, FamilyNotResolvableError("a member at fault"))
-    return _with_pass_facts(region, state)
+        region = election_refusal(state, FamilyNotResolvableError("a member at fault"))
+    return with_pass_facts(region, state)
 
 
 def _offered_spec(shape: ShapeDraft, variable: str) -> Spec:
@@ -2204,7 +2204,7 @@ def test_an_organisations_role_is_stated_by_a_kept_role_or_a_held_cue_in_its_par
     variables = ["financial flows"] if measure == "financial flows" else ["debt", "interest"]
     extraction = Extraction(kind="resolution", variables=variables, entities=[entity])
 
-    assert extraction_prep._role_stated(extraction, words, measure=measure, query=query) == stated
+    assert extraction_prep.role_stated(extraction, words, measure=measure, query=query) == stated
 
 
 def test_the_party_reading_keeps_an_extracted_organisation_as_its_entity(
@@ -2224,7 +2224,7 @@ def test_the_party_reading_keeps_an_extracted_organisation_as_its_entity(
         ],
     )
     with bound_catalogue(catalogue):
-        prep = raw_text._prepare_extraction(
+        prep = raw_text.prepare_extraction(
             extraction, ExtractionResult(extraction=extraction, qualifiers={}), query=query
         )
 
@@ -2503,7 +2503,7 @@ def test_find_organisations_tries_shorter_names_before_a_requested_source(
 
 def _prep(query: str, extraction: Extraction, catalogue: CatalogueSnapshot) -> Any:
     with bound_catalogue(catalogue):
-        return raw_text._prepare_extraction(
+        return raw_text.prepare_extraction(
             extraction, ExtractionResult(extraction=extraction, qualifiers={}), query=query
         )
 
@@ -2706,7 +2706,7 @@ def _layer2_key(
         patch("dfo_apis.search.service.entry.raw_text.extract", _extract),
         patch("dfo_apis.search.service.entry.raw_text.read_exclusions", _read_exclusions),
         patch("dfo_apis.search.service.fanout.resolve_variable", _resolve_variable),
-        patch("dfo_apis.search.service.entry.raw_text._stream_combined_regions", _combiner),
+        patch("dfo_apis.search.service.entry.raw_text.stream_combined_regions", _combiner),
     ):
         asyncio.run(_run())
     return scope.key
@@ -2788,13 +2788,13 @@ def _stream_door(
     for `resolve_variable`."""
     graph = FakeGraph()
 
-    async def _scenario() -> _FanOutResult:
-        out = _FanOutResult()
+    async def _scenario() -> FanOutResult:
+        out = FanOutResult()
         with (
             bound_catalogue(catalogue),
             patch("dfo_apis.search.service.fanout.resolve_variable", pipeline),
         ):
-            async for _event in _run_variables_streaming(
+            async for _event in run_variables_streaming(
                 prep.unique,
                 out=out,
                 per_variable_entities=prep.per_variable_entities,
@@ -3964,7 +3964,7 @@ def test_a_party_reading_the_pass_admits_no_flow_for_refuses_and_says_so(
     """The pre-pass forecasts the pass (`source_choice.party_possible`): a debt family
     leading the recall at 0.60 governs it, so the World Bank, an entity, reads as a party. The
     pass admits only the GDP shape recalled at 0.58 and a debt shape at 0.50, which no
-    longer governs, so no flow outranks the subject (`_role_bearing_outranks`). The part
+    longer governs, so no flow outranks the subject (`role_bearing_outranks`). The part
     refuses `entity_role_not_admitted` on the World Bank and says it read it as a party."""
     monkeypatch.setattr(
         config, "SETTINGS", config.settings().model_copy(update={"unknown_score_threshold": 0.65})
@@ -3986,7 +3986,7 @@ def test_a_party_reading_the_pass_admits_no_flow_for_refuses_and_says_so(
         role_stated=True,
     )
     with bound_catalogue(catalogue):
-        outranks = _role_bearing_outranks(admitted)
+        outranks = role_bearing_outranks(admitted)
     refused = dataclasses.replace(
         _refusal("debt service", "entity_role_not_admitted"),
         role_not_admitted_entities=(
@@ -4906,7 +4906,7 @@ def test_a_dropped_phrase_naming_only_a_source_is_applied_by_it(
         dropped_qualifiers=[dropped],
     )
     with bound_catalogue(catalogue):
-        prep = raw_text._prepare_extraction(
+        prep = raw_text.prepare_extraction(
             extraction,
             ExtractionResult(extraction=extraction, qualifiers={}),
             query=query,
@@ -5047,7 +5047,7 @@ def test_a_source_the_read_misses_departs_as_not_applied(
         entities=[ExtractedEntity(text=entity, span=entity) for entity in entities],
     )
     with bound_catalogue(catalogue):
-        prep = raw_text._prepare_extraction(
+        prep = raw_text.prepare_extraction(
             extraction,
             ExtractionResult(extraction=extraction, qualifiers={}),
             query=query,
@@ -5126,7 +5126,7 @@ def test_raw_door_warns_for_a_source_phrase_only_where_its_mention_does_not_appl
         dropped_qualifiers=[dropped] if dropped is not None else [],
     )
     with bound_catalogue(catalogue):
-        prep = raw_text._prepare_extraction(
+        prep = raw_text.prepare_extraction(
             extraction, ExtractionResult(extraction=extraction, qualifiers={}), query=query
         )
     assert bool(prep.qualifier_warnings) is warned
@@ -5546,7 +5546,7 @@ def test_a_no_data_part_warns_on_the_alternate_it_shows():
         },
     )
 
-    assert extraction_prep._shown_specs(region, max_candidates=6) == (alternate,)
+    assert extraction_prep.shown_specs(region, max_candidates=6) == (alternate,)
 
 
 def test_an_organisation_warning_quotes_the_phrase_up_to_the_qualifier_cap(
@@ -5657,7 +5657,7 @@ def _answer_through_raw_door(
         dropped_qualifiers=list(dropped),
     )
     with bound_catalogue(catalogue):
-        prep = raw_text._prepare_extraction(
+        prep = raw_text.prepare_extraction(
             extraction,
             ExtractionResult(extraction=extraction, qualifiers={}),
             query=reading.text,
@@ -5740,7 +5740,7 @@ def _answer_two_parts(
     )
     monkeypatch.setattr(source_choice, "served_datasets", lambda _spec: frozenset({_DAC2A_TABLE}))
     with bound_catalogue(catalogue):
-        prep = raw_text._prepare_extraction(
+        prep = raw_text.prepare_extraction(
             extraction,
             ExtractionResult(extraction=extraction, qualifiers={}),
             query=reading.text,
@@ -6020,7 +6020,7 @@ def test_the_raw_text_door_reads_a_series_code_the_query_writes(
         entities=[ExtractedEntity(text="Kenya", span="Kenya")],
     )
     with bound_catalogue(catalogue):
-        prep = raw_text._prepare_extraction(
+        prep = raw_text.prepare_extraction(
             extraction, ExtractionResult(extraction=extraction, qualifiers={}), query=query
         )
 
@@ -6149,7 +6149,7 @@ def test_a_stretch_departs_only_on_the_part_it_qualifies(catalogue: CatalogueSna
         entities=[ExtractedEntity(text="Kenya", span="Kenya")],
     )
     with bound_catalogue(catalogue):
-        prep = raw_text._prepare_extraction(
+        prep = raw_text.prepare_extraction(
             extraction,
             ExtractionResult(extraction=extraction, qualifiers={}),
             query=reading.text,

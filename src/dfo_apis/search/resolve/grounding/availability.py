@@ -22,7 +22,7 @@ which is no evidence either way, and so does a read of fewer places than the par
 One more read settles no D. Where `max_candidates` cuts the breakdowns of a family with no
 total, the family's members recall did not return are read at the shape's
 `availability_places`, countries alone included, so the cut ranks each breakdown by its
-data in the years asked for (`alternate_plans._breakdown_coverage`). That read
+data in the years asked for (`alternate_plans.breakdown_coverage`). That read
 stamps nothing on the shape, and a part naming no place makes none.
 """
 
@@ -72,7 +72,7 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 type _ShapeGroupKey = tuple[str, str, str, str, str | None, str | None, bool, frozenset[str]]
 
 
-def _shape_group_key(shape: ShapeDraft) -> _ShapeGroupKey:
+def shape_group_key(shape: ShapeDraft) -> _ShapeGroupKey:
     """Return a collision-free key for one derived shape group. Each copy of a shape
     narrowed to another breakdown (`ShapeDraft.omitted_slots`) is a separate group."""
     return (
@@ -123,7 +123,7 @@ def read_menu_availability(
     (`sdmx_max_bytes`). A failed read, a slow or oversized one among
     them, is noted as lost (`degraded_reads.note_degraded_read`) and leaves every shape as
     it was. Derive's read covers fewer places than `places`, so an absence it found settles
-    nothing there (`_subject_has_data`) and D stays unknown. Role-bearing shapes are left as
+    nothing there (`subject_has_data`) and D stays unknown. Role-bearing shapes are left as
     they are: the subject facets this read sees do not have their observations. Derive's
     availability at the named countries (`ShapeDraft.place_available`), which the slot
     defaults read, stays as derive read it."""
@@ -274,7 +274,7 @@ def _in_window(coverage: Mapping[str, ReadingCoverage], window: TimeWindow) -> b
     return any(holds_in(by_place, window) for by_place in coverage.values())
 
 
-def _subject_has_data(
+def subject_has_data(
     shape: ShapeDraft, date_request: DateRequest | None, *, asked: Collection[str]
 ) -> bool | None:
     """D at `asked`, the places the part names, for a subject-only shape: whether a member
@@ -329,7 +329,7 @@ def has_data_where_asked(
         if is_role_bearing(shape):
             read = series if series is not None else series_at_places(state)
             return read(shape, assignment)
-        return _subject_has_data(shape, state.date_request, asked=asked_places(state.place_sets))
+        return subject_has_data(shape, state.date_request, asked=asked_places(state.place_sets))
     if is_role_bearing(shape):
         return None
     return _default_scope_has_data(shape, state.default_presence)

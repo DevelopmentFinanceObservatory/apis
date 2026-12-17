@@ -1,6 +1,6 @@
 """A word a table notes (`DatasetDeclaration.noted_words`) is read on a part answering from
 that table, and the answer states the note as a ``slot_defaulted`` warning
-(`quantity_reads.dataset_noted_words`, `pipeline_phases._stating_noted_words`).
+(`quantity_reads.dataset_noted_words`, `pipeline_phases.stating_noted_words`).
 
 The index and graph are those of `test_recall_reading_families`, with ONE's climate
 finance table noting "aid", "ODA" and "official development assistance", and the CRS the
@@ -63,7 +63,7 @@ from dfo_apis.search.resolve.answer.asked import (
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
-from dfo_apis.search.resolve.parts.sources.wire import _reading_asked
+from dfo_apis.search.resolve.parts.sources.wire import reading_asked
 from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, NotedWord, StatedWord
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
@@ -903,7 +903,7 @@ def test_a_candidates_part_states_a_note_on_the_reading_it_is_true_of(
                 ResubmitCandidate(
                     identity=spec.definition.identity,
                     entity_groups=spec.resolved.entity_groups,
-                    asked=_reading_asked(first, spec),
+                    asked=reading_asked(first, spec),
                 )
                 for spec in first.specs
             ],
@@ -938,7 +938,7 @@ def test_a_definite_answer_states_each_note_once_however_many_specs_serve_it(
     )
     region = dataclasses.replace(region, specs=(region.spec, other.spec))
 
-    stated = pipeline_phases._stating_noted_words(region, cast("ResolveState", None))
+    stated = pipeline_phases.stating_noted_words(region, cast("ResolveState", None))
 
     assert stated.noted_warnings == (note,)
     assert [w for w in stated.warnings if w.code == SLOT_DEFAULTED] == [note]

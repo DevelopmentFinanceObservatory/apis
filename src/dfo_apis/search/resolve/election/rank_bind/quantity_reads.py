@@ -71,7 +71,7 @@ from dfo_apis.search.resolve.places.place_roles import (
     without_unasked_axes,
 )
 from dfo_apis.search.resolve.readings.qualifier_readings import reading_for_shape
-from dfo_apis.search.resolve.records.envelope import _emit_step, now_ms
+from dfo_apis.search.resolve.records.envelope import emit_step, now_ms
 from dfo_apis.search.resolve.records.events import Event, EventSink, FrameEvent
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.runtime.clients.llm_clients import sum_usage
@@ -98,7 +98,7 @@ from dfo_data_tools.indexes.code_index.views.labels import without_property_suff
 logger = logging.getLogger(__name__)
 
 
-def _part_codes(shape: ShapeDraft, index: CodeIndex) -> dict[str, frozenset[str]] | None:
+def part_codes(shape: ShapeDraft, index: CodeIndex) -> dict[str, frozenset[str]] | None:
     """Each constraint property the rows of `shape`'s five-tuple that its part's datasets
     publish include (`part_member_rows`), mapped to their values on it. `None` for a
     shape no candidacy stamped or the index does not include, whose slot keys state its code
@@ -115,7 +115,7 @@ def _part_codes(shape: ShapeDraft, index: CodeIndex) -> dict[str, frozenset[str]
     return {prop: frozenset(values) for prop, values in held.items()}
 
 
-def _rank_key(shape: ShapeDraft) -> tuple[bool, bool, float, int, int, str]:
+def rank_key(shape: ShapeDraft) -> tuple[bool, bool, float, int, int, str]:
     """Order our pool's shapes ahead of the UN System Data Commons', since each resolver
     scores on its scale (`shape.Pool`), then by recall or topic-root rank, breadth,
     country breadth, then ``shape_id``.
@@ -151,23 +151,23 @@ def _country_breadth(shape: ShapeDraft) -> int:
     )
 
 
-def _role_bearing_outranks(eligible_shapes: Sequence[ShapeDraft]) -> bool:
+def role_bearing_outranks(eligible_shapes: Sequence[ShapeDraft]) -> bool:
     """Whether a role-bearing shape among `eligible_shapes` outranks the subject-only ones:
-    the top-ranked shape (`_rank_key`) is role-bearing, or a role-bearing shape's
+    the top-ranked shape (`rank_key`) is role-bearing, or a role-bearing shape's
     measured score clears ``SEARCH_UNKNOWN_SCORE_THRESHOLD``. A role-bearing shape the index includes passes
     the floor whatever its score, so its presence alone says nothing of the query: two
     flows recalled at 0.61 for "GDP of Ethiopia" do not outrank GDP shapes above them. The
     rule is `flow_governance.governs`, which the raw-text door's organisation reading shares."""
     if not eligible_shapes:
         return False
-    top = min(eligible_shapes, key=_rank_key)
+    top = min(eligible_shapes, key=rank_key)
     return any(
         is_role_bearing(s) and governs(top=s is top, score=s.measured_score)
         for s in eligible_shapes
     )
 
 
-async def _read_denominators(state: ResolveState, shapes: list[ShapeDraft]) -> None:
+async def read_denominator_kinds(state: ResolveState, shapes: list[ShapeDraft]) -> None:
     """Read the kind and name of every `StatVar` denominator the shapes divide by into
     ``state.denominator_reads``, in one batch, and have their kinds in
     ``state.denominator_kinds`` when the leg names a form.
@@ -182,11 +182,11 @@ async def _read_denominators(state: ResolveState, shapes: list[ShapeDraft]) -> N
 
     A leg that names no form reads the denominators for the quantity read's list alone, so
     a graph read that fails or omits a dcid (``GraphInfraError``) leaves the reads empty and
-    the list without them (`_quantity_denominators`), and records the error in
+    the list without them (`quantity_denominators`), and records the error in
     ``state.denominator_read_failure``: the request answers as one that named no
     denominator would unless the quantity read states a form or names a denominator, which
     raise it
-    (`_read_quantity_answer`). A leg that names a form needs the kinds to judge its shapes,
+    (`read_quantity_answer`). A leg that names a form needs the kinds to judge its shapes,
     so the failure raises.
     """
     try:
@@ -212,9 +212,9 @@ def _kinds_of(reads: Mapping[str, DenominatorRead]) -> dict[str, DenominatorKind
     return {denominator: read.kind for denominator, read in reads.items()}
 
 
-def _quantity_denominators(state: ResolveState, shapes: Sequence[ShapeDraft]) -> list[GraphRef]:
+def quantity_denominators(state: ResolveState, shapes: Sequence[ShapeDraft]) -> list[GraphRef]:
     """The `StatVar` denominators `shapes` divide by and the graph was read for
-    (`_read_denominators`), in shape order, each under its graph name, else its dcid.
+    (`read_denominator_kinds`), in shape order, each under its graph name, else its dcid.
     The quantity read lists them (`quantity_read.read_stated_quantity`)."""
     reads = state.denominator_reads
     return [
@@ -228,7 +228,7 @@ def _quantity_request(
     state: ResolveState, *, denominators: Sequence[GraphRef], bind_variable: str
 ) -> QuantityRequest:
     """The part's quantity read over `denominators`, with `bind_variable` the phrase the
-    bind call reads (`_bind_variable`)."""
+    bind call reads (`bind_variable`)."""
     return QuantityRequest(
         variable=_quantity_phrase(state),
         denominators=denominators,
@@ -243,11 +243,11 @@ def start_quantity_read(state: ResolveState) -> None:
     """Send the part's Jev quantity read before recall (`FallbackBinder.start_quantity`),
     over no denominators, as the part reads its quantity when its admissible shapes divide
     by none. Every field the request reads is fixed before recall, save the denominators
-    and, for a part whose text is only its publisher code (`_only_code`), the phrase the bind
+    and, for a part whose text is only its publisher code (`only_code`), the phrase the bind
     reads, so such a part sends none. The part's read takes the answer only when its
-    request is equal (`_read_stated_quantity`). A binder with no Jev path sends none."""
+    request is equal (`read_stated_quantity`). A binder with no Jev path sends none."""
     binder = state.binder
-    if isinstance(binder, FallbackBinder) and _only_code(state) is None:
+    if isinstance(binder, FallbackBinder) and only_code(state) is None:
         binder.start_quantity(
             _quantity_request(state, denominators=[], bind_variable=state.variable)
         )
@@ -262,12 +262,12 @@ async def drop_quantity_read(state: ResolveState) -> dict | None:
     return None
 
 
-async def _read_stated_quantity(
-    state: ResolveState, shapes: Sequence[ShapeDraft], *, reads: list[_QuantityRead] | None = None
+async def read_stated_quantity(
+    state: ResolveState, shapes: Sequence[ShapeDraft], *, reads: list[QuantityRead] | None = None
 ) -> RegionResult | None:
     """Read the form and the base the variable phrase states, from its words, over the
     denominators `shapes` divide by (`binders.base.Binder.read_quantity`), and record them
-    (`_read_quantity_answer`). Return a terminal result for a malformed reading.
+    (`read_quantity_answer`). Return a terminal result for a malformed reading.
 
     The read runs after the measure and role rules and before the form rule, so a form
     only the model reads refuses a shape as one a wording pattern names does
@@ -285,9 +285,9 @@ async def _read_stated_quantity(
     as the read itself did."""
     if state.code_pinned:
         return None
-    denominators = _quantity_denominators(state, shapes)
+    denominators = quantity_denominators(state, shapes)
     request = _quantity_request(
-        state, denominators=denominators, bind_variable=_bind_variable(state, shapes)
+        state, denominators=denominators, bind_variable=bind_variable(state, shapes)
     )
     earlier = next((read for read in reads or () if read.request == request), None)
     if earlier is not None:
@@ -302,14 +302,14 @@ async def _read_stated_quantity(
             carry(lost)
         state.var_usage = sum_usage(state.var_usage, usage) if reads else usage
         if reads is not None:
-            reads.append(_QuantityRead(request, quantity, usage, lost))
-    if _read_quantity_answer(state, quantity, denominators, shapes):
+            reads.append(QuantityRead(request, quantity, usage, lost))
+    if read_quantity_answer(state, quantity, denominators, shapes):
         return None
-    await _record_shape_step(state)
+    await record_shape_step(state)
     return state.no_data("variable_not_resolved", llm_usage=state.var_usage)
 
 
-def _entity_spans(state: ResolveState, tokens: Sequence[Token]) -> list[tuple[int, int]]:
+def entity_spans(state: ResolveState, tokens: Sequence[Token]) -> list[tuple[int, int]]:
     """The character ranges of the variable phrase, read as `tokens`, that the part's
     entities name, by their names and the request's words for them
     (`ResolveState.entity_texts`), and by the spans their door roles include
@@ -327,7 +327,7 @@ def _entity_spans(state: ResolveState, tokens: Sequence[Token]) -> list[tuple[in
 
 
 def _quantity_phrase(state: ResolveState) -> str:
-    """The phrase for the quantity read, excluding entity spans (`_entity_spans`)
+    """The phrase for the quantity read, excluding entity spans (`entity_spans`)
     and any role preposition immediately before each span
     (`role_text.ROLE_PREPOSITIONS`), so a place named inside the phrase is never read as a
     base. The preposition goes with its place: "debt service to China" reads as "debt
@@ -337,14 +337,14 @@ def _quantity_phrase(state: ResolveState) -> str:
     tokens = tokenize(variable)
     words: list[str] = []
     at = 0
-    for start, end in sorted(with_role_preposition(_entity_spans(state, tokens), tokens)):
+    for start, end in sorted(with_role_preposition(entity_spans(state, tokens), tokens)):
         words.append(variable[at:start] if start > at else "")
         at = max(at, end)
     words.append(variable[at:])
     return " ".join("".join(words).split())
 
 
-def _named_measure_nouns(
+def named_measure_nouns(
     state: ResolveState, named: Sequence[NamedMeasure]
 ) -> tuple[NamedMeasure, ...]:
     """The names of measure nouns of the code index (`MeasureIndex.nouns`) among `named`,
@@ -353,12 +353,12 @@ def _named_measure_nouns(
     share it: a label, another whole name (`MeasurePartitionLabel.also_called`) or a
     declared acronym of one (`CodeIndex.variable_aliases`, "GNI"), outside every longer
     occurrence of a declared name, so the longest declared name wins its words, and
-    outside the spans the part's belonging to entities (`_entity_spans`) and the base the quantity
+    outside the spans the part's belonging to entities (`entity_spans`) and the base the quantity
     read quoted (`ResolveState.named_denominator`). "GDP" in "health expenditure as a
     share of GDP" names no noun and "health expenditure" does. "GDP growth" names the noun
     "GDP growth" and not "GDP", and "GDP" names its three nouns at once. Admissibility
     judges each shape against them (`admissibility.judge_pinned_parts`)."""
-    owned = _entity_spans(state, tokenize(state.variable))
+    owned = entity_spans(state, tokenize(state.variable))
     if state.named_denominator is not None:
         owned += token_occurrences(
             tokenize(state.variable.replace("-", " ")),
@@ -380,11 +380,11 @@ def _named_measure_nouns(
     return tuple(spans)
 
 
-def _names_base(state: ResolveState, words: str | None, shapes: Sequence[ShapeDraft]) -> bool:
+def names_base(state: ResolveState, words: str | None, shapes: Sequence[ShapeDraft]) -> bool:
     """Whether `words`, the quantity read's quote of the base its denominator names, occur
     in the variable phrase with a word left beyond form wording and function words
-    (`quantity.names_only_form`) once the spans the part's belonging to entities (`_entity_spans`)
-    and the spans occupied by labels of `shapes`' values (`_value_label_spans`) are taken
+    (`quantity.names_only_form`) once the spans the part's belonging to entities (`entity_spans`)
+    and the spans occupied by labels of `shapes`' values (`value_label_spans`) are taken
     out. `shapes` are the shapes the read lists the denominators of. A base the
     model names without quoting the phrase is one the phrase does not name: "maternal
     mortality ratio" names a form, and no base. A quote of form words alone, "ratio" in
@@ -401,8 +401,8 @@ def _names_base(state: ResolveState, words: str | None, shapes: Sequence[ShapeDr
         return False
     tokens = tokenize(state.variable.replace("-", " "))
     owned = [
-        *_entity_spans(state, tokenize(state.variable)),
-        *_value_label_spans(shapes, tokens),
+        *entity_spans(state, tokenize(state.variable)),
+        *value_label_spans(shapes, tokens),
     ]
     return any(
         not names_only_form(
@@ -419,7 +419,7 @@ def _names_base(state: ResolveState, words: str | None, shapes: Sequence[ShapeDr
     )
 
 
-def _value_label_spans(
+def value_label_spans(
     shapes: Sequence[ShapeDraft], tokens: Sequence[Token]
 ) -> list[tuple[int, int]]:
     """The character ranges in the variable phrase (`tokens`, with hyphens as spaces) where
@@ -441,7 +441,7 @@ def _value_label_spans(
     return spans
 
 
-def _read_quantity_answer(
+def read_quantity_answer(
     state: ResolveState,
     quantity: QuantityOutput,
     denominators: list[GraphRef],
@@ -451,7 +451,7 @@ def _read_quantity_answer(
     joined to the requirement when no phrase named one (`quantity.with_stated_form`), and
     the denominator it chose from ``denominators``, the last index meaning "none of these".
     The denominator stands only when the read quotes the phrase's words that name it
-    (`_names_base`, over `shapes`, the shapes whose denominators the list names); otherwise
+    (`names_base`, over `shapes`, the shapes whose denominators the list names); otherwise
     the phrase names no base, whatever the index. A stated rate or share is a division by a
     base, so a quote that names none drops it too: "debt service to private creditors" read
     as a rate on "private creditors", a qualifier, states no form. An unquoted rate or share
@@ -488,7 +488,7 @@ def _read_quantity_answer(
             logger.info(
                 "quantity read set aside under a share_of spanning the variable: %s", set_aside
             )
-    if not _names_base(state, quantity.base_words, shapes):
+    if not names_base(state, quantity.base_words, shapes):
         if index is not None:
             logger.info(
                 "quantity read names denominator_index %d on ungrounded words %r; no base read",
@@ -528,7 +528,7 @@ def _read_quantity_answer(
     return True
 
 
-def _slot_defaults(shapes: Sequence[ShapeDraft], texts: Sequence[str | None]) -> list[SlotDefault]:
+def slot_defaults(shapes: Sequence[ShapeDraft], texts: Sequence[str | None]) -> list[SlotDefault]:
     """The declared defaults for constraint slots on `shapes`: the code index's, then
     each one it declares for a population type among them (`CodeIndex.shape_slot_defaults`).
     A code system declaring several defaults gives the first whose `when_named` word one of
@@ -567,7 +567,7 @@ def _slot_defaults(shapes: Sequence[ShapeDraft], texts: Sequence[str | None]) ->
     return defaults
 
 
-async def _send_frame(state: ResolveState, eligible_shapes: Sequence[ShapeDraft]) -> None:
+async def send_frame(state: ResolveState, eligible_shapes: Sequence[ShapeDraft]) -> None:
     """Send the part's completed frame with the denominators `eligible_shapes` include
     (`FrameEvent`). A part sends it once: with its seated menu, when a source exclusion
     removes a reading and what it leaves seats nothing, or with the empty menu of a part
@@ -585,9 +585,9 @@ async def _send_frame(state: ResolveState, eligible_shapes: Sequence[ShapeDraft]
 
 
 @dataclass(frozen=True)
-class _Offer:
+class Offer:
     """What the phase reads for the readings it offers, kept apart from the part until the
-    menu seats one of them (`_hold_offer`): the completed frame and the shapes whose
+    menu seats one of them (`hold_offer`): the completed frame and the shapes whose
     denominators it is sent with, the query's codes, ties and matched phrases in the offered
     vocabularies, the measure matches, and the default-reading collapse."""
 
@@ -605,7 +605,7 @@ class _Offer:
 
 @dataclass(frozen=True, slots=True)
 class _Narrowed:
-    """The shapes the prune's per-shape chain keeps (`_narrowed`): those the family,
+    """The shapes the prune's per-shape chain keeps (`narrowed_shapes`): those the family,
     party and unasked-axis rules leave, in rank order, and collapsed, with the measure
     matches the collapse read."""
 
@@ -617,8 +617,8 @@ class _Narrowed:
     unread_price_basis: bool
 
 
-def _narrowed(
-    state: ResolveState, eligible_shapes: Sequence[ShapeDraft], query: _QueryQualifiers
+def narrowed_shapes(
+    state: ResolveState, eligible_shapes: Sequence[ShapeDraft], query: QueryQualifiers
 ) -> _Narrowed:
     """`eligible_shapes` narrowed, ranked and collapsed as the prune seats its menu
     (`_read_offer`), reading `query`, the query read in their vocabularies. The step after
@@ -648,7 +648,7 @@ def _narrowed(
     )
     eligible_shapes = without_unasked_axes(state, eligible_shapes, phrases_read)
     measure_axes = get_measure_index().axes
-    measure_query_matches, measure_qualifier_conflict_phrases = _measure_query_matches(
+    measure_query_matches, measure_qualifier_conflict_phrases = kept_measure_query_matches(
         query_qualifier_matches, measure_axes
     )
     # Only free-axis matches steer family election. Basis matches remain reportable only.
@@ -658,7 +658,7 @@ def _narrowed(
     )
 
     # Preserve ranked order: the status rule offers rivals in menu order.
-    ranked_shapes = sorted(eligible_shapes, key=_rank_key)
+    ranked_shapes = sorted(eligible_shapes, key=rank_key)
     # Collapse measure-only variants before seating. Newly freed seats follow the same
     # rank. Shapes the index does not include take the declared price-basis order, the query's
     # named readings first, unless the leg left a price-basis phrase unread.
@@ -691,7 +691,7 @@ def _narrowed(
     )
 
 
-async def _hold_offer(state: ResolveState, offer: _Offer) -> None:
+async def hold_offer(state: ResolveState, offer: Offer) -> None:
     """Write `offer` to the part and send its frame."""
     state.frame = offer.frame
     state.query_qualifier_matches = offer.matches
@@ -702,10 +702,10 @@ async def _hold_offer(state: ResolveState, offer: _Offer) -> None:
     state.unread_price_basis = offer.unread_price_basis
     state.default_reading = offer.default_reading
     state.eligible_shapes = offer.eligible_shapes
-    await _send_frame(state, offer.framed_shapes)
+    await send_frame(state, offer.framed_shapes)
 
 
-def _outside_unit_text(phrases: frozenset[str], unit_text: str | None) -> frozenset[str]:
+def outside_unit_text(phrases: frozenset[str], unit_text: str | None) -> frozenset[str]:
     """Remove entries of `phrases` that occur as whole words in normalised `unit_text`.
 
     The unit request uses those words to identify a price basis ("in real terms")
@@ -718,7 +718,7 @@ def _outside_unit_text(phrases: frozenset[str], unit_text: str | None) -> frozen
     return frozenset(phrase for phrase in phrases if f" {phrase} " not in unit)
 
 
-class _HeldEvents:
+class HeldEvents:
     """The events a first run of `_phase_prune_and_rank` sends before it seats a menu,
     which the part receives once the run stands (`release`) and never when the phase runs
     again (`drop`). A run that seats a menu releases them as it seats it, so its frame
@@ -738,7 +738,7 @@ class _HeldEvents:
         """Send the buffered events and send every later one as it comes."""
         self.state.emit = self.emit
         events, self.events = self.events, []
-        await _send_held(self.emit, events)
+        await send_held(self.emit, events)
 
     def drop(self) -> None:
         """Discard the buffered events and send every later one as it comes."""
@@ -747,9 +747,9 @@ class _HeldEvents:
 
 
 @dataclass(frozen=True, slots=True)
-class _QuantityRead:
+class QuantityRead:
     """A quantity read a run of `_phase_prune_and_rank` made: its request, answer and
-    usage, and the reads it swallowed, in a separate record (`_read_stated_quantity`)."""
+    usage, and the reads it swallowed, in a separate record (`read_stated_quantity`)."""
 
     request: QuantityRequest
     quantity: QuantityOutput
@@ -757,20 +757,20 @@ class _QuantityRead:
     lost: DegradedReads
 
 
-_UNSET = object()
+UNSET = object()
 
 
-async def _send_held(emit: EventSink | None, held: Sequence[Event]) -> None:
+async def send_held(emit: EventSink | None, held: Sequence[Event]) -> None:
     """Send the events buffered during a run of the phase (`_phase_prune_and_rank`)."""
     if emit is not None:
         for event in held:
             await emit(event)
 
 
-async def _record_shape_step(state: ResolveState) -> None:
+async def record_shape_step(state: ResolveState) -> None:
     """Record the shape timing from the start of shape recall and emit the shape step."""
     state.timing["shape"] = now_ms() - state.shape_t0
-    await _emit_step(
+    await emit_step(
         state.emit,
         state.variable_index,
         "shape",
@@ -801,7 +801,7 @@ def _default_reading(
     return DefaultReading(order=price_basis_order(get_measure_index(), named), window=window)
 
 
-def _measure_query_matches(
+def kept_measure_query_matches(
     matches: tuple[QualifierMatch, ...], axes: Sequence[MeasureAxis]
 ) -> tuple[tuple[QualifierMatch, ...], frozenset[str]]:
     """Keep one query-named value per declared measure axis and return refused phrases.
@@ -826,7 +826,7 @@ def _measure_query_matches(
 
 
 @dataclass(frozen=True, slots=True)
-class _QueryQualifiers:
+class QueryQualifiers:
     """The query's qualifier matches and ties, one list per vocabulary, and the normalised
     phrases this region path owns."""
 
@@ -836,7 +836,7 @@ class _QueryQualifiers:
 
 
 def _codes_reader(
-    state: ResolveState, query: _QueryQualifiers
+    state: ResolveState, query: QueryQualifiers
 ) -> Callable[[ShapeDraft], frozenset[str]]:
     """The query phrases each shape's family reads in its codes (`query_phrases_read`),
     in the shape's vocabulary's matches and ties in `query`, each shape read once."""
@@ -892,24 +892,24 @@ def _phrases_reader(
 
 def _stated_words_reader(state: ResolveState) -> Callable[[ShapeDraft], frozenset[str]]:
     """The words of the part each shape's datasets state of the rows it would read
-    (`_dataset_stated_words`), each shape read once."""
+    (`dataset_stated_words`), each shape read once."""
     index = get_index()
     stated: dict[int, frozenset[str]] = {}
 
     def stated_words(shape: ShapeDraft) -> frozenset[str]:
         if id(shape) not in stated:
-            stated[id(shape)] = _dataset_stated_words(shape, index, state)
+            stated[id(shape)] = dataset_stated_words(shape, index, state)
         return stated[id(shape)]
 
     return stated_words
 
 
-def _casefolded_words(text: str) -> frozenset[str]:
+def casefolded_words(text: str) -> frozenset[str]:
     """The casefolded word tokens of `text`."""
     return frozenset(word.text.casefold() for word in word_tokens(text))
 
 
-def _dataset_stated_words(
+def dataset_stated_words(
     shape: ShapeDraft, index: CodeIndex, state: ResolveState | None
 ) -> frozenset[str]:
     """The words of the part that every dataset `shape` answers from states of the rows the
@@ -1038,12 +1038,12 @@ def _holds_value_labelled(shape: ShapeDraft, word: str, index: CodeIndex) -> boo
     counts for nothing here, as in `value_requirements`."""
     labels = shape.value_labels or {}
     return any(
-        index.code_by_dcid(value) is None and word in _casefolded_words(labels.get(value, ""))
+        index.code_by_dcid(value) is None and word in casefolded_words(labels.get(value, ""))
         for _prop, value in shape_constraint_values(shape)
     )
 
 
-def _only_code(state: ResolveState) -> SeriesCodeMembers | None:
+def only_code(state: ResolveState) -> SeriesCodeMembers | None:
     """The part's publisher code (`ResolveState.source_code`) when its variable text writes
     nothing beside the code (`source_code.names_only_code`), else None."""
     code = state.source_code
@@ -1052,7 +1052,7 @@ def _only_code(state: ResolveState) -> SeriesCodeMembers | None:
     return code
 
 
-def _bind_variable(state: ResolveState, shapes: Sequence[ShapeDraft]) -> str:
+def bind_variable(state: ResolveState, shapes: Sequence[ShapeDraft]) -> str:
     """The variable phrase the bind model reads: the part's phrase, or the graph name of its
     publisher code's statistical variables when the code is all the part's variable text writes
     (`ResolveState.source_code`), so the model reads the measure in place of an opaque code.
@@ -1060,7 +1060,7 @@ def _bind_variable(state: ResolveState, shapes: Sequence[ShapeDraft]) -> str:
     code's aggregate: the admissible shapes for the quantity read, which runs before the
     menu is seated, and the seated menu for the bind call. A part none of whose members has
     a name reads its phrase."""
-    code = _only_code(state)
+    code = only_code(state)
     if code is None:
         return state.variable
     named = [

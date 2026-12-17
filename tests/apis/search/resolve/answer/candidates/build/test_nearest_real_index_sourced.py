@@ -10,7 +10,7 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.resolve.answer.candidates.build.nearest_real import _suggest_nearest_real
+from dfo_apis.search.resolve.answer.candidates.build.nearest_real import suggest_nearest_real
 from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests.apis.search.support._builders import bound_place
@@ -106,7 +106,7 @@ _ROLES = {_KEN_DCID: "observationAbout"}
 
 def _run():
     graph = FakeGraph(nodes=_NODES, obs=_OBS, detect={}, resolve={})
-    return _suggest_nearest_real(
+    return suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
         excluded=frozenset(),

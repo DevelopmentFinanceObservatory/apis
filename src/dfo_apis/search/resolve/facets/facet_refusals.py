@@ -11,7 +11,7 @@ before a scoped `no_observations` result. Other no-data gates precede
 `facet_not_available`.
 
 `candidate_facet_refusal` reads the identity facets, `facets.provenance` included.
-Provenance uses `facets.filters._facet_source_dcid`.
+Provenance uses `facets.filters.facet_source_dcid`.
 `pin_admitted` runs the same check for the facet options a spec offers.
 For request-form units, `elected_units` admits only each `StatVar`'s elected
 unit refs. Without that map, `unit_refs.satisfies` tests the request directly, within
@@ -40,7 +40,7 @@ from dfo_apis.search.models.terms.vocab import (
     FacetAxis,
 )
 from dfo_apis.search.render.observations import facet_value_label
-from dfo_apis.search.resolve.facets.filters import _facet_source_dcid, binding_admits_value
+from dfo_apis.search.resolve.facets.filters import binding_admits_value, facet_source_dcid
 from dfo_apis.search.resolve.records.facet_probe import NO_PINS, FacetPins, facet_pins
 from dfo_apis.search.resolve.records.refs import provenance_labels
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -65,10 +65,10 @@ facet_satisfies_bindings below)."""
 
 def _axis_value(axis: str, facet: Facet) -> str | None:
     """`facet`'s value on `axis`. On the provenance axis it is the id of the declared dataset
-    the facet's provenance is a member of (`_facet_source_dcid`), stamped or not, so a
+    the facet's provenance is a member of (`facet_source_dcid`), stamped or not, so a
     refusal's alternatives offer the dataset's id."""
     if axis == "provenance":
-        return _facet_source_dcid(facet)
+        return facet_source_dcid(facet)
     return facet.measurement_method if axis == "measurementMethod" else facet.unit
 
 
@@ -116,7 +116,7 @@ def _national_currency_admits(facet: Facet) -> bool:
     amounts in a currency (`dfo_data_tools.materialise.facets.candidates.nominal_currency`), the only units the
     answer's per-place rule serves (`facets.currency_native_matches`), so a constant-price
     unit is excluded. A caller that knows each facet's place narrows it to that place's
-    currency first (`option_coverage._observed_facets`, `options.surface._in_national_currency`),
+    currency first (`option_coverage.observed_facets`, `options.surface._in_national_currency`),
     so a facet in another currency serves no menu value."""
     return nominal_currency(facet.unit) is not None
 
@@ -263,7 +263,7 @@ def pin_admitted(
     The value replaces any existing pin on `axis`. `_failing_axes` is the check
     `_facet_refusal_from_candidates` refuses on, so over the same candidates that refusal
     rejects the combined pin exactly when this is false and any candidate exists.
-    `option_coverage._facet_options` offers a value only when this condition is true."""
+    `option_coverage.facet_options` offers a value only when this condition is true."""
     candidate = (
         IdentityFacetValueAbsent(ref=None) if value is None else IdentityBindingValue(ref=value)
     )

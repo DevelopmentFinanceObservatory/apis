@@ -19,7 +19,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueAbsent,
 )
 from dfo_apis.search.resolve.facets.filters import FacetAdmission
-from dfo_apis.search.resolve.grounding.resubmit_request import _facet_filter_from_bindings
+from dfo_apis.search.resolve.grounding.resubmit_request import facet_filter_from_bindings
 from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
 from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage
 from dfo_apis.search.retrieval.plans.facet_election import merge_role_candidates
@@ -73,7 +73,7 @@ def _role_index() -> dict[str, list[RoleFacetCandidate]]:
 
 def _served_facet_after(bindings, candidates: list[RoleFacetCandidate]) -> str | None:
     """The facet a bulk plan over `candidates` serves once the posted `bindings` narrow it
-    (`resubmit_request._facet_filter_from_bindings`, `facets.FacetAdmission`)."""
+    (`resubmit_request.facet_filter_from_bindings`, `facets.FacetAdmission`)."""
     merged = merge_role_candidates({"sv_a": candidates}, ["sv_a"])
     plan = BulkPlan(
         members=("sv_a",),
@@ -82,7 +82,7 @@ def _served_facet_after(bindings, candidates: list[RoleFacetCandidate]) -> str |
         candidates=merged,
         declared=NO_DECLARED_POLICIES,
     )
-    facet_filter = _facet_filter_from_bindings(FakeGraph(), [], bindings, deadline=None)
+    facet_filter = facet_filter_from_bindings(FakeGraph(), [], bindings, deadline=None)
     return plan.narrowed(FacetAdmission(axes=facet_filter).admits).facet_id
 
 

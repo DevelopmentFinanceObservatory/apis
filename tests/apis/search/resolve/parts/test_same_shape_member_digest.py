@@ -3,7 +3,7 @@ family digest a merged Spec states.
 
 Fixtures distinguish admitted members from StatVars confirmed at probe entities. No graph or LLM
 calls are made. The fixture members sit outside the code index, so a merged Spec states what its
-parts' walk settled (`merged_parts._merged_walked`) when the merged identity is the one that walk
+parts' walk settled (`merged_parts.merged_walked`) when the merged identity is the one that walk
 resolves, and nothing otherwise.
 """
 

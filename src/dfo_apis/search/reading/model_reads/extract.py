@@ -3,7 +3,7 @@
 Memoising clients reuse identical requests. The prompt treats query text as data
 and includes the current year, so the model can tell a past year from a future one;
 code resolves relative spans and forecast years against that year after the call.
-`[[YEAR]]` in `_EXTRACTION_SYSTEM_PROMPT` is substituted at call time.
+`[[YEAR]]` in `EXTRACTION_SYSTEM_PROMPT` is substituted at call time.
 """
 
 from __future__ import annotations
@@ -178,7 +178,7 @@ class Extraction(BaseModel):
 # System prompt
 # ---------------------------------------------------------------------------
 
-_EXTRACTION_SYSTEM_PROMPT: str = """\
+EXTRACTION_SYSTEM_PROMPT: str = """\
 You are a structured-data extraction assistant for a statistical data search engine.
 Given a natural-language query, populate the provided schema and return ONLY the JSON
 object — no preamble, no commentary, no markdown fences. Each field's description in
@@ -322,12 +322,12 @@ Example — "What climate data do you have?":
 
 # Enters every extraction-store key, so an edit to the prompt or the schema reads afresh.
 # The template hash is stable across years. The store key adds the year.
-EXTRACT_VERSION = extract_version(_EXTRACTION_SYSTEM_PROMPT, Extraction)
+EXTRACT_VERSION = extract_version(EXTRACTION_SYSTEM_PROMPT, Extraction)
 
 
 def _extraction_system(year: int) -> str:
     """The extraction system prompt sent in `year`: the template with `[[YEAR]]` filled."""
-    return _EXTRACTION_SYSTEM_PROMPT.replace("[[YEAR]]", str(year))
+    return EXTRACTION_SYSTEM_PROMPT.replace("[[YEAR]]", str(year))
 
 
 def _entities_on_admitted_measures(

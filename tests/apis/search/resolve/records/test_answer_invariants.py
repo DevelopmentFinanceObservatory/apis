@@ -1234,7 +1234,7 @@ _FIXTURES = Path(__file__).parents[4] / "fixtures"
 _BASE_PATH = _FIXTURES / "answer_invariants_requests_c669cc874.json"
 _BRANCH_PATH = _FIXTURES / "answer_invariants_requests_uncompared.json"
 DOOR_KEYS = {FIRST: "first", PINNED: "pinned", RESUBMIT: "resubmit", WINDOWED: "windowed"}
-_GROUND_PHASES = {FIRST: "_ground_elected_answer", WINDOWED: "_phase_ground_build"}
+_GROUND_PHASES = {FIRST: "ground_elected_answer", WINDOWED: "_phase_ground_build"}
 _UNIT_DECISION_CLIENT = "materialise_graph."
 _PAIR_READ = "materialise_sdmx.GET"
 _UNIT_PLAN_READ = "materialise_graph.node_arcs_many"
@@ -1531,14 +1531,14 @@ def i9_latency(run: Doors) -> list[str]:
 
     A door whose nearest-real relaxations walk their members may exceed its bound by those
     walks' reads and by the serial steps of the deepest walk alone, since the walks run side
-    by side (`nearest_real._walked_relaxations`).
+    by side (`nearest_real.walked_relaxations`).
 
     A door whose alternates or re-election siblings walk their members may exceed its bound
     by those walks' reads, and by no serial step: the walks start beside the elected
-    shape's (`alternate_plans._start_alternate_walks`).
+    shape's (`alternate_plans.start_alternate_walks`).
 
     A door may exceed its bound by the reads its Specs' facet options make
-    (`option_coverage._maybe_build_facet_options`), built for every Spec whose coverage is
+    (`option_coverage.maybe_build_facet_options`), built for every Spec whose coverage is
     not streamed, and by the serial steps of its deepest build.
 
     A first or windowed door answering that its window holds no point makes no request

@@ -53,7 +53,7 @@ from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.resolve.answer.asked import QuestionInputs
 from dfo_apis.search.resolve.election.source_choice import scope_records
 from dfo_apis.search.resolve.facets.scope_decision import carries_withheld, stated_scope_warnings
-from dfo_apis.search.resolve.parts.asked_form import _asked_row, _asked_words
+from dfo_apis.search.resolve.parts.asked_form import asked_row, asked_words
 from dfo_apis.search.resolve.parts.assemble import (
     build_candidates_part,
     build_definite_part,
@@ -208,11 +208,11 @@ def _entity_refs(region: RegionResult, restatement: ParsedPart | None) -> list[E
 
 def _asked_restatement(region: RegionResult, asked: Mapping[str, str]) -> ParsedPart | None:
     """The region's restatement with each ambiguous row as the parsed door reads it back
-    (`_asked_row`, from the region's `_asked_words`), so posting it back asks the same
+    (`asked_row`, from the region's `_asked_words`), so posting it back asks the same
     choice."""
     if region.restatement is None or not asked:
         return region.restatement
-    entities = [_asked_row(entity, asked) for entity in region.restatement.entities or ()]
+    entities = [asked_row(entity, asked) for entity in region.restatement.entities or ()]
     return region.restatement.model_copy(update={"entities": entities})
 
 
@@ -339,7 +339,7 @@ def _ambiguous_source_groups(region: RegionResult) -> list[AmbiguousSourceGroup]
     ]
 
 
-def _unbound_terms(
+def unbound_terms(
     region: RegionResult,
 ) -> tuple[list[ResolvedQualifier] | None, list[ResolvedQualifier] | None, ScopeSources | None]:
     """The category terms, the unbound sources and the source scope a no-data `region`
@@ -409,7 +409,7 @@ def _entity_options(
     as the identity. For a member-by-member request, use a registered name that
     resolves to the group alone, without a dcid. Skip the option if no such name
     exists. Every other ambiguous row posts as the
-    parsed door reads it back to the same outcome (`_asked_row`, from `asked`, the region's
+    parsed door reads it back to the same outcome (`asked_row`, from `asked`, the region's
     `_asked_words`), so it asks its choice again and "aid from Congo to Congo" settles one
     end per option, whether its ends include one name or two. The option's mentions quote the asked words. Each option names its
     group's index in `region.ambiguous_entities` (`NoDataOption.entity_choice`), since two
@@ -430,7 +430,7 @@ def _entity_options(
             )
         return entity.model_copy(update={"name": None, "dcid": candidate.dcid})
 
-    base = [_asked_row(pinned(entity), asked) for entity in part.entities or ()]
+    base = [asked_row(pinned(entity), asked) for entity in part.entities or ()]
     options: list[NoDataOption | None] = []
     for i, group in enumerate(region.ambiguous_entities):
         for candidate in group.candidates:
@@ -594,7 +594,7 @@ def _options(region: RegionResult, *, asked: Mapping[str, str]) -> list[NoDataOp
     return [option for option in built if option is not None]
 
 
-def _build_part(
+def build_part(
     region: RegionResult,
     *,
     representative: RegionResult,
@@ -852,13 +852,13 @@ def _status_part(
         "a no_data region must carry a real reason code; a falsy no_data_reason "
         "here is an assembly bug, not a case to default around"
     )
-    asked = _asked_words(region)
+    asked = asked_words(region)
     entity_terms, ambiguous_candidates = _no_data_entity_terms(region, asked)
     if region.no_data_reason in ("source_ambiguous", "source_code_ambiguous"):
         ambiguous_candidates = [
             c.label for group in region.ambiguous_sources for c in group.candidates
         ] or None
-    qualifier_terms, unbound_sources, scope = _unbound_terms(region)
+    qualifier_terms, unbound_sources, scope = unbound_terms(region)
     restatement = _asked_restatement(region, asked)
     return build_no_data_part(
         region.no_data_reason,
@@ -949,7 +949,7 @@ def assemble_region(
         all_extra_warnings, key=lambda w: (w.code, w.severity, w.message)
     )
     echo = echo if echo is not None else make_query_echo(query, extract_skipped=False)
-    part = _build_part(
+    part = build_part(
         region,
         representative=region,
         folded=False,
@@ -1009,7 +1009,7 @@ def combine_regions(
     merged region's scope, which every part it folds states. A merge of composite answers
     answers the composite over its merged identity, and composite answers stay apart without
     ``preview_reads``. When members embed previews, fetch a preview for the merged region through ``preview_reads``, the request's clients, in the calling thread
-    (`same_shape._read_merged_previews`), so the caller runs this function off the event
+    (`same_shape.read_merged_previews`), so the caller runs this function off the event
     loop. It performs no task operations.
 
     ``llm_usage`` is summed by the caller. A supplied ``echo`` is used
@@ -1089,7 +1089,7 @@ def combine_collapsed(
 
     ordered = sorted(regions, key=lambda r: r.earliest_index)
     parts = [
-        _build_part(
+        build_part(
             r,
             representative=representative_by_index.get(r.earliest_index, r),
             folded=r.earliest_index in folded_indices,

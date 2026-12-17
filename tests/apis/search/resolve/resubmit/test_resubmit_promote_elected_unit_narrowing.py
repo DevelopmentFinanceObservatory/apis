@@ -360,13 +360,13 @@ def _grounding_warns() -> Iterator[None]:
 
     The fixture's entity must stay labelled because the resubmit refuses an unlabelled ref
     before grounding, so the warning is appended to the real grounding result."""
-    real = promote_ground._ground_answer
+    real = promote_ground.ground_answer
 
     def _ground_answer(*args, **kwargs):
         *rest, warnings, labels = real(*args, **kwargs)
         return (*rest, [*warnings, _GROUND_WARNING], labels)
 
-    with patch.object(promote_ground, "_ground_answer", _ground_answer):
+    with patch.object(promote_ground, "ground_answer", _ground_answer):
         yield
 
 
@@ -383,13 +383,13 @@ def _obs_entities_warns() -> Iterator[None]:
 
     The real role-to-entity map is kept, so only the warning is added, as for an unplaced
     role."""
-    real = promote_ground._observation_entities
+    real = promote_ground.observation_entities
 
     def _observation_entities(*args, **kwargs):
         entities, _ = real(*args, **kwargs)
         return entities, _OBS_ENTITIES_WARNING
 
-    with patch.object(promote_ground, "_observation_entities", _observation_entities):
+    with patch.object(promote_ground, "observation_entities", _observation_entities):
         yield
 
 
@@ -425,13 +425,13 @@ def test_a_dollar_request_serves_the_dollar_member_and_leaves_the_euro_one():
     which holds only euros, is unserved: it has no elected unit and no series, and the part
     names it as left out of SourceA's provenance, on the set binding naming the members."""
     captured: list[object] = []
-    real_build_observations = preview_dispatch._build_observations
+    real_build_observations = preview_dispatch.build_observations
 
     def _spy(*args, **kwargs):
         captured.append(kwargs.get("elected"))
         return real_build_observations(*args, **kwargs)
 
-    with patch.object(preview_dispatch, "_build_observations", _spy):
+    with patch.object(preview_dispatch, "build_observations", _spy):
         region = _run()
 
     assert region.status == "definite", f"expected definite, got {region.status!r}"
@@ -614,13 +614,13 @@ def test_a_null_method_pin_decides_the_unit_among_the_facets_with_no_method():
         ),
     )
     captured: list[object] = []
-    real_build_observations = preview_dispatch._build_observations
+    real_build_observations = preview_dispatch.build_observations
 
     def _spy(*args, **kwargs):
         captured.append(kwargs.get("elected"))
         return real_build_observations(*args, **kwargs)
 
-    with patch.object(preview_dispatch, "_build_observations", _spy):
+    with patch.object(preview_dispatch, "build_observations", _spy):
         region = resolve_spec_resubmit(
             inp=inp,
             graph=graph,
@@ -729,14 +729,14 @@ def test_statvar_whose_conversion_fails_refuses_rate_coverage_gap(include_observ
 def test_the_resubmit_gate_fetches_nothing(include_observations, fetches):
     """The bound-unit gate decides from the narrowed plan, so a resubmit fetches the preview
     once when it is requested and not at all otherwise."""
-    real = preview_dispatch._build_observations
+    real = preview_dispatch.build_observations
     calls: list[object] = []
 
     def _spy(*args, **kwargs):
         calls.append(args)
         return real(*args, **kwargs)
 
-    with patch.object(preview_dispatch, "_build_observations", _spy):
+    with patch.object(preview_dispatch, "build_observations", _spy):
         region = _run(include_observations=include_observations)
 
     assert region.status == "definite", f"expected definite, got {region.status!r}"
@@ -758,7 +758,7 @@ def test_an_oversized_preview_answers_definite_with_the_preview_omitted(search_s
 
 # A fresh request refuses at the bound-unit gate with its accumulated warnings, ground warnings
 # included and unstamped because the refusal holds no Spec (`phase_answer.py`'s
-# `_gather_definite_coverage`). For this fixture that is exactly the ground warning.
+# `gather_definite_coverage`). For this fixture that is exactly the ground warning.
 _FRESH_REFUSAL_WARNINGS = (_GROUND_WARNING,)
 
 

@@ -83,7 +83,7 @@ if TYPE_CHECKING:
 _SUBJECT_ROLE: Final = "observationAbout"
 
 
-def _facet_source_dcid(facet: Facet) -> str | None:
+def facet_source_dcid(facet: Facet) -> str | None:
     """The facet's value on the provenance axis (`citable_source_ids`), which is the id of the
     declared dataset its provenance is a member of, or None when it declares no provenance."""
     dcids = citable_source_ids([facet])
@@ -143,7 +143,7 @@ def candidate_facet_refs(candidate: _AxisFacetCandidate) -> dict[str, str]:
     return result
 
 
-def _bulk_candidate_facet_map(
+def bulk_candidate_facet_map(
     candidate: _AxisFacetCandidate, labels: Mapping[str, str]
 ) -> dict[str, SeriesFacetRef]:
     """Build the sparse facet map of `candidate`'s axis refs (`candidate_facet_refs`). The
@@ -153,7 +153,7 @@ def _bulk_candidate_facet_map(
     return series_facet_map(candidate_facet_refs(candidate), labels)
 
 
-def _resolved_facets(
+def resolved_facets(
     series_facet_maps: Sequence[Mapping[str, SeriesFacetRef]],
     bound_axes: Mapping[str, FacetBasis],
     *,
@@ -171,7 +171,7 @@ def _resolved_facets(
 
     Use `bound_axes` for each axis's basis, defaulting to `fallback`. Copy `request_basis`
     only to the unit axis, and use `currency_of` for a shared unit's ISO 4217 code. On
-    that axis, `unit_prices` supplies `prices` and `stated_prices` from `_facet_prices`.
+    that axis, `unit_prices` supplies `prices` and `stated_prices` from `facet_prices`.
     Return keys in `FacetAxis` order.
     """
     result: dict[str, ResolvedFacet] = {}
@@ -227,7 +227,7 @@ type FacetPrices = tuple[list[PricesKind] | None, list[PricesKind] | None]
 """A unit facet's `prices` and `stated_prices`."""
 
 
-def _facet_prices(
+def facet_prices(
     served: Sequence[tuple[str | None, str | None]],
     *,
     prices_of: Callable[[str, str | None], UnitPrices | Literal["unread"] | None] | None,
@@ -358,17 +358,17 @@ def answer_facets(
     qualifier: str | None = None,
     member_facts: Mapping[str, MemberFacts] | None = None,
 ) -> dict[str, ResolvedFacet]:
-    """Build `Spec.resolved.facets` from the served plan (`_resolved_facets`) on first
+    """Build `Spec.resolved.facets` from the served plan (`resolved_facets`) on first
     answers and resubmits, independently of preview dispatch.
 
     For a converting `unit_request`, report the target `currency_unit_ref`, or omit the
     unit for a role currency. Use the grounding batch `labels` (`answer_facet_dcids`),
-    preferring origin catalogue metadata for provenance (`_bulk_candidate_facet_map`).
+    preferring origin catalogue metadata for provenance (`bulk_candidate_facet_map`).
     If the batch lacks the target currency's label, use its display name (`_currency_label`).
     Use `currency_of` for a shared unit's ISO 4217 code. If all groups serve an axis's
     declared default and `bound_axes` omits it, use `declared_default` as its basis.
 
-    `_facet_prices` uses the request's prices for conversions, or `prices_of` for each
+    `facet_prices` uses the request's prices for conversions, or `prices_of` for each
     served unit and variable's `measurementQualifier`. Read the qualifier from member
     facts, then the code index, then the shape (`_member_qualifier`). Without `prices_of`
     and without a conversion request, leave price bases unstated."""
@@ -377,7 +377,7 @@ def answer_facets(
     bound_axes = {**_declared_bases(plan, facets), **bound_axes}
     maps: list[dict[str, SeriesFacetRef]] = []
     for facet in facets:
-        facet_map = _bulk_candidate_facet_map(facet, labels)
+        facet_map = bulk_candidate_facet_map(facet, labels)
         if unit_request is not None:
             facet_map.pop("unit", None)
             if converted is not None:
@@ -385,12 +385,12 @@ def answer_facets(
                     ref=converted, label=_currency_label(converted, labels)
                 )
         maps.append(facet_map)
-    return _resolved_facets(
+    return resolved_facets(
         maps,
         bound_axes,
         request_basis=request_basis,
         currency_of=currency_of,
-        unit_prices=_facet_prices(
+        unit_prices=facet_prices(
             _served_units(plan, qualifier=qualifier, member_facts=member_facts),
             prices_of=prices_of,
             requested=unit_request.prices if unit_request is not None else None,
@@ -488,7 +488,7 @@ def in_currency(facet: _AxisFacetCandidate, currency: str) -> bool:
 @dataclass(frozen=True, slots=True)
 class CurrencyHold:
     """A `UnitHold` implementation that limits `stat_vars` to facets reporting a twin
-    cluster's `currency` while reading the part (`phase_place_materialise._cluster_hold`)."""
+    cluster's `currency` while reading the part (`phase_place_materialise.cluster_hold`)."""
 
     currency: str
     stat_vars: frozenset[str]
@@ -683,7 +683,7 @@ def cited_facets(plan: ReadPlan | None) -> list[Facet]:
     """The facets an answer cites: the ones its read plan serves (`read_plan.facets_served`).
 
     Grounding names the sentence's source and `trace.resolved_sources` from them
-    (`grounding._ground_answer`), and coverage counts its sources from the same list. A
+    (`grounding.ground_answer`), and coverage counts its sources from the same list. A
     provenance with data only outside the years read, or one the plan did not elect, is
     absent from all three, on a first answer and on a resubmit alike. An answer with no
     plan reads no facet and cites none."""

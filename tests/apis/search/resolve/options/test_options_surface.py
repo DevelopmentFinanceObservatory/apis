@@ -1249,13 +1249,13 @@ def _directional_response(
 
 class TestDirectionalOptions:
     def test_places_the_un_refused_during_the_read_are_reported(self, monkeypatch):
-        build_set = surface._directional_options_set
+        build_set = surface.directional_options_set
 
         def refusing(*args, **kwargs):
             note_un_blocked_places(["country/XYZ"])
             return build_set(*args, **kwargs)
 
-        monkeypatch.setattr(surface, "_directional_options_set", refusing)
+        monkeypatch.setattr(surface, "directional_options_set", refusing)
         rows = _directional_coverage_rows(role="destination", members=["country/KEN"])
         _target, resp, _sdmx = _directional_response(
             role="destination", monkeypatch=monkeypatch, rows=rows
@@ -1267,7 +1267,7 @@ class TestDirectionalOptions:
     def test_a_failed_un_read_is_named_without_a_label_read(self, monkeypatch):
         """The door holds no member names, so the warning names the failed variable `""`
         with no read of the deployment that just failed."""
-        build_set = surface._directional_options_set
+        build_set = surface.directional_options_set
 
         def failing(*args, **kwargs):
             record = un_unavailability_record()
@@ -1277,7 +1277,7 @@ class TestDirectionalOptions:
             )
             return build_set(*args, **kwargs)
 
-        monkeypatch.setattr(surface, "_directional_options_set", failing)
+        monkeypatch.setattr(surface, "directional_options_set", failing)
         rows = _directional_coverage_rows(role="destination", members=["country/KEN"])
         _target, resp, _sdmx = _directional_response(
             role="destination", monkeypatch=monkeypatch, rows=rows
@@ -1707,7 +1707,7 @@ def test_place_options_read_the_variables_whole_breadth_once_by_the_request_dead
             return {dcid: dcid for dcid in dcids}
 
     with bound_variable_breadth(failing_reader, refuse_unread=False):
-        options = surface._build_observation_about_options(
+        options = surface.build_observation_about_options(
             _Labels(),
             places,
             include_coverage=True,

@@ -31,7 +31,7 @@ from dfo_apis.search.runtime.budgets.concurrency import (
     scoped_concurrency,
 )
 from dfo_apis.search.service.core import resolve_events
-from dfo_apis.search.service.fanout import _FanOutResult, _run_variables_streaming
+from dfo_apis.search.service.fanout import FanOutResult, run_variables_streaming
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from tests.apis.search.support._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -120,10 +120,10 @@ def test_run_variables_streaming_use_semaphore_without_a_scope_raises():
         admission = Admission(graph=graph)
         sdmx = FakeSdmxClient(observations={}, availability={})
         llm = FakeLLM(responses={})
-        out = _FanOutResult()
+        out = FanOutResult()
 
         with pytest.raises(MissingConcurrencyScope):
-            async for _ev in _run_variables_streaming(
+            async for _ev in run_variables_streaming(
                 ["v0", "v1"],
                 entities=[],
                 date_request=None,
@@ -157,10 +157,10 @@ def test_scoped_concurrency_lets_the_same_call_succeed():
         admission = Admission(graph=graph)
         sdmx = FakeSdmxClient(observations={}, availability={})
         llm = FakeLLM(responses={})
-        out = _FanOutResult()
+        out = FanOutResult()
 
         async with scoped_concurrency():
-            async for _ev in _run_variables_streaming(
+            async for _ev in run_variables_streaming(
                 ["v0", "v1"],
                 entities=[],
                 date_request=None,

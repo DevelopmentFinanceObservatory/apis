@@ -572,7 +572,7 @@ def test_graph_value_grounding_text_changes_the_layer2_key() -> None:
 def test_unsupported_qualifier_phrase_alone_changes_layer2_key() -> None:
     """ "non-concessional" in the raw query is a word the flow type declares it has no
     vocabulary for (`CodeSystemDeclaration.no_vocabulary_terms`) that
-    `_resolve_query_qualifiers` reads from `query_text` and turns into a
+    `resolve_query_qualifiers` reads from `query_text` and turns into a
     `no_vocabulary` disposition, refusing the whole answer via
     `qualifier_not_bound`. Same Extraction, the phrase present on one side
     and absent on the other, must be a different key."""

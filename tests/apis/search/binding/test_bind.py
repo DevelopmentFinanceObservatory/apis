@@ -40,11 +40,11 @@ from dfo_apis.search.reading.matches.quantity import (
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
-from dfo_apis.search.resolve.election.rank_bind.house_moves import _stray_requirements
+from dfo_apis.search.resolve.election.rank_bind.house_moves import stray_requirements
 from dfo_apis.search.resolve.election.requirements import judge
 from dfo_apis.search.resolve.places.place_set import PlaceNode, PlaceSet
 from dfo_apis.search.resolve.readings import value_labels
-from dfo_apis.search.resolve.readings.value_labels import _worded_values, named_values
+from dfo_apis.search.resolve.readings.value_labels import named_values, worded_values
 from dfo_apis.search.runtime.errors import LLMOutputRefused
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -838,7 +838,7 @@ def test_a_stray_value_named_outside_the_variable_refuses(query_text, dropped):
 def test_a_stray_value_is_met_by_an_answer_that_binds_it(monkeypatch, phrase, source):
     """A value the bind drafted on a slot the elected shape lacks and the words name, by
     its label or by a synonym the measure index holds for it, is judged as a value the
-    request names (`_stray_requirements`): the elected population answer leaves "Female"
+    request names (`stray_requirements`): the elected population answer leaves "Female"
     unmet, and an answer by sex that binds it meets it."""
     measure_index = value_labels.get_measure_index()
     female = MeasureValueRow(
@@ -869,7 +869,7 @@ def test_a_stray_value_is_met_by_an_answer_that_binds_it(monkeypatch, phrase, so
     setattr(state, source, (phrase,) if source == "dropped_qualifier_phrases" else phrase)
     stray = [_value("gender", "Female")]
 
-    requirements = _run(_stray_requirements(state, stray))
+    requirements = _run(stray_requirements(state, stray))
     judgement = judge(requirements, [(population, []), (by_sex, stray)])
 
     assert [t.text for t in judgement.terms(0)] == ["Female"]
@@ -928,7 +928,7 @@ def test_a_value_name_cannot_span_request_text_sources():
 def test_a_value_name_inside_a_place_is_the_places_word(variable, query_text, places, worded):
     """ "Unspecified" names CRS purpose 998, but inside "developing countries unspecified",
     the place the part names, it is the place's word and names no value
-    (`value_labels._worded_values`), also where extraction kept the whole query as the
+    (`value_labels.worded_values`), also where extraction kept the whole query as the
     variable."""
     state = SimpleNamespace(
         admitted_qualifiers=(),
@@ -942,7 +942,7 @@ def test_a_value_name_inside_a_place_is_the_places_word(variable, query_text, pl
     )
 
     assert (
-        _worded_values(
+        worded_values(
             state, "crsPurpose", ["CRSPurposeCode998"], {"CRSPurposeCode998": "unspecified"}
         )
         == worded

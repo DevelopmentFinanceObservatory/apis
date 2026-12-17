@@ -2,7 +2,7 @@
 electing it mints.
 
 `assert_alternates_replay` runs a question once and, for each alternate it offers that
-settles the reply on its own shape (`alternate_plans._walk_plan`: neither a
+settles the reply on its own shape (`alternate_plans.walk_plan`: neither a
 registry twin, a breakdown of the elected shape nor a direction rival), runs it again with
 the same reply, its election switched to the alternate's capped-shape index
 (`bind.ground_bind_output`) and the part kept to the one shape it elects
@@ -177,12 +177,12 @@ def observed(
     run = _Run()
     materialised: dict[int, Any] = {}
     with monkeypatch.context() as patch:
-        elect = vetted_reply._elect
+        elect = vetted_reply.elect
 
         def recording_elect(state: ResolveState) -> None:
             elect(state)
             # A stand-in is elected afresh on a fork of the part, which elects again
-            # (`phase_place_materialise._replayed_election`), and adopted onto the part, so
+            # (`phase_place_materialise.replayed_election`), and adopted onto the part, so
             # the part's own first election is the one recorded.
             if run.state is not None:
                 return
@@ -191,9 +191,9 @@ def observed(
             if chosen is not None and single_shape:
                 state.force_single_shape_path = True
 
-        patch.setattr(phase_election, "_elect", recording_elect)
+        patch.setattr(phase_election, "elect", recording_elect)
 
-        admission = alternate_plans._plan_admission
+        admission = alternate_plans.plan_admission
 
         def recording_admission(state: ResolveState) -> Any:
             plan = admission(state)
@@ -203,17 +203,17 @@ def observed(
                     run.dropped[index] = planned.reason
             return plan
 
-        patch.setattr(phase_place_materialise, "_plan_admission", recording_admission)
-        patch.setattr(place_bindings, "_plan_admission", recording_admission)
+        patch.setattr(phase_place_materialise, "plan_admission", recording_admission)
+        patch.setattr(place_bindings, "plan_admission", recording_admission)
 
-        materialise = candidate_admission._materialise_candidates
+        materialise = candidate_admission.materialise_candidates
 
         async def recording_materialise(state: ResolveState, *args: Any, **kwargs: Any) -> Any:
             read = await materialise(state, *args, **kwargs)
             materialised.update(read[0])
             return read
 
-        patch.setattr(candidate_admission, "_materialise_candidates", recording_materialise)
+        patch.setattr(candidate_admission, "materialise_candidates", recording_materialise)
 
         ground = candidate_collapse.ground_candidates
 

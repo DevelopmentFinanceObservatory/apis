@@ -42,7 +42,7 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.resolve.records.envelope import make_diagnostics, make_query_echo
 from dfo_apis.search.resolve.records.events import ResponseEvent
 from dfo_apis.search.service.core import ResolveRecord, resolve_line
-from dfo_apis.search.service.surface.app import _event_source, _served_code
+from dfo_apis.search.service.surface.app import event_source, served_code
 from dfo_apis.search.service.traces import resolve_trace
 from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
 from dfo_data_tools.platform.wire.caller import (
@@ -81,7 +81,7 @@ _RESUBMIT = ResolveRequest(
 
 def _drain() -> None:
     """Wait for every trace queued so far, since the worker runs them in order."""
-    resolve_trace._EXECUTOR.submit(lambda: None).result(timeout=10)
+    resolve_trace.EXECUTOR.submit(lambda: None).result(timeout=10)
 
 
 def _tracing_to(monkeypatch, exporter: SpanExporter) -> Langfuse:
@@ -89,7 +89,7 @@ def _tracing_to(monkeypatch, exporter: SpanExporter) -> Langfuse:
     its own."""
     for name, value in _ON.items():
         monkeypatch.setenv(name, value)
-    results = resolve_trace._ExportResults(exporter)
+    results = resolve_trace.ExportResults(exporter)
     # The SDK keeps one resource manager per public key, so each client gets its own key.
     client = Langfuse(
         public_key=f"pk-{uuid.uuid4().hex}",
@@ -97,7 +97,9 @@ def _tracing_to(monkeypatch, exporter: SpanExporter) -> Langfuse:
         tracer_provider=TracerProvider(),
         span_exporter=results,
     )
-    monkeypatch.setattr(resolve_trace, "_client", lambda: resolve_trace._Tracing(client, results))
+    monkeypatch.setattr(
+        resolve_trace, "tracing_client", lambda: resolve_trace.Tracing(client, results)
+    )
     return client
 
 
@@ -138,7 +140,7 @@ def _run_line(request: ResolveRequest, record: ResolveRecord, *, surface: Delive
 
     async def _block() -> None:
         async with resolve_line(
-            request, record, caller=None, transport="buffered", served_code=_served_code
+            request, record, caller=None, transport="buffered", served_code=served_code
         ):
             pass
 
@@ -166,7 +168,7 @@ def held_worker(monkeypatch) -> Iterator[threading.Event]:
         gate.wait(timeout=30)
         raise RuntimeError("no client in this test")
 
-    monkeypatch.setattr(resolve_trace, "_client", _held_client)
+    monkeypatch.setattr(resolve_trace, "tracing_client", _held_client)
     yield gate
     gate.set()
     _drain()
@@ -351,7 +353,7 @@ def test_the_process_client_posts_as_the_default_langfuse_exporter_and_reads_its
         monkeypatch.delenv("LANGFUSE_OTEL_TRACES_EXPORT_PATH", raising=False)
     else:
         monkeypatch.setenv("LANGFUSE_OTEL_TRACES_EXPORT_PATH", export_path)
-    resolve_trace._client.cache_clear()
+    resolve_trace.tracing_client.cache_clear()
     default_provider = TracerProvider()
     default = Langfuse(
         public_key=theirs, secret_key="sk-test", base_url=base_url, tracer_provider=default_provider
@@ -363,13 +365,13 @@ def test_the_process_client_posts_as_the_default_langfuse_exporter_and_reads_its
         with default.start_as_current_observation(name="default", as_type="span"):
             pass
         default.flush()
-        ours_size = getattr(resolve_trace._client().results._exporter, "_max_request_size")  # noqa: B009
+        ours_size = getattr(resolve_trace.tracing_client().results._exporter, "_max_request_size")  # noqa: B009
         (processor,) = default_provider._active_span_processor._span_processors
         theirs_size = getattr(processor, "span_exporter")._exporter._max_request_size  # noqa: B009
     finally:
         _drain()
-        resolve_trace._client().client.shutdown()
-        resolve_trace._client.cache_clear()
+        resolve_trace.tracing_client().client.shutdown()
+        resolve_trace.tracing_client.cache_clear()
         default.shutdown()
         server.shutdown()
 
@@ -397,18 +399,18 @@ def test_a_drain_past_its_deadline_cancels_the_queued_traces(monkeypatch, held_w
     """The held worker keeps the first trace in flight past the drain's deadline. The traces
     queued behind it never run, release their slots, and a trace queued after the shutdown
     reads `dropped`."""
-    shared = resolve_trace._EXECUTOR
+    shared = resolve_trace.EXECUTOR
     worker = ThreadPoolExecutor(max_workers=1)
-    monkeypatch.setattr(resolve_trace, "_EXECUTOR", worker)
+    monkeypatch.setattr(resolve_trace, "EXECUTOR", worker)
     monkeypatch.setattr(resolve_trace, "SHUTDOWN_DRAIN_S", 0.1)
     ran: list[str] = []
-    held = resolve_trace._client
+    held = resolve_trace.tracing_client
 
     def _counted_client():
         ran.append("client")
         return held()
 
-    monkeypatch.setattr(resolve_trace, "_client", _counted_client)
+    monkeypatch.setattr(resolve_trace, "tracing_client", _counted_client)
 
     def _queue() -> tuple[str, object]:
         return resolve_trace.queue_resolve_trace(
@@ -424,7 +426,7 @@ def test_a_drain_past_its_deadline_cancels_the_queued_traces(monkeypatch, held_w
     late = _queue()
     held_worker.set()
     worker.shutdown(wait=True)
-    monkeypatch.setattr(resolve_trace, "_EXECUTOR", shared)
+    monkeypatch.setattr(resolve_trace, "EXECUTOR", shared)
 
     assert [outcome for outcome, _future in queued] == ["queued"] * 4
     assert [future.cancelled() for _outcome, future in queued] == [False, True, True, True]
@@ -432,10 +434,10 @@ def test_a_drain_past_its_deadline_cancels_the_queued_traces(monkeypatch, held_w
     assert late == ("dropped", None)
     assert asyncio.run(resolve_trace.await_resolve_trace(queued[1][1])) == "dropped"
     taken = [
-        resolve_trace._PENDING.acquire(blocking=False) for _ in range(resolve_trace.PENDING_CAP)
+        resolve_trace.PENDING.acquire(blocking=False) for _ in range(resolve_trace.PENDING_CAP)
     ]
     for _ in range(sum(taken)):
-        resolve_trace._PENDING.release()
+        resolve_trace.PENDING.release()
     assert all(taken)
 
 
@@ -476,7 +478,7 @@ def test_nothing_is_sent_without_the_opt_in_both_keys_a_trace_id_and_a_traced_re
     for name, value in env.items():
         monkeypatch.setenv(name, value)
     calls: list[str] = []
-    monkeypatch.setattr(resolve_trace, "_client", lambda: calls.append("client"))
+    monkeypatch.setattr(resolve_trace, "tracing_client", lambda: calls.append("client"))
 
     queued = resolve_trace.queue_resolve_trace(
         trace_id=trace_id,
@@ -541,7 +543,7 @@ def test_the_request_awaits_its_export_up_to_the_cap_without_blocking_the_loop(
             ResolveRecord(),
             caller=None,
             transport="buffered",
-            served_code=_served_code,
+            served_code=served_code,
         ):
             pass
         during, waited = ticks - before, time.monotonic() - started
@@ -581,7 +583,7 @@ def test_a_cancelled_request_queues_its_trace_without_waiting(monkeypatch, held_
             record,
             caller=None,
             transport="sse",
-            served_code=_served_code,
+            served_code=served_code,
         )
 
     async def _request() -> None:
@@ -598,7 +600,7 @@ def test_a_cancelled_request_queues_its_trace_without_waiting(monkeypatch, held_
                 )
                 await _never()
 
-            body = _event_source(
+            body = event_source(
                 _stream(), hard_deadline=time.monotonic() + 60, record=record, line=_line()
             )
             await anext(body)
@@ -642,7 +644,7 @@ def test_a_failing_langfuse_client_leaves_the_resolve_standing(monkeypatch, tran
         calls.append("client")
         raise RuntimeError("langfuse down")
 
-    monkeypatch.setattr(resolve_trace, "_client", _failing_client)
+    monkeypatch.setattr(resolve_trace, "tracing_client", _failing_client)
     # The test app vouches for no caller, so the request is named as the website's.
     website = replace(UNRESOLVED_IDENTITY, surface=DeliverySurface.website)
     monkeypatch.setattr("dfo_apis.search.service.core.current_delivery_identity", lambda: website)

@@ -77,8 +77,8 @@ from dfo_apis.search.render.parts.no_data import UnlistedPopulation
 from dfo_apis.search.resolve.records.events import PlaceOptionsEvent
 from dfo_apis.search.resolve.records.facet_probe import FacetProbe
 from dfo_apis.search.resolve.records.probe_results import (
-    _ObsProbeResult,
-    _OptionProbeResult,
+    ObsProbeResult,
+    OptionProbeResult,
 )
 from dfo_apis.search.resolve.records.spec.spec_parts import RoleAxisFactInput
 from dfo_apis.search.retrieval.materialise.results import MemberPopulation
@@ -246,8 +246,8 @@ class RegionResult:
     resolved_entity_dcids: Mapping[str, str] = field(default_factory=dict)
     # Whether no measure matched the part's words: shape derivation came back empty
     # (`phase_intake`), or the binder or source scope declined every
-    # shape recall offered (`house_shapes._declined_terminal`, `_refusal_before_bind`).
-    # `_refusal_before_bind` sets it on a `variable_not_resolved` refusal alone. Entity checks,
+    # shape recall offered (`house_shapes.declined_terminal`, `refusal_before_bind`).
+    # `refusal_before_bind` sets it on a `variable_not_resolved` refusal alone. Entity checks,
     # the admission prune, readings refused on their roles, form or codes, a binder fault, a
     # shape elected and then refused, and every result built outside those exits leave it
     # unset.
@@ -259,8 +259,8 @@ class RegionResult:
     # rests on them, so one reading the words name clears it; a refusal rests on the
     # election its pass settled or the stand-in it adopted. The entry door reads it with
     # `no_measure_matched` to answer such a text as a catalogue question
-    # (`extraction_prep._answers_as_catalogue`). Set by `pipeline_phases._run_phases` from the result the
-    # pass returns (`_with_pass_facts`); a UN pass that did not finish clears it, as it
+    # (`extraction_prep.answers_as_catalogue`). Set by `pipeline_phases.run_phases` from the result the
+    # pass returns (`with_pass_facts`); a UN pass that did not finish clears it, as it
     # clears `no_measure_matched`.
     elected_measure_unnamed: bool = False
     # Resolved entities without an admitted role in resolution order, populated
@@ -296,7 +296,7 @@ class RegionResult:
     # drops a phrase's warning on the parts whose regions contain it.
     met_exclusions: frozenset[str] = frozenset()
     # The raw-text door's request-wide `QUERY_QUALIFIER_DROPPED` warnings whose phrase this
-    # region leaves unapplied (`extraction_prep._ExtractionPrep.onto`). The envelope states such a
+    # region leaves unapplied (`extraction_prep.ExtractionPrep.onto`). The envelope states such a
     # warning only while no region admits its phrase. The part's departures read these
     # alongside region and envelope warnings, so a phrase a sibling part applied still
     # departs on this one. No part states them.
@@ -306,7 +306,7 @@ class RegionResult:
     # Outside the identity and its hash. Same-shape merges union the sets.
     every_member_axes: frozenset[RoleAxis] = frozenset()
     # The entity names the raw-text door read in place of the words the request typed for
-    # them (`extraction_prep._name_corrections`), request-wide; the part states those its Spec
+    # them (`extraction_prep.name_corrections`), request-wide; the part states those its Spec
     # binds (`render.assumptions.assumptions_for`). Outside the identity and its hash. A
     # same-shape merge keeps the first member's, which every member shares. Empty on every
     # other door.
@@ -394,9 +394,9 @@ class RegionResult:
     # part attaches it to its Spec. A part folded into a same-shape merge does not.
     scope_choices: PartScope | None = None
     # The scope a fresh pass's definite answer states (`closing.finished_scope`), which
-    # each producer of one, `phase_answer._assemble_definite_answer` and
-    # `candidate_collapse._assemble_definite`, includes from the check it makes before the
-    # answer launches anything, and which `pipeline_phases._with_scope_choices` states as
+    # each producer of one, `phase_answer.assemble_definite_answer` and
+    # `candidate_collapse.assemble_definite`, includes from the check it makes before the
+    # answer launches anything, and which `pipeline_phases.with_scope_choices` states as
     # `scope_choices`, and the merged scope a same-shape merge decides
     # (`same_shape._collapse_group`), from which its folded parts build their
     # `stated_choice_not_applied` warnings. None on every other result and door.
@@ -412,7 +412,7 @@ class RegionResult:
     # (`CandidatesPart.reading_entries`). Empty on every other result.
     reading_carried_asked: Mapping[str, PartAsked] = field(default_factory=dict)
     # The exclusions of the question that left organisations out as a source only, which
-    # the raw-text door read for this part (`extraction_prep._OrganisationExclusion.asked`) and its
+    # the raw-text door read for this part (`extraction_prep.OrganisationExclusion.asked`) and its
     # `asked.exclusions` records. Empty on every other door, whose parts keep their echo's.
     asked_exclusions: tuple[AskedExclusion, ...] = ()
     # The words of each excluding mention of the part's scope that removed nothing from its
@@ -421,7 +421,7 @@ class RegionResult:
     idle_exclusions: tuple[str, ...] = ()
     # The words of the question some declared dataset notes (`question_noted_words`), which
     # its `asked.question` records, and the note each dataset a reading is served from
-    # declares on them, which the result's warnings state (`pipeline_phases._stating_noted_words`).
+    # declares on them, which the result's warnings state (`pipeline_phases.stating_noted_words`).
     # Empty on a refusal, which states no note.
     noted_words: tuple[str, ...] = ()
     noted_warnings: tuple[Warning, ...] = ()
@@ -441,7 +441,7 @@ class RegionResult:
     # Unawaited coverage probe for streamed slot options, sent after `response`.
     # It leaves `specs[].slot_options` and the buffered response unchanged.
     # Its events and warnings feed the terminal `done` event.
-    slot_options_task: asyncio.Task[_OptionProbeResult] | None = None
+    slot_options_task: asyncio.Task[OptionProbeResult] | None = None
     # What this region's facet options are judged over: its statistical variables, probe entities,
     # preview window and facet pins. Set on every definite result. A same-shape merge
     # builds the merged spec's probe from its members' and derives its options from it.
@@ -452,17 +452,17 @@ class RegionResult:
     slot_options_relaunch: (
         Callable[
             [str, list[SlotOptions], FacetProbe | None],
-            asyncio.Task[_OptionProbeResult],
+            asyncio.Task[OptionProbeResult],
         ]
         | None
     ) = None
     # Unawaited observation fetch, streamed after the response with slot options.
     # Scheduled only with `stream_observations` and `include_observations`. Its
     # (events, warnings) result shares the slot-options await loop.
-    observations_task: asyncio.Task[_ObsProbeResult] | None = None
+    observations_task: asyncio.Task[ObsProbeResult] | None = None
     # Relaunch the fetch under a merged spec id. The observed `StatVar`/entity
     # pair stays unchanged. Reconciliation detects stale tasks by object identity.
-    observations_relaunch: Callable[[str], asyncio.Task[_ObsProbeResult]] | None = None
+    observations_relaunch: Callable[[str], asyncio.Task[ObsProbeResult]] | None = None
     # Unawaited peers/children prefetch, streamed after the response. It needs
     # `stream_slot_options=True`, a materialise graph reader, and the finalised identity.
     # It is independent of slot-option coverage.
@@ -519,7 +519,7 @@ class RegionResult:
     separate: bool = False
     # The region answers the Spec a dataset_resubmit identity entry posted, whose identity
     # names the figure it answers, so a same-shape merge never drops its codes under another
-    # entry's (`merged_parts._build_merged_slots`).
+    # entry's (`merged_parts.build_merged_slots`).
     posted_identity: bool = False
     # Operations the question asks for over this region's data, echoed onto its
     # part. Like restatement, part assembly reads them from each original region.
@@ -558,7 +558,7 @@ class RegionResult:
     served_plans: tuple[ReadPlan, ...] = ()
     # The form the Spec states its plan's coverage in (`retrieval.coverage.CoverageForm`),
     # which a same-shape merge states the merged plan's coverage in
-    # (`same_shape._merged_counts`). None off the definite path and for a carrier that
+    # (`same_shape.merged_counts`). None off the definite path and for a carrier that
     # keeps its coverage.
     coverage_form: CoverageForm | None = None
     # Whether `served_plans` were narrowed to the units a unit request elected over this
@@ -587,7 +587,7 @@ class RegionResult:
     degraded: bool = False
     # The `time.monotonic()` instant this region's reads, its trailing streams included, run
     # to: the request deadline, or the later full-read bound when a resubmit's member walk
-    # read the whole filtered set (`promote_reread._elected_members`). `None` when the region
+    # read the whole filtered set (`promote_reread.elected_members`). `None` when the region
     # was built without a deadline.
     reads_deadline: float | None = None
     # The departure facts raised beside this region's warnings, each under its warning's
@@ -613,7 +613,7 @@ class RegionResult:
     # as this region did. A name absent here resolved as itself.
     entity_surfaces: Mapping[str, str] = field(default_factory=dict)
     # Whether the part's door asks for a flow side's members in the question's words
-    # (`"by donor"`), as raw text does (`extraction_prep._ExtractionPrep.onto`). Other doors
+    # (`"by donor"`), as raw text does (`extraction_prep.ExtractionPrep.onto`). Other doors
     # post `open_roles`. A side read whole states its way back to the members in that form.
     members_in_words: bool = False
     # The places the answer binds for each entity text of the part, by that text
@@ -755,7 +755,7 @@ def empty_scope_result(
 ) -> RegionResult:
     """The no-data result of a part whose source mentions allow no provenance, which runs
     no step of the pipeline: ``qualifier_not_bound`` under `scope`, so the outcome names
-    the sources the part named, else those it excluded (`conjoin._unbound_terms`)."""
+    the sources the part named, else those it excluded (`conjoin.unbound_terms`)."""
     return RegionResult(
         variable_text=variable_text,
         status="no_data",

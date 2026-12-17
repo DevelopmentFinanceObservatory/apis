@@ -13,7 +13,7 @@ import pytest
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.runtime.errors import GraphInfraError
-from dfo_apis.search.service.fanout import _FanOutResult, _RegionDone, _run_variables_streaming
+from dfo_apis.search.service.fanout import FanOutResult, RegionDone, run_variables_streaming
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -33,8 +33,8 @@ async def _drain(agen: AsyncIterator[object]) -> None:
         pass
 
 
-async def _run_cancellation_scenario() -> tuple[_FanOutResult, asyncio.Task]:
-    """Cancel fan-out after leg 0 queues `_RegionDone` but before the generator consumes it.
+async def _run_cancellation_scenario() -> tuple[FanOutResult, asyncio.Task]:
+    """Cancel fan-out after leg 0 queues `RegionDone` but before the generator consumes it.
 
     Return the result and leg 0's live task for cleanup assertions.
     """
@@ -51,7 +51,7 @@ async def _run_cancellation_scenario() -> tuple[_FanOutResult, asyncio.Task]:
         """Signals before `put` wakes `queue.get()`, letting the driver cancel before the generator resumes."""
 
         async def put(self, item: object) -> None:
-            if isinstance(item, _RegionDone) and item.index == 0:
+            if isinstance(item, RegionDone) and item.index == 0:
                 marker_queued.set()
             await super().put(item)
 
@@ -71,12 +71,12 @@ async def _run_cancellation_scenario() -> tuple[_FanOutResult, asyncio.Task]:
         await asyncio.Event().wait()
         raise AssertionError("unreachable")
 
-    out = _FanOutResult()
+    out = FanOutResult()
     with (
         patch("dfo_apis.search.service.fanout.resolve_variable", new=_stub_resolve_variable),
         patch("dfo_apis.search.service.fanout.asyncio.Queue", new=_SignalingQueue),
     ):
-        agen = _run_variables_streaming(
+        agen = run_variables_streaming(
             ["v0", "v1"],
             entities=[],
             date_request=None,
@@ -149,13 +149,13 @@ def test_infra_error_cancels_a_completed_siblings_live_task_unread():
         sdmx = FakeSdmxClient(observations={}, availability={})
         llm = FakeLLM(responses={})
 
-        out = _FanOutResult()
+        out = FanOutResult()
         raised: BaseException | None = None
         try:
             with patch(
                 "dfo_apis.search.service.fanout.resolve_variable", new=_stub_resolve_variable
             ):
-                async for _ev in _run_variables_streaming(
+                async for _ev in run_variables_streaming(
                     ["v0", "v1"],
                     entities=[],
                     date_request=None,

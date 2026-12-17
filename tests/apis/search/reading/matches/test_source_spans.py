@@ -330,7 +330,7 @@ async def _legs_unclaimed(
         patch("dfo_apis.search.service.entry.raw_text.extract", _extract),
         patch("dfo_apis.search.service.entry.raw_text.read_exclusions", _read_exclusions),
         patch("dfo_apis.search.service.fanout.resolve_variable", _resolve_variable),
-        patch("dfo_apis.search.service.entry.raw_text._stream_combined_regions", _combiner),
+        patch("dfo_apis.search.service.entry.raw_text.stream_combined_regions", _combiner),
     ):
         async with scoped_concurrency():
             async for _ in raw_text.handle(
@@ -437,7 +437,7 @@ async def _handle(query: str, variables: list[str], scope: _RecordingScope) -> l
     with (
         patch("dfo_apis.search.service.entry.raw_text.extract", _extract),
         patch("dfo_apis.search.service.fanout.resolve_variable", _resolve_variable),
-        patch("dfo_apis.search.service.entry.raw_text._stream_combined_regions", _combiner),
+        patch("dfo_apis.search.service.entry.raw_text.stream_combined_regions", _combiner),
     ):
         async with scoped_concurrency():
             async for _ in raw_text.handle(

@@ -110,7 +110,7 @@ _DAC1_MULTILATERAL_SV = "Amount_FinancialFlow_Gross_Disbursement_DAC1AidType2000
 _DAC2A_IMPUTED_SV = "AttributedAmount_FinancialFlow_Gross_Disbursement_DAC2aAidType106_Nominal"
 DAC2A_ODA_SV = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
 # DAC2a's row with the fewest constraints, the row `clients.graph.house_family_rows` gives
-# for DAC2a's family (`phase_rank_bind._house_dataset_step`).
+# for DAC2a's family (`phase_rank_bind.house_dataset_step`).
 _DAC2A_SV = "Amount_FinancialFlow_Disbursement_DAC2aAidType210_Nominal"
 _DEU = "country/DEU"
 _NOR = "country/NOR"
@@ -889,24 +889,24 @@ def decisions(monkeypatch: pytest.MonkeyPatch) -> _Decisions:
 def seat(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """What each bind answers with and what the step after it derives: `elected`, the
     StatVars of the shape each bind call elects once the step has run
-    (`query_records._elected_index`), and `derived`, the rows each derivation the step
+    (`query_records.elected_index`), and `derived`, the rows each derivation the step
     ran was asked for."""
     seen = SimpleNamespace(elected=[], derived=[])
-    log = house_moves._log_bind_decision
-    derive = phase_intake._derive_pool
+    log = house_moves.log_bind_decision
+    derive = phase_intake.derive_pool
 
     def logged(state, decision):
         log(state, decision)
         if decision is not None and not state.bind_result.ask:
-            elected = state.capped_shapes[query_records._elected_index(state)]
+            elected = state.capped_shapes[query_records.elected_index(state)]
             seen.elected.append(tuple(elected.sv_arc_facts or ()))
 
     async def derived(state, pool, *, timings):
         seen.derived.append([candidate.dcid for candidate in pool])
         return await derive(state, pool, timings=timings)
 
-    monkeypatch.setattr(phase_rank_bind, "_log_bind_decision", logged)
-    monkeypatch.setattr(house_shapes, "_derive_pool", derived)
+    monkeypatch.setattr(phase_rank_bind, "log_bind_decision", logged)
+    monkeypatch.setattr(house_shapes, "derive_pool", derived)
     return seen
 
 
@@ -1527,7 +1527,7 @@ def test_the_election_moves_only_to_a_table_keeping_what_the_part_asks(
 ) -> None:
     """The binder elects the CRS flows and the house rule names DAC2a, but an answer of
     Jev or the decision model at or over 0.3 says the part asks of the CRS what DAC2a
-    lacks (`house_moves._move_verdict`): a type of finance the election drafted, a
+    lacks (`house_moves.move_verdict`): a type of finance the election drafted, a
     term the CRS declares it has no code for, which the CRS refuses on, non-concessional
     loans, or a breakdown by the CRS's flow type, and an answer in the middle band keeps
     the CRS too. The election stays on the CRS, Jev is not asked to bind again, and the
@@ -1760,7 +1760,7 @@ def test_a_seated_menu_sends_its_frame_before_the_availability_read(
 ) -> None:
     """A part seating a menu of two shapes sends its frame as the menu is seated, before
     the menu's availability read, since no seat on a part with no election can follow
-    (`quantity_reads._HeldEvents`). The read is stubbed to run at the places the part
+    (`quantity_reads.HeldEvents`). The read is stubbed to run at the places the part
     names."""
     order: list[str] = []
 
@@ -1772,7 +1772,7 @@ def test_a_seated_menu_sends_its_frame_before_the_availability_read(
         order.append(type(event).__name__)
 
     monkeypatch.setattr(phase_rank_bind, "menu_read_places", lambda *_args: (_KEN,))
-    monkeypatch.setattr(phase_rank_bind, "_read_availability", availability)
+    monkeypatch.setattr(phase_rank_bind, "read_availability", availability)
 
     resolve_two_ended(
         "debt from China to Kenya",
@@ -1851,13 +1851,13 @@ def test_the_derivation_s_lost_reads_mark_the_answer_degraded_whether_or_not_it_
     ODA, aid type 106, which no derived shape holds. A shape the lost read kept from the
     derivation might have moved the answer, so no cache stores it."""
     decisions.answers = answers
-    derive = phase_intake._derive_pool
+    derive = phase_intake.derive_pool
 
     async def losing(state, pool, *, timings):
         note_degraded_read("house dataset probe")
         return await derive(state, pool, timings=timings)
 
-    monkeypatch.setattr(house_shapes, "_derive_pool", losing)
+    monkeypatch.setattr(house_shapes, "derive_pool", losing)
 
     result, _menu = resolve_two_ended(
         query,
@@ -1912,10 +1912,10 @@ def test_jev_is_asked_alone_whether_the_query_splits_or_narrows_the_pick(
     no move question. Jev is asked alone (`JevBinder.judge`), of each slot the CRS keys by
     and DAC2a lacks, whether the query splits or narrows the measure by it, and the seat
     line logs the answers by question id with the rule's verdict
-    (`house_moves._move_verdict`). Where every answer is under 0.3 the election moves
+    (`house_moves.move_verdict`). Where every answer is under 0.3 the election moves
     to DAC2a; where Jev reads "climate" as narrowing the CRS purpose, the CRS stays. Jev
     binds once either way. Neither query asks a breakdown, so Jev is asked no split
-    question (`query_records._asks_unplaced_split`)."""
+    question (`query_records.asks_unplaced_split`)."""
     binder = _JevDouble(CRS_SV, others=1.0, answers=answers)
 
     with caplog.at_level(logging.INFO):
@@ -1984,7 +1984,7 @@ def test_a_house_dataset_shape_on_the_menu_takes_the_move_after_the_election(
 
 
 # "ODA from France to Kenya" asks no breakdown, so the move asks no split question
-# (`query_records._asks_unplaced_split`).
+# (`query_records.asks_unplaced_split`).
 _MOVE_IDS = [f"narrow|{prop}" for prop, _label in _CRS_SLOTS_DAC2A_LACKS]
 
 
@@ -2087,10 +2087,10 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
     DAC2a. The decision model answers the move questions on each slot the CRS keys by and
     DAC2a lacks, alone over the variable phrase and the query, with DAC2a's description
     and reading quoted in each, and the seat line logs the answers, the call and the
-    rule's verdict (`house_moves._move_verdict`). Answers all under 0.3 move the
+    rule's verdict (`house_moves.move_verdict`). Answers all under 0.3 move the
     election; one at 0.3 or over keeps the CRS, logged as a refusal from 0.7. A failed
     call answers nothing and keeps the CRS. The query asks no breakdown, so only the
-    narrowing questions go out (`query_records._asks_unplaced_split`)."""
+    narrowing questions go out (`query_records.asks_unplaced_split`)."""
     search_settings(move_decision_model=model)
     asked: list[tuple[dict, dict]] = []
 
@@ -2254,7 +2254,7 @@ _PART_FIELDS = (
     ("step", "query", "variable", "recalled", "seat_lines"),
     [
         pytest.param(
-            "_house_dataset_step",
+            "house_dataset_step",
             "ODA from France to Kenya",
             "ODA",
             CRS_SV,
@@ -2262,7 +2262,7 @@ _PART_FIELDS = (
             id="the-house-rule-s-dataset",
         ),
         pytest.param(
-            "_answer_on_basis_sibling",
+            "answer_on_basis_sibling",
             "grant equivalent ODA from France to Kenya",
             "grant equivalent ODA",
             _CRS_GRANT_EQUIVALENT_SV,
@@ -2292,7 +2292,7 @@ def test_a_move_breaking_the_policy_contract_leaves_the_part_as_it_was(
     def fields(state) -> dict[str, object]:
         return {name: getattr(state, name) for name in _PART_FIELDS}
 
-    if step == "_house_dataset_step":
+    if step == "house_dataset_step":
 
         async def recorded(state, *args, **kwargs):
             before = fields(state)
@@ -2440,14 +2440,14 @@ def test_a_part_with_no_election_carries_the_derivation_s_lost_reads_on_every_ou
     excluded "imputed multilateral" names DAC2a aid type 106, which the derived shape does
     not hold; and where the derivation gives no shape, so the phase runs once. A shape the
     lost read kept out might have answered, so no cache stores the answer."""
-    derive = phase_intake._derive_pool
+    derive = phase_intake.derive_pool
 
     async def losing(state, pool, *, timings):
         note_degraded_read("house dataset probe")
         shapes = await derive(state, pool, timings=timings)
         return shapes if derives else []
 
-    monkeypatch.setattr(house_shapes, "_derive_pool", losing)
+    monkeypatch.setattr(house_shapes, "derive_pool", losing)
 
     result, menu = resolve_two_ended(
         query,
@@ -2472,8 +2472,8 @@ def test_a_part_with_no_election_reads_the_next_five_tuple_where_the_first_deriv
     rule's rows over the first derive no shape the measure and role rules admit, the step
     reads the second, here given the same DAC2a rows, so DAC2a's flows join the recall and
     the part binds them."""
-    rows_of = house_shapes._house_rows_without_election
-    derive = house_shapes._derived_house_shapes
+    rows_of = house_shapes.house_rows_without_election
+    derive = house_shapes.derived_house_shapes
     flows: list = []
 
     def rows(state, pick, *, query_text):
@@ -2489,9 +2489,9 @@ def test_a_part_with_no_election_reads_the_next_five_tuple_where_the_first_deriv
             return [], DegradedReads()
         return await derive(state, pick, rows)
 
-    monkeypatch.setattr(house_shapes, "_house_rows_without_election", rows)
-    monkeypatch.setattr(house_shapes, "_derived_house_shapes", derived)
-    monkeypatch.setattr(house_moves, "_derived_house_shapes", derived)
+    monkeypatch.setattr(house_shapes, "house_rows_without_election", rows)
+    monkeypatch.setattr(house_shapes, "derived_house_shapes", derived)
+    monkeypatch.setattr(house_moves, "derived_house_shapes", derived)
 
     with caplog.at_level(logging.INFO):
         _result, menu = resolve_two_ended(
@@ -2619,7 +2619,7 @@ def test_a_part_whose_derived_shapes_seat_no_menu_answers_the_first_run_s_refusa
         async def nothing(state, *, query_text):
             return [], DegradedReads()
 
-        patched.setattr(phase_rank_bind, "_house_shapes_without_election", nothing)
+        patched.setattr(phase_rank_bind, "house_shapes_without_election", nothing)
         first = resolve()
 
     assert (derived.status, derived.no_data_reason) == (first.status, first.no_data_reason)
@@ -2638,7 +2638,7 @@ def test_a_failed_derivation_of_the_house_rule_s_dataset_marks_the_answer_degrad
     async def failing(state, pool, *, timings):
         raise TimeoutError("graph")
 
-    monkeypatch.setattr(house_shapes, "_derive_pool", failing)
+    monkeypatch.setattr(house_shapes, "derive_pool", failing)
 
     result, menu = resolve_two_ended(
         "ODA from France to Kenya",
@@ -2813,7 +2813,7 @@ def test_a_code_pinned_part_takes_the_house_step_like_any_other(
     pins in DAC2a's own vocabulary (`_kept_beside`): debt relief, which DAC2a holds, lets it
     stand and take the election, and imputed multilateral ODA, which it does not hold,
     keeps the CRS with no shape standing."""
-    monkeypatch.setattr(phase_rank_bind, "_pins_on_code", lambda state, admissible: True)
+    monkeypatch.setattr(phase_rank_bind, "pins_on_code", lambda state, admissible: True)
 
     with caplog.at_level(logging.INFO):
         resolve_two_ended(
@@ -2841,11 +2841,11 @@ def test_a_code_pinned_part_that_seats_no_menu_takes_the_house_rule(
     monkeypatch: pytest.MonkeyPatch, seat: SimpleNamespace, binder: str
 ) -> None:
     """A code-pinned part (`ResolveState.code_pinned`) that seats no menu takes the house
-    rule as any part does (`house_shapes._house_shapes_without_election`): "ODA to
+    rule as any part does (`house_shapes.house_shapes_without_election`): "ODA to
     Kenya excluding the CRS" recalls the CRS flows, which it excludes, and DAC1's donor
     totals, which publish no recipient, so DAC2a's shape is derived, joins them and
     answers."""
-    monkeypatch.setattr(phase_rank_bind, "_pins_on_code", lambda state, admissible: True)
+    monkeypatch.setattr(phase_rank_bind, "pins_on_code", lambda state, admissible: True)
     query = "ODA to Kenya excluding the CRS"
 
     resolve_two_ended(
@@ -2877,16 +2877,16 @@ def test_a_part_run_again_starts_from_the_state_the_first_run_started_from(
     seat no menu: each excludes the CRS flows it recalls, and DAC1's donor totals publish
     no recipient, so the phase runs again with DAC2a's derived shapes
     (`phase_rank_bind._phase_prune_and_rank`). The second run starts from the state the
-    first started from (`_saved`): every field the snapshot copies reads as it did, but the
+    first started from (`saved_state_fields`): every field the snapshot copies reads as it did, but the
     recalled shapes, which gain the derived ones, and the usage, which counts both runs. A
     region record the first run writes on the part's scope selection in place, as a
-    shape binding a recipient region does (`place_assignment._with_region_residuals`), is gone
+    shape binding a recipient region does (`place_assignment.with_region_residuals`), is gone
     from the second."""
     # Each run's starting value of each field, and its repr for a value compared by
     # identity, which a copy changes. A set's repr follows its order, which a copy changes.
     starts: list[dict[str, tuple[object, str]]] = []
-    real = phase_rank_bind._prune_and_rank
-    unread = {*house_policy_step._SHARED_FIELDS, "timing", "shapes_found", "var_usage"}
+    real = phase_rank_bind.prune_and_rank
+    unread = {*house_policy_step.SHARED_FIELDS, "timing", "shapes_found", "var_usage"}
 
     async def recorded(state, **kwargs):
         values = {
@@ -2902,7 +2902,7 @@ def test_a_part_run_again_starts_from_the_state_the_first_run_started_from(
             )
         return result
 
-    monkeypatch.setattr(phase_rank_bind, "_prune_and_rank", recorded)
+    monkeypatch.setattr(phase_rank_bind, "prune_and_rank", recorded)
     query = f"ODA to {place} excluding the CRS"
 
     resolve_two_ended(
@@ -2934,7 +2934,7 @@ def test_a_second_run_that_seats_no_menu_counts_both_runs_usage(
     run did (`phase_rank_bind._phase_prune_and_rank`), and the refusal's usage counts the
     calls of both runs. The second run is stubbed to spend 7 input tokens and seat
     nothing."""
-    real = phase_rank_bind._prune_and_rank
+    real = phase_rank_bind.prune_and_rank
     runs: list[dict | None] = []
 
     async def second_seats_nothing(state, **kwargs):
@@ -2945,7 +2945,7 @@ def test_a_second_run_that_seats_no_menu_counts_both_runs_usage(
             state.capped_shapes = []
         return result
 
-    monkeypatch.setattr(phase_rank_bind, "_prune_and_rank", second_seats_nothing)
+    monkeypatch.setattr(phase_rank_bind, "prune_and_rank", second_seats_nothing)
     query = "ODA to Kenya excluding the CRS"
 
     result, _menu = resolve_two_ended(
@@ -2972,7 +2972,7 @@ def test_a_second_run_that_seats_no_menu_hands_on_its_lost_reads(
     Where the second run seats no menu and lost a read, the part refuses as the first run
     did, marked degraded, so no cache stores the refusal. The second run is stubbed to lose
     a read and seat nothing."""
-    real = phase_rank_bind._prune_and_rank
+    real = phase_rank_bind.prune_and_rank
     runs: list[int] = []
 
     async def second_loses_a_read(state, **kwargs):
@@ -2983,7 +2983,7 @@ def test_a_second_run_that_seats_no_menu_hands_on_its_lost_reads(
             state.capped_shapes = []
         return result
 
-    monkeypatch.setattr(phase_rank_bind, "_prune_and_rank", second_loses_a_read)
+    monkeypatch.setattr(phase_rank_bind, "prune_and_rank", second_loses_a_read)
     query = "ODA to Kenya excluding the CRS"
 
     result, _menu = resolve_two_ended(
@@ -3004,10 +3004,10 @@ def test_a_second_run_that_seats_no_menu_hands_on_its_lost_reads(
 
 def test_every_state_field_is_copied_or_shared() -> None:
     """Every field of `ResolveState` is one a snapshot copies whole
-    (`house_policy_step._COPIED_FIELDS`), one it shares (`_SHARED_FIELDS`), or the timings,
+    (`house_policy_step.COPIED_FIELDS`), one it shares (`SHARED_FIELDS`), or the timings,
     and none is two of these. A field added to the state fails here until it is
     classified, so a run that starts again never shares a field it should have copied."""
-    copied, shared = house_policy_step._COPIED_FIELDS, house_policy_step._SHARED_FIELDS
+    copied, shared = house_policy_step.COPIED_FIELDS, house_policy_step.SHARED_FIELDS
     names = {f.name for f in dataclasses.fields(ResolveState)}
 
     assert copied | shared | {"timing"} == names

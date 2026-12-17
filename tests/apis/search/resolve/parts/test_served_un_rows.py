@@ -16,7 +16,7 @@ import pytest
 import dfo_apis.search.retrieval.clients.graph_client as graph_client_module
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
-from dfo_apis.search.resolve.records.probe_results import _ObsProbeResult
+from dfo_apis.search.resolve.records.probe_results import ObsProbeResult
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.materialise_bridge import build_materialise_sdmx_client
@@ -214,7 +214,7 @@ def test_a_buffered_un_answer_embeds_un_rows_read_through_the_served_reader(
 def test_a_streamed_un_answer_enriches_with_un_rows_read_through_the_served_reader(
     served_graph: LiveGraphClient, served_sdmx: SdmxClient
 ) -> None:
-    async def resolve_and_enrich() -> tuple[RegionResult, _ObsProbeResult]:
+    async def resolve_and_enrich() -> tuple[RegionResult, ObsProbeResult]:
         async with scoped_concurrency():
             result = await _un_answer(
                 EngineOptions(

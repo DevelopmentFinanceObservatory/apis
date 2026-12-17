@@ -22,7 +22,7 @@ from dfo_apis.search.models.doors.response import (
     DefinitePart,
     NoDataPart,
 )
-from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
+from dfo_apis.search.reading.model_reads.extract import EXTRACTION_SYSTEM_PROMPT, Extraction
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.parts.assemble import OBSERVATIONS_OMITTED
 from dfo_apis.search.resolve.parts.conjoin import BINDING_FOLDED
@@ -61,7 +61,7 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _extract_key(query: str) -> str:
-    return fixture_key(Extraction, _EXTRACTION_SYSTEM_PROMPT, query)
+    return fixture_key(Extraction, EXTRACTION_SYSTEM_PROMPT, query)
 
 
 def llm_with_extraction(query: str, *, variables: list[str], entities: list[str]) -> FakeLLM:

@@ -667,7 +667,7 @@ def pointed_release_id() -> str:
     return pointer.release_id
 
 
-def _release_service() -> ReleaseService:
+def release_service() -> ReleaseService:
     """`get_release_service()`, raising `ReleaseUnavailable` when
     `GRAPH_RELEASE_URI` is unset or blank (`release_uri_missing`), no release
     is published (`no_release`) or its views do not build (`views_refused`)."""
@@ -685,7 +685,7 @@ def _release_service() -> ReleaseService:
         raise ReleaseUnavailable("views_refused", str(exc)) from exc
 
 
-def _load_origin_catalogue(settings: JobSettings) -> CatalogueSnapshot:
+def load_origin_catalogue(settings: JobSettings) -> CatalogueSnapshot:
     """The published origin catalogue build, loaded under the settings the
     serving surfaces read, so the engine admits what users' requests admit."""
     env = CatalogueSettings()
@@ -697,7 +697,7 @@ def _load_origin_catalogue(settings: JobSettings) -> CatalogueSnapshot:
 
 
 @contextmanager
-def _live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
+def live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
     """The live engine's buffered resolve with one set of clients for the
     run, and the graph's place names. Closes the clients on exit."""
     # The engine's imports are heavy and only a live run needs them.
@@ -781,12 +781,12 @@ def main(
                 )
                 _heartbeat(settings, clock=clock)
                 return 0
-            catalogue = _load_origin_catalogue(settings)
+            catalogue = load_origin_catalogue(settings)
             # The release is bound before the engine is built, since its construction reads
             # the code index.
             with (
-                bound_served_release(_release_service()),
-                _live_engine() as (resolve, place_names),
+                bound_served_release(release_service()),
+                live_engine() as (resolve, place_names),
                 bound_catalogue(catalogue),
             ):
                 asyncio.run(

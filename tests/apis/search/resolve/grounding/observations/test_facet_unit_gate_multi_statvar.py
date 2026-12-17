@@ -337,7 +337,7 @@ def test_a_covered_conversion_answers_definite_without_an_observation_read(monke
     def _no_read(*args, **kwargs):
         raise AssertionError("the bound-unit gate must not read observations")
 
-    monkeypatch.setattr(preview_dispatch, "_build_observations", _no_read)
+    monkeypatch.setattr(preview_dispatch, "build_observations", _no_read)
     obs = {
         f"{SV_A}|country/KEN": [obs_facet(unit="CurrencyUSD", value=10.0)],
         f"{SV_B}|country/KEN": [obs_facet(unit="CurrencyEUR", value=5.0)],
@@ -370,7 +370,7 @@ def test_a_unit_gate_refusal_never_probes_coverage(monkeypatch):
         raise AssertionError("facet_options probe must not be reached")
 
     monkeypatch.setattr(
-        "dfo_apis.search.resolve.options.coverage._facet_options", _fail_if_facet_called
+        "dfo_apis.search.resolve.options.coverage.facet_options", _fail_if_facet_called
     )
 
     obs = {

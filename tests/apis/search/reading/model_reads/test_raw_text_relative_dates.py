@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
+from dfo_apis.search.reading.model_reads.extract import EXTRACTION_SYSTEM_PROMPT, Extraction
 from dfo_apis.search.reading.words.time_bind import TIME_TEXT_NOT_PARSED
 from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.fixtures import FakeGraph, FakeLLM
@@ -24,7 +24,7 @@ def test_an_unread_relative_date_reaches_the_envelope_as_a_warning():
     query = "aid to Brazil over the last 0 years"
     llm = FakeLLM(
         responses={
-            fixture_key(Extraction, _EXTRACTION_SYSTEM_PROMPT, query): {
+            fixture_key(Extraction, EXTRACTION_SYSTEM_PROMPT, query): {
                 "kind": "resolution",
                 "variables": ["aid"],
                 "entities": [{"text": "Brazil", "span": "Brazil"}],

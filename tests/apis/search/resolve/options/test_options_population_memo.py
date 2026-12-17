@@ -27,7 +27,7 @@ from dfo_apis.search.resolve.options.population import OptionsPopulation
 from dfo_apis.search.resolve.options.population_memo import (
     OptionsPopulationMemo,
     PopulationInFlight,
-    _population_key,
+    population_key,
 )
 from dfo_apis.search.resolve.options.resolve import resolve_options_target
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -353,7 +353,7 @@ def test_same_shape_and_slots_share_a_key_across_different_anchors():
     kenya = _identity(entities={"observationAbout": ["country/KEN"]})
     ghana = _identity(entities={"observationAbout": ["country/GHA"]})
 
-    assert _population_key(kenya) == _population_key(ghana)
+    assert population_key(kenya) == population_key(ghana)
 
     memo = OptionsPopulationMemo(enabled=True, max_entries=10)
     graph = kenya_reader()
@@ -374,7 +374,7 @@ def test_a_different_slot_binding_is_a_different_key():
         requested_window=IdentityWindowAll(),
     )
 
-    assert _population_key(unbound) != _population_key(bound)
+    assert population_key(unbound) != population_key(bound)
 
 
 @pytest.mark.parametrize(
@@ -387,10 +387,10 @@ def test_the_bound_release_keys_the_population(changed: tuple[str, ...], shared:
     first = release_keyed_alike("rev-1")
     second = release_keyed_alike("rev-2", changed=changed)
     with bound_release(first):
-        on_first = _population_key(identity)
-        again = _population_key(identity)
+        on_first = population_key(identity)
+        again = population_key(identity)
     with bound_release(second):
-        on_second = _population_key(identity)
+        on_second = population_key(identity)
 
     assert (on_first == on_second) is shared
     assert on_first == again

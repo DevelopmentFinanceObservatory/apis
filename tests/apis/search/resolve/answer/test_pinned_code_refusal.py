@@ -27,7 +27,7 @@ from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.statvar import StatVar
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
-from dfo_apis.search.resolve.answer.phase_answer import _assemble_carve_outs
+from dfo_apis.search.resolve.answer.phase_answer import assemble_carve_outs
 from dfo_apis.search.resolve.election.requirements import (
     answer_terms,
     judge,
@@ -170,7 +170,7 @@ def _materialised() -> Materialised:
 
 def _carve_out(state: ResolveState, spec: Spec) -> RegionResult | None:
     """The definite door's carve-outs on `spec`, with the departures the part emits."""
-    result = asyncio.run(_assemble_carve_outs(state, _materialised(), spec, decision=None))
+    result = asyncio.run(assemble_carve_outs(state, _materialised(), spec, decision=None))
     if result is None:
         return None
     return with_requirement_departures(result, state.requirements, state.judgement)
@@ -469,7 +469,7 @@ def test_each_requested_code_is_judged_alone(requested, bound, unbound):
 def test_a_stand_in_is_judged_on_the_code_the_request_named(bound, unbound):
     """The elected shape dropped "health expenditure" and one stand-in answers in its
     place. Definite assembly judges the stand-in's own shape and bindings
-    (`candidate_collapse._assemble_definite`): one binding education on the same property
+    (`candidate_collapse.assemble_definite`): one binding education on the same property
     leaves the health requirement unmet and refuses on it, naming it once as a term; one
     binding health meets it. In neither case does it depart."""
     state = _state((_ASKED, "expenditureType"))

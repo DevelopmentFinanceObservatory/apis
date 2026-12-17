@@ -154,7 +154,7 @@ async def fetch_schema(url: str, *, client: httpx.AsyncClient | None = None) -> 
 
     Raises ``httpx.HTTPError`` when the app does not answer with 2xx.
     """
-    async with _client_scope(client) as http:
+    async with client_scope(client) as http:
         response = await http.get(f"{url.rstrip('/')}{SCHEMA_PATH}")
         response.raise_for_status()
         return response.json()
@@ -252,7 +252,7 @@ async def run_cases(
     endpoint = f"{url.rstrip('/')}{RESOLVE_PATH}"
     requests = {case.id: build_request(case) for case in cases}
     gate = gate or asyncio.Semaphore(concurrency)
-    async with _client_scope(client) as http, asyncio.TaskGroup() as tasks:
+    async with client_scope(client) as http, asyncio.TaskGroup() as tasks:
         runs = {
             case.id: tasks.create_task(
                 _run_case(
@@ -420,7 +420,7 @@ def _is_app_timeout(response: httpx.Response) -> bool:
 
 
 @asynccontextmanager
-async def _client_scope(client: httpx.AsyncClient | None) -> AsyncGenerator[httpx.AsyncClient]:
+async def client_scope(client: httpx.AsyncClient | None) -> AsyncGenerator[httpx.AsyncClient]:
     """Yield the caller's client unchanged, or a fresh one closed on exit."""
     if client is not None:
         yield client

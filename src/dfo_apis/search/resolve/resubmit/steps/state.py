@@ -101,7 +101,7 @@ if TYPE_CHECKING:
 
 
 @dataclasses.dataclass(slots=True, kw_only=True)
-class _PromoteState:
+class PromoteState:
     """Request context is fixed at construction. Later fields store phase outputs."""
 
     # --- (a) request context -------------------------------------------------
@@ -123,14 +123,14 @@ class _PromoteState:
     # The composite the Spec is minted as (`ResubmitIdentityPayload.composite`), None when it
     # answers its identity.
     composite: CompositeMint | None = None
-    # The years the preview reads rows in (`fetch._build_observations`), None for the years
+    # The years the preview reads rows in (`fetch.build_observations`), None for the years
     # its read plan elected under. A composite's component read sets the years it serves.
     preview_years: frozenset[int] | None = None
 
     # --- (b) evolving state ----------------------------------------------------
     # Initial display text. The shape phase assigns the verified slug.
     variable_text: str = ""
-    # The members the identity elects (`promote_reread._elected_members`).
+    # The members the identity elects (`promote_reread.elected_members`).
     stat_var_dcids: list[str] = dataclasses.field(default_factory=list)
     # Constraint properties forced by a named-family election. Empty for any other election
     # and disjoint from the posted bindings.
@@ -300,7 +300,7 @@ class _PromoteState:
     measure_partition: MeasurePartition | None = None
     measure_siblings: tuple[MeasurePartition, ...] = ()
     # The related-measures reads started as grounding starts (`related_read`), which
-    # finalisation joins and `_resolve_standard_promote` waits for on every exit. None when the
+    # finalisation joins and `resolve_standard_promote` waits for on every exit. None when the
     # answer does not qualify.
     related_read: PendingRelated | None = None
     # Open constraint axes and served-member values, published on RegionResult.

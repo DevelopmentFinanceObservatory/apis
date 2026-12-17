@@ -98,4 +98,4 @@ def test_trickling_capture_cannot_cross_the_request_deadline(tmp_path):
 
 
 def test_watchdog_fires_before_optional_pass_cutoffs():
-    assert READ_SECONDS - pipeline_phases._UN_PASS_RESERVE_S > CASE_SECONDS
+    assert READ_SECONDS - pipeline_phases.UN_PASS_RESERVE_S > CASE_SECONDS

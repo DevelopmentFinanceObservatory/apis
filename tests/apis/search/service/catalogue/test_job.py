@@ -578,7 +578,7 @@ def _main_with(monkeypatch, setup, *, catalogue_loads: bool = False) -> int:
     monkeypatch.setattr(job, "JobSettings", lambda: setup.settings)
     monkeypatch.setattr(job, "build_commit", lambda: "c1")
     monkeypatch.setattr(job, "load_examples", lambda: load_examples(EXAMPLES))
-    monkeypatch.setattr(job, "_load_origin_catalogue", unloadable)
+    monkeypatch.setattr(job, "load_origin_catalogue", unloadable)
     return job.main([])
 
 
@@ -654,7 +654,7 @@ def test_a_release_failure_is_reported_as_a_failed_job(
     monkeypatch.setenv("GRAPH_RELEASE_URI", root)
     if opened is not None:
         monkeypatch.setattr(release_service, "get_release_service", opened)
-    monkeypatch.setattr(job, "_live_engine", _no_engine)
+    monkeypatch.setattr(job, "live_engine", _no_engine)
     if ran is not None:
         monkeypatch.setattr(job, "run", ran)
 
@@ -739,13 +739,13 @@ def _main_building(
     monkeypatch.setattr(job, "JobSettings", lambda: setup.settings)
     monkeypatch.setattr(job, "build_commit", lambda: "c1")
     monkeypatch.setattr(job, "load_examples", lambda: load_examples(EXAMPLES))
-    monkeypatch.setattr(job, "_load_origin_catalogue", lambda _settings: setup.catalogue)
+    monkeypatch.setattr(job, "load_origin_catalogue", lambda _settings: setup.catalogue)
     monkeypatch.setattr(job, "pointed_release_id", lambda: released[-1])
-    monkeypatch.setattr(job, "_release_service", _Service)
+    monkeypatch.setattr(job, "release_service", _Service)
     monkeypatch.setattr(
         job, "get_coverage_service", lambda: replace(setup.coverage, release_id=released[-1])
     )
-    monkeypatch.setattr(job, "_live_engine", live_engine)
+    monkeypatch.setattr(job, "live_engine", live_engine)
     code = job.main([], clock=lambda: clock[0], sleep=sleep)
     return code, clock[0], engine
 

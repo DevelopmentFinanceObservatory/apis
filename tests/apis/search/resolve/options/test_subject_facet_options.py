@@ -22,7 +22,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueNationalCurrency,
 )
 from dfo_apis.search.resolve.facets.facet_refusals import facet_refusal
-from dfo_apis.search.resolve.options.coverage import _facet_options
+from dfo_apis.search.resolve.options.coverage import facet_options
 from dfo_apis.search.resolve.records.facet_probe import facet_pins
 from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.fixtures import FakeGraph
@@ -90,7 +90,7 @@ def _refs(options: list[FacetOptions]) -> dict[str, list[str | None]]:
 
 def _options(svs: list[str]) -> dict[str, list[str | None]]:
     return _refs(
-        _facet_options(
+        facet_options(
             svs,
             {"observationAbout": [_KEN]},
             years=TimeWindow(start_year=2010, end_year=2024),
@@ -176,7 +176,7 @@ _PINNED_GRAPH = FakeGraph(
 
 def _pinned_options(bindings: dict) -> dict[str, list[str | None]]:
     return _refs(
-        _facet_options(
+        facet_options(
             [_SV_C],
             {"observationAbout": [_KEN]},
             years=TimeWindow(start_year=2010, end_year=2024),
@@ -266,7 +266,7 @@ def test_a_value_beside_a_pin_needs_an_in_window_point_under_that_pin():
     pin = {"provenance": IdentityBindingValue(ref=_PROVENANCE)}
 
     options = _refs(
-        _facet_options(
+        facet_options(
             [_SV_D],
             {"observationAbout": [_KEN]},
             years=_WINDOW,
@@ -300,7 +300,7 @@ def test_a_pin_is_judged_on_every_facet_in_or_out_of_the_window():
     )
 
     options = _refs(
-        _facet_options(
+        facet_options(
             [_SV_A, _SV_B],
             {"observationAbout": [_KEN]},
             years=_WINDOW,
@@ -403,7 +403,7 @@ def test_options_beside_a_national_currency_pin_are_each_places_own_currency_val
     )
     with bound_conversion_catalogue(catalogue):
         options = _refs(
-            _facet_options(
+            facet_options(
                 [_SV_GDP],
                 {"observationAbout": places},
                 years=TimeWindow(start_year=2010, end_year=2024),

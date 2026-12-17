@@ -412,7 +412,7 @@ def test_a_plain_sync_opens_no_release(tmp_path, monkeypatch, corpus_text):
     corpus = tmp_path / "corpus"
     by_file = _write(corpus, {"main": corpus_text})
     fake = FakeLangfuse()
-    monkeypatch.setattr(m, "_connect", lambda project_id: fake)
+    monkeypatch.setattr(m, "langfuse_client", lambda project_id: fake)
     monkeypatch.delenv(URI_ENV_VAR)
     monkeypatch.setattr(m, "get_release_service", _no_release_service)
 
@@ -435,7 +435,7 @@ def test_a_crash_exits_2(tmp_path, monkeypatch, corpus_text, client):
     corpus = tmp_path / "corpus"
     corpus.mkdir()
     (corpus / "eth.yaml").write_text(corpus_text)
-    monkeypatch.setattr(m, "_connect", lambda project_id: client())
+    monkeypatch.setattr(m, "langfuse_client", lambda project_id: client())
 
     assert m.main([f"--corpus-dir={corpus}"]) == 2
 
@@ -458,7 +458,7 @@ def _refused(url: str, **_: object) -> httpx.Response:
 def test_the_schema_read_names_the_apps_commit(monkeypatch, headers, revision):
     monkeypatch.setattr(m.httpx, "get", lambda url, **_: _schema_response(200, url, headers))
 
-    assert m._schema("http://app") == ({}, revision)
+    assert m.served_schema("http://app") == ({}, revision)
 
 
 @pytest.mark.parametrize(
@@ -472,7 +472,7 @@ def test_a_schema_that_does_not_load_exits_3(tmp_path, monkeypatch, get):
     corpus = tmp_path / "corpus"
     _write(corpus, {"main": RESUBMIT})
     monkeypatch.setenv("LANGFUSE_PROJECT_ID", PROJECT_ID)
-    monkeypatch.setattr(m, "_connect", lambda project_id: FakeLangfuse())
+    monkeypatch.setattr(m, "langfuse_client", lambda project_id: FakeLangfuse())
     monkeypatch.setattr(m.httpx, "get", get)
     monkeypatch.setattr(m, "get_release_service", _no_release_service)
 
@@ -495,13 +495,13 @@ def _empty_run() -> m.NightlyRun:
 def test_the_nightly_runs_under_the_release_main_opened(
     tmp_path, monkeypatch, fresh_release_service, uri, code
 ):
-    """`_run_nightly` binds the release `main` opened from `GRAPH_RELEASE_URI` around the
+    """`run_nightly` binds the release `main` opened from `GRAPH_RELEASE_URI` around the
     run, where a `dataset_resubmit` request reads it. A release that does not open exits 3,
     an unset URI 2."""
     corpus = tmp_path / "corpus"
     _write(corpus, {"main": ETHIOPIA})
     monkeypatch.setenv("LANGFUSE_PROJECT_ID", PROJECT_ID)
-    monkeypatch.setattr(m, "_connect", lambda project_id: FakeLangfuse())
+    monkeypatch.setattr(m, "langfuse_client", lambda project_id: FakeLangfuse())
     monkeypatch.setattr(m, "push_run", lambda **_: "exp")
     response = RESOLVE_RESPONSE_ADAPTER.json_schema(mode="serialization")
     schema = {"schema_version": 1, "request": {}, "response": response}
@@ -543,7 +543,7 @@ def _stub_nightly(monkeypatch, *, run_cases, graph, push_run) -> FakeLangfuse:
     (``abc``), the posts, the live clients, and both Langfuse clients, one fake."""
     fake = FakeLangfuse()
     monkeypatch.setenv("LANGFUSE_PROJECT_ID", PROJECT_ID)
-    monkeypatch.setattr(m, "_connect", lambda project_id: fake)
+    monkeypatch.setattr(m, "langfuse_client", lambda project_id: fake)
     monkeypatch.setattr(m, "run_cases", run_cases)
     monkeypatch.setattr(m, "push_run", push_run)
     monkeypatch.setattr(
@@ -551,7 +551,7 @@ def _stub_nightly(monkeypatch, *, run_cases, graph, push_run) -> FakeLangfuse:
     )
     monkeypatch.setattr(
         m,
-        "_run_nightly",
+        "run_nightly",
         lambda by_file, url, schema, release: m.nightly(by_file, url=url, ctx=score_context(graph)),
     )
     return fake
@@ -707,7 +707,7 @@ def test_the_client_reads_the_base_url_then_the_host(monkeypatch, env, base_url)
     seen = {}
     monkeypatch.setattr(m, "connect", lambda **kwargs: seen.update(kwargs))
 
-    m._connect(PROJECT_ID)
+    m.langfuse_client(PROJECT_ID)
 
     assert seen["base_url"] == base_url
 
@@ -746,14 +746,14 @@ def test_a_langfuse_down_at_the_start_still_runs_and_records_the_nightly(
     corpus = tmp_path / "corpus"
     _write(corpus, {"main": corpus_text})
     records, summary = tmp_path / "records", tmp_path / "nightly.md"
-    real_connect = m._connect
+    real_connect = m.langfuse_client
     fake = _stub_nightly(
         monkeypatch,
         run_cases=_ethiopia_run_cases,
         graph=AllExist(),
         push_run=lambda **_: pytest.fail("pushed with no client"),
     )
-    monkeypatch.setattr(m, "_connect", real_connect)
+    monkeypatch.setattr(m, "langfuse_client", real_connect)
     monkeypatch.setattr(m, "connect", connect)
 
     argv = [f"--corpus-dir={corpus}", "--nightly=http://app", f"--records={records}"]
@@ -843,7 +843,9 @@ def test_keys_langfuse_refuses_stop_the_nightly_before_it_starts(tmp_path, monke
     _write(corpus, {"main": ETHIOPIA})
     monkeypatch.setenv("LANGFUSE_PROJECT_ID", PROJECT_ID)
     monkeypatch.setattr(m, "connect", _refused)
-    monkeypatch.setattr(m, "_schema", lambda url: pytest.fail("the nightly ran past the check"))
+    monkeypatch.setattr(
+        m, "served_schema", lambda url: pytest.fail("the nightly ran past the check")
+    )
 
     assert m.main([f"--corpus-dir={corpus}", "--nightly=http://app"]) == 2
 

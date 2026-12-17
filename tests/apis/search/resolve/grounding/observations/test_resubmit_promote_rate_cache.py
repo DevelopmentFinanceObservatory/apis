@@ -1,4 +1,4 @@
-"""`rate_cache` reaches `_build_observations` through the standard promote
+"""`rate_cache` reaches `build_observations` through the standard promote
 path. Both a supplied cache and `None` preserve the definite result.
 """
 
@@ -83,13 +83,13 @@ def test_rate_cache_reaches_build_observations():
     materialise_graph and materialise_sdmx do."""
     sentinel = RateTableCache()
     captured: list[object] = []
-    real_build_observations = preview_dispatch._build_observations
+    real_build_observations = preview_dispatch.build_observations
 
     def _spy(*args, **kwargs):
         captured.append(kwargs.get("rate_cache"))
         return real_build_observations(*args, **kwargs)
 
-    with patch.object(preview_dispatch, "_build_observations", _spy):
+    with patch.object(preview_dispatch, "build_observations", _spy):
         result = _run(rate_cache=sentinel)
 
     assert result.status == "definite", f"expected definite, got {result.status!r}"
@@ -101,13 +101,13 @@ def test_standard_promote_with_no_rate_cache_still_serves():
     """None reaches _build_observations as None, and the promote path serves
     the same definite answer."""
     captured: list[object] = []
-    real_build_observations = preview_dispatch._build_observations
+    real_build_observations = preview_dispatch.build_observations
 
     def _spy(*args, **kwargs):
         captured.append(kwargs.get("rate_cache"))
         return real_build_observations(*args, **kwargs)
 
-    with patch.object(preview_dispatch, "_build_observations", _spy):
+    with patch.object(preview_dispatch, "build_observations", _spy):
         result = _run(rate_cache=None)
 
     assert result.status == "definite", f"expected definite, got {result.status!r}"

@@ -12,7 +12,7 @@ validate_edited_identity`), the same gate that `resubmit.promote`
 of the core's shape but not every cross-member invariant (two slots naming
 the same property collapse silently in a naive dict build rather than
 refuse, for one), so this door needs the same core pass every other door
-already gets. It also runs `_check_entity_role_admission`, mirroring
+already gets. It also runs `check_entity_role_admission`, mirroring
 `region.resubmit_promote._phase_ground_build`'s admission rule (an
 observationAbout entity refused for a role-bearing population, a
 destination/origin entity refused for a subject-only one, and an entity on
@@ -53,10 +53,10 @@ itself, since this door builds no `ShapeDraft` to hand that function.
 - **The requested window**: `identity.requested_window` (the identity
   core's always-present `IdentityWindow` tagged union), translated to
   the engine's `RequestedWindow` form via
-  `grounding.resubmit_request._requested_window_from_identity` -- reused
+  `grounding.resubmit_request.requested_window_from_identity` -- reused
   rather than re-implemented, since it is already the one place that
   translation happens.
-- **Role names by axis**: `_declared_axis_roles`, computed straight off
+- **Role names by axis**: `declared_axis_roles`, computed straight off
   `population.declared_roles` -- `options_population` has already settled
   the population's single agreed role signature (both sources elect one
   role class through `dfo_data_tools.indexes.statvar_members.role_elections.elect_role_class`: an index-sourced
@@ -124,7 +124,7 @@ from dfo_apis.search.models.terms.role_kinds import graph_types
 from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
-from dfo_apis.search.resolve.grounding.resubmit_request import _requested_window_from_identity
+from dfo_apis.search.resolve.grounding.resubmit_request import requested_window_from_identity
 from dfo_apis.search.resolve.options.population import OptionsPopulation, options_population
 from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
 from dfo_apis.search.resolve.records.refs import confirm_dcids_present, refuse_wrong_kind
@@ -164,7 +164,7 @@ def _typed_anchors(
     )
 
 
-def _declared_axis_roles(population: OptionsPopulation) -> dict[RoleAxis, str]:
+def declared_axis_roles(population: OptionsPopulation) -> dict[RoleAxis, str]:
     """Map declared flow axes to their role names. Subject-only populations yield `{}`.
 
     Duplicate roles on one axis raise `role_signature_incompatible`/422.
@@ -181,7 +181,7 @@ def _declared_axis_roles(population: OptionsPopulation) -> dict[RoleAxis, str]:
         ) from exc
 
 
-def _check_entity_role_admission(
+def check_entity_role_admission(
     identity: BaseIdentity, role_names_by_axis: dict[RoleAxis, str]
 ) -> None:
     """Refuse entity bindings the population's role signature cannot use.
@@ -324,9 +324,9 @@ def resolve_options_target(
             unresolvable ref refuses before the door pays for an expensive
             enumeration or index read). `role_signature_incompatible` (422)
             for a population whose declared roles conflict on one flow axis
-            (`_declared_axis_roles`). `role_incompatible` (422) for an
+            (`declared_axis_roles`). `role_incompatible` (422) for an
             entity bound to an axis the resolved population does not serve
-            (`_check_entity_role_admission`). `invalid_role_ref` (422) for a
+            (`check_entity_role_admission`). `invalid_role_ref` (422) for a
             flow-role entity whose kind the role does not take
             (`records.refs.refuse_wrong_kind`). `option_target_invalid` (422)
             when `req.for_.role` names a role the population does not
@@ -394,8 +394,8 @@ def resolve_options_target(
         if population_memo is not None
         else options_population(identity, materialise_graph, deadline=deadline)
     )
-    role_names_by_axis = _declared_axis_roles(population)
-    _check_entity_role_admission(identity, role_names_by_axis)
+    role_names_by_axis = declared_axis_roles(population)
+    check_entity_role_admission(identity, role_names_by_axis)
     if role_names_by_axis:
         refuse_wrong_kind(
             identity.entities,
@@ -419,7 +419,7 @@ def resolve_options_target(
         population=population,
         anchors=anchors,
         facets=identity.facets,
-        requested_window=_requested_window_from_identity(identity.requested_window),
+        requested_window=requested_window_from_identity(identity.requested_window),
         role_names_by_axis=role_names_by_axis,
         sides=table.sides,
         within=within,

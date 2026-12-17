@@ -16,8 +16,8 @@ from dfo_apis.search.resolve.facets.un_system import NO_LABELS
 from dfo_apis.search.resolve.grounding.observations.dispatch import (
     PreviewRead,
     PreviewReader,
-    _launch_observations_task,
-    _observations_events,
+    launch_observations_task,
+    observations_events,
 )
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts import pipeline_phases
@@ -65,8 +65,8 @@ def test_observations_events_forwards_rate_cache_to_build_observations():
     captured: list[object] = []
     sentinel = RateTableCache()
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(region_dispatch, "_build_observations", _rate_cache_spy(captured))
-        _observations_events(
+        mp.setattr(region_dispatch, "build_observations", _rate_cache_spy(captured))
+        observations_events(
             "spec-1",
             ["Count_Person"],
             {"observationAbout": ["country/IND"]},
@@ -81,11 +81,11 @@ def test_observations_events_forwards_rate_cache_to_build_observations():
 
 
 def test_observations_events_omits_rate_cache_by_default():
-    """Omitting `rate_cache` forwards `None` to `_build_observations`."""
+    """Omitting `rate_cache` forwards `None` to `build_observations`."""
     captured: list[object] = []
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(region_dispatch, "_build_observations", _rate_cache_spy(captured))
-        _observations_events(
+        mp.setattr(region_dispatch, "build_observations", _rate_cache_spy(captured))
+        observations_events(
             "spec-1",
             ["Count_Person"],
             {"observationAbout": ["country/IND"]},
@@ -106,8 +106,8 @@ def test_launch_observations_task_forwards_rate_cache():
     async def _run() -> None:
         async with scoped_concurrency():
             with pytest.MonkeyPatch.context() as mp:
-                mp.setattr(region_dispatch, "_build_observations", _rate_cache_spy(captured))
-                task = _launch_observations_task(
+                mp.setattr(region_dispatch, "build_observations", _rate_cache_spy(captured))
+                task = launch_observations_task(
                     "spec-1",
                     ["Count_Person"],
                     {"observationAbout": ["country/IND"]},
@@ -149,15 +149,15 @@ def _reader(rate_cache: RateTableCache) -> PreviewReader:
 
 @pytest.mark.parametrize("streamed", [False, True])
 def test_preview_reader_forwards_rate_cache(streamed: bool):
-    """`PreviewReader.observations`, and `relaunch` through `_launch_observations_task` and
-    `_observations_events`, reach `_build_observations` with the reader's cache."""
+    """`PreviewReader.observations`, and `relaunch` through `launch_observations_task` and
+    `observations_events`, reach `build_observations` with the reader's cache."""
     captured: list[object] = []
     sentinel = RateTableCache()
 
     async def _run() -> None:
         async with scoped_concurrency():
             with pytest.MonkeyPatch.context() as mp:
-                mp.setattr(region_dispatch, "_build_observations", _rate_cache_spy(captured))
+                mp.setattr(region_dispatch, "build_observations", _rate_cache_spy(captured))
                 reader = _reader(sentinel)
                 if streamed:
                     await reader.relaunch(NO_LABELS)("spec-1")
@@ -170,7 +170,7 @@ def test_preview_reader_forwards_rate_cache(streamed: bool):
 
 # ---------------------------------------------------------------------------
 # region/candidate_collapse.py: a streamed lone survivor's immediate preview under a
-# bound unit (`_assemble_definite`).
+# bound unit (`assemble_definite`).
 # ---------------------------------------------------------------------------
 
 
@@ -193,9 +193,9 @@ def resolve_candidates_in_pass(
         raise _PassEnded
 
     patched_phases = tuple(
-        _run_body_and_end if phase is _phase_outcome else phase for phase in pipeline_phases._PHASES
+        _run_body_and_end if phase is _phase_outcome else phase for phase in pipeline_phases.PHASES
     )
-    monkeypatch.setattr(pipeline_phases, "_PHASES", patched_phases)
+    monkeypatch.setattr(pipeline_phases, "PHASES", patched_phases)
     with pytest.raises(_PassEnded):
         run_candidate_unit(obs=LONE_SURVIVOR_MATCHED_UNIT_OBS, unit_text="US dollars")
 
@@ -203,13 +203,13 @@ def resolve_candidates_in_pass(
 def test_resolve_candidates_forwards_rate_cache_to_build_observations(monkeypatch):
     captured: list[object] = []
     sentinel = RateTableCache()
-    real_build_observations = region_dispatch._build_observations
+    real_build_observations = region_dispatch.build_observations
 
     def _spy(*args, **kwargs):
         captured.append(kwargs.get("rate_cache"))
         return real_build_observations(*args, **kwargs)
 
-    monkeypatch.setattr(region_dispatch, "_build_observations", _spy)
+    monkeypatch.setattr(region_dispatch, "build_observations", _spy)
 
     async def _body(state: ResolveState) -> None:
         assert state.bound_unit_outcome is not None, (
@@ -230,13 +230,13 @@ def test_resolve_candidates_omits_rate_cache_by_default(monkeypatch):
 
     The spy records the missing cache before the real builder checks it."""
     captured: list[object] = []
-    real_build_observations = region_dispatch._build_observations
+    real_build_observations = region_dispatch.build_observations
 
     def _spy(*args, **kwargs):
         captured.append(kwargs.get("rate_cache"))
         return real_build_observations(*args, **kwargs)
 
-    monkeypatch.setattr(region_dispatch, "_build_observations", _spy)
+    monkeypatch.setattr(region_dispatch, "build_observations", _spy)
 
     async def _body(state: ResolveState) -> None:
         with pytest.raises(MaterialisationUsageError):

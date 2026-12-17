@@ -23,7 +23,7 @@ from dfo_apis.search.models.doors.request import (
 )
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.options import coverage as _events_mod
-from dfo_apis.search.resolve.parts.enrichment import _launch_trailing_tasks
+from dfo_apis.search.resolve.parts.enrichment import launch_trailing_tasks
 from dfo_apis.search.resolve.records.facet_probe import facet_probe
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
@@ -118,7 +118,7 @@ def test_launch_trailing_tasks_gates_each_closure_independently(
         observations_relaunch=launch_observations if has_observations_closure else None,
     )
 
-    launched = _launch_trailing_tasks(
+    launched = launch_trailing_tasks(
         region,
         launch_slot_options=launch_slot_options,
         launch_observations=launch_observations,

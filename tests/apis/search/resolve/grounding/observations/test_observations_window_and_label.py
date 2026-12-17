@@ -17,7 +17,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
 from dfo_apis.search.resolve.grounding.observations import fetch
-from dfo_apis.search.resolve.grounding.observations.fetch_dispatch import _no_points_in_years
+from dfo_apis.search.resolve.grounding.observations.fetch_dispatch import no_points_in_years
 from dfo_apis.search.resolve.grounding.observations.served_years import (
     no_points_in_served_years,
     year_count,
@@ -287,7 +287,7 @@ def test_a_read_in_given_years_shows_and_counts_their_points_alone(
 )
 def test_a_read_in_years_no_series_holds_omits_with_no_points_and_no_read(window, years, served):
     """A preview whose plan's own years hold none of the years asked omits as holding none
-    of them (`fetch_dispatch._no_points_in_years`). One whose series hold no point in the years its
+    of them (`fetch_dispatch.no_points_in_years`). One whose series hold no point in the years its
     plan serves omits as every read holding none in them does
     (`served_years.no_points_in_served_years`), counting those years."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(_old_and_new_obs())
@@ -306,7 +306,7 @@ def test_a_read_in_years_no_series_holds_omits_with_no_points_and_no_read(window
     assert observations.omitted.reason == OBSERVATIONS_NO_POINTS
     assert observations.omitted.dispatched == 0
     if served is None:
-        assert observations == _no_points_in_years(years)[0]
+        assert observations == no_points_in_years(years)[0]
     else:
         assert observations == no_points_in_served_years(served, dispatched=0, empty=0)
 
@@ -602,14 +602,14 @@ def test_a_series_the_continuation_cuts_from_its_years_is_served_empty(
     nothing, and the preview counts it fetched and empty, with no warning, stating that no
     series holds a point in the year it serves, whether or not another read came back
     empty for want of a facet (`served_years.no_points_in_served_years`)."""
-    preview_one = fetch._preview_one
+    preview_one = fetch.preview_one
 
     def no_facet_for_india(dispatch, **kwargs):
         if ("observationAbout", "country/IND") in dispatch.bound:
             raise FacetNotAvailableError("no facet")
         return preview_one(dispatch, **kwargs)
 
-    monkeypatch.setattr(fetch, "_preview_one", no_facet_for_india)
+    monkeypatch.setattr(fetch, "preview_one", no_facet_for_india)
     (observations, warn), _reader = _continued_preview_and_reader(
         list(range(2017, 2030)), frozenset({2018}), empty_beside=empty_beside
     )

@@ -78,7 +78,7 @@ def test_the_departures_count_a_donor_role_s_members_and_name_its_residual_apart
 def test_a_donor_role_binding_a_group_s_members_and_a_residual_is_that_group() -> None:
     group = NamedGroup(label="Paris Club", dcid=None, member_dcids=frozenset(_MEMBERS))
 
-    assert spec_parts._role_group([group], "origin", set(_BOUND)) is group
+    assert spec_parts.role_group([group], "origin", set(_BOUND)) is group
 
 
 def test_a_resubmit_keeps_a_donor_group_whose_role_binds_a_residual_beside_its_members(

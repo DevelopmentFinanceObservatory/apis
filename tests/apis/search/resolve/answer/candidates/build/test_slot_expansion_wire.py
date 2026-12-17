@@ -43,7 +43,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.resolve.answer.candidates.build.nearest_real import _suggest_nearest_real
+from dfo_apis.search.resolve.answer.candidates.build.nearest_real import suggest_nearest_real
 from dfo_apis.search.resolve.records.spec.spec_build import build_spec
 from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -400,7 +400,7 @@ class TestNearestRealWiresBothFields:
     def test_relaxing_a_different_binding_still_carries_the_untouched_crs_slots_expansion(self):
         """Relaxing prop_b leaves Health bound, so expansion and version metadata remain."""
         bindings = [_nr_prop_b_binding([_NR_VAL_B1]), _nr_crs_purpose_binding([_HEALTH])]
-        suggestions, warnings, _reads, _presence = _suggest_nearest_real(
+        suggestions, warnings, _reads, _presence = suggest_nearest_real(
             scope_selection=ScopeState(),
             operations=(),
             excluded=frozenset(),
@@ -440,7 +440,7 @@ class TestNearestRealWiresBothFields:
             _nr_crs_purpose_binding([_HEALTH]),
             _nr_prop_b_binding([_NR_VAL_B1]),
         ]
-        suggestions, warnings, _reads, _presence = _suggest_nearest_real(
+        suggestions, warnings, _reads, _presence = suggest_nearest_real(
             scope_selection=ScopeState(),
             operations=(),
             excluded=frozenset(),

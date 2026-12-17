@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.resolve.grounding.observations.entities import _observation_entities
+from dfo_apis.search.resolve.grounding.observations.entities import observation_entities
 from dfo_data_tools.datacommons.graph.wire.facets import parse_ordered_facets
 
 pytestmark = pytest.mark.usefixtures(
@@ -241,7 +241,7 @@ _SUBJECT_SHAPE = ShapeDraft(
 def test_observation_entities_standard_prefers_destination_dcids():
     """Region expansion (e.g. 'Africa' -> member countries) wins over the
     single destination_dcid when both are present."""
-    result, warn = _observation_entities(
+    result, warn = observation_entities(
         _SUBJECT_SHAPE,
         destination_dcids=["a", "b"],
         destination_dcid="c",
@@ -251,7 +251,7 @@ def test_observation_entities_standard_prefers_destination_dcids():
 
 
 def test_observation_entities_standard_falls_back_to_destination_dcid():
-    result, warn = _observation_entities(
+    result, warn = observation_entities(
         _SUBJECT_SHAPE,
         destination_dcids=None,
         destination_dcid="country/KEN",
@@ -262,7 +262,7 @@ def test_observation_entities_standard_falls_back_to_destination_dcid():
 
 def test_observation_entities_standard_empty_when_no_entity():
     """Variable disambiguation returns no entities without probing observations."""
-    result, warn = _observation_entities(
+    result, warn = observation_entities(
         _SUBJECT_SHAPE,
         destination_dcids=None,
         destination_dcid=None,

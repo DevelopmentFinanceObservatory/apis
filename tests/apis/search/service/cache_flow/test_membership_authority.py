@@ -48,7 +48,7 @@ from dfo_apis.search.resolve.places.place_assignment import PlaceRoles
 from dfo_apis.search.resolve.places.place_context import PlaceContext
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.resolve.resubmit.steps import reread as promote_reread
-from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
+from dfo_apis.search.resolve.resubmit.steps.state import PromoteState
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -712,7 +712,7 @@ def test_a_resubmit_whose_walk_ran_the_full_read_moves_its_deadline_to_the_full_
         variable_text="external debt stocks",
     )
 
-    elected = promote_reread._elected_members(cast(_PromoteState, state))
+    elected = promote_reread.elected_members(cast(PromoteState, state))
 
     assert elected == [TOTAL]
     assert state.deadline == 1_090.0

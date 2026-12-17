@@ -8,7 +8,7 @@ import pytest
 
 from dfo_apis.search.models.spec.observations import SeriesFacetRef
 from dfo_apis.search.models.terms.grammar import DataCommonsRef, SourceRef
-from dfo_apis.search.resolve.facets.filters import _bulk_candidate_facet_map
+from dfo_apis.search.resolve.facets.filters import bulk_candidate_facet_map
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
@@ -43,7 +43,7 @@ def test_facet_map_covers_all_three_axes_in_facet_axis_order():
         "Person": "Person (label)",
     }
 
-    facet_map = _bulk_candidate_facet_map(candidate, labels)
+    facet_map = bulk_candidate_facet_map(candidate, labels)
 
     # Preserve `FacetAxis` order in the serialized payload.
     assert list(facet_map) == ["provenance", "measurementMethod", "unit"]
@@ -59,7 +59,7 @@ def test_facet_map_covers_all_three_axes_in_facet_axis_order():
 def test_facet_map_omits_axes_with_no_value():
     candidate = _Candidate(provenance_id="dc/base/Src", measurement_method=None, unit=None)
 
-    facet_map = _bulk_candidate_facet_map(candidate, {"dc/base/Src": "Source"})
+    facet_map = bulk_candidate_facet_map(candidate, {"dc/base/Src": "Source"})
 
     assert facet_map == {
         "provenance": SeriesFacetRef(
@@ -74,7 +74,7 @@ def test_facet_map_provenance_prefers_the_catalogue_row(bind_catalogue):
     )
     candidate = _Candidate(provenance_id="dc/base/Src", measurement_method=None, unit=None)
 
-    facet_map = _bulk_candidate_facet_map(candidate, {"dc/base/Src": "Graph label"})
+    facet_map = bulk_candidate_facet_map(candidate, {"dc/base/Src": "Graph label"})
 
     assert facet_map == {
         "provenance": SeriesFacetRef(
@@ -90,6 +90,6 @@ def test_facet_map_provenance_prefers_the_catalogue_row(bind_catalogue):
 def test_facet_map_ref_with_no_label_stays_unlabelled():
     candidate = _Candidate(provenance_id=None, measurement_method="dcAggregate/Census", unit=None)
 
-    facet_map = _bulk_candidate_facet_map(candidate, {})
+    facet_map = bulk_candidate_facet_map(candidate, {})
 
     assert facet_map == {"measurementMethod": SeriesFacetRef(ref="dcAggregate/Census", label=None)}

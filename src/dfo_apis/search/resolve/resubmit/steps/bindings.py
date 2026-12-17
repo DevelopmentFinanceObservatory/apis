@@ -12,11 +12,11 @@ from dfo_apis.search.families.values.measure_election import (
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.resolve.facets.arcs import standard_bindings_from_arcs
 from dfo_apis.search.resolve.grounding.resubmit_request import (
-    _date_request_for_resubmit,
-    _reject_reversed_resubmit_window,
+    date_request_for_resubmit,
+    reject_reversed_resubmit_window,
 )
 from dfo_apis.search.resolve.records.envelope import now_ms
-from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
+from dfo_apis.search.resolve.resubmit.steps.state import PromoteState
 from dfo_apis.search.resolve.resubmit.steps.unrealisable import (
     disclose_posted_values,
     drop_posted_values,
@@ -35,7 +35,7 @@ def _distinct_asserted_values(
     )
 
 
-def _covered_by_posted_binding(posted: list[str], vals: list[str]) -> bool:
+def covered_by_posted_binding(posted: list[str], vals: list[str]) -> bool:
     """Return whether every value is posted or its descendant. An empty `posted` set covers none.
 
     Use containment, since sparse rollups rarely have data at every leaf. Flat code values use
@@ -45,7 +45,7 @@ def _covered_by_posted_binding(posted: list[str], vals: list[str]) -> bool:
     return set(vals) <= set(expand_values(get_index(), posted))
 
 
-def _phase_build_bindings(state: _PromoteState) -> None:
+def _phase_build_bindings(state: PromoteState) -> None:
     """Build where and constraint bindings from the resolved statistical variables and posted bindings.
 
     Preserve multi-place sets, rebuild unedited constraints from final survivors, apply
@@ -110,7 +110,7 @@ def _phase_build_bindings(state: _PromoteState) -> None:
 
         # A single edited value is bound from the representative's arcs, which contain
         # the posted value, a value below it, or another value when the elected members
-        # stood without a narrow (`promote_survivors._narrowed_members`). A draft containing
+        # stood without a narrow (`promote_survivors.narrowed_members`). A draft containing
         # anything else goes unbound, and the resubmit refuses on the posted value with
         # this relaxed read flagged (`unrealisable.drop_posted_values`).
         for prop, vals in state.edits.items():
@@ -148,7 +148,7 @@ def _phase_build_bindings(state: _PromoteState) -> None:
             if (
                 posted is not None
                 and set(vals) == state.union_constraints.get(prop, set())
-                and _covered_by_posted_binding(posted, vals)
+                and covered_by_posted_binding(posted, vals)
             ):
                 b.kind = "set" if len(posted) >= 2 else "value"
                 b.value_dcids = posted
@@ -178,7 +178,7 @@ def _phase_build_bindings(state: _PromoteState) -> None:
 
         # identity.requested_window == "latest" re-resolves to the current
         # latest year.
-        date_request = state.date_request = _date_request_for_resubmit(state.inp)
-        _reject_reversed_resubmit_window(state.inp, date_request)
+        date_request = state.date_request = date_request_for_resubmit(state.inp)
+        reject_reversed_resubmit_window(state.inp, date_request)
     finally:
         state.timing["bind"] = now_ms() - t0

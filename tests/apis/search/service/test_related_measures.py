@@ -392,7 +392,7 @@ def test_a_group_with_no_other_member_kept_states_none():
 @pytest.mark.parametrize("pin", ["CurrencyUSD", "national_currency"], ids=["ngdpd", "ngdp"])
 def test_a_series_code_s_unit_pin_leaves_its_related_measures_every_unit(pin):
     """A part naming WEO's GDP code (NGDPD, in US dollars, or NGDP, in each place's own
-    currency) reads under the code's unit hold (`pipeline_phases._unit_hold`), and its related
+    currency) reads under the code's unit hold (`pipeline_phases.unit_hold`), and its related
     measures under the same hold. The hold narrows the code's StatVar alone, so a member
     reporting growth in percent keeps its facet at Kenya and is offered."""
     from types import MappingProxyType
@@ -430,7 +430,7 @@ def test_a_series_code_s_unit_pin_leaves_its_related_measures_every_unit(pin):
     with (
         bound_catalogue(FakeCatalogue()),
         bound_conversion_catalogue(conversion),
-        unit_held_reads(pipeline_phases._unit_hold(code)),
+        unit_held_reads(pipeline_phases.unit_hold(code)),
     ):
         found = _read(graph, stat_var=_SV, arcs=nodes[_SV]["arcs"], places=(_KEN,))
 
@@ -1059,7 +1059,7 @@ def test_a_definite_answer_joins_its_related_read_only_for_its_own_stat_var_and_
         shape_draft=SimpleNamespace(sv_arc_facts=None),
     )
     monkeypatch.setattr(
-        related_read, "_elected_measure_family", lambda _state, _mat: (partition, ())
+        related_read, "elected_measure_family", lambda _state, _mat: (partition, ())
     )
     monkeypatch.setattr(related_read, "start_related_read", lambda _state, **_kwargs: fresh)
 

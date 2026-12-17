@@ -1,5 +1,5 @@
 """A fresh answer's scope is decided once, before its preview launches
-(`definite_answer._decide_answer_scope`, `reading.decide_read_scope`). An answer the binders
+(`definite_answer.decide_answer_scope`, `reading.decide_read_scope`). An answer the binders
 settle as a composite then reads no preview of the one table it resolved, streamed or
 buffered. Any other answer reads its preview of that table."""
 
@@ -124,7 +124,7 @@ def _buffered(question: str) -> Spec:
 
 def _decisions(monkeypatch: pytest.MonkeyPatch) -> list[ScopeDecision]:
     """Every scope decided from here on, by the answer phase (`reading.decide_read_scope`)
-    or by `_with_scope_choices` (`scope_decision.decide_scope`)."""
+    or by `with_scope_choices` (`scope_decision.decide_scope`)."""
     decided: list[ScopeDecision] = []
     read_scope, decide = reading.decide_read_scope, scope_decision.decide_scope
 
@@ -165,7 +165,7 @@ def _table_reads(monkeypatch: pytest.MonkeyPatch, *, refuse: bool) -> list[str]:
     for the buffered or eager read, `relaunch` for the streamed one. With `refuse`, any such
     read fails the request."""
     reads: list[str] = []
-    real = definite_answer._preview_reader
+    real = definite_answer.preview_reader
 
     class Reader:
         def __init__(self, reader: PreviewReader) -> None:
@@ -186,8 +186,8 @@ def _table_reads(monkeypatch: pytest.MonkeyPatch, *, refuse: bool) -> list[str]:
     def reader(state: ResolveState, read: PreviewRead) -> Reader:
         return Reader(real(state, read))
 
-    monkeypatch.setattr(definite_answer, "_preview_reader", reader)
-    monkeypatch.setattr(phase_answer, "_preview_reader", reader)
+    monkeypatch.setattr(definite_answer, "preview_reader", reader)
+    monkeypatch.setattr(phase_answer, "preview_reader", reader)
     return reads
 
 
@@ -250,7 +250,7 @@ def test_the_preview_follows_the_scope_decided_for_the_finished_answer(
     single-table answer reads its table once, a composite its components."""
     streamed_composite(monkeypatch)
     reads = _table_reads(monkeypatch, refuse=False)
-    real = definite_answer._decide_answer_scope
+    real = definite_answer.decide_answer_scope
 
     def mismatched(*args: Any) -> ReadScope:
         scope = real(*args)
@@ -258,7 +258,7 @@ def test_the_preview_follows_the_scope_decided_for_the_finished_answer(
         decision = dataclasses.replace(scope.decision, spec_id="other", composite=early_composite)
         return dataclasses.replace(scope, decision=decision)
 
-    monkeypatch.setattr(phase_answer, "_decide_answer_scope", mismatched)
+    monkeypatch.setattr(phase_answer, "decide_answer_scope", mismatched)
 
     if stream:
         events = stream_events(_fresh(question))
@@ -284,7 +284,7 @@ def test_a_raising_decision_for_the_finished_answer_keeps_it_as_a_single_table(
     answer, guarded as the early one is: a decision that raises there leaves the answer as
     one table that states no scope, and the error is logged."""
     streamed_composite(monkeypatch)
-    real = definite_answer._decide_answer_scope
+    real = definite_answer.decide_answer_scope
 
     def mismatched(*args: Any) -> ReadScope:
         scope = real(*args)
@@ -295,7 +295,7 @@ def test_a_raising_decision_for_the_finished_answer_keeps_it_as_a_single_table(
     def raises(spec: Spec, **kwargs: Any) -> ScopeDecision:
         raise _not_servable()
 
-    monkeypatch.setattr(phase_answer, "_decide_answer_scope", mismatched)
+    monkeypatch.setattr(phase_answer, "decide_answer_scope", mismatched)
     monkeypatch.setattr(scope_decision, "decide_spec_scope", raises)
 
     with caplog.at_level(logging.WARNING, logger=scope_decision.logger.name):
@@ -350,7 +350,7 @@ def _raising_decisions(
         raise error()
 
     def raising_build(identity: Any, choice: Any, *, spec_id: str, facts: Any) -> ScopeDecision:
-        if spec_id == reading._ELECTION:
+        if spec_id == reading.ELECTION:
             return build(identity, choice, spec_id=spec_id, facts=facts)
         return raises(spec_id)
 
@@ -473,7 +473,7 @@ def test_a_raising_scope_decision_leaves_a_carve_out_refusal_standing(monkeypatc
 def test_a_candidates_survivor_minted_as_a_composite_reads_no_table_preview(monkeypatch, stream):
     """The candidates path decides each candidate's scope when its Spec is minted
     (`candidate_grounding._candidate_answer`), before the survivor's preview launches
-    (`candidate_collapse._assemble_definite`). A survivor minted as a composite reads no
+    (`candidate_collapse.assemble_definite`). A survivor minted as a composite reads no
     preview of its table, buffered or streamed, and its preview reads the composite's
     components (`CompositeRelaunch`).
 
@@ -497,14 +497,14 @@ def test_a_candidates_survivor_minted_as_a_composite_reads_no_table_preview(monk
 
     monkeypatch.setattr(candidate_collapse, "PreviewReader", Recording)
     survivors: list[RegionResult] = []
-    assemble = candidate_collapse._assemble_definite
+    assemble = candidate_collapse.assemble_definite
 
     async def capture(*args: Any, **kwargs: Any) -> RegionResult:
         result = await assemble(*args, **kwargs)
         survivors.append(result)
         return result
 
-    monkeypatch.setattr(candidate_collapse, "_assemble_definite", capture)
+    monkeypatch.setattr(candidate_collapse, "assemble_definite", capture)
     request = india_request(open_role="recipient", observations=True)
 
     events = offline_events(request, stream_slot_options=stream, **india_clients())
@@ -524,20 +524,20 @@ def test_a_candidates_survivor_minted_as_a_composite_reads_no_table_preview(monk
 @pytest.mark.parametrize("door", ["definite", "candidates"])
 def test_a_composite_answer_probes_its_slot_options_on_every_door(monkeypatch, door, stream):
     """An answer minted as a composite with option coverage asked for probes its uncounted
-    slot menus once (`_maybe_enrich_slot_options`) when buffered, and streams no option
+    slot menus once (`maybe_enrich_slot_options`) when buffered, and streams no option
     event of the table it read, whether the answer phase mints it (`phase_answer._finalize_definite_result`) or
-    a candidate set's survivor is minted as it (`candidate_grounding._finish_candidate`).
+    a candidate set's survivor is minted as it (`candidate_grounding.finish_candidate`).
     The set is the one `test_a_candidates_survivor_minted_as_a_composite_reads_no_table_preview`
     reads."""
     probes: list[str] = []
     for module in (definite_answer, candidate_options):
-        enrich = module._maybe_enrich_slot_options
+        enrich = module.maybe_enrich_slot_options
 
         def recording(*args: Any, _enrich: Any = enrich, **kwargs: Any) -> Any:
             probes.append("slot_options")
             return _enrich(*args, **kwargs)
 
-        monkeypatch.setattr(module, "_maybe_enrich_slot_options", recording)
+        monkeypatch.setattr(module, "maybe_enrich_slot_options", recording)
     coverage = ResolveOptions(include_option_coverage=True)
     if door == "definite":
         streamed_composite(monkeypatch)

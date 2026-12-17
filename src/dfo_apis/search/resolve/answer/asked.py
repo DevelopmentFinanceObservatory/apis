@@ -873,7 +873,7 @@ def noted_warnings(
     index's dataset order, warned `slot_defaulted` under `spec_id`. ONE Data Climate
     Finance notes "aid", since its numbers count other official flows as well as ODA; a
     dataset noting none of `words` adds none. Both the first answer
-    (`pipeline_phases._stating_noted_words`) and a rebuilt part (`restated_warnings`) state notes
+    (`pipeline_phases.stating_noted_words`) and a rebuilt part (`restated_warnings`) state notes
     through it."""
     if not words:
         return []

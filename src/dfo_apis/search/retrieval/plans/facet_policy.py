@@ -10,7 +10,7 @@ A failed read raises. An answer elected without its members' declarations would 
 that a mint, reading them once the graph answers, serves under another method, so the
 region fails as on any other graph read its answer needs. The options door, whose coverage
 is optional, returns its options without coverage instead
-(`options.surface._observation_about_options_set`).
+(`options.surface.observation_about_options_set`).
 """
 
 from __future__ import annotations

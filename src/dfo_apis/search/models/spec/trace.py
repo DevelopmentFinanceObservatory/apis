@@ -60,7 +60,7 @@ class ResolvedQualifier(StrictModel):
       phrase's candidate menu, a lexical hit of the menu or a descendant of one
       (`query_records._model_records`); `named` holds the chosen codes.
     - `"uncovered"` marks words no reader covers on the elected shape
-      (`query_records._coverage_records`). Beside a recognised code they are recorded
+      (`query_records.coverage_records`). Beside a recognised code they are recorded
       `"unbound"` with that code's rows as `named`. On a shape the measure index describes,
       a word that every name of a measure value's reading holds names that value when no
       span names it and the answer does not carry it, and its record adds the value to
@@ -71,9 +71,9 @@ class ResolvedQualifier(StrictModel):
       series; a word it rates at the bar or above, or leaves unrated, reads as stated.
     - `"unavailable"` marks a code term the elected shape cannot apply: one naming only
       codes no shape can bind, or, on a part naming a dataset, one no row of that dataset
-      holds (`qualifier_admission._unavailable_qualifiers`), recorded `"unbound"`.
+      holds (`qualifier_admission.unavailable_qualifiers`), recorded `"unbound"`.
     - `"unsupported"` marks an exclusion or comparison phrase no binding expresses
-      (`menus._unsupported_records`), recorded `"no_vocabulary"`.
+      (`menus.unsupported_records`), recorded `"no_vocabulary"`.
 
     `operation` and `selected` describe how the term's codes combine with
     another term's on one code system, and the codes it asked for before that

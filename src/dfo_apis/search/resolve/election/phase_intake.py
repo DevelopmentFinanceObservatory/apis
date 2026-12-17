@@ -41,7 +41,7 @@ from dfo_apis.search.resolve.places.wholes.whole_totals import (
     side_classes,
 )
 from dfo_apis.search.resolve.readings.party_aliases import bound_party_spans
-from dfo_apis.search.resolve.records.envelope import _emit_step, now_ms
+from dfo_apis.search.resolve.records.envelope import emit_step, now_ms
 from dfo_apis.search.resolve.records.result import (
     AmbiguousEntity,
     AmbiguousEntityCandidate,
@@ -84,7 +84,7 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 # Full-facet probing is capped at 6 candidates. This phase checks raw recall count before
 # expansion. derive_shapes checks the confirmed count to bound the actual read.
-_FLOOR_PROBE_FULL_FACETS_MAX_CANDIDATES = 6
+FLOOR_PROBE_FULL_FACETS_MAX_CANDIDATES = 6
 
 # With `SEARCH_UN_ON_FIRST_MENU`, our pass merges the UN leg's shapes, waiting for them,
 # only when no shape has a measured recall score of at least this
@@ -96,7 +96,7 @@ logger = logging.getLogger(__name__)
 
 # Failures of a UN shape derivation that mean an upstream read failed or hit a capacity
 # limit. The part has no UN pass. Any other exception is a defect and raises.
-_UPSTREAM_FAILURES: Final = (
+UPSTREAM_FAILURES: Final = (
     EngineInfraError,
     TimeoutError,
     errors.GraphReadError,
@@ -137,7 +137,7 @@ async def _phase_recall(state: ResolveState) -> None:
     )
     state.rcl = rcl
     state.timing["recall"] = now_ms() - t0
-    await _emit_step(
+    await emit_step(
         state.emit,
         state.variable_index,
         "recall",
@@ -164,7 +164,7 @@ async def _phase_resolve_places(state: ResolveState) -> None:
     asks for the name's members (`ResolveState.member_entities`) or the resolver read the name
     as its members (`reading`). Recall's country dcids are snapshotted for the availability
     floor. The party each word of the part names on an unnamed axis gets a set of its node
-    (`ResolveState.party_sets`, `_party_word_sets`). A text naming a whole population (`"all donors"`) does not get any place set: it and each whole total the part can bind on a side it
+    (`ResolveState.party_sets`, `party_word_sets`). A text naming a whole population (`"all donors"`) does not get any place set: it and each whole total the part can bind on a side it
     totals get a set of their node (`ResolveState.whole_sets`, `_whole_total_sets`). Such a
     text asked for its members, or under an operation over its side (`"official donors giving more than 100 million"`), is listed (`ResolveState.whole_listed`): it opens its side
     (`ResolveState.open_axes`) in place of naming a total there, on the shapes that list
@@ -285,7 +285,7 @@ async def _phase_resolve_places(state: ResolveState) -> None:
     state.party_alias_spans = bound_party_spans(
         state.variable, [rcl.resolutions[name] for name in place_sets]
     )
-    state.party_sets = await _party_word_sets(state)
+    state.party_sets = await party_word_sets(state)
     state.whole_named = whole_named
     state.whole_sets = _whole_total_sets(state)
 
@@ -357,7 +357,7 @@ def _whole_total_sets(state: ResolveState) -> dict[str, PlaceSet]:
     A total of a side the part totals binds where the code index marks it on a side its
     dataset publishes (`place_roles.whole_total_candidates`), and a named one binds as a
     party on its side (`place_roles.bind_place_roles`). Its set asks role admission nothing
-    (`_prune_shapes_by_admission`): it has no members, so it reads its node on the flow
+    (`prune_shapes_by_admission`): it has no members, so it reads its node on the flow
     roles that take it (`place_assignment.set_choices`), as the code index lists it on its side,
     and is otherwise unread, and its node has no graph type, so no graph read runs for
     it."""
@@ -371,7 +371,7 @@ def _whole_total_sets(state: ResolveState) -> dict[str, PlaceSet]:
     }
 
 
-async def _party_word_sets(state: ResolveState) -> dict[str, PlaceSet]:
+async def party_word_sets(state: ResolveState) -> dict[str, PlaceSet]:
     """The place set of the party of each word the part states on an axis the request leaves
     unnamed (`place_assignment.stated_party_words`), by the party's dcid: its node, including every
     type one batched graph read gives it (`node_types_batch`), and named by the code
@@ -506,7 +506,7 @@ def _entity_reason(resolution: object) -> NoDataReason:
     return "entity_not_resolved"
 
 
-async def _prune_shapes_by_admission(
+async def prune_shapes_by_admission(
     state: ResolveState, shapes: list[ShapeDraft]
 ) -> tuple[list[ShapeDraft], list[RoleNotAdmittedEntity]]:
     """Keep shapes that can serve every place set the part names, each once however many
@@ -752,7 +752,7 @@ def not_admitted_entity(place_set: PlaceSet) -> RoleNotAdmittedEntity:
     )
 
 
-async def _derive_pool(
+async def derive_pool(
     state: ResolveState, pool: Sequence[DetectedSV], *, timings: PhaseTimings
 ) -> list[ShapeDraft]:
     """The shapes `pool`'s candidates derive, off the event loop, with derivation's stages
@@ -773,7 +773,7 @@ async def _derive_pool(
                 # Use recall's country snapshot. Place sets and Group members stay off the
                 # floor.
                 place_dcids=state.recall_only_place_dcids,
-                full_facets_max_candidates=_FLOOR_PROBE_FULL_FACETS_MAX_CANDIDATES,
+                full_facets_max_candidates=FLOOR_PROBE_FULL_FACETS_MAX_CANDIDATES,
                 deadline=state.deadline,
                 coverage=state.coverage.index,
             )
@@ -783,7 +783,7 @@ async def _derive_pool(
     # rechecks the limit after confirmation and Topic expansion, bounding the full-history
     # read to 6 confirmed statistical variables. The context propagates through ``to_thread``.
     with force_full_facets(
-        state.date_request is not None and len(pool_svs) <= _FLOOR_PROBE_FULL_FACETS_MAX_CANDIDATES
+        state.date_request is not None and len(pool_svs) <= FLOOR_PROBE_FULL_FACETS_MAX_CANDIDATES
     ):
         return await asyncio.to_thread(derive)
 
@@ -808,10 +808,10 @@ async def _un_shapes(state: ResolveState, rcl: Recall) -> UnPool:
     ):
         try:
             # The leg runs beside our pass, so its stages stay out of the part's timing.
-            shapes = await _derive_pool(state, candidates, timings=PhaseTimings())
+            shapes = await derive_pool(state, candidates, timings=PhaseTimings())
         except RoleSignatureError:
             shapes, missed = [], None
-        except _UPSTREAM_FAILURES as exc:
+        except UPSTREAM_FAILURES as exc:
             logger.warning("UN System Data Commons shape derivation failed: %s", exc)
             shapes, missed = [], _UN_READS_FAILED
         else:
@@ -853,7 +853,7 @@ async def _merge_un_pool(state: ResolveState, leg: UnLeg) -> None:
     each its score floor, and one menu.
 
     A part with a strong shape never takes the pool, whenever the leg finishes, so its
-    answer does not depend on the UN leg's latency. The leg stays for `pipeline._fill_gap`.
+    answer does not depend on the UN leg's latency. The leg stays for `pipeline.fill_gap`.
     Any other part waits for the leg (`un_pool_shapes`), and a late or failed leg leaves
     the pool's reason in `ResolveState.un_pool` for its answer to include. The reads a merged
     pool could not serve join the part's records, since the pool reaches its menu."""
@@ -888,9 +888,9 @@ async def _phase_derive_shapes(state: ResolveState) -> RegionResult | None:
     and shape derivation as one task beside it (`ResolveState.un_leg`) when the part's
     scope allows a UN provenance (`source_choice.allows_un_system`) and the part names no
     `series` code, since a code part's answer stands without a UN pass
-    (`pipeline._un_pass_skip`). With `SEARCH_UN_ON_FIRST_MENU`, our pass with no strong
+    (`pipeline.un_pass_skip`). With `SEARCH_UN_ON_FIRST_MENU`, our pass with no strong
     shape appends that task's shapes to the pass (`_merge_un_pool`). Otherwise our pass never waits for the
-    task; the UN pass, which runs when ours ends no_data (`pipeline._fill_gap`), takes its
+    task; the UN pass, which runs when ours ends no_data (`pipeline.fill_gap`), takes its
     shapes, already in `state.shapes_found`. Return
     ``role_signature_incompatible`` or ``variable_not_resolved`` when the pass derives no
     shape, and ``entity_role_not_admitted`` when all shapes fail role checks or none lists
@@ -920,7 +920,7 @@ async def _phase_derive_shapes(state: ResolveState) -> RegionResult | None:
         ours = _with_entry_basis(state, rcl.candidates if rcl.hits is None else rcl.hits)
         derive_timings = PhaseTimings()
         try:
-            state.shapes_found = await _derive_pool(state, ours, timings=derive_timings)
+            state.shapes_found = await derive_pool(state, ours, timings=derive_timings)
         except RoleSignatureError:
             state.shapes_found, signature_refused = [], True
         finally:
@@ -932,7 +932,7 @@ async def _phase_derive_shapes(state: ResolveState) -> RegionResult | None:
     # No confirmed `StatVar` means there is no shape to bind.
     if not shapes_found:
         state.timing["shape"] = now_ms() - t0
-        await _emit_step(
+        await emit_step(
             state.emit,
             state.variable_index,
             "shape",
@@ -951,14 +951,14 @@ async def _phase_derive_shapes(state: ResolveState) -> RegionResult | None:
 
     # Prune before ranking so every later count sees only compatible shapes.
     admission_t0 = now_ms()
-    shapes_found, never_admitted = await _prune_shapes_by_admission(state, shapes_found)
+    shapes_found, never_admitted = await prune_shapes_by_admission(state, shapes_found)
     if shapes_found:
         shapes_found, never_admitted = _prune_shapes_by_listing(state, shapes_found)
     state.timing["shape_admission"] = now_ms() - admission_t0
     state.shapes_found = shapes_found
     if not shapes_found:
         state.timing["shape"] = now_ms() - t0
-        await _emit_step(
+        await emit_step(
             state.emit,
             state.variable_index,
             "shape",

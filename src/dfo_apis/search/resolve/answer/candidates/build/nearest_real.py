@@ -40,12 +40,12 @@ from dfo_apis.search.resolve.facets.arcs import (
 )
 from dfo_apis.search.resolve.facets.filters import answer_facets
 from dfo_apis.search.resolve.grounding.ground import (
-    _build_entity,
-    _ground_answer,
-    _place_confidence,
+    build_entity,
     build_identity_entities,
+    ground_answer,
     logger,
     membership_unverified_warning,
+    place_confidence,
     requested_window_from_date_request,
     role_scope_defaulted_warnings,
 )
@@ -183,7 +183,7 @@ class _WalkedRelaxation:
     walked: WalkedMembers | None = None
 
 
-def _walked_relaxations(
+def walked_relaxations(
     ctx: _RelaxationProbeContext, relaxations: Sequence[list[SlotBindingDraft]]
 ) -> list[_WalkedRelaxation | None]:
     """The shape each relaxed query answers with, in order: `ctx.shape_draft` narrowed to the
@@ -235,7 +235,7 @@ def _walked_relaxations(
         return [future.result() for future in futures]
 
 
-def _relaxations_presence(
+def relaxations_presence(
     ctx: _RelaxationProbeContext,
     relaxations: Sequence[tuple[ShapeDraft, Sequence[SlotBindingDraft]] | None],
 ) -> ConsultedPresence | None:
@@ -291,7 +291,7 @@ def _relaxations_presence(
     return presence
 
 
-def _relaxed_binding_suggestion(
+def relaxed_binding_suggestion(
     ctx: _RelaxationProbeContext,
     shape: ShapeDraft,
     relaxed: list[SlotBindingDraft],
@@ -299,7 +299,7 @@ def _relaxed_binding_suggestion(
     walked: WalkedMembers | None = None,
 ) -> tuple[NearestRealSpec | None, SuggestionRead | None, list[Warning] | None, Warning | None]:
     """Try one relaxed binding over `shape`, the shape its query answers with
-    (`_walked_relaxations`), and return `(suggestion, what it is read over,
+    (`walked_relaxations`), and return `(suggestion, what it is read over,
     ground_warnings, probe_warning)`. `walked` is what the mint states of the members that
     query's walk settled.
 
@@ -372,7 +372,7 @@ def _relaxed_binding_suggestion(
             place = bound.settled(mat)
             shape = settled_shape(shape, mat)
 
-            ground = _ground_answer(
+            ground = ground_answer(
                 shape,
                 relaxed,
                 mat.sv_dcids,
@@ -432,7 +432,7 @@ def _relaxed_binding_suggestion(
                 destination_confirmed=mat.destination_confirmed,
                 member_facts=mat.member_facts or {},
             )
-            entities_list = [_build_entity(rd, er, etr, role_refs) for rd, er, etr in entity_data]
+            entities_list = [build_entity(rd, er, etr, role_refs) for rd, er, etr in entity_data]
             # Hash the entities listed, but the totals the read bound, which the relaxed
             # query did not name.
             identity_entities = build_identity_entities(
@@ -441,7 +441,7 @@ def _relaxed_binding_suggestion(
             slots = bind_when_slot(slots, window=mat.coverage.window)
             slots = apply_slot_expansions(slots, slot_expansions(relaxed))
 
-            available_at_place, confidence = _place_confidence(
+            available_at_place, confidence = place_confidence(
                 destination_dcid=roles.obs_destination_dcid,
                 available_at_place=mat.available_at_place,
                 representative_score=shape.representative_score,
@@ -632,7 +632,7 @@ def _relaxed_binding_suggestion(
     return None, None, ground_warnings, probe_warning
 
 
-def _suggest_nearest_real(
+def suggest_nearest_real(
     *,
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
@@ -665,13 +665,13 @@ def _suggest_nearest_real(
 ]:
     """Relax one value/set binding at a time and return up to `n_max` confirmed suggestions,
     the warnings, what each suggestion is read over by spec id, and the presence the
-    relaxations were probed over (`_relaxations_presence`). Each probe reads its scopes
+    relaxations were probed over (`relaxations_presence`). Each probe reads its scopes
     through that `ConsultedPresence`, so a countries fallback this request alone took that
     shapes a suggestion keeps the answer out of the response cache.
 
     Runs synchronously on the no-observations path. Every relaxation first walks its
     members with `role_class_walks`, all in one round, as the relaxed query's first answer
-    does (`_walked_relaxations`), and is then probed in query order, in `place`, the
+    does (`walked_relaxations`), and is then probed in query order, in `place`, the
     original answer's place context, until `n_max` suggestions are found. With `unsettled`,
     the original answer's places before its place sets settled, each relaxation settles
     them from its read (`_relaxation_place`). It binds a set's node when the relaxed
@@ -680,7 +680,7 @@ def _suggest_nearest_real(
     `standard.standard_resolve` over the context's entities and probe places, or `presence`
     on a default scope. The request's presence read covers every recalled member, so the
     relaxed queries read no scope beside the walks. One read after them adds the members
-    the walks add (`_relaxations_presence`). A suggestion is what the standard route
+    the walks add (`relaxations_presence`). A suggestion is what the standard route
     answers: a placeless shape's relaxation is probed over the default scope of the members
     it admits and settled on the statistical variables it serves, as a resubmit of the suggestion is.
     Each suggestion is read over its settled context (`SuggestionRead.place`). A
@@ -688,7 +688,7 @@ def _suggest_nearest_real(
     warns it. Each probe uses `deadline`. The walks, the presence read and the suggestions
     run under the nearest-real budget (`nearest_real_budget_s`,
     `degraded_reads.fail_open_reads`), one budget from the start of the caller's scope
-    (`phase_place_materialise._nearest_real_for`), and each notes the read it loses
+    (`phase_place_materialise.nearest_real_for`), and each notes the read it loses
     (`degraded_reads.LOST_READ_ERRORS`) unless that budget ran out first. A walk or a
     suggestion's probe that raises any other error yields no suggestion for its relaxation.
     The presence read swallows only a lost read, which leaves `presence`. Any other error
@@ -779,10 +779,10 @@ def _suggest_nearest_real(
     # most one per slot key of the shape. The request's presence read covers every recalled
     # member, so no scope is read beside the walks; a walk that settles a family can add
     # members, whose presence one read after the walks adds.
-    walked = _walked_relaxations(ctx, [relaxed for relaxed, _relaxation in relaxations])
+    walked = walked_relaxations(ctx, [relaxed for relaxed, _relaxation in relaxations])
     ctx = dataclasses.replace(
         ctx,
-        presence=_relaxations_presence(
+        presence=relaxations_presence(
             ctx,
             [
                 (walk.shape, relaxed) if walk else None
@@ -797,7 +797,7 @@ def _suggest_nearest_real(
             break
         if walk is None:
             continue
-        suggestion, read, ground_warnings, probe_warning = _relaxed_binding_suggestion(
+        suggestion, read, ground_warnings, probe_warning = relaxed_binding_suggestion(
             ctx, walk.shape, relaxed, relaxation, walk.walked
         )
         if _entity_warnings is None and ground_warnings is not None:

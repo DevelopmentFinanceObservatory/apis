@@ -15,7 +15,7 @@ from dfo_apis.search.models.parts.warning_codes import ENTITY_LABEL_UNRESOLVED
 from dfo_apis.search.models.spec.spec_id import compute_spec_id
 from dfo_apis.search.models.terms.grammar import BindingSet, BindingUnbound, BindingValue
 from dfo_apis.search.resolve.grounding import ground as grounding_module
-from dfo_apis.search.resolve.grounding.ground import _build_entity, _ground_answer
+from dfo_apis.search.resolve.grounding.ground import build_entity, ground_answer
 from tests.apis.search.support._base_identity import PERSON_COUNT_SHAPE
 from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
 from tests.fixtures import FakeGraph
@@ -58,7 +58,7 @@ def test_label_miss_keeps_entity_with_dcid_echo_label():
     graph = FakeGraph(nodes=nodes)
     roles = {"country/USA": "observationAbout", "country/ZZZ": "observationAbout"}
 
-    result = _ground_answer(
+    result = ground_answer(
         SHAPE_DRAFT, bindings=[], sv_dcids=[], roles=roles, graph=graph, open_axes=frozenset()
     )
     entity_objects_data = result[5]
@@ -91,12 +91,12 @@ class _TypesBeforeLabelsGraph(FakeGraph):
 def test_entity_types_are_read_beside_the_label_read(monkeypatch: pytest.MonkeyPatch):
     """The types of the bound entities are requested while the label read is in flight."""
     pool = ThreadPoolExecutor(max_workers=1)
-    monkeypatch.setattr(grounding_module, "_LABEL_POOL", pool)
+    monkeypatch.setattr(grounding_module, "LABEL_POOL", pool)
     graph = _TypesBeforeLabelsGraph(
         nodes={"country/USA": {"label": "United States", "type": "Country"}}
     )
 
-    result = _ground_answer(
+    result = ground_answer(
         SHAPE_DRAFT,
         bindings=[],
         sv_dcids=[],
@@ -118,7 +118,7 @@ def test_label_miss_keeps_every_served_stat_var_with_a_dcid_echo_label():
         "dc/unnamed": {"type": "StatisticalVariable"},  # served, no ->name arc
     }
 
-    result = _ground_answer(
+    result = ground_answer(
         SHAPE_DRAFT,
         bindings=[],
         sv_dcids=["dc/unnamed", "Count_Person"],
@@ -141,7 +141,7 @@ def test_label_miss_emits_exactly_one_warning_naming_the_dcid():
     graph = FakeGraph(nodes=nodes)
     roles = {"country/USA": "observationAbout", "country/ZZZ": "observationAbout"}
 
-    result = _ground_answer(
+    result = ground_answer(
         SHAPE_DRAFT, bindings=[], sv_dcids=[], roles=roles, graph=graph, open_axes=frozenset()
     )
     warnings = result[9]
@@ -159,7 +159,7 @@ def test_no_warning_when_all_labels_resolve():
     graph = FakeGraph(nodes=nodes)
     roles = {"country/USA": "observationAbout", "country/ETH": "observationAbout"}
 
-    result = _ground_answer(
+    result = ground_answer(
         SHAPE_DRAFT, bindings=[], sv_dcids=[], roles=roles, graph=graph, open_axes=frozenset()
     )
     entity_objects_data = result[5]
@@ -178,7 +178,7 @@ def test_a_place_the_mixer_names_only_in_a_batch_grounds_with_its_name(dcid):
         {"country/JPN": "Japan", "country/UKR": "Ukraine"}, single_arc_batch_chunk_size=1
     )
 
-    result = _ground_answer(
+    result = ground_answer(
         SHAPE_DRAFT,
         bindings=[],
         sv_dcids=[],
@@ -199,11 +199,11 @@ def test_spec_id_distinguishes_two_different_missed_entities():
 
     def _spec_id_for(dcid: str) -> str:
         roles = {dcid: "observationAbout"}
-        result = _ground_answer(
+        result = ground_answer(
             SHAPE_DRAFT, bindings=[], sv_dcids=[], roles=roles, graph=graph, open_axes=frozenset()
         )
         entity_objects_data, role_refs = result[5], result[1]
-        entities = [_build_entity(rd, er, etr, role_refs) for rd, er, etr in entity_objects_data]
+        entities = [build_entity(rd, er, etr, role_refs) for rd, er, etr in entity_objects_data]
         return compute_spec_id(PERSON_COUNT_SHAPE, slots=[], entities=entities, open_roles=())
 
     assert _spec_id_for("country/AAA") != _spec_id_for("country/BBB")
@@ -224,7 +224,7 @@ def test_where_slot_value_label_miss_keeps_dcid_echoed_binding():
         value_dcids=["country/ZZZ"],
     )
 
-    result = _ground_answer(
+    result = ground_answer(
         _shape_with_where_slot(),
         bindings=[binding],
         sv_dcids=[],
@@ -260,7 +260,7 @@ def test_where_slot_set_label_miss_retains_both_values():
         value_dcids=["country/USA", "country/ZZZ"],
     )
 
-    result = _ground_answer(
+    result = ground_answer(
         _shape_with_where_slot(),
         bindings=[binding],
         sv_dcids=[],
@@ -295,7 +295,7 @@ def test_where_value_not_in_roles_with_label_miss_stays_omitted():
         value_dcids=["country/ZZZ"],
     )
 
-    result = _ground_answer(
+    result = ground_answer(
         _shape_with_where_slot(),
         bindings=[binding],
         sv_dcids=[],
@@ -340,7 +340,7 @@ def test_constraint_value_keeps_evidenced_unlabelled_provisional_dcid():
         value_dcids=[_PROVISIONAL_SCHEME],
     )
 
-    result = _ground_answer(
+    result = ground_answer(
         shape, bindings=[binding], sv_dcids=[], roles={}, graph=graph, open_axes=frozenset()
     )
     slot = result[2][0]
@@ -379,7 +379,7 @@ def test_constraint_value_absent_from_recalled_arcs_stays_when_a_served_member_a
         value_dcids=["UnrecalledScheme"],
     )
 
-    result = _ground_answer(
+    result = ground_answer(
         _shape_with_constraint_slot(),
         bindings=[binding],
         sv_dcids=sv_dcids,
@@ -435,7 +435,7 @@ def test_constraint_value_uses_index_label_when_graph_omits_it(monkeypatch):
         value_dcids=[_PROVISIONAL_SCHEME],
     )
 
-    result = _ground_answer(
+    result = ground_answer(
         shape, bindings=[binding], sv_dcids=[], roles={}, graph=graph, open_axes=frozenset()
     )
     slot = result[2][0]
@@ -459,7 +459,7 @@ def test_constraint_value_index_miss_still_echoes_dcid(monkeypatch):
         value_dcids=[_PROVISIONAL_SCHEME],
     )
 
-    result = _ground_answer(
+    result = ground_answer(
         shape, bindings=[binding], sv_dcids=[], roles={}, graph=graph, open_axes=frozenset()
     )
     slot = result[2][0]
@@ -483,7 +483,7 @@ def test_constraint_set_keeps_labelled_and_evidenced_values_in_input_order():
         value_dcids=["Grant", "InventedScheme", _PROVISIONAL_SCHEME],
     )
 
-    result = _ground_answer(
+    result = ground_answer(
         _shape_with_constraint_slot(),
         bindings=[binding],
         sv_dcids=[],

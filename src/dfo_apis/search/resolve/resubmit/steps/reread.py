@@ -23,11 +23,11 @@ from dfo_apis.search.families.values.measure_families import (
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import MEMBERS_ABSENT_FROM_GRAPH
 from dfo_apis.search.models.terms.identity import IdentityShapeSchema
-from dfo_apis.search.resolve.grounding.resubmit_request import _identity_slots_to_wire
+from dfo_apis.search.resolve.grounding.resubmit_request import identity_slots_to_wire
 from dfo_apis.search.resolve.records.envelope import now_ms
 from dfo_apis.search.resolve.records.result import RegionResult
-from dfo_apis.search.resolve.resubmit.steps.results import _no_data_region, _scope_too_broad_region
-from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
+from dfo_apis.search.resolve.resubmit.steps.results import no_data_region, scope_too_broad_region
+from dfo_apis.search.resolve.resubmit.steps.state import PromoteState
 from dfo_apis.search.retrieval.graph_reads.derive import member_group_class
 from dfo_apis.search.runtime.errors import (
     EngineInfraError,
@@ -42,7 +42,7 @@ from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from dfo_data_tools.platform.wire.named import named_capped
 
 
-def _family_measurement_qualifier(arcs: dict) -> str | None:
+def family_measurement_qualifier(arcs: dict) -> str | None:
     """Return the qualifier value that the family arc reader will expose."""
     value = value_for(arcs, "measurementQualifier")
     if value is not None:
@@ -51,7 +51,7 @@ def _family_measurement_qualifier(arcs: dict) -> str | None:
     return UNRESOLVED_NODE if nodes else None
 
 
-def _index_family_members(state: _PromoteState, query: FamilyQuery) -> list[str] | RegionResult:
+def _index_family_members(state: PromoteState, query: FamilyQuery) -> list[str] | RegionResult:
     """The rows of the family the code index resolves for `query`, an index-decided
     identity's query, read through `dfo_data_tools.indexes.code_index.views.members.index_family` as the mint reads
     it (`shape_member_facts`), or `no_matching_slice` when the family has no row."""
@@ -63,11 +63,11 @@ def _index_family_members(state: _PromoteState, query: FamilyQuery) -> list[str]
     )
     members, _index_sourced = shape_member_facts(shape, query)
     if not members:
-        return _no_data_region(state.variable_text, "no_matching_slice")
+        return no_data_region(state.variable_text, "no_matching_slice")
     return list(members)
 
 
-def _elected_members(state: _PromoteState) -> list[str] | RegionResult:
+def elected_members(state: PromoteState) -> list[str] | RegionResult:
     """The members of the family the posted identity resolves, as the Datasets mint elects
     them: the code index's family when it decides the identity, binding each open measure axis to the value the measure-family
     election chooses, else the
@@ -96,7 +96,7 @@ def _elected_members(state: _PromoteState) -> list[str] | RegionResult:
             query,
         )
         if election is None:
-            return _no_data_region(state.variable_text)
+            return no_data_region(state.variable_text)
         # The election chooses a value for each slot the identity leaves unbound. The
         # members are the index family of the identity with those values bound, so they
         # equal the mint's family for the Spec stated with them. The elected partition's
@@ -117,13 +117,13 @@ def _elected_members(state: _PromoteState) -> list[str] | RegionResult:
     try:
         walked = state.role_class_walks.family(query, (), deadline=state.deadline)
     except RoleSignatureError:
-        return _no_data_region(state.variable_text, "role_signature_incompatible")
+        return no_data_region(state.variable_text, "role_signature_incompatible")
     except FamilyNotResolvableError:
-        return _no_data_region(state.variable_text, "variable_not_resolved")
+        return no_data_region(state.variable_text, "variable_not_resolved")
     except MembershipTooBroadError as exc:
-        return _scope_too_broad_region(state.variable_text, state.inp.identity, str(exc))
+        return scope_too_broad_region(state.variable_text, state.inp.identity, str(exc))
     if walked.value is None:
-        return _no_data_region(state.variable_text, "no_matching_slice")
+        return no_data_region(state.variable_text, "no_matching_slice")
     group = walked.value.group
     if group.full_read and walked.value.bound is not None:
         state.deadline = walked.value.bound
@@ -144,24 +144,24 @@ def _members_absent_warning(absent: list[str]) -> Warning:
     )
 
 
-def _phase_reread_arcs(state: _PromoteState) -> RegionResult | None:
+def _phase_reread_arcs(state: PromoteState) -> RegionResult | None:
     """Elect the identity's members, re-read their arcs, verify the shared five-tuple, and
     regenerate the shape.
 
-    Members come from `_elected_members`, and an election that settles none returns its
+    Members come from `elected_members`, and an election that settles none returns its
     refusal. Members whose arcs the graph does not contain drop under a
     `members_absent_from_graph` warning naming them, and `no_data` returns if none
     remain. Mixed five-tuples raise `request_invalid`. A regenerated shape mismatch
     raises `shape_mismatch` (422). The shape slug supplies `variable_text`, and errors
     propagate unchanged.
 
-    Timing splits in two disjoint steps: `walk` times `_elected_members`, and
+    Timing splits in two disjoint steps: `walk` times `elected_members`, and
     `reread_arcs` times the rest of the phase (arc batch, five-tuple check, shape
     regeneration), so the two sum to the phase's wall time."""
     t0 = now_ms()
     try:
         try:
-            elected = _elected_members(state)
+            elected = elected_members(state)
         finally:
             state.timing["walk"] = now_ms() - t0
         if isinstance(elected, RegionResult):
@@ -175,7 +175,7 @@ def _phase_reread_arcs(state: _PromoteState) -> RegionResult | None:
             state.warnings.append(_members_absent_warning(absent))
         state.stat_var_dcids = [sv for sv in state.stat_var_dcids if arcs_map.get(sv) is not None]
         if not state.stat_var_dcids:
-            return _no_data_region(state.variable_text, warnings=tuple(state.warnings))
+            return no_data_region(state.variable_text, warnings=tuple(state.warnings))
         # Every remaining member has confirmed arcs.
         confirmed_arcs: dict[str, dict] = {sv: a for sv, a in arcs_map.items() if a is not None}
         state.confirmed_arcs = confirmed_arcs
@@ -195,7 +195,7 @@ def _phase_reread_arcs(state: _PromoteState) -> RegionResult | None:
 
         ft = state.ft = next(iter(unique_fts))
         state.family_measurement_qualifiers = frozenset(
-            _family_measurement_qualifier(arcs) for arcs in confirmed_arcs.values()
+            family_measurement_qualifier(arcs) for arcs in confirmed_arcs.values()
         )
 
         # Rebuild the identity shape from its five-tuple. Structural equality verifies the
@@ -229,7 +229,7 @@ def _phase_reread_arcs(state: _PromoteState) -> RegionResult | None:
         # Respell variable_text from the re-read draft's display slug,
         # superseding the fallback rendering _phase_validate set.
         state.variable_text = regenerated_shape_id
-        state.posted_slots = _identity_slots_to_wire(state.inp.identity.slots, confirmed_arcs)
+        state.posted_slots = identity_slots_to_wire(state.inp.identity.slots, confirmed_arcs)
         return None
     finally:
         state.timing["reread_arcs"] = now_ms() - t0 - state.timing["walk"]

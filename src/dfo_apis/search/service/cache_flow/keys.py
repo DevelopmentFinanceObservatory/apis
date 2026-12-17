@@ -47,7 +47,7 @@ from dfo_apis.search.reading.matches.qualifier_match import (
 from dfo_apis.search.reading.model_reads.extract import ExtractedDate
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.words.normalise import normalise_query
-from dfo_apis.search.resolve.readings.storable import _has_unstorable_warning
+from dfo_apis.search.resolve.readings.storable import has_unstorable_warning
 from dfo_apis.search.resolve.records.envelope import make_diagnostics, make_query_echo, now_ms
 from dfo_apis.search.resolve.records.events import DoneEvent, Event, LateDepartures, ResponseEvent
 
@@ -687,7 +687,7 @@ def is_bundle_storable(
         return False
     response, done = events[0], events[-1]
     assert isinstance(response, ResponseEvent) and isinstance(done, DoneEvent)
-    return not _has_unstorable_warning(
+    return not has_unstorable_warning(
         done.warnings, refused_at_build=refused_at_build
     ) and is_storable(
         response.response,
@@ -728,7 +728,7 @@ def is_storable(
     all_warnings = list(response.diagnostics.warnings)
     for part in parts:
         all_warnings.extend(part.warnings)
-    if _has_unstorable_warning(all_warnings, refused_at_build=refused_at_build):
+    if has_unstorable_warning(all_warnings, refused_at_build=refused_at_build):
         return False
 
     placeholder = [p for p in parts if _is_unresolved_placeholder(p)]

@@ -533,7 +533,7 @@ def test_candidates_lone_survivor_collapse_launches_place_options_task():
 def test_candidates_lone_survivor_cancellation_does_not_leak_observations_task(monkeypatch):
     """The facet probe blocks on an Event so cancellation lands inside `gather`.
     This await precedes observation-task creation; the wrapper records any task
-    the survivor's preview launches (`dispatch._launch_observations_task`). If that launch
+    the survivor's preview launches (`dispatch.launch_observations_task`). If that launch
     ran first, the task would exist and leak uncancelled. Captured tasks must be cancelled,
     since fast fakes can finish one before the assertion.
     """
@@ -541,7 +541,7 @@ def test_candidates_lone_survivor_cancellation_does_not_leak_observations_task(m
     release = threading.Event()
     captured_tasks: list[asyncio.Task | None] = []
 
-    real_launch = region_dispatch._launch_observations_task
+    real_launch = region_dispatch.launch_observations_task
 
     def _capturing_launch(*args, **kwargs):
         task = real_launch(*args, **kwargs)
@@ -553,9 +553,9 @@ def test_candidates_lone_survivor_cancellation_does_not_leak_observations_task(m
         release.wait(timeout=5)
         return [], None
 
-    monkeypatch.setattr(region_dispatch, "_launch_observations_task", _capturing_launch)
+    monkeypatch.setattr(region_dispatch, "launch_observations_task", _capturing_launch)
     monkeypatch.setattr(
-        candidate_options_module, "_maybe_build_facet_options", _blocking_maybe_build_facet_options
+        candidate_options_module, "maybe_build_facet_options", _blocking_maybe_build_facet_options
     )
 
     async def _run() -> None:

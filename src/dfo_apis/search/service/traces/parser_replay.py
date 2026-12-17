@@ -161,7 +161,7 @@ class ReplayRecord:
         http_status: int | None,
     ) -> None:
         """Record one provider call. A prompt other than the query is the blanked text
-        (`entry.raw_text._read_and_extract`)."""
+        (`entry.raw_text.read_and_extract`)."""
         self.prompt_digest = prompt_digest
         self.schema_digest = schema_digest
         self.calls.append(

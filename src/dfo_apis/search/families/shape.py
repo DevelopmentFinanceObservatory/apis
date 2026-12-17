@@ -205,7 +205,7 @@ class ShapeDraft:
     # recalled families (`clients.graph.with_rival_families`), those families
     # (`clients.graph.family_ref`). The binder does not read such a shape while a shape of
     # one of them stands on the menu, and the house policies' pool takes it only beside one
-    # (`house_policy_step._HousePolicyStep`).
+    # (`house_policy_step.HousePolicyStep`).
     basis_of: frozenset[str] = field(default=frozenset(), compare=False)
     # The resolver whose recall reached the shape (`Pool`). A variable our resolver recalls
     # under a superseded dcid derives as its UN successor and stays in our pool.

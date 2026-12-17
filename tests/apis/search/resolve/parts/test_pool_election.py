@@ -1,6 +1,6 @@
 """Pool order: our pass elects over our candidates, and the UN System Data Commons'
 shapes, derived beside it, reach a menu on the UN pass that runs when ours ends `no_data`
-(`parts.pipeline._fill_gap`). With `SEARCH_UN_ON_FIRST_MENU` they also reach our pass's
+(`parts.pipeline.fill_gap`). With `SEARCH_UN_ON_FIRST_MENU` they also reach our pass's
 menu beside ours (`election.phase_intake._merge_un_pool`). Each pool meets its own score
 floor, and a part waits for the UN resolve and its shape derivation at most
 `SEARCH_UN_FIRST_PASS_WAIT_S` from the start of derivation: when its own pass ends
@@ -32,7 +32,7 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, QualifierMatch
 from dfo_apis.search.reading.model_reads.quantity_read import NONE_OF_THESE, QuantityOutput
 from dfo_apis.search.resolve.election import phase_intake
-from dfo_apis.search.resolve.election.rank_bind.house_shapes import _dataset_candidates
+from dfo_apis.search.resolve.election.rank_bind.house_shapes import dataset_candidates
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions, UnLeg, UnPool
 from dfo_apis.search.resolve.parts import pipeline, pipeline_phases
@@ -589,7 +589,7 @@ def test_a_part_excluding_a_source_keeps_the_tables_the_index_does_not_declare()
         named=False,
     )
 
-    kept = _dataset_candidates([crs, un, base], excluding)
+    kept = dataset_candidates([crs, un, base], excluding)
 
     assert [shape.shape_id for shape in kept] == [crs.shape_id, un.shape_id, base.shape_id]
 
@@ -921,14 +921,14 @@ def test_the_un_legs_derivation_stays_out_of_our_shape_timing(monkeypatch, searc
 
 def _failing_un_pass(monkeypatch, error: Exception) -> None:
     """Our pass runs; the UN pass raises `error`."""
-    run_phases = pipeline_phases._run_phases
+    run_phases = pipeline_phases.run_phases
 
     async def run(state: ResolveState) -> RegionResult:
         if state.pool == "un_system":
             raise error
         return await run_phases(state)
 
-    monkeypatch.setattr(pipeline, "_run_phases", run)
+    monkeypatch.setattr(pipeline, "run_phases", run)
 
 
 @pytest.mark.parametrize(
@@ -969,7 +969,7 @@ def test_a_un_pass_refusing_the_request_propagates(monkeypatch, error) -> None:
 
 def test_a_deadline_spent_before_the_un_pass_keeps_our_refusal_with_a_warning(caplog) -> None:
     llm = ElectLLM()
-    deadline = time.monotonic() + pipeline_phases._UN_PASS_RESERVE_S - 0.5
+    deadline = time.monotonic() + pipeline_phases.UN_PASS_RESERVE_S - 0.5
 
     with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline_phases"):
         result = resolve(_graph(), llm=llm, deadline=deadline)
@@ -1020,7 +1020,7 @@ def _fill(
     un_score: float | None = None,
     un_elected: bool | None = None,
 ) -> tuple[RegionResult, list[ShapeDraft] | None]:
-    """`pipeline._fill_gap` over our pass's `ours`, elected on `elected`, with a UN pass
+    """`pipeline.fill_gap` over our pass's `ours`, elected on `elected`, with a UN pass
     that returns `un`, or raises it, and the shapes the UN pass ran over, None when it did
     not run.
     `ours_doubted` and `un_doubted` say each pass's binder rated "none of the shapes"
@@ -1028,7 +1028,7 @@ def _fill(
     `merged` puts the UN pool on our pass's menu (`ResolveState.un_pool`), where its shape
     takes a seat when `seated` (`ResolveState.capped_shapes`). Given
     `trailing`, each pass's result holds a pending observations task, and `trailing` maps
-    "ours" and "un" to whether `_fill_gap` cancelled it. `un_score` is the measured
+    "ours" and "un" to whether `fill_gap` cancelled it. `un_score` is the measured
     score of the shape the UN pass elects; it elects one when `un_elected`, which defaults
     to whether `un_score` is given."""
     ran: list[list[ShapeDraft]] = []
@@ -1079,8 +1079,8 @@ def _fill(
             return un
 
         with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(pipeline, "_run_phases", run)
-            result = await pipeline._fill_gap(
+            patch.setattr(pipeline, "run_phases", run)
+            result = await pipeline.fill_gap(
                 ours,
                 first=cast(ResolveState, first),
                 deadline=None,
@@ -1289,7 +1289,7 @@ def test_a_un_refusal_on_a_matched_variable_stands_over_ours_matching_none(
 ) -> None:
     """Of two refusals, the UN pass's stands when ours matched no variable and the UN pass
     elected a shape whose measured score is present and not weak
-    (`_representative_score_is_weak`), since its reason says what the data lacks."""
+    (`representative_score_is_weak`), since its reason says what the data lacks."""
     ours = _gap_result("no_data", reason=ours_reason)
     un = _gap_result("no_data", reason=un_reason)
 

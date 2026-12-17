@@ -25,11 +25,11 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     read_by_vocabulary,
 )
 from dfo_apis.search.resolve.election.rank_bind.house_policy_step import (
-    _match_query_qualifiers,
-    _read_sources,
+    match_query_qualifiers,
+    read_sources,
 )
 from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
-    _QueryQualifiers,
+    QueryQualifiers,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -153,19 +153,19 @@ def query_qualifiers(
     qualifiers: Sequence[CodedQualifier] | None = None,
     vocabularies: Iterable[frozenset[str]],
     datasets: Mapping[frozenset[str], Collection[str]] | None = None,
-) -> _QueryQualifiers:
+) -> QueryQualifiers:
     """The query's matches, ties and owned phrases in each of `vocabularies`, read within
     the rows of its `datasets` entry, as the prune step reads them from one reading of each
     text source."""
     vocabularies = tuple(vocabularies)
-    sources = _read_sources(
+    sources = read_sources(
         variable,
         dropped_qualifier_phrases,
         query_text=query_text,
         vocabularies=vocabularies,
         datasets=datasets,
     )
-    return _match_query_qualifiers(sources, qualifiers=qualifiers, vocabularies=vocabularies)
+    return match_query_qualifiers(sources, qualifiers=qualifiers, vocabularies=vocabularies)
 
 
 def read_text(

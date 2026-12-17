@@ -27,14 +27,14 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.resolve.answer.candidates.build import grounding as candidate_grounding
-from dfo_apis.search.resolve.answer.candidates.build.alternates import _Candidate
-from dfo_apis.search.resolve.answer.candidates.build.grounding import _prepare_candidate_context
-from dfo_apis.search.resolve.answer.phase_answer import _decide_bound_unit_convertibility
+from dfo_apis.search.resolve.answer.candidates.build.alternates import Candidate
+from dfo_apis.search.resolve.answer.candidates.build.grounding import prepare_candidate_context
+from dfo_apis.search.resolve.answer.phase_answer import decide_bound_unit_convertibility
 from dfo_apis.search.resolve.facets.convertibility import survivor_declared_roles
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.places.place_context import PlaceContext, place_context
-from dfo_apis.search.resolve.resubmit.ground import _decide_unit_convertibility
-from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
+from dfo_apis.search.resolve.resubmit.ground import decide_unit_convertibility
+from dfo_apis.search.resolve.resubmit.steps.state import PromoteState
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_data_tools.materialise.conversion.member_conversion import decide_member_conversion
@@ -202,7 +202,7 @@ def test_text_path_unit_decision_hands_sdmx_the_survivors_roles(
     state = _resolve_state(twin_shape, unit_request)
 
     with pytest.raises(_StopAfterRequest):
-        asyncio.run(_decide_bound_unit_convertibility(state, total_result))
+        asyncio.run(decide_bound_unit_convertibility(state, total_result))
 
     assert [r.declared_roles for r in captured] == [_TOTAL_ROLES]
 
@@ -216,7 +216,7 @@ def test_promote_path_unit_decision_hands_sdmx_the_survivors_roles(
     inp = SimpleNamespace(
         identity=SimpleNamespace(facets={"unit": IdentityFacetValueRequest(request=unit_request)})
     )
-    state = _PromoteState(
+    state = PromoteState(
         inp=cast(Any, inp),
         graph=cast(Any, None),
         sdmx=cast(Any, None),
@@ -234,7 +234,7 @@ def test_promote_path_unit_decision_hands_sdmx_the_survivors_roles(
     state.place = _destination_place(twin_shape)
 
     with pytest.raises(_StopAfterRequest):
-        _decide_unit_convertibility(state, total_result)
+        decide_unit_convertibility(state, total_result)
 
     assert [r.declared_roles for r in captured] == [_TOTAL_ROLES]
 
@@ -248,10 +248,10 @@ def test_candidate_path_unit_decision_hands_sdmx_the_survivors_roles(
     state = _resolve_state(twin_shape, unit_request)
 
     with pytest.raises(_StopAfterRequest):
-        _prepare_candidate_context(
+        prepare_candidate_context(
             state,
             [
-                _Candidate(
+                Candidate(
                     twin_shape,
                     [],
                     total_result,
@@ -280,17 +280,17 @@ def test_candidate_unit_decision_binds_the_candidates_own_probe_places(
         seen.append(role_bindings)
         raise _StopAfterRequest
 
-    monkeypatch.setattr(candidate_grounding, "_candidate_unit_elections", _capture)
+    monkeypatch.setattr(candidate_grounding, "candidate_unit_elections", _capture)
     state = _resolve_state(twin_shape, unit_request)
     own_places = dataclasses.replace(
         _destination_place(twin_shape), probe_dcids=(_DESTINATION, "country/UGA")
     )
 
     with pytest.raises(_StopAfterRequest):
-        _prepare_candidate_context(
+        prepare_candidate_context(
             state,
             [
-                _Candidate(
+                Candidate(
                     twin_shape, [], total_result, own_places, None, state.date_request, reading=None
                 )
             ],
@@ -370,10 +370,10 @@ def _role_currency_decision(
     )
     state = _resolve_state(twin_shape, request)
     state.materialise_graph = graph
-    prep = _prepare_candidate_context(
+    prep = prepare_candidate_context(
         state,
         [
-            _Candidate(
+            Candidate(
                 twin_shape,
                 [],
                 total,

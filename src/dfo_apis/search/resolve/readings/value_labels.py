@@ -84,7 +84,7 @@ def _menu_labels(state: ResolveState, values: Sequence[str]) -> dict[str, str]:
 class SettledMatches(Protocol):
     """What one shape's settling records of the question's codes: the query's qualifier
     matches the shape admits, and the codes the bind model chose from a phrase's candidate
-    menu (`menus._menu_choices`). The elected shape's are on the part's state
+    menu (`menus.menu_choices`). The elected shape's are on the part's state
     (`ResolveState`), an alternate's on its settled reply."""
 
     @property
@@ -106,13 +106,13 @@ def named_values(
     `prop` covers (`measure_election.applies_value`), among the qualifier matches the shape's
     separate settling (`settled`) admits and its menu choices, or a value one of whose names
     (`value_names`, under its label in `labels`) is a run of the question's texts
-    (`_worded_values`). A menu choice names its code although no label of the code is a run
+    (`worded_values`). A menu choice names its code although no label of the code is a run
     of the words, since the phrase it reads chose it.
 
-    This is the one test of a named value, used for an alternate's drafted value absent from its shape (`alternate_plans._named_unheld`), a stray value
-    (`house_moves._stray_requirements`), a value an unbinding drops
+    This is the one test of a named value, used for an alternate's drafted value absent from its shape (`alternate_plans.named_unheld`), a stray value
+    (`house_moves.stray_requirements`), a value an unbinding drops
     (`unrealisable.unbind_unrealisable`) and a drafted value a candidate leaves unmet
-    (`candidate_collapse._record_unheld_values`). A named value refuses or drops. Any other
+    (`candidate_collapse.record_unheld_values`). A named value refuses or drops. Any other
     is the bind model's alone and departs or opens its slot."""
     matches = (*settled.admitted_qualifiers, *settled.menu_choices)
     covered = {
@@ -122,11 +122,11 @@ def named_values(
             match.code_system == prop and applies_value(match.code_dcid, value) for match in matches
         )
     }
-    worded = set(_worded_values(state, prop, [v for v in values if v not in covered], labels))
+    worded = set(worded_values(state, prop, [v for v in values if v not in covered], labels))
     return tuple(value for value in values if value in covered or value in worded)
 
 
-def _worded_values(
+def worded_values(
     state: ResolveState, prop: str, values: Sequence[str], labels: Mapping[str, str]
 ) -> tuple[str, ...]:
     """The `values` on `prop` one of whose names (`value_names`) is a run of the variable, a

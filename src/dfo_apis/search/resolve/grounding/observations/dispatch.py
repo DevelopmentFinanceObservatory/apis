@@ -56,10 +56,10 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.resolve.facets.un_system import un_unavailable_warning
 from dfo_apis.search.resolve.grounding.observations.bulk_scope import BulkScope
 from dfo_apis.search.resolve.grounding.observations.fetch import (
-    _build_observations,
+    build_observations,
 )
 from dfo_apis.search.resolve.records.events import ObservationsEvent
-from dfo_apis.search.resolve.records.probe_results import _ObsProbeResult
+from dfo_apis.search.resolve.records.probe_results import ObsProbeResult
 from dfo_apis.search.resolve.records.result import FacetAxisFilter
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
@@ -83,7 +83,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _observations_events(
+def observations_events(
     spec_id: str,
     sv_dcids: list[str],
     obs_entities: Mapping[str, Sequence[str]],
@@ -103,10 +103,10 @@ def _observations_events(
     plan: ReadPlan | None = None,
     variable_labels: Mapping[str, str],
     years: frozenset[int] | None = None,
-) -> _ObsProbeResult:
-    """Build one trailing event. `_build_observations` encodes empty previews in its payload.
+) -> ObsProbeResult:
+    """Build one trailing event. `build_observations` encodes empty previews in its payload.
 
-    Fetch options pass unchanged to `_build_observations`. Missing optional inputs disable
+    Fetch options pass unchanged to `build_observations`. Missing optional inputs disable
     their branches. The event runs after the answer's warnings are built, so places the
     UN front door refused during this read include their `un_system_unavailable` warning,
     its variables named from `variable_labels`, the names of the Spec's members. The event
@@ -115,7 +115,7 @@ def _observations_events(
     # The task runs once answer resolution has ended, so it records the reads captured
     # during this task.
     with recording_un_blocked_places() as un_blocked, recording_degraded_reads() as lost:
-        observations, warn = _build_observations(
+        observations, warn = build_observations(
             plan,
             sv_dcids,
             obs_entities,
@@ -142,7 +142,7 @@ def _observations_events(
     if warn is not None:
         warns.append(warn.model_copy(update={"spec_id": spec_id}))
     # Use the same projected-conversion warning as the buffered path.
-    extra = _deflator_projected_warning(spec_id, observations)
+    extra = deflator_projection_warning(spec_id, observations)
     if extra is not None:
         warns.append(extra)
     refused = un_unavailable_warning(un_blocked, labels=variable_labels)
@@ -151,7 +151,7 @@ def _observations_events(
     return events, tuple(warns)
 
 
-def _launch_observations_task(
+def launch_observations_task(
     spec_id: str,
     sv_dcids: list[str],
     obs_entities: Mapping[str, Sequence[str]],
@@ -171,11 +171,11 @@ def _launch_observations_task(
     plan: ReadPlan | None = None,
     variable_labels: Mapping[str, str],
     years: frozenset[int] | None = None,
-) -> asyncio.Task[_ObsProbeResult]:
-    """Schedule `_observations_events` in a worker thread and return its owned task."""
+) -> asyncio.Task[ObsProbeResult]:
+    """Schedule `observations_events` in a worker thread and return its owned task."""
     return create_owned_task(
         asyncio.to_thread(
-            _observations_events,
+            observations_events,
             spec_id,
             sv_dcids,
             obs_entities,
@@ -202,15 +202,15 @@ def _launch_observations_task(
 class PreviewRead:
     """What one answer's observation preview reads, apart from the request's clients.
 
-    Every input of `_build_observations` but the clients, the coverage snapshot and the
+    Every input of `build_observations` but the clients, the coverage snapshot and the
     deadline: the served members `sv_dcids`, the entities they are read at by role
     (`obs_entities`), the read plan, the facet filter, the places a scope-defaulted bulk read
     names (`bulk_places`, None for any other read), the members' facts, which give each
-    observation group its declared roles and `axes` (`fetch._build_observations`), the posted
+    observation group its declared roles and `axes` (`fetch.build_observations`), the posted
     request-form unit, the elected unit selections and the years the preview reads rows in
-    (`years`, None for the plan's years; `fetch._build_observations`). Every field is
+    (`years`, None for the plan's years; `fetch.build_observations`). Every field is
     required, so a path that builds one cannot leave an input out. A fresh answer builds it once
-    (`definite_answer._start_assemble_definite`), a resubmit once (`promote_finalize`), and the
+    (`definite_answer.start_assemble_definite`), a resubmit once (`promote_finalize`), and the
     part memo stores it with the region (`RegionResult.preview_read`). `PreviewReader`
     binds it to one request's clients."""
 
@@ -244,7 +244,7 @@ class PreviewReader:
     def observations(self) -> tuple[SpecObservations, Warning | None]:
         """The preview, read in the calling thread, with the read's warning."""
         read = self.read
-        return _build_observations(
+        return build_observations(
             read.plan,
             list(read.sv_dcids),
             read.obs_entities,
@@ -265,12 +265,12 @@ class PreviewReader:
 
     def launch(
         self, spec_id: str, *, variable_labels: Mapping[str, str]
-    ) -> asyncio.Task[_ObsProbeResult]:
+    ) -> asyncio.Task[ObsProbeResult]:
         """The preview as a request-owned trailing task under `spec_id`
-        (`_observations_events`), naming the UN variables of a refused read from
+        (`observations_events`), naming the UN variables of a refused read from
         `variable_labels`. Only the event loop's thread may call it."""
         read = self.read
-        return _launch_observations_task(
+        return launch_observations_task(
             spec_id,
             list(read.sv_dcids),
             read.obs_entities,
@@ -293,7 +293,7 @@ class PreviewReader:
 
     def relaunch(
         self, variable_labels: Mapping[str, str]
-    ) -> Callable[[str], asyncio.Task[_ObsProbeResult]]:
+    ) -> Callable[[str], asyncio.Task[ObsProbeResult]]:
         """`launch` for any spec_id, a merged one included (`RegionResult.observations_relaunch`).
         The labels name the Spec's members, which a fresh answer knows only once its Spec is
         built, after its buffered read starts, so they bind here, outside `PreviewRead`."""
@@ -306,7 +306,7 @@ class PreviewReader:
         return BulkScope(places=self.read.bulk_places, sdmx=self.sdmx)
 
 
-def _deflator_projected_warning(spec_id: str, observations: SpecObservations) -> Warning | None:
+def deflator_projection_warning(spec_id: str, observations: SpecObservations) -> Warning | None:
     """Return a warning when any converted observation group has projected points."""
     projected = [
         series.conversion
@@ -344,7 +344,7 @@ def _served_outside_planned_years(spec: Spec, observations: SpecObservations) ->
     )
 
 
-def _attach_observations(
+def attach_observations(
     spec: Spec,
     result: tuple[SpecObservations, Warning | None],
     warnings: list[Warning],
@@ -374,11 +374,11 @@ def _attach_observations(
             spec.resolved.coverage.window,
         )
     if include_points:
-        extra = _deflator_projected_warning(spec.spec_id, observations)
+        extra = deflator_projection_warning(spec.spec_id, observations)
         if extra is not None:
             warnings.append(extra)
     # Observations belongs to ResolvedSpec. model_copy(update=...) does not validate field names.
-    # `_build_observations` always returns a payload, including for empty previews.
+    # `build_observations` always returns a payload, including for empty previews.
     update: dict[str, object] = {}
     # Coverage is observed only when this payload includes at least one observation group.
     ships_observations = include_points

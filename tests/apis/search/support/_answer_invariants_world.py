@@ -545,7 +545,7 @@ def log_unit_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def log_relaxation_walks(monkeypatch: pytest.MonkeyPatch) -> None:
     """Log the requests each nearest-real relaxation's member walk makes
-    (`nearest_real._walked_relaxations`), and the ticks it starts and ends at."""
+    (`nearest_real.walked_relaxations`), and the ticks it starts and ends at."""
     walk = getattr(bound_values, "elected_role_class_shape", None)
     if walk is None:
         # A base tree for the I9 fixture, whose relaxations walk no members.
@@ -585,7 +585,7 @@ def log_alternate_walks(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def log_facet_options(monkeypatch: pytest.MonkeyPatch) -> None:
     """Log the requests each build of a Spec's facet options makes
-    (`option_coverage._maybe_build_facet_options`), and the ticks it starts and ends at."""
+    (`option_coverage.maybe_build_facet_options`), and the ticks it starts and ends at."""
 
     def logged(build):
         def run(*args, **kwargs):
@@ -606,7 +606,7 @@ def log_facet_options(monkeypatch: pytest.MonkeyPatch) -> None:
 def log_phases(monkeypatch: pytest.MonkeyPatch) -> None:
     """Log, as each phase of either door begins, how many requests the answer has made
     (`Recorder.phases`), and as the first door's grounding of its elected shape begins
-    (`phase_answer._ground_elected_answer`), a step of its outcome stage."""
+    (`phase_answer.ground_elected_answer`), a step of its outcome stage."""
 
     def logged(phase):
         def begin() -> None:
@@ -627,16 +627,14 @@ def log_phases(monkeypatch: pytest.MonkeyPatch) -> None:
 
         return run
 
+    monkeypatch.setattr(pipeline_phases, "PHASES", tuple(logged(p) for p in pipeline_phases.PHASES))
     monkeypatch.setattr(
-        pipeline_phases, "_PHASES", tuple(logged(p) for p in pipeline_phases._PHASES)
-    )
-    monkeypatch.setattr(
-        phase_answer, "_ground_elected_answer", logged(phase_answer._ground_elected_answer)
+        phase_answer, "ground_elected_answer", logged(phase_answer.ground_elected_answer)
     )
     monkeypatch.setattr(
         resubmit_promote,
-        "_PROMOTE_PHASES",
-        tuple(logged(p) for p in resubmit_promote._PROMOTE_PHASES),
+        "PROMOTE_PHASES",
+        tuple(logged(p) for p in resubmit_promote.PROMOTE_PHASES),
     )
 
 

@@ -1,6 +1,6 @@
 """An alternate settles on the part as it stood on entry to the election
 (`ResolveState.pre_election`), so its settling is the same before the elected reading is
-installed and after the part is read (`alternate_plans._alternate_settled`)."""
+installed and after the part is read (`alternate_plans.alternate_settled`)."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def _fresh_settles(state: ResolveState) -> dict[int, SettledShape]:
     state.alternate_settles, state.alternate_settles_entry = {}, None
     try:
         return {
-            index: alternate_plans._alternate_settled(state, index)
+            index: alternate_plans.alternate_settled(state, index)
             for index in range(len(state.capped_shapes))
             if index != state.elected_index and index not in state.direction_rivals
         }
@@ -85,7 +85,7 @@ def test_an_alternate_settles_alike_before_the_install_and_after_the_read(
     )
     before: dict[int, SettledShape] = {}
     after: dict[int, SettledShape] = {}
-    install = phase_election._install
+    install = phase_election.install
 
     def recording_install(state: ResolveState, settled: SettledShape) -> Any:
         before.update(_fresh_settles(state))
@@ -103,11 +103,11 @@ def test_an_alternate_settles_alike_before_the_install_and_after_the_read(
         return await outcome(state)
 
     wrapped = {bind: bind_leaving_no_region_record, outcome: recording_outcome}
-    monkeypatch.setattr(phase_election, "_install", recording_install)
+    monkeypatch.setattr(phase_election, "install", recording_install)
     monkeypatch.setattr(
         pipeline_phases,
-        "_PHASES",
-        tuple(wrapped.get(phase, phase) for phase in pipeline_phases._PHASES),
+        "PHASES",
+        tuple(wrapped.get(phase, phase) for phase in pipeline_phases.PHASES),
     )
 
     offline_resolve(
@@ -161,7 +161,7 @@ def test_an_alternate_settles_on_the_places_the_status_rule_reads(
         direction_rivals={}, pre_election=object(), alternate_place_roles={1: status_roles}
     )
 
-    placed = alternate_plans._alternate_binder(cast(ResolveState, state), 1)(object())
+    placed = alternate_plans.alternate_binder(cast(ResolveState, state), 1)(object())
 
     assert placed.assignment is status_roles
     assert placed.region_record is record

@@ -631,7 +631,7 @@ def test_a_level_refused_on_its_form_is_flagged_when_bind_declines_and_names_it(
     """A rate or a share the dollar level does not serve leaves the level off the menu as
     not electable. Bind declines the shapes left and names the level as nearest, so the part
     refuses `denominator_not_available` flagging it, before any read
-    (`phase_place_materialise._declined_refusal`). The flagged level's trace records the
+    (`phase_place_materialise.declined_refusal`). The flagged level's trace records the
     words bind leaves unplaced, and the words of the variable the binder rates the level
     not stating as ``uncovered``, which the refusal does not name, and each of them departs
     once."""

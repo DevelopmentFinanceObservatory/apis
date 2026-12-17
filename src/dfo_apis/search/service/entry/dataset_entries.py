@@ -1,7 +1,7 @@
 """Resolve identity, candidates, and parsed entries for `dataset_resubmit`.
 
 Candidate entries re-materialise each posted candidate through
-`resolve_spec_resubmit` under the request semaphore. `_build_candidates_region`
+`resolve_spec_resubmit` under the request semaphore. `build_candidates_region`
 sets `candidate_ordering_override` so the part states the posted ordering.
 
 Parsed entries share the parsed door's interpretation (`parsed.interpret_parts`)
@@ -59,7 +59,7 @@ from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.provider import elect_latest_window
 from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_apis.search.service.entry.parsed import confirm_and_interpret, resolve_entities
-from dfo_apis.search.service.fanout import _FanOutResult, _run_variables_streaming
+from dfo_apis.search.service.fanout import FanOutResult, run_variables_streaming
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
@@ -167,7 +167,7 @@ def _set_entity_readings(survivors: list[RegionResult]) -> dict[str, AskedReadin
     return readings
 
 
-def _build_candidates_region(
+def build_candidates_region(
     entry: ResubmitCandidatesEntry, promoted: list[RegionResult], *, index: int
 ) -> RegionResult:
     """Keep definite promotes in posted order, which `gather` preserves.
@@ -179,7 +179,7 @@ def _build_candidates_region(
     set reads each reading with its `asked` record, and a lone survivor's definite part states
     the survivor's `asked` record and warnings. In a set, the dataset notes a survivor states again are those of the datasets its
     reading is served from, under its spec_id, as a first-pass set states them
-    (`pipeline_phases._stating_noted_words`), so a note reaches only the reading it is true of.
+    (`pipeline_phases.stating_noted_words`), so a note reaches only the reading it is true of.
     Candidates that rebuild
     to one spec_id keep the first, with its echo, as a first-pass set keeps one reading
     per spec_id. The part is `degraded` when any promote is, survivor or not: an answer built
@@ -420,7 +420,7 @@ async def resolve_candidates_entry(
         _promote_one(j, candidate) for j, candidate in enumerate(entry.candidates)
     )
     # Each promote states the official providers its dataset reads (`whole_totals.stating_wholes`).
-    region = _build_candidates_region(
+    region = build_candidates_region(
         entry, [stating_wholes(r, coverage.index, {}) for r in promoted], index=index
     )
     return dataclasses.replace(region, excluded_sources=excluded)
@@ -469,8 +469,8 @@ async def resolve_parsed_entries(
         parts, confirmed, resolver=resolver, deadline=deadline
     )
 
-    out = _FanOutResult()
-    async for _ev in _run_variables_streaming(
+    out = FanOutResult()
+    async for _ev in run_variables_streaming(
         interpretation.variable_texts,
         entities=[],
         date_request=None,

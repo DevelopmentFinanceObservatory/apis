@@ -88,14 +88,14 @@ from dfo_apis.search.resolve.answer.candidates import (
 )
 from dfo_apis.search.resolve.answer.candidates import place_bindings
 from dfo_apis.search.resolve.answer.candidates.alternate_plans import (
-    _members_holding_bound_values,
+    members_holding_bound_values,
 )
 from dfo_apis.search.resolve.answer.candidates.build.alternates import (
-    _Alternate,
-    _materialise_alt_shapes,
+    Alternate,
+    materialise_alt_shapes,
 )
 from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import (
-    _declined_open_roles,
+    declined_open_roles,
 )
 from dfo_apis.search.resolve.election import (
     phase_election,
@@ -103,7 +103,7 @@ from dfo_apis.search.resolve.election import (
 )
 from dfo_apis.search.resolve.election.rank_bind.phase import _phase_prune_and_rank
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
-from dfo_apis.search.resolve.options.population_memo import _population_key
+from dfo_apis.search.resolve.options.population_memo import population_key
 from dfo_apis.search.resolve.parts.pipeline import (
     resolve_variable,
 )
@@ -115,7 +115,7 @@ from dfo_apis.search.resolve.resubmit.flow import (
     resolve_spec_resubmit,
 )
 from dfo_apis.search.resolve.resubmit.materialise import _phase_materialise
-from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
+from dfo_apis.search.resolve.resubmit.steps.state import PromoteState
 from dfo_apis.search.resolve.resubmit.steps.unrealisable import unbind_unrealisable
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.retrieval.materialise.results import Materialised
@@ -127,11 +127,11 @@ from dfo_apis.search.runtime.errors import (
 )
 from dfo_apis.search.scope.state import ScopeState
 from dfo_apis.search.service import core as search_core
-from dfo_apis.search.service.entry.parsed import _open_axes_for_part
+from dfo_apis.search.service.entry.parsed import open_axes_for_part
 from dfo_apis.search.service.fanout import (
-    _FanOutResult,
-    _run_variables_streaming,
-    _success_directional,
+    FanOutResult,
+    run_variables_streaming,
+    success_directional,
 )
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -442,7 +442,7 @@ def test_a_declined_reading_states_the_open_roles_of_held_members_outside_recall
         )
     )
     shape = debt_shape(TOTAL, BY_CREDITOR)
-    holding = _members_holding_bound_values(shape, {"guarantee": ["Public"]})
+    holding = members_holding_bound_values(shape, {"guarantee": ["Public"]})
     state = SimpleNamespace(
         shape_draft=shape,
         frame=SimpleNamespace(open_roles=SimpleNamespace(value=("origin",))),
@@ -450,7 +450,7 @@ def test_a_declined_reading_states_the_open_roles_of_held_members_outside_recall
 
     assert set(holding) == {TOTAL_GUARANTEED, BY_CREDITOR_GUARANTEED}
     assert not set(holding) & set(shape.sv_arc_facts or {})
-    assert _declined_open_roles(cast(Any, state), holding) == ("origin",)
+    assert declined_open_roles(cast(Any, state), holding) == ("origin",)
 
 
 def test_the_member_facts_of_a_recalled_shape_are_the_elected_role_class():
@@ -1306,10 +1306,10 @@ def _run_leg(
         resolve={"Kenya": "country/KEN"},
         obs={f"{dcid}|country/KEN": OBS for dcid in nodes},
     )
-    out = _FanOutResult()
+    out = FanOutResult()
 
     async def drain() -> None:
-        async for _event in _run_variables_streaming(
+        async for _event in run_variables_streaming(
             [query],
             entities=["Kenya"],
             date_request=None,
@@ -1366,7 +1366,7 @@ def test_a_parsed_part_asking_every_creditor_answers_as_a_rank_over_creditors_do
         entities=[ParsedEntity(text="Kenya")],
         open_roles=["creditor"],
     )
-    open_axes = _open_axes_for_part(part, pointer_prefix="/input/parts/0")
+    open_axes = open_axes_for_part(part, pointer_prefix="/input/parts/0")
 
     opened = _run_leg(
         nodes=DEBT_NODES,
@@ -1690,7 +1690,7 @@ def test_a_parsed_unsupported_definition_keeps_the_open_axes_the_part_asks_for(
 ):
     """No election confirms an open axis on an unsupported part, so its definition keeps
     the axes the part asks for, as the resubmit door's keeps the posted ones."""
-    from dfo_apis.search.resolve.answer.refusals import _unsupported_definition
+    from dfo_apis.search.resolve.answer.refusals import unsupported_definition
 
     shape = debt_shape(TOTAL)
     roles = dataclasses.replace(
@@ -1700,14 +1700,14 @@ def test_a_parsed_unsupported_definition_keeps_the_open_axes_the_part_asks_for(
         shape_draft=shape, bindings=[], place=bound_place_context(roles), date_request=None
     )
 
-    definition = _unsupported_definition(cast(Any, state))
+    definition = unsupported_definition(cast(Any, state))
 
     assert cast(dict, definition["identity"]).get("open_roles") == open_roles
 
 
 def _open_creditor_promote_state(
     monkeypatch: pytest.MonkeyPatch, *, posted_open: list[RoleAxis], result: Materialised
-) -> _PromoteState:
+) -> PromoteState:
     """A resubmit state at materialisation over the debt family at Kenya, whose identity
     names `posted_open` as its open roles. The materialise returns `result`."""
     monkeypatch.setattr(promote_materialise, "run_materialise", lambda *_, **__: result)
@@ -1715,7 +1715,7 @@ def _open_creditor_promote_state(
     roles = dataclasses.replace(
         flow_place_roles(shape, destination=["country/KEN"]), open_axes=frozenset(posted_open)
     )
-    state = _PromoteState(
+    state = PromoteState(
         inp=cast(
             Any,
             SimpleNamespace(
@@ -1981,14 +1981,14 @@ def _debt_identity(
 
 
 def test_the_population_memo_keys_on_role_keys_and_not_on_the_entities_under_them():
-    recipient = _population_key(_debt_identity({"destination": ["country/KEN"]}))
+    recipient = population_key(_debt_identity({"destination": ["country/KEN"]}))
 
-    assert recipient == _population_key(_debt_identity({"destination": ["country/GHA"]}))
-    assert recipient != _population_key(
+    assert recipient == population_key(_debt_identity({"destination": ["country/GHA"]}))
+    assert recipient != population_key(
         _debt_identity({"destination": ["country/KEN"], "origin": ["country/CHN"]})
     )
-    assert recipient != _population_key(_debt_identity({}))
-    assert recipient != _population_key(
+    assert recipient != population_key(_debt_identity({}))
+    assert recipient != population_key(
         _debt_identity({"destination": ["country/KEN"]}, open_roles=["origin"])
     )
 
@@ -2793,7 +2793,7 @@ def test_a_candidate_set_answers_under_the_roles_of_its_candidates():
 
 def test_a_definite_answer_from_an_alternate_answers_under_the_alternates_roles(monkeypatch):
     """A bound unit can leave the elected Spec out of the candidate set
-    (`candidate_collapse._apply_bound_unit_filter`), and the other by-creditor shape then
+    (`candidate_collapse.apply_bound_unit_filter`), and the other by-creditor shape then
     answers alone as the alternate. The answer holds a row per creditor, so a rank over
     creditors runs, and the leg is directional: Kenya is the recipient of a two-role
     series."""
@@ -2801,7 +2801,7 @@ def test_a_definite_answer_from_an_alternate_answers_under_the_alternates_roles(
     def _drop_the_elected(state, unique_specs, grounded):
         return [spec for spec in unique_specs if spec.spec_id != grounded.elected_spec_id]
 
-    monkeypatch.setattr(candidate_collapse, "_apply_bound_unit_filter", _drop_the_elected)
+    monkeypatch.setattr(candidate_collapse, "apply_bound_unit_filter", _drop_the_elected)
 
     result = _run_beside_by_creditor(obs={f"{_RECEIVED}|country/KEN": OBS}, also_plausible=[1])
 
@@ -2811,7 +2811,7 @@ def test_a_definite_answer_from_an_alternate_answers_under_the_alternates_roles(
     stamped = with_runnable_operations(result, (_RANK_CREDITORS,))
     assert stamped.operations == (_RANK_CREDITORS,)
     assert not [w for w in stamped.warnings if w.code == "query_qualifier_dropped"]
-    assert _success_directional(result, role_query="top creditors of external debt of Kenya")
+    assert success_directional(result, role_query="top creditors of external debt of Kenya")
 
 
 @pytest.mark.parametrize(
@@ -2948,7 +2948,7 @@ def test_sole_option_drafts_no_member_holds_together_give_way_and_the_named_valu
     """ "Principal repayments" names the flow type alone, and the reply also drafts one
     value on each of three slots because each offered no other. The recalled family holds
     a total, which asserts none of the three, so each claim falls when it is checked
-    against the sample (`_validate_sole_option_bindings`): the total answers under the
+    against the sample (`validate_sole_option_bindings`): the total answers under the
     named value alone, the three slots shown unbound and no departure (dq-ids-029). The
     family with no total, where the drafts reach the read and give way there, is
     `test_a_family_with_no_total_refuses_once_its_sole_option_drafts_go`.
@@ -3144,8 +3144,8 @@ def test_an_alternate_whose_values_no_member_holds_together_is_dropped():
         )
     ]
 
-    read = _materialise_alt_shapes(
-        [_Alternate(shape, bindings, text_recognized=frozenset({"guarantee", "instrument"}))],
+    read = materialise_alt_shapes(
+        [Alternate(shape, bindings, text_recognized=frozenset({"guarantee", "instrument"}))],
         places=[
             bound_place_context(flow_place_roles(shape, destination=["country/KEN"]), "country/KEN")
         ],
@@ -3283,7 +3283,7 @@ def test_a_standard_part_unbinds_a_sole_option_value_before_a_named_one(
     """Female is drafted as the gender slot's sole option and age X is named. No member
     holds both: A is female at age Y, B male at age X. The sole-option claim gives way
     silently and B answers, where unbinding the named age would refuse on it. Validation
-    of the claim against the population (`_validate_sole_option_bindings`) would drop it
+    of the claim against the population (`validate_sole_option_bindings`) would drop it
     first here, so it is held off to reach the read. A query naming "female" leaves the
     word on no bound code once Female is unbound, so the binder rates it on B under the
     bindings left, and the part refuses on its rating, as it would had the bind never
@@ -3295,7 +3295,7 @@ def test_a_standard_part_unbinds_a_sole_option_value_before_a_named_one(
         "Pop_B": role_node("Males aged X", [], positionType="Stock", gender="Male", age="X"),
     }
     monkeypatch.setattr(
-        vetted_reply, "_validate_sole_option_bindings", lambda bindings, shape: bindings
+        vetted_reply, "validate_sole_option_bindings", lambda bindings, shape: bindings
     )
     binder = RatingBinder(GeminiBinder(), {"female": 0.0})
 
@@ -3317,7 +3317,7 @@ def test_a_part_no_table_serves_after_an_unbinding_names_the_word_it_leaves_unre
     monkeypatch,
 ):
     """The unbinding of the sole-option Female leaves "female" on no bound code, and no
-    table serves the part under the bindings left (`vetted_reply._served`). Coverage is
+    table serves the part under the bindings left (`vetted_reply.served_shape`). Coverage is
     judged before that refusal, on the shape's named members since no read served one, so
     the binder rates "female" and the refusal names it."""
     nodes = {
@@ -3325,7 +3325,7 @@ def test_a_part_no_table_serves_after_an_unbinding_names_the_word_it_leaves_unre
         "Pop_B": role_node("Males aged X", [], positionType="Stock", gender="Male", age="X"),
     }
     monkeypatch.setattr(
-        vetted_reply, "_validate_sole_option_bindings", lambda bindings, shape: bindings
+        vetted_reply, "validate_sole_option_bindings", lambda bindings, shape: bindings
     )
     unbound = []
 
@@ -3333,7 +3333,7 @@ def test_a_part_no_table_serves_after_an_unbinding_names_the_word_it_leaves_unre
         unbind_unrealisable(state, unrealisable)
         unbound.append(state)
 
-    served = vetted_reply._served
+    served = vetted_reply.served_shape
 
     def not_served(state, shape, bindings, role_keys):
         if unbound:
@@ -3341,7 +3341,7 @@ def test_a_part_no_table_serves_after_an_unbinding_names_the_word_it_leaves_unre
         return served(state, shape, bindings, role_keys)
 
     monkeypatch.setattr(place_bindings, "unbind_unrealisable", unbind)
-    monkeypatch.setattr(phase_election, "_served", not_served)
+    monkeypatch.setattr(phase_election, "served_shape", not_served)
     binder = RatingBinder(GeminiBinder(), {"female": 0.0})
 
     result = _run(
@@ -3428,7 +3428,7 @@ def test_the_served_dataset_is_settled_again_under_the_bindings_an_unbinding_lea
         )
         return state.no_data("variable_not_resolved")
 
-    monkeypatch.setattr(place_bindings, "_settle_served_dataset", settle)
+    monkeypatch.setattr(place_bindings, "settle_served_dataset", settle)
     nodes = {dcid: node for dcid, node in _RELAX_NODES.items() if dcid != _RELAX_TOTAL}
 
     result = _run(

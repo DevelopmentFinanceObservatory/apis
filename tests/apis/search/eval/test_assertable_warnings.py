@@ -5,9 +5,9 @@ from typing import get_args
 from dfo_apis.search.eval.assertable_warnings import (
     ASSERTABLE_WARNINGS,
     CASE_DOORS,
-    _pairs_not_registered,
     check_cases_assertable_warnings,
     doors_not_registered,
+    pairs_not_registered,
     warning_violations,
 )
 from dfo_apis.search.eval.corpus.cases import Case, validate_case
@@ -90,12 +90,12 @@ def test_every_allowlisted_pair_is_registered_for_that_door():
 
 def test_a_code_absent_from_the_registry_is_reported_as_not_registered():
     pairs = [("totally_made_up_code_xyz", "raw_text")]
-    assert _pairs_not_registered(pairs, {}) == [("totally_made_up_code_xyz", "raw_text")]
+    assert pairs_not_registered(pairs, {}) == [("totally_made_up_code_xyz", "raw_text")]
 
 
 def test_a_registered_code_with_no_doors_restriction_applies_to_every_door():
     pairs = [("role_scope_defaulted", "raw_text"), ("role_scope_defaulted", "parsed")]
-    assert _pairs_not_registered(pairs, {"role_scope_defaulted": None}) == []
+    assert pairs_not_registered(pairs, {"role_scope_defaulted": None}) == []
 
 
 def test_default_not_declared_is_not_assertable_because_completion_never_emits_it():

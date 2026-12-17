@@ -192,7 +192,7 @@ def part_reading(region: RegionResult, part: Part) -> PartReading:
     publishers, is logged and left out, so the part does not list any sources and its entry posts no
     origin, which rebuilds the part as its origin, as it is here."""
     excluded = _excluded(region, part)
-    origin = part.origin or _guarded(lambda: _own_origin(region, part), what="origin", part=part)
+    origin = part.origin or _guarded(lambda: own_origin(region, part), what="origin", part=part)
     answered = region.spec.spec_id if isinstance(part, DefinitePart) else None
     return PartReading(
         origin=origin,
@@ -220,7 +220,7 @@ def with_entry[P: Part](part: P, region: RegionResult | None) -> P:
     excluded = frozenset() if region is None else _excluded(region, part)
     origin = part.origin
     if origin is None and region is not None and isinstance(part, NoDataPart):
-        origin = _guarded(lambda: _own_origin(region, part), what="origin", part=part)
+        origin = _guarded(lambda: own_origin(region, part), what="origin", part=part)
     entry = _guarded(
         lambda: _part_entry(region, part, origin=origin, excluded=excluded),
         what="entry",
@@ -234,7 +234,7 @@ def with_entry[P: Part](part: P, region: RegionResult | None) -> P:
     return part.model_copy(update={"entry": entry, "reading_entries": picks or {}})
 
 
-def _reading_asked(region: RegionResult | None, spec: Spec) -> PartAsked | None:
+def reading_asked(region: RegionResult | None, spec: Spec) -> PartAsked | None:
     """What a candidates part's question asked of the reading answering with `spec`
     (`asked.part_asked`): read from the question, or kept from the candidate's echo on a
     set a dataset_resubmit candidates entry rebuilt (`RegionResult.reading_carried_asked`).
@@ -262,10 +262,10 @@ def _reading_entries(
     """The identity entry that picks each reading `part` shows, keyed by its spec_id
     (`CandidatesPart.reading_entries`): its identity in the window its question asked for
     (`_asked_identity`), its groups and `reading_assumptions`, the part's operations, its
-    `separate` flag and `excluded`, and what the question asked of it (`_reading_asked`)."""
+    `separate` flag and `excluded`, and what the question asked of it (`reading_asked`)."""
     picks: dict[str, ResubmitIdentityEntry] = {}
     for spec in part.candidates.specs:
-        asked = _reading_asked(region, spec)
+        asked = reading_asked(region, spec)
         picks[spec.spec_id] = ResubmitIdentityEntry(
             variable_text=part.variable_text or "",
             identity=_asked_identity(spec.definition.identity, asked),
@@ -298,7 +298,7 @@ def _guarded[T](build: Callable[[], T | None], *, what: str, part: Part) -> T | 
         return None
 
 
-def _own_origin(region: RegionResult, part: Part) -> PartOrigin | None:
+def own_origin(region: RegionResult, part: Part) -> PartOrigin | None:
     """`part`'s answer as an origin: a definite part's region's Spec, with its groups,
     assumptions, `asked` and the publishers its Spec lists; a `no_observations` refusal's
     flagged spec. None for every other part and a definite one that states no `asked`."""
@@ -385,7 +385,7 @@ def _part_entry(
                     asked=asked,
                 )
                 for spec in part.candidates.specs
-                for asked in [_reading_asked(region, spec)]
+                for asked in [reading_asked(region, spec)]
             ],
             excluded_sources=sorted(excluded),
             separate=part.separate,
@@ -556,7 +556,7 @@ def sources_of(
     """The `sources` of the part at `index` among `parts`, minted from its origin in
     `readings` against `coverage`, with each request echoing `echo`'s query (`_sources`). A
     trailing provenance facet_options event rebuilds a part's list through it once the
-    part's Spec has those options (`enrichment._with_part_sources`). Any exception while
+    part's Spec has those options (`enrichment.with_part_sources`). Any exception while
     listing, a request breaking the door's bounds included, is logged with the part's index
     and its origin's spec_id, and the part lists none; the answer stands."""
     if len(readings) != len(parts):
@@ -588,7 +588,7 @@ def _sources(
 ) -> list[PartSource]:
     """The rows of the part at `index`, a definite or no_data part with an origin: its
     origin's minted rows, then the other publishers of its statistical variables that no minted row
-    names (`_same_series`). A row's request posts the row's entry for this part and every
+    names (`same_series`). A row's request posts the row's entry for this part and every
     other part's entry (`PartReading.entry`) verbatim.
 
     Empty where another part has no entry, or where the mint fails as a whole, which is
@@ -636,7 +636,7 @@ def _sources(
     own = reading.entry
     if isinstance(part, DefinitePart) and isinstance(own, ResubmitIdentityEntry):
         rows.extend(
-            _same_series(
+            same_series(
                 part,
                 reading,
                 own,
@@ -783,7 +783,7 @@ def _minted_row(
     )
 
 
-def _same_series(
+def same_series(
     part: DefinitePart,
     reading: PartReading,
     own: ResubmitIdentityEntry,

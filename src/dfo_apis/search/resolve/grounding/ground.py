@@ -79,10 +79,10 @@ from dfo_apis.search.render.parts.role_scope_warning import (
 from dfo_apis.search.resolve.facets.filters import answer_facet_dcids, cited_facets
 from dfo_apis.search.resolve.places.decisions import detect_set_ref
 from dfo_apis.search.resolve.records.refs import (
-    _ref_or_miss,
-    _refs_present,
-    _where_slot_refs,
     provenance_labels,
+    ref_or_miss,
+    refs_present,
+    where_slot_refs,
 )
 from dfo_apis.search.resolve.records.spec.spec_parts import (
     build_slot,
@@ -117,7 +117,7 @@ logger = logging.getLogger(__name__)
 # A request runs at most `SEARCH_MAX_VARIABLE_CONCURRENCY` (8) parts at once, and each part
 # has one worker for its label read, so 16 workers serve two requests at full fan-out.
 _LABEL_WORKERS: Final[int] = 16
-_LABEL_POOL: Final = ThreadPoolExecutor(
+LABEL_POOL: Final = ThreadPoolExecutor(
     max_workers=_LABEL_WORKERS, thread_name_prefix="grounding-labels"
 )
 """Threads that run, process-wide, an answer's label reads beside its entity types read
@@ -192,7 +192,7 @@ def requested_window_from_date_request(date_request: DateRequest | None) -> Requ
     return window
 
 
-def _grade_confidence(
+def grade_confidence(
     *,
     score: float | None,
     has_data: bool,
@@ -222,7 +222,7 @@ def _grade_confidence(
     return "high"
 
 
-def _place_confidence(
+def place_confidence(
     *,
     destination_dcid: str | None,
     available_at_place: bool | None,
@@ -236,7 +236,7 @@ def _place_confidence(
     """Derive place availability and confidence from one materialised result.
 
     Without a destination, availability is None. Confidence is also None when `has_data`
-    is false. Unavailable data is low; otherwise `_grade_confidence` grades it, with
+    is false. Unavailable data is low; otherwise `grade_confidence` grades it, with
     `rival` set for a reading the status rule offers beside a structural or nominated rival
     and `sole_reading` for the only admissible reading with data.
     """
@@ -245,7 +245,7 @@ def _place_confidence(
     if destination_dcid is None and not candidate and not has_data:
         return None, None
     # Place-less candidates get relevance confidence even when availability is unknown.
-    return (None if destination_dcid is None else True), _grade_confidence(
+    return (None if destination_dcid is None else True), grade_confidence(
         score=representative_score,
         has_data=True,
         available_at_place=True,
@@ -255,7 +255,7 @@ def _place_confidence(
     )
 
 
-def _shape_with_taxonomy(shape: ShapeDraft) -> ShapeDraft:
+def shape_with_taxonomy(shape: ShapeDraft) -> ShapeDraft:
     """Fill missing slot taxonomy from pre-bind member facts.
 
     Exact posted sets use their arcs. `index_carries_shape` controls whether slot options
@@ -668,7 +668,7 @@ def _ground_answer_lookup(
     # the label read.
     entity_dcids = list(dict.fromkeys(dcid for dcid, _role in resolved_role_bindings))
     if entity_dcids:
-        labels_future = submit_with_context(_LABEL_POOL, read_labels)
+        labels_future = submit_with_context(LABEL_POOL, read_labels)
         entity_types = graph.node_types_batch(entity_dcids)
         labels = read_labels() if labels_future.cancel() else labels_future.result()
     else:
@@ -694,10 +694,10 @@ def _ground_answer_lookup(
         ).items():
             evidenced_values.setdefault(key, set()).update(values)
 
-    five_tuple_ref_list = _refs_present(five_tuple_dcids, labels)
+    five_tuple_ref_list = refs_present(five_tuple_dcids, labels)
     five_tuple_refs: dict[str, GraphRef] = {r.ref: r for r in five_tuple_ref_list}
 
-    # Role names are plain strings, so `_build_entity` uses a dcid-echo ref.
+    # Role names are plain strings, so `build_entity` uses a dcid-echo ref.
     role_refs: dict[str, GraphRef] = {}
 
     return _GroundingLookup(
@@ -741,14 +741,14 @@ def _build_grounded_slots(
         prop_ref: GraphRef | None = None
         if prop_dcid:
             try:
-                prop_ref = _ref_or_miss(prop_dcid, labels)
+                prop_ref = ref_or_miss(prop_dcid, labels)
             except GroundingMiss:
                 prop_ref = GraphRef(ref=prop_dcid, label=prop_dcid)
 
         grounded_vals: list[GraphRef] = []
         if b_draft and b_draft.kind in ("value", "set"):
             if slot_draft.axis == "where":
-                grounded_vals = _where_slot_refs(b_draft.value_dcids, labels, roles)
+                grounded_vals = where_slot_refs(b_draft.value_dcids, labels, roles)
                 grounded_vals = [
                     GraphRef(ref=ref.ref, label=query_entity_text_by_dcid[ref.ref])
                     if ref.ref in query_entity_text_by_dcid
@@ -793,7 +793,7 @@ def _build_grounded_slots(
             if shape_draft.slot_taxonomy_index_sourced:
                 level_opts = level_options_by_key.get(taxonomy_key, ())
                 opt_by_dcid = {o.dcid: o for o in level_opts}
-                option_refs = _refs_present([o.dcid for o in level_opts], labels)
+                option_refs = refs_present([o.dcid for o in level_opts], labels)
                 if option_refs:
                     slot_options.append(
                         SlotOptions(
@@ -814,7 +814,7 @@ def _build_grounded_slots(
                     )
             else:
                 option_dcids = (shape_draft.slot_taxonomy or {}).get(taxonomy_key, [])
-                option_refs = _refs_present(option_dcids, labels) if option_dcids else []
+                option_refs = refs_present(option_dcids, labels) if option_dcids else []
                 if option_refs:
                     slot_options.append(
                         SlotOptions(
@@ -843,7 +843,7 @@ def _ground_entities_and_sources(
 
     Every `StatVar` in `sv_dcids` is a member the answer serves, so one with no graph label
     keeps a dcid-echo ref, as a no-data answer's elected members do
-    (`state_records._elected_stat_vars`). Dropping it would leave the answer reading a member it
+    (`state_records.elected_stat_vars`). Dropping it would leave the answer reading a member it
     does not list, and a definite answer whose only member has no label listing none. A
     confirmed entity with no graph label keeps a dcid-echo ref and adds
     `ENTITY_LABEL_UNRESOLVED`. Accepted query text overrides its display label. Identity
@@ -861,7 +861,7 @@ def _ground_entities_and_sources(
     unresolved_entity_dcids: list[str] = []
     for dcid, role in lookup.resolved_role_bindings:
         try:
-            entity_ref = _ref_or_miss(dcid, labels)
+            entity_ref = ref_or_miss(dcid, labels)
         except GroundingMiss:
             entity_ref = GraphRef(ref=dcid, label=dcid)
             unresolved_entity_dcids.append(dcid)
@@ -896,7 +896,7 @@ def _ground_entities_and_sources(
     return sv_refs, entity_objects_data, source_refs, warnings
 
 
-def _ground_answer(
+def ground_answer(
     shape_draft: ShapeDraft,
     bindings: list[SlotBindingDraft],
     sv_dcids: list[str],
@@ -957,7 +957,7 @@ def _ground_answer(
     )
 
 
-def _build_entity(
+def build_entity(
     role: EntityRoleKey,
     entity_ref: GraphRef,
     entity_type_ref: GraphRef | None,
@@ -985,7 +985,7 @@ def build_identity_entities(
 ) -> list[Entity]:
     """Build identity entities from grounded refs without additional graph reads."""
     return [
-        _build_entity(role, entity_ref, entity_type_ref, role_refs)
+        build_entity(role, entity_ref, entity_type_ref, role_refs)
         for role, entity_ref, entity_type_ref in entity_data
     ]
 

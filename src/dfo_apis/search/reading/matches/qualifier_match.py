@@ -120,7 +120,7 @@ class QualifierTie:
 
     Callers with independent grounds to use the vocabulary can present
     `rows` as closed alternatives. Spans containing measure rows are excluded.
-    `_measure_query_matches` handles those conflicts. Each row is a
+    `kept_measure_query_matches` handles those conflicts. Each row is a
     `QualifierMatch` with the same `matched_text`.
     """
 
@@ -805,7 +805,7 @@ def match_qualifier_ties(
     span refused. "budget support" (`CRSCooperationModalityA` and
     `CRSPurposeCode510`) yields one tie of two rows. "debt relief" (three
     code systems) yields a tie of four. A span touching a `MeasureValueRow`
-    -- a same-axis measure conflict -- is never a tie: `_measure_query_matches`
+    -- a same-axis measure conflict -- is never a tie: `kept_measure_query_matches`
     (region/pipeline.py) owns that case instead. See `recognise_raw` for
     the shared two-pass algorithm both projections read from. This reads every code
     system. `read_by_vocabulary` reads one shape vocabulary at a time.

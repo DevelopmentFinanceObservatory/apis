@@ -10,7 +10,7 @@ into candidates -- is what a hit skips.
 
 The key includes the caller-supplied
 `build_commit` and `req.schema_version` (so rebuilds and schema changes produce distinct keys),
-`options.population_memo._population_key(target.identity)` (anchors do not change a
+`options.population_memo.population_key(target.identity)` (anchors do not change a
 population, and the identity includes the requested flow axis as an open role),
 `req.for_.role` and
 `req.include_coverage`, `target.facets` and `target.requested_window`
@@ -22,9 +22,9 @@ one entry) or the single bound anchor's dcid for a `children` ask (which
 has no anchor-invariant answer, unlike peers); for a directional role
 (`origin`/`destination`), the coverage roles its read lists under, the
 opposite axis's bound-entity set and any population a composite reads
-(`options.surface._directional_bound`'s return value) -- reused
+(`options.surface.directional_bound`'s return value) -- reused
 rather than re-derived, since it is already the exact fact
-`_directional_options_set`'s coverage lookup filters by.
+`directional_options_set`'s coverage lookup filters by.
 
 The caller passes one `CoverageSnapshot` to the cache key and response
 builder. Its cache key (`CoverageSnapshot.cache_key`, the release's content key) ensures a
@@ -84,13 +84,13 @@ import rfc8785
 import dfo_apis.search.runtime.config as config  # module-attribute access for runtime-resolved values
 from dfo_apis.search.models.doors.options_door import OptionsRequest
 from dfo_apis.search.models.terms.identity import IdentityFacetValueNationalCurrency
-from dfo_apis.search.resolve.options.population_memo import _population_key
+from dfo_apis.search.resolve.options.population_memo import population_key
 from dfo_apis.search.resolve.options.resolve import ResolvedOptionsTarget
 from dfo_apis.search.resolve.options.surface import (
-    _DEFAULT_PEER_TYPE,
+    DEFAULT_PEER_TYPE,
     ComputedOptions,
-    _directional_bound,
-    _entities_with_role,
+    directional_bound,
+    entities_with_role,
 )
 from dfo_apis.search.retrieval.units.conversion_catalogue import current_conversion_catalogue
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
@@ -110,9 +110,9 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 def _observation_about_key_component(req: OptionsRequest, target: ResolvedOptionsTarget) -> dict:
     """The `for.role == "observationAbout"` slice of the cache key: `peers`
     keys on the bound anchors' entity_type(s) (no anchor at all reads as
-    the identical `_DEFAULT_PEER_TYPE` `options.surface._observation_about_
+    the identical `DEFAULT_PEER_TYPE` `options.surface._observation_about_
     options_set` itself falls back to, so an unbound ask and a
-    `_DEFAULT_PEER_TYPE`-anchored ask share one entry); `children` keys on
+    `DEFAULT_PEER_TYPE`-anchored ask share one entry); `children` keys on
     the bound anchors' dcid(s). Either branch can include more than one
     distinct value only on a request `compute_options` itself refuses
     (`mixed_peers_anchor_types`, `children_anchor_ambiguous`) -- never
@@ -120,10 +120,10 @@ def _observation_about_key_component(req: OptionsRequest, target: ResolvedOption
     case that shape beyond staying a plain, order-invariant, JSON-safe
     value.
     """
-    anchors = _entities_with_role(list(target.anchors), "observationAbout")
+    anchors = entities_with_role(list(target.anchors), "observationAbout")
     scope = req.for_.scope or "peers"
     if scope == "peers":
-        anchor_types = {a.entity_type for a in anchors if a.entity_type} or {_DEFAULT_PEER_TYPE}
+        anchor_types = {a.entity_type for a in anchors if a.entity_type} or {DEFAULT_PEER_TYPE}
         return {"scope": "peers", "anchor_entity_types": sorted(anchor_types)}
     anchor_dcids = {a.ref for a in anchors}
     return {"scope": "children", "anchor_dcids": sorted(anchor_dcids)}
@@ -147,9 +147,9 @@ def _directional_key_component(
     opposite-axis dcids in a different order denote the identical filter
     and must share one key, mirroring the identity core's
     order-invariant entity buckets. None (no component) when the read lists
-    under no role, matching `_directional_bound`'s empty-mapping case.
+    under no role, matching `directional_bound`'s empty-mapping case.
     """
-    bound = _directional_bound(target, axis=axis)
+    bound = directional_bound(target, axis=axis)
     if not bound:
         return None
     return {coverage_role: sorted(dcids) for coverage_role, dcids in bound.items()}
@@ -210,7 +210,7 @@ def options_response_cache_key(
     document = {
         "build_commit": build_commit,
         "schema_version": req.schema_version,
-        "population_key": _population_key(target.identity),
+        "population_key": population_key(target.identity),
         "read": read.key,
         "role": req.for_.role,
         "include_coverage": bool(req.include_coverage),

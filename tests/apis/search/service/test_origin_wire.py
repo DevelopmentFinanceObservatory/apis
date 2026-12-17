@@ -53,10 +53,10 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.resolve.answer import withheld
 from dfo_apis.search.resolve.answer.withheld import with_withheld_warning
-from dfo_apis.search.resolve.facets.filters import _resolved_facets
+from dfo_apis.search.resolve.facets.filters import resolved_facets
 from dfo_apis.search.resolve.facets.un_system import NO_LABELS, un_unavailable_warning
 from dfo_apis.search.resolve.grounding.observations import dispatch
-from dfo_apis.search.resolve.grounding.resubmit_request import _rebind_source_slot
+from dfo_apis.search.resolve.grounding.resubmit_request import rebind_source_slot
 from dfo_apis.search.resolve.options import coverage as option_coverage
 from dfo_apis.search.resolve.records.events import ResponseEvent
 from dfo_apis.search.resolve.records.result import RegionResult
@@ -72,7 +72,7 @@ from dfo_apis.search.retrieval.units.departures import warning_key
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
-from dfo_apis.search.service.core import _with_stale_catalogue_warning
+from dfo_apis.search.service.core import with_stale_catalogue_warning
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from dfo_data_tools.indexes.binding.catalogue import (
@@ -232,7 +232,7 @@ def test_shape_before_materialise_states_no_origin(bind_catalogue):
 
 
 def test_resolved_provenance_carries_the_shared_series_members():
-    facets = _resolved_facets([{"provenance": _WDI_FACET}, {"provenance": _WDI_FACET}], {})
+    facets = resolved_facets([{"provenance": _WDI_FACET}, {"provenance": _WDI_FACET}], {})
     assert facets["provenance"] == ResolvedFacet(
         basis="fallback",
         ref=_WDI,
@@ -245,14 +245,14 @@ def test_resolved_provenance_carries_the_shared_series_members():
 
 def test_resolved_provenance_per_series_drops_the_members():
     other = SeriesFacetRef(ref="dc/base/Other")
-    facets = _resolved_facets([{"provenance": _WDI_FACET}, {"provenance": other}], {})
+    facets = resolved_facets([{"provenance": _WDI_FACET}, {"provenance": other}], {})
     assert facets["provenance"] == ResolvedFacet(basis="fallback", selection="per_series")
 
 
 def test_resolved_units_per_series_list_the_units_in_series_order():
     """A unit facet the series disagree on lists their units, a unitless series adding
     none, so the heading reads every unit (`render.what._per_head`)."""
-    facets = _resolved_facets(
+    facets = resolved_facets(
         [
             {"unit": SeriesFacetRef(ref="CurrencyUSD")},
             {},
@@ -453,7 +453,7 @@ def test_an_unlisted_withheld_source_is_named_as_its_citation_names_it():
     (fact,) = first.departure_facts.values()
     (read_deadline,) = deadlines
     assert_fail_open_deadline(
-        read_deadline, requested=deadline - withheld._HANDOFF_RESERVE_S, started=started
+        read_deadline, requested=deadline - withheld.HANDOFF_RESERVE_S, started=started
     )
     cited = read_source_citations(graph, [who], catalogue=current_catalogue())[who]
     assert fact.sources == (cited.name,) == ("WHO Global Health Observatory",)
@@ -560,7 +560,7 @@ def test_a_stalled_withheld_re_read_leaves_the_answer_unwarned_before_the_deadli
     assert not read_finished, "the answer waited for the stalled re-read"
     assert out.warnings == ()
     assert lost.reads == ["withheld re-read"]
-    bound = deadline - withheld._HANDOFF_RESERVE_S
+    bound = deadline - withheld.HANDOFF_RESERVE_S
     assert graph.deadlines == [bound]
     assert cut.deadlines == [bound]
 
@@ -588,7 +588,7 @@ def test_the_re_read_and_the_label_read_each_run_under_the_fail_open_budget(
     graph = _WithheldGraph()
     result = _no_data([_subject("country/KEN")])
     requested = request_deadline(request_in_s)
-    bound = None if requested is None else requested - withheld._HANDOFF_RESERVE_S
+    bound = None if requested is None else requested - withheld.HANDOFF_RESERVE_S
     started = time.monotonic()
 
     out, _ = asyncio.run(_with_warning_twice(result, result, graph, deadline=requested))
@@ -626,7 +626,7 @@ def test_a_stalled_source_label_read_keeps_the_warning_without_its_sources(monke
     (fact,) = out.departure_facts.values()
     assert (fact.code, fact.sources) == ("entity_unavailable", ())
     # The re-read and the label read each ran under the request deadline less the reserve.
-    assert cut.deadlines == [deadline - withheld._HANDOFF_RESERVE_S] * 2
+    assert cut.deadlines == [deadline - withheld.HANDOFF_RESERVE_S] * 2
 
 
 # ---------------------------------------------------------------------------
@@ -646,7 +646,7 @@ def test_stale_catalogue_adds_a_diagnostics_warning(bind_catalogue):
         restrictive_catalogue(build_id="old-build", built_at=datetime(2020, 1, 1, tzinfo=UTC))
     )
 
-    warned = _with_stale_catalogue_warning(event)
+    warned = with_stale_catalogue_warning(event)
 
     assert isinstance(warned, ResponseEvent)
     (warning,) = [
@@ -658,7 +658,7 @@ def test_stale_catalogue_adds_a_diagnostics_warning(bind_catalogue):
 
 def test_fresh_catalogue_passes_the_response_unchanged():
     event = _response_event()
-    assert _with_stale_catalogue_warning(event) is event
+    assert with_stale_catalogue_warning(event) is event
 
 
 # ---------------------------------------------------------------------------
@@ -747,11 +747,11 @@ def test_posted_source_slot_prefers_the_catalogue_label(bind_catalogue):
         nodes={_WDI: {"label": "WDI graph name"}, "dc/base/Other": {"label": "Other"}}
     )
 
-    (slot,) = _rebind_source_slot([_unbound_source_slot()], [_WDI], graph, deadline=None)
-    (unlisted,) = _rebind_source_slot(
+    (slot,) = rebind_source_slot([_unbound_source_slot()], [_WDI], graph, deadline=None)
+    (unlisted,) = rebind_source_slot(
         [_unbound_source_slot()], ["dc/base/Other"], graph, deadline=None
     )
-    (unnamed,) = _rebind_source_slot(
+    (unnamed,) = rebind_source_slot(
         [_unbound_source_slot()], ["dc/base/Unnamed"], graph, deadline=None
     )
 
@@ -814,11 +814,11 @@ def _variable_labels(warns) -> list[list[str]]:
 
 def test_trailing_observations_report_places_the_un_refused(monkeypatch):
     omitted = omitted_observations(OBSERVATIONS_NO_POINTS, "no points")
-    monkeypatch.setattr(dispatch, "_build_observations", _refusing_read((omitted, None)))
+    monkeypatch.setattr(dispatch, "build_observations", _refusing_read((omitted, None)))
 
     # The region's own record is already read when the trailing event runs.
     with recording_un_blocked_places():
-        _events, warns = dispatch._observations_events(
+        _events, warns = dispatch.observations_events(
             "spec-1",
             ["undata/who/MORT"],
             {"observationAbout": ["country/XYZ"]},
@@ -835,7 +835,7 @@ def test_trailing_observations_report_places_the_un_refused(monkeypatch):
 
 
 def _slot_options_events(*, graph: FakeGraph, variable_labels):
-    return option_coverage._stream_slot_options_events(
+    return option_coverage.stream_slot_options_events(
         "spec-2",
         ShapeDraft(
             shape_id="s",
@@ -864,7 +864,7 @@ def _slot_options_events(*, graph: FakeGraph, variable_labels):
 
 
 def test_trailing_slot_options_report_places_the_un_refused(monkeypatch):
-    monkeypatch.setattr(option_coverage, "_maybe_enrich_slot_options", _refusing_read(([], None)))
+    monkeypatch.setattr(option_coverage, "maybe_enrich_slot_options", _refusing_read(([], None)))
 
     with recording_un_blocked_places():
         _events, warns = _slot_options_events(graph=FakeGraph(), variable_labels=NO_LABELS)
@@ -877,7 +877,7 @@ def test_trailing_slot_options_report_places_the_un_refused(monkeypatch):
 def test_trailing_slot_options_name_a_failed_un_part_with_the_un_down(monkeypatch):
     """The warning names the failed variables from the Spec's members, with no label read
     of the deployment that just failed."""
-    monkeypatch.setattr(option_coverage, "_maybe_enrich_slot_options", _failing_read(([], None)))
+    monkeypatch.setattr(option_coverage, "maybe_enrich_slot_options", _failing_read(([], None)))
 
     _events, warns = _slot_options_events(
         graph=_UnDown(), variable_labels={"undata/who/MORT": "Mortality rate"}
@@ -888,9 +888,9 @@ def test_trailing_slot_options_name_a_failed_un_part_with_the_un_down(monkeypatc
 
 def test_trailing_reads_without_a_refusal_add_no_warning(monkeypatch):
     omitted = omitted_observations(OBSERVATIONS_NO_POINTS, "no points")
-    monkeypatch.setattr(dispatch, "_build_observations", lambda *a, **k: (omitted, None))
+    monkeypatch.setattr(dispatch, "build_observations", lambda *a, **k: (omitted, None))
 
-    _events, warns = dispatch._observations_events(
+    _events, warns = dispatch.observations_events(
         "spec-1",
         ["undata/who/MORT"],
         {"observationAbout": ["country/KEN"]},
@@ -947,9 +947,9 @@ def test_trailing_observations_report_a_failed_un_part(monkeypatch):
     """The warning names the failed variable from the Spec's members, with no label read of
     the deployment that just failed."""
     omitted = omitted_observations(OBSERVATIONS_NO_POINTS, "no points")
-    monkeypatch.setattr(dispatch, "_build_observations", _failing_read((omitted, None)))
+    monkeypatch.setattr(dispatch, "build_observations", _failing_read((omitted, None)))
 
-    _events, warns = dispatch._observations_events(
+    _events, warns = dispatch.observations_events(
         "spec-3",
         ["undata/who/MORT", "Count_Person"],
         {"observationAbout": ["country/KEN"]},
@@ -976,7 +976,7 @@ _RESUBMIT_SHAPE = {
 
 def test_a_resubmit_promote_reports_places_the_un_refused(monkeypatch):
     promoted = dataclasses.replace(_no_data([_subject("country/XYZ")]), status="definite")
-    monkeypatch.setattr(resubmit, "_resolve_standard_promote", _refusing_read(promoted))
+    monkeypatch.setattr(resubmit, "resolve_standard_promote", _refusing_read(promoted))
     inp = ResubmitIdentityPayload(
         identity=make_identity(_RESUBMIT_SHAPE, [], entities=[subject_entity("country/XYZ")]),
     )
@@ -1005,7 +1005,7 @@ def test_a_resubmit_names_a_failed_un_part_from_its_members_with_the_un_down(mon
     )
     spec = spec.model_copy(update={"resolved": spec.resolved.stating_members([member])})
     promoted = dataclasses.replace(_no_data([]), status="definite", specs=(spec,))
-    monkeypatch.setattr(resubmit, "_resolve_standard_promote", _failing_read(promoted))
+    monkeypatch.setattr(resubmit, "resolve_standard_promote", _failing_read(promoted))
     inp = ResubmitIdentityPayload(
         identity=make_identity(_RESUBMIT_SHAPE, [], entities=[subject_entity("country/KEN")]),
     )
@@ -1043,7 +1043,7 @@ def test_a_resubmit_states_the_refused_places_it_names_as_unavailable(
         ],
     )
     promoted = dataclasses.replace(_no_data([]), status="definite", specs=(spec,))
-    monkeypatch.setattr(resubmit, "_resolve_standard_promote", _refusing_read(promoted))
+    monkeypatch.setattr(resubmit, "resolve_standard_promote", _refusing_read(promoted))
     inp = ResubmitIdentityPayload(
         identity=make_identity(_RESUBMIT_SHAPE, [], entities=[subject_entity("country/XYZ")]),
     )

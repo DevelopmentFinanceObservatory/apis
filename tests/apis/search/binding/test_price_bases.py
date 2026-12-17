@@ -24,8 +24,8 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
-from dfo_apis.search.resolve.facets.filters import _facet_prices
-from dfo_apis.search.resolve.parts.merged_parts import _merged_prices
+from dfo_apis.search.resolve.facets.filters import facet_prices
+from dfo_apis.search.resolve.parts.merged_parts import merged_prices
 from dfo_apis.search.retrieval.units.conversion import with_unit_conversion
 from dfo_apis.search.retrieval.units.conversion_catalogue import bound_conversion_catalogue
 from dfo_apis.search.retrieval.units.unit_refs import PRICES_UNREAD, UnitPrices
@@ -243,7 +243,7 @@ def test_the_unit_facet_states_the_bases_of_every_served_series(
     prices: _Prices,
     stated: _Prices,
 ) -> None:
-    assert _facet_prices(served, prices_of=_prices_of, requested=requested) == (prices, stated)
+    assert facet_prices(served, prices_of=_prices_of, requested=requested) == (prices, stated)
 
 
 def _unit_facet(prices: _Prices, stated: _Prices) -> ResolvedFacet:
@@ -273,4 +273,4 @@ def _unit_facet(prices: _Prices, stated: _Prices) -> ResolvedFacet:
 def test_a_merged_unit_facet_states_a_basis_no_member_infers(members, every_member, merged):
     facets = [_unit_facet(prices, stated) for prices, stated in members]
 
-    assert _merged_prices(facets, every_member=every_member) == merged
+    assert merged_prices(facets, every_member=every_member) == merged

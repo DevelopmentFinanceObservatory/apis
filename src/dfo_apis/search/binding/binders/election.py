@@ -74,7 +74,7 @@ def held_on_move(
     """`bindings`, drafted on `chosen`, less each value the phrase names on a property
     `chosen` keys by and `shape` lacks. Whether the query narrows the measure by such a
     property is the house move's question, asked of the binder or the decision model
-    (`house_moves._judge_move`), so a move to `shape` drops those values: DAC2a answers
+    (`house_moves.judge_move`), so a move to `shape` drops those values: DAC2a answers
     "ODA" with its aid type 206 and drops the CRS flow type. A value named on a property
     `chosen` lacks too is no slot the move asks about, so it stays for the qualifier check
     to refuse, as it does on `chosen`."""

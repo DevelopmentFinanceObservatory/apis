@@ -32,7 +32,7 @@ composite over that identity and reads its components (`CompositeRelaunch`). Any
 whose read plan the merge rebuilds in memory reads that plan (`PlanPreview`), so its preview and
 its download come from one plan, and the rest take one resubmit of the merged identity
 (`IdentityPreview`). A component read and a resubmitted
-merged read are both `_resubmit_preview`, so they elect, cap and fail alike.
+merged read are both `resubmit_preview`, so they elect, cap and fail alike.
 """
 
 from __future__ import annotations
@@ -93,15 +93,15 @@ from dfo_apis.search.resolve.facets.un_system import un_unavailable_warning
 from dfo_apis.search.resolve.grounding.observations.dispatch import (
     PreviewRead,
     PreviewReader,
-    _attach_observations,
-    _deflator_projected_warning,
+    attach_observations,
+    deflator_projection_warning,
 )
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.readings.storable import is_region_storable
 from dfo_apis.search.resolve.records.envelope import now_ms
 from dfo_apis.search.resolve.records.events import ObservationsEvent
 from dfo_apis.search.resolve.records.probe_results import (
-    _ObsProbeResult,
+    ObsProbeResult,
 )
 from dfo_apis.search.resolve.records.result import (
     RegionResult,
@@ -170,13 +170,13 @@ PREVIEW_WARNING_CODES = frozenset(
 """The codes a component's preview read warns under, which the composite's preview carries.
 A component answer's other warnings describe its own resolve, which the composite's answer
 states through its table identity's. A converted preview's `deflator_projected` warning is
-stated once over the composed preview (`dispatch._deflator_projected_warning`)."""
+stated once over the composed preview (`dispatch.deflator_projection_warning`)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ComponentReads:
     """The request's clients, coverage snapshot, catalogue and deadline that every resubmit
-    preview runs on (`_resubmit_preview`), a composite's component read and a merged
+    preview runs on (`resubmit_preview`), a composite's component read and a merged
     answer's read alike, and the dataset_resubmit's part memo (None on a fresh search). Each
     door builds them once for its request and passes them to `conjoin.combine_regions` for a
     merge's read. No memoised result contains them.
@@ -236,8 +236,8 @@ async def read_composite_preview(
 
     The reads run together, each using a permit from `semaphore` when one is given.
     Cancelling the caller cancels every read still running. A component whose read is lost
-    (`_resubmit_preview`) leaves its years out (`compose_observations`) and raises a warning
-    naming its role (`_read_component`), as a single answer's preview read turns a failed
+    (`resubmit_preview`) leaves its years out (`compose_observations`) and raises a warning
+    naming its role (`read_component`), as a single answer's preview read turns a failed
     read into an omission (`observations.fetch`). A component whose answer stands on less
     than a later request may read (`RegionResult.degraded`) notes a degraded read. Any other
     error of a read propagates and cancels the others."""
@@ -245,9 +245,7 @@ async def read_composite_preview(
     groups = cast("Mapping[EntityRoleKey, EntityGroup] | None", entity_groups)
     read = [index for index, item in enumerate(served) if item.preview_years]
     tasks = [
-        asyncio.create_task(
-            _read_component(served[index], groups, reads=reads, semaphore=semaphore)
-        )
+        asyncio.create_task(read_component(served[index], groups, reads=reads, semaphore=semaphore))
         for index in read
     ]
     try:
@@ -262,7 +260,7 @@ async def read_composite_preview(
     return composed, tuple(warning for _, raised in results for warning in raised)
 
 
-async def _read_component(
+async def read_component(
     item: ServedComponent,
     groups: Mapping[EntityRoleKey, EntityGroup] | None,
     *,
@@ -270,11 +268,11 @@ async def _read_component(
     semaphore: asyncio.Semaphore | None,
 ) -> tuple[SpecObservations | None, tuple[Warning, ...]]:
     """The preview `item`'s component answer embeds and its preview warnings
-    (`_resubmit_preview`), elected under the identity and read in the years
+    (`resubmit_preview`), elected under the identity and read in the years
     `component_preview` names, or None and a warning naming the component's role when its
     read was lost (`_missing`)."""
     document, years = component_preview(item)
-    read = await _resubmit_preview(
+    read = await resubmit_preview(
         BaseIdentity.model_validate(document),
         groups,
         reads=reads,
@@ -466,7 +464,7 @@ class _LostRead:
         return omitted_observations(reason, message), (self.warning(message),)
 
 
-async def _resubmit_preview(
+async def resubmit_preview(
     identity: BaseIdentity,
     groups: Mapping[EntityRoleKey, EntityGroup] | None,
     *,
@@ -638,7 +636,7 @@ class CompositeRelaunch:
     reads: ComponentReads
     served: Sequence[ServedComponent] | None = None
 
-    def __call__(self, spec_id: str) -> asyncio.Task[_ObsProbeResult]:
+    def __call__(self, spec_id: str) -> asyncio.Task[ObsProbeResult]:
         return create_owned_task(_preview_events(self, spec_id))
 
     async def read(
@@ -673,7 +671,7 @@ class CompositeRelaunch:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class IdentityPreview:
     """The relaunch closure of single-table `spec`'s preview (`RegionResult.observations_relaunch`),
-    read as a resubmit of its identity and entity groups (`_resubmit_preview`). Called with a
+    read as a resubmit of its identity and entity groups (`resubmit_preview`). Called with a
     spec_id, it launches the read as a request-owned task on the event loop, under the
     request semaphore. The task's result is one `ObservationsEvent` under that spec_id and
     the read's warnings, with `deflator_projected` for the preview, each keyed to it, as
@@ -683,7 +681,7 @@ class IdentityPreview:
     spec: Spec
     reads: ComponentReads
 
-    def __call__(self, spec_id: str) -> asyncio.Task[_ObsProbeResult]:
+    def __call__(self, spec_id: str) -> asyncio.Task[ObsProbeResult]:
         return create_owned_task(_preview_events(self, spec_id))
 
     async def read(
@@ -693,7 +691,7 @@ class IdentityPreview:
         groups = cast(
             "Mapping[EntityRoleKey, EntityGroup] | None", self.spec.resolved.entity_groups
         )
-        read = await _resubmit_preview(
+        read = await resubmit_preview(
             self.spec.definition.identity,
             groups,
             reads=self.reads,
@@ -709,10 +707,10 @@ class IdentityPreview:
 class PlanPreview:
     """The relaunch closure of a single-table merged answer's preview
     (`RegionResult.observations_relaunch`): `preview`, what a read of the merged answer's
-    read plan reads (`same_shape._merged_preview_read`), read as one answer's preview is
+    read plan reads (`same_shape.merged_preview_read`), read as one answer's preview is
     (`dispatch.PreviewReader`) over `reads`, the request's clients, with no resolve. Called
     with a spec_id, it launches the read as a request-owned task on the event loop, under the
-    request semaphore, with the result `IdentityPreview` returns. Warnings come from `fetch._build_observations`. For refused UN places, add
+    request semaphore, with the result `IdentityPreview` returns. Warnings come from `fetch.build_observations`. For refused UN places, add
     `un_system_unavailable` with names from `variable_labels`. A read lost to
     `degraded_reads.LOST_READ_ERRORS` is noted and previews its omission under the lost read's
     code, as `IdentityPreview`'s does."""
@@ -721,7 +719,7 @@ class PlanPreview:
     reads: ComponentReads
     variable_labels: Mapping[str, str]
 
-    def __call__(self, spec_id: str) -> asyncio.Task[_ObsProbeResult]:
+    def __call__(self, spec_id: str) -> asyncio.Task[ObsProbeResult]:
         return create_owned_task(_preview_events(self, spec_id))
 
     async def read(
@@ -771,7 +769,7 @@ class PlanPreview:
 
 def cut_merged_preview() -> tuple[SpecObservations, tuple[Warning, ...]]:
     """The preview of a merged answer whose read was cut at its deadline
-    (`same_shape._read_merged_previews`): omitted `observations_timed_out`, with its warning."""
+    (`same_shape.read_merged_previews`): omitted `observations_timed_out`, with its warning."""
     return _LostRead(timed_out=True, cause="ran past its deadline").omission(
         "the merged answer's preview ran past its deadline."
     )
@@ -779,7 +777,7 @@ def cut_merged_preview() -> tuple[SpecObservations, tuple[Warning, ...]]:
 
 async def _preview_events(
     relaunch: CompositeRelaunch | IdentityPreview | PlanPreview, spec_id: str
-) -> _ObsProbeResult:
+) -> ObsProbeResult:
     """The trailing preview `relaunch` reads, as one event under `spec_id` with its warnings
     keyed to it and `deflator_projected` for the preview. The event states whether the read
     swallowed a read (`ObservationsEvent.degraded`), which the task's record collects,
@@ -787,7 +785,7 @@ async def _preview_events(
     with recording_degraded_reads() as lost:
         observations, raised = await relaunch.read(semaphore=bounded_semaphore())
     warnings = _keyed(raised, spec_id)
-    projected = _deflator_projected_warning(spec_id, observations)
+    projected = deflator_projection_warning(spec_id, observations)
     if projected is not None:
         warnings.append(projected)
     event = ObservationsEvent(
@@ -801,7 +799,7 @@ async def with_composite_observations(
 ) -> RegionResult:
     """`region`, a composite answer, embedding the preview its relaunch closure reads
     (`CompositeRelaunch.read`) as a buffered answer embeds one
-    (`dispatch._attach_observations`), with the component reads' warnings keyed to its
+    (`dispatch.attach_observations`), with the component reads' warnings keyed to its
     spec_id and its relaunch closure dropped. A read the preview swallowed
     (`note_degraded_read`) marks it `degraded`, so no cache stores it. The read is timed as
     the `composite_preview` step."""
@@ -813,7 +811,7 @@ async def with_composite_observations(
         observations, raised = await relaunch.read(semaphore=semaphore)
     warnings = list(region.warnings)
     warnings.extend(warning for warning in _keyed(raised, spec.spec_id) if warning not in warnings)
-    spec = _attach_observations(spec, (observations, None), warnings)
+    spec = attach_observations(spec, (observations, None), warnings)
     return dataclasses.replace(
         region,
         specs=(spec, *region.specs[1:]),

@@ -67,10 +67,10 @@ from dfo_apis.search.resolve.parts.assemble import (
 )
 from dfo_apis.search.resolve.parts.sources.wire import with_entry
 from dfo_apis.search.resolve.records.envelope import (
-    _terminal_events,
     make_diagnostics,
     make_response,
     now_ms,
+    terminal_events,
     with_step_timing,
 )
 from dfo_apis.search.resolve.records.events import DoneEvent, Event, ResponseEvent
@@ -256,7 +256,7 @@ async def resolve_line(
             trace_token = set_trace_id(trace_id)
             cloud_trace_token = set_cloud_trace_id(cloud_trace_id)
             try:
-                _log_resolve(
+                log_resolve(
                     request,
                     record,
                     caller=caller,
@@ -291,7 +291,7 @@ def _query_hmac(inp: ResolveInput) -> str | None:
     return hmac.new(key.encode(), text.encode(), hashlib.sha256).hexdigest()
 
 
-def _log_resolve(
+def log_resolve(
     request: ResolveRequest,
     record: ResolveRecord,
     *,
@@ -638,7 +638,7 @@ async def resolve_events(
                 tallying_reads() as graph_reads,
             ):
                 record.graph_reads = graph_reads
-                pipeline = _resolve_pipeline_events(
+                pipeline = resolve_pipeline_events(
                     request,
                     graph=_graph,
                     resolver=_resolver,
@@ -669,7 +669,7 @@ async def resolve_events(
                 async with aclosing(pipeline):
                     async for event in pipeline:
                         event = _with_request_step(
-                            _with_stale_catalogue_warning(event), step="coverage", ms=coverage_ms
+                            with_stale_catalogue_warning(event), step="coverage", ms=coverage_ms
                         )
                         if isinstance(event, ResponseEvent):
                             event = _with_response_warning(
@@ -713,7 +713,7 @@ def _with_request_step(event: Event, *, step: str, ms: int) -> Event:
     )
 
 
-def _routing_text(inp: ResolveInput) -> str:
+def routing_text(inp: ResolveInput) -> str:
     """The text a request is routed to its binder on, which is what resolution reads: a
     raw-text request's query, else the canonical JSON of a parsed or resubmitted request's
     input less `raw_query`, which is for echo only."""
@@ -751,7 +751,7 @@ def _with_index_drift_warning(event: Event, *, warn: bool) -> Event:
     )
 
 
-def _with_stale_catalogue_warning(event: Event) -> Event:
+def with_stale_catalogue_warning(event: Event) -> Event:
     """A response event including `origin_catalogue_stale` in its diagnostics when the bound
     catalogue is stale. Any other event passes through unchanged. It runs after the response
     cache, so a cached answer reports the catalogue's age when it is served."""
@@ -772,7 +772,7 @@ def _with_stale_catalogue_warning(event: Event) -> Event:
     return _with_response_warning(event, warning)
 
 
-async def _resolve_pipeline_events(
+async def resolve_pipeline_events(
     request: ResolveRequest,
     *,
     graph: EngineGraphClient,
@@ -820,7 +820,7 @@ async def _resolve_pipeline_events(
     reader. ``warn_index_drift`` is `CatalogueSettings.warn_index_drift`.
 
     The request takes one binder here: ``binder`` when the caller injects one, else the one
-    it routes to on what resolution reads of it (`_routing_text`, `binder_choice.configured_binder`).
+    it routes to on what resolution reads of it (`routing_text`, `binder_choice.configured_binder`).
     Every door's parts read their quantity and bind through it. The response cache keys on
     it, and ``fallbacks`` records each call it served from its fallback, which keeps the
     response out of the cache. ``request_reads`` is the request's record of the reads it lost
@@ -863,7 +863,7 @@ async def _resolve_pipeline_events(
 
     # The request's binder: the caller's when it injects one, else the one the request
     # routes to. The cache key reads it and every part binds with it (`EntryParams.binder`).
-    binder = binder if binder is not None else configured_binder(_routing_text(inp))
+    binder = binder if binder is not None else configured_binder(routing_text(inp))
 
     # A raw_text request that asked for Studio routing, while the router is on. Its routing
     # joins the cache key, so routed and unrouted answers never serve each other.
@@ -951,7 +951,7 @@ async def _resolve_pipeline_events(
 
     if inp.kind not in ("raw_text", "parsed"):
         # Defensive fallback for an unknown input kind.
-        response = _quick_no_data(
+        response = quick_no_data(
             reason="variable_not_resolved",
             query="",
             engine_build=build_commit(),
@@ -959,7 +959,7 @@ async def _resolve_pipeline_events(
             include_skills=include_skills,
             skills_index=skills_index,
         )
-        for ev in _terminal_events(response, start_ms=start_ms, degraded_leg=False):
+        for ev in terminal_events(response, start_ms=start_ms, degraded_leg=False):
             yield ev
         return
 
@@ -1036,7 +1036,7 @@ async def _resolve_pipeline_events(
                 ev = _with_index_drift_warning(ev, warn=warn_index_drift)
                 await scope.observe(ev)
                 if isinstance(ev, DoneEvent) and record.parser_replay is not None:
-                    await _settle_replay_agreement(
+                    await settle_replay_agreement(
                         scope, record.parser_replay, hard_deadline=hard_deadline
                     )
                 if isinstance(ev, ResponseEvent) and scope.active and lookup_ms is not None:
@@ -1055,7 +1055,7 @@ async def _resolve_pipeline_events(
             record.second_sample_usage = scope.second_sample_usage()
 
 
-async def _settle_replay_agreement(
+async def settle_replay_agreement(
     scope: CacheScope, replay: ReplayRecord, *, hard_deadline: float
 ) -> None:
     """Record the served extraction's agreement in `replay`, waiting for its second sample
@@ -1138,7 +1138,7 @@ async def resolve_async(
     return response.model_copy(update={"diagnostics": diagnostics})
 
 
-def _quick_no_data(
+def quick_no_data(
     *,
     reason: NoDataReason,
     query: str,

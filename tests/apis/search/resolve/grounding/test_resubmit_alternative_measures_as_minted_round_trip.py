@@ -27,7 +27,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
-from dfo_apis.search.resolve.records.spec.spec_parts import _measure_alternatives
+from dfo_apis.search.resolve.records.spec.spec_parts import measure_alternatives
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
@@ -194,7 +194,7 @@ def test_every_real_amount_family_alternative_round_trips(monkeypatch):
     assert len(election.siblings) == 2
 
     _, elected_identity = _elected_identity()
-    alternatives, (elected_label, _, _) = _measure_alternatives(
+    alternatives, (elected_label, _, _) = measure_alternatives(
         elected_identity, election.elected, election.siblings
     )
     assert alternatives is not None

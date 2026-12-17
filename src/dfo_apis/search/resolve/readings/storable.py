@@ -66,7 +66,7 @@ def _is_unstorable_warning(warning: Warning, *, refused_at_build: frozenset[str]
     return not isinstance(places, list) or not set(places) <= refused_at_build
 
 
-def _has_unstorable_warning(
+def has_unstorable_warning(
     warnings: Sequence[Warning], *, refused_at_build: frozenset[str]
 ) -> bool:
     return any(_is_unstorable_warning(w, refused_at_build=refused_at_build) for w in warnings)
@@ -79,5 +79,5 @@ def is_region_storable(region: RegionResult, *, refused_at_build: frozenset[str]
     a warning `is_storable` rejects under `refused_at_build`."""
     return not (
         region.degraded
-        or _has_unstorable_warning(region.warnings, refused_at_build=refused_at_build)
+        or has_unstorable_warning(region.warnings, refused_at_build=refused_at_build)
     )

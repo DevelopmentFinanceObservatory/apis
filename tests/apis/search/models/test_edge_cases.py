@@ -41,7 +41,7 @@ from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_apis.search.resolve.records.spec.spec_build import build_spec
-from dfo_apis.search.resolve.records.spec.spec_parts import _resolved_entities
+from dfo_apis.search.resolve.records.spec.spec_parts import resolved_entities
 from tests.conftest import base_response, minimal_spec
 
 
@@ -353,7 +353,7 @@ class TestResolvedEntityRoleKeys:
                 ),
             ),
         ]
-        resolved = _resolved_entities(entities, parties={}, datasets=())
+        resolved = resolved_entities(entities, parties={}, datasets=())
         assert {r.role for r in resolved} == {"observationAbout", "origin", "destination"}
         for source, projected in zip(entities, resolved, strict=True):
             assert projected.role == entity_role_key(source)

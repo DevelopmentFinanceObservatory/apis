@@ -39,7 +39,7 @@ from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.negation import (
     occurrence_negated,
 )
-from dfo_apis.search.resolve.election.rank_bind.quantity_reads import _slot_defaults
+from dfo_apis.search.resolve.election.rank_bind.quantity_reads import slot_defaults
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.tokens import tokenize
@@ -1152,7 +1152,7 @@ class TestIatiTransactionTypeDefaults:
         fire, as `apply_declared_defaults` tries them."""
         shape = _iati_shape(_IATI_DISBURSEMENT, _IATI_EXPENDITURE, _IATI_EQUITY)
 
-        defaults = _slot_defaults([shape], (variable, None))
+        defaults = slot_defaults([shape], (variable, None))
 
         assert [d.value for d in defaults if d.property == _TRANSACTION_TYPE] == [value]
 

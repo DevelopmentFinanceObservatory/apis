@@ -31,7 +31,7 @@ from dfo_apis.search.resolve.answer.candidates.place_bindings import (
 from dfo_apis.search.resolve.answer.composite_answer import CompositeRelaunch, settled_composite
 from dfo_apis.search.resolve.answer.phase_answer import _phase_outcome
 from dfo_apis.search.resolve.answer.phase_shared import settle_unjudged_refusal
-from dfo_apis.search.resolve.answer.refusals import _unsupported
+from dfo_apis.search.resolve.answer.refusals import unsupported
 from dfo_apis.search.resolve.answer.withheld import elected_series
 from dfo_apis.search.resolve.election.phase_election import (
     _phase_settle,
@@ -46,7 +46,7 @@ from dfo_apis.search.resolve.election.phase_intake import (
 from dfo_apis.search.resolve.election.rank_bind.house_shapes import exclusion_records
 from dfo_apis.search.resolve.election.rank_bind.phase import _phase_bind, _phase_prune_and_rank
 from dfo_apis.search.resolve.election.rank_bind.qualifier_admission import (
-    _admitted_qualifier_phrases,
+    admitted_qualifier_phrases,
     question_noted_words,
 )
 from dfo_apis.search.resolve.election.requirements import (
@@ -130,7 +130,7 @@ logger = logging.getLogger(__name__)
 
 # No-data reasons about the request's entities. The UN pass fills a gap in our variables,
 # so it does not run after these.
-_ENTITY_TERMINALS: Final = frozenset(
+ENTITY_TERMINALS: Final = frozenset(
     {"entity_not_resolved", "entity_ambiguous", "entity_set_too_large", "entity_role_not_admitted"}
 )
 
@@ -140,7 +140,7 @@ _ENTITY_TERMINALS: Final = frozenset(
 # this time to unwind the cancelled pass, run the `withheld_by_registry` re-read (one facet
 # read, which the graph's periodic stall can delay for 2 to 4 s) and queue our pass's
 # answer.
-_UN_PASS_RESERVE_S: Final = 3.0
+UN_PASS_RESERVE_S: Final = 3.0
 
 
 # Failures that mean an upstream read failed or hit a capacity limit. In the UN pass each
@@ -148,7 +148,7 @@ _UN_PASS_RESERVE_S: Final = 3.0
 # is a defect, logged with its traceback, and leaves our answer standing unwarned. In a
 # party reading each is a failed read, noted as degraded when the reading is withdrawn
 # (`resolve_variable`).
-_UPSTREAM_FAILURES: Final = (
+UPSTREAM_FAILURES: Final = (
     EngineInfraError,
     TimeoutError,
     errors.GraphReadError,
@@ -157,14 +157,14 @@ _UPSTREAM_FAILURES: Final = (
 )
 
 
-# Refusals of the whole request that a pass raises on purpose (`_fill_gap`).
-_REQUEST_REFUSALS: Final = (
+# Refusals of the whole request that a pass raises on purpose (`fill_gap`).
+REQUEST_REFUSALS: Final = (
     DefaultScopeIndexSourcedError,
     *RATE_TABLE_REFUSALS,
 )
 
 
-_UN_PASS_INCOMPLETE: Final = (
+UN_PASS_INCOMPLETE: Final = (
     "The search over the UN System Data Commons' variables did not complete; "
     "candidates come from our Data Commons only."
 )
@@ -179,7 +179,7 @@ def binds_each_party(result: RegionResult, named: Sequence[PartyWord]) -> bool:
     )
 
 
-def _read_scope(
+def read_scope(
     source_scope: SourceScope | None, source_code: SeriesCodeMembers | None
 ) -> frozenset[str] | None:
     """The provenances every read of a part admits from its start (`scoped_reads`): the
@@ -195,7 +195,7 @@ def _read_scope(
     return None
 
 
-def _pin_scope(
+def pin_scope(
     scope: SourceScope | None, source_code: SeriesCodeMembers | None
 ) -> SourceScope | None:
     """The scope under which each answer's identity binds the datasets that served it
@@ -210,7 +210,7 @@ def _pin_scope(
     return None
 
 
-def _unit_hold(source_code: SeriesCodeMembers | None) -> UnitHold | None:
+def unit_hold(source_code: SeriesCodeMembers | None) -> UnitHold | None:
     """Apply the publisher code's unit pin to every read (`unit_held_reads`). Use the
     same unit binding as the minted identity (`facets.identity_unit_hold`,
     `source_code.pin_binding`) for the code's variables (`SeriesCodeMembers.dcids`).
@@ -231,7 +231,7 @@ _SUBJECT_ROLE: Final = "observationAbout"
 
 async def _phase_unit_hold_shape(state: ResolveState) -> RegionResult | None:
     """Refuse `facet_binding_unsupported` for a part whose publisher code pins a unit
-    (`_unit_hold`) when the elected shape is role-bearing or a national-currency pin names
+    (`unit_hold`) when the elected shape is role-bearing or a national-currency pin names
     a role other than the subject's. The unit filter admits facets by place, which a role-bearing
     read does not reach through. Every declared pin is subject-only."""
     code = state.source_code
@@ -241,7 +241,7 @@ async def _phase_unit_hold_shape(state: ResolveState) -> RegionResult | None:
         isinstance(code.unit, str) or code.unit.role == _SUBJECT_ROLE
     ):
         return None
-    return _unsupported(
+    return unsupported(
         state,
         "facet_binding_unsupported",
         pointer="/identity/facets/unit",
@@ -254,7 +254,7 @@ async def _phase_unit_hold_shape(state: ResolveState) -> RegionResult | None:
     )
 
 
-def _within_source_code(result: RegionResult, state: ResolveState) -> RegionResult:
+def within_source_code(result: RegionResult, state: ResolveState) -> RegionResult:
     """`result`, or the refusal of a part whose publisher code named its statistical variables
     (`ResolveState.source_code`) and one of whose Specs mints an identity whose Datasets
     mint serves statistical variables outside them, or ones the code index does not resolve in memory
@@ -285,7 +285,7 @@ def _within_source_code(result: RegionResult, state: ResolveState) -> RegionResu
     return result
 
 
-def _excluded_from_the_place(result: RegionResult, state: ResolveState) -> RegionResult:
+def excluded_from_the_place(result: RegionResult, state: ResolveState) -> RegionResult:
     """`result`, or the refusal of a part whose exclusions alone left its answer without
     data. A part that only excludes sources ranks on the evidence the unscoped question
     reaches, so derive's place probe read its elected shape's members unscoped
@@ -321,11 +321,11 @@ def _stating_unpublished_wholes(result: RegionResult, state: ResolveState) -> Re
     return stating_wholes(result, state.coverage.index, state.whole_named)
 
 
-def _with_scope_choices(result: RegionResult) -> RegionResult:
+def with_scope_choices(result: RegionResult) -> RegionResult:
     """`result` stating how its definite answer was counted (`RegionResult.scope_choices`),
     the scope decision it includes (`RegionResult.scope_decision`). Both producers of a
-    definite answer, `phase_answer._assemble_definite_answer` and
-    `candidate_collapse._assemble_definite`, check that decision once before the answer
+    definite answer, `phase_answer.assemble_definite_answer` and
+    `candidate_collapse.assemble_definite`, check that decision once before the answer
     launches anything (`closing.finished_scope`), answer no_data where none states the
     Spec, and include the one they checked. A definite result including none is a producer's
     fault and raises `TypeError`. A result that is not definite states none and is returned
@@ -338,7 +338,7 @@ def _with_scope_choices(result: RegionResult) -> RegionResult:
     headline per year), the scope's base is the composite. The answer phase mints the
     answer's Spec as it, read within the population its table read binds, with the closure
     that reads its preview per component (`composite_answer.CompositeRelaunch`) for
-    `_with_composite_preview` to launch on the event loop (`state_records.MintedComposite`), so the
+    `with_composite_preview` to launch on the event loop (`state_records.MintedComposite`), so the
     scope is stated as decided. A DAC2a answer with no provider axis that reads total ODA
     because the bilateral default could not apply includes the decision's
     `bilateral_reading_unavailable` warning (`ScopeDecision.warnings`), and a part leaving
@@ -372,9 +372,9 @@ def _with_decided_scope(result: RegionResult, decision: ScopeDecision) -> Region
     return dataclasses.replace(result, scope_choices=decision.scope)
 
 
-async def _with_composite_preview(result: RegionResult, state: ResolveState) -> RegionResult:
+async def with_composite_preview(result: RegionResult, state: ResolveState) -> RegionResult:
     """`result` with the component plans and preview of the composite it answers, which
-    `_with_scope_choices` leaves unlaunched (`composite_answer.settled_composite`). The plans
+    `with_scope_choices` leaves unlaunched (`composite_answer.settled_composite`). The plans
     settle first on every path, so the answer states the continuation and excluded runs they
     serve whether it streams, embeds or reads no preview. The preview then launches as a
     trailing task where the request streams observations, so the `response` event waits on
@@ -413,7 +413,7 @@ def _stated_warnings(result: RegionResult, decision: ScopeDecision) -> tuple[War
     )
 
 
-def _stating_unevaluated(result: RegionResult, state: ResolveState) -> RegionResult:
+def stating_unevaluated(result: RegionResult, state: ResolveState) -> RegionResult:
     """`result`, stating `alternates_unevaluated` when the pass left an alternate
     unevaluated, on every path that reached admission, a capped alternate's refusal
     included. The read is noted as lost, which keeps the part out of the response cache
@@ -427,7 +427,7 @@ def _stating_unevaluated(result: RegionResult, state: ResolveState) -> RegionRes
 
 
 @dataclasses.dataclass(slots=True)
-class _DefaultPassStarted:
+class DefaultPassStarted:
     """Whether a reading of the part started the pass `_default_after_others` runs, which
     runs once per part whatever readings resolve it, and whether the part's party reading
     was withdrawn (`PartyReadingWithdrawn`), after which no reading runs it."""
@@ -447,7 +447,7 @@ class _DefaultAfterOthers:
     last_year: int
 
 
-def _default_after_others_plan(
+def default_after_others_plan(
     result: RegionResult, first: ResolveState
 ) -> _DefaultAfterOthers | str:
     """The pass `_default_after_others` runs after our pass's `result`, or why it runs none.
@@ -531,7 +531,7 @@ def _default_after_others_plan(
     return _DefaultAfterOthers(scope=scope, defaults=tuple(elected.datasets), last_year=last)
 
 
-def _defaulted_facts(
+def defaulted_facts(
     second: RegionResult,
     *,
     first: ResolveState,
@@ -620,7 +620,7 @@ def _refusing_departures(result: RegionResult) -> tuple[str, ...]:
     return tuple(dict.fromkeys(fact.code for fact in facts if fact.code in REFUSING_DEPARTURES))
 
 
-# The reasons `_default_after_others_plan` gives before it knows the part's window starts
+# The reasons `default_after_others_plan` gives before it knows the part's window starts
 # after the last year of the elected shape's datasets.
 _SKIPPED_BEFORE_LATE_WINDOW: Final = frozenset(
     {
@@ -634,7 +634,7 @@ _SKIPPED_BEFORE_LATE_WINDOW: Final = frozenset(
 )
 
 
-def _log_default_after_others(
+def log_default_after_others(
     first: ResolveState, result: RegionResult, *, outcome: str, ms: int = 0
 ) -> None:
     """One line per part: the status of the answer standing before the
@@ -673,7 +673,7 @@ def _stating_idle_exclusions(result: RegionResult, state: ResolveState) -> Regio
     )
 
 
-def _stating_noted_words(result: RegionResult, state: ResolveState) -> RegionResult:
+def stating_noted_words(result: RegionResult, state: ResolveState) -> RegionResult:
     """`result`, the outcome of the pass `state` resolved, stating the note each dataset a
     reading of it is served from declares on the words of the part some declared dataset
     notes (`qualifier_admission.question_noted_words`, `asked.noted_warnings`): a definite
@@ -705,15 +705,15 @@ def _stating_noted_words(result: RegionResult, state: ResolveState) -> RegionRes
     )
 
 
-async def _run_phases(state: ResolveState) -> RegionResult:
-    """Run `_PHASES` in order until one returns the terminal result. Once the pass's menu
+async def run_phases(state: ResolveState) -> RegionResult:
+    """Run `PHASES` in order until one returns the terminal result. Once the pass's menu
     stands (`ResolveState.capped_shapes`), every later read goes through the catalogue scoped
     to the part's sources (`ResolveState.scope`), so a part that only excludes sources ranks
     unscoped and reads scoped from election on. However the pass ends, it then cancels what
     it queued (`_cancel_queued_reads`) and ends its related-measures reads
     (`_end_related_reads`). Each phase's time that no step booked lands under
     `phase_<name>` (`phase_timing.book_unbooked_time`). A refusal of the whole request
-    (`_REQUEST_REFUSALS`) a phase raises once the bindings are final, on an elected answer
+    (`REQUEST_REFUSALS`) a phase raises once the bindings are final, on an elected answer
     leaving terms unmet, gives way to the part's `qualifier_not_bound` refusal
     (`refuse_unread_answer`). Stated-word coverage is judged once
     (`phase_election.judge_coverage`): when materialisation has read the answer, or
@@ -725,14 +725,14 @@ async def _run_phases(state: ResolveState) -> RegionResult:
     unbooked: dict[str, int] = {}
     try:
         with ExitStack() as reads:
-            for phase in _PHASES:
-                # Every `_PHASES` entry is a plain function, but `Callable` hides its `__name__`.
+            for phase in PHASES:
+                # Every `PHASES` entry is a plain function, but `Callable` hides its `__name__`.
                 name = phase.__name__.removeprefix("_phase_")  # ty: ignore[missing-attribute]
                 enter_phase(name, pool=state.pool)
                 t0, booked_before = now_ms(), booked_ms(state)
                 try:
                     result = await phase(state)
-                except _REQUEST_REFUSALS:
+                except REQUEST_REFUSALS:
                     # A refusal of the whole request comes only from the reading the part
                     # answers on. Once the bindings are final, an elected answer leaving
                     # terms unmet answers nothing, so the part refuses on them instead
@@ -777,12 +777,12 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                         if state.shape_draft is not None
                         else {}
                     )
-                    admitted = _admitted_phrases(state, result, every_member)
+                    admitted = admitted_phrases(state, result, every_member)
                     group_words, group_readings = _group_labels(state)
                     # Every requirement departs here, once, as the judgement of the part's
                     # final answer leaves it (`with_requirement_departures`).
                     log_would_refuse(state, result)
-                    result = _stating_unevaluated(
+                    result = stating_unevaluated(
                         dataclasses.replace(
                             with_requirement_departures(
                                 result, state.requirements, state.judgement
@@ -814,13 +814,13 @@ async def _run_phases(state: ResolveState) -> RegionResult:
                         state,
                     )
                     answered = _stating_idle_exclusions(
-                        _with_scope_choices(_stating_unpublished_wholes(result, state)), state
+                        with_scope_choices(_stating_unpublished_wholes(result, state)), state
                     )
                     if (refused := unserved_scope_refusal(answered)) is not None:
                         await cancel_trailing_tasks([answered])
-                        return _with_pass_facts(refused, state)
-                    previewed = await _with_composite_preview(answered, state)
-                    return _with_pass_facts(_stating_noted_words(previewed, state), state)
+                        return with_pass_facts(refused, state)
+                    previewed = await with_composite_preview(answered, state)
+                    return with_pass_facts(stating_noted_words(previewed, state), state)
                 if state.capped_shapes and state.scope is not None and not scoped:
                     reads.enter_context(scoped_reads(state.scope.provenances))
                     scoped = True
@@ -849,22 +849,22 @@ def _stated_direction(state: ResolveState) -> StatedDirection | None:
     )
 
 
-def _with_pass_facts(result: RegionResult, state: ResolveState) -> RegionResult:
+def with_pass_facts(result: RegionResult, state: ResolveState) -> RegionResult:
     """`result`, the pass's terminal result, including whether it rests only on measures the
     request's words for the part's tables do not name
     (`vetted_reply.elected_measure_unnamed`), whatever exit produced it: from its specs,
     or for a refusal from the election the pass settled. The entry door reads it to answer a text naming sources alone as a
-    catalogue question, whatever the part's outcome (`extraction_prep._answers_as_catalogue`)."""
+    catalogue question, whatever the part's outcome (`extraction_prep.answers_as_catalogue`)."""
     return dataclasses.replace(
         result, elected_measure_unnamed=elected_measure_unnamed(state, result)
     )
 
 
-def _admitted_phrases(
+def admitted_phrases(
     state: ResolveState, result: RegionResult, every_member: Mapping[str, RoleAxis]
 ) -> frozenset[str]:
     """The phrases the part's `result` admits, which no dropped-qualifier warning names
-    (`assemble._surviving_qualifier_warnings`). Only a vetted election can report qualifier
+    (`assemble.surviving_qualifier_warnings`). Only a vetted election can report qualifier
     matches: earlier terminals may include pre-bind candidates without a forced binding or
     elected shape, and admit only what their refusal names. A measure value is admitted
     when the elected shape includes it or every final answer meets it
@@ -873,7 +873,7 @@ def _admitted_phrases(
     if state.shape_draft is None:
         return _refused_pinned_phrases(state, result)
     return (
-        _admitted_qualifier_phrases(state.admitted_qualifiers)
+        admitted_qualifier_phrases(state.admitted_qualifiers)
         | state.satisfied_measure_phrases
         | met_measure_phrases(state.judgement)
         | state.elected_tie_phrases
@@ -918,7 +918,7 @@ async def _end_related_reads(state: ResolveState) -> None:
         await settle_related_reads(state.related_reads)
 
 
-# `_PHASES` follows `NO_DATA_RESOLUTION_ORDER`. Each phase mints reasons ranked after those
+# `PHASES` follows `NO_DATA_RESOLUTION_ORDER`. Each phase mints reasons ranked after those
 # available earlier, so the first terminal is the earliest applicable reason, with one
 # exception, `entity_set_too_large` for an elected shape, below.
 # `source_not_resolved` and `source_ambiguous` come first, then the part's publisher-code refusals.
@@ -949,14 +949,14 @@ async def _end_related_reads(state: ResolveState) -> None:
 # `_phase_facet_requests` handles `unit_not_resolved` when a bound unit fails parsing. It also
 # rejects inexpressible units as unsupported.
 # `qualifier_not_bound` comes from prune/rank for a source scope that does not leave any recalled
-# shape; from `_phase_bind` for pinned codes no reading can bind (`_refusal_before_bind`),
-# code terms that no offered shape matches (`_unelected_qualifiers`) and sources whose readings
-# none inside the scope accepts (`_declined_terminal`). From `_phase_settle` for codes or
+# shape; from `_phase_bind` for pinned codes no reading can bind (`refusal_before_bind`),
+# code terms that no offered shape matches (`unelected_qualifiers`) and sources whose readings
+# none inside the scope accepts (`declined_terminal`). From `_phase_settle` for codes or
 # a row absent from the part's tables, which judges no answer and names the ledger's
 # requirements only an answer can meet (`requirements.settle_unanswered`); from
-# `_phase_materialise` for a declined reading's pinned codes (`_declined_refusal`), and
+# `_phase_materialise` for a declined reading's pinned codes (`declined_refusal`), and
 # from definite assembly after identity confirmation or candidates' single-survivor
-# collapse, and from `_run_phases` when a later phase raises a refusal of the whole request
+# collapse, and from `run_phases` when a later phase raises a refusal of the whole request
 # on an elected answer leaving terms unmet (`refuse_unread_answer`). The last three call
 # `requirements.settle_answer`, so each value bind drafted on a slot the elected shape
 # lacks is among the terms they name. A later refusal that judged
@@ -970,7 +970,7 @@ async def _end_related_reads(state: ResolveState) -> None:
 # first; candidates or assembly for an unmatched unit facet, or grounding before fetch when
 # no convertible facet can be selected, for the second.
 # `resolve_variable` runs `_phase_recall` once, before the phases.
-_PHASES: tuple[Callable[[ResolveState], Awaitable[RegionResult | None]], ...] = (
+PHASES: tuple[Callable[[ResolveState], Awaitable[RegionResult | None]], ...] = (
     _phase_resolve_places,
     _phase_check_entities,
     _phase_derive_shapes,
@@ -986,7 +986,7 @@ _PHASES: tuple[Callable[[ResolveState], Awaitable[RegionResult | None]], ...] = 
 
 
 # The phases that run before the first binder call, `_phase_prune_and_rank`'s quantity read
-# (`quantity_reads._read_stated_quantity`). A terminal one of them returns is decided by
+# (`quantity_reads.read_stated_quantity`). A terminal one of them returns is decided by
 # reads alone (`RegionResult.binder_awaited`). The early quantity read a Jev binder sends
 # before recall (`start_quantity_read`) decides nothing until that phase takes its answer.
 _BINDER_FREE_PHASES = frozenset(

@@ -23,7 +23,7 @@ The frame is built from the `ResolveState` fields the stages read, and it is com
 bind. The bind prompt shows it to the model as fixed context (`bind._frame_lines`). The status
 rule reads its stat type and price basis to decide which axes the question closes
 (`alternate_plans._open_axes`), and a refusal that flags the reading bind named as
-nearest states its open roles (`phase_place_materialise._declined_open_roles`). The form and
+nearest states its open roles (`phase_place_materialise.declined_open_roles`). The form and
 the denominator the quantity read's model states before bind (`ResolveState.stated_form`,
 `ResolveState.named_denominator`) enter the normalisation stated by `model`.
 """
@@ -257,7 +257,7 @@ class Frame(_FrameModel):
         (`operations`). "Top recipients of US aid", whether it lists every recipient or
         ranks them, asks about the destination as "US aid to Kenya" does. The house
         policies' context (`house_policy.context_of`) and the part's basis record
-        (`phase_election._part_basis`) read the part's kind of question from it alike."""
+        (`phase_election.part_basis`) read the part's kind of question from it alike."""
         flows: list[Direction] = [
             op.over
             for op in self.operations.value

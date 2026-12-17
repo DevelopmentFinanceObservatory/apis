@@ -1,8 +1,8 @@
 """A conversion that omits rows settles the window's opt-in again (`facets.plan_answer`), and
 every door takes the settled request back, so the identity states the opt-in of the answer
-it serves: a fresh request (`definite_answer._install_filtered_answer`), a resubmit
-(`promote_ground._convert_narrowed_answer`) and each candidate
-(`candidate_grounding._prepare_candidate_context`)."""
+it serves: a fresh request (`definite_answer.install_filtered_answer`), a resubmit
+(`promote_ground.convert_narrowed_answer`) and each candidate
+(`candidate_grounding.prepare_candidate_context`)."""
 
 from __future__ import annotations
 
@@ -16,12 +16,12 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.resolve.answer import definite_answer
 from dfo_apis.search.resolve.answer.candidates.build import grounding as candidate_grounding
-from dfo_apis.search.resolve.answer.candidates.build.alternates import _Candidate
-from dfo_apis.search.resolve.answer.candidates.build.grounding import _CandidateConversion
+from dfo_apis.search.resolve.answer.candidates.build.alternates import Candidate
+from dfo_apis.search.resolve.answer.candidates.build.grounding import CandidateConversion
 from dfo_apis.search.resolve.facets.convertibility import UnitCoverage
 from dfo_apis.search.resolve.facets.filters import FilteredAnswer
 from dfo_apis.search.resolve.resubmit import ground as promote_ground
-from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
+from dfo_apis.search.resolve.resubmit.steps.state import PromoteState
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
 from tests.apis.search.resolve.answer.test_currency_unmapped_omitted_gate import fresh_state
@@ -60,13 +60,13 @@ def test_a_fresh_request_states_the_converted_answers_request() -> None:
     state = fresh_state()
     state.date_request = _OPTED_IN
 
-    definite_answer._install_filtered_answer(state, _mat(), _answer(_SETTLED))
+    definite_answer.install_filtered_answer(state, _mat(), _answer(_SETTLED))
 
     assert state.date_request == _SETTLED
 
 
 def test_a_resubmit_states_the_converted_answers_request(monkeypatch: pytest.MonkeyPatch) -> None:
-    state = _PromoteState(
+    state = PromoteState(
         inp=cast(ResubmitIdentityPayload, None),
         graph=cast(Any, None),
         sdmx=cast(Any, None),
@@ -87,7 +87,7 @@ def test_a_resubmit_states_the_converted_answers_request(monkeypatch: pytest.Mon
         promote_ground, "convertible_answer", lambda *_a, **_k: (converted, UnitCoverage())
     )
 
-    promote_ground._convert_narrowed_answer(state, _mat())
+    promote_ground.convert_narrowed_answer(state, _mat())
 
     assert state.date_request == _SETTLED
     assert state.narrowed_plan is converted.plan
@@ -101,19 +101,19 @@ def test_each_candidate_states_its_converted_answers_request(
     state.bound_unit_outcome = cast(Any, object())
     monkeypatch.setattr(
         candidate_grounding,
-        "_candidate_conversions",
+        "candidate_conversions",
         lambda _state, candidates, *_rest: [
-            _CandidateConversion(_answer(_SETTLED), UnitCoverage(), None) for _ in candidates
+            CandidateConversion(_answer(_SETTLED), UnitCoverage(), None) for _ in candidates
         ],
     )
     monkeypatch.setattr(candidate_grounding, "fetch_scope_members", lambda *_a, **_k: ({}, {}))
     monkeypatch.setattr(
-        candidate_grounding, "_candidate_observation_entities", lambda _cand: ({}, None)
+        candidate_grounding, "candidate_observation_entities", lambda _cand: ({}, None)
     )
-    candidate = _Candidate(
+    candidate = Candidate(
         cast(Any, None), [], _mat(), cast(Any, None), None, _OPTED_IN, reading=None
     )
 
-    prep = candidate_grounding._prepare_candidate_context(state, [candidate])
+    prep = candidate_grounding.prepare_candidate_context(state, [candidate])
 
     assert [cand.date_request for cand in prep.candidates] == [_SETTLED]

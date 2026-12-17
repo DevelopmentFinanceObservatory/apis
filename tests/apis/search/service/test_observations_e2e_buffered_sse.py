@@ -116,10 +116,10 @@ def test_buffered_definite_spec_gets_inline_observations_matching_coverage():
 
 
 def test_include_observations_defaults_off_without_extra_fetches(monkeypatch):
-    # Facet options read dated facets for every answer (`_maybe_build_facet_options`), so
+    # Facet options read dated facets for every answer (`maybe_build_facet_options`), so
     # they are stubbed out to count only what observations would add.
     monkeypatch.setattr(
-        definite_answer, "_maybe_build_facet_options", lambda *_args, **_kwargs: ([], None)
+        definite_answer, "maybe_build_facet_options", lambda *_args, **_kwargs: ([], None)
     )
 
     class _CountingGraph(FakeGraph):
@@ -217,7 +217,7 @@ def test_buffered_observations_fetch_overlaps_slot_options_coverage_probe(monkey
     """
 
     real_option_coverage = standard_option_coverage
-    real_build_observations = preview_dispatch._build_observations
+    real_build_observations = preview_dispatch.build_observations
     barrier = threading.Barrier(2, timeout=5)
 
     def _barrier_option_coverage(*args, **kwargs):
@@ -232,7 +232,7 @@ def test_buffered_observations_fetch_overlaps_slot_options_coverage_probe(monkey
         "dfo_apis.search.resolve.options.coverage.standard_option_coverage",
         _barrier_option_coverage,
     )
-    monkeypatch.setattr(preview_dispatch, "_build_observations", _barrier_build_observations)
+    monkeypatch.setattr(preview_dispatch, "build_observations", _barrier_build_observations)
 
     result = run_pinned(
         resolve_async(

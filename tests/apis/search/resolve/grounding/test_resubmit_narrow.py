@@ -569,7 +569,7 @@ def test_a_requested_value_keeps_the_members_carrying_it_or_a_descendant(edited,
     elected members stand."""
     from types import SimpleNamespace
 
-    from dfo_apis.search.resolve.resubmit.steps.survivors import _narrowed_members
+    from dfo_apis.search.resolve.resubmit.steps.survivors import narrowed_members
 
     arcs = {
         "sv_budget": _modality_arcs("CRSCooperationModalityA"),
@@ -584,4 +584,4 @@ def test_a_requested_value_keeps_the_members_carrying_it_or_a_descendant(edited,
         widened_props=set(),
     )
 
-    assert _narrowed_members(state) == narrowed
+    assert narrowed_members(state) == narrowed

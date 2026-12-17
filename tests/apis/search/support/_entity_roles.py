@@ -11,7 +11,7 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ground_roles,
 )
 from dfo_apis.search.reading.words.role_text import DoorRole, Party
-from dfo_apis.search.service.entry.raw_text import _prepare_extraction
+from dfo_apis.search.service.entry.raw_text import prepare_extraction
 
 
 def linked(
@@ -38,9 +38,9 @@ def part_roles(
     entities: list[ExtractedEntity], *, query: str, measures: list[str]
 ) -> list[dict[str, list[DoorRole]]]:
     """The raw-text door's roles of each part for scripted `entities`, grounded as `extract`
-    grounds them (`ground_roles`) and read as `_prepare_extraction` reads an extraction of
+    grounds them (`ground_roles`) and read as `prepare_extraction` reads an extraction of
     `measures`."""
     grounded = ground_roles(query, entities, measures)
     extraction = Extraction(kind="resolution", variables=measures, entities=grounded)
     result = ExtractionResult(extraction=extraction, qualifiers={})
-    return _prepare_extraction(extraction, result, query=query).per_variable_entity_roles
+    return prepare_extraction(extraction, result, query=query).per_variable_entity_roles

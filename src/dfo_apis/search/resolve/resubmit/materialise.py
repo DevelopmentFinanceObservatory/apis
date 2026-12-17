@@ -14,7 +14,7 @@ from dfo_apis.search.models.doors.response import Unsupported
 from dfo_apis.search.models.terms.grammar import GraphRef, TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityFacetBinding
 from dfo_apis.search.resolve.facets.facet_refusals import candidate_facet_refusal
-from dfo_apis.search.resolve.grounding.ground import _build_entity, memoised_labels, role_bindings
+from dfo_apis.search.resolve.grounding.ground import build_entity, memoised_labels, role_bindings
 from dfo_apis.search.resolve.grounding.materialise_step import (
     NoDataMaterialise,
     UnsupportedMaterialise,
@@ -23,9 +23,9 @@ from dfo_apis.search.resolve.grounding.materialise_step import (
 )
 from dfo_apis.search.resolve.grounding.observations.entities import open_role_axis
 from dfo_apis.search.resolve.grounding.resubmit_request import (
-    _facet_filter_from_bindings,
-    _requested_window_for_id,
-    _source_dcids_from_facets_provenance,
+    facet_filter_from_bindings,
+    requested_window_for_id,
+    source_dcids_from_facets_provenance,
 )
 from dfo_apis.search.resolve.places.place_context import settle_place, settled_shape
 from dfo_apis.search.resolve.records.envelope import now_ms
@@ -37,8 +37,8 @@ from dfo_apis.search.resolve.records.spec.spec_parts import (
     build_slot,
     pair_slot_drafts,
 )
-from dfo_apis.search.resolve.resubmit.steps.results import _no_data_region
-from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
+from dfo_apis.search.resolve.resubmit.steps.results import no_data_region
+from dfo_apis.search.resolve.resubmit.steps.state import PromoteState
 from dfo_apis.search.resolve.resubmit.steps.unrealisable import unbind_posted
 from dfo_apis.search.retrieval.materialise.results import (
     BoundValuesUnrealisable,
@@ -58,7 +58,7 @@ from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 type MaterialiseResult = Materialised | NoDataDraft | MaterialisedCandidates | UnsupportedDraft
 
 
-def _raise_candidate_facet_refusal(state: _PromoteState, draft: NoDataDraft) -> None:
+def _raise_candidate_facet_refusal(state: PromoteState, draft: NoDataDraft) -> None:
     """Refuse a missing role-bearing facet before returning scoped no-data.
 
     Source admission can leave the served coverage empty before the normal
@@ -78,7 +78,7 @@ def _raise_candidate_facet_refusal(state: _PromoteState, draft: NoDataDraft) -> 
         _raise_role_candidate_refusal(state, draft.sv_dcids)
 
 
-def _raise_role_candidate_refusal(state: _PromoteState, sv_dcids: list[str]) -> None:
+def _raise_role_candidate_refusal(state: PromoteState, sv_dcids: list[str]) -> None:
     """Refuse a missing role-bearing facet, judged against globally admitted candidate
     facets at the read's role tuples."""
 
@@ -130,7 +130,7 @@ def _raise_role_candidate_refusal(state: _PromoteState, sv_dcids: list[str]) -> 
         raise refusal
 
 
-def _graph_labels(state: _PromoteState, dcids: Sequence[str]) -> list[str]:
+def graph_labels(state: PromoteState, dcids: Sequence[str]) -> list[str]:
     """Label dcids in one batch. An unlabelled dcid displays as itself."""
     graph_labels = state.graph.node_labels_batch(list(dcids))
     return [graph_labels.get(dcid, dcid) for dcid in dcids]
@@ -144,7 +144,7 @@ def _draft_grounded_values(binding: SlotBindingDraft | None) -> list[GraphRef]:
 
 
 def _resubmit_unsupported_definition(
-    state: _PromoteState, facets: dict[str, IdentityFacetBinding] | None = None
+    state: PromoteState, facets: dict[str, IdentityFacetBinding] | None = None
 ) -> dict[str, object]:
     """Build the unsupported definition from the resubmit's resolved shape, bindings, roles,
     and posted open roles.
@@ -167,7 +167,7 @@ def _resubmit_unsupported_definition(
         for slot_draft, binding in pair_slot_drafts(state.shape_draft.slot_keys, state.bindings)
     ]
     id_entities = [
-        _build_entity(role, GraphRef(ref=dcid, label=dcid), None, {})
+        build_entity(role, GraphRef(ref=dcid, label=dcid), None, {})
         for dcid, role in role_bindings(roles)
     ]
     return build_unsupported_definition(
@@ -182,13 +182,13 @@ def _resubmit_unsupported_definition(
         id_slots,
         entities=id_entities,
         open_roles=state.inp.identity.open_roles or (),
-        requested_window=_requested_window_for_id(state.date_request),
+        requested_window=requested_window_for_id(state.date_request),
         explicit_facets=facets,
     )
 
 
 def _unsupported_region(
-    state: _PromoteState,
+    state: PromoteState,
     code: str,
     *,
     pointer: str,
@@ -212,20 +212,20 @@ def _unsupported_region(
     )
 
 
-def _bound_facet_filter(state: _PromoteState) -> None:
+def _bound_facet_filter(state: PromoteState) -> None:
     """Derive this resubmit's source refs and facet filter once from facets.provenance and
     facets.measurementMethod/unit, and cache them on state.source_dcids and
     state.facet_filter for `_phase_ground_build`.
     """
-    _source_dcids = state.source_dcids = _source_dcids_from_facets_provenance(
+    _source_dcids = state.source_dcids = source_dcids_from_facets_provenance(
         state.inp.identity.facets
     )
-    state.facet_filter = _facet_filter_from_bindings(
+    state.facet_filter = facet_filter_from_bindings(
         state.graph, _source_dcids, state.inp.identity.facets, deadline=state.deadline
     )
 
 
-def _phase_materialise(state: _PromoteState) -> RegionResult | None:
+def _phase_materialise(state: PromoteState) -> RegionResult | None:
     """Materialise the representative `StatVar` over the place context.
 
     Return a terminal `RegionResult`, or `None` to continue to `_phase_ground_build`.
@@ -271,7 +271,7 @@ def _phase_materialise(state: _PromoteState) -> RegionResult | None:
     state.timing["materialise"] = now_ms() - t0
 
     # Interpret draft outcomes and collect warnings derived from a Materialised result.
-    state.opposite_labels = memoised_labels(lambda dcids: _graph_labels(state, dcids))
+    state.opposite_labels = memoised_labels(lambda dcids: graph_labels(state, dcids))
     outcome = interpret_materialised(
         mat_result,
         boundary_roles=state.place.roles.roles,
@@ -310,7 +310,7 @@ def _phase_materialise(state: _PromoteState) -> RegionResult | None:
         )
     if not isinstance(mat_result, Materialised):
         # Standard promote accepts one fixed SV. Candidate-only results map to no_data.
-        return _no_data_region(state.variable_text, warnings=tuple(state.warnings))
+        return no_data_region(state.variable_text, warnings=tuple(state.warnings))
 
     # Derived here, once, so _phase_ground_build's coverage narrowing
     # reads state.source_dcids/facet_filter without computing it fresh.
@@ -332,7 +332,7 @@ def _phase_materialise(state: _PromoteState) -> RegionResult | None:
     return None
 
 
-def _refuse_unserved_open_roles(state: _PromoteState, mat_result: Materialised) -> None:
+def _refuse_unserved_open_roles(state: PromoteState, mat_result: Materialised) -> None:
     """Refuse `open_role_unavailable` when the answer drops an open role the identity names.
 
     An open role in an identity is a promise of one observation group per member on that axis, and a

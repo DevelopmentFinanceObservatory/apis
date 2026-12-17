@@ -67,8 +67,8 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.resolve.facets.filters import (
-    _facet_source_dcid,
     binding_admits_value,
+    facet_source_dcid,
     identity_unit_hold,
     unit_binding_unheld,
 )
@@ -126,7 +126,7 @@ from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 logger = logging.getLogger(__name__)
 
 
-def _describe_shape(shape: IdentityShape) -> str:
+def describe_shape(shape: IdentityShape) -> str:
     """Render a described shape for diagnostic text only."""
     if isinstance(shape, IdentityShapePin):
         return shape.id
@@ -160,7 +160,7 @@ def _binding_from_identity(binding: IdentityBinding, value_kind: ValueKind) -> B
     raise ValueError(f"unknown IdentityBinding type: {type(binding)!r}")  # pragma: no cover
 
 
-def _identity_slots_to_wire(
+def identity_slots_to_wire(
     identity_slots: list[IdentitySlot], confirmed_arcs: Mapping[str, dict]
 ) -> list[Slot]:
     """Rebuild slot axes from the elected members' confirmed arcs without another graph
@@ -182,7 +182,7 @@ def _identity_slots_to_wire(
     ]
 
 
-def _requested_window_from_identity(window: IdentityWindow) -> RequestedWindow | None:
+def requested_window_from_identity(window: IdentityWindow) -> RequestedWindow | None:
     """Translate the always-present identity window to engine request form, a range keeping
     its opt-in (`TimeWindow.include`).
 
@@ -208,7 +208,7 @@ def _requested_window_from_identity(window: IdentityWindow) -> RequestedWindow |
     raise ValueError(f"unknown IdentityWindow kind: {type(window)!r}")  # pragma: no cover
 
 
-def _source_dcids_from_facets_provenance(
+def source_dcids_from_facets_provenance(
     facets: dict[str, IdentityFacetBinding] | None,
 ) -> list[str]:
     """Return the posted `facets.provenance` refs (`dfo_data_tools.indexes.code_index.views.members.pinned_refs`), the
@@ -232,7 +232,7 @@ def pinned_provenance_scope(
     binding = (facets or {}).get("provenance")
     if isinstance(binding, IdentityBindingValue) and binding.ref in DECLARED_COMPOSITES:
         return scoped_reads(None)
-    pinned = _source_dcids_from_facets_provenance(facets)
+    pinned = source_dcids_from_facets_provenance(facets)
     return scoped_reads(read_provenances(pinned, code_index=code_index) or None)
 
 
@@ -285,7 +285,7 @@ def _accounting_slots_with_translated_provenance(
     The request validator forbids a simultaneous source slot. This synthetic
     slot is used only to record that the client re-sent provenance.
     """
-    dcids = _source_dcids_from_facets_provenance(facets)
+    dcids = source_dcids_from_facets_provenance(facets)
     if not dcids:
         return slots
     values = [SlotValue(ref=GraphRef(ref=d, label=d), value_kind="source") for d in dcids]
@@ -296,7 +296,7 @@ def _accounting_slots_with_translated_provenance(
     ]
 
 
-def _facet_filter_from_bindings(
+def facet_filter_from_bindings(
     graph: EngineGraphClient | None,
     source_dcids: list[str],
     facets: dict[str, IdentityFacetBinding] | None,
@@ -306,7 +306,7 @@ def _facet_filter_from_bindings(
 ) -> Mapping[str, FacetAxisFilter] | None:
     """Build the request's facet filter from the posted source, method, and unit bindings.
 
-    Provenance admits a facet whose provenance axis value (`_facet_source_dcid`, the
+    Provenance admits a facet whose provenance axis value (`facet_source_dcid`, the
     declared dataset's id) or provenance on a member is one of `source_dcids`, so a pin of
     one member admits that member's facets alone, and a `provenance` key in
     `identity.facets` is ignored. The resubmit already reads under
@@ -323,7 +323,7 @@ def _facet_filter_from_bindings(
         allowed_sources = frozenset(source_dcids)
         result["provenance"] = FacetAxisFilter(
             predicate=lambda f: (
-                _facet_source_dcid(f) in allowed_sources or f.provenance_id in allowed_sources
+                facet_source_dcid(f) in allowed_sources or f.provenance_id in allowed_sources
             ),
         )
     for axis in ("measurementMethod", "unit"):
@@ -371,16 +371,16 @@ def posted_facet_filter(
     facets: dict[str, IdentityFacetBinding] | None,
 ) -> Mapping[str, FacetAxisFilter] | None:
     """The facet filter a resubmit of an identity binding `facets` reads its coverage under
-    (`_facet_filter_from_bindings`), its provenance refs those `facets.provenance` pins, read
+    (`facet_filter_from_bindings`), its provenance refs those `facets.provenance` pins, read
     with no graph: a ref, set or null ref on the provenance, method or unit axis admits the
     facets it matches, and a unit request, which needs the graph's currency units, filters
     nothing. None when no axis is constrained."""
-    return _facet_filter_from_bindings(
-        None, _source_dcids_from_facets_provenance(facets), facets, deadline=None
+    return facet_filter_from_bindings(
+        None, source_dcids_from_facets_provenance(facets), facets, deadline=None
     )
 
 
-def _unit_request_basis_from_facets(
+def unit_request_basis_from_facets(
     facets: dict[str, IdentityFacetBinding] | None,
 ) -> dict[str, FacetBasis] | None:
     """Return `bound` for request-form unit members and `None` for other bindings.
@@ -399,7 +399,7 @@ def _unit_request_basis_from_facets(
     return basis
 
 
-def _reject_inexpressible_unit(facets: dict[str, IdentityFacetBinding] | None) -> None:
+def reject_inexpressible_unit(facets: dict[str, IdentityFacetBinding] | None) -> None:
     """Reject an inexpressible request-form unit, and a national-currency form on a role
     other than `observationAbout`, before other graph reads.
 
@@ -431,7 +431,7 @@ def _reject_inexpressible_unit(facets: dict[str, IdentityFacetBinding] | None) -
         )
 
 
-def _rebind_source_slot(
+def rebind_source_slot(
     slots: list[Slot],
     source_dcids: list[str],
     graph: EngineGraphClient,
@@ -477,7 +477,7 @@ def served_posted_identity(
     return without_uncounted_inclusive(bound, entries, facts=facts)
 
 
-def _date_request_for_resubmit(inp: ResubmitIdentityPayload) -> DateRequest | None:
+def date_request_for_resubmit(inp: ResubmitIdentityPayload) -> DateRequest | None:
     """Build the materialisation window from the identity's requested window
     (`posted_date_request`)."""
     return posted_date_request(inp.identity.requested_window)
@@ -492,7 +492,7 @@ def posted_date_request(window: IdentityWindow) -> DateRequest | None:
     (`DateRequest.posted_opt_in`), so Search answers under the spec_id posted, including
     once a partial year it names has completed. A window narrowed from it settles again.
     """
-    requested_window = _requested_window_from_identity(window)
+    requested_window = requested_window_from_identity(window)
     if requested_window == "latest":
         return DateRequest(window=None, latest=True)
     if requested_window is not None:
@@ -505,24 +505,24 @@ def posted_date_request(window: IdentityWindow) -> DateRequest | None:
     return None
 
 
-def _reject_reversed_resubmit_window(
+def reject_reversed_resubmit_window(
     inp: ResubmitIdentityPayload,
     date_request: DateRequest | None,
 ) -> None:
     """Reject reversed windows with `request_invalid` before materialisation or graph reads."""
-    reject_reversed_window(_requested_window_from_identity(inp.identity.requested_window))
+    reject_reversed_window(requested_window_from_identity(inp.identity.requested_window))
     if date_request is not None:
         reject_reversed_window(date_request.window)
 
 
-def _requested_window_for_id(date_request: DateRequest | None) -> RequestedWindow | None:
+def requested_window_for_id(date_request: DateRequest | None) -> RequestedWindow | None:
     """Return the identity's window for both materialisation and `spec_id` construction: the
-    window `date_request` reads, the posted one (`_date_request_for_resubmit`) or the period
+    window `date_request` reads, the posted one (`date_request_for_resubmit`) or the period
     a unit request narrows it to (`convertibility.unit_request_period`)."""
     return requested_window_from_date_request(date_request)
 
 
-def _graph_members(
+def graph_members(
     dcids: list[str],
     *,
     graph: EngineGraphClient,
@@ -672,7 +672,7 @@ def resubmit_named_groups(
     its members, and is kept only when it posts a dcid and that dcid's members are the
     identity's entities on the role: the membership policy's members for a group or region
     it includes (`_policy_members`), the graph's members of the node otherwise
-    (`_graph_members`). A group posted under a retired group id refuses
+    (`graph_members`). A group posted under a retired group id refuses
     (`_refuse_retired_group_id`), on any role and in any years, before any other check.
 
     A group read as its total takes the total's label (`whole_reading.total_label`), as a
@@ -802,7 +802,7 @@ def resubmit_named_groups(
             # 9 s to read against dfo-dev when healthy, so the fail-open budget would drop
             # groups the graph confirms.
             try:
-                group_members |= _graph_members(
+                group_members |= graph_members(
                     member_dcids, graph=graph, membership=membership, deadline=deadline
                 )
             except GraphInfraError as exc:
@@ -854,7 +854,7 @@ def confirmed_named_sets(
 
     A set posting a dcid (`EntityGroup.ref`) is kept when that node's members, the
     membership policy's for a group or region it includes (`_policy_members`) and the graph's
-    otherwise (`_graph_members`), are the posted members, and it takes the graph's label and
+    otherwise (`graph_members`), are the posted members, and it takes the graph's label and
     type for the node. A set posting only a `group_id` is kept when the registry's members
     under the default projection are the posted members, and takes the registry's label, as
     a first answer names a group with no node (`phase_intake._phase_resolve_places`). A
@@ -891,7 +891,7 @@ def confirmed_named_sets(
         return confirmed
     if rest := [dcid for dcid in dcids if dcid not in members]:
         try:
-            members |= _graph_members(rest, graph=graph, membership=membership, deadline=deadline)
+            members |= graph_members(rest, graph=graph, membership=membership, deadline=deadline)
         except GraphInfraError as exc:
             _note_confirmation_loss("named set members", rest, exc, cut_members=cut_members)
     for dcid, indices in by_ref.items():

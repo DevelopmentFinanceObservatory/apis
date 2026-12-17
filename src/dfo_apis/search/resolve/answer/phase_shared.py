@@ -51,7 +51,7 @@ from dfo_apis.search.resolve.answer.reading import (
     decide_read_scope,
     elect_at_read,
 )
-from dfo_apis.search.resolve.answer.refusals import _unsupported
+from dfo_apis.search.resolve.answer.refusals import unsupported
 from dfo_apis.search.resolve.election.phase_election import judge_coverage
 from dfo_apis.search.resolve.election.requirements import (
     refusal_terms,
@@ -61,9 +61,9 @@ from dfo_apis.search.resolve.election.requirements import (
 from dfo_apis.search.resolve.facets.convertibility import served_units
 from dfo_apis.search.resolve.facets.filters import national_currency_unservable
 from dfo_apis.search.resolve.grounding.ground import (
-    _build_entity,
-    _ground_answer,
+    build_entity,
     build_identity_entities,
+    ground_answer,
     requested_window_from_date_request,
 )
 from dfo_apis.search.resolve.grounding.state import ResolveState
@@ -103,7 +103,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 )
 
 if TYPE_CHECKING:
-    from dfo_apis.search.resolve.answer.candidates.build.alternates import _Candidate
+    from dfo_apis.search.resolve.answer.candidates.build.alternates import Candidate
     from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
@@ -114,7 +114,7 @@ def code_unit_unservable(
     """The refusal of a part whose publisher code pins each place's currency
     (`ResolveState.code_unit`) and whose read plan that binding cannot serve
     (`facets.national_currency_unservable`). None for any other part or plan. The reads
-    already bind each place to its currency (`pipeline_phases._unit_hold`)."""
+    already bind each place to its currency (`pipeline_phases.unit_hold`)."""
     if not isinstance(state.code_unit, IdentityFacetValueNationalCurrency):
         return None
     return national_currency_unservable(plan)
@@ -131,7 +131,7 @@ def unit_conversion_refusal(
     exc: UnitConversionRefusal,
     *,
     unit_request: IdentityUnitRequest,
-    candidate: _Candidate | None = None,
+    candidate: Candidate | None = None,
 ) -> RegionResult:
     """Answer a unit election refused for conversion, on the single-shape and candidates doors.
 
@@ -153,7 +153,7 @@ def unit_conversion_refusal(
         "unit": IdentityFacetValueRequest(request=unit_request)
     }
     if isinstance(exc, RecipeNotDeclaredError):
-        return _unsupported(
+        return unsupported(
             state,
             "recipe_not_declared",
             pointer="/identity/facets/unit",
@@ -163,7 +163,7 @@ def unit_conversion_refusal(
             facets=facets,
             candidate=candidate,
         )
-    return _unsupported(
+    return unsupported(
         state,
         "facet_binding_unsupported",
         pointer="/identity/facets/unit",
@@ -251,7 +251,7 @@ def _unit_currency(unit: str | None) -> str | None:
 
 @dataclasses.dataclass(frozen=True)
 class FlaggedMatch:
-    """A flagged match built by `_elected_flagged_match`, with its Spec and the composite
+    """A flagged match built by `elected_flagged_match`, with its Spec and the composite
     it is minted as (`MintedComposite`), None where it is minted as none. A refusal passes that
     composite to `ResolveState.no_data` as `matched`, so `ResolveState.minted` has the
     part's answer's composite alone."""
@@ -265,7 +265,7 @@ class FlaggedMatch:
         return () if self.minted is None else (self.minted,)
 
 
-async def _elected_flagged_match(
+async def elected_flagged_match(
     state: ResolveState,
     *,
     members: Sequence[str] | None = None,
@@ -322,7 +322,7 @@ async def _elected_flagged_match(
         grounding_warnings,
         _,
     ) = await asyncio.to_thread(
-        _ground_answer,
+        ground_answer,
         state.shape_draft,
         state.bindings,
         sv_dcids,
@@ -352,7 +352,7 @@ async def _elected_flagged_match(
         arcs_by_sv=shape_population_arcs(state.shape_draft),
     )
     entities = [
-        _build_entity(role, entity_ref, entity_type_ref, role_refs)
+        build_entity(role, entity_ref, entity_type_ref, role_refs)
         for role, entity_ref, entity_type_ref in entity_objects_data
     ]
     identity_entities = build_identity_entities(entity_objects_data, role_refs)
@@ -508,8 +508,8 @@ async def settle_unjudged_refusal(state: ResolveState, result: RegionResult) -> 
     When the elected answer leaves terms unmet, `qualifier_not_bound` is a reason the part
     could also give, and the part reports the one `elect_no_data_reason` elects from the
     two. Where that is `qualifier_not_bound`, the part refuses naming the terms, with the
-    elected answer as its flagged match (`_elected_flagged_match`), whose trace records
-    them, as `_declined_refusal` refuses on a declined reading. The refusal keeps the
+    elected answer as its flagged match (`elected_flagged_match`), whose trace records
+    them, as `declined_refusal` refuses on a declined reading. The refusal keeps the
     nearest readings with data the original found (`nearest_real`). `state.no_data`
     states the open role axis an empty discovery leaves (`no_data_role_axis`) from the
     materialised result whatever the reason, and the years fact (`window_gap_fact`)
@@ -531,7 +531,7 @@ async def settle_unjudged_refusal(state: ResolveState, result: RegionResult) -> 
     ):
         mat_result = state.mat_result
         members = mat_result.sv_dcids if isinstance(mat_result, Materialised) else None
-        flagged = await _elected_flagged_match(state, members=members)
+        flagged = await elected_flagged_match(state, members=members)
         if isinstance(flagged, RegionResult):
             return flagged
         return state.no_data(
@@ -546,9 +546,9 @@ async def settle_unjudged_refusal(state: ResolveState, result: RegionResult) -> 
     return result
 
 
-async def _role_incompatible_no_data(state: ResolveState) -> RegionResult:
+async def role_incompatible_no_data(state: ResolveState) -> RegionResult:
     """Return the common role-incompatibility outcome without a new probe."""
-    flagged = await _elected_flagged_match(state)
+    flagged = await elected_flagged_match(state)
     if isinstance(flagged, RegionResult):
         return flagged
     return state.no_data(
@@ -559,7 +559,7 @@ async def _role_incompatible_no_data(state: ResolveState) -> RegionResult:
     )
 
 
-async def _role_not_resolved_no_data(state: ResolveState, *, offer: bool = True) -> RegionResult:
+async def role_not_resolved_no_data(state: ResolveState, *, offer: bool = True) -> RegionResult:
     """Return `role_not_resolved` when place roles cannot be mapped.
 
     This covers multiple places without resolvable axes, a solitary place without an axis, or

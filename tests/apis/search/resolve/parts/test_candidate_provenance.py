@@ -228,7 +228,7 @@ def test_elected_candidate_carries_measure_elected_alt_does_not():
     """
 
     _orig_settle = phase_election._phase_settle
-    _orig_phases = pipeline_phases._PHASES
+    _orig_phases = pipeline_phases.PHASES
 
     async def _settle_and_force_election(state):
         outcome = await _orig_settle(state)
@@ -236,13 +236,13 @@ def test_elected_candidate_carries_measure_elected_alt_does_not():
         return outcome
 
     # `resolve_variable` iterates `_PHASES`, so replace the tuple entry.
-    pipeline_phases._PHASES = tuple(
+    pipeline_phases.PHASES = tuple(
         _settle_and_force_election if phase is _orig_settle else phase for phase in _orig_phases
     )
     try:
         result = run(QUERY, ElectShape0AlsoPlausibleShape1LLM(), binder=ReplyBinder())
     finally:
-        pipeline_phases._PHASES = _orig_phases
+        pipeline_phases.PHASES = _orig_phases
 
     assert result.status == "candidates"
 

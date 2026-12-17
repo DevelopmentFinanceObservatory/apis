@@ -1341,7 +1341,7 @@ def bound_realizable_members(
     first (a repair caller may pass a subset of a larger sv_arc_facts dict).
     standard_resolve itself always passes its full member set, so this is a
     strict generalisation, not a behaviour change. Shared with
-    rank_bind.phase._named_value_bindings so a stand-in's bindings and the standard
+    rank_bind.phase.named_value_bindings so a stand-in's bindings and the standard
     resolve path resolve these cases the same way. The role-bearing path
     (retrieval.role_resolve.graph_confirm_resolve) does not call this. See
     bound_value_filter's docstring for how its filter differs.

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from dfo_apis.search.binding.bind import _MEASURING_BIND_SYSTEM_PROMPT
+from dfo_apis.search.binding.bind import MEASURING_BIND_SYSTEM_PROMPT
 from promptlab.compose import compose
 from promptlab.manifest import PROMPTLAB_ROOT, load_rung
 
@@ -14,7 +14,7 @@ BIND_MANIFEST = PROMPTLAB_ROOT / "rungs" / "production-bind.json"
 
 def test_production_bind_composes_byte_for_byte_to_the_shipped_constant():
     rung = load_rung(EXTRACT_MANIFEST, BIND_MANIFEST)
-    assert compose(rung.bind) == _MEASURING_BIND_SYSTEM_PROMPT
+    assert compose(rung.bind) == MEASURING_BIND_SYSTEM_PROMPT
 
 
 def test_production_bind_run_config():

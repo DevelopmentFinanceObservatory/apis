@@ -477,7 +477,7 @@ def test_a_merged_answer_previews_its_plan_as_a_resubmit_of_its_identity_does(
     one, and Kenya's 2021 grant alone where the latest year is elected over both places."""
     identities, clients = _flow_case(monkeypatch, case)
     with monkeypatch.context() as patched:
-        patched.setattr(same_shape, "_merged_preview_read", lambda _group, _plan: None)
+        patched.setattr(same_shape, "merged_preview_read", lambda _group, _plan: None)
         resubmitted = _merged_preview(identities, mode=mode, **clients)
 
     _refuse_resubmits(monkeypatch)
@@ -502,7 +502,7 @@ def test_a_standard_merged_answer_previews_its_plan_as_a_resubmit_of_its_identit
         "sdmx": FakeSdmxClient(observations={}, availability={}),
     }
     with monkeypatch.context() as patched:
-        patched.setattr(same_shape, "_merged_preview_read", lambda _group, _plan: None)
+        patched.setattr(same_shape, "merged_preview_read", lambda _group, _plan: None)
         resubmitted = _merged_preview(identities, mode=mode, **clients)
 
     _refuse_resubmits(monkeypatch)

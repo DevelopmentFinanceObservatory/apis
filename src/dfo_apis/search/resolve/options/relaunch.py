@@ -14,15 +14,15 @@ from dfo_apis.search.models.spec.options import EntityOptions, SlotOptions
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.resolve.grounding.state import ResolveState
-from dfo_apis.search.resolve.options.coverage import _launch_slot_options_task
+from dfo_apis.search.resolve.options.coverage import launch_slot_options_task
 from dfo_apis.search.resolve.records.events import PlaceOptionsEvent
 from dfo_apis.search.resolve.records.facet_probe import FacetProbe
-from dfo_apis.search.resolve.records.probe_results import _OptionProbeResult
+from dfo_apis.search.resolve.records.probe_results import OptionProbeResult
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 
-def _relaunch_slot_options(
+def start_slot_options_relaunch(
     spec_id: str,
     opts: list[SlotOptions],
     facet_probe: FacetProbe | None = None,
@@ -38,14 +38,14 @@ def _relaunch_slot_options(
     facets_pinned: bool,
     variable_labels: Mapping[str, str],
     date_request: DateRequest | None,
-) -> asyncio.Task[_OptionProbeResult]:
+) -> asyncio.Task[OptionProbeResult]:
     """Relaunch with this survivor's probe context and supplied spec id and slot options.
 
     A supplied facet probe overrides the survivor's probe, letting a merged result judge its
     options over every member. Each caller binds the other context when building the result,
     `facets_pinned` (whether the survivor's identity binds a facet), `variable_labels`
     (the survivor's member names) and `date_request` (the survivor's request) among it."""
-    return _launch_slot_options_task(
+    return launch_slot_options_task(
         spec_id,
         shape_draft,
         bindings,
@@ -66,7 +66,7 @@ def _relaunch_slot_options(
     )
 
 
-def _relaunch_place_options(
+def start_place_options_relaunch(
     spec: Spec,
     *,
     state: ResolveState,

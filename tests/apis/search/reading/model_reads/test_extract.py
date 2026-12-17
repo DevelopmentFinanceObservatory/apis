@@ -20,7 +20,7 @@ from dfo_apis.search.reading.matches.qualifier_match import (
 )
 from dfo_apis.search.reading.model_reads import extracted as model_reads_extracted
 from dfo_apis.search.reading.model_reads.extract import (
-    _EXTRACTION_SYSTEM_PROMPT,
+    EXTRACTION_SYSTEM_PROMPT,
     ExtractedDate,
     Extraction,
     ExtractionResult,
@@ -438,7 +438,7 @@ def test_ground_roles_drops_a_role_with_no_cue(query, entity):
     ],
 )
 def test_ground_roles_keeps_a_role_whose_cue_the_query_does_not_hold(query, entity):
-    """The role stays and is read off the measure (`extraction_prep._states_direction`)."""
+    """The role stays and is read off the measure (`extraction_prep.states_direction`)."""
     assert ground_roles(query, [entity], ["ODA"]) == [entity]
     assert not cue_grounded(entity, query)
 
@@ -604,7 +604,7 @@ def test_extract_drops_only_a_role_with_no_cue(cue, kept):
     query = "population of Kenya"
     llm = FakeLLM(
         responses={
-            fixture_key(Extraction, _EXTRACTION_SYSTEM_PROMPT, query): {
+            fixture_key(Extraction, EXTRACTION_SYSTEM_PROMPT, query): {
                 "kind": "resolution",
                 "variables": ["population"],
                 "entities": [{"text": "Kenya", "span": "Kenya", "cue": cue, "role": "source"}],
@@ -627,7 +627,7 @@ def _stub_for(query: str, payload: dict) -> FakeLLM:
     """
     return FakeLLM(
         responses={
-            fixture_key(Extraction, _EXTRACTION_SYSTEM_PROMPT, query): {
+            fixture_key(Extraction, EXTRACTION_SYSTEM_PROMPT, query): {
                 "kind": "resolution",
                 **payload,
             }
@@ -3161,11 +3161,11 @@ def test_extract_replays_one_recorded_reading_in_any_year_and_resolves_its_span_
 
 
 def test_an_organisation_the_raw_text_pass_adds_logs_its_origin(caplog):
-    from dfo_apis.search.service.entry.extraction_prep import _with_organisations
+    from dfo_apis.search.service.entry.extraction_prep import with_organisations
 
     extraction = Extraction(kind="resolution", variables=["disbursements"], entities=[])
     with caplog.at_level(logging.INFO, logger="dfo_apis.search.reading.model_reads.extracted"):
-        _with_organisations(
+        with_organisations(
             extraction,
             [("Global Fund", (0,))],
             query="Global Fund disbursements to Kenya",

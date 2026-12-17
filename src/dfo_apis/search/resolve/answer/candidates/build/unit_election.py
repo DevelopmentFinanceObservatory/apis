@@ -49,7 +49,7 @@ from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 # `MaterialisationError` (an upstream version change, a ceiling that stops the member count,
 # members the deployment does not contain, a dataset disagreement) propagates, as it does on the
 # elected shape's `decide_spec_unit`. The caller drops an alternate whose election raises a
-# dataset disagreement (`candidate_grounding._prepare_candidate_context`).
+# dataset disagreement (`candidate_grounding.prepare_candidate_context`).
 _DEFINITE_UNIT_REFUSALS = (
     FacetNotAvailableError,
     DefaultFacetUndefinedError,
@@ -79,7 +79,7 @@ _CandidateUnitElectionKey = tuple[
     tuple[ElectedDataset | None, ...],
     tuple[_ProbeKey | None, ...],
 ]
-_CandidateUnitElectionMemo = dict[
+CandidateUnitElectionMemo = dict[
     _CandidateUnitElectionKey,
     Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | MaterialisationError,
 ]
@@ -94,7 +94,7 @@ class CandidateUnitElections:
     refusals: dict[str, MaterialisationError]
 
 
-def _candidate_unit_elections(
+def candidate_unit_elections(
     sv_dcids: Sequence[str],
     *,
     unit_request: IdentityUnitRequest,
@@ -105,7 +105,7 @@ def _candidate_unit_elections(
     graph: GraphReader,
     sdmx: MaterialiseSdmxClient,
     coverage: CoverageIndex,
-    memo: _CandidateUnitElectionMemo,
+    memo: CandidateUnitElectionMemo,
     deadline: float | None,
     datasets: ElectedDatasets = NO_DATASETS,
 ) -> CandidateUnitElections:

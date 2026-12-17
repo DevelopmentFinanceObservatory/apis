@@ -48,7 +48,7 @@ from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.resolve.grounding.observations import bulk_role_series, fetch_dispatch
 from dfo_apis.search.resolve.grounding.observations import dispatch as preview_dispatch
 from dfo_apis.search.resolve.grounding.observations.bulk_scope import BulkScope
-from dfo_apis.search.resolve.grounding.observations.fetch import _build_observations
+from dfo_apis.search.resolve.grounding.observations.fetch import build_observations
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
@@ -235,14 +235,14 @@ def _record_dispatches(monkeypatch) -> list[tuple[frozenset[str], frozenset[str]
     """Record each per-pair read's planned group (`PlanSeries.group_ids`) and the facet ids
     materialise dispatched for it."""
     recorded: list[tuple[frozenset[str], frozenset[str]]] = []
-    real = region_fetch._preview_one
+    real = region_fetch.preview_one
 
     def _spy(series, *args, **kwargs):
         result = real(series, *args, **kwargs)
-        recorded.append((series.group_ids, fetch_dispatch._dispatched_facet_ids(result)))
+        recorded.append((series.group_ids, fetch_dispatch.dispatched_facet_ids(result)))
         return result
 
-    monkeypatch.setattr(region_fetch, "_preview_one", _spy)
+    monkeypatch.setattr(region_fetch, "preview_one", _spy)
     return recorded
 
 
@@ -352,13 +352,13 @@ def _record_bulk_reads(monkeypatch) -> list[object]:
     """Record each bulk role read's plan, so a check can tell a bulk answer from a
     per-series one."""
     recorded: list[object] = []
-    real = bulk_role_series._bulk_role_series
+    real = bulk_role_series.serve_bulk_role_series
 
     def _spy(plan, *args, **kwargs):
         recorded.append(plan)
         return real(plan, *args, **kwargs)
 
-    monkeypatch.setattr(fetch_dispatch, "_bulk_role_series", _spy)
+    monkeypatch.setattr(fetch_dispatch, "serve_bulk_role_series", _spy)
     return recorded
 
 
@@ -594,13 +594,13 @@ def test_a_pinned_resubmit_counts_the_points_its_preview_serves(
     dispatches = _record_dispatches(monkeypatch)
     bulk_reads = _record_bulk_reads(monkeypatch)
     previews: list[object] = []
-    real_build = preview_dispatch._build_observations
+    real_build = preview_dispatch.build_observations
 
     def _build(plan, *args, **kwargs):
         previews.append(plan)
         return real_build(plan, *args, **kwargs)
 
-    monkeypatch.setattr(preview_dispatch, "_build_observations", _build)
+    monkeypatch.setattr(preview_dispatch, "build_observations", _build)
     try:
         region = resolve_spec_resubmit(
             inp=echo,
@@ -733,7 +733,7 @@ def test_a_standard_answer_counts_the_points_its_preview_serves(
     )
     dispatches = _record_dispatches(monkeypatch)
     scope_sdmx = FakeSdmxClient(subject_observations=_scope_rows(holdings))
-    observations, _warn = _build_observations(
+    observations, _warn = build_observations(
         mat.read_plan,
         mat.sv_dcids,
         {"observationAbout": places},

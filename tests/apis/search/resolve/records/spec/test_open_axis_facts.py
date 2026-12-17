@@ -10,7 +10,7 @@ from dfo_apis.search.families.values.measure_families import OpenAxisFact, open_
 from dfo_apis.search.models.spec.resolved_facts import OpenConstraintAxisFact
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.render.plan import render_sentence
-from dfo_apis.search.resolve.records.spec.spec_parts import _open_axis_facts
+from dfo_apis.search.resolve.records.spec.spec_parts import open_axis_projection
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests.apis.search.render._helpers import _spec, _what_slot
 from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple
@@ -127,7 +127,7 @@ def test_a_member_with_no_constraint_properties_at_all_publishes_nothing():
 
 
 def test_no_open_axis_publishes_none_not_an_empty_list():
-    assert _open_axis_facts(()) is None
+    assert open_axis_projection(()) is None
 
 
 def test_an_axis_every_member_declares_nothing_for_still_publishes_its_own_entry():
@@ -137,7 +137,7 @@ def test_an_axis_every_member_declares_nothing_for_still_publishes_its_own_entry
     # on every one of these particular members.
     facts = (OpenAxisFact(property="crsCooperationModality", member_values={"a": None, "b": None}),)
 
-    published = _open_axis_facts(facts)
+    published = open_axis_projection(facts)
 
     assert published is not None
     assert published == [
@@ -155,7 +155,7 @@ def test_varying_axis_publishes_varies_true():
     members = _index_members(_SHARED_PURPOSE_A, _SHARED_PURPOSE_B)
     facts = open_constraint_axes({}, members, value_labels={})
 
-    published = _open_axis_facts(facts)
+    published = open_axis_projection(facts)
 
     assert published is not None
     modality = next(f for f in published if f.property == "crsCooperationModality")
@@ -177,7 +177,7 @@ def test_agreed_value_absent_when_every_member_declares_nothing():
         ),
     )
 
-    published = _open_axis_facts(facts)
+    published = open_axis_projection(facts)
 
     assert published is not None
     assert published[0].value is None
@@ -196,7 +196,7 @@ def test_distinct_count_counts_every_distinct_declared_value_on_a_varying_axis()
         ),
     )
 
-    published = _open_axis_facts(facts)
+    published = open_axis_projection(facts)
 
     assert published is not None
     assert published[0].varies is True
@@ -207,7 +207,7 @@ def test_distinct_count_counts_every_distinct_declared_value_on_a_varying_axis()
 def test_each_declared_value_publishes_its_member_count():
     members = _index_members(_SHARED_PURPOSE_A, _SHARED_PURPOSE_B, _NO_MODALITY)
 
-    published = _open_axis_facts(open_constraint_axes({}, members, value_labels={}))
+    published = open_axis_projection(open_constraint_axes({}, members, value_labels={}))
 
     assert published is not None
     by_property = {f.property: f for f in published}
@@ -235,7 +235,7 @@ def test_values_tied_on_member_count_order_by_label():
         ),
     )
 
-    published = _open_axis_facts(facts)
+    published = open_axis_projection(facts)
 
     assert published is not None
     assert [v.value.ref for v in published[0].values] == ["undata/SEX-B", "undata/SEX-A"]
@@ -261,7 +261,7 @@ def test_a_value_the_code_index_lacks_publishes_its_label_and_not_its_arc_name(n
     members = {"sv": ArcsMemberFacts(arcs=_un_member_arcs(names[0]))}
     facts = open_constraint_axes({}, members, value_labels={"undata/SEX-M": "Male population"})
 
-    published = _open_axis_facts(facts)
+    published = open_axis_projection(facts)
 
     assert published is not None
     assert published[0].value == GraphRef(ref="undata/SEX-M", label="Male population")
@@ -271,7 +271,7 @@ def test_a_value_with_no_label_publishes_its_dcid():
     members = {"sv": ArcsMemberFacts(arcs=_un_member_arcs("Male"))}
     facts = open_constraint_axes({}, members, value_labels={})
 
-    published = _open_axis_facts(facts)
+    published = open_axis_projection(facts)
 
     assert published is not None
     assert published[0].value == GraphRef(ref="undata/SEX-M", label="undata/SEX-M")
@@ -305,7 +305,7 @@ def test_a_constant_value_the_code_index_lacks_renders_from_its_label(
         "constraintProperties": {"nodes": [{"dcid": prop}]},
         prop: {"nodes": [{"dcid": value, "name": label}]},
     }
-    published = _open_axis_facts(
+    published = open_axis_projection(
         open_constraint_axes({}, {"sv": ArcsMemberFacts(arcs=arcs)}, value_labels={value: label})
     )
 

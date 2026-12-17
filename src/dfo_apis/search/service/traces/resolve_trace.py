@@ -25,9 +25,9 @@ is `1` or `true` and `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are both se
 leave it off, since they also configure the eval dataset sync. `LANGFUSE_BASE_URL` (else
 `LANGFUSE_HOST`, else Langfuse Cloud) names the host. The client exports through a tracer
 provider dedicated to these traces, so no other span in the process reaches Langfuse, and through an OTLP
-exporter this module builds (`_client`): it posts to the host's `/api/public/otel/v1/traces`
+exporter this module builds (`tracing_client`): it posts to the host's `/api/public/otel/v1/traces`
 with the keys as Basic auth, gives up after `EXPORT_TIMEOUT_S` retries included, and is wrapped
-in `_ExportResults`, which keeps each trace's `SpanExportResult` so the worker can tell an export
+in `ExportResults`, which keeps each trace's `SpanExportResult` so the worker can tell an export
 the host rejected from one it accepted.
 
 Delivery: the route's `resolve_line` calls `queue_resolve_trace` when the request ends, before it
@@ -116,8 +116,8 @@ DEFAULT_BASE_URL: Final = "https://cloud.langfuse.com"
 OTLP_PATH: Final = "/api/public/otel/v1/traces"
 
 _TRACE_ID: Final = re.compile(r"[0-9a-f]{32}")
-_EXECUTOR: Final = ThreadPoolExecutor(max_workers=1, thread_name_prefix="resolve-trace")
-_PENDING: Final = threading.BoundedSemaphore(PENDING_CAP)
+EXECUTOR: Final = ThreadPoolExecutor(max_workers=1, thread_name_prefix="resolve-trace")
+PENDING: Final = threading.BoundedSemaphore(PENDING_CAP)
 
 
 class TraceOutcome(StrEnum):
@@ -178,19 +178,19 @@ def queue_resolve_trace(
             "output": trace_output(response, error_code=error_code),
             "metadata": {"surface": surface},
         }
-        if not _PENDING.acquire(blocking=False):
+        if not PENDING.acquire(blocking=False):
             return TraceOutcome.dropped, None
         try:
-            future = _EXECUTOR.submit(_record, trace_id, payload)
+            future = EXECUTOR.submit(_record, trace_id, payload)
         except RuntimeError:
             # The worker has shut down (`drain_resolve_traces`).
-            _PENDING.release()
+            PENDING.release()
             return TraceOutcome.dropped, None
         except BaseException:
-            _PENDING.release()
+            PENDING.release()
             raise
         # A callback releases the slot, so a trace cancelled before it ran releases it too.
-        future.add_done_callback(lambda _done: _PENDING.release())
+        future.add_done_callback(lambda _done: PENDING.release())
     except Exception as exc:
         logger.warning("resolve trace not queued: %s", type(exc).__name__)
         return TraceOutcome.failed, None
@@ -226,11 +226,11 @@ async def drain_resolve_traces() -> None:
     flight, which `EXPORT_TIMEOUT_S` bounds."""
     try:
         async with asyncio.timeout(SHUTDOWN_DRAIN_S):
-            await asyncio.wrap_future(_EXECUTOR.submit(lambda: None))
+            await asyncio.wrap_future(EXECUTOR.submit(lambda: None))
     except RuntimeError:
         return
     except TimeoutError:
-        _EXECUTOR.shutdown(wait=False, cancel_futures=True)
+        EXECUTOR.shutdown(wait=False, cancel_futures=True)
         logger.warning("resolve traces still queued at shutdown were cancelled")
 
 
@@ -285,7 +285,7 @@ def _clipped(value: object) -> Any:
     return value
 
 
-class _ExportResults(SpanExporter):
+class ExportResults(SpanExporter):
     """An exporter that delegates to `exporter` and keeps each exported trace's result, keyed by
     its trace id, until `pop` reads it. An exporter that raises reads as a failure. A result no
     `pop` reads, from an export that outlasted its flush, is dropped once more than
@@ -322,15 +322,15 @@ class _ExportResults(SpanExporter):
         return self._exporter.force_flush(timeout_millis)
 
 
-class _Tracing(NamedTuple):
+class Tracing(NamedTuple):
     client: Langfuse
-    results: _ExportResults
+    results: ExportResults
 
 
 @functools.cache
-def _client() -> _Tracing:
+def tracing_client() -> Tracing:
     """The process's Langfuse client, on a dedicated tracer provider, exporting through an OTLP
-    exporter wrapped in `_ExportResults`. Langfuse wires neither host, auth nor timeout into an
+    exporter wrapped in `ExportResults`. Langfuse wires neither host, auth nor timeout into an
     exporter it is given, so this builds the endpoint (`LANGFUSE_OTEL_TRACES_EXPORT_PATH` included),
     headers (including `x-langfuse-ingestion-version: 4`), compression and request size limit its
     default exporter sends. Compression comes from the SDK's resolver, gzip unless
@@ -368,7 +368,7 @@ def _client() -> _Tracing:
         compression=_resolve_compression(None),
         max_request_size=_resolve_max_batch_size_bytes(),
     )
-    results = _ExportResults(exporter)
+    results = ExportResults(exporter)
     client = Langfuse(
         public_key=public_key,
         secret_key=secret_key,
@@ -377,7 +377,7 @@ def _client() -> _Tracing:
         tracer_provider=TracerProvider(),
         span_exporter=results,
     )
-    return _Tracing(client, results)
+    return Tracing(client, results)
 
 
 def _record(trace_id: str, payload: dict) -> TraceOutcome:
@@ -385,7 +385,7 @@ def _record(trace_id: str, payload: dict) -> TraceOutcome:
     try:
         from langfuse import propagate_attributes
 
-        client, results = _client()
+        client, results = tracing_client()
         with (
             client.start_as_current_observation(
                 name=TRACE_NAME,

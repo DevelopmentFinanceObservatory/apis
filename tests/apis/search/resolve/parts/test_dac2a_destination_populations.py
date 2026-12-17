@@ -157,7 +157,7 @@ AT_TOTAL = {
 }
 # DAC2a's net member of the gross one. The top donors are a question about the donors
 # (`Frame.asked_directions`), which DAC2a counts on its net convention
-# (`phase_election._part_basis`), and no named place lets the coverage settle the part on
+# (`phase_election.part_basis`), and no named place lets the coverage settle the part on
 # the gross default, so the ranking reads the net member: `_AT_TOTAL` with each gross row
 # held at net too.
 _DAC2A_NET = "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
@@ -289,7 +289,7 @@ class TableRead:
 
 # Every function a part's table is read through, by the step that calls it. A nearest-real
 # suggestion's relaxed query reads through `graph_confirm_resolve` by its module attribute
-# (`nearest_real._relaxed_binding_suggestion`), which no other step reads it through.
+# (`nearest_real.relaxed_binding_suggestion`), which no other step reads it through.
 _READ_SITES = {
     "answer": (phase_place_materialise, "run_materialise"),
     "resubmit": (promote_materialise, "run_materialise"),
@@ -339,13 +339,13 @@ def ended_state(
     test's held rows (`_sdmx`): its shape, bindings and place, and the read that elected its
     reading."""
     captured: list[ResolveState] = []
-    preview = pipeline_phases._with_composite_preview
+    preview = pipeline_phases.with_composite_preview
 
     async def capture(result: RegionResult, state: ResolveState) -> RegionResult:
         captured.append(state)
         return await preview(result, state)
 
-    monkeypatch.setattr(pipeline_phases, "_with_composite_preview", capture)
+    monkeypatch.setattr(pipeline_phases, "with_composite_preview", capture)
     offline_resolve(
         SCENARIOS[scenario](),
         graph=graph_with_parties(),
@@ -789,13 +789,13 @@ def test_a_composite_answer_keeps_the_warnings_raised_before_its_read(
     request's words, stays on a fresh answer read again within its composite's population,
     beside that read's own; the whole-table read's role scope does not."""
     words = Warning(code="query_qualifier_dropped", severity="info", message="the words")
-    run_materialise_task = phase_place_materialise._run_materialise_task
+    run_materialise_task = phase_place_materialise.run_materialise_task
 
     async def raising_first(state: Any) -> Any:
         state.warnings.append(words)
         return await run_materialise_task(state)
 
-    monkeypatch.setattr(phase_place_materialise, "_run_materialise_task", raising_first)
+    monkeypatch.setattr(phase_place_materialise, "run_materialise_task", raising_first)
 
     part = definite_part(
         offline_resolve(
@@ -1350,7 +1350,7 @@ def _nearest_real(monkeypatch: pytest.MonkeyPatch) -> Callable[[FakeSdmxClient],
                 axis="what", property_dcid="measurementDenominator", dropped_value_dcids=["x"]
             ),
         )
-        near = asyncio.run(phase_place_materialise._nearest_real_for(state, level=level))
+        near = asyncio.run(phase_place_materialise.nearest_real_for(state, level=level))
         assert near is not None
         (suggestion,) = near
         return suggestion

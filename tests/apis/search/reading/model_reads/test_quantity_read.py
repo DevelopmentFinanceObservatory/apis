@@ -8,7 +8,7 @@ import asyncio
 import pytest
 
 from dfo_apis.search.binding.bind import (
-    _MEASURING_BIND_SYSTEM_PROMPT,
+    MEASURING_BIND_SYSTEM_PROMPT,
     _build_universal_bind_prompt,
     _UniversalBindOutput,
 )
@@ -52,7 +52,7 @@ def test_the_bind_schema_and_prompts_carry_no_quantity_reading():
     and neither bind prompt lists the denominators or asks for the reading."""
     assert not set(QuantityOutput.model_fields) & set(_UniversalBindOutput.model_fields)
     prompt = _build_universal_bind_prompt("widget to GDP", [shape_draft("widget")])
-    for text in (_MEASURING_BIND_SYSTEM_PROMPT, prompt):
+    for text in (MEASURING_BIND_SYSTEM_PROMPT, prompt):
         assert "DENOMINATORS" not in text
         assert "PART 3" not in text
 

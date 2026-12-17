@@ -1,12 +1,12 @@
 """The provenances filing a series at given places come from one read of the coverage index
-(`coverage_series._filing_provenances`), as one read per provenance would name them."""
+(`coverage_series.filing_provenances`), as one read per provenance would name them."""
 
 from __future__ import annotations
 
 import pytest
 
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.resolve.places.wholes.coverage_series import _filing_provenances
+from dfo_apis.search.resolve.places.wholes.coverage_series import filing_provenances
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
@@ -91,7 +91,7 @@ def test_one_read_names_the_provenances_a_read_each_would(
     coverage = _index(publishers)
     asked = frozenset(_publisher(i) for i in range(publishers + 1))
 
-    found = _filing_provenances(
+    found = filing_provenances(
         coverage, variables=[WINDOW_SV], bound=bound, provenances=asked, window=window
     )
 
@@ -99,7 +99,7 @@ def test_one_read_names_the_provenances_a_read_each_would(
 
 
 def test_no_provenance_asked_names_none() -> None:
-    found = _filing_provenances(
+    found = filing_provenances(
         _index(3),
         variables=[WINDOW_SV],
         bound={"recipient": frozenset({KEN})},
@@ -112,7 +112,7 @@ def test_no_provenance_asked_names_none() -> None:
 
 def test_the_window_leaves_the_provenances_filing_inside_it() -> None:
     """Publishers 0 and 3 file 2020; 1 files 2021; 2 files 2022; all file 2023."""
-    found = _filing_provenances(
+    found = filing_provenances(
         _index(4),
         variables=[WINDOW_SV],
         bound={"recipient": frozenset({KEN})},

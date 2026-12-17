@@ -84,7 +84,7 @@ _LABEL_WORD_RE = re.compile(r"[a-z0-9]+")
 # including malaria control", whose union is 120), an exclusion connective removes the
 # second from the first ("health excluding malaria control"), and a comparison connective
 # sets them side by side ("health versus education"). The qualifier coverage rule
-# (`query_records._coverage_records`) counts a connective between two code spans as read.
+# (`query_records.coverage_records`) counts a connective between two code spans as read.
 UNION_CONNECTIVES = frozenset({"and", "or", "/", ",", "&", "plus", "including"})
 
 
@@ -728,7 +728,7 @@ def recognise_raw(
     First, try the widest run of words matching a label or synonym at each position
     (`dfo_data_tools.indexes.code_index.tokens`). Any match claims the words, even when ambiguous; a span of
     several code rows is a tie (`_project`). Measure-row conflicts are left to
-    `_measure_query_matches`. Then resolve unclaimed single words as bare codes,
+    `kept_measure_query_matches`. Then resolve unclaimed single words as bare codes,
     restricted to systems named by earlier query words. Bare-code ambiguity leaves the
     word unclaimed.
     """

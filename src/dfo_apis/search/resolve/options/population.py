@@ -145,7 +145,7 @@ def _member_slot_bindings(slots: Sequence[IdentitySlot]) -> dict[str, SlotBindin
     slot with `exact_binding_unsupported`, so this function never sees one
     in practice. Raising rather than falling through to `("unbound",)`
     keeps that true structurally too -- an `exact` binding silently read as
-    unbound would then be widened by `_widen_hierarchical_slots` as if it
+    unbound would then be widened by `widen_hierarchical_slots` as if it
     were `value`, the same failure mode `_binding_from_identity`
     (`resubmit_request.py`) guards against for the wire-binding side of the
     same union.
@@ -166,7 +166,7 @@ def _member_slot_bindings(slots: Sequence[IdentitySlot]) -> dict[str, SlotBindin
     return result
 
 
-def _widen_hierarchical_slots(slots: Mapping[str, SlotBinding]) -> dict[str, SlotBinding]:
+def widen_hierarchical_slots(slots: Mapping[str, SlotBinding]) -> dict[str, SlotBinding]:
     """Expand value and set bindings to self-inclusive code descendants
     (`CodeIndex.expansion`).
 
@@ -270,7 +270,7 @@ def options_population(
     else:
         source = "graph"
         five_tuple = _member_five_tuple(shape)
-        slots = _widen_hierarchical_slots(_member_slot_bindings(identity.slots))
+        slots = widen_hierarchical_slots(_member_slot_bindings(identity.slots))
         enumerator = shared_enumerator()
         try:
             group = listed_group(

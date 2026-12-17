@@ -48,7 +48,7 @@ def _bank() -> dict:
 
 
 def _fixture_key(query: str) -> str:
-    return fixture_key(Extraction, extract._EXTRACTION_SYSTEM_PROMPT, query)
+    return fixture_key(Extraction, extract.EXTRACTION_SYSTEM_PROMPT, query)
 
 
 def _recorded_extraction(query: str) -> Extraction:
@@ -61,7 +61,7 @@ def _recorded_extraction(query: str) -> Extraction:
                 outcome="miss",
                 key=_fixture_key(query),
                 schema_name=Extraction.__name__,
-                system=extract._EXTRACTION_SYSTEM_PROMPT,
+                system=extract.EXTRACTION_SYSTEM_PROMPT,
                 prompt=query,
             )
         sys.exit(

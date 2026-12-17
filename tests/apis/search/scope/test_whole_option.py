@@ -843,7 +843,7 @@ def test_a_side_named_by_a_total_whose_dcid_makes_no_option_id_is_its_own_whole(
     refuses `part_is_whole`."""
     facts = _dac2a_facts()
     part = _dac2a_part(provider_fixture._KEN, "provider:contributions")
-    monkeypatch.setattr(side, "_marked", lambda *_: (provider_fixture._KEN,))
+    monkeypatch.setattr(side, "marked_totals", lambda *_: (provider_fixture._KEN,))
 
     refused = _whole(part, "recipient", facts=facts)
 

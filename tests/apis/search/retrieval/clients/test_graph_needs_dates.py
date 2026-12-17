@@ -85,7 +85,7 @@ def test_a_dated_facet_read_passes_its_deadline_and_times_out_as_graph_infra_err
     monkeypatch,
 ) -> None:
     """The deadline reaches the facet POST, and a read past it raises `GraphInfraError`,
-    which the bound-unit gate's dated read falls back from (`convertibility._dated_plan`)."""
+    which the bound-unit gate's dated read falls back from (`convertibility.dated_plan`)."""
     sv = "SomeVar"
     entity = "country/TEST"
     deadlines: list[float | None] = []

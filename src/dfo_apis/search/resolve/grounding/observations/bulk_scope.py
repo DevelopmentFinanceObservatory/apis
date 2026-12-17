@@ -176,7 +176,7 @@ def _latest_scope_points(
     return points
 
 
-def _bulk_scope_series(
+def bulk_scope_series(
     plan: PairPlan,
     sv_dcids: list[str],
     entity_dcids: Sequence[str],

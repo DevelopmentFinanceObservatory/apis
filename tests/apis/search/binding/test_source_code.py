@@ -762,7 +762,7 @@ def test_a_spec_whose_provenance_binding_holds_no_ref_is_not_within_the_code(
     result = SimpleNamespace(specs=[spec], llm_usage=None)
 
     assert (
-        pipeline_phases._within_source_code(cast(Any, result), cast(Any, state)) is not result
+        pipeline_phases.within_source_code(cast(Any, result), cast(Any, state)) is not result
     ) is refused
 
 
@@ -892,7 +892,7 @@ def test_a_code_part_the_model_has_a_choice_on_still_asks_jev(part, llm, phrase,
     """Words beside the code, or a raw-text query with words no extraction reader claims
     (`ResolveState.unclaimed`), which Jev reads in the query, leave the bind a choice, so
     the part asks Jev. A part whose variable text is only the code shows Jev its aggregate
-    StatVar's graph name in place of the code (`quantity_reads._bind_variable`)."""
+    StatVar's graph name in place of the code (`quantity_reads.bind_variable`)."""
     # Jev reads no stated quantity, so no form refuses a shape before the bind, and
     # measures and elects the first shape.
     ask = FakeAsk(
@@ -1057,16 +1057,16 @@ def test_a_code_part_binds_on_its_code_only_when_the_model_has_nothing_to_decide
 
 
 def test_a_code_part_with_a_basis_sibling_beside_its_menu_asks_the_model(monkeypatch):
-    """A basis sibling joins the house policies' pool (`house_moves._answer_on_basis_sibling`),
+    """A basis sibling joins the house policies' pool (`house_moves.answer_on_basis_sibling`),
     which could move the election, so a code part with one beside its menu calls the bind
     model."""
-    seat = house_shapes._seat_menu_and_siblings
+    seat = house_shapes.seat_menu_and_siblings
 
     def with_sibling(shapes, seats):
         menu, siblings = seat(shapes, seats)
         return menu, [*siblings, *(replace(s, shape_id=f"{s.shape_id}-basis") for s in menu)]
 
-    monkeypatch.setattr(phase_rank_bind, "_seat_menu_and_siblings", with_sibling)
+    monkeypatch.setattr(phase_rank_bind, "seat_menu_and_siblings", with_sibling)
     llm = _BindLLM()
     part = ParsedPart(variable_text=_DEGG, entities=[ParsedEntity(text="Kenya")], source_code=_DEGG)
 
@@ -1083,7 +1083,7 @@ def test_a_code_part_materialise_finds_no_variable_for_refuses_not_held(monkeypa
         state.mat_result = NoDataDraft("variable_not_resolved")
         return state.mat_result
 
-    monkeypatch.setattr(phase_place_materialise, "_run_materialise_task", no_variable)
+    monkeypatch.setattr(phase_place_materialise, "run_materialise_task", no_variable)
     part = ParsedPart(
         variable_text="debt service", entities=[ParsedEntity(text="Kenya")], source_code=_DEGG
     )
@@ -1189,14 +1189,14 @@ def test_a_code_part_starts_no_un_leg_and_gets_no_un_pass(monkeypatch):
     no UN System Data Commons derivation and the UN pass is skipped."""
     states: list[ResolveState] = []
     skips: list[str | None] = []
-    un_pass_skip = pipeline._un_pass_skip
+    un_pass_skip = pipeline.un_pass_skip
 
     def record(result, first):
         states.append(first)
         skips.append(un_pass_skip(result, first))
         return skips[-1]
 
-    monkeypatch.setattr(pipeline, "_un_pass_skip", record)
+    monkeypatch.setattr(pipeline, "un_pass_skip", record)
     llm = _BindLLM(ask="Variable does not match any candidate shape.")
     part = ParsedPart(
         variable_text="debt service", entities=[ParsedEntity(text="Kenya")], source_code=_DEGG
@@ -1273,14 +1273,14 @@ def test_a_code_part_under_an_exclusion_refuses_not_held_as_one_under_no_scope_d
 
     states: list[ResolveState] = []
     skips: list[str | None] = []
-    un_pass_skip = pipeline._un_pass_skip
+    un_pass_skip = pipeline.un_pass_skip
 
     def record(result, first):
         states.append(first)
         skips.append(un_pass_skip(result, first))
         return skips[-1]
 
-    monkeypatch.setattr(pipeline, "_un_pass_skip", record)
+    monkeypatch.setattr(pipeline, "un_pass_skip", record)
 
     plain, excluded = (_resolve_degg(ask="Which series?", scope=s) for s in (None, excluding))
 
@@ -1826,7 +1826,7 @@ def test_a_re_election_sibling_spanning_a_ratio_family_stands_on_its_elected_cla
 ):
     """A re-election sibling deriving from both of DT.CUR.USDL.ZS's shares is put on the
     class its own place assignment elects before its members are narrowed
-    (`place_bindings._sibling_shapes_of`), so it divides by that class's stock and
+    (`place_bindings.sibling_shapes_of`), so it divides by that class's stock and
     stands for that class's share alone, and its walk reads one five-tuple."""
     bind_catalogue(_holding(*_STOCKS_AND_SHARES))
     (shape,) = derive_shapes(confirmed_svs=[_USD_SHARE, _USD_SHARE_BY_CREDITOR], graph=_graph())
@@ -1837,7 +1837,7 @@ def test_a_re_election_sibling_spanning_a_ratio_family_stands_on_its_elected_cla
         alternate_place_roles={0: PlaceAssignment(open_axes=open_axes)},
     )
 
-    (sibling,) = place_bindings._sibling_shapes_of(cast("ResolveState", state)).values()
+    (sibling,) = place_bindings.sibling_shapes_of(cast("ResolveState", state)).values()
 
     assert sibling.meas_denom_dcid == denominator
     assert sibling.twin_families == ()
@@ -2804,7 +2804,7 @@ _DAC1 = "provenance/OECDDAC1"
 @pytest.mark.parametrize("place", ["country/KEN", "country/USA", "Earth"])
 def test_a_national_currency_pin_reads_the_facets_a_mint_of_its_binding_serves(place):
     """NGDP's pin holds Search's facet reads to each place's national currency
-    (`pipeline_phases._unit_hold`, `admit_facets`), and a Datasets mint of the identity's
+    (`pipeline_phases.unit_hold`, `admit_facets`), and a Datasets mint of the identity's
     national-currency binding narrows its probe (`narrow_to_currencies`): at Kenya, the
     United States and World the two keep the same facets, which are none at World."""
     from dfo_apis.search.binding.source_code import SeriesCodeMembers
@@ -2837,7 +2837,7 @@ def test_a_national_currency_pin_reads_the_facets_a_mint_of_its_binding_serves(p
     with (
         bound_conversion_catalogue(conversion),
         bound_catalogue(FakeCatalogue()),
-        unit_held_reads(pipeline_phases._unit_hold(code)),
+        unit_held_reads(pipeline_phases.unit_hold(code)),
     ):
         searched = graph.observation_facets(stat_var=_WEO_GDP, entity=place)
     minted, _gaps = narrow_to_currencies(
@@ -2892,7 +2892,7 @@ def test_a_national_currency_pin_on_another_role_binds_no_hold():
         unit=NationalCurrency(role="destination"),
     )
 
-    assert pipeline_phases._unit_hold(code) is None
+    assert pipeline_phases.unit_hold(code) is None
 
 
 @pytest.mark.parametrize(
@@ -2984,7 +2984,7 @@ def test_a_unit_pin_refuses_a_shape_its_hold_does_not_reach(
         calls.append((code, pointer))
         return "refused"
 
-    monkeypatch.setattr(pipeline_phases, "_unsupported", _record)
+    monkeypatch.setattr(pipeline_phases, "unsupported", _record)
     state = SimpleNamespace(
         source_code=SeriesCodeMembers(code="NGDP", provenance=_WEO, dcids=(_WEO_GDP,), unit=unit),
         shape_draft=SimpleNamespace(declared_roles=declared_roles),

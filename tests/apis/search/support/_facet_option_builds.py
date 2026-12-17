@@ -1,4 +1,4 @@
-"""Wrap every binding of `option_coverage._maybe_build_facet_options`, so a latency test can
+"""Wrap every binding of `option_coverage.maybe_build_facet_options`, so a latency test can
 tell the requests a Spec's facet options make from the rest of its answer's.
 
 Facet options are built for every definite Spec and candidate whose coverage is not
@@ -22,16 +22,16 @@ type Build = Callable[..., Any]
 def wrap_facet_option_builds(
     monkeypatch: pytest.MonkeyPatch, wrap: Callable[[Build], Build]
 ) -> None:
-    """Replace `_maybe_build_facet_options` with `wrap(it)` in every engine module that binds
+    """Replace `maybe_build_facet_options` with `wrap(it)` in every engine module that binds
     it, the module that defines it included."""
-    original = option_coverage._maybe_build_facet_options
+    original = option_coverage.maybe_build_facet_options
     wrapped = wrap(original)
     modules = [
         module
         for name, module in list(sys.modules.items())
         if name.startswith("dfo_apis.search")
-        and getattr(module, "_maybe_build_facet_options", None) is original
+        and getattr(module, "maybe_build_facet_options", None) is original
     ]
-    assert modules, "no engine module binds _maybe_build_facet_options"
+    assert modules, "no engine module binds maybe_build_facet_options"
     for module in modules:
-        monkeypatch.setattr(module, "_maybe_build_facet_options", wrapped)
+        monkeypatch.setattr(module, "maybe_build_facet_options", wrapped)

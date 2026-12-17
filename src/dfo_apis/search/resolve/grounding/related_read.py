@@ -2,7 +2,7 @@
 reads, and state their result on its Spec.
 
 A read starts once materialisation names the elected shape's members. On the single-shape
-path it starts as grounding does (`phase_answer._ground_elected_answer`), on the candidates
+path it starts as grounding does (`phase_answer.ground_elected_answer`), on the candidates
 path before candidates are grounded (`candidate_collapse.assemble_candidates`), and on the
 resubmit door as grounding starts (`promote_ground._phase_ground_build`). On the first two
 it runs in a task, which the definite answer takes when it reads the same `StatVar`, starting
@@ -11,8 +11,8 @@ runs on a separate thread and the answer joins it as it finalises (`submit_relat
 `read_runner` starts both kinds off the calling thread.
 
 The pass that starts a read owns it: however the pass ends, it waits for every read it
-started before it returns (`settle_related_reads` in `pipeline_phases._run_phases`,
-`settle_pending_related` in `resubmit_promote._resolve_standard_promote`), so no read outlives
+started before it returns (`settle_related_reads` in `pipeline_phases.run_phases`,
+`settle_pending_related` in `resubmit_promote.resolve_standard_promote`), so no read outlives
 the answer. A cancelled pass cancels its tasks instead, since waiting would have the
 cancellation.
 
@@ -127,9 +127,9 @@ def start_answer_related_read(state: ResolveState, mat_result: Materialised) -> 
     (`state.date_request`) into `state.related_read`, with the measure family its served
     members exhibit into `state.measure_family`. A read the pass already started for the
     answer's one `StatVar`, outside a measure family, over those years stands
-    (`candidate_collapse`, or before the unit decision in `_ground_elected_answer`); any
+    (`candidate_collapse`, or before the unit decision in `ground_elected_answer`); any
     other read it contains is cancelled and one for the answer starts (`related_read_for`)."""
-    family = _elected_measure_family(state, mat_result)
+    family = elected_measure_family(state, mat_result)
     state.measure_family = family
     related_read_for(
         state,
@@ -141,7 +141,7 @@ def start_answer_related_read(state: ResolveState, mat_result: Materialised) -> 
     )
 
 
-def _elected_measure_family(state: ResolveState, mat_result: Materialised) -> MeasureFamily:
+def elected_measure_family(state: ResolveState, mat_result: Materialised) -> MeasureFamily:
     """The measure family the elected shape's served members exhibit
     (`measure_families.observed_measure_family`)."""
     served_member_facts = mat_result.member_facts or {}

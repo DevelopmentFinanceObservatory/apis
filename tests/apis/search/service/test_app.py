@@ -22,7 +22,7 @@ from dfo_apis.search.runtime.clients.llm import LLM
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
 from dfo_apis.search.runtime.response_cache import ResponseCache
-from dfo_apis.search.service.core import RequestBudget, ResolveRecord, _log_resolve, request_budget
+from dfo_apis.search.service.core import RequestBudget, ResolveRecord, log_resolve, request_budget
 from dfo_apis.search.service.traces.resolve_trace import TraceOutcome
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.read_tally import UNPHASED, ReadTally
@@ -1175,7 +1175,7 @@ def test_resolve_line_rounds_the_summed_graph_time_once():
         tally.sent(f"phase{i}")
         tally.answered(f"phase{i}", 0.4)
     with resolve_log_lines() as lines:
-        _log_resolve(
+        log_resolve(
             make_request("fertility rate in Kenya"),
             ResolveRecord(graph_reads=tally),
             caller=None,
@@ -1472,7 +1472,7 @@ def test_the_hard_cap_reads_as_a_timeout_on_the_resolve_line(
     """The hard cap reaches `resolve_events` as cancellation on both transports and on either
     loop. Production runs uvloop, whose timers fire ahead of the instant they were set for."""
     search_settings(request_timeout_s=0.05, finalise_grace_s=0.05)
-    monkeypatch.setattr("dfo_apis.search.service.core._resolve_pipeline_events", _stalled_pipeline)
+    monkeypatch.setattr("dfo_apis.search.service.core.resolve_pipeline_events", _stalled_pipeline)
     headers = {"Accept": "text/event-stream"} if transport == "sse" else {}
     client = TestClient(
         make_client().app,
@@ -1512,7 +1512,7 @@ def test_a_client_disconnect_reads_as_cancelled_under_the_request_trace_id(
         yield  # pragma: no cover - makes this an async generator
 
     monkeypatch.setattr(
-        "dfo_apis.search.service.core._resolve_pipeline_events", _slowly_cut_pipeline
+        "dfo_apis.search.service.core.resolve_pipeline_events", _slowly_cut_pipeline
     )
     app = make_client().app
     body = json.dumps({"input": {"kind": "raw_text", "query": "fertility rate in Kenya"}})

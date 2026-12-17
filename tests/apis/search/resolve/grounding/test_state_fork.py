@@ -94,20 +94,20 @@ def _write_through(fork: object, original: object, path: str, written: list) -> 
 def test_a_fork_shares_nothing_a_stage_mutates(monkeypatch: pytest.MonkeyPatch):
     """Writing into every list, dict, set and mutable model a fork of an answered part
     holds leaves the part as it was, while the request's clients and caches stay one
-    object (`_SHARED_ON_FORK`) and the memos closing over the part start empty
-    (`_EMPTIED_ON_FORK`). The part kept its pre-election snapshot."""
+    object (`SHARED_ON_FORK`) and the memos closing over the part start empty
+    (`EMPTIED_ON_FORK`). The part kept its pre-election snapshot."""
     state = _answered_state(monkeypatch)
     assert state.pre_election is not None and state.pre_election.elected_index == -1
     names = {item.name for item in fields(ResolveState)}
-    assert names >= state_records._SHARED_ON_FORK | state_records._EMPTIED_ON_FORK
+    assert names >= state_records.SHARED_ON_FORK | state_records.EMPTIED_ON_FORK
 
     fork = state.fork()
     written: list[tuple[str, object]] = []
     for item in fields(ResolveState):
-        if item.name in state_records._SHARED_ON_FORK:
+        if item.name in state_records.SHARED_ON_FORK:
             assert getattr(fork, item.name) is getattr(state, item.name)
             continue
-        if item.name in state_records._EMPTIED_ON_FORK:
+        if item.name in state_records.EMPTIED_ON_FORK:
             emptied, original = getattr(fork, item.name), getattr(state, item.name)
             assert not emptied and emptied is not original
             emptied.append(_Mark)

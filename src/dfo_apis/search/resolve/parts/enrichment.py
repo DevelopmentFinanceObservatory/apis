@@ -37,8 +37,8 @@ from dfo_apis.search.resolve.records.events import (
     PlaceOptionsEvent,
 )
 from dfo_apis.search.resolve.records.probe_results import (
-    _ObsProbeResult,
-    _OptionProbeResult,
+    ObsProbeResult,
+    OptionProbeResult,
 )
 from dfo_apis.search.resolve.records.result import (
     RegionResult,
@@ -79,7 +79,7 @@ def _place_options_task_kind_deadlines(
     return kind, task_deadline
 
 
-def _launch_trailing_tasks(
+def launch_trailing_tasks(
     region: RegionResult,
     *,
     launch_slot_options: bool,
@@ -123,7 +123,7 @@ def _launch_trailing_tasks(
     return region
 
 
-async def _stream_slot_options(
+async def stream_slot_options(
     regions: list[RegionResult],
     *,
     deadline: float,
@@ -158,7 +158,7 @@ async def _stream_slot_options(
     region each part of `response` was built from, in part order; a `None` response
     (a caller with no parts to restate) collects no late departures. A provenance
     facet_options event includes the complete `sources` of each part answering with its Spec,
-    minted against `coverage`, the request's snapshot (`_with_part_sources`).
+    minted against `coverage`, the request's snapshot (`with_part_sources`).
     """
     task_kind, task_deadline = _place_options_task_kind_deadlines(
         regions,
@@ -270,7 +270,7 @@ async def _stream_slot_options(
                 )
                 for ev in events:
                     if isinstance(ev, FacetOptionsEvent) and ev.axis == "provenance":
-                        ev = await _bounded_part_sources(
+                        ev = await bounded_part_sources(
                             ev,
                             response=response,
                             answered=answered,
@@ -291,7 +291,7 @@ async def stream_place_options(
     deadline: float,
     place_options_budget_s: float = PLACE_OPTIONS_BUDGET_S,
 ) -> AsyncGenerator[PlaceOptionsEvent]:
-    """Stream the events of place-options `tasks` as each finishes, as `_stream_slot_options`
+    """Stream the events of place-options `tasks` as each finishes, as `stream_slot_options`
     streams a fresh run's, until the earlier of `deadline` and `place_options_budget_s`
     from now. Tasks still running then are dropped silently, and the `finally` cancels and
     awaits every unfinished task, including on client disconnect."""
@@ -312,7 +312,7 @@ async def stream_place_options(
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
-async def _bounded_part_sources(
+async def bounded_part_sources(
     event: FacetOptionsEvent,
     *,
     response: Resolution | None,
@@ -320,7 +320,7 @@ async def _bounded_part_sources(
     coverage: CoverageSnapshot | None,
     deadline: float,
 ) -> FacetOptionsEvent:
-    """`event` with its parts' sources (`_with_part_sources`), rebuilt off the event loop
+    """`event` with its parts' sources (`with_part_sources`), rebuilt off the event loop
     and bounded by `deadline`, the request's monotonic deadline. Unchanged once the deadline
     has passed, where the rebuild runs past it, and where it raises, which is logged, so the
     stream goes on."""
@@ -329,7 +329,7 @@ async def _bounded_part_sources(
     try:
         return await await_bounded(
             asyncio.to_thread(
-                _with_part_sources,
+                with_part_sources,
                 event,
                 response=response,
                 answered=answered,
@@ -344,7 +344,7 @@ async def _bounded_part_sources(
     return event
 
 
-def _with_part_sources(
+def with_part_sources(
     event: FacetOptionsEvent,
     *,
     response: Resolution | None,
@@ -404,7 +404,7 @@ class PartSource:
     the part does not include: the region it was built from (`region`, its raised facts
     and entity words), the region whose Spec it answers with (`representative`, whose
     observations task reads it, and whose raised facts join the part's as
-    `conjoin._build_part` joins them) and the response's envelope warnings."""
+    `conjoin.build_part` joins them) and the response's envelope warnings."""
 
     index: int
     part: DefinitePart
@@ -497,7 +497,7 @@ def late_departures(
             *source.envelope_warnings,
         ],
     )
-    # The departures no warning discloses join the list as `conjoin._build_part` joins them,
+    # The departures no warning discloses join the list as `conjoin.build_part` joins them,
     # on every part but a folded one.
     unwarned = (
         ()
@@ -528,7 +528,7 @@ def late_departures(
     return LateDepartures(part_index=source.index, spec_id=spec.spec_id, departures=learned)
 
 
-def _reconcile_after_collapse(
+def reconcile_after_collapse(
     original: list[RegionResult],
     effective: list[RegionResult],
 ) -> tuple[list[RegionResult], list[asyncio.Task]]:
@@ -544,7 +544,7 @@ def _reconcile_after_collapse(
     original_ids = {id(r) for r in original}
     kept = {id(r) for r in effective}
     stale_tasks: list[
-        asyncio.Task[_OptionProbeResult | _ObsProbeResult | list[PlaceOptionsEvent]]
+        asyncio.Task[OptionProbeResult | ObsProbeResult | list[PlaceOptionsEvent]]
     ] = [
         r.slot_options_task
         for r in original

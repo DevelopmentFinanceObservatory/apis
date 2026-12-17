@@ -34,17 +34,17 @@ from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 from dfo_data_tools.platform.wire.named import named_capped
 
 
-def _ref_or_miss(dcid: str, labels: dict[str, str]) -> GraphRef:
+def ref_or_miss(dcid: str, labels: dict[str, str]) -> GraphRef:
     """Build a GraphRef from cached labels or raise `GroundingMiss` if absent."""
     return ref_from_label(dcid, labels.get(dcid))
 
 
-def _refs_present(dcids: list[str], labels: dict[str, str]) -> list[GraphRef]:
+def refs_present(dcids: list[str], labels: dict[str, str]) -> list[GraphRef]:
     """Build refs for labelled DCIDs in input order, omitting unresolved values."""
     return [GraphRef(ref=d, label=labels[d]) for d in dcids if d in labels]
 
 
-def _where_slot_refs(
+def where_slot_refs(
     dcids: list[str],
     labels: dict[str, str],
     roles: Mapping[str, EntityRoleKey] | list[tuple[str, EntityRoleKey]],

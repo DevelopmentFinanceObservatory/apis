@@ -43,7 +43,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     STATED_CHOICE_NOT_APPLIED,
 )
 from dfo_apis.search.models.terms.vocab import NoDataReason
-from dfo_apis.search.resolve.facets.scope_decision import _NOT_OFFERED_WHYS, _withheld_warning
+from dfo_apis.search.resolve.facets.scope_decision import NOT_OFFERED_WHYS, withheld_warning
 from dfo_apis.search.runtime.config import SEARCH_RESOLVE_DOORS
 from dfo_apis.search.scope.axes.provider_options import (
     WITHHELD_WHYS,
@@ -124,7 +124,7 @@ _RESOLVE_WARNING_CHANNELS = frozenset({"diagnostics_warning", "done_event_warnin
 
 # The three observation warnings the shared fetch machinery mints on every
 # door that reaches it: `region/observations/fetch.py`'s `_fetch_observations`
-# and `bulk_scope.py`'s `_bulk_scope_series` are the same code on all four
+# and `bulk_scope.py`'s `bulk_scope_series` are the same code on all four
 # resolve doors, since each door's per-part path funnels into them
 # (`dataset_resubmit` through `region.resubmit_promote.resolve_spec_resubmit`).
 # A registry row that omits a door understates where a client can see the
@@ -381,7 +381,7 @@ def test_the_bilateral_reading_warning_states_the_registered_reasons_and_no_othe
     assert frozenset(WARNING_REASONS[BILATERAL_READING_UNAVAILABLE]) == WITHHELD_WHYS
     for why in get_args(WithheldWhy):
         slot = "crsTypeOfFinance" if why == "slot_not_served" else None
-        warning = _withheld_warning("spec", Withheld(why=why, slot=slot))
+        warning = withheld_warning("spec", Withheld(why=why, slot=slot))
         expected = {"why": why} if slot is None else {"why": why, "slot": slot}
         assert (warning.code, warning.params) == (BILATERAL_READING_UNAVAILABLE, expected)
 
@@ -389,9 +389,9 @@ def test_the_bilateral_reading_warning_states_the_registered_reasons_and_no_othe
 def test_the_stated_choice_warning_states_the_registered_reasons_and_no_other():
     """Every `why` a `provider_not_offered` option can carry (`provider_options.NotOfferedWhy`, which
     types every builder) has a message reason on `stated_choice_not_applied`
-    (`scope_decision._NOT_OFFERED_WHYS`), and the registry lists exactly those reasons for
+    (`scope_decision.NOT_OFFERED_WHYS`), and the registry lists exactly those reasons for
     the code."""
     whys = frozenset(get_args(NotOfferedWhy.__value__))
     assert "constant_prices" in whys
-    assert whys == frozenset(_NOT_OFFERED_WHYS)
+    assert whys == frozenset(NOT_OFFERED_WHYS)
     assert frozenset(WARNING_REASONS[STATED_CHOICE_NOT_APPLIED]) == whys

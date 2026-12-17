@@ -13,8 +13,8 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.resolve.grounding.ground import _ground_answer
-from dfo_apis.search.resolve.records.sentence_events import _build_shape_event
+from dfo_apis.search.resolve.grounding.ground import ground_answer
+from dfo_apis.search.resolve.records.sentence_events import build_shape_event
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests.fixtures import FakeGraph
@@ -97,7 +97,7 @@ def _slot_options(*, property_dcid: str, bound_dcid: str | None, nodes: dict):
         if bound_dcid is not None
         else []
     )
-    result = _ground_answer(
+    result = ground_answer(
         shape_draft,
         bindings=bindings,
         sv_dcids=[],
@@ -175,7 +175,7 @@ def test_flat_system_slot_publishes_all_its_values_with_no_invented_hierarchy():
 
 def _shape_event_options(shape_draft: ShapeDraft, nodes: dict) -> list:
     event = asyncio.run(
-        _build_shape_event(shape_draft, variable_index=0, graph=FakeGraph(nodes=nodes))
+        build_shape_event(shape_draft, variable_index=0, graph=FakeGraph(nodes=nodes))
     )
     assert len(event.slot_options) == 1
     return event.slot_options[0].options

@@ -60,7 +60,7 @@ from dfo_apis.search.resolve.parts.enrichment import stream_place_options
 from dfo_apis.search.resolve.readings.storable import (
     is_region_storable,
 )
-from dfo_apis.search.resolve.records.envelope import _terminal_events, now_ms
+from dfo_apis.search.resolve.records.envelope import now_ms, terminal_events
 from dfo_apis.search.resolve.records.events import (
     DoneEvent,
     Event,
@@ -667,7 +667,7 @@ class CacheScope:
 
     def note_extraction(self, *agreed: AnyAgreement) -> None:
         """Record the agreements this request's reading rests on: the two samples of its
-        exclusion read and the two of its extraction (`entry.extraction_prep._DoorRead.agreed`).
+        exclusion read and the two of its extraction (`entry.extraction_prep.DoorRead.agreed`).
         The scope settles them when it publishes (`_settle_extraction`). An answer whose
         samples disagreed still reaches layer-1 followers, and layer 2 stores it as usual,
         keyed on the reading itself. Layer 1 stores nothing under the query, so the next
@@ -722,7 +722,7 @@ class CacheScope:
         """Accumulate timeout, degraded-leg and trailing-loss flags; each stays true once set.
 
         `trailing_incomplete` marks a stream that dropped a slot-options or observations
-        event (`enrichment._stream_slot_options`). Its bundle is not stored. No flag reaches
+        event (`enrichment.stream_slot_options`). Its bundle is not stored. No flag reaches
         the wire."""
         self._timed_out = self._timed_out or timed_out
         self._degraded_leg = self._degraded_leg or degraded_leg
@@ -965,7 +965,7 @@ class CacheScope:
                 ) as streamed:
                     async for event in streamed:
                         yield event
-        _, done_event = _terminal_events(
+        _, done_event = terminal_events(
             response,
             start_ms=start_ms,
             llm_usage=llm_usage,

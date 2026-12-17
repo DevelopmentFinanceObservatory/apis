@@ -57,37 +57,37 @@ from dfo_apis.search.reading.matches.quantity import QuantityRequirement
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.answer.candidates import place_bindings
 from dfo_apis.search.resolve.answer.candidates.alternate_plans import (
-    _stand_in_members,
+    stand_in_members,
 )
 from dfo_apis.search.resolve.answer.candidates.build.alternates import (
-    _Alternate,
-    _materialise_alt_shapes,
-    _prewarm_places,
+    Alternate,
     alternate_representative,
+    materialise_alt_shapes,
+    prewarm_places,
 )
 from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import (
-    _cover_unbound,
+    cover_unbound,
 )
 from dfo_apis.search.resolve.answer.candidates.place_bindings import (
-    _group_stat_vars,
-    _lacks_presence,
-    _place_contexts,
-    _read_taker_stat_vars,
+    group_stat_vars,
+    lacks_presence,
+    place_contexts,
+    read_taker_stat_vars,
 )
-from dfo_apis.search.resolve.answer.phase_shared import _elected_flagged_match
+from dfo_apis.search.resolve.answer.phase_shared import elected_flagged_match
 from dfo_apis.search.resolve.election.alternate_guard import AlternateJudge, query_pins
 from dfo_apis.search.resolve.election.rank_bind.menus import (
-    _family_constraints,
+    family_constraints,
     value_requirements,
 )
 from dfo_apis.search.resolve.election.rank_bind.phase import (
-    _named_value_bindings,
+    named_value_bindings,
 )
 from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
-    _value_label_spans,
+    value_label_spans,
 )
 from dfo_apis.search.resolve.election.rank_bind.query_records import (
-    _selected_members,
+    selected_members,
 )
 from dfo_apis.search.resolve.facets.arcs import standard_bindings_from_arcs
 from dfo_apis.search.resolve.grounding import state as region_state
@@ -96,14 +96,14 @@ from dfo_apis.search.resolve.grounding.state import (
 )
 from dfo_apis.search.resolve.grounding.state_records import (
     EngineOptions,
-    _elected_stat_vars,
+    elected_stat_vars,
     presence_stat_vars,
 )
-from dfo_apis.search.resolve.options.coverage import RoleServedFilter, _pick_population
+from dfo_apis.search.resolve.options.coverage import RoleServedFilter, pick_population
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.places.place_assignment import PlaceAssignment
 from dfo_apis.search.resolve.places.place_context import PlaceContext, place_context
-from dfo_apis.search.resolve.records.sentence_events import _member_count
+from dfo_apis.search.resolve.records.sentence_events import shape_member_count
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
@@ -762,7 +762,7 @@ def _imf() -> SlotBindingDraft:
 
 def _flagged_member_constraint_properties(shape: ShapeDraft) -> list[list[str] | None]:
     """The constraint properties each member of the flagged identity a quantity refusal
-    builds for `shape` states (`phase_shared._elected_flagged_match`), naming the member
+    builds for `shape` states (`phase_shared.elected_flagged_match`), naming the member
     materialise elected, which recall did not find, under a request's memo. The state holds
     what the refusal reads; the rest are placeholders."""
     graph = FakeGraph(
@@ -804,14 +804,14 @@ def _flagged_member_constraint_properties(shape: ShapeDraft) -> list[list[str] |
         coverage_judged=True,
     )
     with held_family_memo():
-        spec = asyncio.run(_elected_flagged_match(state, members=[_IMF_GG])).spec
+        spec = asyncio.run(elected_flagged_match(state, members=[_IMF_GG])).spec
     return [member.constraint_properties for member in spec.resolved.members]
 
 
 def _sibling(shape: ShapeDraft, elected: list[SlotBindingDraft]) -> ShapeDraft:
     """`shape` narrowed from its held family to the members it stands for that keep the
-    values an election binding `elected` binds (`_stand_in_members`, `narrowed_to`)."""
-    return narrowed_to(shape, _stand_in_members(shape, elected))
+    values an election binding `elected` binds (`stand_in_members`, `narrowed_to`)."""
+    return narrowed_to(shape, stand_in_members(shape, elected))
 
 
 def _unbound_sibling(shape: ShapeDraft) -> ShapeDraft:
@@ -870,13 +870,13 @@ def _value_state(shape: ShapeDraft) -> ResolveState:
         ),
         pytest.param(
             lambda shape: [
-                read_name(arcs, dcid) for dcid, arcs in _selected_members(shape, [_imf()]).items()
+                read_name(arcs, dcid) for dcid, arcs in selected_members(shape, [_imf()]).items()
             ],
             ["Outstanding external debt to the IMF, general government"],
             id="requirement-judging",
         ),
         pytest.param(
-            lambda shape: _elected_stat_vars(
+            lambda shape: elected_stat_vars(
                 NoDataDraft(reason="no_observations", sv_dcids=[_IMF_GG]), shape
             ),
             [
@@ -887,7 +887,7 @@ def _value_state(shape: ShapeDraft) -> ResolveState:
             id="no-observations-member-labels",
         ),
         pytest.param(
-            lambda shape: asyncio.run(_member_count(shape)),
+            lambda shape: asyncio.run(shape_member_count(shape)),
             len(_DEBT),
             id="sentence-member-count",
         ),
@@ -909,7 +909,7 @@ def _value_state(shape: ShapeDraft) -> ResolveState:
             id="flagged-identity-constraints",
         ),
         pytest.param(
-            lambda shape: _value_label_spans([shape], tokenize(_OWED_TO_THE_IMF)),
+            lambda shape: value_label_spans([shape], tokenize(_OWED_TO_THE_IMF)),
             [(17, 20)],
             id="value-label-spans",
         ),
@@ -921,7 +921,7 @@ def _value_state(shape: ShapeDraft) -> ResolveState:
             id="value-requirements",
         ),
         pytest.param(
-            lambda shape: list(_stand_in_members(shape, [_imf()])),
+            lambda shape: list(stand_in_members(shape, [_imf()])),
             [_IMF_GG],
             id="stand-in-members",
         ),
@@ -955,7 +955,7 @@ def _value_state(shape: ShapeDraft) -> ResolveState:
             id="representative-bindings",
         ),
         pytest.param(
-            lambda shape: _named_value_bindings(shape, "external debt owed to the IMF"),
+            lambda shape: named_value_bindings(shape, "external debt owed to the IMF"),
             [_imf()],
             id="named-value-bindings",
         ),
@@ -1006,10 +1006,10 @@ def test_a_narrowed_siblings_presence_read_covers_the_family_its_resolve_elects(
     expected: list[str],
 ) -> None:
     """A re-election sibling narrowed from a held family takes a default scope over the
-    members its resolve reads at their own scope (`_group_stat_vars`), which cover the
+    members its resolve reads at their own scope (`group_stat_vars`), which cover the
     family `standard_resolve` elects (`admit_standard_members`), and not every member it
     holds. Its facet prewarm reads each member at its own scope over that presence alone
-    (`_prewarm_places`)."""
+    (`prewarm_places`)."""
     shape = _held_debt_shape(
         client,
         bind_catalogue,
@@ -1019,12 +1019,12 @@ def test_a_narrowed_siblings_presence_read_covers_the_family_its_resolve_elects(
     state = cast("ResolveState", SimpleNamespace(capped_shapes=[], taker_stat_vars={}))
     roles = cast("PlaceAssignment", SimpleNamespace(role_keys=RoleKeys()))
 
-    stat_vars = _group_stat_vars(state, [], [(sibling, bindings, roles)])
+    stat_vars = group_stat_vars(state, [], [(sibling, bindings, roles)])
     admitted = admit_standard_members(sibling, bindings, ())
 
     presence = _presence_of(stat_vars)
     members, _ = shape_member_facts(sibling, shape_query(sibling, bindings, ()))
-    prewarmed = _prewarm_places(
+    prewarmed = prewarm_places(
         sibling,
         bindings,
         RoleKeys(),
@@ -1076,7 +1076,7 @@ def _debt_by_creditor_and_debtor(client: LiveGraphClient, bind_catalogue) -> Sha
     )
 
 
-def _alternate_bound_past_its_recall(client: LiveGraphClient, bind_catalogue) -> _Alternate:
+def _alternate_bound_past_its_recall(client: LiveGraphClient, bind_catalogue) -> Alternate:
     """An alternate over a held debt family recalled through its bondholder member, binding
     the IMF and public debtors, which match no member together. Unbinding either leaves a
     member past its recall to answer: the IMF's general-government debt, or bilateral
@@ -1095,7 +1095,7 @@ def _alternate_bound_past_its_recall(client: LiveGraphClient, bind_catalogue) ->
     public = SlotBindingDraft(
         axis="how", property_dcid="debtorType", kind="value", value_dcids=["Public"]
     )
-    return _Alternate(shape, [_imf(), public])
+    return Alternate(shape, [_imf(), public])
 
 
 def test_unbinding_reads_the_presence_the_relaxed_resolve_needs(
@@ -1105,12 +1105,12 @@ def test_unbinding_reads_the_presence_the_relaxed_resolve_needs(
     held debt family together, so the presence read under them covers the recalled
     bondholder member alone. Unbinding the creditor leaves the general-government member
     to answer, and the presence is topped up with its scope before the shape is resolved
-    again (`_cover_unbound`)."""
+    again (`cover_unbound`)."""
     shape = _debt_by_creditor_and_debtor(client, bind_catalogue)
     debtor = _DEBTOR_GG
     creditor = _creditor("Bondholders")
     roles = cast("PlaceAssignment", SimpleNamespace(role_keys=RoleKeys()))
-    read = _group_stat_vars(
+    read = group_stat_vars(
         cast("ResolveState", SimpleNamespace(capped_shapes=[], taker_stat_vars={})),
         [],
         [(shape, [creditor, debtor], roles)],
@@ -1135,7 +1135,7 @@ def test_unbinding_reads_the_presence_the_relaxed_resolve_needs(
         deadline=None,
     )
 
-    asyncio.run(_cover_unbound(cast("ResolveState", state)))
+    asyncio.run(cover_unbound(cast("ResolveState", state)))
 
     assert read == [_BONDS]
     assert asked == [[_IMF_GG]]
@@ -1241,8 +1241,8 @@ def test_a_held_family_is_exact_only_where_the_tables_hold_every_member(
     )
 
     admitted = admit_standard_members(shape, [_imf()], ())
-    constraints = _family_constraints(shape)
-    pick = _pick_population(shape, [_imf()], served_filter, index_only=True)
+    constraints = family_constraints(shape)
+    pick = pick_population(shape, [_imf()], served_filter, index_only=True)
     membership = elected_role_class_shape(shape, shape_query(shape, [_imf()], ()))
 
     assert held_family_exact(shape) is exact
@@ -1273,7 +1273,7 @@ def test_a_binding_a_held_member_realises_is_kept(bind_catalogue) -> None:
     both bindings, so the repair keeps the debtor binding and the answer reads that member;
     judged over the recalled member alone, the repair would drop it. The binding is
     mentioned: as a ``sole_option`` claim it would leave the slot unbound, since the total
-    and the bondholders member state no debtor (`_validate_sole_option_bindings`)."""
+    and the bondholders member state no debtor (`validate_sole_option_bindings`)."""
     debt = {**_DEBT, _IMF: _debt("Outstanding external debt to the IMF", creditorType="IMF")}
     bind_catalogue(
         restrictive_catalogue(
@@ -1557,7 +1557,7 @@ def test_an_alternate_whose_bindings_no_member_holds_together_is_dropped_unread(
 
     monkeypatch.setattr(region_state, "read_default_presence", read_default_presence)
 
-    read = _materialise_alt_shapes(
+    read = materialise_alt_shapes(
         [alternate],
         places=[place_context(shape, subject_place_roles(), stat_vars=[_BONDS], presence=known)],
         presence=known,
@@ -1605,7 +1605,7 @@ def test_the_election_read_consults_every_stat_var_a_decision_can_read(
         return []
 
     monkeypatch.setattr(place_bindings, "read_default_presence", read_default_presence)
-    monkeypatch.setattr(place_bindings, "_unsettled_places", no_places)
+    monkeypatch.setattr(place_bindings, "unsettled_places", no_places)
     state = SimpleNamespace(
         capped_shapes=[shape],
         taker_stat_vars={},
@@ -1619,7 +1619,7 @@ def test_the_election_read_consults_every_stat_var_a_decision_can_read(
     async def elect() -> None:
         # The phases read held families off the event loop before electing.
         await read_held_families([shape])
-        await _place_contexts(cast("ResolveState", state), takers, group=group)
+        await place_contexts(cast("ResolveState", state), takers, group=group)
 
     with held_family_memo():
         asyncio.run(elect())
@@ -1633,7 +1633,7 @@ def test_each_default_scope_taker_is_elected_once_off_the_event_loop(
     """A sibling narrowed from the held debt family takes a default scope. Its served and
     covered StatVars are elected once, in a worker thread, however many of the readers on
     the event loop read them: the presence read's StatVars, its lack check and the place
-    context's StatVars (`_read_taker_stat_vars`)."""
+    context's StatVars (`read_taker_stat_vars`)."""
     sibling = _unbound_sibling(_held_debt_shape(client, bind_catalogue))
     taker = (sibling, [], cast("PlaceAssignment", SimpleNamespace(sets={}, role_keys=RoleKeys())))
     elections: list[bool] = []
@@ -1649,10 +1649,10 @@ def test_each_default_scope_taker_is_elected_once_off_the_event_loop(
         SimpleNamespace(capped_shapes=[], taker_stat_vars={}, default_presence=None),
     )
 
-    asyncio.run(_read_taker_stat_vars(state, [taker]))
-    asyncio.run(_read_taker_stat_vars(state, [taker]))
-    covered = _group_stat_vars(state, [], [taker])
-    lacks = _lacks_presence(state, [], [taker])
+    asyncio.run(read_taker_stat_vars(state, [taker]))
+    asyncio.run(read_taker_stat_vars(state, [taker]))
+    covered = group_stat_vars(state, [], [taker])
+    lacks = lacks_presence(state, [], [taker])
 
     assert elections == [False]
     assert covered == [_TOTAL]

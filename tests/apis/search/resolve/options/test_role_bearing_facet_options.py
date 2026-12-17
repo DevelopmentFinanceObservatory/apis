@@ -25,8 +25,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueAbsent,
 )
 from dfo_apis.search.resolve.facets.facet_refusals import candidate_facet_refusal, role_index_facets
-from dfo_apis.search.resolve.grounding.resubmit_request import _facet_filter_from_bindings
-from dfo_apis.search.resolve.options.coverage import _facet_options
+from dfo_apis.search.resolve.grounding.resubmit_request import facet_filter_from_bindings
+from dfo_apis.search.resolve.options.coverage import facet_options
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._harness import (
@@ -113,7 +113,7 @@ def _refs(options: list[FacetOptions]) -> dict[str, list[str | None]]:
 
 
 def test_named_pair_offers_only_that_pairs_facets(monkeypatch):
-    options = _facet_options(
+    options = facet_options(
         [_SV],
         _PAIR,
         years=None,
@@ -133,7 +133,7 @@ def test_named_pair_offers_only_that_pairs_facets(monkeypatch):
 def test_open_creditor_axis_offers_every_creditors_facets_at_the_bound_debtor(monkeypatch):
     """Ranked by observation count: 11 World Bank points to Kenya (6 Estimated, 5 recorded
     with no method) against 3 from the bank."""
-    options = _facet_options(
+    options = facet_options(
         [_SV],
         _OPEN_CREDITOR,
         years=None,
@@ -162,7 +162,7 @@ def test_open_creditor_axis_offers_every_creditors_facets_at_the_bound_debtor(mo
 def test_a_value_with_no_observation_in_the_window_is_absent(monkeypatch, window, expected):
     """Inside 2015-2024 only the recorded facet has points, so the method axis holds no
     declared value and is omitted."""
-    options = _facet_options(
+    options = facet_options(
         [_SV],
         _PAIR,
         years=window,
@@ -177,7 +177,7 @@ def test_a_value_with_no_observation_in_the_window_is_absent(monkeypatch, window
 def test_ranking_counts_in_window_points(monkeypatch):
     """Inside 2012-2020 the bank's three points outrank the World Bank's one, though the World
     Bank leads over the whole series."""
-    options = _facet_options(
+    options = facet_options(
         [_SV],
         _OPEN_CREDITOR,
         years=TimeWindow(start_year=2012, end_year=2020),
@@ -192,7 +192,7 @@ def test_ranking_counts_in_window_points(monkeypatch):
 def test_the_refless_option_ranks_last_among_equal_counts(monkeypatch):
     """Inside 2020-2029 the recorded series with no method and the Estimated projection each
     hold five points at the World Bank to Kenya pair, so the ref-less option follows."""
-    options = _facet_options(
+    options = facet_options(
         [_SV],
         _PAIR,
         years=TimeWindow(start_year=2020, end_year=2029),
@@ -242,7 +242,7 @@ def test_pinning_each_offered_value_serves_only_its_facets(monkeypatch):
     names and nothing else. The ref-less method option goes back as `"ref": null`."""
     window = TimeWindow(start_year=2022, end_year=2030)
     graph = _graph_without_facet_reads(monkeypatch)
-    options = _facet_options(
+    options = facet_options(
         [_SV], _PAIR, years=window, graph=graph, coverage=_index(), deadline=None
     )
     binding = TypeAdapter(IdentityFacetBinding)
@@ -258,7 +258,7 @@ def test_pinning_each_offered_value_serves_only_its_facets(monkeypatch):
                 "ref": ref,
             }
             source_dcids = [ref] if fo.axis == "provenance" and ref is not None else []
-            facet_filter = _facet_filter_from_bindings(
+            facet_filter = facet_filter_from_bindings(
                 graph,
                 source_dcids,
                 {fo.axis: pin} if fo.axis != "provenance" else None,
@@ -303,7 +303,7 @@ def test_a_value_only_some_statvars_carry_is_withheld(monkeypatch):
     """Only one of the two StatVars carries the Estimated projection, so pinning it is
     refused and it is not offered. The recorded series, with no method, is then the only
     method value, and a lone ref-less option is no choice, so the method axis is omitted."""
-    options = _facet_options(
+    options = facet_options(
         [_SV, _SV_RECORDED_ONLY],
         _OPEN_CREDITOR,
         years=TimeWindow(start_year=2022, end_year=2030),
@@ -326,7 +326,7 @@ def test_an_option_is_offered_exactly_when_its_pin_is_not_refused(monkeypatch):
     offered = {
         (axis, ref)
         for axis, refs in _refs(
-            _facet_options(
+            facet_options(
                 svs, _OPEN_CREDITOR, years=window, graph=graph, coverage=_index(), deadline=None
             )
         ).items()
@@ -402,7 +402,7 @@ def test_a_projection_pair_offers_no_option_a_read_without_its_opt_in_serves(
         },
     )
 
-    options = _facet_options(
+    options = facet_options(
         [_SV],
         _PAIR,
         years=years,

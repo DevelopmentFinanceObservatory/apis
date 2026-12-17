@@ -38,13 +38,13 @@ from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.resolve.parts.conjoin import BINDING_FOLDED, assemble_region, combine_regions
 from dfo_apis.search.resolve.records.envelope import now_ms
 from dfo_apis.search.resolve.records.result import RegionResult
-from dfo_apis.search.service.entry.parsed import _entity_roles_for_part
+from dfo_apis.search.service.entry.parsed import entity_roles_for_part
 from dfo_apis.search.service.fanout import (
-    _date_request_to_time_text,
-    _leg_restatement,
-    _placeholder_no_data,
-    _region_has_directional_entity,
-    _success_directional,
+    date_request_to_time_text,
+    leg_restatement,
+    placeholder_no_data,
+    region_has_directional_entity,
+    success_directional,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -161,18 +161,18 @@ class TestDateRequestToTimeText:
         ],
     )
     def test_time_text_for_absent_open_or_reversed_windows(self, date_request, expected):
-        assert _date_request_to_time_text(date_request) == expected
+        assert date_request_to_time_text(date_request) == expected
 
     def test_latest(self):
-        assert _date_request_to_time_text(DateRequest(window=None, latest=True)) == "latest"
+        assert date_request_to_time_text(DateRequest(window=None, latest=True)) == "latest"
 
     def test_point_window(self):
         dr = DateRequest(window=TimeWindow(start_year=2020, end_year=2020), latest=False)
-        assert _date_request_to_time_text(dr) == "2020"
+        assert date_request_to_time_text(dr) == "2020"
 
     def test_closed_range(self):
         dr = DateRequest(window=TimeWindow(start_year=2015, end_year=2020), latest=False)
-        assert _date_request_to_time_text(dr) == "2015 to 2020"
+        assert date_request_to_time_text(dr) == "2015 to 2020"
 
     @pytest.mark.parametrize(
         "date_request",
@@ -195,7 +195,7 @@ class TestDateRequestToTimeText:
         """The parsed door reconstructs the same `DateRequest` from this text, a window its
         words close reading the held-back years its answer then settles
         (`DateRequest.reads_held`)."""
-        text = _date_request_to_time_text(date_request)
+        text = date_request_to_time_text(date_request)
         assert text is not None
         dates, warning = parse_time_text(text, current_year=2024)
         assert warning is None
@@ -210,7 +210,7 @@ class TestDateRequestToTimeText:
 class TestLegRestatement:
     def test_builds_the_parsed_part_shape(self):
         date_request = DateRequest(window=TimeWindow(start_year=2015, end_year=2020), latest=False)
-        restatement = _leg_restatement(
+        restatement = leg_restatement(
             "GDP",
             entities=["Brazil", "Angola"],
             date_request=date_request,
@@ -227,7 +227,7 @@ class TestLegRestatement:
 
     def test_an_entity_asked_for_its_members_states_the_flag(self):
         """The leg's member entities reach its echo, on each mention of the entity."""
-        restatement = _leg_restatement(
+        restatement = leg_restatement(
             "aid",
             entities=["Africa", "France"],
             date_request=None,
@@ -254,12 +254,12 @@ class TestLegRestatement:
                 ParsedEntity(text="Kenya", role_text="debtor"),
             ],
         )
-        restatement = _leg_restatement(
+        restatement = leg_restatement(
             original.variable_text,
             entities=["China", "Kenya"],
             date_request=None,
             unit_text=None,
-            entity_roles=_entity_roles_for_part(original),
+            entity_roles=entity_roles_for_part(original),
         )
         assert restatement is not None
         assert [(e.text, e.role_text) for e in restatement.entities or []] == [
@@ -270,18 +270,18 @@ class TestLegRestatement:
         assert not parsed_directions_contradicted(restatement)
 
     def test_no_entities_is_none_not_an_empty_list(self):
-        restatement = _leg_restatement("GDP", entities=[], date_request=None, unit_text=None)
+        restatement = leg_restatement("GDP", entities=[], date_request=None, unit_text=None)
         assert restatement is not None
         assert restatement.entities is None
 
     def test_a_leg_input_ParsedPart_cannot_express_yields_no_restatement(self):
         # Empty variable text fails ParsedPart validation.
-        restatement = _leg_restatement("", entities=[], date_request=None, unit_text=None)
+        restatement = leg_restatement("", entities=[], date_request=None, unit_text=None)
         assert restatement is None
 
     def test_directional_leg_with_no_axis_for_the_entity_yields_no_restatement(self):
         # Directional wording without a door role cannot be represented in the echo.
-        restatement = _leg_restatement(
+        restatement = leg_restatement(
             "aid",
             entities=["France"],
             date_request=None,
@@ -292,7 +292,7 @@ class TestLegRestatement:
 
     def test_undirected_leg_with_entities_still_yields_one(self):
         # A subject-bound entity remains representable without a direction.
-        restatement = _leg_restatement(
+        restatement = leg_restatement(
             "population",
             entities=["Brazil"],
             date_request=None,
@@ -320,7 +320,7 @@ class TestRegionHasDirectionalEntity:
             warnings=(),
             timing_by_step={},
         )
-        assert _region_has_directional_entity(region) is False
+        assert region_has_directional_entity(region) is False
 
     def test_true_when_a_candidate_spec_binds_a_directional_entity(self):
         subject_spec = _spec(
@@ -340,7 +340,7 @@ class TestRegionHasDirectionalEntity:
             warnings=(),
             timing_by_step={},
         )
-        assert _region_has_directional_entity(region) is True
+        assert region_has_directional_entity(region) is True
 
     def test_true_from_flagged_match_when_specs_is_empty(self):
         # A no_data outcome carries no specs at all, but flagged_match is
@@ -361,7 +361,7 @@ class TestRegionHasDirectionalEntity:
             timing_by_step={},
             flagged_match=(flagged,),
         )
-        assert _region_has_directional_entity(region) is True
+        assert region_has_directional_entity(region) is True
 
     def test_none_when_nothing_ever_bound_anything(self):
         # No Spec means direction is unknown, which triggers conservative withholding.
@@ -374,7 +374,7 @@ class TestRegionHasDirectionalEntity:
             timing_by_step={},
             unresolved_entity_names=("Nowhereland",),
         )
-        assert _region_has_directional_entity(region) is None
+        assert region_has_directional_entity(region) is None
 
 
 # ---------------------------------------------------------------------------
@@ -394,9 +394,9 @@ class TestSuccessDirectional:
             timing_by_step={},
             unresolved_entity_names=("Atlantis",),
         )
-        directional = _success_directional(region, role_query="aid from USA to Atlantis")
+        directional = success_directional(region, role_query="aid from USA to Atlantis")
         assert directional is True
-        restatement = _leg_restatement(
+        restatement = leg_restatement(
             "aid",
             entities=["USA"],
             date_request=None,
@@ -416,9 +416,9 @@ class TestSuccessDirectional:
             timing_by_step={},
             unresolved_entity_names=("Atlantis",),
         )
-        directional = _success_directional(region, role_query="aid from USA to Atlantis")
+        directional = success_directional(region, role_query="aid from USA to Atlantis")
         assert directional is True
-        restatement = _leg_restatement(
+        restatement = leg_restatement(
             "aid",
             entities=[],
             date_request=None,
@@ -439,9 +439,9 @@ class TestSuccessDirectional:
             warnings=(),
             timing_by_step={},
         )
-        directional = _success_directional(region, role_query="population of Brazil")
+        directional = success_directional(region, role_query="population of Brazil")
         assert directional is False
-        restatement = _leg_restatement(
+        restatement = leg_restatement(
             "population",
             entities=["Brazil"],
             date_request=None,
@@ -468,9 +468,9 @@ class TestSuccessDirectional:
             warnings=(),
             timing_by_step={},
         )
-        directional = _success_directional(region, role_query="aid from France")
+        directional = success_directional(region, role_query="aid from France")
         assert directional is True
-        restatement = _leg_restatement(
+        restatement = leg_restatement(
             "aid",
             entities=["France"],
             date_request=None,
@@ -509,12 +509,12 @@ class TestSuccessDirectional:
             answered_roles=answered_roles,
         )
 
-        restatement = _leg_restatement(
+        restatement = leg_restatement(
             "debt service",
             entities=["Ghana"],
             date_request=None,
             unit_text=None,
-            directional=_success_directional(region, role_query="debt service of Ghana"),
+            directional=success_directional(region, role_query="debt service of Ghana"),
         )
 
         if echoes:
@@ -532,7 +532,7 @@ class TestSuccessDirectional:
 
 class TestPlaceholderNoDataDirectionalRule:
     def test_entities_plus_role_query_with_no_door_axis_yields_no_restatement(self):
-        region = _placeholder_no_data(
+        region = placeholder_no_data(
             "aid",
             0,
             reason="timed_out",
@@ -542,7 +542,7 @@ class TestPlaceholderNoDataDirectionalRule:
         assert region.restatement is None
 
     def test_no_role_query_still_yields_a_restatement(self):
-        region = _placeholder_no_data(
+        region = placeholder_no_data(
             "population", 0, reason="timed_out", entities=["Brazil"], role_query=None
         )
         assert region.restatement == ParsedPart(
@@ -552,7 +552,7 @@ class TestPlaceholderNoDataDirectionalRule:
     def test_a_door_role_supplies_the_axis_even_with_a_role_query(self):
         # The door named France's axis, so the placeholder echoes it. The
         # role_query alone does not decide.
-        region = _placeholder_no_data(
+        region = placeholder_no_data(
             "aid",
             0,
             reason="timed_out",
@@ -566,7 +566,7 @@ class TestPlaceholderNoDataDirectionalRule:
         )
 
     def test_no_entities_yields_a_restatement_even_with_a_role_query(self):
-        region = _placeholder_no_data(
+        region = placeholder_no_data(
             "aid", 0, reason="timed_out", entities=[], role_query="how much aid comes from France"
         )
         assert region.restatement is not None
@@ -681,7 +681,7 @@ class TestEntityRefs:
 
     def test_a_degraded_placeholder_binds_no_text(self):
         """A soft-deadline placeholder states each restated text with no binding."""
-        region = _placeholder_no_data("GDP", 0, reason="timed_out", entities=["Brazil", "Kenya"])
+        region = placeholder_no_data("GDP", 0, reason="timed_out", entities=["Brazil", "Kenya"])
         part = _assemble(region).parts[0]
         assert part.restatement is not None
         assert part.entity_refs == [

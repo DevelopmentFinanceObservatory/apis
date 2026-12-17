@@ -206,13 +206,13 @@ def test_a_streamed_composite_resubmit_launches_none_of_its_table_s_probes(
     document = composite.model_dump(mode="json", exclude_none=True)
     table = BaseIdentity.model_validate(dict(table_identity(get_index(), document).identity))
     launched: list[RegionResult] = []
-    launch = dataset_resubmit._launch_trailing_tasks
+    launch = dataset_resubmit.launch_trailing_tasks
 
     def recording(region: RegionResult, **kwargs: bool) -> RegionResult:
         launched.append(region)
         return launch(region, **kwargs)
 
-    monkeypatch.setattr(dataset_resubmit, "_launch_trailing_tasks", recording)
+    monkeypatch.setattr(dataset_resubmit, "launch_trailing_tasks", recording)
     for identity in (table, composite):
         materialise_graph, materialise_sdmx = materialise()
         request = resubmit_request(identity, observations=True)

@@ -7,7 +7,7 @@ resolves again. A declared default or the elected measure partition gives way fi
 every value bound as its slot's sole option that some member conflicts on, then a minimal
 set of the values the request named. A single-member slot the unbinding opens takes the
 value its population forces, unless it released that value
-(`_with_forced_values`). The engine-chosen and sole-option values go
+(`with_forced_values`). The engine-chosen and sole-option values go
 silently, with what the engine derived from them (`ResolveState.forget_bound`). Each
 request-named one a recorded term supports is recorded as a code requirement
 (`grounding.state_records.Requirement`) on a property the shape has, so the answer read without it
@@ -38,7 +38,7 @@ from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
-from dfo_apis.search.resolve.election.vetted_reply import _settle_sole_options
+from dfo_apis.search.resolve.election.vetted_reply import settle_sole_options
 from dfo_apis.search.resolve.grounding.materialise_step import Departed
 from dfo_apis.search.resolve.grounding.state import (
     ResolveState,
@@ -51,7 +51,7 @@ from dfo_apis.search.resolve.grounding.state_records import (
     with_requirement,
 )
 from dfo_apis.search.resolve.readings.value_labels import named_values
-from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
+from dfo_apis.search.resolve.resubmit.steps.state import PromoteState
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.materialise.results import BoundValuesUnrealisable
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -73,9 +73,9 @@ def unbind_unrealisable(state: ResolveState, unrealisable: BoundValuesUnrealisab
     departing `measure_not_applied` (`binding_ref` `how:<property>`, `asked` the term's
     text) if the final answer leaves it unapplied. The values the words name by their names
     alone share one departure under their joined names. Each such value, and each value of
-    a term naming no code, becomes a separate requirement (`_value_requirements`), so binding one
+    a term naming no code, becomes a separate requirement (`value_code_requirements`), so binding one
     does not meet another. A value with no name departs under its slot's name
-    (`_unnamed_departure`), so no dcid reaches prose. The caller reads the qualifier
+    (`unnamed_departure`), so no dcid reaches prose. The caller reads the qualifier
     records again over the remaining bindings (`requirements.record_reading`), where a
     record of a phrase that unbinding makes a requirement adds nothing.
     """
@@ -95,20 +95,20 @@ def unbind_unrealisable(state: ResolveState, unrealisable: BoundValuesUnrealisab
         terms = asked_terms(state, prop)
         if not terms:
             names = dict.fromkeys(labels[value] for value in values if value in labels)
-            departure = _unapplied(" and ".join(names), prop) if names else None
+            departure = unapplied(" and ".join(names), prop) if names else None
             _require(
                 state,
-                _value_requirements(
+                value_code_requirements(
                     prop,
                     values,
                     labels,
                     departure,
-                    unnamed=_unnamed_departure(slot, prop),
+                    unnamed=unnamed_departure(slot, prop),
                     named_only=True,
                 ),
             )
         for asked, codes in terms:
-            departure = _unapplied(asked, prop)
+            departure = unapplied(asked, prop)
             named = tuple(state.codes_named(asked, prop))
             if all_codes := tuple(dict.fromkeys((*codes, *(ref.ref for ref in named)))):
                 requirements = [
@@ -122,19 +122,19 @@ def unbind_unrealisable(state: ResolveState, unrealisable: BoundValuesUnrealisab
                     )
                 ]
             else:
-                requirements = _value_requirements(
+                requirements = value_code_requirements(
                     prop,
                     values,
                     labels,
                     departure,
-                    unnamed=_unnamed_departure(slot, prop),
+                    unnamed=unnamed_departure(slot, prop),
                     named_only=False,
                 )
             _require(state, requirements)
     released: dict[str | None, tuple[str, ...]] = {
         prop: _bound_values(state.bindings, prop) for prop in properties
     }
-    state.bindings = _with_forced_values(
+    state.bindings = with_forced_values(
         without_values(state.bindings, properties), state.shape_draft, released
     )
     state.forget_bound(properties)
@@ -143,19 +143,19 @@ def unbind_unrealisable(state: ResolveState, unrealisable: BoundValuesUnrealisab
     )
 
 
-def _with_forced_values(
+def with_forced_values(
     bindings: list[SlotBindingDraft],
     shape: ShapeDraft,
     released: Mapping[str | None, Sequence[str]],
 ) -> list[SlotBindingDraft]:
     """`bindings` with each single-member slot the unbinding left open bound to the value
-    its population forces (`vetted_reply._settle_sole_options`), so the answer states
+    its population forces (`vetted_reply.settle_sole_options`), so the answer states
     what the elected shape forces whatever path opened the slot. "Female unemployment rate"
     over a shape whose one member is male reads `gender=Male`, as it does when the bind
     reply leaves gender unbound. A slot keeps open when the forced value is one the
     unbinding released from it, alone or in a set, since no member contains it beside the
     rest, and each unbinding then releases a value it does not bind again."""
-    forced = _settle_sole_options(bindings, shape)
+    forced = settle_sole_options(bindings, shape)
     return [
         claim
         if claim.kind == "value"
@@ -165,12 +165,12 @@ def _with_forced_values(
     ]
 
 
-def _unapplied(asked: str, prop: str) -> Departed:
+def unapplied(asked: str, prop: str) -> Departed:
     """The `measure_not_applied` departure for `asked`, the request's words, on `prop`."""
     return unapplied_departure(asked, asked=asked, property_dcid=prop)
 
 
-def _unnamed_departure(slot: str, prop: str) -> Departed:
+def unnamed_departure(slot: str, prop: str) -> Departed:
     """The departure of a value on `prop` no name exists for, naming it by `slot`, its
     slot's name: the `query_qualifier_dropped` warning and the `measure_not_applied` fact,
     which states it among the values left out (`DepartureFact.values`), as nothing the
@@ -195,7 +195,7 @@ def _slot_name(shape: ShapeDraft, prop: str) -> str:
     return slot_label(key)
 
 
-def _value_requirements(
+def value_code_requirements(
     prop: str,
     values: Sequence[str],
     labels: Mapping[str, str],
@@ -213,7 +213,7 @@ def _value_requirements(
     for value in values:
         label = labels.get(value)
         shared = departure if label is not None or not named_only else None
-        own = _unapplied(label, prop) if label is not None else None
+        own = unapplied(label, prop) if label is not None else None
         requirements.append(
             code_requirement(
                 property_dcid=prop,
@@ -234,7 +234,7 @@ def _require(state: ResolveState, requirements: Iterable[Requirement]) -> None:
         state.requirements = with_requirement(state.requirements, requirement)
 
 
-def unbind_posted(state: _PromoteState, unrealisable: BoundValuesUnrealisable) -> None:
+def unbind_posted(state: PromoteState, unrealisable: BoundValuesUnrealisable) -> None:
     """Unbind a minimal set of the values of `unrealisable` from a resubmit's
     `state.bindings` (`BoundValuesUnrealisable.relaxation`, every posted property
     request-named), each dropped as `drop_posted_values` drops it."""
@@ -244,9 +244,9 @@ def unbind_posted(state: _PromoteState, unrealisable: BoundValuesUnrealisable) -
     state.bindings = without_values(state.bindings, properties)
 
 
-def drop_posted_values(state: _PromoteState, prop: str, values: Sequence[str]) -> None:
+def drop_posted_values(state: PromoteState, prop: str, values: Sequence[str]) -> None:
     """Record that the resubmit's answer cannot apply the `values` posted on `prop`, as a
-    code requirement on them (`_PromoteState.requirements`), so it refuses on them
+    code requirement on them (`PromoteState.requirements`), so it refuses on them
     (`requirements.settle_posted`). The values with a name depart `measure_not_applied`
     under it (`binding_ref` `how:<property>`) if the answer leaves them unapplied. The
     refusal identifies the rest by dcid."""
@@ -260,17 +260,17 @@ def drop_posted_values(state: _PromoteState, prop: str, values: Sequence[str]) -
             codes=tuple(values),
             asked=asked,
             named=tuple(GraphRef(ref=dcid, label=label) for dcid, label in labels.items()),
-            departure=_unapplied(asked, prop) if asked is not None else None,
+            departure=unapplied(asked, prop) if asked is not None else None,
             origin="posted",
         ),
     )
 
 
-def disclose_posted_values(state: _PromoteState, prop: str, values: Sequence[str]) -> None:
+def disclose_posted_values(state: PromoteState, prop: str, values: Sequence[str]) -> None:
     """Record that no member the resubmit reads includes the `values` posted on `prop`, as
     a requirement no answer is judged on (`unjudged_requirement`) for each, so the answer
     reads what its members contain and departs `measure_not_applied` under each value's name. A value with no name departs under its slot's name
-    (`_unnamed_departure`)."""
+    (`unnamed_departure`)."""
     labels = _value_labels(values, graph=state.graph)
     for value in values:
         label = labels.get(value)
@@ -280,7 +280,7 @@ def disclose_posted_values(state: _PromoteState, prop: str, values: Sequence[str
             else Requirement(
                 term=ResolvedQualifier(text=value, named=[], disposition="unbound"),
                 origin="posted",
-                generic=_unnamed_departure(_slot_name(state.shape_draft, prop), prop),
+                generic=unnamed_departure(_slot_name(state.shape_draft, prop), prop),
             )
         )
         state.requirements = with_requirement(state.requirements, requirement)
@@ -292,7 +292,7 @@ def _model_value_requirements(
     """One code requirement per value in `values` on `prop`, values only the bind model
     read, that does not refuse (`Requirement.refuses`). An answer that leaves it unapplied
     departs `measure_not_applied` under its name in `labels`, else under `slot`, its
-    slot's name (`_unnamed_departure`)."""
+    slot's name (`unnamed_departure`)."""
     requirements = []
     for value in values:
         label = labels.get(value)
@@ -302,9 +302,9 @@ def _model_value_requirements(
                 codes=(value,),
                 asked=label,
                 named=(GraphRef(ref=value, label=label),) if label is not None else (),
-                departure=_unapplied(label, prop) if label is not None else None,
+                departure=unapplied(label, prop) if label is not None else None,
                 origin="unbinding",
-                generic=_unnamed_departure(slot, prop) if label is None else None,
+                generic=unnamed_departure(slot, prop) if label is None else None,
                 refuses=False,
             )
         )

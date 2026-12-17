@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
 from dfo_apis.search.resolve.options.options_response_cache import OptionsResponseCache
-from dfo_apis.search.resolve.parts.enrichment import PLACE_OPTIONS_BUDGET_S, _stream_slot_options
+from dfo_apis.search.resolve.parts.enrichment import PLACE_OPTIONS_BUDGET_S, stream_slot_options
 from dfo_apis.search.resolve.records.events import PlaceOptionsEvent
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.service.surface.app import create_app, search_surface
@@ -331,7 +331,7 @@ class TestPlaceOptionsBudget:
             t0 = time.monotonic()
             events = [
                 ev
-                async for ev in _stream_slot_options(
+                async for ev in stream_slot_options(
                     [region],
                     deadline=time.monotonic() + 30.0,  # generous shared deadline
                     warnings_out=warnings_out,
@@ -394,7 +394,7 @@ class TestPlaceOptionsBudget:
             t0 = time.monotonic()
             events = [
                 ev
-                async for ev in _stream_slot_options(
+                async for ev in stream_slot_options(
                     [region],
                     deadline=time.monotonic() + 0.05,  # near shared deadline
                     warnings_out=warnings_out,

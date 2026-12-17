@@ -19,7 +19,7 @@ from dfo_apis.search.families.values.measure_election import RoleKeys
 from dfo_apis.search.families.values.slot_drafts import DraftBindingEvidence, SlotBindingDraft
 from dfo_apis.search.reading.matches.quantity import quantity_requirement
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.answer.candidates.alternate_plans import _named_properties
+from dfo_apis.search.resolve.answer.candidates.alternate_plans import named_properties
 from dfo_apis.search.resolve.election.alternate_guard import (
     AlternateJudge,
     DerivedReading,
@@ -297,12 +297,12 @@ def _judged_on_its_own_reading(
 ) -> AlternateJudge:
     """A judge of `alternate` beside `_ELECTED` under `elected_bindings`, deriving
     `alternate`'s reading from `bindings` with each property named as `provenance` gives it
-    under `scope` (`alternate_plans._named_properties`)."""
+    under `scope` (`alternate_plans.named_properties`)."""
     reading = DerivedReading(
         shape=alternate,
         bindings=tuple(bindings),
         role_keys=RoleKeys(),
-        named=_named_properties(scope, alternate, provenance),
+        named=named_properties(scope, alternate, provenance),
     )
     pins = query_pins(
         "GDP per capita",

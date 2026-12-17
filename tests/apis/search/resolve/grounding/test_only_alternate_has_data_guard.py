@@ -24,7 +24,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.grounding.state_records import _elected_stat_vars
+from dfo_apis.search.resolve.grounding.state_records import elected_stat_vars
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
@@ -270,7 +270,7 @@ def test_elected_stat_vars_none_when_mat_result_is_no_data_draft():
         slot_keys=(),
         sv_arc_facts={_ELECTED_SV: _ELECTED_NODE[_ELECTED_SV]["arcs"]},
     )
-    assert _elected_stat_vars(NoDataDraft(reason="role_incompatible"), shape) is None
+    assert elected_stat_vars(NoDataDraft(reason="role_incompatible"), shape) is None
 
 
 # ---------------------------------------------------------------------------

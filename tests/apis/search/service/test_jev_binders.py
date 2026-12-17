@@ -62,7 +62,7 @@ from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import (
-    _QUANTITY_SYSTEM_PROMPT,
+    QUANTITY_SYSTEM_PROMPT,
     QuantityOutput,
     build_quantity_prompt,
 )
@@ -241,7 +241,7 @@ def test_a_request_with_a_lone_surrogate_routes_at_a_partial_share(monkeypatch):
     """A lone surrogate in an accepted request routes by its hash as any other text, the
     same way on every call."""
     _with_settings(monkeypatch, binder="jev", jev_traffic_pct=50)
-    texts = [core._routing_text(_routed_input(n)) for n in range(200)]
+    texts = [core.routing_text(_routed_input(n)) for n in range(200)]
 
     routed = [type(configured_binder(text)) for text in texts]
 
@@ -313,7 +313,7 @@ _FIRST_REQUEST_BASE = GOLDEN.parent / "first_request_corpus-106c737765_p0.json"
 
 def test_a_bind_sends_the_request_it_sent_before_the_house_move_questions():
     """The house move asks its questions in a request of their own after the election
-    (`house_moves._judge_move`), so a bind's request, here over two DAC1 shapes, is
+    (`house_moves.judge_move`), so a bind's request, here over two DAC1 shapes, is
     byte for byte the one the builder wrote before the move questions."""
     state, questions = bind_request(jev_menu(load_item(_FIRST_REQUEST_ITEM).request))
 
@@ -1499,7 +1499,7 @@ def test_the_gemini_quantity_read_sends_what_it_sent_before_the_request_type():
     assert llm.requests == [
         (
             build_quantity_prompt("debt to GDP", _DENOMINATORS),
-            _QUANTITY_SYSTEM_PROMPT,
+            QUANTITY_SYSTEM_PROMPT,
             QuantityOutput,
         )
     ]

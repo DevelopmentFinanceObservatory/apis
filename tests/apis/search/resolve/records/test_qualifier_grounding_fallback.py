@@ -184,7 +184,7 @@ def test_a_reading_holding_no_member_of_the_named_purpose_refuses_before_bind():
 
 def test_a_refused_reading_bind_names_as_nearest_is_flagged_and_refused_on_its_trace():
     """Bind declines the empty menu and names the amount, refused on the purpose it holds
-    no member of, as nearest (`_declined_refusal`). The refusal names the terms the flagged
+    no member of, as nearest (`declined_refusal`). The refusal names the terms the flagged
     amount's trace leaves unmet, the purpose on its slot alone under log coverage, and
     none of them departs beside it."""
     response = _resolve({_AMOUNT: ("amount", _HEALTH)}, nearest=True)

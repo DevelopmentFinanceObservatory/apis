@@ -15,7 +15,7 @@ from dfo_apis.search.reading.words.role_text import (
     parsed_directions_contradicted,
     span_starts,
 )
-from dfo_apis.search.service.entry.parsed import _role_query_for_part
+from dfo_apis.search.service.entry.parsed import role_query_for_part
 from dfo_data_tools.platform.vocabulary.declared_roles import KNOWN_ROLE_NAMES
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role, role_axis_for_text
 
@@ -241,7 +241,7 @@ def test_unrecognised_role_text_warning_uses_stable_code() -> None:
         entities=[ParsedEntity(text="Kenya", role_text="bogus")],
     )
 
-    _, warnings = _role_query_for_part(part)
+    _, warnings = role_query_for_part(part)
 
     assert [warning.code for warning in warnings] == ["role_text_not_recognised"]
 

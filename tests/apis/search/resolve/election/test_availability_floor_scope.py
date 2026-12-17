@@ -14,7 +14,7 @@ import pytest
 
 from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.resolve.election.phase_intake import _FLOOR_PROBE_FULL_FACETS_MAX_CANDIDATES
+from dfo_apis.search.resolve.election.phase_intake import FLOOR_PROBE_FULL_FACETS_MAX_CANDIDATES
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.retrieval.clients.graph import force_full_facets_var
@@ -55,7 +55,7 @@ _DETECT: dict = {_QUERY: {"svs": [_SV]}}
 _DETECT_MANY_CANDIDATES: dict = {
     _QUERY: {
         "svs": [_SV]
-        + [f"sv/unconfirmable-{i}" for i in range(_FLOOR_PROBE_FULL_FACETS_MAX_CANDIDATES)]
+        + [f"sv/unconfirmable-{i}" for i in range(FLOOR_PROBE_FULL_FACETS_MAX_CANDIDATES)]
     }
 }
 _RESOLVE: dict = {"Kenya": _PLACE}

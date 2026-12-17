@@ -12,7 +12,7 @@ from unittest.mock import patch
 from pydantic import BaseModel, TypeAdapter
 
 from dfo_apis.search.binding.bind import (
-    _MEASURING_BIND_SYSTEM_PROMPT,
+    MEASURING_BIND_SYSTEM_PROMPT,
     _UniversalBindOutput,
     bind_schema,
 )
@@ -24,9 +24,9 @@ from dfo_apis.search.reading.model_reads.exclusion_read import (
     EXCLUSION_READ_SYSTEM_PROMPT,
     ExclusionRead,
 )
-from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
+from dfo_apis.search.reading.model_reads.extract import EXTRACTION_SYSTEM_PROMPT, Extraction
 from dfo_apis.search.reading.model_reads.quantity_read import (
-    _QUANTITY_SYSTEM_PROMPT,
+    QUANTITY_SYSTEM_PROMPT,
     QuantityOutput,
 )
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
@@ -34,10 +34,10 @@ from dfo_apis.search.runtime.clients.llm import LLM, SecondSamples, schema_diges
 from dfo_apis.search.runtime.config import SearchSettings
 
 _STAGES = {
-    "extract": (_EXTRACTION_SYSTEM_PROMPT, Extraction),
+    "extract": (EXTRACTION_SYSTEM_PROMPT, Extraction),
     "exclusion_read": (EXCLUSION_READ_SYSTEM_PROMPT, ExclusionRead),
-    "bind": (_MEASURING_BIND_SYSTEM_PROMPT, _UniversalBindOutput),
-    "quantity": (_QUANTITY_SYSTEM_PROMPT, QuantityOutput),
+    "bind": (MEASURING_BIND_SYSTEM_PROMPT, _UniversalBindOutput),
+    "quantity": (QUANTITY_SYSTEM_PROMPT, QuantityOutput),
     "stated_words": (STATED_WORDS_SYSTEM_PROMPT, StatedWordsOutput),
 }
 
@@ -60,10 +60,10 @@ def stage_versions() -> dict[str, str]:
 
 @cache
 def _stage(system: str) -> tuple[str, str]:
-    prefix, _, suffix = _EXTRACTION_SYSTEM_PROMPT.partition("[[YEAR]]")
+    prefix, _, suffix = EXTRACTION_SYSTEM_PROMPT.partition("[[YEAR]]")
     year = system[len(prefix) : len(prefix) + 4]
     if year.isdigit() and system == prefix + year + suffix:
-        system = _EXTRACTION_SYSTEM_PROMPT
+        system = EXTRACTION_SYSTEM_PROMPT
     for name, (template, _) in _STAGES.items():
         if template == system:
             return name, stage_versions()[name]
@@ -132,7 +132,7 @@ def decision_reads(bank: Bank) -> Generator[None]:
 @contextmanager
 def finish_samples(bank: Bank | None = None) -> Generator[None]:
     """Join model work in the isolated bank process before request cleanup."""
-    from dfo_apis.search.service.entry.extraction_prep import _discarded_usage
+    from dfo_apis.search.service.entry.extraction_prep import discarded_usage
 
     close = SecondSamples.aclose
 
@@ -161,10 +161,10 @@ def finish_samples(bank: Bank | None = None) -> Generator[None]:
         # An exclusion can replace the speculative extraction. Its usage
         # still enters the answer, so finish the first sample before discard.
         await asyncio.wait([task])
-        return await _discarded_usage(task, samples)
+        return await discarded_usage(task, samples)
 
     with (
         patch.object(SecondSamples, "aclose", settle),
-        patch("dfo_apis.search.service.entry.raw_text._discarded_usage", finish_extraction),
+        patch("dfo_apis.search.service.entry.raw_text.discarded_usage", finish_extraction),
     ):
         yield

@@ -16,7 +16,7 @@ from dfo_apis.search.eval.checks.base import (
     Verdict,
     WireSchema,
 )
-from dfo_apis.search.eval.checks.per_case.materialisation import _clipped
+from dfo_apis.search.eval.checks.per_case.materialisation import clipped_window
 from dfo_apis.search.eval.gate import Observation, Outcome, judge
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -1206,7 +1206,7 @@ def test_composite_component_window_keeps_the_requested_opt_in(
     years, from the coverage window when there is one and from the requested window when
     there is none."""
     requested = {"kind": "range", "start_year": 2019, "end_year": 2021, "include": ["projected"]}
-    clipped = _clipped(window, requested)
+    clipped = clipped_window(window, requested)
     assert clipped is not None
     assert (clipped.start_year, clipped.end_year, clipped.include) == (2019, 2021, include)
 

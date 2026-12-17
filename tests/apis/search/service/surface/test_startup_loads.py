@@ -64,7 +64,7 @@ def test_the_release_loads_beside_the_catalogue_under_the_callers_context(
     context.run(_BOUND.set, "bound")
 
     with caplog.at_level(logging.INFO, logger=request_helpers.__name__):
-        loaded = context.run(request_helpers._load_catalogue_and_release)
+        loaded = context.run(request_helpers.load_catalogue_and_release)
 
     assert loaded == (catalogue, release)
     assert seen == ["bound"]
@@ -117,7 +117,7 @@ def test_an_unset_catalogue_uri_raises_before_the_release_loads(
         caplog.at_level(logging.INFO, logger=request_helpers.__name__),
     ):
         with pytest.raises(CatalogueUriMissingError):
-            request_helpers._load_catalogue_and_release()
+            request_helpers.load_catalogue_and_release()
         raised.set()
         _join_release_load()
 
@@ -153,7 +153,7 @@ def test_an_interrupted_catalogue_load_gives_back_the_release_service(
     monkeypatch.setattr(request_helpers, "release_release_service", released.append)
 
     with pytest.raises(KeyboardInterrupt):
-        request_helpers._load_catalogue_and_release()
+        request_helpers.load_catalogue_and_release()
     _join_release_load()
 
     assert released == [service]
@@ -180,7 +180,7 @@ def test_an_abandoned_release_load_frees_the_release_service(
     try:
         with catalogue_service.singleton.isolated(), release_service.singleton.isolated():
             with pytest.raises(CatalogueUriMissingError):
-                request_helpers._load_catalogue_and_release()
+                request_helpers.load_catalogue_and_release()
             _join_release_load()
         gc.collect()
         assert len(loaded) == 1
@@ -208,6 +208,6 @@ def test_a_failed_release_load_gives_back_the_catalogue_lease(
     with catalogue_service.singleton.isolated():
         for _ in range(2):
             with pytest.raises(FileNotFoundError):
-                request_helpers._load_catalogue_and_release()
+                request_helpers.load_catalogue_and_release()
 
     assert len(built) == 2

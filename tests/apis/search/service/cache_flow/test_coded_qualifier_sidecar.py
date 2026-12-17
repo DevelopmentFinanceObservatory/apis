@@ -24,21 +24,21 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     recall_text,
 )
 from dfo_apis.search.reading.model_reads.extract import (
-    _EXTRACTION_SYSTEM_PROMPT,
+    EXTRACTION_SYSTEM_PROMPT,
     Extraction,
     ExtractionResult,
     extract,
 )
 from dfo_apis.search.resolve.election.phase_election import _phase_settle
 from dfo_apis.search.resolve.election.rank_bind.house_policy_step import (
-    _admit_qualifier_matches,
+    admit_qualifier_matches,
 )
 from dfo_apis.search.resolve.election.rank_bind.qualifier_admission import (
-    _admit_qualifier_ties,
-    _force_qualifier_bindings,
+    admit_qualifier_ties,
+    force_qualifier_bindings,
 )
 from dfo_apis.search.resolve.election.rank_bind.query_records import (
-    _resolve_query_qualifiers,
+    resolve_query_qualifiers,
 )
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -130,10 +130,10 @@ def test_sidecar_match_reaches_admitted_qualifiers_and_forced_bindings():
     assert read.matches[_DAC1_VOCABULARY] == ()
     assert "110" in read.phrases
 
-    admitted = _admit_qualifier_matches([_FINANCE_SHAPE], read.matches)
+    admitted = admit_qualifier_matches([_FINANCE_SHAPE], read.matches)
     assert {m.code_dcid for m in admitted} == {"CRSTypeOfFinance110"}
 
-    forced, _ = _force_qualifier_bindings([], admitted, _FINANCE_SHAPE, variable="aid to Kenya")
+    forced, _ = force_qualifier_bindings([], admitted, _FINANCE_SHAPE, variable="aid to Kenya")
     by_property = {b.property_dcid: b for b in forced}
     assert by_property["crsTypeOfFinance"].kind == "value"
     assert by_property["crsTypeOfFinance"].value_dcids == ["CRSTypeOfFinance110"]
@@ -218,7 +218,7 @@ def test_sidecar_only_tie_left_unresolved_produces_query_qualifier_dropped():
     ]
     assert "budget support" in owned_phrases
 
-    _promoted, admitted_ties, _unheld = _admit_qualifier_ties([_CRS_SHAPE], ties, holds=held_codes)
+    _promoted, admitted_ties, _unheld = admit_qualifier_ties([_CRS_SHAPE], ties, holds=held_codes)
     assert len(admitted_ties) == 1, "both rows survive -- _CRS_SHAPE declares both systems"
 
     state = _vet_state(
@@ -249,7 +249,7 @@ def test_sidecar_tie_owned_elsewhere_stays_silent():
         qualifiers=(coded,),
         vocabularies=[shape_vocabulary(_CRS_SHAPE)],
     ).ties
-    _promoted, admitted_ties, _unheld = _admit_qualifier_ties([_CRS_SHAPE], ties, holds=held_codes)
+    _promoted, admitted_ties, _unheld = admit_qualifier_ties([_CRS_SHAPE], ties, holds=held_codes)
 
     state = _vet_state(
         capped_shapes=[_CRS_SHAPE],
@@ -291,7 +291,7 @@ def test_sidecar_duplicate_of_a_variable_match_appears_once():
 
 # ---------------------------------------------------------------------------
 # 4. A sidecar span's own phrase-local offsets never enter the
-# `variable`-scoped occupied_ranges check `_resolve_query_qualifiers` runs
+# `variable`-scoped occupied_ranges check `resolve_query_qualifiers` runs
 # against bind_result.unplaced.
 # ---------------------------------------------------------------------------
 
@@ -367,7 +367,7 @@ def test_sidecar_span_offsets_never_enter_occupied_ranges():
     state = _guard_state(
         variable=variable, shape_draft=bare_shape, unplaced=["Kenya"], qualifiers=(coded,)
     )
-    qualifiers = _resolve_query_qualifiers(state)
+    qualifiers = resolve_query_qualifiers(state)
     by_text = {q.text: q for q in qualifiers}
     assert "Kenya" in by_text, (
         "the sidecar span's offsets leaked into occupied_ranges and "
@@ -408,7 +408,7 @@ def test_qualifiers_empty_is_the_exact_baseline_behaviour():
 
 def _stub_extract_llm(query: str, payload: dict) -> FakeLLM:
     """Serve a fixed extraction payload for one query."""
-    return FakeLLM(responses={fixture_key(Extraction, _EXTRACTION_SYSTEM_PROMPT, query): payload})
+    return FakeLLM(responses={fixture_key(Extraction, EXTRACTION_SYSTEM_PROMPT, query): payload})
 
 
 _EQUIVALENCE_SHAPE = _shape(
@@ -438,7 +438,7 @@ def _run_qualifier_pipeline(
         vocabularies=[shape_vocabulary(_EQUIVALENCE_SHAPE)],
     )
     matches, variable_matched_phrases = read.matches, read.phrases
-    pre_bind_admitted = _admit_qualifier_matches([_EQUIVALENCE_SHAPE], matches)
+    pre_bind_admitted = admit_qualifier_matches([_EQUIVALENCE_SHAPE], matches)
     state = ResolveState(
         variable=variable,
         entities=[],
@@ -477,12 +477,12 @@ def _run_qualifier_pipeline(
     )
     fell_through = asyncio.run(_phase_settle(as_bound(state)))
     depart_requirements(state)
-    # Mirrors `_install_repaired`'s own `state.bindings = list(state.
+    # Mirrors `install_repaired`'s own `state.bindings = list(state.
     # bind_result.bindings)` -- _resolve_query_qualifiers reads state.
     # bindings, not state.bind_result.bindings, for its own bound/unbound
     # disposition call.
     state.bindings = list(state.bind_result.bindings)
-    query_qualifiers = _resolve_query_qualifiers(state)
+    query_qualifiers = resolve_query_qualifiers(state)
     return (
         state.admitted_qualifiers,
         tuple(state.bind_result.bindings),

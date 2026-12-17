@@ -230,7 +230,7 @@ def inapplicable_property_dcid(
     return slot_key_draft.property_dcid
 
 
-def _resolved_entities(
+def resolved_entities(
     entities: list[Entity], *, parties: Mapping[str, PartyRow], datasets: Collection[str]
 ) -> list[ResolvedEntity]:
     """Project entities with the shared role mapping. An entity on a flow role with a
@@ -357,8 +357,8 @@ def role_entity_groups(
     """
     groups = tuple(groups)
     result: dict[str, EntityGroup] = {}
-    for role, dcids in _dcids_by_role(entities).items():
-        group = _role_group(groups, role, dcids)
+    for role, dcids in entity_dcids_by_role(entities).items():
+        group = role_group(groups, role, dcids)
         if group is not None:
             total = group.total if {group.total} == dcids else None
             result[role] = EntityGroup(
@@ -437,21 +437,21 @@ def role_group_totals(
     `EntityGroup.total` instead, and groups without totals are omitted."""
     groups = tuple(groups)
     result: list[tuple[str, str]] = []
-    for role, dcids in _dcids_by_role(entities).items():
-        group = _role_group(groups, role, dcids)
+    for role, dcids in entity_dcids_by_role(entities).items():
+        group = role_group(groups, role, dcids)
         if group is not None and group.total is not None and {group.total} != dcids:
             result.append((role, group.total))
     return tuple(result)
 
 
-def _dcids_by_role(entities: Iterable[Entity]) -> dict[str, set[str]]:
+def entity_dcids_by_role(entities: Iterable[Entity]) -> dict[str, set[str]]:
     dcids_by_role: dict[str, set[str]] = {}
     for entity in entities:
         dcids_by_role.setdefault(entity_role_key(entity), set()).add(entity.ref.ref)
     return dcids_by_role
 
 
-def _role_group(groups: Sequence[NamedGroup], role: str, dcids: set[str]) -> NamedGroup | None:
+def role_group(groups: Sequence[NamedGroup], role: str, dcids: set[str]) -> NamedGroup | None:
     """The group whose members or total a role's dcids equal, the members with or without
     the residual buckets a summed group binds beside them on `role`'s axis
     (`scope.region.is_residual`).
@@ -480,7 +480,7 @@ def entity_from_resolved(re: ResolvedEntity) -> Entity:
     return Entity(ref=ref, entity_type=entity_type, role=role)
 
 
-def _resolved_stat_vars(
+def stat_var_counts(
     stat_vars: Sequence[StatVar],
     *,
     member_count: int | None,
@@ -784,7 +784,7 @@ def _menu_siblings(
     return list(menu.values()), unit_options
 
 
-def _measure_alternatives(
+def measure_alternatives(
     identity: BaseIdentity,
     partition: MeasurePartition | None,
     siblings: Sequence[MeasurePartition],
@@ -929,7 +929,7 @@ def measure_axis_values(partition: MeasurePartition) -> list[MeasureAxisValue]:
     ]
 
 
-def _open_axis_facts(
+def open_axis_projection(
     axes: Sequence[OpenAxisFact],
 ) -> list[OpenConstraintAxisFact] | None:
     """Project open constraint axes. Return None when there are no axes.

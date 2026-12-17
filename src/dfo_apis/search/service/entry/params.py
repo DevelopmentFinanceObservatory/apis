@@ -1,6 +1,6 @@
 """EntryParams: the prologue-computed values that more than one
 ResolveInput.kind entry module reads. Built once by
-dfo_apis.search.service.core._resolve_pipeline_events before it dispatches on
+dfo_apis.search.service.core.resolve_pipeline_events before it dispatches on
 inp.kind, and threaded unchanged into entry.raw_text, entry.parsed and
 entry.dataset_resubmit.
 """

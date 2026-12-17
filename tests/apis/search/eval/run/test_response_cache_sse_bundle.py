@@ -539,17 +539,15 @@ def _raising(exc: BaseException, fired: list[str]) -> Callable[..., NoReturn]:
 
 
 def _slot_options_graph_failure(mp: pytest.MonkeyPatch, fired: list[str]) -> None:
-    mp.setattr(
-        option_coverage, "_stream_slot_options_events", _raising(GraphInfraError("x"), fired)
-    )
+    mp.setattr(option_coverage, "stream_slot_options_events", _raising(GraphInfraError("x"), fired))
 
 
 def _observations_graph_failure(mp: pytest.MonkeyPatch, fired: list[str]) -> None:
-    mp.setattr(obs_dispatch, "_observations_events", _raising(GraphInfraError("x"), fired))
+    mp.setattr(obs_dispatch, "observations_events", _raising(GraphInfraError("x"), fired))
 
 
 def _place_options_budget_expired(mp: pytest.MonkeyPatch, fired: list[str]) -> None:
-    kwdefaults = enrichment._stream_slot_options.__kwdefaults__
+    kwdefaults = enrichment.stream_slot_options.__kwdefaults__
     assert kwdefaults is not None
     mp.setitem(kwdefaults, "place_options_budget_s", 0.0)
     fired.append("budget")
@@ -613,7 +611,7 @@ def _scope_record_closes_inside_the_region(mp: pytest.MonkeyPatch) -> None:
     passed to it, the order the worker threads run in now and then on CI."""
     closed = threading.Event()
     record = place_options.recording_degraded_reads
-    fill_gap = pipeline._fill_gap
+    fill_gap = pipeline.fill_gap
 
     @contextmanager
     def recorded(**kwargs: Any) -> Iterator[DegradedReads]:
@@ -627,7 +625,7 @@ def _scope_record_closes_inside_the_region(mp: pytest.MonkeyPatch) -> None:
         return result
 
     mp.setattr(place_options, "recording_degraded_reads", recorded)
-    mp.setattr(pipeline, "_fill_gap", filled_after_a_scope_closed)
+    mp.setattr(pipeline, "fill_gap", filled_after_a_scope_closed)
 
 
 @pytest.mark.parametrize(
@@ -701,8 +699,8 @@ def _answer_read_cut(mp: pytest.MonkeyPatch, fired: list[str]) -> None:
 def _preview_read_cut(mp: pytest.MonkeyPatch, fired: list[str]) -> None:
     """A read inside the trailing preview, which starts in the region's resolution, is cut
     once the resolution ended and closed the record the preview started in."""
-    events = obs_dispatch._observations_events
-    build = obs_dispatch._build_observations
+    events = obs_dispatch.observations_events
+    build = obs_dispatch.build_observations
     record = pipeline.recording_degraded_reads
     closed = threading.Event()
     trailing = threading.local()
@@ -727,8 +725,8 @@ def _preview_read_cut(mp: pytest.MonkeyPatch, fired: list[str]) -> None:
         return build(*args, **kwargs)
 
     mp.setattr(pipeline, "recording_degraded_reads", flagged_on_close)
-    mp.setattr(obs_dispatch, "_observations_events", trailing_events)
-    mp.setattr(obs_dispatch, "_build_observations", cut_then_build)
+    mp.setattr(obs_dispatch, "observations_events", trailing_events)
+    mp.setattr(obs_dispatch, "build_observations", cut_then_build)
 
 
 @pytest.mark.parametrize("fault", [_answer_read_cut, _preview_read_cut], ids=["answer", "preview"])
@@ -768,7 +766,7 @@ class _CountingCompute:
         if not hold:
             self.release.set()
         self._real = place_options.compute_options
-        self._observation_about = surface._observation_about_options_set
+        self._observation_about = surface.observation_about_options_set
 
     def __call__(self, *args: Any, **kwargs: Any) -> ComputedOptions:
         self.calls += 1
@@ -781,7 +779,7 @@ class _CountingCompute:
 
     def install(self, mp: pytest.MonkeyPatch) -> None:
         mp.setattr(place_options, "compute_options", self)
-        mp.setattr(surface, "_observation_about_options_set", self.options_set)
+        mp.setattr(surface, "observation_about_options_set", self.options_set)
 
 
 def _wait_for_entries(cache: OptionsResponseCache, entries: int) -> None:

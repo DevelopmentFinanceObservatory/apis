@@ -18,7 +18,7 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityUnitRequest
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.resolve.grounding.observations import fetch_dispatch
-from dfo_apis.search.resolve.grounding.observations.fetch import _build_observations
+from dfo_apis.search.resolve.grounding.observations.fetch import build_observations
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_scope import discover_role_scope
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
@@ -101,7 +101,7 @@ def test_the_preview_reads_the_plans_candidates_and_probes_nothing() -> None:
         declared=NO_DECLARED_POLICIES,
     )
 
-    observations, warn = _build_observations(
+    observations, warn = build_observations(
         plan,
         [_SV],
         {"observationAbout": [_KEN]},
@@ -176,7 +176,7 @@ def test_a_windowed_discovered_pair_serves_the_planned_facet(search_settings) ->
         return replace(result, selections={"provenance": selection})
 
     with patch.object(region_fetch, "materialise_preview", _spy):
-        observations, warn = _build_observations(
+        observations, warn = build_observations(
             mat.read_plan,
             ["V"],
             {"debtor": [_KEN]},
@@ -246,7 +246,7 @@ def test_a_result_dispatching_outside_its_planned_group_is_never_served(
         patch.object(region_fetch, "materialise_preview", _spy),
         caplog.at_level(logging.WARNING, logger=fetch_dispatch.__name__),
     ):
-        observations, warn = _build_observations(
+        observations, warn = build_observations(
             plan,
             [_SV],
             {"observationAbout": [_KEN]},
@@ -354,7 +354,7 @@ def test_an_open_role_read_gives_each_series_its_own_rows_and_conversion_record(
         )
 
     with patch.object(region_fetch, "materialise_preview", _spy):
-        observations, warn = _build_observations(
+        observations, warn = build_observations(
             plan,
             ["V"],
             {"debtor": [_KEN]},

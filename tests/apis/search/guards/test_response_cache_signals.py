@@ -47,22 +47,22 @@ _RAW_TEXT_ATTRIBUTES = ("query_text", "role_query")
 _COVERED = {
     ("binder.py", "quantity", "request.query_text"): (1, "jev"),
     ("request.py", "bind_request", "request.query_text"): (3, "jev"),
-    ("phase_election.py", "_part_basis", "state.query_text"): (1, "whole text"),
-    ("vetted_reply.py", "_default_disclosures", "state.query_text"): (1, "whole text"),
-    ("vetted_reply.py", "_query_rule_facts", "state.query_text"): (1, "whole text"),
-    ("phase_election.py", "_settle_role_bindings", "state.query_text"): (1, "whole text"),
+    ("phase_election.py", "part_basis", "state.query_text"): (1, "whole text"),
+    ("vetted_reply.py", "fired_default_disclosures", "state.query_text"): (1, "whole text"),
+    ("vetted_reply.py", "query_rule_facts", "state.query_text"): (1, "whole text"),
+    ("phase_election.py", "settle_role_bindings", "state.query_text"): (1, "whole text"),
     ("vetted_reply.py", "query_rule_bindings", "facts.query_text"): (1, "whole text"),
     ("phase.py", "_completed_frame", "state.query_text"): (1, "whole text"),
-    ("phase.py", "_house_dataset_step", "request.query_text"): (1, "words read"),
+    ("phase.py", "house_dataset_step", "request.query_text"): (1, "words read"),
     ("phase.py", "_phase_bind", "state.query_text"): (2, "whole text"),
     ("phase.py", "_phase_bind", "state.role_query"): (1, "request"),
     ("phase.py", "_phase_prune_and_rank", "state.query_text"): (1, "whole text"),
-    ("query_records.py", "_query_records", "state.query_text"): (1, "whole text"),
+    ("query_records.py", "query_records", "state.query_text"): (1, "whole text"),
     ("quantity_reads.py", "_quantity_request", "state.query_text"): (1, "request"),
     ("quantity_reads.py", "_quantity_request", "state.role_query"): (1, "request"),
-    ("pipeline_phases.py", "_run_phases", "state.role_query"): (1, "role signal"),
-    ("place_assignment.py", "_contradicted_names", "state.role_query"): (1, "role signal"),
-    ("value_labels.py", "_worded_values", "state.query_text"): (1, "whole text"),
+    ("pipeline_phases.py", "run_phases", "state.role_query"): (1, "role signal"),
+    ("place_assignment.py", "contradicted_names", "state.role_query"): (1, "role signal"),
+    ("value_labels.py", "worded_values", "state.query_text"): (1, "whole text"),
 }
 
 
@@ -119,7 +119,7 @@ def test_single_variable_texts_that_differ_key_apart_on_one_extraction(
     layer 2, whatever the words, since the key holds the text whole
     (`Layer2Signals.query_text_value_source`): every read of `ResolveState.query_text`,
     the breakdown words the bind's house policies read among them
-    (`house_policy_step._asked_breakdown_properties`), reads text the key holds."""
+    (`house_policy_step.asked_breakdown_properties`), reads text the key holds."""
     keys = set()
     for text in texts:
         signals = compute_layer2_signals(

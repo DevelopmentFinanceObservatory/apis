@@ -1330,7 +1330,7 @@ def test_role_shaped_currency_naming_undeclared_axis_raises_request_invalid():
     from dfo_apis.search.models.terms.identity import IdentityCurrencyRole
     from dfo_apis.search.resolve.places.place_context import place_context
     from dfo_apis.search.resolve.resubmit.ground import _phase_ground_build
-    from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
+    from dfo_apis.search.resolve.resubmit.steps.state import PromoteState
     from dfo_apis.search.retrieval.materialise.results import Materialised
     from tests.apis.search.support._builders import subject_place_roles
 
@@ -1361,7 +1361,7 @@ def test_role_shaped_currency_naming_undeclared_axis_raises_request_invalid():
         slot_keys=(),
         declared_roles=("observationAbout",),
     )
-    state = _PromoteState(
+    state = PromoteState(
         inp=inp,
         graph=None,
         sdmx=None,

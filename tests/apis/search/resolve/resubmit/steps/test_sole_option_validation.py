@@ -16,12 +16,12 @@ from dfo_apis.search.binding.bind import claim_needs_walk
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import DraftBindingEvidence, SlotBindingDraft
 from dfo_apis.search.resolve.election.vetted_reply import (
-    _keep_the_noun_pinned_property,
-    _settle_sole_options,
-    _unbind_implied_values,
-    _validate_sole_option_bindings,
+    keep_the_noun_pinned_property,
+    settle_sole_options,
+    unbind_implied_values,
+    validate_sole_option_bindings,
 )
-from dfo_apis.search.resolve.resubmit.steps.unrealisable import _with_forced_values
+from dfo_apis.search.resolve.resubmit.steps.unrealisable import with_forced_values
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -69,7 +69,7 @@ def _flow(value: str, evidence: DraftBindingEvidence) -> SlotBindingDraft:
 def test_a_sole_option_claim_on_an_index_slot_offering_several_values_leaves_it_unbound():
     """ "Net disbursements" names no flow. The recalled members all hold one flow and the
     index's family holds four, so the slot offers four."""
-    (validated,) = _validate_sole_option_bindings(
+    (validated,) = validate_sole_option_bindings(
         [_flow("CRSTypeOfFlow21", "sole_option")], _shape()
     )
 
@@ -89,7 +89,7 @@ def test_a_sole_option_claim_on_an_index_slot_offering_several_values_leaves_it_
 def test_a_binding_its_slot_or_the_phrase_supports_stays(evidence, pop_type):
     binding = _flow("CRSTypeOfFlow21", evidence)
 
-    validated = _validate_sole_option_bindings([binding], _shape(pop_type))
+    validated = validate_sole_option_bindings([binding], _shape(pop_type))
 
     assert validated == [binding]
 
@@ -174,7 +174,7 @@ def test_a_sole_option_claim_on_an_index_family_stands_only_when_every_row_asser
     _use_index(monkeypatch, *rows)
     binding = _flow("CRSTypeOfFlow10", "sole_option")
 
-    (validated,) = _validate_sole_option_bindings([binding], _shape())
+    (validated,) = validate_sole_option_bindings([binding], _shape())
 
     assert (validated == binding) is kept
     assert validated.kind == ("value" if kept else "unbound")
@@ -201,7 +201,7 @@ def test_a_sole_option_claim_is_judged_on_the_family_the_identity_denotes(monkey
     shape = replace(_shape(), datasets=(_DATASET,), named_dataset=named)
     binding = _flow("CRSTypeOfFlow10", "sole_option")
 
-    (validated,) = _validate_sole_option_bindings([binding], shape)
+    (validated,) = validate_sole_option_bindings([binding], shape)
 
     assert (validated.kind, validated.value_dcids) == (
         ("value", ["CRSTypeOfFlow10"]) if kept else ("unbound", [])
@@ -284,7 +284,7 @@ def test_a_sole_option_claim_on_a_held_family_stands_only_when_every_member_asse
         evidence="sole_option",
     )
 
-    (validated,) = _validate_sole_option_bindings([binding], shape)
+    (validated,) = validate_sole_option_bindings([binding], shape)
 
     assert (validated == binding) is kept
     assert validated.kind == ("value" if kept else "unbound")
@@ -321,7 +321,7 @@ def test_a_held_family_whose_members_the_tables_lack_is_the_recall_sample(bind_c
         evidence="sole_option",
     )
 
-    (validated,) = _validate_sole_option_bindings([binding], shape)
+    (validated,) = validate_sole_option_bindings([binding], shape)
 
     assert claim_needs_walk(shape) is True
     assert validated.value_dcids == ["Resident"]
@@ -496,7 +496,7 @@ def test_a_sole_option_claim_on_a_recalled_sample_falls_to_a_total_lacking_the_v
         for prop, value in bound.items()
     ]
 
-    *_, validated = _validate_sole_option_bindings([*stated, binding], shape)
+    *_, validated = validate_sole_option_bindings([*stated, binding], shape)
 
     assert (validated.kind, validated.value_dcids, validated.sampled) == (
         ("value", [value], True) if kept else ("unbound", [], False)
@@ -655,7 +655,7 @@ def test_a_value_the_headline_series_implies_is_released_only_beside_a_total_wit
     shape = _measure_shape(population, measured, members)
     bindings = _drafted(evidence=evidence, **drafted)
 
-    settled = _unbind_implied_values(bindings, shape)
+    settled = unbind_implied_values(bindings, shape)
 
     assert {b.property_dcid for b in settled if b.kind == "unbound"} == released
     assert [b for b in settled if b.property_dcid not in released] == [
@@ -669,7 +669,7 @@ def test_a_value_the_engine_bound_is_not_released():
     bindings = _drafted(drafted_by="engine", age="Years0")
     shape = _measure_shape("Person", "lifeExpectancy", _LIFE_EXPECTANCY_MEMBERS)
 
-    assert _unbind_implied_values(bindings, shape) == bindings
+    assert unbind_implied_values(bindings, shape) == bindings
 
 
 # ---------------------------------------------------------------------------
@@ -755,7 +755,7 @@ def test_a_value_drafted_on_two_properties_keeps_the_one_a_measure_noun_pins(
     `netOf` is unbound, and the part answers the debt service total."""
     shape = _debt_shape(members)
 
-    result = _keep_the_noun_pinned_property(_drafted(**drafted), shape)
+    result = keep_the_noun_pinned_property(_drafted(**drafted), shape)
 
     assert {b.property_dcid: b.value_dcids[0] for b in result if b.kind == "value"} == settled
     assert {b.property_dcid for b in result} == set(drafted)
@@ -822,7 +822,7 @@ def test_a_single_member_slot_the_reply_leaves_unbound_binds_where_the_populatio
     shape = replace(_measure_shape(population, "count", members), slot_taxonomy=taxonomy)
     drafted = [_unbound(key.removeprefix("how:")) for key in taxonomy]
 
-    settled = _settle_sole_options(drafted, shape)
+    settled = settle_sole_options(drafted, shape)
 
     assert {b.property_dcid: b.value_dcids[0] for b in settled if b.kind == "value"} == bound
     assert all(b.evidence == "sole_option" for b in settled if b.kind == "value")
@@ -848,6 +848,6 @@ def test_an_unbinding_binds_no_value_it_released_again(released, bound):
         slot_taxonomy={"how:gender": ["Male"]},
     )
 
-    (settled,) = _with_forced_values([_unbound("gender")], shape, {"gender": released})
+    (settled,) = with_forced_values([_unbound("gender")], shape, {"gender": released})
 
     assert settled.value_dcids == bound

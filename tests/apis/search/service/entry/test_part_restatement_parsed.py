@@ -12,7 +12,7 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     SourceMention,
 )
-from dfo_apis.search.service.entry.parsed import _part_restatement
+from dfo_apis.search.service.entry.parsed import part_restatement
 from tests.apis.search.support._harness import offline_resolve
 
 pytestmark = pytest.mark.usefixtures(
@@ -25,7 +25,7 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _a_parsed_part(**overrides) -> ParsedPart:
-    """A part with values in every field copied by `_part_restatement`."""
+    """A part with values in every field copied by `part_restatement`."""
     fields = {
         "variable_text": "fertility rate",
         "entities": [ParsedEntity(text="Kenya", role_text="in")],
@@ -43,7 +43,7 @@ class TestTheOverrideEchoesTheLegsOwnInputs:
     def test_a_parsed_part_comes_back_equal_on_every_carried_field(self):
         """A stripped variable text leaves all other posted fields unchanged."""
         posted = _a_parsed_part()
-        restatement = _part_restatement(posted, variable_text="fertility rate")
+        restatement = part_restatement(posted, variable_text="fertility rate")
 
         assert restatement is not None
         assert restatement == posted
@@ -58,7 +58,7 @@ class TestTheOverrideEchoesTheLegsOwnInputs:
     def test_the_stripped_text_is_what_lands_in_the_echo(self):
         """The restatement echoes the stripped text passed to `resolve_variable`."""
         posted = _a_parsed_part(variable_text="fertility rate\n")
-        restatement = _part_restatement(posted, variable_text="fertility rate")
+        restatement = part_restatement(posted, variable_text="fertility rate")
 
         assert restatement is not None
         assert restatement.variable_text == "fertility rate"
@@ -69,11 +69,11 @@ class TestTheWhitespaceOnlyEdge:
         """Stripping whitespace-only text yields no restatement."""
         posted = ParsedPart(variable_text="   ")
 
-        assert _part_restatement(posted, variable_text="") is None
+        assert part_restatement(posted, variable_text="") is None
 
     def test_the_same_part_still_echoes_when_its_text_is_real(self):
         """A non-empty text yields a restatement."""
-        restatement = _part_restatement(
+        restatement = part_restatement(
             ParsedPart(variable_text="population"), variable_text="population"
         )
         assert restatement is not None

@@ -39,7 +39,7 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.render.parts.no_data import UnlistedPopulation
 from dfo_apis.search.resolve.parts import conjoin
 from dfo_apis.search.resolve.parts.conjoin import BINDING_FOLDED, assemble_region, combine_regions
-from dfo_apis.search.resolve.parts.enrichment import _reconcile_after_collapse, _stream_slot_options
+from dfo_apis.search.resolve.parts.enrichment import reconcile_after_collapse, stream_slot_options
 from dfo_apis.search.resolve.parts.same_shape import collapse_same_shape
 from dfo_apis.search.resolve.records.envelope import now_ms
 from dfo_apis.search.resolve.records.events import SlotOptionsEvent
@@ -110,13 +110,13 @@ def test_the_envelope_total_covers_building_the_parts(monkeypatch, assemble):
     assembly."""
     clock = [0]
     monkeypatch.setattr(conjoin, "now_ms", lambda: clock[0])
-    build_part = conjoin._build_part
+    build_part = conjoin.build_part
 
     def slow_build_part(*args, **kwargs):
         clock[0] += 250
         return build_part(*args, **kwargs)
 
-    monkeypatch.setattr(conjoin, "_build_part", slow_build_part)
+    monkeypatch.setattr(conjoin, "build_part", slow_build_part)
     region = region_result(_spec(PERSON_SHAPE, "any"), "population")
     kwargs = _assemble_kwargs(region, start_ms=0)
 
@@ -783,7 +783,7 @@ def test_reconcile_after_collapse_relaunches_merged_region_against_its_own_spec_
         assert spec_b.spec_id not in effective_spec_ids
         assert spec_c.spec_id in effective_spec_ids
 
-        streaming_regions, stale_tasks = _reconcile_after_collapse([r_a, r_b, r_c], effective)
+        streaming_regions, stale_tasks = reconcile_after_collapse([r_a, r_b, r_c], effective)
 
         assert set(stale_tasks) == {task_a, task_b}
         await asyncio.gather(*(cancel_and_await(t) for t in stale_tasks), return_exceptions=True)
@@ -843,7 +843,7 @@ def test_stream_slot_options_never_yields_event_for_a_spec_id_absent_from_respon
             engine_build="test",
             max_candidates=10,
         )
-        streaming_regions, stale_tasks = _reconcile_after_collapse([r_a, r_b], effective)
+        streaming_regions, stale_tasks = reconcile_after_collapse([r_a, r_b], effective)
         await asyncio.gather(*(cancel_and_await(t) for t in stale_tasks), return_exceptions=True)
 
         response_spec_ids = {part.spec.spec_id for part in response.parts}
@@ -851,7 +851,7 @@ def test_stream_slot_options_never_yields_event_for_a_spec_id_absent_from_respon
         warnings_out: list[Warning] = []
         events = [
             ev
-            async for ev in _stream_slot_options(
+            async for ev in stream_slot_options(
                 streaming_regions,
                 deadline=time.monotonic() + 5,
                 warnings_out=warnings_out,
@@ -935,7 +935,7 @@ def test_window_refusal_keeps_original_enrichment_tasks_joinable_to_visible_part
             engine_build="test",
             max_candidates=10,
         )
-        streaming_regions, stale_tasks = _reconcile_after_collapse([r_a, r_b], effective)
+        streaming_regions, stale_tasks = reconcile_after_collapse([r_a, r_b], effective)
 
         assert effective == [r_a, r_b]
         assert streaming_regions == [r_a, r_b]
@@ -950,7 +950,7 @@ def test_window_refusal_keeps_original_enrichment_tasks_joinable_to_visible_part
         warnings_out: list[Warning] = []
         events = [
             event
-            async for event in _stream_slot_options(
+            async for event in stream_slot_options(
                 streaming_regions,
                 deadline=time.monotonic() + 5,
                 warnings_out=warnings_out,
@@ -1088,9 +1088,9 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
         late: list = []
         # The merged preview's task is request-owned (`composite_answer.IdentityPreview`).
         async with scoped_concurrency():
-            streaming, stale = _reconcile_after_collapse(regions, effective)
+            streaming, stale = reconcile_after_collapse(regions, effective)
             await asyncio.gather(*(cancel_and_await(t) for t in stale), return_exceptions=True)
-            async for _event in _stream_slot_options(
+            async for _event in stream_slot_options(
                 streaming,
                 deadline=time.monotonic() + 5,
                 warnings_out=[],

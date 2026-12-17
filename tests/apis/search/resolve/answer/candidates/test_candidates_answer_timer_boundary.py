@@ -28,7 +28,7 @@ def test_answer_step_excludes_prepare_candidate_context_time(monkeypatch):
     def _fake_now_ms() -> int:
         return clock[0]
 
-    real_prepare = candidate_grounding_module._prepare_candidate_context
+    real_prepare = candidate_grounding_module.prepare_candidate_context
 
     def _prepare_and_advance_clock(state, candidate_triples):
         result = real_prepare(state, candidate_triples)
@@ -38,7 +38,7 @@ def test_answer_step_excludes_prepare_candidate_context_time(monkeypatch):
     monkeypatch.setattr(candidate_grounding_module, "now_ms", _fake_now_ms)
     monkeypatch.setattr(candidate_collapse_module, "now_ms", _fake_now_ms)
     monkeypatch.setattr(
-        candidate_grounding_module, "_prepare_candidate_context", _prepare_and_advance_clock
+        candidate_grounding_module, "prepare_candidate_context", _prepare_and_advance_clock
     )
 
     result = run()

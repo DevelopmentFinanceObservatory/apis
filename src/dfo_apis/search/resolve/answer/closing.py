@@ -24,7 +24,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 )
 
 if TYPE_CHECKING:
-    from dfo_apis.search.resolve.answer.candidates.build.alternates import _Candidate
+    from dfo_apis.search.resolve.answer.candidates.build.alternates import Candidate
 
 
 logger = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ def component_reads(state: ResolveState) -> ComponentReads:
     )
 
 
-def _drop_related_read(state: ResolveState) -> None:
+def drop_related_read(state: ResolveState) -> None:
     """Cancel the related-measures read started for the answer (`ResolveState.related_read`),
     whose result nothing will state."""
     if state.related_read is not None:
@@ -57,7 +57,7 @@ def failed_closed(
     state: ResolveState,
     mark: AnswerMark,
     *,
-    candidate: _Candidate | None = None,
+    candidate: Candidate | None = None,
     refusal: FacetNotAvailableError | FacetBindingUnsupportedError | None = None,
 ) -> RegionResult:
     """The refusal of an answer that cannot stand, describing `candidate` where the
@@ -70,7 +70,7 @@ def failed_closed(
     candidates are (`ResolveState.mark_answer`), and the related-measures read started for
     it is cancelled."""
     state.restore(mark)
-    _drop_related_read(state)
+    drop_related_read(state)
     if refusal is not None:
         return national_currency_refusal(state, refusal, candidate=candidate)
     return state.no_data("facet_not_available", candidate=candidate, llm_usage=state.var_usage)
@@ -95,8 +95,8 @@ async def finished_scope(
     composite's population, and the caller answers `failed_closed` in its place. Only a
     returned decision keeps `minted` on the state (`ResolveState.minted`).
 
-    Each producer of a definite answer, `_assemble_definite_answer` and
-    `candidate_collapse._assemble_definite`, calls it once, before its related read is
+    Each producer of a definite answer, `assemble_definite_answer` and
+    `candidate_collapse.assemble_definite`, calls it once, before its related read is
     awaited or any of its trailing tasks launch, and includes the decision it returns on the
     result (`RegionResult.scope_decision`)."""
     minted_as_spec = minted is not None and minted.mint.spec_id == spec.spec_id

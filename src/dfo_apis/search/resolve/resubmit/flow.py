@@ -1,6 +1,6 @@
 """Entry point for standard identity resubmission.
 
-Reject pinned `StatVar` identities, then delegate to `_resolve_standard_promote`,
+Reject pinned `StatVar` identities, then delegate to `resolve_standard_promote`,
 which elects the identity's members and rebuilds the shape from their arcs.
 """
 
@@ -23,7 +23,7 @@ from dfo_apis.search.resolve.facets.un_system import with_un_unavailable_warning
 from dfo_apis.search.resolve.grounding.resubmit_request import pinned_provenance_scope
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.records.result import RegionResult
-from dfo_apis.search.resolve.resubmit.promote import _resolve_standard_promote
+from dfo_apis.search.resolve.resubmit.promote import resolve_standard_promote
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
@@ -111,7 +111,7 @@ def resolve_spec_resubmit(
     Datasets mint reads them. A unit have that empties every place the read resolved raises
     `facet_not_available` (422) (`resubmit_request.emptied_unit_refusal`).
     `full_read_deadline` bounds a member walk's full read of a deep-root family and every
-    phase after it (`_resolve_standard_promote`).
+    phase after it (`resolve_standard_promote`).
 
     A role `inp.populations` lists is read as the open role the caller posted, within the
     population's members (`identity_edit.open_within`): the identity the promote reads opens
@@ -127,7 +127,7 @@ def resolve_spec_resubmit(
     the un-enriched baseline. The result is `degraded` when the promote swallowed a read
     (`degraded_reads`). Its members are elected under the identity's window, and its
     preview reads rows in `options.preview_years` alone, where set
-    (`fetch._build_observations`).
+    (`fetch.build_observations`).
 
     Where `inp.composite` names the composite `inp.identity` is the table identity of, the
     Spec is minted as that composite (`composite_mint`), under its spec_id, its warnings
@@ -162,7 +162,7 @@ def resolve_spec_resubmit(
             recording_un_blocked_places() as un_blocked,
             pinned_provenance_scope(inp.identity.facets, code_index=get_index()),
         ):
-            result = _resolve_standard_promote(
+            result = resolve_standard_promote(
                 inp,
                 graph,
                 sdmx=sdmx,

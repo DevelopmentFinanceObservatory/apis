@@ -6,7 +6,7 @@ The answer phase decides it once the answer's identity is known
 answer the binders settle as a composite reads no preview of the one table it resolved.
 The finished answer is checked against the decision once (`closing.finished_scope`),
 and the definite result includes the decision that check returns
-(`RegionResult.scope_decision`), which `pipeline_phases._with_scope_choices` states. A finished
+(`RegionResult.scope_decision`), which `pipeline_phases.with_scope_choices` states. A finished
 answer no decision states is decided again from its Spec, which chooses nothing and fails
 closed where it disagrees with the Spec (`decide_after_read`)."""
 
@@ -453,7 +453,7 @@ def build_part_scope(
     identity `spec_id` names (`answer_scope`), so each such entry has its `dropped_entries`
     row. A choice stating no scope (`ProviderChoice.states_scope` false) has no axis record,
     so no stated entry attaches to it (`ScopeState.attached`)."""
-    withheld = () if choice.withheld is None else (_withheld_warning(spec_id, choice.withheld),)
+    withheld = () if choice.withheld is None else (withheld_warning(spec_id, choice.withheld),)
     if not choice.states_scope:
         return ScopeDecision(
             spec_id=spec_id, facts=facts, scope=None, composite=False, warnings=withheld
@@ -560,10 +560,10 @@ def bilateral_withheld_warning(
     params name why: the reason `provider.bilateral_default_withheld` gives. None
     otherwise."""
     withheld = bilateral_default_withheld(identity, selection, facts)
-    return None if withheld is None else _withheld_warning(spec_id, withheld)
+    return None if withheld is None else withheld_warning(spec_id, withheld)
 
 
-def _withheld_warning(spec_id: str, withheld: Withheld) -> Warning:
+def withheld_warning(spec_id: str, withheld: Withheld) -> Warning:
     """The `bilateral_reading_unavailable` warning for the reading `spec_id`, its params
     naming why the bilateral default is `withheld` (`Withheld.params`)."""
     return Warning(
@@ -583,7 +583,7 @@ def _withheld_reason(withheld: Withheld) -> str:
     return _WITHHELD_REASONS[withheld.why].format(slot=withheld.slot)
 
 
-_NOT_OFFERED_WHYS: Mapping[NotOfferedWhy, str] = {
+NOT_OFFERED_WHYS: Mapping[NotOfferedWhy, str] = {
     "all_providers": "the imputed multilateral line is never added to a total naming no donor",
     "basis": "the imputed multilateral line is not published on the answer's measure basis",
     "composite_not_servable": "the combined series cannot serve what the answer binds",
@@ -719,7 +719,7 @@ def _stated_warning(
         params["why"] = why
     partial = stated is not None and stated.availability.status == "partial"
     cause = "option_partial" if dropped.cause == "option_not_covered" and partial else dropped.cause
-    reason = _NOT_OFFERED_WHYS[why] if why is not None else _CAUSES[cause]
+    reason = NOT_OFFERED_WHYS[why] if why is not None else _CAUSES[cause]
     asked = f"{_option_words(entry.option_id, stated)} on the {entry.axis.replace('_', ' ')} axis"
     lead = (
         f"The question asks for {asked}, which this answer cannot count"

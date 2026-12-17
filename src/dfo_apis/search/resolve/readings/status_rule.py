@@ -33,11 +33,11 @@ open (`OpenAxes`).
    asks for or a code it names is inadmissible before bind, so it is never on the menu. A
    reading on another denominator than the one bind reads in the question stays on the
    menu, since the denominator is judged on the bind output, and the alternate guard drops
-   it from the menu before this rule reads it (`alternate_plans._plan_status`). The
+   it from the menu before this rule reads it (`alternate_plans.admissible_status_plan`). The
    guard reads the same open axes as this rule (`alternate_guard.QueryPins.open_axes`): it
    refuses a reading for a difference on an axis only when that axis is closed.
 5. Scores do not set any status. A retrieval score orders the menu and reaches confidence only
-   (`grounding._grade_confidence`).
+   (`grounding.grade_confidence`).
 
 D(x) unknown is no evidence either way: such a reading is planned as though it had data,
 and the read of it that materialise makes decides. Only a confirmed absence removes a
@@ -45,7 +45,7 @@ reading.
 
 The rule reads one pass's menu, so every reading it weighs comes from the pool that pass
 elects over (`ShapeDraft.pool`): our candidates, or the UN System Data Commons' on the pass
-that runs when ours ends no data (`pipeline._fill_gap`).
+that runs when ours ends no data (`pipeline.fill_gap`).
 
 Pure module: the caller reads D and the nominations and passes them in.
 """
@@ -241,7 +241,7 @@ def plan_status(
 
     A reading with a confirmed absence (`MenuReading.has_data` false) does not take any part. R
     has every rival. The candidate budget applies to what the part offers
-    (`alternate_plans._plan_admission`). `base_unmatched` applies when the question
+    (`alternate_plans.plan_admission`). `base_unmatched` applies when the question
     states a base the quantity read matched to no listed denominator (rule 2)."""
     present = [reading for reading in menu if reading.has_data is not False]
     rivals: list[Alternative] = []

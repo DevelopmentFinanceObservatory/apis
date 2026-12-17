@@ -60,38 +60,38 @@ from dfo_apis.search.reading.matches.quantity import (
     stated_denominator,
 )
 from dfo_apis.search.resolve.answer.candidates.alternate_plans import (
-    _failed_optional_read,
-    _members_holding_bound_values,
-    _plan_admission,
+    failed_optional_read,
     logger,
+    members_holding_bound_values,
+    plan_admission,
     ready_alternate_plans,
 )
 from dfo_apis.search.resolve.answer.candidates.build.alternates import (
-    _Alternate,
-    _AlternatesRead,
-    _Candidate,
-    _materialise_alt_shapes,
+    Alternate,
+    AlternatesRead,
+    Candidate,
+    materialise_alt_shapes,
 )
 from dfo_apis.search.resolve.answer.candidates.build.nearest_real import (
     SuggestionRead,
-    _suggest_nearest_real,
+    suggest_nearest_real,
 )
-from dfo_apis.search.resolve.answer.candidates.build.options import _elected_sibling_warning
+from dfo_apis.search.resolve.answer.candidates.build.options import elected_sibling_warning
 from dfo_apis.search.resolve.answer.candidates.place_bindings import (
-    _install_shape,
-    _MaterialiseOutcome,
-    _not_admitted_places,
+    MaterialiseOutcome,
     _phase_facet_requests,
     _phase_place_bindings,
-    _place_contexts,
-    _sibling_shapes_of,
-    _too_many_places,
-    _unbind,
-    _walked_alternates,
+    install_shape,
+    not_admitted_places,
+    place_contexts,
+    sibling_shapes_of,
+    too_many_places,
+    unbind,
+    walked_alternates,
 )
 from dfo_apis.search.resolve.answer.phase_shared import (
-    _elected_flagged_match,
-    _role_incompatible_no_data,
+    elected_flagged_match,
+    role_incompatible_no_data,
 )
 from dfo_apis.search.resolve.answer.reading import (
     ElectedReads,
@@ -100,7 +100,7 @@ from dfo_apis.search.resolve.answer.reading import (
     ReadingDecision,
 )
 from dfo_apis.search.resolve.answer.refusals import (
-    _unsupported,
+    unsupported,
 )
 from dfo_apis.search.resolve.election.phase_election import (
     _phase_settle,
@@ -111,7 +111,7 @@ from dfo_apis.search.resolve.election.requirements import (
 )
 from dfo_apis.search.resolve.facets.filters import CurrencyHold, cluster_currency
 from dfo_apis.search.resolve.grounding.availability import (
-    _shape_group_key,
+    shape_group_key,
 )
 from dfo_apis.search.resolve.grounding.ground import (
     memoised_labels,
@@ -122,9 +122,9 @@ from dfo_apis.search.resolve.grounding.materialise_step import (
     interpret_materialised,
     run_materialise,
 )
-from dfo_apis.search.resolve.grounding.observations.dispatch import _attach_observations
-from dfo_apis.search.resolve.grounding.observations.entities import _observation_entities
-from dfo_apis.search.resolve.grounding.observations.fetch import _build_observations
+from dfo_apis.search.resolve.grounding.observations.dispatch import attach_observations
+from dfo_apis.search.resolve.grounding.observations.entities import observation_entities
+from dfo_apis.search.resolve.grounding.observations.fetch import build_observations
 from dfo_apis.search.resolve.grounding.related_read import cancel_related_reads
 from dfo_apis.search.resolve.grounding.state import (
     ResolveState,
@@ -153,7 +153,7 @@ from dfo_apis.search.resolve.places.place_roles import (
 from dfo_apis.search.resolve.readings.status_rule import (
     shares_role_class,
 )
-from dfo_apis.search.resolve.records.envelope import _emit_step, now_ms
+from dfo_apis.search.resolve.records.envelope import emit_step, now_ms
 from dfo_apis.search.resolve.records.result import (
     RegionResult,
 )
@@ -188,17 +188,17 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role
 
 @dataclass(frozen=True)
 class _ElectedRead:
-    """The elected shape's read (`_materialise_task`): the place context it was read in, its
+    """The elected shape's read (`start_materialise_task`): the place context it was read in, its
     outcome, and the provider reading elected before it (`reading.elect_reading`), None
     where the part's identity counts no total with a bilateral source."""
 
     place: PlaceContext
-    outcome: _MaterialiseOutcome
+    outcome: MaterialiseOutcome
     reading: ReadingDecision | None
     cluster_currency: str | None = None
 
 
-def _cluster_hold(
+def cluster_hold(
     state: ResolveState, shape: ShapeDraft, target: PlaceContext | UnsettledPlace
 ) -> CurrencyHold | None:
     """The facets selected by the elected read when its statistical variables form one twin cluster naming a
@@ -235,7 +235,7 @@ def _cluster_hold(
     return None if currency is None else CurrencyHold(currency, frozenset(cluster.members))
 
 
-def _materialise_task(state: ResolveState) -> asyncio.Task[_ElectedRead]:
+def start_materialise_task(state: ResolveState) -> asyncio.Task[_ElectedRead]:
     """Start materialising the elected shape over `state.bindings` off-thread
     (`_elected_read`), and return its read. A shape whose place sets are not decided
     settles them on this read. Any other shape is read in the context it was installed
@@ -276,12 +276,12 @@ def _elected_read(
     read the sets settle on includes its election, and the place it was read at stays as
     the request named it: a total the composite binds on an axis the part leaves out enters
     the read's entities alone (`reading.ReadBinding`). A twin cluster's currency has the
-    read's facets (`_cluster_hold`).
+    read's facets (`cluster_hold`).
     """
 
     def read(
         read_at: PlaceContext, facet_batch: FacetBatch | None, read_binding: ReadBinding
-    ) -> _MaterialiseOutcome:
+    ) -> MaterialiseOutcome:
         return run_materialise(
             shape,
             with_where(bindings, read_at),
@@ -310,7 +310,7 @@ def _elected_read(
         ),
         read=read,
     )
-    hold = _cluster_hold(state, shape, target)
+    hold = cluster_hold(state, shape, target)
     with unit_held_reads(hold):
         place, outcome = settle_sets(target, reads)
     return _ElectedRead(
@@ -323,30 +323,30 @@ def _elected_read(
 
 class _RelaxedPartRefused(Exception):
     """No table serves the part under the bindings an unbinding leaves. `result` is its
-    refusal (`phase_election._settle_served_dataset`)."""
+    refusal (`phase_election.settle_served_dataset`)."""
 
     def __init__(self, result: RegionResult) -> None:
         super().__init__(result.no_data_reason)
         self.result = result
 
 
-async def _run_materialise_task(state: ResolveState) -> _MaterialiseOutcome:
+async def run_materialise_task(state: ResolveState) -> MaterialiseOutcome:
     """Run materialisation off-thread and time it, and install the place context the
-    elected shape's place sets settle to (`_materialise_task`). Bound values that together
+    elected shape's place sets settle to (`start_materialise_task`). Bound values that together
     match no member lose a minimal set and the shape is resolved again
     (`unrealisable.unbind_unrealisable`) until its bindings can be read, over a presence
-    read that covers what the resolve under the new bindings reads (`_cover_unbound`).
+    read that covers what the resolve under the new bindings reads (`cover_unbound`).
 
     Raises `PlaceSetTooLargeError` when the places the sets settle to exceed the bound on
     the places a Spec binds, and `_RelaxedPartRefused` when no table serves the part under
-    the bindings an unbinding leaves (`_unbind`)."""
+    the bindings an unbinding leaves (`unbind`)."""
     t0 = now_ms()
-    materialise_task = _materialise_task(state)
+    materialise_task = start_materialise_task(state)
     try:
         elected = await materialise_task
         place, mat_result = elected.place, elected.outcome
         while isinstance(mat_result, BoundValuesUnrealisable):
-            refused = await _unbind(
+            refused = await unbind(
                 state,
                 mat_result,
                 entity_role_keys(
@@ -355,12 +355,12 @@ async def _run_materialise_task(state: ResolveState) -> _MaterialiseOutcome:
             )
             if refused is not None:
                 raise _RelaxedPartRefused(refused)
-            await _cover_unbound(state)
-            materialise_task = _materialise_task(state)
+            await cover_unbound(state)
+            materialise_task = start_materialise_task(state)
             elected = await materialise_task
             place, mat_result = elected.place, elected.outcome
         if place != state.place:
-            _install_shape(
+            install_shape(
                 state,
                 state.shape_draft,
                 state.bindings,
@@ -377,7 +377,7 @@ async def _run_materialise_task(state: ResolveState) -> _MaterialiseOutcome:
             materialise_task.cancel()
             await asyncio.gather(materialise_task, return_exceptions=True)
     state.timing["materialise"] = now_ms() - t0
-    await _emit_step(
+    await emit_step(
         state.emit,
         state.variable_index,
         "materialise",
@@ -386,7 +386,7 @@ async def _run_materialise_task(state: ResolveState) -> _MaterialiseOutcome:
     return mat_result
 
 
-async def _cover_unbound(state: ResolveState) -> None:
+async def cover_unbound(state: ResolveState) -> None:
     """Top `state.default_presence` up, off-thread, with the scopes the elected shape's
     resolve under `state.bindings` reads and the read made under its earlier bindings lacks
     (`presence_covering`). Unbinding can widen the served members of a catalogue-family shape past the ones
@@ -411,20 +411,20 @@ async def _cover_unbound(state: ResolveState) -> None:
 
 async def _reelect_zero_observation_sibling(
     state: ResolveState, mat_result: Materialised
-) -> _MaterialiseOutcome:
+) -> MaterialiseOutcome:
     """Status rule 1's stand-ins (`state.reelection_siblings`) when the elected shape has no
     observations at its places (``has_data=False``, ``available_at_place=False``): its
     equivalent readings, then its measurement-qualifier siblings.
 
-    Each stand-in's members are settled first by the mint's walk (`_walked_alternates`), so
+    Each stand-in's members are settled first by the mint's walk (`walked_alternates`), so
     one that answers lists the members its resubmit serves, and
-    ``_materialise_alt_shapes`` then prewarms facets and resolves them. Each settles independently
-    place sets on its read, for the shape the election returned (`_place_contexts`,
+    ``materialise_alt_shapes`` then prewarms facets and resolves them. Each settles independently
+    place sets on its read, for the shape the election returned (`place_contexts`,
     `place_context.settle_sets`), or takes the default scopes of its statistical variables when it is
     subject-only and the query names no place. The elected shape's presence read covers
     the scopes of the stand-ins' recalled members (`_phase_place_bindings`), so a read is
     made here only for a stand-in whose walk replaced its members, or for the members a mint
-    serves (`_group_stat_vars`) of one narrowed from catalogue-family members past its
+    serves (`group_stat_vars`) of one narrowed from catalogue-family members past its
     recalled ones. Stand-ins with separate probe places are read concurrently, so their
     facet reads take one serial step between them.
 
@@ -433,7 +433,7 @@ async def _reelect_zero_observation_sibling(
     stands in: one with data answers, and several are offered as candidates without the
     elected shape, kept as `state.sibling_candidates`, which candidate admission takes in
     place of materialising them (`admit_alternates`). An answering stand-in is elected
-    afresh in place of the elected shape (`_replayed_election`). A fork of the part at
+    afresh in place of the elected shape (`replayed_election`). A fork of the part at
     election entry elects it from the same reply and runs the election's phases and read,
     and the part adopts the fork (`ResolveState.adopt`), so it states what a question
     electing the stand-in states, and warns `elected_shape_no_data` after its place
@@ -444,7 +444,7 @@ async def _reelect_zero_observation_sibling(
     the shapes this request read empty (`ResolveState.read_empty`) as confirmed absences:
     the elected shape, and each stand-in whose probe read completed without data. A
     stand-in the probe did not read, or whose probe lost or cut a read, confirms no
-    absence (`_read_empty`).
+    absence (`read_empty`).
     Its `elected` starts as the stand-in's draft label and becomes the shape label of the
     Spec built for the stand-in, on the definite path and among candidates alike
     (`ResolveState.state_reelected_reading`). A part refused before any such Spec is built
@@ -453,10 +453,10 @@ async def _reelect_zero_observation_sibling(
     (`interpret_materialised`). Blocked or empty probes leave the result and the place
     context unchanged.
     """
-    _sibling_shapes = _sibling_shapes_of(state)
+    _sibling_shapes = sibling_shapes_of(state)
     # A sibling's members are settled before its places, presence and context, which belong
     # to the shape it is answered through.
-    _walked = await _walked_alternates(state, _sibling_shapes, elected_has_data=False)
+    _walked = await walked_alternates(state, _sibling_shapes, elected_has_data=False)
     # A qualifier sibling stands in only as a reading of the elected shape's role class, as
     # its walk elects it. An equivalent reading of the five-tuple stands in whatever its
     # role class.
@@ -466,14 +466,14 @@ async def _reelect_zero_observation_sibling(
         for i, walked in _walked.items()
         if i in equivalents or shares_role_class(state.shape_draft, walked.shape)
     }
-    places = await _place_contexts(
+    places = await place_contexts(
         state,
         [(walked.shape, walked.alternate.bindings, walked.roles) for walked in _walked.values()],
         group=[],
     )
     # Siblings sharing probe places share one materialise call, so its facet prewarm covers
     # them in one read, and the calls of separate probe places run side by side.
-    by_scope: dict[tuple[str, ...] | None, list[tuple[int, _Alternate, UnsettledPlace]]] = {}
+    by_scope: dict[tuple[str, ...] | None, list[tuple[int, Alternate, UnsettledPlace]]] = {}
     for (i, walked), place in zip(_walked.items(), places, strict=True):
         try:
             # Grouping decides nothing. The stand-in's reading consults these scopes again.
@@ -483,15 +483,15 @@ async def _reelect_zero_observation_sibling(
             # A sibling that cannot bind its places is not probed or offered.
             continue
         by_scope.setdefault(scope, []).append((i, walked.alternate, place))
-    facet_reads = _FacetReads(state.graph)
+    facet_reads = FacetReads(state.graph)
     # The probes read facets with the date need the elected shape's read has
-    # (`_materialise_task`), so a stand-in's replayed election is served what its probe read
-    # (`_FacetReads`). Each task takes the block's context as it is created.
+    # (`start_materialise_task`), so a stand-in's replayed election is served what its probe read
+    # (`FacetReads`). Each task takes the block's context as it is created.
     with force_full_facets(state.include_observations or state.stream_observations):
         probes = [
             asyncio.ensure_future(
                 asyncio.to_thread(
-                    _materialise_alt_shapes,
+                    materialise_alt_shapes,
                     [alternate for _, alternate, _ in members],
                     places=[place for _, _, place in members],
                     presence=state.default_presence,
@@ -508,7 +508,7 @@ async def _reelect_zero_observation_sibling(
             )
             for members in by_scope.values()
         ]
-    _scope_results: list[_AlternatesRead] = await asyncio.gather(*probes)
+    _scope_results: list[AlternatesRead] = await asyncio.gather(*probes)
     # Each stand-in's reading, its record, by menu index.
     readings = dict(
         sorted(
@@ -519,15 +519,15 @@ async def _reelect_zero_observation_sibling(
     )
     # The role-class election can replace a sibling's shape, so its group key, which the
     # election leaves unchanged, maps a result back to its menu index.
-    _index_by_group = {_shape_group_key(_walked[i].shape): i for i in _walked}
+    _index_by_group = {shape_group_key(_walked[i].shape): i for i in _walked}
     # An over-cap sibling is unevaluated. Keep the elected no-observations result rather
     # than treating that sibling as disproven or surfacing a cap refusal. It stands whatever
     # the stand-ins read.
     if any(_scope_read.blocking is not None for _scope_read in _scope_results):
-        _carry_readings(readings, compared=())
+        carry_readings(readings, compared=())
         return mat_result
     _with_data = {
-        _index_by_group[_shape_group_key(cand.shape)]: cand
+        _index_by_group[shape_group_key(cand.shape)]: cand
         for _scope_read in _scope_results
         for cand in _scope_read.candidates
     }
@@ -535,7 +535,7 @@ async def _reelect_zero_observation_sibling(
     # equivalents ahead of it, which showed none, decided the choice with it. Failing one, a
     # lone qualifier sibling with data answers, and several are offered; either outcome
     # compared every stand-in, as does keeping the elected result when none has data.
-    _winner: _Candidate | None = None
+    _winner: Candidate | None = None
     compared: list[int] = []
     for i in readings:
         if i in equivalents:
@@ -546,17 +546,17 @@ async def _reelect_zero_observation_sibling(
         compared = list(readings)
         if len(_with_data) == 1:
             [_winner] = _with_data.values()
-    _carry_readings(readings, compared=compared)
+    carry_readings(readings, compared=compared)
     if not _with_data:
         return mat_result
     if _winner is not None:
         no_data_label = state.shape_draft.label
-        index = _index_by_group[_shape_group_key(_winner.shape)]
-        replayed = await _replayed_election(
+        index = _index_by_group[shape_group_key(_winner.shape)]
+        replayed = await replayed_election(
             state,
             index,
             facet_reads=facet_reads.served(),
-            read_empty=_read_empty(state, readings, with_data=_with_data.keys()),
+            read_empty=read_empty(state, readings, with_data=_with_data.keys()),
         )
         if isinstance(replayed, _ReplayLostRead):
             return mat_result
@@ -572,17 +572,17 @@ async def _reelect_zero_observation_sibling(
             )
             return mat_result
         state.adopt(replayed)
-        state.reelection_warning = _elected_sibling_warning(
+        state.reelection_warning = elected_sibling_warning(
             no_data=[no_data_label], elected=[state.shape_draft.label]
         )
         state.warnings.append(state.reelection_warning)
-        assert state.mat_result is not None  # `_replayed_election` returns a fork that read
+        assert state.mat_result is not None  # `replayed_election` returns a fork that read
         return state.mat_result
     state.sibling_candidates = dict(sorted(_with_data.items()))
     return mat_result
 
 
-def _read_empty(
+def read_empty(
     state: ResolveState, readings: Mapping[int, DegradedReads], *, with_data: Iterable[int]
 ) -> frozenset[int]:
     """The menu indices this request read empty, for a stand-in's replayed election
@@ -603,7 +603,7 @@ def _read_empty(
 
 
 # The refusals a replayed election of a stand-in can raise that leave the elected shape's
-# no-data result standing (`_replayed_election`): a refusal of the whole request, a place
+# no-data result standing (`replayed_election`): a refusal of the whole request, a place
 # set the stand-in cannot read, and a relaxed part refused. A read the fork loses, past the
 # deadline among them, is a lost read (`degraded_reads.LOST_READ_ERRORS`).
 _REPLAY_REFUSALS: Final = (
@@ -615,7 +615,7 @@ _REPLAY_REFUSALS: Final = (
 )
 
 
-class _FacetReads:
+class FacetReads:
     """The part's graph, keeping the facets each `observation_facets_batch` read returns for
     each `StatVar`, place and date need, and passing every other call through. A view that
     `serves` answers a read of pairs all cached from its earlier reads, with no request, as the
@@ -643,14 +643,14 @@ class _FacetReads:
     def __getattr__(self, name: str) -> object:
         return getattr(self._graph, name)
 
-    def served(self) -> _FacetReads:
+    def served(self) -> FacetReads:
         """A view of the same graph and cached facets that serves cached reads."""
-        return _FacetReads(self._graph, held=self._held, lock=self._lock, serves=True)
+        return FacetReads(self._graph, held=self._held, lock=self._lock, serves=True)
 
     def observation_facets_batch(
         self, stat_vars: list[str], entities: list[str], *args: Any, **kwargs: Any
     ) -> dict[str, dict[str, list[Facet]]]:
-        """This `_FacetReads` view implements `EngineGraphClient.observation_facets_batch`.
+        """This `FacetReads` view implements `EngineGraphClient.observation_facets_batch`.
         Serve cached facets only when the view serves and every pair is cached.
         Otherwise read through the graph, cache the returned facets, and return them.
         Cache keys include whether the graph read needs dates, including when a block forces
@@ -674,16 +674,16 @@ class _FacetReads:
 @dataclass(frozen=True)
 class _ReplayLostRead:
     """A replayed election that lost a read (`degraded_reads.LOST_READ_ERRORS`), noted as a
-    lost read where it was caught (`_replayed_election`, `_failed_optional_read`)."""
+    lost read where it was caught (`replayed_election`, `failed_optional_read`)."""
 
     error: str
 
 
-async def _replayed_election(
+async def replayed_election(
     state: ResolveState,
     index: int,
     *,
-    facet_reads: _FacetReads | None = None,
+    facet_reads: FacetReads | None = None,
     read_empty: frozenset[int] | None = None,
 ) -> ResolveState | str | _ReplayLostRead:
     """The part electing the stand-in at capped-shape `index` in place of the elected
@@ -696,7 +696,7 @@ async def _replayed_election(
     settled on another index, the read has no data, or the fork raised. Any error the fork raises
     leaves the elected shape's no-data result standing. A refusal a replay expects
     (`_REPLAY_REFUSALS`) notes nothing. Any other error is recorded as a failed optional reading
-    (`_failed_optional_read`). A read the fork loses, a graph read the probe did not make failing or
+    (`failed_optional_read`). A read the fork loses, a graph read the probe did not make failing or
     a deadline crossed inside the fork, is noted and returns `_ReplayLostRead`, so no cache stores
     the no-data answer a later request may answer with the stand-in's data.
 
@@ -717,18 +717,18 @@ async def _replayed_election(
     no house policy's move. This is the same grounding `bind.ground_bind_output` gives a
     reply electing it, which is what the replay harness takes as a fresh election of it.
 
-    `_replayed_phases` temporarily swaps in `facet_reads` only for
-    `_run_materialise_task`, then restores `fork.graph` in a `finally` block. Other reads
+    `replayed_phases` temporarily swaps in `facet_reads` only for
+    `run_materialise_task`, then restores `fork.graph` in a `finally` block. Other reads
     use the fork's graph.
 
     The fork elects `index` outright (`ResolveState.replayed_index`,
-    `phase_election._elected_index`), with no menu rank tie-break. The probe chose the
+    `phase_election.elected_index`), with no menu rank tie-break. The probe chose the
     stand-in on its read, and the rank would send the fork to the first shape stating
     the same reading, which the probe read empty or never read.
 
     `read_empty` has the menu indices this request read empty (`ResolveState.read_empty`),
     the elected index alone by default, which the fork's status rule takes as confirmed
-    absences (`_plan_status`)."""
+    absences (`admissible_status_plan`)."""
     snapshot = state.pre_election
     assert snapshot is not None  # `_phase_settle` takes it before any read
     fork = snapshot.fork()
@@ -742,13 +742,13 @@ async def _replayed_election(
     try:
         with recording_degraded_reads(into=record):
             try:
-                refused: str | _ReplayLostRead | None = await _replayed_phases(
+                refused: str | _ReplayLostRead | None = await replayed_phases(
                     fork, index, facet_reads=facet_reads
                 )
             except Exception as exc:
                 refused = f"raises {type(exc).__name__}"
                 if not isinstance(exc, _REPLAY_REFUSALS) or isinstance(exc, LOST_READ_ERRORS):
-                    lost = _failed_optional_read(
+                    lost = failed_optional_read(
                         exc,
                         read="stand-in replayed election",
                         failure=f"part {state.variable_index}: the replayed election of the "
@@ -767,10 +767,10 @@ async def _replayed_election(
             _cancel_fork_reads(fork, state, held_listings=held_listings)
 
 
-async def _replayed_phases(
-    fork: ResolveState, index: int, *, facet_reads: _FacetReads | None
+async def replayed_phases(
+    fork: ResolveState, index: int, *, facet_reads: FacetReads | None
 ) -> str | None:
-    """Run `fork`'s election of `index` (`_replayed_election`) and return why it does not
+    """Run `fork`'s election of `index` (`replayed_election`) and return why it does not
     answer, or `None` when its read has data. Only the materialise read goes through
     `facet_reads`, and the fork's graph is back in place when this returns."""
     await elect_reply(fork, index)
@@ -783,7 +783,7 @@ async def _replayed_phases(
     if facet_reads is not None:
         fork.graph = cast(EngineGraphClient, facet_reads)
     try:
-        outcome = await _run_materialise_task(fork)
+        outcome = await run_materialise_task(fork)
     finally:
         fork.graph = graph
     if not isinstance(outcome, Materialised) or not outcome.has_data:
@@ -822,7 +822,7 @@ def _cancel_fork_reads(
     listings.on_alternates_pool = held_listings.on_alternates_pool
 
 
-def _carry_readings(readings: Mapping[int, DegradedReads], *, compared: Iterable[int]) -> None:
+def carry_readings(readings: Mapping[int, DegradedReads], *, compared: Iterable[int]) -> None:
     """Include each stand-in reading's record into the part's (`degraded_reads.carry`): every
     lost read, and the scopes consulted by the readings at `compared`, those the outcome's
     rule compared. A reading the rule never reached did not shape the final reply."""
@@ -836,15 +836,15 @@ async def _phase_materialise(state: ResolveState) -> RegionResult | None:
     rule 1's stand-ins when it has no observations at its places
     (`_reelect_zero_observation_sibling`), and apply per-capita denominator precedence. A part whose
     model declined every admissible reading refuses with the one it named instead, before
-    any read (`_declined_refusal`)."""
+    any read (`declined_refusal`)."""
     if state.declined is not None:
-        return await _declined_refusal(state)
+        return await declined_refusal(state)
     try:
-        mat_result = await _run_materialise_task(state)
+        mat_result = await run_materialise_task(state)
     except PlaceSetTooLargeError as exc:
-        return _too_many_places(state, exc)
+        return too_many_places(state, exc)
     except PlaceSetNotAdmittedError as exc:
-        return _not_admitted_places(state, exc)
+        return not_admitted_places(state, exc)
     except _RelaxedPartRefused as exc:
         return exc.result
 
@@ -868,7 +868,7 @@ async def _phase_materialise(state: ResolveState) -> RegionResult | None:
     )
     # A discovered scope exceeding its year limit is unsupported. Handle it before data checks.
     if isinstance(outcome, UnsupportedMaterialise):
-        return _unsupported(
+        return unsupported(
             state,
             outcome.code,
             pointer=outcome.pointer,
@@ -879,7 +879,7 @@ async def _phase_materialise(state: ResolveState) -> RegionResult | None:
     # Role-index declaration mismatches return bare no-data. Attach the elected identity
     # through the shared role-incompatible result to preserve it downstream.
     if isinstance(outcome, NoDataMaterialise) and outcome.reason == "role_incompatible":
-        return await _role_incompatible_no_data(state)
+        return await role_incompatible_no_data(state)
 
     # Read the answer over the context its result settles: every later probe and the preview
     # bind a discovered scope's members, on the axis the scope reports, including origin-only
@@ -914,7 +914,7 @@ async def _phase_materialise(state: ResolveState) -> RegionResult | None:
             await ready_alternate_plans(state)
         if _elected == "denominator_not_available" and any(
             serves_leg_quantity(state, state.capped_shapes[i])
-            for i in _plan_admission(state).alt_indices
+            for i in plan_admission(state).alt_indices
         ):
             # An alternate the fan-out admits serves the quantity, so the fan-out runs, and
             # the refusal waits for an outcome in which no reading that serves it survives
@@ -925,7 +925,7 @@ async def _phase_materialise(state: ResolveState) -> RegionResult | None:
             # The single-shape path attaches the flagged match after Spec assembly.
             state.force_single_shape_path = True
         elif _elected == "denominator_not_available":
-            return await _denominator_refusal(state, mat_result)
+            return await denominator_refusal(state, mat_result)
         else:
             return state.no_data(_elected, llm_usage=state.var_usage)
 
@@ -946,7 +946,7 @@ async def refuse_unserved_quantity(state: ResolveState) -> RegionResult | None:
     it (`serves_leg_quantity`). `None` when the gate deferred nothing."""
     if state.quantity_refusal is None:
         return None
-    return await _denominator_refusal(state, state.quantity_refusal)
+    return await denominator_refusal(state, state.quantity_refusal)
 
 
 def note_denominator_unverified(
@@ -1003,29 +1003,29 @@ def denominator_unverified_warning(
     return Warning(code=DENOMINATOR_UNVERIFIED, severity="warn", message=message, spec_id=spec_id)
 
 
-async def _declined_refusal(state: ResolveState) -> RegionResult:
+async def declined_refusal(state: ResolveState) -> RegionResult:
     """Refuse with the reading the bind model named as nearest when it declined every
     admissible one (`ResolveState.declined`), standing in as the elected shape with its
     bindings and places settled. A reading that fails the form the question names refuses
-    ``denominator_not_available`` (`_denominator_refusal`), and one that cannot bind a code
+    ``denominator_not_available`` (`denominator_refusal`), and one that cannot bind a code
     the question names refuses ``qualifier_not_bound``, naming the terms its flagged
     match's trace leaves unmet (`requirements.settle_answer`), those codes among them
     (election vetting records them). Either flags the reading, with its level reading as
     nearest_real, and states as open the axes the frame asks every member of that its
-    members declare a role on (`_declined_open_roles`), as its definite answer would."""
+    members declare a role on (`declined_open_roles`), as its definite answer would."""
     declined = state.declined
     assert declined is not None
     members, open_roles = _unread_answer_members(state)
     if declined.pinned_failure != "pinned_code":
-        return await _denominator_refusal(state, None, members=members, open_roles=open_roles)
-    flagged = await _elected_flagged_match(state, members=members, open_roles=open_roles)
+        return await denominator_refusal(state, None, members=members, open_roles=open_roles)
+    flagged = await elected_flagged_match(state, members=members, open_roles=open_roles)
     if isinstance(flagged, RegionResult):
         return flagged
     return state.no_data(
         "qualifier_not_bound",
         flagged_match=(flagged.spec,),
         matched=flagged.matched,
-        nearest_real=await _nearest_real_for(state, level=_level_relaxation(state)),
+        nearest_real=await nearest_real_for(state, level=_level_relaxation(state)),
         unbound_qualifiers=settle_answer(state, state.shape_draft, state.bindings),
         llm_usage=state.var_usage,
     )
@@ -1034,13 +1034,13 @@ async def _declined_refusal(state: ResolveState) -> RegionResult:
 async def refuse_unread_answer(state: ResolveState) -> RegionResult:
     """Refuse ``qualifier_not_bound`` on the elected answer, `state.shape_draft` read under
     `state.bindings`, when a read raised a refusal of the whole request before the answer
-    was served (`pipeline_phases._run_phases`). The elected answer leaves terms unmet, so the
+    was served (`pipeline_phases.run_phases`). The elected answer leaves terms unmet, so the
     part answers nothing on that indicator and the indicator refuses no request. The refusal
-    stands in for definite assembly's (`phase_answer._assemble_carve_outs`): it flags the
-    elected answer with its bindings and places settled, as `_declined_refusal` does, and
+    stands in for definite assembly's (`phase_answer.assemble_carve_outs`): it flags the
+    elected answer with its bindings and places settled, as `declined_refusal` does, and
     names the terms its trace leaves unmet (`requirements.settle_answer`)."""
     members, open_roles = _unread_answer_members(state)
-    flagged = await _elected_flagged_match(state, members=members, open_roles=open_roles)
+    flagged = await elected_flagged_match(state, members=members, open_roles=open_roles)
     if isinstance(flagged, RegionResult):
         return flagged
     return state.no_data(
@@ -1054,15 +1054,15 @@ async def refuse_unread_answer(state: ResolveState) -> RegionResult:
 
 def _unread_answer_members(state: ResolveState) -> tuple[list[str], tuple[RoleAxis, ...]]:
     """The members a flagged match of the elected answer names when no read served it: those
-    the settled bindings select, not the family (`_members_holding_bound_values`), with the
-    open axes they declare a role on (`_declined_open_roles`)."""
-    holding = _members_holding_bound_values(
+    the settled bindings select, not the family (`members_holding_bound_values`), with the
+    open axes they declare a role on (`declined_open_roles`)."""
+    holding = members_holding_bound_values(
         state.shape_draft, bound_values_from_bindings(state.bindings)
     )
-    return list(holding), _declined_open_roles(state, holding)
+    return list(holding), declined_open_roles(state, holding)
 
 
-def _declined_open_roles(state: ResolveState, members: Mapping[str, dict]) -> tuple[RoleAxis, ...]:
+def declined_open_roles(state: ResolveState, members: Mapping[str, dict]) -> tuple[RoleAxis, ...]:
     """The flow axes the frame asks every member of (`Frame.open_roles`) on which some of
     `members` (each with its arcs), else some member the declined shape stands for
     (`shape_population_arcs`), declares a role. No read settles them, so a recipient-only
@@ -1074,9 +1074,9 @@ def _declined_open_roles(state: ResolveState, members: Mapping[str, dict]) -> tu
     return tuple(axis for axis in state.frame.open_roles.value if axis in declared)
 
 
-async def _denominator_refusal(
+async def denominator_refusal(
     state: ResolveState,
-    mat_result: _MaterialiseOutcome | None,
+    mat_result: MaterialiseOutcome | None,
     *,
     members: Sequence[str] | None = None,
     open_roles: Collection[RoleAxis] = (),
@@ -1093,7 +1093,7 @@ async def _denominator_refusal(
     if isinstance(mat_result, (Materialised, NoDataDraft)):
         members = mat_result.sv_dcids
         open_roles = mat_result.open_axes
-    flagged = await _elected_flagged_match(state, members=members, open_roles=open_roles)
+    flagged = await elected_flagged_match(state, members=members, open_roles=open_roles)
     if isinstance(flagged, RegionResult):
         return flagged
     named = state.named_denominator
@@ -1102,7 +1102,7 @@ async def _denominator_refusal(
         "denominator_not_available",
         flagged_match=(flagged.spec,),
         matched=flagged.matched,
-        nearest_real=None if level is None else await _nearest_real_for(state, level=level),
+        nearest_real=None if level is None else await nearest_real_for(state, level=level),
         denominator=NoDataDenominator(
             asked=named.ref if named is not None else None,
             found=flagged.spec.resolved.shape.measurement_denominator,
@@ -1151,7 +1151,7 @@ def _constraint_properties(shape: ShapeDraft) -> frozenset[str]:
 
 @dataclass(frozen=True, slots=True)
 class _NearestRealProbe:
-    """What one nearest-real probe found (`_suggest_nearest_real`)."""
+    """What one nearest-real probe found (`suggest_nearest_real`)."""
 
     specs: list[NearestRealSpec]
     warnings: list[Warning]
@@ -1159,7 +1159,7 @@ class _NearestRealProbe:
     presence: ConsultedPresence | None
 
 
-async def _nearest_real_for(
+async def nearest_real_for(
     state: ResolveState, *, level: tuple[ShapeDraft, Relaxation] | None = None
 ) -> tuple[NearestRealSpec, ...] | None:
     """Probe one-binding relaxations, with a limit of 2 suggestions, or, with `level`, the
@@ -1207,7 +1207,7 @@ async def _nearest_real_for(
             state.warnings.append(warning)
     for index, result in previews.items():
         near_specs[index] = cast(
-            NearestRealSpec, _attach_observations(near_specs[index], result, state.warnings)
+            NearestRealSpec, attach_observations(near_specs[index], result, state.warnings)
         )
     return tuple(near_specs)
 
@@ -1215,10 +1215,10 @@ async def _nearest_real_for(
 async def _probe_nearest_real(
     state: ResolveState, *, level: tuple[ShapeDraft, Relaxation] | None
 ) -> _NearestRealProbe:
-    """`_nearest_real_for`'s probe: the relaxed specs, each reconfirmed against the graph,
+    """`nearest_real_for`'s probe: the relaxed specs, each reconfirmed against the graph,
     with their warnings and the reads that found them."""
     near_specs, near_warnings, near_reads, near_presence = await asyncio.to_thread(
-        _suggest_nearest_real,
+        suggest_nearest_real,
         graph=state.graph,
         sdmx=state.sdmx,
         shape_draft=state.shape_draft,
@@ -1269,7 +1269,7 @@ async def _suggestion_previews(
         if near_reads[near_spec.spec_id].composite:
             continue
         place = near_reads[near_spec.spec_id].place
-        obs_entities, obs_entities_warn = _observation_entities(
+        obs_entities, obs_entities_warn = observation_entities(
             state.shape_draft,
             destination_dcids=place.probe_places,
             destination_dcid=place.roles.obs_destination_dcid,
@@ -1300,7 +1300,7 @@ async def _read_preview(
 ) -> tuple[SpecObservations, Warning | None] | None:
     """`near_spec`'s observations at `obs_entities`, read under their fail-open budget
     (`fail_open_reads`, `fail_open_read_budget_s`), or `None` when the read is lost: the
-    suggestion stands without its preview. A preview `_build_observations` omits as
+    suggestion stands without its preview. A preview `build_observations` omits as
     `observations_timed_out` is lost the same way, with its warning. Its read crossed a
     deadline, so it is noted as a lost read, or as cut when the budget ran out first
     (`degraded_reads.scope_budget_ran_out`)."""
@@ -1311,7 +1311,7 @@ async def _read_preview(
         about={"spec_id": near_spec.spec_id, "entities": obs_entities},
     ):
         read = await asyncio.to_thread(
-            _build_observations,
+            build_observations,
             near_read.plan,
             [sv.ref.ref for sv in near_spec.resolved.members],
             obs_entities,

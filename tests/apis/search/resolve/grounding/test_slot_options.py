@@ -7,7 +7,7 @@ import pytest
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveRequest
 from dfo_apis.search.models.doors.response import DefinitePart
-from dfo_apis.search.resolve.grounding.ground import _ground_answer
+from dfo_apis.search.resolve.grounding.ground import ground_answer
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
 from tests.fixtures import FakeGraph
@@ -59,7 +59,7 @@ def test_no_taxonomy_yields_no_slot_options():
         slot_keys=(),
     )
     # slot_options is tuple index 7. inapplicable_slots and warnings follow at 8 and 9.
-    result = _ground_answer(
+    result = ground_answer(
         shape_draft,
         bindings=[],
         sv_dcids=["Count_Person"],

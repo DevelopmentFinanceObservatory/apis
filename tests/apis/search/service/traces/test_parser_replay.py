@@ -51,14 +51,14 @@ from dfo_apis.search.runtime.degraded_reads import DegradedReads
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError, LLMInfraError
 from dfo_apis.search.service.core import (
     ResolveRecord,
-    _log_resolve,
-    _resolve_pipeline_events,
-    _settle_replay_agreement,
+    log_resolve,
     resolve_line,
+    resolve_pipeline_events,
+    settle_replay_agreement,
 )
 from dfo_apis.search.service.entry import extraction_prep, raw_text
 from dfo_apis.search.service.surface import request_helpers
-from dfo_apis.search.service.surface.app import _event_source, _served_code, resolve
+from dfo_apis.search.service.surface.app import event_source, resolve, served_code
 from dfo_apis.search.service.traces.parser_replay import (
     ARM_MODELS,
     FLASH_LITE_MODEL,
@@ -148,7 +148,7 @@ def test_replay_headers_fail_closed_when_the_gate_is_disabled(monkeypatch: pytes
     with pytest.raises(EngineInputError) as error:
         parser_replay(_request(_headers()))
 
-    assert (error.value.status, _served_code(error.value)) == (403, "request_invalid")
+    assert (error.value.status, served_code(error.value)) == (403, "request_invalid")
 
 
 def test_replay_headers_fail_closed_outside_the_dev_service(monkeypatch: pytest.MonkeyPatch):
@@ -158,7 +158,7 @@ def test_replay_headers_fail_closed_outside_the_dev_service(monkeypatch: pytest.
     with pytest.raises(EngineInputError) as error:
         parser_replay(_request(_headers()))
 
-    assert (error.value.status, _served_code(error.value)) == (403, "request_invalid")
+    assert (error.value.status, served_code(error.value)) == (403, "request_invalid")
 
 
 @pytest.mark.parametrize("revision", [None, "dfo-dev-apis-00043-inherited"])
@@ -174,7 +174,7 @@ def test_replay_headers_fail_closed_outside_the_pinned_dev_revision(
     with pytest.raises(EngineInputError) as error:
         parser_replay(_request(_headers()))
 
-    assert (error.value.status, _served_code(error.value)) == (403, "request_invalid")
+    assert (error.value.status, served_code(error.value)) == (403, "request_invalid")
 
 
 @pytest.mark.parametrize("arm", ["flash-lite", "ministral", "mistral-small"])
@@ -207,7 +207,7 @@ def test_replay_rejects_an_invalid_option(monkeypatch: pytest.MonkeyPatch, heade
     with pytest.raises(EngineInputError) as error:
         parser_replay(_request(headers))
 
-    assert (error.value.status, _served_code(error.value)) == (422, "request_invalid")
+    assert (error.value.status, served_code(error.value)) == (422, "request_invalid")
 
 
 # -- The seam -------------------------------------------------------------------------------
@@ -358,7 +358,7 @@ def test_a_replay_requires_sse(monkeypatch: pytest.MonkeyPatch):
     with pytest.raises(EngineInputError) as error:
         asyncio.run(resolve(body, _request(_headers()), cast(Any, _deps())))
 
-    assert (error.value.status, _served_code(error.value)) == (422, "request_invalid")
+    assert (error.value.status, served_code(error.value)) == (422, "request_invalid")
 
 
 def test_a_reseeded_replay_client_keeps_the_request_holder_and_the_recorder():
@@ -638,10 +638,10 @@ def test_the_replay_record_reports_the_served_blanked_phase():
 
     record = _record()
 
-    async def run() -> extraction_prep._DoorRead:
+    async def run() -> extraction_prep.DoorRead:
         holder = SecondSamples()
         try:
-            return await raw_text._read_and_extract(
+            return await raw_text.read_and_extract(
                 _QUERY,
                 llm=holder.bind(_Reader()),
                 extract_llm=holder.bind(_gemini(record, _GeminiModels())),
@@ -702,7 +702,7 @@ def test_the_pipeline_records_a_replays_agreement_before_it_yields_done(
 
     async def run() -> bool | None:
         now = time.monotonic()
-        events = _resolve_pipeline_events(
+        events = resolve_pipeline_events(
             request,
             graph=cast(Any, None),
             resolver=cast(Any, None),
@@ -741,7 +741,7 @@ def test_a_replay_stops_waiting_for_its_agreement_a_grace_before_the_hard_cap():
         scope = SimpleNamespace(extraction_agreement=agreement)
         hard_deadline = time.monotonic() + grace + 0.1
         try:
-            await _settle_replay_agreement(cast(Any, scope), record, hard_deadline=hard_deadline)
+            await settle_replay_agreement(cast(Any, scope), record, hard_deadline=hard_deadline)
             return record.extraction_agreed, hard_deadline - time.monotonic()
         finally:
             agreement.task.cancel()
@@ -758,7 +758,7 @@ def test_a_replay_line_carries_the_replay_verdict_and_no_query_digest(search_set
     request = ResolveRequest.model_validate({"input": {"kind": "raw_text", "query": _QUERY}})
 
     with resolve_log_lines() as lines:
-        _log_resolve(
+        log_resolve(
             request,
             ResolveRecord(parser_replay=replay),
             caller=None,
@@ -792,7 +792,7 @@ def test_replay_sse_suppresses_the_terminal_error_but_logs_resolve(caplog):
         )
         return [
             frame
-            async for frame in _event_source(
+            async for frame in event_source(
                 failing_stream(), hard_deadline=time.monotonic() + 5, record=record, line=line
             )
         ]

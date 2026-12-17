@@ -255,7 +255,7 @@ def _unknown_memory_limit(monkeypatch: pytest.MonkeyPatch) -> None:
 def _offline_decision_model(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
     """Answer the house move's questions on the Gemini route (`house_moves.decide`) at
     0.1 each in every offline test: no split and no narrowing, so the move to the house
-    rule's dataset stands (`house_moves._move_verdict`). A test reading the answers
+    rule's dataset stands (`house_moves.move_verdict`). A test reading the answers
     patches `decide` itself; tests marked `live` ask the Decisions API."""
     if request.node.get_closest_marker("live"):
         return
@@ -309,7 +309,7 @@ class _PinnedDatetime(datetime):
 
 @pytest.fixture(autouse=True)
 def _pin_request_day(request: pytest.FixtureRequest) -> Iterator[None]:
-    """Pin the day each search request runs on (`core._resolve_pipeline_events`), which the
+    """Pin the day each search request runs on (`core.resolve_pipeline_events`), which the
     response cache and part memo keys hold, in every offline test. A test that sends one
     request twice then keys both under one day when it runs across midnight UTC. A run that
     never imported the engine reads no day, and installs without the engine extras cannot

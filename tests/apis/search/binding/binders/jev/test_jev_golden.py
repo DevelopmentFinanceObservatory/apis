@@ -107,7 +107,7 @@ def test_the_loan_stands_beside_the_pick_on_the_taxonomy_that_states_it():
     recipient default, states it as non-grant finance in its own taxonomy. The bind's own
     step chooses no dataset, so the CRS pick stands with DAC2a left standing beside it,
     and Jev's own answers draft the loan onto DAC2a (`BindResult.redraft`), as the step
-    after the election drafts the shape it moves to (`house_moves._take_seat`)."""
+    after the election drafts the shape it moves to (`house_moves.take_seat`)."""
     item = load_item(GOLDEN / "synthetic-74b382efc5_p0.json")
     stored = item.answers
     electq = {k: p for k, p in stored.choices["electq"].items() if k != "none"}

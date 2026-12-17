@@ -172,7 +172,7 @@ class SearchSettings(BaseSettings):
 
     # The Gemini Decisions API model the Gemini route asks the house move's ``split|P`` and
     # ``narrow|P`` questions (`binders.gemini_decision`), whose answers decide the move
-    # (`rank_bind.house_moves._move_verdict`). Empty asks nothing and the house rule still
+    # (`rank_bind.house_moves.move_verdict`). Empty asks nothing and the house rule still
     # applies on the Gemini route: a move with no slot to ask about stands, and a move that
     # needs a question keeps the elected table, as an unanswered or failed question does.
     move_decision_model: str = "gemini-decision-1"
@@ -314,13 +314,13 @@ class SearchSettings(BaseSettings):
     # elected shape. The place probe's reads took 15 to 253 ms against dfo-dev, and the
     # resubmit's label and type reads under 250 ms, so this leaves about eight times that. A
     # stalled read then costs the request at most this long. A read that fails closed keeps
-    # the request deadline, as `convertibility._dated_plan` does, because a healthy read
+    # the request deadline, as `convertibility.dated_plan` does, because a healthy read
     # slower than this budget would turn a served answer into a gap.
     fail_open_read_budget_s: float = 2.0
 
     # Seconds the nearest-real probe of a no-data answer may take in all: its relaxations'
     # member walks, its presence read and its suggestions' reads
-    # (`phase_place_materialise._nearest_real_for`). On a buffered request each suggestion's
+    # (`phase_place_materialise.nearest_real_for`). On a buffered request each suggestion's
     # preview runs afterwards under `fail_open_read_budget_s`. Probes against
     # dfo-dev took 0.6 s at the median and 4.2 s at the 95th percentile. This budget would
     # have cut 5 of 47, slow walks over gendered or age-banded population shapes, which then
@@ -378,7 +378,7 @@ class SearchSettings(BaseSettings):
 
     # -- Qualifier coverage -------------------------------------------------
     # Sets what happens to a word of the variable no reader covers, beside a recognised
-    # code or rated unread beside none (`query_records._coverage_records`). "refuse"
+    # code or rated unread beside none (`query_records.coverage_records`). "refuse"
     # records it, so the part refuses qualifier_not_bound with the near match. "log" logs
     # the record it would add, with the binder's ratings, and answers as if it were absent.
     qualifier_coverage: Literal["log", "refuse"] = "refuse"

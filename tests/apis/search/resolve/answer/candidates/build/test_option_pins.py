@@ -18,11 +18,11 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.search.models.terms.identity import IdentityFacetValueRequest, IdentityUnitRequest
-from dfo_apis.search.resolve.answer.candidates.build.options import _candidate_facet_probe
-from dfo_apis.search.resolve.answer.definite_answer import _answer_facet_probe
-from dfo_apis.search.resolve.options.coverage import _facet_options
+from dfo_apis.search.resolve.answer.candidates.build.options import candidate_facet_probe
+from dfo_apis.search.resolve.answer.definite_answer import answer_facet_probe
+from dfo_apis.search.resolve.options.coverage import facet_options
 from dfo_apis.search.resolve.records.facet_probe import FacetProbe
-from dfo_apis.search.resolve.resubmit.finalize import _promote_facet_probe
+from dfo_apis.search.resolve.resubmit.finalize import promote_facet_probe
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.fixtures import FakeGraph
@@ -86,7 +86,7 @@ _ENTITIES = {"observationAbout": [_KEN]}
 
 
 def _offered_provenances(probe: FacetProbe) -> list[str | None]:
-    options = _facet_options(
+    options = facet_options(
         probe.sv_dcids,
         probe.probe_entities,
         years=probe.years,
@@ -111,7 +111,7 @@ def test_a_first_resolve_offers_only_the_provenance_its_elected_unit_admits():
     )
     mat_result = SimpleNamespace(sv_dcids=[_SV], preview_years=None, member_facts=None)
 
-    probe = _answer_facet_probe(cast(Any, state), cast(Any, mat_result), _ENTITIES)
+    probe = answer_facet_probe(cast(Any, state), cast(Any, mat_result), _ENTITIES)
 
     assert _offered_provenances(probe) == [_PROVENANCE]
 
@@ -130,7 +130,7 @@ def test_a_candidate_offers_only_the_provenance_its_elected_unit_admits():
         )
     }
 
-    probe = _candidate_facet_probe(
+    probe = candidate_facet_probe(
         cast(Any, SimpleNamespace(date_request=None)), cast(Any, grounded), cast(Any, spec)
     )
 
@@ -145,6 +145,6 @@ def test_a_resubmit_offers_only_the_provenance_its_elected_unit_admits():
     )
     mat_result = SimpleNamespace(sv_dcids=[_SV], preview_years=None, member_facts=None)
 
-    probe = _promote_facet_probe(cast(Any, state), cast(Any, mat_result))
+    probe = promote_facet_probe(cast(Any, state), cast(Any, mat_result))
 
     assert _offered_provenances(probe) == [_PROVENANCE]

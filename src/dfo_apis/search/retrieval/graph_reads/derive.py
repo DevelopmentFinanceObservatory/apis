@@ -17,7 +17,7 @@ expansion and the candidates' arc read), `shape_probe` (the place-availability p
 within it `shape_probe_coverage`, the part coverage answers),
 `shape_labels` (the constraint label read) and `shape_groups` (grouping and building the
 shapes). The marks record onto the collector the caller binds with `dfo_data_tools.platform.telemetry.timings.collecting`
-(`_derive_pool` in `region/phase_intake.py` does so inside its worker closure), and nothing
+(`derive_pool` in `region/phase_intake.py` does so inside its worker closure), and nothing
 when none is bound.
 """
 

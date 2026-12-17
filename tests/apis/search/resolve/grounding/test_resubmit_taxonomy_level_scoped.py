@@ -10,7 +10,7 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.resolve.grounding.ground import _ground_answer, _shape_with_taxonomy
+from dfo_apis.search.resolve.grounding.ground import ground_answer, shape_with_taxonomy
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests.fixtures import FakeGraph
 
@@ -91,13 +91,13 @@ def test_fixture_matches_the_real_index():
 
 
 def _crs_purpose_options(shape_draft: ShapeDraft):
-    shape_draft = _shape_with_taxonomy(shape_draft)
+    shape_draft = shape_with_taxonomy(shape_draft)
     bindings = [
         SlotBindingDraft(
             axis="how", property_dcid=_PURPOSE, kind="value", value_dcids=[_PRIMARY_EDUCATION]
         )
     ]
-    result = _ground_answer(
+    result = ground_answer(
         shape_draft,
         bindings=bindings,
         sv_dcids=[],

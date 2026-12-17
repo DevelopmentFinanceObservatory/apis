@@ -14,7 +14,7 @@ bound inside another passes each note to the outer one as it is noted, unless it
 so a task that outlives the record it started in, such as a trailing preview, still reaches
 the records around it. A detached record keeps its notes. The UN leg's reads
 (`phase_intake._un_shapes`) bear on the answer only when the UN pass runs, so
-`pipeline._fill_gap` notes them then, and a place-options scope's reads
+`pipeline.fill_gap` notes them then, and a place-options scope's reads
 (`place_options.build_place_options_events`) mark only its options, which the response bundle
 does not include.
 
@@ -40,7 +40,7 @@ of a request whose record has a cut read (`response_cache_flow.CacheScope`,
 `carry` always hands it on.
 
 A model call that reads the request's words, the house move's questions over the query
-(`house_moves._judge_move`), notes the text it read with `note_words_read`
+(`house_moves.judge_move`), notes the text it read with `note_words_read`
 (`DegradedReads.words`). It leaves `degraded` and `storable` unchanged. The response cache
 compares each noted text with the text its layer-2 key contains
 (`response_cache_flow.CacheScope`), and stores nothing on layer 2 for a request that read a
@@ -294,7 +294,7 @@ def fail_open_reads(
     places or groups it was to read), and includes the traceback unless the read ran past a
     deadline, whose exception says nothing more. Every other exception propagates. A read
     whose failure fails the request keeps the request's deadline and stays outside such a
-    block, as `convertibility._dated_plan` does."""
+    block, as `convertibility.dated_plan` does."""
     bound = time.monotonic() + budget_s
     ambient = bounded_deadline(None)
     deadline = bound if ambient is None else min(bound, ambient)

@@ -30,7 +30,7 @@ from dfo_apis.search.resolve.answer.candidates.build import (
 )
 from dfo_apis.search.resolve.answer.candidates.build.unit_election import (
     CandidateUnitElections,
-    _candidate_unit_elections,
+    candidate_unit_elections,
 )
 from dfo_apis.search.resolve.election import phase_election as phase_election_module
 from dfo_apis.search.resolve.facets import convertibility as convertibility_module
@@ -344,7 +344,7 @@ def test_a_literal_only_election_would_have_dropped_the_converting_candidate(mon
                     )
         return CandidateUnitElections(elected=elected, refusals={})
 
-    monkeypatch.setattr(candidate_grounding_module, "_candidate_unit_elections", _literal_only)
+    monkeypatch.setattr(candidate_grounding_module, "candidate_unit_elections", _literal_only)
     result = run()
     survivors = {item.ref.ref for spec in result.specs for item in spec.resolved.members}
     assert _SV_B not in survivors, (
@@ -394,7 +394,7 @@ _SUBJECT_ONLY_COVERAGE = build_coverage_index([], role_names={})
 
 def _decide_one(*, materialise_graph: FakeGraphReader, sv: str, facet: Facet, memo: dict):
     """Calls candidate unit election directly to isolate its facet-probe count."""
-    return _candidate_unit_elections(
+    return candidate_unit_elections(
         [sv],
         unit_request=_UNIT_REQUEST_USD,
         role_bindings=_ROLE_BINDINGS_KEN,
@@ -465,7 +465,7 @@ def test_candidates_sharing_a_statvar_and_bindings_elect_from_their_own_probes()
 def test_a_candidate_with_no_plan_probe_falls_back_to_a_real_probe():
     """A candidate whose answer carries no plan probe makes one real probe."""
     materialise_graph = _materialise_graph_no_facets()
-    elected = _candidate_unit_elections(
+    elected = candidate_unit_elections(
         [_SV_A],
         unit_request=_UNIT_REQUEST_USD,
         role_bindings=_ROLE_BINDINGS_KEN,
@@ -542,7 +542,7 @@ def test_an_alternates_dataset_disagreement_drops_it_and_the_elected_answer_stan
     monkeypatch,
 ):
     """An alternate whose unit election raises `DatasetDisagreementError` is dropped, as an
-    alternate whose mint raises it is (`candidates._materialise_alt_shapes`). The elected
+    alternate whose mint raises it is (`candidates.materialise_alt_shapes`). The elected
     shape answers definite on its own instead of the request failing."""
     _refuse_by_statvar(monkeypatch, {_SV_B: _dataset_disagreement(_SV_B)})
     result = run()
@@ -697,7 +697,7 @@ def test_candidate_unit_election_with_no_bound_entity_makes_no_graph_read():
     election elects nothing before any probe, so it reads no countries under Earth."""
     materialise_graph = FakeGraphReader(child_places={("Earth", "Country"): [_KEN]})
     memo: dict = {}
-    elected = _candidate_unit_elections(
+    elected = candidate_unit_elections(
         [_SV_A],
         unit_request=_UNIT_REQUEST_USD,
         role_bindings={},
@@ -888,7 +888,7 @@ def _leave_a_qualifier_unbound(monkeypatch) -> None:
     `qualifier_not_bound` with its grounded Spec as the flagged match."""
     monkeypatch.setattr(
         phase_election_module,
-        "_resolve_query_qualifiers",
+        "resolve_query_qualifiers",
         lambda _state: [ResolvedQualifier(text="girls", named=[], disposition="unbound")],
     )
 
@@ -932,11 +932,11 @@ def test_a_rate_table_that_fails_to_load_leaves_a_carve_out_answer_as_it_was(mon
 
 def _pin_national_currency(monkeypatch, currency: str) -> None:
     """Hold every read of the part to Kenya's national currency `currency`, as a series code
-    pinning each place's own currency does (`pipeline_phases._unit_hold`)."""
+    pinning each place's own currency does (`pipeline_phases.unit_hold`)."""
     hold = NationalCurrencyHold(
         codes={_KEN: frozenset({currency})}, stat_vars=frozenset({_SV_A, _SV_B})
     )
-    monkeypatch.setattr(pipeline, "_unit_hold", lambda _source_code: hold)
+    monkeypatch.setattr(pipeline, "unit_hold", lambda _source_code: hold)
 
 
 @pytest.mark.parametrize(

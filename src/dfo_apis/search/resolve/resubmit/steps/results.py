@@ -30,7 +30,7 @@ from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_data_tools.platform.wire.problem import Cause
 
 
-def _no_data_region(
+def no_data_region(
     variable_text: str,
     reason: NoDataReason = "variable_not_resolved",
     *,
@@ -48,7 +48,7 @@ def _no_data_region(
     The default reason is `variable_not_resolved`. Refine failures use `no_matching_slice`.
     Pass accumulated warnings through unchanged. `no_observations` may include a flagged spec
     and gate so the client sees the requested identity marked unavailable. Pass elected
-    statistical variables after materialisation. `_elected_stat_vars` returns `None` for other outcomes.
+    statistical variables after materialisation. `elected_stat_vars` returns `None` for other outcomes.
     `window_gap_fact` is the years asked that have no point (`RegionResult.window_gap_fact`),
     `cause` says why the reason fired (`RegionResult.cause`), and `unbound_qualifiers` are
     the terms a `qualifier_not_bound` refusal names.
@@ -71,7 +71,7 @@ def _no_data_region(
     )
 
 
-def _scope_too_broad_region(
+def scope_too_broad_region(
     variable_text: str, identity: BaseIdentity, reason: str, *, warnings: tuple[Warning, ...] = ()
 ) -> RegionResult:
     """Build the `scope_too_broad` part for a family the mint refuses as too broad to

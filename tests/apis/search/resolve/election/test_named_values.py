@@ -1,5 +1,5 @@
 """A slot the bind leaves open binds the one value the variable phrase names by its label
-or through a measure noun it names (`phase_rank_bind._with_named_values`), whatever the
+or through a measure noun it names (`phase_rank_bind.with_named_values`), whatever the
 binder drafted for it."""
 
 from __future__ import annotations
@@ -11,9 +11,9 @@ import pytest
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.reading.matches.qualifier_lookup import NamedMeasure
-from dfo_apis.search.resolve.election.phase_election import _install_reply
-from dfo_apis.search.resolve.election.rank_bind.phase import _with_named_values
-from dfo_apis.search.resolve.election.vetted_reply import _settle_reply
+from dfo_apis.search.resolve.election.phase_election import install_reply
+from dfo_apis.search.resolve.election.rank_bind.phase import with_named_values
+from dfo_apis.search.resolve.election.vetted_reply import settle_reply
 from dfo_data_tools.indexes.code_index.model.types import MeasurePartitionLabel
 from tests.apis.search.resolve.answer.test_qualifier_guard import qualifier_state
 
@@ -203,7 +203,7 @@ def test_an_open_slot_binds_the_one_value_the_phrase_names(shape, variable, draf
     names, a value the reply bound, a value no member holds with the rest of the bindings,
     a value every member holds, and a word a member's name holds without the value, as
     "infant" in the infant mortality rate, leave the bindings as they were."""
-    result, named = _with_named_values(drafted, shape, variable)
+    result, named = with_named_values(drafted, shape, variable)
 
     assert {b.property_dcid: b.value_dcids for b in result if b.value_dcids} == bound
     assert named == {b.property_dcid for b in result if b.value_dcids and b not in drafted}
@@ -224,7 +224,7 @@ def test_settlement_binds_the_gas_a_reply_left_open():
     )
     state.capped_shapes = [_EMISSIONS]
 
-    _install_reply(state, _settle_reply(state, _EMISSIONS, state.bind_result.bindings))
+    install_reply(state, settle_reply(state, _EMISSIONS, state.bind_result.bindings))
 
     assert [(b.property_dcid, b.kind, b.value_dcids) for b in state.bind_result.bindings] == [
         ("emittedThing", "value", ["GreenhouseGas"]),
@@ -326,7 +326,7 @@ def test_an_open_slot_binds_the_value_a_named_measure_noun_declares(nouns, draft
     value added binds GDP alone, as text-recognised. A noun of another population, nouns
     naming two held values, a slot asked for in full and a value the reply bound leave the
     bindings as they were."""
-    result, named = _with_named_values(drafted, _REAL_ACTIVITY, "global GDP", nouns)
+    result, named = with_named_values(drafted, _REAL_ACTIVITY, "global GDP", nouns)
 
     assert {b.property_dcid: b.value_dcids for b in result if b.value_dcids} == bound
     assert named == {b.property_dcid for b in result if b.value_dcids and b not in drafted}

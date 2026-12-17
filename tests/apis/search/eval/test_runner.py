@@ -527,7 +527,7 @@ def test_the_runner_names_the_eval_and_sends_the_apis_token():
     client the runner owns shares the process's one ID token source."""
 
     async def identity() -> tuple[str, httpx.Auth]:
-        async with runner._client_scope(None) as client:
+        async with runner.client_scope(None) as client:
             return client.headers["user-agent"], client.auth
 
     assert asyncio.run(identity()) == ("dfo-search-eval", apis_auth())

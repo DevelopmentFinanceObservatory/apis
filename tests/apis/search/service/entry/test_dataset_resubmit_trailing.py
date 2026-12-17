@@ -28,7 +28,7 @@ from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.service.entry import dataset_resubmit
-from dfo_apis.search.service.entry.dataset_entries import _build_candidates_region
+from dfo_apis.search.service.entry.dataset_entries import build_candidates_region
 from dfo_apis.search.service.entry.params import EntryParams
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from tests.apis.search.service.entry.test_entry_rate_cache import gdp_identity, stub_region
@@ -118,12 +118,10 @@ def _run(
             _fake_resolve_spec_resubmit,
         ),
         patch(
-            "dfo_apis.search.service.entry.dataset_resubmit._stream_slot_options",
+            "dfo_apis.search.service.entry.dataset_resubmit.stream_slot_options",
             _fake_stream_slot_options,
         ),
-        patch(
-            "dfo_apis.search.service.entry.multi._stream_slot_options", _fake_stream_slot_options
-        ),
+        patch("dfo_apis.search.service.entry.multi.stream_slot_options", _fake_stream_slot_options),
     ):
         done = asyncio.run(_drain())
     return trailing, done
@@ -181,7 +179,7 @@ def _promote(status: str, spec_id: str = "") -> RegionResult:
 
 @pytest.mark.parametrize("survivors", [0, 1, 2])
 def test_a_candidates_part_keeps_the_read_health_of_a_discarded_promote(survivors: int):
-    """Each branch of `_build_candidates_region` keeps it: rebuilding a set, collapsing to a
+    """Each branch of `build_candidates_region` keeps it: rebuilding a set, collapsing to a
     survivor and collapsing to no_data."""
     promoted = [
         *(_promote("definite", f"spec-{i}") for i in range(survivors)),
@@ -195,6 +193,6 @@ def test_a_candidates_part_keeps_the_read_health_of_a_discarded_promote(survivor
         separate=False,
     )
 
-    region = _build_candidates_region(entry, promoted, index=0)
+    region = build_candidates_region(entry, promoted, index=0)
 
     assert region.degraded is True

@@ -94,7 +94,7 @@ class BindRequest:
 
     `nominated_words` lists, per shape in menu order, the casefolded words of the
     variable that the readers reading no binding leave unread on it
-    (`query_records._nominated_words`). Every word `Binder.rate_words_stated` is later
+    (`query_records.nominated_words`). Every word `Binder.rate_words_stated` is later
     asked to rate on the elected shape is among its shape's, so a binder may answer the
     rating from questions it asks in the bind.
     """
@@ -130,7 +130,7 @@ class BindResult:
     each a per-shape list in menu order or one number for the part, as the
     ``bind_decision`` line logs them; empty when the binder states none. `none_first` says
     the binder elected a shape though it rated "none of the shapes" above every one, so the
-    UN System Data Commons' pass may replace the answer (`parts.pipeline._fill_gap`). A
+    UN System Data Commons' pass may replace the answer (`parts.pipeline.fill_gap`). A
     binder that does not offer any such rating leaves it False. `stated_words` has the
     probability, by menu index and nominated word (`BindRequest.nominated_words`), that
     the shape's reading states what the word names, for a binder that asks it in the bind;
@@ -155,7 +155,7 @@ class BindResult:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class StatedWordsRequest:
     """One rating of the words of the variable the coverage readers leave unread on the
-    elected shape over the final bindings (`query_records._unrated_words`): the variable
+    elected shape over the final bindings (`query_records.unrated_words`): the variable
     phrase, the elected shape and its index in the bind menu (None for a refused reading
     standing in for a declined menu), the casefolded words, each among the shape's
     `BindRequest.nominated_words`, the final bindings, and the bind call's result. `served`

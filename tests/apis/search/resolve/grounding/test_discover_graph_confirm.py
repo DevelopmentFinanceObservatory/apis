@@ -25,7 +25,7 @@ def test_constraint_property_label_misses_humanize_only_at_fresh_wire_slots() ->
     """A label miss leaves binder bytes intact and humanizes the response Slots."""
     from dfo_apis.search.binding.bind import _build_universal_bind_prompt
     from dfo_apis.search.families.shape import shape_draft_from
-    from dfo_apis.search.resolve.grounding.ground import _ground_answer
+    from dfo_apis.search.resolve.grounding.ground import ground_answer
 
     properties = [
         "placeOfResidenceClassification",
@@ -69,7 +69,7 @@ def test_constraint_property_label_misses_humanize_only_at_fresh_wire_slots() ->
     for property_dcid in properties:
         assert f"property_dcid={property_dcid} ({property_dcid})" in prompt
 
-    grounded = _ground_answer(
+    grounded = ground_answer(
         shape, bindings=[], sv_dcids=[], roles={}, graph=FakeGraph(nodes={}), open_axes=frozenset()
     )
     slots = grounded[2]
@@ -83,7 +83,7 @@ def test_shape_event_humanizes_only_dcid_echo_slot_labels() -> None:
     import asyncio
 
     from dfo_apis.search.families.shape import shape_draft_from
-    from dfo_apis.search.resolve.records.sentence_events import _build_shape_event
+    from dfo_apis.search.resolve.records.sentence_events import build_shape_event
 
     raw_property = "placeOfResidenceClassification"
     shape = shape_draft_from(
@@ -102,7 +102,7 @@ def test_shape_event_humanizes_only_dcid_echo_slot_labels() -> None:
 
     assert [slot.label for slot in shape.slot_keys[:2]] == [raw_property, "Residence type"]
 
-    event = asyncio.run(_build_shape_event(shape, variable_index=0, graph=FakeGraph(nodes={})))
+    event = asyncio.run(build_shape_event(shape, variable_index=0, graph=FakeGraph(nodes={})))
 
     assert [slot_key.label for slot_key in event.slot_keys[:2]] == [
         "place of residence classification",

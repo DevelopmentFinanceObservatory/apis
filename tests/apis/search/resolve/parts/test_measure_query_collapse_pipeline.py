@@ -26,11 +26,11 @@ from dfo_apis.search.resolve.election.rank_bind.phase import (
     _phase_prune_and_rank,
 )
 from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
-    _measure_query_matches,
+    kept_measure_query_matches,
 )
 from dfo_apis.search.resolve.election.requirements import judge, settle_answer
 from dfo_apis.search.resolve.grounding.state import ResolveState
-from dfo_apis.search.resolve.parts.pipeline_phases import _admitted_phrases
+from dfo_apis.search.resolve.parts.pipeline_phases import admitted_phrases
 from dfo_apis.search.resolve.readings.qualifier_readings import match_query_readings
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -315,7 +315,7 @@ def test_dropped_phrase_measure_match_satisfied_still_suppresses_the_entry_warni
     assert "commitments" in state.satisfied_measure_phrases
 
 
-# Tests declared-axis filtering and conflicting matches in `_measure_query_matches`.
+# Tests declared-axis filtering and conflicting matches in `kept_measure_query_matches`.
 
 
 def _measure_match(code_system: str, code_dcid: str, matched_text: str) -> QualifierMatch:
@@ -332,7 +332,7 @@ def test_measure_query_matches_reports_a_basis_axis_match():
     axes = get_measure_index().axes
     matches = (_measure_match("measuredProperty", "grantEquivalent", "grant equivalent"),)
 
-    named, conflicts = _measure_query_matches(matches, axes)
+    named, conflicts = kept_measure_query_matches(matches, axes)
 
     assert named == matches
     assert conflicts == frozenset()
@@ -345,7 +345,7 @@ def test_measure_query_matches_refuses_two_values_of_one_axis():
         _measure_match("nettingBasis", "Net", "net"),
     )
 
-    named, conflicts = _measure_query_matches(matches, axes)
+    named, conflicts = kept_measure_query_matches(matches, axes)
 
     assert named == ()
     assert conflicts == frozenset({"gross", "net"})
@@ -355,7 +355,7 @@ def test_measure_query_matches_keeps_an_unambiguous_free_axis_match():
     axes = get_measure_index().axes
     matches = (_measure_match("nettingBasis", "Net", "net"),)
 
-    named, conflicts = _measure_query_matches(matches, axes)
+    named, conflicts = kept_measure_query_matches(matches, axes)
 
     assert named == matches
     assert conflicts == frozenset()
@@ -369,7 +369,7 @@ def test_measure_query_matches_refuses_two_values_of_one_basis_axis():
         _measure_match("measuredProperty", "grantEquivalent", "grant equivalent"),
     )
 
-    named, conflicts = _measure_query_matches(matches, axes)
+    named, conflicts = kept_measure_query_matches(matches, axes)
 
     assert named == ()
     assert conflicts == frozenset({"face value", "grant equivalent"})
@@ -381,7 +381,7 @@ def test_measure_query_matches_reports_a_synthetic_constraint_basis_axis_match()
     axes = (*get_measure_index().axes, synthetic_axis)
     match = _measure_match("syntheticBasis", "SyntheticValue", "synthetic phrase")
 
-    named, conflicts = _measure_query_matches((match,), axes)
+    named, conflicts = kept_measure_query_matches((match,), axes)
 
     assert named == (match,)
     assert conflicts == frozenset()
@@ -483,9 +483,9 @@ def test_dropped_gross_is_admitted_when_the_final_answer_meets_it():
     assert "gross" not in state.satisfied_measure_phrases
     assert settle_answer(state, _GDP_BY_ACTIVITY, [settled]) == ()
     assert state.judgement is not None and state.judgement.departures() == ()
-    assert "gross" in _admitted_phrases(state, result, {})
+    assert "gross" in admitted_phrases(state, result, {})
     assert settle_answer(state, _GDP_BY_ACTIVITY, []) == ()
-    assert "gross" not in _admitted_phrases(state, result, {})
+    assert "gross" not in admitted_phrases(state, result, {})
 
 
 @pytest.mark.parametrize(

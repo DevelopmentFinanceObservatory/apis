@@ -9,9 +9,9 @@ import pytest
 
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.service.entry.extraction_prep import (
-    _binds_value_named,
-    _held_by_one,
-    _narrowing_words,
+    binds_value_named,
+    held_by_one,
+    narrowing_words,
 )
 
 pytestmark = pytest.mark.usefixtures(
@@ -29,7 +29,7 @@ def _ref(dcid: str, label: str | None = None) -> GraphRef:
 
 
 def _spec(prop: str, *refs: GraphRef, origin: tuple[str, ...] = ()) -> SimpleNamespace:
-    """The part of a Spec `_binds_value_named` reads: the values its trace binds per slot,
+    """The part of a Spec `binds_value_named` reads: the values its trace binds per slot,
     and the places its identity binds on each role."""
     slot = SimpleNamespace(key=SimpleNamespace(property=_ref(prop)), refs=list(refs))
     identity = SimpleNamespace(entities={"origin": list(origin)} if origin else {})
@@ -70,7 +70,7 @@ def test_a_narrowing_word_is_applied_by_a_bound_value_that_names_it(phrase, prop
     "concessional"."""
     spec = _spec(prop, *refs)
     # A stand-in for the Spec, which carries far more than the slot filters read here.
-    assert _binds_value_named(phrase, spec) is applied  # ty: ignore[invalid-argument-type]
+    assert binds_value_named(phrase, spec) is applied  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.parametrize(
@@ -88,7 +88,7 @@ def test_a_narrowing_word_is_applied_by_the_party_a_dataset_declares_it_names(
     from that provider applies the word."""
     spec = _spec("dac2aAidType", _ref("DAC2aAidType206"), origin=origin)
     # A stand-in for the Spec, which carries far more than the fields read here.
-    assert _binds_value_named(phrase, spec) is applied  # ty: ignore[invalid-argument-type]
+    assert binds_value_named(phrase, spec) is applied  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.parametrize(
@@ -103,7 +103,7 @@ def test_a_narrowing_word_is_applied_by_the_party_a_dataset_declares_it_names(
     ],
 )
 def test_a_variable_holds_its_narrowing_words_as_whole_words(variable, words):
-    assert _narrowing_words(variable) == words
+    assert narrowing_words(variable) == words
 
 
 @pytest.mark.parametrize(
@@ -117,4 +117,4 @@ def test_a_variable_holds_its_narrowing_words_as_whole_words(variable, words):
     ],
 )
 def test_a_dropped_narrowing_word_moves_to_the_one_variable_holding_it(phrase, narrowing, held):
-    assert _held_by_one(phrase, narrowing) is held
+    assert held_by_one(phrase, narrowing) is held

@@ -193,7 +193,7 @@ class TestResolveAsyncLifecycle:
 
         if raising == "pipeline":
             monkeypatch.setattr(
-                "dfo_apis.search.service.core._resolve_pipeline_events", _raising_pipeline
+                "dfo_apis.search.service.core.resolve_pipeline_events", _raising_pipeline
             )
         else:
             monkeypatch.setattr(
@@ -276,7 +276,7 @@ class TestResolveAsyncLifecycle:
             release_shared(shared)
 
         monkeypatch.setattr(
-            "dfo_apis.search.service.core._resolve_pipeline_events", _raising_pipeline
+            "dfo_apis.search.service.core.resolve_pipeline_events", _raising_pipeline
         )
         monkeypatch.setattr("dfo_apis.search.service.core.release_shared", _release)
         with (

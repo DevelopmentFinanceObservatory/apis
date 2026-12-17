@@ -32,7 +32,7 @@ from dfo_apis.search.render.observations import (
     OBSERVATIONS_PREVIEW_TOO_LARGE,
     OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
 )
-from dfo_apis.search.resolve.facets.filters import _resolved_facets
+from dfo_apis.search.resolve.facets.filters import resolved_facets
 from dfo_apis.search.resolve.grounding.observations import bulk_scope, fetch_dispatch
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
@@ -180,7 +180,7 @@ def test_happy_path_five_countries_one_shared_facet():
         assert len(series.points) == 1
         assert series.facet == facet0  # identical shared facet map
 
-    resolved = _resolved_facets([s.facet for s in observations.series], {})
+    resolved = resolved_facets([s.facet for s in observations.series], {})
     assert resolved["provenance"].ref == "dc/base/Src"
     assert resolved["provenance"].selection is None  # concrete, not per_series
 
@@ -591,13 +591,13 @@ def test_scope_wide_unit_request_natively_satisfied_falls_through_to_bulk_path(m
         )
     }
     captured_plans: list = []
-    real_bulk_scope_series = bulk_scope._bulk_scope_series
+    real_bulk_scope_series = bulk_scope.bulk_scope_series
 
     def _capture(*args, **kwargs):
         captured_plans.append(args[0])
         return real_bulk_scope_series(*args, **kwargs)
 
-    monkeypatch.setattr(fetch_dispatch, "_bulk_scope_series", _capture)
+    monkeypatch.setattr(fetch_dispatch, "bulk_scope_series", _capture)
 
     observations, warn = build_observations_planned(
         [_SV],
@@ -1254,7 +1254,7 @@ def test_shared_facet_unit_and_method_carry_their_graph_names():
 
     assert warn is None
     assert observations.series
-    resolved = _resolved_facets([s.facet for s in observations.series], {})
+    resolved = resolved_facets([s.facet for s in observations.series], {})
     assert resolved["unit"].label == "US dollar"
     assert resolved["measurementMethod"].label == "USD aggregate"
 

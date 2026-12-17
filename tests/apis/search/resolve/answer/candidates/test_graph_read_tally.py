@@ -1,5 +1,5 @@
 """A resolve's graph read tally (`dfo_data_tools.datacommons.graph.read_tally`) sees every request a member walk sends,
-though the walk runs on `_WALK_POOL` and its read fans out on the graph client's chunk pool and
+though the walk runs on `WALK_POOL` and its read fans out on the graph client's chunk pool and
 the process-wide probe pool, none of which a context variable crosses by itself."""
 
 from __future__ import annotations
@@ -73,7 +73,7 @@ def test_a_walk_on_the_walk_pool_tallies_every_request_its_transport_sees(monkey
     def resolve() -> dict[str, int]:
         with tallying_reads() as tally:
             set_read_phase("place_bindings")
-            walked = alternate_plans._submit_walk(state, plan).result()  # ty: ignore[invalid-argument-type]  # stand-in state and plan
+            walked = alternate_plans.submit_walk(state, plan).result()  # ty: ignore[invalid-argument-type]  # stand-in state and plan
         assert {dcid for dcid, arcs in walked.items() if arcs is None} == _EMPTY
         return {phase: reads.requests for phase, reads in tally.by_phase().items()}
 

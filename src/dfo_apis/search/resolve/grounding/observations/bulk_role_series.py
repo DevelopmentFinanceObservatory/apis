@@ -3,7 +3,7 @@
 The read plan (`plan_kinds.BulkPlan`) names the one facet the read serves, the facets
 continuing it past its last year, and its years. One `sdmx.role_series` call reads the
 points, and each pair serves a continuing facet's points only after its last elected one
-(`_served_pairs`), as a mint of the answer's Spec does. Coverage counts the rows the answer
+(`served_pairs`), as a mint of the answer's Spec does. Coverage counts the rows the answer
 keeps before any read (`BulkPlan.observation_count`). When they fit `role_bulk_rank_max_rows`, the call
 reads every observation group with the open role left unfiltered (or, with every role open, filtered
 on the population's values of its narrowest role), and the preview shows the first
@@ -175,7 +175,7 @@ read under, which the read keeps until it has fixed the points a pair serves."""
 _PairRows = dict[tuple[str, RoleTuple], list[_Point]]
 
 
-def _pair_rows(
+def pair_facet_points(
     sv: str, facets: list[Facet], *, plan: BulkPlan, include: frozenset[str] | None
 ) -> list[_Point]:
     """The observed points (`_points_from_facets`) the read returned for one pair of `sv`
@@ -203,7 +203,7 @@ def _pair_rows(
 
 class _Served(NamedTuple):
     """The points each pair serves, the refs its observation group states, and the pairs with a
-    point of an estimated method (`_served_pairs`)."""
+    point of an estimated method (`served_pairs`)."""
 
     points: dict[tuple[str, RoleTuple], list[tuple[str, float | None]]]
     stated: dict[tuple[str, RoleTuple], dict[str, str]]
@@ -224,7 +224,7 @@ def _within_years(served: _Served, years: frozenset[int]) -> _Served:
     )
 
 
-def _served_pairs(
+def served_pairs(
     plan: BulkPlan,
     rows: Mapping[tuple[str, RoleTuple], list[_Point]],
     *,
@@ -471,7 +471,7 @@ def _series_refs(stating: Sequence[RoleBulkCandidate]) -> dict[str, str]:
     return {axis: ref for axis, ref in refs[0].items() if all(r.get(axis) == ref for r in refs)}
 
 
-def _preview_pairs(
+def preview_pairs(
     plan: BulkPlan, limit: int, *, member_year: Callable[[str], int | None]
 ) -> list[tuple[tuple[str, RoleTuple], int]]:
     """The first `limit` (sv, role_tuple) pairs `plan` serves with data inside their
@@ -537,7 +537,7 @@ def _population_pairs(plan: BulkPlan) -> list[tuple[tuple[str, RoleTuple], int]]
 
 @dataclass(frozen=True)
 class _RoleBulkFetchPlan:
-    """The (stat_var, role_tuple) pairs `_bulk_role_series` dispatches for `best`'s
+    """The (stat_var, role_tuple) pairs `serve_bulk_role_series` dispatches for `best`'s
     facet_id, and how it chose them (`order`). `ranked` dispatches the whole
     coverage-confirmed population, `fixed` at most
     `observation_settings().role_bulk_series_max` of it, since the population can run to
@@ -557,10 +557,10 @@ class _RoleBulkFetchPlan:
     order: PreviewOrder
 
 
-def _plan_role_bulk_fetch(
+def plan_role_bulk_fetch(
     plan: BulkPlan, *, converts_to_role_currency: bool = False
 ) -> _RoleBulkFetchPlan:
-    """Choose the pairs `_bulk_role_series` reads from the coverage-confirmed population of
+    """Choose the pairs `serve_bulk_role_series` reads from the coverage-confirmed population of
     the facets `plan` dispatches in each member's years (`BulkPlan.member_years`), under
     `dfo_apis.search.render.observations.role_bulk_order` of the rows the answer keeps
     (`BulkPlan.observation_count`), the count the Datasets observations door gates its
@@ -569,9 +569,9 @@ def _plan_role_bulk_fetch(
     `ranked` takes every observation group of the population (`_population_pairs`) and filters the
     read on the bound roles alone (`PlanRoles.bound`), leaving the open role unfiltered.
     When that filter comes out empty, as with every role open, the read filters on the
-    narrowest role every pair includes (`_narrowest_common_role`), since SDMX refuses a read
+    narrowest role every pair includes (`narrowest_common_role`), since SDMX refuses a read
     with no entity filter.
-    `fixed` takes `role_bulk_series_max` pairs by `_preview_pairs`, statistical variables ordered by
+    `fixed` takes `role_bulk_series_max` pairs by `preview_pairs`, statistical variables ordered by
     their newest year with data in their member's years (`_newest_year_with_data`), read
     lazily rather than materialising the whole population, filtered on every role. Both
     pass over pairs with no observation in their member's years. The population and its
@@ -585,7 +585,7 @@ def _plan_role_bulk_fetch(
     preview = (
         _population_pairs(plan)
         if ranked
-        else _preview_pairs(
+        else preview_pairs(
             plan,
             observation_settings().role_bulk_series_max,
             member_year=lambda sv: _newest_year_with_data(plan, sv),
@@ -607,7 +607,7 @@ def _plan_role_bulk_fetch(
         role: sorted(set(dcids)) for role, dcids in narrowed_entities.items()
     }
     if not entities_for_series and to_fetch:
-        entities_for_series = _narrowest_common_role(to_fetch)
+        entities_for_series = narrowest_common_role(to_fetch)
     return _RoleBulkFetchPlan(
         to_fetch=to_fetch,
         facet_svs=facet_svs,
@@ -619,7 +619,7 @@ def _plan_role_bulk_fetch(
     )
 
 
-def _narrowest_common_role(to_fetch: Sequence[tuple[str, RoleTuple]]) -> dict[str, list[str]]:
+def narrowest_common_role(to_fetch: Sequence[tuple[str, RoleTuple]]) -> dict[str, list[str]]:
     """The read filter for pairs whose every role is open.
 
     It names the role every pair in `to_fetch` includes with the fewest distinct dcids there
@@ -742,7 +742,7 @@ def _assemble_role_bulk_series(
     return observations, left_out_warning(converted, also=warn)
 
 
-def _bulk_role_series(
+def serve_bulk_role_series(
     plan: BulkPlan,
     sv_dcids: list[str],
     *,
@@ -757,7 +757,7 @@ def _bulk_role_series(
     """Serve the facet `plan` elected across its pairs, continued past each pair's last
     point by the facets `plan` names (`BulkPlan.continuing`), in one `role_series` call for every
     pair (`ranked`) or for at most `observation_settings().role_bulk_series_max` pairs
-    (`fixed`, `_plan_role_bulk_fetch`), convert the points under a unit request
+    (`fixed`, `plan_role_bulk_fetch`), convert the points under a unit request
     (`conversion`, `bulk_conversion.convert_pairs`), then assemble the result. Each read logs
     the gate's row count, the order chosen and its elapsed time.
 
@@ -812,7 +812,7 @@ def _bulk_role_series(
         )
 
     started = time.monotonic()
-    fetch_plan = _plan_role_bulk_fetch(
+    fetch_plan = plan_role_bulk_fetch(
         plan,
         converts_to_role_currency=conversion is not None and conversion.target_unit_ref is None,
     )
@@ -867,7 +867,7 @@ def _read_and_assemble(
     stated_units: Mapping[str, str],
     conversion: BulkConversion | None,
 ) -> tuple[SpecObservations, Warning | None]:
-    """`_bulk_role_series`'s read of `fetch_plan`, its conversion and its assembly."""
+    """`serve_bulk_role_series`'s read of `fetch_plan`, its conversion and its assembly."""
     latest = plan.years == "latest"
     include = None if latest else opt_in(plan.years)
     # A dispatched pair names every role its variable declares, an open origin's creditor
@@ -902,7 +902,7 @@ def _read_and_assemble(
 
     def pair_rows(rows: _RoleRows, *, every_pair_of: Collection[str] = ()) -> _PairRows:
         """Each dispatched pair's points in `rows` under the facets that can serve it
-        (`_pair_rows`). A member in `every_pair_of` reads every pair `rows` contains for it
+        (`pair_facet_points`). A member in `every_pair_of` reads every pair `rows` contains for it
         that the plan does not omit (`_omitted`)."""
         found: _PairRows = {}
         for sv in dict.fromkeys([*fetch_plan.facet_svs, *every_pair_of]):
@@ -911,7 +911,7 @@ def _read_and_assemble(
                     sv not in every_pair_of or _omitted(plan, sv, role_tuple)
                 ):
                     continue
-                if points := _pair_rows(sv, facets, plan=plan, include=include):
+                if points := pair_facet_points(sv, facets, plan=plan, include=include):
                     found[(sv, role_tuple)] = points
         return found
 
@@ -1016,7 +1016,7 @@ def _read_and_assemble(
                 short,
             )
         pair_points = at_latest
-    served = _served_pairs(
+    served = served_pairs(
         plan,
         pair_points,
         ranked_by_series=(
@@ -1028,7 +1028,7 @@ def _read_and_assemble(
         fell_back=fell_back,
     )
     if plan.served_years is not None:
-        # A read of the whole window (`fetch_dispatch._role_bearing_bulk_dispatch`) masks and collapses every
+        # A read of the whole window (`fetch_dispatch.role_bearing_bulk_dispatch`) masks and collapses every
         # row of it. The served years are kept once it has.
         served = _within_years(served, plan.served_years.years)
     converted = None
@@ -1104,7 +1104,7 @@ def _bound_entities(plan: BulkPlan, fetch_plan: _RoleBulkFetchPlan) -> Mapping[s
     bound roles (`PlanRoles.bound`), by graph role, the open roles unfiltered, where the
     dispatched pairs' filter (`_RoleBulkFetchPlan.entities_for_series`) names only the
     entities of pairs dated in the elected year. With every role open, the narrowest role
-    every pair of the plan includes in any year (`_narrowest_common_role` over
+    every pair of the plan includes in any year (`narrowest_common_role` over
     `_every_pair`), since the newest period can sit at a pair with no point in that year."""
     if plan.roles is not None and plan.roles.bound:
         return {
@@ -1113,7 +1113,7 @@ def _bound_entities(plan: BulkPlan, fetch_plan: _RoleBulkFetchPlan) -> Mapping[s
             if role in plan.roles.role_names
         }
     if pairs := _every_pair(plan):
-        return _narrowest_common_role(pairs)
+        return narrowest_common_role(pairs)
     return fetch_plan.entities_for_series
 
 

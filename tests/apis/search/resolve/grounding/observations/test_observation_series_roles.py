@@ -29,8 +29,8 @@ from dfo_apis.search.models.spec.observations import (
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.grounding.observations import fetch as region_fetch
 from dfo_apis.search.resolve.grounding.observations.entities import (
-    _flat_obs_entities,
-    _observation_entities,
+    flat_obs_entities,
+    observation_entities,
 )
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
@@ -132,7 +132,7 @@ def test_series_stat_var_ref_and_entity_ref_forbid_unknown_fields():
 
 
 def test_observation_entities_standard_returns_observation_about_map():
-    result, warn = _observation_entities(
+    result, warn = observation_entities(
         _SUBJECT_SHAPE, destination_dcids=["a", "b"], destination_dcid="c"
     )
     assert result == {"observationAbout": ["a", "b"]}
@@ -143,7 +143,7 @@ def test_observation_entities_standard_empty_dict_when_no_entity():
     """With no entity, variable disambiguation builds an empty role map and
     skips the preview probe without a warning.
     """
-    result, warn = _observation_entities(
+    result, warn = observation_entities(
         _SUBJECT_SHAPE, destination_dcids=None, destination_dcid=None
     )
     assert result == {}
@@ -165,7 +165,7 @@ def test_observation_entities_unplaceable_role_returns_a_warning():
         slot_keys=(),
         declared_roles=("contributor",),
     )
-    result, warn = _observation_entities(
+    result, warn = observation_entities(
         unplaceable_shape, destination_dcids=None, destination_dcid="country/KEN"
     )
     assert result == {}
@@ -174,11 +174,11 @@ def test_observation_entities_unplaceable_role_returns_a_warning():
 
 
 def test_flat_obs_entities_reconstructs_standard_flat_list():
-    assert _flat_obs_entities({"observationAbout": ["a", "b"]}) == ["a", "b"]
+    assert flat_obs_entities({"observationAbout": ["a", "b"]}) == ["a", "b"]
 
 
 def test_flat_obs_entities_empty_when_map_empty():
-    assert _flat_obs_entities({}) == []
+    assert flat_obs_entities({}) == []
 
 
 def _empty_fake_graph(obs: dict | None = None) -> FakeGraph:
@@ -203,7 +203,7 @@ def test_build_observations_standard_routes_through_a_single_pair():
             ]
         }
     )
-    obs_entities, _obs_entities_warn = _observation_entities(
+    obs_entities, _obs_entities_warn = observation_entities(
         _SUBJECT_SHAPE, destination_dcids=None, destination_dcid="country/IND"
     )
     assert _obs_entities_warn is None
@@ -366,7 +366,7 @@ def test_build_observations_standard_pairs_never_build_a_role_tuple():
 
 def test_build_observations_forwards_deadline_to_materialise_preview():
     """Per-pair dispatch receives the deadline passed to
-    `_build_observations`.
+    `build_observations`.
     """
     captured_deadlines = []
 

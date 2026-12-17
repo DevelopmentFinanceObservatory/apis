@@ -14,7 +14,7 @@ come from the same functions used for a single answer. It does not make any grap
   their elected datasets and the request's facet filter (`read_plan.in_elected_datasets`,
   `ReadPlan.narrowed`), each of which keeps or drops a facet by the facet alone. A unit
   request's units, which an answer elects over its group, are not such a filter, and the
-  caller rebuilds no plan for members narrowed by them (`same_shape._merged_counts`).
+  caller rebuilds no plan for members narrowed by them (`same_shape.merged_counts`).
 - A standard per-observation-group plan unions the members' groups, already filtered, over the union of
   their places, and elects over probes built from them (`plan_series.series_probes`), as
   `read_plan.plan_standard` does.

@@ -1,6 +1,6 @@
 """The promote samples a posted axis's values across the shape's five-tuple family only for a
 shape the code index does not carry, the one shape whose slot taxonomy grounding reads
-(`promote_shape._reads_slot_taxonomy`).
+(`promote_shape.reads_slot_taxonomy`).
 
 The recorded set is every declared composite's table identity and component identities,
 derived from one composite identity per declaration (`dfo_data_tools.indexes.code_index.model.composites`), over a fixture
@@ -268,14 +268,14 @@ def test_the_family_sample_leaves_an_index_carried_spec_unchanged(
     gated = _promote(identity, graph, SampleReader(serve=False, arcs=walk_arcs(graph)))
 
     additions: list[dict[str, list[str]]] = []
-    sample = promote_shape._family_axis_sample
+    sample = promote_shape.family_axis_sample
 
     def recorded_sample(state, axes):
         additions.append(sample(state, axes))
         return additions[-1]
 
-    monkeypatch.setattr(promote_shape, "_reads_slot_taxonomy", lambda shape: True)
-    monkeypatch.setattr(promote_shape, "_family_axis_sample", recorded_sample)
+    monkeypatch.setattr(promote_shape, "reads_slot_taxonomy", lambda shape: True)
+    monkeypatch.setattr(promote_shape, "family_axis_sample", recorded_sample)
     arcs = {_SAMPLED_MEMBER: _sampled_member(identity), **walk_arcs(graph)}
     sampled = _promote(identity, graph, SampleReader(serve=True, arcs=arcs))
 

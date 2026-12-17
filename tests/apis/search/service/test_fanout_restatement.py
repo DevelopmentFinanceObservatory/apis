@@ -1,7 +1,7 @@
 """Tests fan-out restatement of direction and absence reasons (#625).
 
 Directional legs echo each entity's role, and a name bound on both axes echoes one row per axis.
-Tests use offline resolutions or `_leg_restatement` directly.
+Tests use offline resolutions or `leg_restatement` directly.
 """
 
 from __future__ import annotations
@@ -16,14 +16,14 @@ from dfo_apis.search.models.doors.request import (
     ResubmitPlaceholderEntry,
 )
 from dfo_apis.search.reading.model_reads.extract import (
-    _EXTRACTION_SYSTEM_PROMPT,
+    EXTRACTION_SYSTEM_PROMPT,
     Extraction,
     ExtractionResult,
 )
 from dfo_apis.search.reading.words.role_text import ROLE_TEXT_TO_AXIS, DoorRole
 from dfo_apis.search.resolve.records.envelope import now_ms
-from dfo_apis.search.service.core import _quick_no_data
-from dfo_apis.search.service.fanout import _leg_restatement, _placeholder_no_data
+from dfo_apis.search.service.core import quick_no_data
+from dfo_apis.search.service.fanout import leg_restatement, placeholder_no_data
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
 from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.fixtures import FakeLLM, _load_json
@@ -39,7 +39,7 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _extract_key(query: str) -> str:
-    return fixture_key(Extraction, _EXTRACTION_SYSTEM_PROMPT, query)
+    return fixture_key(Extraction, EXTRACTION_SYSTEM_PROMPT, query)
 
 
 def _llm_with_extraction(query: str, *, variables: list[str], entities: list[dict]) -> FakeLLM:
@@ -111,7 +111,7 @@ class TestDirectionalLegEchoesItsAxis:
 class TestOneAxisRule:
     def test_a_name_on_both_axes_echoes_one_row_per_axis(self):
         """A self-flow's two axes post back as two rows, as the parsed door reads them."""
-        restatement = _leg_restatement(
+        restatement = leg_restatement(
             "aid",
             entities=["Kenya"],
             date_request=None,
@@ -130,7 +130,7 @@ class TestOneAxisRule:
         ]
 
     def test_a_name_on_one_axis_echoes_that_axis(self):
-        restatement = _leg_restatement(
+        restatement = leg_restatement(
             "aid",
             entities=["Kenya"],
             date_request=None,
@@ -142,7 +142,7 @@ class TestOneAxisRule:
         )
 
     def test_two_names_on_different_axes_each_echo_their_own(self):
-        restatement = _leg_restatement(
+        restatement = leg_restatement(
             "aid",
             entities=["France", "Kenya"],
             date_request=None,
@@ -160,7 +160,7 @@ class TestOneAxisRule:
 
     def test_a_placeholder_leg_echoes_the_axis_the_door_supplied(self):
         """A placeholder leg preserves the door's supplied axis."""
-        region = _placeholder_no_data(
+        region = placeholder_no_data(
             "aid",
             0,
             reason="timed_out",
@@ -249,7 +249,7 @@ class TestRestatementIsNullPerCase:
 
     def test_no_phrase_inputs_on_the_quick_no_data_shortcut(self):
         """The unreachable quick no-data fallback has no phrase inputs to echo."""
-        response = _quick_no_data(
+        response = quick_no_data(
             reason="variable_not_resolved",
             query="",
             engine_build="test",

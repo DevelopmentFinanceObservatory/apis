@@ -27,7 +27,7 @@ from dfo_apis.search.models.spec.observations import SpecObservations
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityCurrencyRole, IdentityUnitRequest
 from dfo_apis.search.resolve.grounding.observations.bulk_pair_reads import BulkPairSdmx, PlannedRead
-from dfo_apis.search.resolve.grounding.observations.fetch import _build_observations
+from dfo_apis.search.resolve.grounding.observations.fetch import build_observations
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import (
     PairPlan,
@@ -320,7 +320,7 @@ def _preview(
         if case.unit_request is not None
         else {}
     )
-    observations, warn = _build_observations(
+    observations, warn = build_observations(
         plan,
         members,
         {"debtor": list(case.debtors)},

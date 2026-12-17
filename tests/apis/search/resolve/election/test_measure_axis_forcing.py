@@ -17,7 +17,7 @@ from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import DraftBindingKind, SlotBindingDraft
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.election import vetted_reply
-from dfo_apis.search.resolve.election.phase_election import _install, settle_shape
+from dfo_apis.search.resolve.election.phase_election import install, settle_shape
 from dfo_apis.search.resolve.election.rank_bind import (
     house_policy_step,
     house_shapes,
@@ -162,7 +162,7 @@ def _state(*, shape_draft: ShapeDraft, bindings: list[SlotBindingDraft]) -> Reso
 
 
 def _run_repair(state: ResolveState) -> list[SlotBindingDraft]:
-    result = _install(
+    result = install(
         state,
         settle_shape(
             state,

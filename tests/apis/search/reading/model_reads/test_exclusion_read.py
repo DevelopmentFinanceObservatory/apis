@@ -683,9 +683,9 @@ class _Door:
         }
 
 
-def _door_read(query: str, door: _Door) -> extraction_prep._DoorRead:
-    async def run() -> extraction_prep._DoorRead:
-        return await raw_text._read_and_extract(query, llm=door, deadline=_far())
+def _door_read(query: str, door: _Door) -> extraction_prep.DoorRead:
+    async def run() -> extraction_prep.DoorRead:
+        return await raw_text.read_and_extract(query, llm=door, deadline=_far())
 
     return asyncio.run(run())
 
@@ -808,11 +808,11 @@ def test_a_discarded_speculative_parse_cancels_its_second_sample_and_counts_it_o
     returns, and counts once, as an uncounted call in the door's usage, never in the
     request's second samples."""
 
-    async def run() -> tuple[extraction_prep._DoorRead, list[str], dict | None]:
+    async def run() -> tuple[extraction_prep.DoorRead, list[str], dict | None]:
         cancelled: list[str] = []
         held = SecondSamples()
         door = held.bind(_HeldSecondDoor(cancelled, asyncio.Event()))
-        read = await raw_text._read_and_extract(_HIT_QUERY, llm=door, deadline=_far())
+        read = await raw_text.read_and_extract(_HIT_QUERY, llm=door, deadline=_far())
         cancelled_by_return = list(cancelled)
         if running := [second.task for second in held._started if not second.task.done()]:
             await asyncio.wait(running)
@@ -852,7 +852,7 @@ def test_a_failed_discarded_parse_retrieves_its_finished_second_samples_failure(
         samples.count(second)
         parse = asyncio.create_task(failing())
         await asyncio.wait([second.task, parse])
-        usage = await extraction_prep._discarded_usage(cast(Any, parse), samples)
+        usage = await extraction_prep.discarded_usage(cast(Any, parse), samples)
         del samples, second, parse
         gc.collect()
         return usage, unretrieved
@@ -885,7 +885,7 @@ def test_a_refused_discarded_parse_counts_the_tokens_its_samples_report():
         parse = asyncio.create_task(refused())
         await asyncio.wait([parse])
         await asyncio.sleep(0)
-        return await extraction_prep._discarded_usage(cast(Any, parse), samples)
+        return await extraction_prep.discarded_usage(cast(Any, parse), samples)
 
     assert asyncio.run(run()) == {"input_tokens": 12, "output_tokens": 3, "cached_tokens": 0}
 
@@ -939,10 +939,10 @@ def _stored_llm(monkeypatch, read: ExclusionRead) -> tuple[LLM, _CountingModels]
 def test_a_repeated_query_makes_no_reader_call_and_no_speculative_parse(monkeypatch, read, parsed):
     llm, models = _stored_llm(monkeypatch, read)
 
-    async def run() -> tuple[extraction_prep._DoorRead, extraction_prep._DoorRead]:
-        first = await raw_text._read_and_extract(_HIT_QUERY, llm=llm, deadline=_far())
+    async def run() -> tuple[extraction_prep.DoorRead, extraction_prep.DoorRead]:
+        first = await raw_text.read_and_extract(_HIT_QUERY, llm=llm, deadline=_far())
         reader_calls, parse_calls = len(models.reader_prompts), len(models.parse_prompts)
-        second = await raw_text._read_and_extract(_HIT_QUERY, llm=llm, deadline=_far())
+        second = await raw_text.read_and_extract(_HIT_QUERY, llm=llm, deadline=_far())
         assert (len(models.reader_prompts), len(models.parse_prompts)) == (
             reader_calls,
             parse_calls,
@@ -962,13 +962,13 @@ def test_a_stored_read_with_no_stored_parse_runs_no_speculative_parse(monkeypatc
     llm, models = _stored_llm(monkeypatch, _read("excluding grants"))
 
     async def run() -> None:
-        await raw_text._read_and_extract(_HIT_QUERY, llm=llm, deadline=_far())
+        await raw_text.read_and_extract(_HIT_QUERY, llm=llm, deadline=_far())
         store = llm.extraction_store
         assert isinstance(store, MemoryExtractionStore)
         for key in [key for key, value in store._entries.items() if "variables" in value]:
             del store._entries[key]
         models.parse_prompts.clear()
-        await raw_text._read_and_extract(_HIT_QUERY, llm=llm, deadline=_far())
+        await raw_text.read_and_extract(_HIT_QUERY, llm=llm, deadline=_far())
 
     asyncio.run(run())
 
@@ -990,7 +990,7 @@ def test_a_failed_read_stores_nothing(monkeypatch):
 
     async def run() -> None:
         with pytest.raises(LLMInfraError):
-            await raw_text._read_and_extract(_HIT_QUERY, llm=llm, deadline=_far())
+            await raw_text.read_and_extract(_HIT_QUERY, llm=llm, deadline=_far())
 
     asyncio.run(run())
 
@@ -1466,9 +1466,7 @@ def test_a_stretch_warns_only_on_the_parts_it_qualifies(met, part, envelope):
     def unmet(regions, *, parts):
         return [
             w
-            for w, _ in extraction_prep._ExtractionPrep._unmet_exclusions(
-                prep, regions, parts=parts
-            )
+            for w, _ in extraction_prep.ExtractionPrep._unmet_exclusions(prep, regions, parts=parts)
         ]
 
     assert [unmet([region], parts=[i]) for i, region in enumerate(regions)] == part

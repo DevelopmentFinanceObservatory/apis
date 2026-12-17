@@ -320,7 +320,7 @@ class DoorRole:
     preserved in its role query. A name can occur on both axes, so each
     occurrence has its entry. ``stated`` is whether the request's words give
     the place its direction. A parsed part's role text always does. On raw text a direction
-    is stated when the extractor's cue (`ExtractedEntity.cue`) reaches beyond the place name (`extraction_prep._states_direction`). A possessive, "of" or a national adjective
+    is stated when the extractor's cue (`ExtractedEntity.cue`) reaches beyond the place name (`extraction_prep.states_direction`). A possessive, "of" or a national adjective
     reads the direction off the measure, so it states none. ``members`` is
     whether the occurrence asks for the members of the set the name names
     (`ExtractedEntity.members`, `ParsedEntity.members`), on its end alone

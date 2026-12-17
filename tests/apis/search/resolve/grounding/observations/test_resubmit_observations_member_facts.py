@@ -1,4 +1,4 @@
-"""Issue #881: a resubmit passes declared role facts to `_build_observations`.
+"""Issue #881: a resubmit passes declared role facts to `build_observations`.
 The creditor/debtor fixture checks that both roles reach the builder.
 """
 
@@ -40,7 +40,7 @@ pytestmark = pytest.mark.usefixtures(
 def test_resubmit_promote_threads_member_facts_into_build_observations(monkeypatch):
     """Both roles bound (mirrors test_resubmit_donor_role_e2e.py's own case
     (b), no discovery): `include_observations=True` reaches
-    `_phase_finalize`'s `_build_observations` call, patched here to capture
+    `_phase_finalize`'s `build_observations` call, patched here to capture
     its kwargs. `member_facts` must no longer be the omitted default -- it
     must carry an `ArcsMemberFacts`-backed entry for `_SV_DCID` whose
     `read_declared_roles()` reports the family's real two-role signature,
@@ -90,7 +90,7 @@ def test_resubmit_promote_threads_member_facts_into_build_observations(monkeypat
         captured_kwargs.append(kwargs)
         return None, None
 
-    with patch.object(preview_dispatch, "_build_observations", _spy):
+    with patch.object(preview_dispatch, "build_observations", _spy):
         region = resolve_spec_resubmit(
             inp=inp,
             graph=graph,

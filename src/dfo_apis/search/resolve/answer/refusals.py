@@ -8,7 +8,7 @@ from dfo_apis.search.models.doors.response import Unsupported
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.identity import IdentityFacetBinding
 from dfo_apis.search.resolve.grounding.ground import (
-    _build_entity,
+    build_entity,
     requested_window_from_date_request,
     role_bindings,
 )
@@ -28,7 +28,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 from dfo_data_tools.platform.wire.problem import Cause
 
 if TYPE_CHECKING:
-    from dfo_apis.search.resolve.answer.candidates.build.alternates import _Candidate
+    from dfo_apis.search.resolve.answer.candidates.build.alternates import Candidate
 
 
 def _grounded_values(binding: SlotBindingDraft | None) -> list[GraphRef]:
@@ -38,11 +38,11 @@ def _grounded_values(binding: SlotBindingDraft | None) -> list[GraphRef]:
     return [GraphRef(ref=d, label=d) for d in binding.value_dcids]
 
 
-def _unsupported_definition(
+def unsupported_definition(
     state: ResolveState,
     facets: dict[str, IdentityFacetBinding] | None = None,
     *,
-    candidate: _Candidate | None = None,
+    candidate: Candidate | None = None,
 ) -> dict[str, object]:
     """Build the unsupported definition with the identity's shape, bindings, roles, and window.
 
@@ -69,7 +69,7 @@ def _unsupported_definition(
         for slot_draft, binding in pair_slot_drafts(shape.slot_keys, bindings)
     ]
     id_entities = [
-        _build_entity(role, GraphRef(ref=dcid, label=dcid), None, {})
+        build_entity(role, GraphRef(ref=dcid, label=dcid), None, {})
         for dcid, role in role_bindings(place_roles.roles)
     ]
     return build_unsupported_definition(
@@ -89,7 +89,7 @@ def _unsupported_definition(
     )
 
 
-def _unsupported(
+def unsupported(
     state: ResolveState,
     code: str,
     *,
@@ -98,7 +98,7 @@ def _unsupported(
     llm_usage: dict | None = None,
     facets: dict[str, IdentityFacetBinding] | None = None,
     cause: Cause | None = None,
-    candidate: _Candidate | None = None,
+    candidate: Candidate | None = None,
 ) -> RegionResult:
     """`cause` passes through to `Unsupported.cause` unchanged (populated
     only for code=="recipe_not_declared"). The definition describes `candidate` when given,
@@ -117,7 +117,7 @@ def _unsupported(
             pointer=pointer,
             detail=detail,
             cause=cause,
-            definition=_unsupported_definition(state, facets, candidate=candidate),
+            definition=unsupported_definition(state, facets, candidate=candidate),
         ),
         refused_answer=(
             None
@@ -131,7 +131,7 @@ def national_currency_refusal(
     state: ResolveState,
     exc: FacetNotAvailableError | FacetBindingUnsupportedError,
     *,
-    candidate: _Candidate | None = None,
+    candidate: Candidate | None = None,
 ) -> RegionResult:
     """The answer of a part whose facet filtering refused (`facets.filter_answer`,
     `code_unit_unservable`): `facet_not_available` when no facet serves,
@@ -139,7 +139,7 @@ def national_currency_refusal(
     place by place."""
     if isinstance(exc, FacetNotAvailableError):
         return state.no_data("facet_not_available", llm_usage=state.var_usage, candidate=candidate)
-    return _unsupported(
+    return unsupported(
         state,
         "facet_binding_unsupported",
         pointer="/identity/facets/unit",

@@ -36,7 +36,7 @@ def configured_binder(query: str | None = None) -> Binder:
 
 
 def routes_to_jev(query: str | None, percent: int) -> bool:
-    """Whether `query`, the text a request routes on (`core._routing_text`: a raw-text
+    """Whether `query`, the text a request routes on (`core.routing_text`: a raw-text
     request's query, or a parsed or resubmitted request's canonical input), falls in the
     `percent` share of queries Jev serves: the bucket a hash of its normalised form
     (`normalise.normalise_query`) falls in, of 100, is below `percent`, so a

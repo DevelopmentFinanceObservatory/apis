@@ -82,7 +82,7 @@ from dfo_apis.search.retrieval.units.departures import (
     window_gap_fact,
     without_request_words,
 )
-from dfo_apis.search.service.entry.extraction_prep import _dropped_phrase_fact
+from dfo_apis.search.service.entry.extraction_prep import dropped_phrase_fact
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from tests.apis.search.resolve.grounding.observations.test_observations_window_and_label import (
     recorded_and_estimated_obs,
@@ -1252,7 +1252,7 @@ def _asks(phrase: str) -> DepartureFact:
     ],
 )
 def test_a_dropped_phrase_departs_unless_it_is_operation_wording(phrase, fact):
-    assert _dropped_phrase_fact(phrase) == fact
+    assert dropped_phrase_fact(phrase) == fact
 
 
 _GROSS = measure_not_applied(asked="gross", property_dcid="nettingBasis")

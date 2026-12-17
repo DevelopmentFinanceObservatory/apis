@@ -29,7 +29,7 @@ from dfo_apis.search.resolve.answer import definite_answer, phase_answer
 from dfo_apis.search.resolve.facets.filters import FacetAdmission, FilteredAnswer
 from dfo_apis.search.resolve.facets.trailing import settle_trailing
 from dfo_apis.search.resolve.grounding.ground import requested_window_from_date_request
-from dfo_apis.search.resolve.parts.conjoin import _build_part
+from dfo_apis.search.resolve.parts.conjoin import build_part
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.materialise.results import Materialised, MemberPopulation
@@ -86,7 +86,7 @@ def _between(start: int, end: int) -> DateRequest:
 
 
 def _part(result: RegionResult) -> Part:
-    return _build_part(
+    return build_part(
         result,
         representative=result,
         folded=False,
@@ -899,7 +899,7 @@ def test_a_conversion_narrowing_a_named_window_settles_its_opt_in_again(
         patch.setattr(definite_answer, "survivor_declared_roles", lambda _mat: None)
         patch.setattr(definite_answer, "unit_request_period", lambda *_a, **_k: period)
         patch.setattr(definite_answer, "deflator_omission_departure", lambda *_a, **_k: None)
-        _mat, filtered = definite_answer._over_conversion_period(
+        _mat, filtered = definite_answer.partial_conversion_answer(
             state,
             mat,
             FilteredAnswer(mat.coverage, None, plan, request),
@@ -1116,7 +1116,7 @@ def test_a_trailing_answer_states_the_years_its_words_cover_once(
         depart=lambda _warning, fact: departed.append(fact),
     )
 
-    definite_answer._over_conversion_period(
+    definite_answer.partial_conversion_answer(
         state, settled.mat, settled.filtered, FacetAdmission(), settled=settled
     )
 
@@ -1144,7 +1144,7 @@ def test_a_narrowed_answer_starts_one_related_read_over_its_final_years(monkeypa
     def start(_state: SimpleNamespace, *, date_request: DateRequest, **_kwargs: object) -> None:
         windows.append(date_request.window)
 
-    monkeypatch.setattr(related_read_module, "_elected_measure_family", lambda *_a: (None, ()))
+    monkeypatch.setattr(related_read_module, "elected_measure_family", lambda *_a: (None, ()))
     monkeypatch.setattr(related_read_module, "start_related_read", start)
     state = SimpleNamespace(
         unit_request=object(),
@@ -1159,7 +1159,7 @@ def test_a_narrowed_answer_starts_one_related_read_over_its_final_years(monkeypa
         shape_draft=SimpleNamespace(sv_arc_facts=None),
     )
 
-    definite_answer._over_answer_years(
+    definite_answer.over_answer_years(
         state,
         mat,
         FilteredAnswer(mat.coverage, None, mat.read_plan, state.date_request),
@@ -1179,7 +1179,7 @@ def test_an_answer_with_fixed_years_starts_its_related_read_before_the_unit_deci
 ):
     """An answer whose years no trailing span settles starts its related-measures read
     before the bound-unit decision reads the graph, so the two run side by side. A trailing
-    answer starts it only once its years have settled (`_over_answer_years`)."""
+    answer starts it only once its years have settled (`over_answer_years`)."""
     calls: list[str] = []
     stop = cast(RegionResult, object())
 
@@ -1187,7 +1187,7 @@ def test_an_answer_with_fixed_years_starts_its_related_read_before_the_unit_deci
         calls.append("unit")
         return stop
 
-    monkeypatch.setattr(phase_answer, "_decide_bound_unit_convertibility", decide)
+    monkeypatch.setattr(phase_answer, "decide_bound_unit_convertibility", decide)
     monkeypatch.setattr(
         phase_answer, "start_answer_related_read", lambda *_a: calls.append("related")
     )
@@ -1205,7 +1205,7 @@ def test_an_answer_with_fixed_years_starts_its_related_read_before_the_unit_deci
         related_read=None,
     )
 
-    assert asyncio.run(phase_answer._ground_elected_answer(cast(Any, state))) is stop
+    assert asyncio.run(phase_answer.ground_elected_answer(cast(Any, state))) is stop
     assert calls == order
 
 
@@ -1235,8 +1235,8 @@ def test_a_refused_unit_decision_stops_the_related_read_the_pass_already_started
     async def decide(_state: object, _mat: object) -> RegionResult:
         return stop
 
-    monkeypatch.setattr(phase_answer, "_decide_bound_unit_convertibility", decide)
-    monkeypatch.setattr(related_read_module, "_elected_measure_family", lambda *_a: (None, ()))
+    monkeypatch.setattr(phase_answer, "decide_bound_unit_convertibility", decide)
+    monkeypatch.setattr(related_read_module, "elected_measure_family", lambda *_a: (None, ()))
     monkeypatch.setattr(
         related_read_module, "start_related_read", lambda *_a, **_k: started.append(_k)
     )
@@ -1249,5 +1249,5 @@ def test_a_refused_unit_decision_stops_the_related_read_the_pass_already_started
         shape_draft=SimpleNamespace(sv_arc_facts=None),
     )
 
-    assert asyncio.run(phase_answer._ground_elected_answer(cast(Any, state))) is stop
+    assert asyncio.run(phase_answer.ground_elected_answer(cast(Any, state))) is stop
     assert (started, cast(_HeldTask, held.task).cancelled, state.related_read) == ([], True, None)

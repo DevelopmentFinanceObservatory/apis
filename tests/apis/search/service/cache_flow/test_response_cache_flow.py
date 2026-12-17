@@ -35,7 +35,7 @@ from dfo_apis.search.models.parts.envelope import (
 )
 from dfo_apis.search.reading.matches.stated_scope import part_scope_intakes
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
-from dfo_apis.search.resolve.records.envelope import _terminal_events, now_ms
+from dfo_apis.search.resolve.records.envelope import now_ms, terminal_events
 from dfo_apis.search.resolve.records.events import DoneEvent
 from dfo_apis.search.retrieval.units.conversion_catalogue import (
     ConversionCatalogue,
@@ -884,7 +884,7 @@ def test_an_unstreamed_response_passes_before_its_second_sample_and_publishes_at
             return Sampled(None, None, None)
 
         scope.note_extraction(_judged(second))
-        response, done = _terminal_events(base, start_ms=now_ms(), degraded_leg=False)
+        response, done = terminal_events(base, start_ms=now_ms(), degraded_leg=False)
         await asyncio.wait_for(scope.observe(response), 5)
         published_at_response = scope._layer1_lease is None
         gate.set()
@@ -1020,7 +1020,7 @@ def test_a_second_sample_that_never_finishes_is_cut_at_the_settle_bound_and_stor
             judge=lambda *answers: judged.append(answers) or True,
         )
         scope.note_extraction(agreement)
-        response, done = _terminal_events(base, start_ms=now_ms(), degraded_leg=False)
+        response, done = terminal_events(base, start_ms=now_ms(), degraded_leg=False)
         await scope.observe(response)
         started = time.monotonic()
         await asyncio.wait_for(scope.observe(done), 5)
@@ -1313,7 +1313,7 @@ def test_a_second_samples_defect_is_logged_once(caplog, ending: str):
             read=lambda answer: answer,
             judge=lambda *_answers: True,
         )
-        response, done = _terminal_events(base, start_ms=now_ms(), degraded_leg=False)
+        response, done = terminal_events(base, start_ms=now_ms(), degraded_leg=False)
         if ending == "never-settled":
             await speculative.aclose()
         elif ending == "released-then-settled":
@@ -1521,7 +1521,7 @@ def test_both_layers_share_the_verdict_taken_at_response(
         if layer2_lease:
             assert await scope.lookup_parsed(query=query, **_population_india_extraction()) is None
         scope.note_extraction(FixedAgreement(True))
-        response, done = _terminal_events(base, start_ms=now_ms(), degraded_leg=False)
+        response, done = terminal_events(base, start_ms=now_ms(), degraded_leg=False)
         await scope.observe(response)
         scope.note_health(timed_out=True)
         await scope.observe(done)
@@ -1561,7 +1561,7 @@ def test_the_verdict_is_taken_where_the_entrys_bytes_are_final(
         if layer2_lease:
             assert await scope.lookup_parsed(query=query, **_population_india_extraction()) is None
         scope.note_extraction(FixedAgreement(True))
-        response, done = _terminal_events(base, start_ms=now_ms(), degraded_leg=False)
+        response, done = terminal_events(base, start_ms=now_ms(), degraded_leg=False)
         await scope.observe(response)
         reads.cut.append("place options")
         await scope.observe(done)
@@ -1620,7 +1620,7 @@ def test_a_bundle_publishes_layer2_at_done_before_its_second_sample_settles():
             return Sampled(None, None, None)
 
         scope.note_extraction(_judged(second))
-        response, done = _terminal_events(base, start_ms=now_ms(), degraded_leg=False)
+        response, done = terminal_events(base, start_ms=now_ms(), degraded_leg=False)
         await scope.observe(response)
         finishing = asyncio.create_task(scope.observe(done))
         await asyncio.sleep(0.05)
@@ -1802,7 +1802,7 @@ def test_an_unstreamed_response_publishes_layer2_at_response_and_layer1_at_done(
             return Sampled(None, None, None)
 
         scope.note_extraction(_judged(second))
-        response, done = _terminal_events(base, start_ms=now_ms(), degraded_leg=False)
+        response, done = terminal_events(base, start_ms=now_ms(), degraded_leg=False)
         await scope.observe(response)
         other = make_scope(cache)
         layer2 = await other.lookup_parsed(query="another wording", **extraction) is not None
@@ -1832,7 +1832,7 @@ def test_a_request_without_cache_or_extraction_store_settles_nothing_at_done(cac
         scope.hold_samples(LLM(seed=1))
         second = _judged(_never)
         scope.note_extraction(second)
-        response, done = _terminal_events(base, start_ms=now_ms(), degraded_leg=False)
+        response, done = terminal_events(base, start_ms=now_ms(), degraded_leg=False)
         await scope.observe(response)
         # Well under the default 1 s settle bound.
         await asyncio.wait_for(scope.observe(done), 0.5)

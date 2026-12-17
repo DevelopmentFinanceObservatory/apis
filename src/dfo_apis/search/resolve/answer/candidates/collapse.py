@@ -39,7 +39,7 @@ from dfo_apis.search.models.terms.vocab import (
     CandidateBasis,
 )
 from dfo_apis.search.reading.words.unit_text import with_unit_lexicon_version
-from dfo_apis.search.resolve.answer.candidates.admission import _AlternatesAdmission
+from dfo_apis.search.resolve.answer.candidates.admission import AlternatesAdmission
 
 # _UNIT_CHECK_NOT_PROBED and _Candidate live in region/candidates.py,
 # which imports assemble_candidates (this module) locally, inside
@@ -48,28 +48,28 @@ from dfo_apis.search.resolve.answer.candidates.admission import _AlternatesAdmis
 # that local import, region/candidates.py has already finished its
 # top-level execution, so this module-level import back into it is safe.
 from dfo_apis.search.resolve.answer.candidates.build.alternates import (
-    _UNIT_CHECK_NOT_PROBED,
-    _Candidate,
+    UNIT_CHECK_NOT_PROBED,
+    Candidate,
 )
 from dfo_apis.search.resolve.answer.candidates.build.grounding import (
-    _GroundedCandidates,
+    GroundedCandidates,
     ground_candidates,
     restate_scope_warning,
 )
 from dfo_apis.search.resolve.answer.candidates.build.measure_fold import (
-    _facet_provenance_ids,
-    _fold_measure_sibling_candidates,
+    facet_provenance_ids,
+    fold_measure_sibling_candidates,
 )
 from dfo_apis.search.resolve.answer.candidates.build.options import (
-    _attach_candidate_entity_options,
-    _attach_candidate_facet_options,
-    _attach_candidate_slot_options,
-    _candidate_facet_probe,
-    _elected_no_data_twin_substituted_warning,
-    _elected_no_data_warning,
-    _elected_sibling_warning,
-    _make_slot_options_relaunch,
-    _make_slot_options_task,
+    attach_candidate_entity_options,
+    attach_candidate_facet_options,
+    attach_candidate_slot_options,
+    candidate_facet_probe,
+    elected_no_data_twin_substituted_warning,
+    elected_no_data_warning,
+    elected_sibling_warning,
+    make_slot_options_relaunch,
+    make_slot_options_task,
 )
 from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import (
     note_denominator_unverified,
@@ -103,7 +103,7 @@ from dfo_apis.search.resolve.grounding.materialise_step import lone_breakdown_ab
 from dfo_apis.search.resolve.grounding.observations.dispatch import (
     PreviewRead,
     PreviewReader,
-    _attach_observations,
+    attach_observations,
 )
 from dfo_apis.search.resolve.grounding.related_read import (
     related_read_for,
@@ -123,15 +123,15 @@ from dfo_apis.search.resolve.grounding.state_records import (
     whole_totals_as_read,
     with_requirement,
 )
-from dfo_apis.search.resolve.options.relaunch import _relaunch_place_options
+from dfo_apis.search.resolve.options.relaunch import start_place_options_relaunch
 from dfo_apis.search.resolve.places.place_context import (
     install_place_warnings,
     stamp_offered_place_warnings,
 )
 from dfo_apis.search.resolve.readings.value_labels import draft_value_labels, named_values
-from dfo_apis.search.resolve.records.envelope import _emit_step, now_ms
+from dfo_apis.search.resolve.records.envelope import emit_step, now_ms
 from dfo_apis.search.resolve.records.probe_results import (
-    _ObsProbeResult,
+    ObsProbeResult,
 )
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
@@ -154,7 +154,7 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 
 
 def _offer_place_warnings(
-    state: ResolveState, grounded: _GroundedCandidates, offered: list[Spec]
+    state: ResolveState, grounded: GroundedCandidates, offered: list[Spec]
 ) -> None:
     """Stamp each spec in `offered`, in menu order, with warnings from its place context
     that are absent from the shape in play (`stamp_offered_place_warnings`)."""
@@ -165,8 +165,8 @@ def _offer_place_warnings(
     )
 
 
-def _apply_bound_unit_filter(
-    state: ResolveState, unique_specs: list[Spec], grounded: _GroundedCandidates
+def apply_bound_unit_filter(
+    state: ResolveState, unique_specs: list[Spec], grounded: GroundedCandidates
 ) -> list[Spec] | RegionResult:
     """Filter candidates against a bound currency, price basis or base year after deduplication and
     before measure folding. This order keeps a compatible sibling available as its candidate.
@@ -174,7 +174,7 @@ def _apply_bound_unit_filter(
 
     A candidate passes when grounding found its answer passes the single-shape gate
     (`bound_unit_gate.bound_unit_gate_reason`) and every row it serves converts
-    (`_GroundedCandidate.serves_bound_unit`). A flagged-unavailable carrier passes unchecked,
+    (`GroundedCandidate.serves_bound_unit`). A flagged-unavailable carrier passes unchecked,
     for the `NO_MEMBER_HAS_DATA_AT_PLACE` refusal. Return the surviving specs, or a terminal
     no-match result when none survives.
     """
@@ -201,8 +201,8 @@ def _apply_bound_unit_filter(
 
 
 def _first_conversion_refusal(
-    unique_specs: list[Spec], grounded: _GroundedCandidates
-) -> tuple[_Candidate, UnitConversionRefusal] | None:
+    unique_specs: list[Spec], grounded: GroundedCandidates
+) -> tuple[Candidate, UnitConversionRefusal] | None:
     """Return the conversion refusal that answers when no candidate serves the bound unit, with
     the candidate that raised it.
 
@@ -220,7 +220,7 @@ def _first_conversion_refusal(
     return None
 
 
-def _unit_omitted_warning(grounded: _GroundedCandidates, spec_id: str) -> Warning | None:
+def _unit_omitted_warning(grounded: GroundedCandidates, spec_id: str) -> Warning | None:
     """The `currency_unmapped_omitted` warning of a kept Spec whose conversion omits the rows
     of entities no currency names (`UnitCoverage.omitted_warning`), stamped with its Spec.
     Every Spec kept under a bound unit passed the bound-unit filter, and with none bound its
@@ -230,10 +230,10 @@ def _unit_omitted_warning(grounded: _GroundedCandidates, spec_id: str) -> Warnin
     )
 
 
-def _handle_sparse_survivors(
+def handle_sparse_survivors(
     state: ResolveState,
     unique_specs: list[Spec],
-    grounded: _GroundedCandidates,
+    grounded: GroundedCandidates,
     served_twin: Spec | None,
 ) -> list[Spec] | RegionResult:
     """Settle the part under status rule 1 when the elected shape has no data, and handle
@@ -258,7 +258,7 @@ def _handle_sparse_survivors(
         # Flagged-unavailable carriers belong in no-data responses.
         _offer_place_warnings(state, grounded, unique_specs)
         _settle_lone_survivor(state, grounded, unique_specs[0])
-        matched = _shown(state, grounded, unique_specs[0])
+        matched = shown(state, grounded, unique_specs[0])
         return state.no_data(
             "no_observations",
             flagged_match=(unique_specs[0],),
@@ -270,7 +270,7 @@ def _handle_sparse_survivors(
         return unique_specs
     if served_twin is not None:
         # A registry twin reads the elected indicator itself (`_apply_twin_diversion`).
-        substituted = _elected_no_data_twin_substituted_warning(
+        substituted = elected_no_data_twin_substituted_warning(
             state, served_twin.resolved.shape.label
         )
         state.warnings.append(substituted)
@@ -290,8 +290,8 @@ def _handle_sparse_survivors(
     if len(stand_ins) == 1:
         # One stand-in answers in the elected shape's place, as re-election installs one.
         # Definite assembly judges every requirement on its shape and bindings
-        # (`_assemble_definite`).
-        stand_in = _elected_sibling_warning(
+        # (`assemble_definite`).
+        stand_in = elected_sibling_warning(
             no_data=[state.shape_draft.label], elected=[stand_ins[0].resolved.shape.label]
         )
         state.warnings.append(stand_in)
@@ -308,7 +308,7 @@ def _handle_sparse_survivors(
     )
     _offer_place_warnings(state, grounded, unique_specs[:1])
     _settle_lone_survivor(state, grounded, unique_specs[0])
-    matched = _shown(state, grounded, unique_specs[0])
+    matched = shown(state, grounded, unique_specs[0])
     return state.no_data(
         _elected_reason,
         alternate_match=unique_specs[0],
@@ -318,7 +318,7 @@ def _handle_sparse_survivors(
     )
 
 
-def _served_series(plan: ReadPlan | None) -> tuple[frozenset[object], object, object] | None:
+def served_series(plan: ReadPlan | None) -> tuple[frozenset[object], object, object] | None:
     """What `plan` serves: each served statistical variable at its places with the facets its group
     dispatches (in bulk, each served member's dispatched facets, `coverage.served_rows`),
     the years read and the roles bound. Return None if the plan is unknown or serves nothing."""
@@ -331,13 +331,13 @@ def _served_series(plan: ReadPlan | None) -> tuple[frozenset[object], object, ob
     return rows, plan.years, plan.roles
 
 
-def _one_reading_per_series(specs: list[Spec], grounded: _GroundedCandidates) -> list[Spec]:
-    """`specs` without each breakdown copy whose served observations (`_served_series`) another
+def one_reading_per_series(specs: list[Spec], grounded: GroundedCandidates) -> list[Spec]:
+    """`specs` without each breakdown copy whose served observations (`served_series`) another
     copy also serves: the same statistical variables at the same places, under the same facets, in the
     same years, or a subset of them.
 
     The copies are those of one shape a family with no total offers per breakdown
-    signature (`alternate_plans._settle_breakdown`). They are the elected reading
+    signature (`alternate_plans.settle_breakdown`). They are the elected reading
     and its `breakdown` rivals, which differ only by the signature they leave open. A family
     whose breakdowns share a narrower group of members, by age and sex and by age and
     wealth over by-age members, has a copy per wider breakdown, and each copy with its
@@ -361,7 +361,7 @@ def _one_reading_per_series(specs: list[Spec], grounded: _GroundedCandidates) ->
             spec.spec_id == grounded.elected_spec_id
             or grounded[spec.spec_id].candidate.basis == "breakdown"
         )
-        and (served := _served_series(grounded[spec.spec_id].plan)) is not None
+        and (served := served_series(grounded[spec.spec_id].plan)) is not None
     ]
     dropped = {
         i
@@ -380,13 +380,13 @@ def _serves_within(
     other: tuple[frozenset[object], object, object],
 ) -> bool:
     """Whether `served` has a subset of the observation groups in `other`
-    (`_served_series`), in the same years under the same roles."""
+    (`served_series`), in the same years under the same roles."""
     rows, years, roles = served
     other_rows, other_years, other_roles = other
     return years == other_years and roles == other_roles and rows <= other_rows
 
 
-def _note_lone_breakdown(state: ResolveState, grounded: _GroundedCandidates, spec: Spec) -> None:
+def _note_lone_breakdown(state: ResolveState, grounded: GroundedCandidates, spec: Spec) -> None:
     """Record that a family with no total answers by one breakdown, narrower than asked
     (`standard_members.Narrow.lone_signature`), when `spec`, the lone survivor, is the elected
     breakdown or one offered beside it (`ResolveState.breakdown_rivals`). The survivor then
@@ -414,7 +414,7 @@ def _note_lone_breakdown(state: ResolveState, grounded: _GroundedCandidates, spe
         state.family_total_absent.setdefault(spec.spec_id, fact)
 
 
-def _settle_lone_survivor(state: ResolveState, grounded: _GroundedCandidates, spec: Spec) -> None:
+def _settle_lone_survivor(state: ResolveState, grounded: GroundedCandidates, spec: Spec) -> None:
     """Judge the lone survivor against a refusal recorded on its shape and bindings, which its
     trace records (`requirements.settle_flagged`)."""
     candidate = grounded[spec.spec_id].candidate
@@ -443,7 +443,7 @@ def _covers(preferred: ReadPlan | None, elected: ReadPlan | None) -> bool:
 
 
 def _preferred_twin(
-    grounded: _GroundedCandidates, elected_spec_id: str, twins: list[Spec]
+    grounded: GroundedCandidates, elected_spec_id: str, twins: list[Spec]
 ) -> Spec | None:
     """The twin the registry prefers to the elected spec (`EquivalentCluster.preferred`),
     when it covers the elected spec at the question's places and dates (`_covers`); else
@@ -464,7 +464,7 @@ def _preferred_twin(
 
 
 def _meeting_stray_values(
-    state: ResolveState, unique_specs: list[Spec], grounded: _GroundedCandidates
+    state: ResolveState, unique_specs: list[Spec], grounded: GroundedCandidates
 ) -> list[Spec]:
     """`unique_specs` without each answer that leaves unmet a value the bind drafted on a
     slot the elected reading lacks (`requirements.meets_stray_values`), the elected reading
@@ -495,7 +495,7 @@ def answers_for_the_elected_reading(basis: CandidateBasis | None) -> bool:
 
 
 def _apply_twin_diversion(
-    state: ResolveState, unique_specs: list[Spec], grounded: _GroundedCandidates
+    state: ResolveState, unique_specs: list[Spec], grounded: GroundedCandidates
 ) -> tuple[list[Spec], Spec | None]:
     """Move registry-confirmed encodings of the elected indicator into `equivalent_readings`.
     Return the remaining specs and the twin, among them, that answers for an elected shape
@@ -519,7 +519,7 @@ def _apply_twin_diversion(
         _elected_facets = ()
     else:
         return unique_specs, None
-    _elected_provenance_ids = _facet_provenance_ids(list(_elected_facets))
+    _elected_provenance_ids = facet_provenance_ids(list(_elected_facets))
     _twins: list[Spec] = []
     _preferred_members: set[str] = set()
     _dropped_ids: set[str] = set()
@@ -540,7 +540,7 @@ def _apply_twin_diversion(
         # With data on both sides, require known, disjoint provenance sets. This blocks
         # same-source twins split across tables. A stale registry entry with disjoint
         # provenance can pass. An elected shape with no data has no reading to duplicate.
-        _candidate_provenance_ids = _facet_provenance_ids(list(_candidate_facets))
+        _candidate_provenance_ids = facet_provenance_ids(list(_candidate_facets))
         if _elected_spec is None or (
             _elected_provenance_ids
             and _candidate_provenance_ids
@@ -587,10 +587,10 @@ def _apply_twin_diversion(
     return unique_specs, _served_twin
 
 
-async def _assemble_definite(
+async def assemble_definite(
     state: ResolveState,
     unique_specs: list[Spec],
-    grounded: _GroundedCandidates,
+    grounded: GroundedCandidates,
     rate_cache: RateTableCache | None,
     *,
     mark: AnswerMark,
@@ -634,7 +634,7 @@ async def _assemble_definite(
         uncovered=_survivor.uncovered,
     )
     if _survivor_unbound_qualifiers:
-        matched = _shown(state, grounded, unique_specs[0])
+        matched = shown(state, grounded, unique_specs[0])
         return state.no_data(
             "qualifier_not_bound",
             flagged_match=(unique_specs[0],),
@@ -651,7 +651,7 @@ async def _assemble_definite(
     # read elected (`candidate_grounding._candidate_answer`), so a Spec minted as a composite
     # reads its preview per component and none of the table's. The survivor is judged by
     # that reading once (`closing.finished_scope`), before its related read, options or
-    # preview launch, and the result includes the decision for `pipeline_phases._with_scope_choices`.
+    # preview launch, and the result includes the decision for `pipeline_phases.with_scope_choices`.
     # A survivor no scope states answers no_data in its place, describing it, with what it
     # raised dropped and the elected shape's related read cancelled.
     _decision = await finished_scope(
@@ -703,24 +703,24 @@ async def _assemble_definite(
     if state.bound_unit_outcome is not None:
         # State the unit lexicon version. A streamed answer also states its preview's
         # facets and warning with its immediate response. A flagged-unavailable carrier
-        # contains nothing to read and states `_UNIT_CHECK_NOT_PROBED`, and a composite
+        # contains nothing to read and states `UNIT_CHECK_NOT_PROBED`, and a composite
         # reads its components' preview once minted.
         _survivor_spec = with_unit_lexicon_version(_survivor_spec, state.bound_unit_outcome)
         if state.stream_observations:
             # An inline preview states its warning, below.
             _streamed = (
-                _UNIT_CHECK_NOT_PROBED
+                UNIT_CHECK_NOT_PROBED
                 if _survivor_spec.resolved.available_at_place is False or _minted is not None
                 else await asyncio.to_thread(_reader.observations)
             )
-            _survivor_spec = _attach_observations(
+            _survivor_spec = attach_observations(
                 _survivor_spec, _streamed, state.warnings, include_points=False
             )
     # Keep this timing key identical to the single-shape path.
     _options_t0 = now_ms()
-    _survivor_spec = await _attach_candidate_slot_options(state, grounded, _survivor_spec)
-    (_survivor_spec,) = await _attach_candidate_facet_options(state, grounded, [_survivor_spec])
-    _survivor_spec, _entity_options_raw = await _attach_candidate_entity_options(
+    _survivor_spec = await attach_candidate_slot_options(state, grounded, _survivor_spec)
+    (_survivor_spec,) = await attach_candidate_facet_options(state, grounded, [_survivor_spec])
+    _survivor_spec, _entity_options_raw = await attach_candidate_entity_options(
         state, grounded, _survivor_spec
     )
     state.timing["options"] = now_ms() - _options_t0
@@ -732,7 +732,7 @@ async def _assemble_definite(
     _place_options_materialise_graph = state.materialise_graph
     # Each launch reads the identity of the Spec it is given, a merged one included.
     _relaunch_place_options_bound = functools.partial(
-        _relaunch_place_options,
+        start_place_options_relaunch,
         state=state,
         place_options_materialise_graph=cast(GraphReader, _place_options_materialise_graph),
     )
@@ -749,9 +749,9 @@ async def _assemble_definite(
     _survivor_spec = await with_related(_survivor_spec, _related_read)
     # No await follows the observation task's launch. Passing it live to `RegionResult`
     # keeps it reachable if cancellation follows.
-    _obs_task: asyncio.Task[_ObsProbeResult] | None = None
-    _obs_relaunch: Callable[[str], asyncio.Task[_ObsProbeResult]] | None = None
-    # A composite's preview reads each component (`pipeline_phases._with_composite_preview`).
+    _obs_task: asyncio.Task[ObsProbeResult] | None = None
+    _obs_relaunch: Callable[[str], asyncio.Task[ObsProbeResult]] | None = None
+    # A composite's preview reads each component (`pipeline_phases.with_composite_preview`).
     if _minted is not None:
         _obs_relaunch = CompositeRelaunch(
             spec=_survivor_spec, reads=component_reads(state), served=_minted.mint.served
@@ -760,7 +760,7 @@ async def _assemble_definite(
         _obs_relaunch = _reader.relaunch(member_labels((_survivor_spec,)))
         _obs_task = _obs_relaunch(_survivor_spec.spec_id)
     elif state.include_observations:
-        _survivor_spec = _attach_observations(
+        _survivor_spec = attach_observations(
             _survivor_spec, await asyncio.to_thread(_reader.observations), state.warnings
         )
     return RegionResult(
@@ -776,7 +776,7 @@ async def _assemble_definite(
         departure_facts={**state.departure_facts, **raised_facts(_family)},
         timing_by_step=dict(state.timing),
         llm_usage=state.var_usage,
-        slot_options_task=_make_slot_options_task(
+        slot_options_task=make_slot_options_task(
             state,
             grounded,
             unique_specs,
@@ -784,8 +784,8 @@ async def _assemble_definite(
                 {_entry.spec_id: _entity_options_raw} if _entity_options_raw is not None else {}
             ),
         ),
-        facet_probe=_candidate_facet_probe(state, grounded, unique_specs[0]),
-        slot_options_relaunch=_make_slot_options_relaunch(
+        facet_probe=candidate_facet_probe(state, grounded, unique_specs[0]),
+        slot_options_relaunch=make_slot_options_relaunch(
             state, grounded, unique_specs[0], entity_options_raw=_entity_options_raw
         ),
         place_options_task=_place_options_task,
@@ -814,7 +814,7 @@ def _record_narrowed_out(
     bindings, narrowed out of a set the reply drafted (`SlotBindingDraft.narrowed_out`) as
     a requirement that does not refuse (`phase_election.require_narrowed_out`), as the
     elected shape records the values grounding or its walk narrowed out. An alternate whose
-    walk narrowed its set (`place_bindings._alternate_on_walked`) so states the
+    walk narrowed its set (`place_bindings.alternate_on_walked`) so states the
     value it leaves out, as the same question electing it states it."""
     for shape, bindings in answers:
         for binding in bindings:
@@ -822,7 +822,7 @@ def _record_narrowed_out(
                 require_narrowed_out(state, binding.property_dcid, binding.narrowed_out, shape)
 
 
-async def _record_unheld_values(
+async def record_unheld_values(
     state: ResolveState, answers: Sequence[tuple[ShapeDraft, Sequence[SlotBindingDraft]]]
 ) -> None:
     """Record in the part's ledger each value the request's words name, drafted on the
@@ -859,8 +859,7 @@ async def _record_unheld_values(
     # Judged first by the value rules alone, so labels are read only for the values some
     # answer leaves unmet. The words rule then reads those labels.
     by_value = [
-        _unheld_requirement(prop, value, value, drafted_sets[prop, value])
-        for prop, value in pending
+        unheld_requirement(prop, value, value, drafted_sets[prop, value]) for prop, value in pending
     ]
     unmet_by_value = _unmet_on_some(by_value, answers, state, read_words=False)
     pending = [
@@ -877,7 +876,7 @@ async def _record_unheld_values(
         named = named_values(state, prop, values, labels, settled=state)
         model = tuple(value for value in values if value not in named)
         requirements += [
-            _unheld_requirement(prop, value, labels[value], drafted_sets[prop, value])
+            unheld_requirement(prop, value, labels[value], drafted_sets[prop, value])
             for value in values
             if value not in model
         ]
@@ -906,7 +905,7 @@ def _unmet_on_some(
     return [requirement for requirement in requirements if id(requirement) in unmet]
 
 
-def _unheld_requirement(
+def unheld_requirement(
     prop: str, value: str, label: str, drafted_set: frozenset[tuple[str, str]]
 ) -> Requirement:
     """The requirement that an answer apply `value`, named `label`, on `prop`, a value the
@@ -927,10 +926,10 @@ def _unheld_requirement(
     )
 
 
-async def _assemble_candidate_set(
+async def assemble_candidate_set(
     state: ResolveState,
     unique_specs: list[Spec],
-    grounded: _GroundedCandidates,
+    grounded: GroundedCandidates,
     candidate_budget_truncated: bool,
 ) -> RegionResult:
     """Build a candidate response from two or more distinct survivors, each but the elected
@@ -957,14 +956,14 @@ async def _assemble_candidate_set(
     ]
     _offer_place_warnings(state, grounded, unique_specs)
     if not state.elected_has_data:
-        elected_no_data = _elected_no_data_warning(state, unique_specs)
+        elected_no_data = elected_no_data_warning(state, unique_specs)
         state.warnings.append(elected_no_data)
     answers = [
         (grounded[spec.spec_id].candidate.shape, grounded[spec.spec_id].candidate.bindings)
         for spec in unique_specs
     ]
     _record_narrowed_out(state, answers)
-    await _record_unheld_values(state, answers)
+    await record_unheld_values(state, answers)
     # Each survivor is judged on its shape and bindings, the unit request its Spec is
     # served under and its coverage records, and a requirement departs unless every
     # survivor meets it (`requirements.settle_candidate_set`).
@@ -986,10 +985,10 @@ async def _assemble_candidate_set(
     # Deduplication precedes option probes, so only surviving candidates incur those reads.
     unique_specs = list(
         await asyncio.gather(
-            *(_attach_candidate_slot_options(state, grounded, s) for s in unique_specs)
+            *(attach_candidate_slot_options(state, grounded, s) for s in unique_specs)
         )
     )
-    _candidate_specs = await _attach_candidate_facet_options(state, grounded, unique_specs)
+    _candidate_specs = await attach_candidate_facet_options(state, grounded, unique_specs)
     for spec in _candidate_specs:
         note_denominator_unverified(
             state, grounded[spec.spec_id].candidate.shape, spec_id=spec.spec_id
@@ -1011,7 +1010,7 @@ async def _assemble_candidate_set(
         warnings=(
             *state.warnings,
             *(warning for warning, _fact in _family),
-            *_decision_warnings(state.warnings, grounded, _candidate_specs),
+            *decision_warnings(state.warnings, grounded, _candidate_specs),
             *(
                 warning
                 for spec in _candidate_specs
@@ -1024,7 +1023,7 @@ async def _assemble_candidate_set(
         timing_by_step=dict(state.timing),
         llm_usage=state.var_usage,
         candidate_budget_truncated=candidate_budget_truncated,
-        slot_options_task=_make_slot_options_task(
+        slot_options_task=make_slot_options_task(
             state, grounded, unique_specs, entity_options_raw={}
         ),
         answered_roles=grounded[_candidate_specs[0].spec_id].answered_roles,
@@ -1034,21 +1033,21 @@ async def _assemble_candidate_set(
     )
 
 
-def _shown(
-    state: ResolveState, grounded: _GroundedCandidates, spec: Spec
+def shown(
+    state: ResolveState, grounded: GroundedCandidates, spec: Spec
 ) -> tuple[MintedComposite, ...]:
     """Record `spec`, the candidate a refusal shows as its flagged or alternate match, as the
     reading its read elected: the warning of the scope decided for it
-    (`_decision_warnings`). Returns the composite it is minted as, which the refusal passes
+    (`decision_warnings`). Returns the composite it is minted as, which the refusal passes
     to `ResolveState.no_data` as `matched`, so its whole-total warnings read the identity its
     rows were read for."""
-    state.warnings.extend(_decision_warnings(state.warnings, grounded, [spec]))
+    state.warnings.extend(decision_warnings(state.warnings, grounded, [spec]))
     minted = grounded[spec.spec_id].minted
     return () if minted is None else (minted,)
 
 
-def _decision_warnings(
-    stated: Sequence[Warning], grounded: _GroundedCandidates, specs: Sequence[Spec]
+def decision_warnings(
+    stated: Sequence[Warning], grounded: GroundedCandidates, specs: Sequence[Spec]
 ) -> list[Warning]:
     """The warnings of the scope decided for each of `specs` (`ScopeDecision.warnings`), keyed
     to its spec_id, leaving out any `stated` already includes. Two candidates whose
@@ -1063,7 +1062,7 @@ def _decision_warnings(
 
 async def assemble_candidates(
     state: ResolveState,
-    admission: _AlternatesAdmission,
+    admission: AlternatesAdmission,
     *,
     rate_cache: RateTableCache | None,
 ) -> RegionResult | None:
@@ -1071,11 +1070,11 @@ async def assemble_candidates(
     Return `None` when no candidate survives beside an elected shape with data only outside
     the years read, which the single-shape gates answer for the window.
     """
-    candidates: list[_Candidate] = []
+    candidates: list[Candidate] = []
     if state.elected_has_data:
         # `elected_has_data` guarantees a materialised result. Ty treats attributes as optional.
         candidates.append(
-            _Candidate(
+            Candidate(
                 state.shape_draft,
                 state.bindings,
                 cast(Materialised, state.mat_result),
@@ -1106,7 +1105,7 @@ async def assemble_candidates(
         # Retain the elected shape's flagged-unavailable carrier so sparse-survivor handling returns
         # the matching no-data response.
         candidates.append(
-            _Candidate(
+            Candidate(
                 state.shape_draft,
                 state.bindings,
                 state.mat_result,
@@ -1119,8 +1118,8 @@ async def assemble_candidates(
 
     # The answer is a candidate's from here: everything grounding and the collapse raise or
     # judge is the lone survivor's, which a survivor that fails closed restores
-    # (`_assemble_definite`, `closing.failed_closed`). The ledger records each value
-    # the request's words name (`_record_unheld_values`) in `state.requirements`, which the
+    # (`assemble_definite`, `closing.failed_closed`). The ledger records each value
+    # the request's words name (`record_unheld_values`) in `state.requirements`, which the
     # mark leaves alone, so that record stands.
     mark = state.mark_answer()
     # Grounding reads the graph synchronously for every scope member, so it runs off the event
@@ -1138,7 +1137,7 @@ async def assemble_candidates(
         if spec.spec_id == grounded.elected_spec_id:
             state.state_reelected_reading(spec)
 
-    _filtered = _apply_bound_unit_filter(state, unique_specs, grounded)
+    _filtered = apply_bound_unit_filter(state, unique_specs, grounded)
     if isinstance(_filtered, RegionResult):
         return _filtered
     unique_specs = _filtered
@@ -1153,23 +1152,23 @@ async def assemble_candidates(
     )
     unique_specs = _met
 
-    unique_specs = _fold_measure_sibling_candidates(
+    unique_specs = fold_measure_sibling_candidates(
         unique_specs,
         {spec_id: entry.candidate.shape for spec_id, entry in grounded.entries.items()},
         {spec_id: entry.measure_partition for spec_id, entry in grounded.entries.items()},
     )
-    unique_specs = _one_reading_per_series(unique_specs, grounded)
+    unique_specs = one_reading_per_series(unique_specs, grounded)
 
     if (
         not unique_specs
         and isinstance(state.mat_result, Materialised)
         and state.mat_result.window_gap is not None
     ):
-        # The window answer is the elected shape's alone (`phase_answer._ground_elected_answer`).
+        # The window answer is the elected shape's alone (`phase_answer.ground_elected_answer`).
         return None
 
     state.timing["answer"] = now_ms() - grounded.answer_t0
-    await _emit_step(
+    await emit_step(
         state.emit,
         state.variable_index,
         "answer",
@@ -1189,7 +1188,7 @@ async def assemble_candidates(
         if not unique_specs:
             return await refuse_unserved_quantity(state)
     unique_specs, _served_twin = _apply_twin_diversion(state, unique_specs, grounded)
-    _settled = _handle_sparse_survivors(state, unique_specs, grounded, _served_twin)
+    _settled = handle_sparse_survivors(state, unique_specs, grounded, _served_twin)
     if isinstance(_settled, RegionResult):
         return _settled
     unique_specs = _settled
@@ -1215,9 +1214,9 @@ async def assemble_candidates(
         # labels.
         lone = grounded[unique_specs[0].spec_id].candidate
         _record_narrowed_out(state, [(lone.shape, lone.bindings)])
-        await _record_unheld_values(state, [(lone.shape, lone.bindings)])
-        return await _assemble_definite(state, unique_specs, grounded, rate_cache, mark=mark)
-    return await _assemble_candidate_set(
+        await record_unheld_values(state, [(lone.shape, lone.bindings)])
+        return await assemble_definite(state, unique_specs, grounded, rate_cache, mark=mark)
+    return await assemble_candidate_set(
         state,
         unique_specs,
         grounded,

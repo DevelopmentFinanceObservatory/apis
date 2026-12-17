@@ -47,7 +47,7 @@ def now_ms() -> int:
     return int(time.monotonic() * 1000)
 
 
-async def _emit_step(
+async def emit_step(
     emit: EventSink | None, variable_index: int, step: PipelineStepName, *, ms: int
 ) -> None:
     """Emit a `step` event for a step that ran, when streaming."""
@@ -223,7 +223,7 @@ def make_response(
     )
 
 
-def _terminal_events(
+def terminal_events(
     response: ResolveResponse,
     *,
     start_ms: int,

@@ -237,7 +237,7 @@ def with_scope_choices(spec: Spec, scope: PartScope) -> Spec:
     scope compiling any other identity raises `ScopeNotServedError`: its choices describe
     that identity's rows. Such a scope never reaches assembly: the producers of a single
     answer refuse it (`records.result.unserved_scope_refusal`), and a same-shape merge whose
-    scope compiles elsewhere refuses to merge (`same_shape._collapse_group`, `_RefuseMerge`).
+    scope compiles elsewhere refuses to merge (`same_shape._collapse_group`, `RefuseMerge`).
     Its
     measure-basis labels name whose prices deflate the answer as ``spec``'s conversion states
     it (`scope.basis.with_deflation_basis`). An
@@ -262,7 +262,7 @@ def with_scope_choices(spec: Spec, scope: PartScope) -> Spec:
     return spec.model_copy(update={"resolved": spec.resolved.model_copy(update=update)})
 
 
-def _surviving_qualifier_warnings(
+def surviving_qualifier_warnings(
     qualifier_warnings: Sequence[Warning],
     phrases: Sequence[str],
     regions: Sequence[RegionResult],

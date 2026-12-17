@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _observation_entities(
+def observation_entities(
     shape: ShapeDraft,
     *,
     destination_dcids: list[str] | None,
@@ -111,10 +111,10 @@ def coverage_probe_role_entities(
 
     Suppress destination expansion after discovery to avoid probing scope members, leaving
     that axis open. Keep the caller's bound origin list. All coverage probes use this
-    derivation. Slot probes read the `_flat_obs_entities` view of it.
+    derivation. Slot probes read the `flat_obs_entities` view of it.
     """
     _probe_destination_dcids = destination_dcids if mat_result.discovered_scope is None else None
-    _probe_entities, _ = _observation_entities(
+    _probe_entities, _ = observation_entities(
         shape,
         destination_dcids=_probe_destination_dcids,
         destination_dcid=destination_dcid,
@@ -123,7 +123,7 @@ def coverage_probe_role_entities(
     return _probe_entities
 
 
-def _flat_obs_entities(obs_entities: Mapping[str, Sequence[str]]) -> list[str]:
+def flat_obs_entities(obs_entities: Mapping[str, Sequence[str]]) -> list[str]:
     """Return the `observationAbout` entities for flat coverage probes.
 
     Role-bearing maps yield an empty list because a flat probe cannot preserve role pairs.

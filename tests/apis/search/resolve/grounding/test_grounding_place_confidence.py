@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.search.resolve.grounding.ground import _place_confidence
+from dfo_apis.search.resolve.grounding.ground import place_confidence
 from dfo_apis.search.runtime.config import settings
 
 pytestmark = pytest.mark.usefixtures(
@@ -17,7 +17,7 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def test_entity_less_definite_strong_score_grades_high():
-    available_at_place, confidence = _place_confidence(
+    available_at_place, confidence = place_confidence(
         destination_dcid=None,
         available_at_place=None,
         representative_score=settings().weak_score_threshold,
@@ -28,7 +28,7 @@ def test_entity_less_definite_strong_score_grades_high():
 
 
 def test_entity_less_definite_weak_score_grades_medium():
-    available_at_place, confidence = _place_confidence(
+    available_at_place, confidence = place_confidence(
         destination_dcid=None,
         available_at_place=None,
         representative_score=settings().weak_score_threshold - 0.01,
@@ -40,7 +40,7 @@ def test_entity_less_definite_weak_score_grades_medium():
 
 def test_entity_less_definite_never_grades_low():
     """A weak no-entity match has no availability signal and remains medium confidence."""
-    _, confidence = _place_confidence(
+    _, confidence = place_confidence(
         destination_dcid=None,
         available_at_place=None,
         representative_score=0.0,
@@ -51,7 +51,7 @@ def test_entity_less_definite_never_grades_low():
 
 def test_entity_less_non_match_stays_ungraded():
     """A flagged non-match with has_data=False has no availability or confidence grade."""
-    available_at_place, confidence = _place_confidence(
+    available_at_place, confidence = place_confidence(
         destination_dcid=None,
         available_at_place=None,
         representative_score=0.99,
@@ -63,7 +63,7 @@ def test_entity_less_non_match_stays_ungraded():
 
 def test_has_data_defaults_to_true_for_existing_callers():
     """Callers that omit has_data retain the default graded behaviour."""
-    _, confidence = _place_confidence(
+    _, confidence = place_confidence(
         destination_dcid=None,
         available_at_place=None,
         representative_score=settings().weak_score_threshold,

@@ -151,7 +151,7 @@ VARIABLE = "official development assistance"
 CRS_ONLY = (CRS_MEMBER,)
 """A search that finds the CRS's member alone. A recipient question whose binder elects the
 CRS beside DAC2a moves to DAC2a, the house rule's dataset for it
-(`phase_rank_bind._house_dataset_step`), so a test of the CRS's own reading offers the CRS
+(`phase_rank_bind.house_dataset_step`), so a test of the CRS's own reading offers the CRS
 alone."""
 
 
@@ -774,7 +774,7 @@ def _crs_and_imputed_answer(monkeypatch: pytest.MonkeyPatch, text: str) -> Any:
     elects the CRS commitments shape and nominates the imputed multilateral shape beside it,
     and coverage holds France's series to Ethiopia on both. "Education" names a sector only
     the imputed table breaks down on its five-tuple, so a part naming no source keeps the
-    opt-in shape (`_without_unasked_opt_in`)."""
+    opt-in shape (`without_unasked_opt_in`)."""
     names = RoleNames(donor="financingProvider", recipient="financingRecipient")
     patch_coverage(
         monkeypatch,
@@ -1348,13 +1348,13 @@ def test_the_election_names_its_dataset_from_the_named_places_alone(
     total."""
     coverage(monkeypatch)
     read_under: list[frozenset[str]] = []
-    name = vetted_reply._name_served_dataset
+    name = vetted_reply.name_served_dataset
 
     def recording_name(*args: Any) -> Any:
         read_under.append(args[-1]().bound)
         return name(*args)
 
-    monkeypatch.setattr(vetted_reply, "_name_served_dataset", recording_name)
+    monkeypatch.setattr(vetted_reply, "name_served_dataset", recording_name)
 
     answer = _part(_resolve({"entities": [TO_ETHIOPIA], "time": "2021", "variable": VARIABLE}))
 
@@ -1390,27 +1390,27 @@ def test_settling_the_elected_shape_writes_nothing_to_the_state(
     async def settle(state: ResolveState) -> Any:
         state.pre_election = state.fork()
         await phase_election.read_held_families(state.capped_shapes)
-        vetted_reply._elect(state)
+        vetted_reply.elect(state)
         before = field_copies(state)
         settled = phase_election.settle_shape(
             state,
             state.shape_draft,
             state.bind_result.bindings,
-            vetted_reply._place_binder(state),
+            vetted_reply.place_binder(state),
         )
         after = field_copies(state)
         changed.append({name for name in before if before[name] != after[name]})
         assert settled.repair is not None
         assert isinstance(settled.repair.place_roles, place_assignment.PlaceAssignment)
         assert settled.repair.place_roles.whole is not None
-        return phase_election._install(state, settled)
+        return phase_election.install(state, settled)
 
     monkeypatch.setattr(
         pipeline_phases,
-        "_PHASES",
+        "PHASES",
         tuple(
             settle if phase is phase_election._phase_settle else phase
-            for phase in pipeline_phases._PHASES
+            for phase in pipeline_phases.PHASES
         ),
     )
 
@@ -1889,12 +1889,12 @@ def test_binding_repair_judges_a_whole_total_on_the_bindings_without_their_sampl
     them read without it, so the donor side binds the total its answer reads."""
     settled = SimpleNamespace(served=True, shape=None, bindings=[_SAMPLED_CLAIM])
     monkeypatch.setattr(phase_election, "whole_total_candidates", lambda *_args: [_WHOLE])
-    monkeypatch.setattr(phase_election, "_settle_role_bindings", lambda *_a, **_k: settled)
+    monkeypatch.setattr(phase_election, "settle_role_bindings", lambda *_a, **_k: settled)
     monkeypatch.setattr(phase_election, "series_reach", _reaches_only_open)
     state = SimpleNamespace(shape_draft=None, query_place_roles=None, date_request=None)
     open_slot = SlotBindingDraft(axis="how", property_dcid="dac2aAidType", kind="unbound")
 
-    place_roles, _settled = phase_election._settle_query_places(
+    place_roles, _settled = phase_election.settle_query_places(
         cast(ResolveState, state),
         cast(ShapeDraft, None),
         _NAMED,
@@ -1928,7 +1928,7 @@ def test_a_direction_settled_after_repair_judges_its_whole_total_without_sampled
         capped_shapes=[],
     )
 
-    assert alternate_plans._settle_direction(cast(ResolveState, state)) is _WHOLE
+    assert alternate_plans.settle_direction(cast(ResolveState, state)) is _WHOLE
 
 
 def test_an_alternate_judges_its_whole_total_without_the_sampled_claims_its_bindings_keep(
@@ -1939,7 +1939,7 @@ def test_an_alternate_judges_its_whole_total_without_the_sampled_claims_its_bind
     monkeypatch.setattr(alternate_plans, "whole_total_candidates", lambda *_args: [_WHOLE])
     monkeypatch.setattr(
         alternate_plans,
-        "_served_alternate",
+        "served_alternate",
         lambda shape, _keys, bindings, **_k: (shape, list(bindings)),
     )
     monkeypatch.setattr(
@@ -1953,7 +1953,7 @@ def test_an_alternate_judges_its_whole_total_without_the_sampled_claims_its_bind
         breakdown_rivals={1: [_SAMPLED_CLAIM]},
     )
 
-    walked = alternate_plans._judged_assignment(
+    walked = alternate_plans.judged_assignment(
         cast(ResolveState, state), 1, cast(Any, None), [_SAMPLED_CLAIM]
     )
 
@@ -2176,7 +2176,7 @@ def test_an_alternate_no_member_of_which_holds_the_drafted_aid_type_leaves_it_op
     (`phase_election.settle_shape`). No member of its family holds official development
     assistance and no word of the question names it, so the drafted value is the reply's
     claim for the elected shape, and the alternate leaves the aid type open
-    (`alternate_plans._alternate_drafts`), where its one member binds 106. It is
+    (`alternate_plans.alternate_drafts`), where its one member binds 106. It is
     offered beside the elected reading wherever coverage holds a total for it. The same
     reply with its election switched to the imputed shape is moved back to a shape holding
     the drafted value (`binders.election`), so no switched replay compares the two."""
@@ -3943,7 +3943,7 @@ def test_an_alternate_is_walked_once_under_the_assignment_judged_before_its_walk
 def test_naming_the_served_dataset_leaves_the_declared_datasets_as_they_were():
     """Binding repair binds the query's places (`place_roles.bind_place_roles`) and offers
     whole totals (`place_roles.whole_total_candidates`) on the elected shape before it
-    names the dataset the part is served from (`vetted_reply._served`), and both read
+    names the dataset the part is served from (`vetted_reply.served_shape`), and both read
     the shape's declared datasets (`measure_election.declared_datasets`). Naming picks one of
     the datasets publishing the shape's family, so it leaves them unchanged only while
     every family of the packaged index has one publisher."""
@@ -4477,7 +4477,7 @@ def test_developing_countries_bind_dac2a_s_own_total_and_leave_the_crs_unnamed(
     request.getfixturevalue(source_catalogue.__name__)
     _developing_coverage(monkeypatch)
     destinations: dict[tuple[str, ...], list[str] | None] = {}
-    named = place_assignment._named_wholes
+    named = place_assignment.named_wholes
 
     def recording(state: Any, shape: Any, assignment: Any) -> Any:
         result = named(state, shape, assignment)
@@ -4486,7 +4486,7 @@ def test_developing_countries_bind_dac2a_s_own_total_and_leave_the_crs_unnamed(
         destinations[datasets] = None if sets is None else sorted(s.node.dcid for s in sets)
         return result
 
-    monkeypatch.setattr(place_roles, "_named_wholes", recording)
+    monkeypatch.setattr(place_roles, "named_wholes", recording)
     entities = [FROM_FRANCE, {"role": "to", "text": text}]
 
     _resolve({"entities": entities, "time": "2021", "variable": VARIABLE})

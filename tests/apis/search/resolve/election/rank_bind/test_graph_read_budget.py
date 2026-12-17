@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from dfo_apis.search.resolve.election.rank_bind.quantity_reads import _read_denominators
+from dfo_apis.search.resolve.election.rank_bind.quantity_reads import read_denominator_kinds
 from dfo_apis.search.retrieval.clients.materialise_bridge import observation_facets_via_materialise
 from dfo_apis.search.runtime.degraded_reads import (
     ReadBudget,
@@ -61,7 +61,7 @@ def test_optional_denominator_cut_disallows_cache_even_if_no_denominator_is_sele
             side_effect=failure,
         ),
     ):
-        asyncio.run(_read_denominators(state, []))
+        asyncio.run(read_denominator_kinds(state, []))
     assert state.denominator_read_failure is failure
     assert not lost.degraded
     assert not lost.storable

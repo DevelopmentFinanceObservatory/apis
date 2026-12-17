@@ -13,8 +13,8 @@ an item without them nominates none.
 
 `replay` runs an item through the Jev request builders and `jev_assemble`, then through the
 steps the engine applies after a binder returns (`bind.split_stray_bindings`, the menu-rank
-election among the house policies' survivors `query_records._elected_index`, and the
-settlement of the elected shape's bindings `vetted_reply._settle_reply`), and reads
+election among the house policies' survivors `query_records.elected_index`, and the
+settlement of the elected shape's bindings `vetted_reply.settle_reply`), and reads
 the result in the form `expected` holds (`canonical`). The items store no query qualifier
 matches, so the settlement forces no query code.
 
@@ -54,17 +54,17 @@ from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.election.phase_election import _install_reply
+from dfo_apis.search.resolve.election.phase_election import install_reply
 from dfo_apis.search.resolve.election.rank_bind.house_policy_step import (
-    _HousePolicyStep,
+    HousePolicyStep,
 )
 from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
-    _names_base,
+    names_base,
 )
 from dfo_apis.search.resolve.election.rank_bind.query_records import (
-    _elected_index,
+    elected_index,
 )
-from dfo_apis.search.resolve.election.vetted_reply import _settle_reply
+from dfo_apis.search.resolve.election.vetted_reply import settle_reply
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
@@ -154,7 +154,7 @@ class GoldenItem:
 
     item: str
     request: BindRequest
-    policies: _HousePolicyStep
+    policies: HousePolicyStep
     quantity_variable: str
     denominators: list[Any]
     stored: dict[str, Any]
@@ -170,7 +170,7 @@ def load_item(path: Path) -> GoldenItem:
     record = json.loads(path.read_text())
     args = {name: decode(record["args"][name]) for name in _BIND_FIELDS}
     args["nominated_words"] = decode(record["args"].get("nominated_words", []))
-    step = _HousePolicyStep(
+    step = HousePolicyStep(
         shapes=args["shapes"],
         frame=args["frame"],
         admitted_qualifiers=args["admitted_qualifiers"],
@@ -196,11 +196,11 @@ def load_item(path: Path) -> GoldenItem:
 
 
 def ground(output: QuantityOutput, variable: str, shapes: Sequence[ShapeDraft]) -> QuantityOutput:
-    """`output` as the engine keeps it (`_read_quantity_answer`): the index, and a rate or
-    share on the quote, drop when the quote names no base in `variable` (`_names_base`)."""
+    """`output` as the engine keeps it (`read_quantity_answer`): the index, and a rate or
+    share on the quote, drop when the quote names no base in `variable` (`names_base`)."""
     state = SimpleNamespace(variable=variable, entity_texts=(), entity_roles={})
-    # The stub holds the three fields `_names_base` reads.
-    if _names_base(state, output.base_words, shapes):  # ty: ignore[invalid-argument-type]
+    # The stub holds the three fields `names_base` reads.
+    if names_base(state, output.base_words, shapes):  # ty: ignore[invalid-argument-type]
         return output
     stated_form = output.stated_form
     if output.base_words and stated_form in ("rate", "share"):
@@ -301,16 +301,16 @@ def _state(result: BindResult, request: BindRequest) -> ResolveState:
 def after_bind(result: BindResult, request: BindRequest) -> dict[str, Any]:
     """`canonical` of a binder's result after the steps the engine applies once the binder
     returns: the stray split, the menu-rank election among the house policies' survivors
-    (`_elected_index`), and the settlement of the elected shape's bindings
-    (`_settle_reply`)."""
+    (`elected_index`), and the settlement of the elected shape's bindings
+    (`settle_reply`)."""
     shapes = request.shapes
     output, strays = split_stray_bindings(result.output.model_copy(deep=True), shapes)
     if output.ask or not 0 <= output.chosen_shape_index < len(shapes):
         return canonical(output, strays, None, frozenset())
     state = _state(result, request)
     state.bind_result = output
-    elected = _elected_index(state)
-    _install_reply(state, _settle_reply(state, shapes[elected], output.bindings))
+    elected = elected_index(state)
+    install_reply(state, settle_reply(state, shapes[elected], output.bindings))
     return canonical(state.bind_result, strays, elected, state.applied_dropped_qualifier_phrases)
 
 

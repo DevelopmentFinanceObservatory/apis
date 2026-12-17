@@ -10,15 +10,15 @@ from dfo_apis.search.families.values.walked_members import (
     canonicalise_identity,
 )
 from dfo_apis.search.resolve.grounding.resubmit_request import (
-    _describe_shape,
-    _reject_inexpressible_unit,
+    describe_shape,
+    reject_inexpressible_unit,
 )
 from dfo_apis.search.resolve.places.place_roles import place_order
 from dfo_apis.search.resolve.records.envelope import now_ms
-from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
+from dfo_apis.search.resolve.resubmit.steps.state import PromoteState
 
 
-def _phase_validate(state: _PromoteState) -> None:
+def _phase_validate(state: PromoteState) -> None:
     """Validate the posted identity, then derive place roles.
 
     Read the identity in its canonical form (`canonicalise_identity`), so a pin posted
@@ -31,13 +31,13 @@ def _phase_validate(state: _PromoteState) -> None:
         validate_edited_identity(state.inp.identity)
         refuse_over_place_bound(state.inp.identity.entities)
         # The shape phase assigns the verified slug to variable_text.
-        state.variable_text = _describe_shape(state.inp.identity.shape)
+        state.variable_text = describe_shape(state.inp.identity.shape)
         # Each invariant of a dataset an identity names reads bound, as a first answer
         # mints it, so one family keeps one spec_id whichever door minted it.
         identity = canonicalise_identity(state.inp.identity)
         state.inp = state.inp.model_copy(update={"identity": identity})
         refuse_source_outside_family(identity, pointer="/input/identity/facets/provenance")
-        _reject_inexpressible_unit(identity.facets)
+        reject_inexpressible_unit(identity.facets)
 
         state.identity_entities = {role: list(dcids) for role, dcids in identity.entities.items()}
         destinations = state.identity_entities.get("destination", [])

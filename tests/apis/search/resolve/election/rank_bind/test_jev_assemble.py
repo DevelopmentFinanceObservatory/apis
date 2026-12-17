@@ -50,7 +50,7 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierTie,
 )
 from dfo_apis.search.reading.words.role_text import DoorRole
-from dfo_apis.search.resolve.election.rank_bind.house_policy_step import _HousePolicyStep
+from dfo_apis.search.resolve.election.rank_bind.house_policy_step import HousePolicyStep
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 
 pytestmark = pytest.mark.usefixtures(
@@ -124,7 +124,7 @@ def _request(
     apply_policies: ApplyPolicies | None = None,
 ) -> BindRequest:
     frame = _frame(donors=donors, recipients=recipients)
-    step = _HousePolicyStep(
+    step = HousePolicyStep(
         shapes=shapes,
         frame=frame,
         admitted_qualifiers=(),

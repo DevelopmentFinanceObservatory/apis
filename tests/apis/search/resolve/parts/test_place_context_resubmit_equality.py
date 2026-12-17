@@ -720,8 +720,8 @@ def _record_door(monkeypatch: pytest.MonkeyPatch, modules: Sequence[Any]) -> _Do
     record = _DoorRecord()
     lock = threading.Lock()
     for module in modules:
-        if hasattr(module, "_observation_entities"):
-            real_entities = module._observation_entities
+        if hasattr(module, "observation_entities"):
+            real_entities = module.observation_entities
 
             @functools.wraps(real_entities)
             def entities(shape, *, _real=real_entities, **kwargs):
@@ -732,7 +732,7 @@ def _record_door(monkeypatch: pytest.MonkeyPatch, modules: Sequence[Any]) -> _Do
                         seen.append(built)
                 return built, warning
 
-            monkeypatch.setattr(module, "_observation_entities", entities)
+            monkeypatch.setattr(module, "observation_entities", entities)
         if hasattr(module, "bulk_scope_for"):
             real_bulk = module.bulk_scope_for
 
@@ -752,8 +752,8 @@ def _record_nearest_places(monkeypatch: pytest.MonkeyPatch, record: _DoorRecord)
     """Record, for each nearest-real suggestion of the first door, the place context it is
     read over and the entities its observation read is built over. The preview builds one
     entity map per suggestion, in the order the suggestions are offered."""
-    real_suggest = phase_place_materialise._suggest_nearest_real
-    real_entities = phase_place_materialise._observation_entities
+    real_suggest = phase_place_materialise.suggest_nearest_real
+    real_entities = phase_place_materialise.observation_entities
     pending: list[str] = []
 
     @functools.wraps(real_suggest)
@@ -769,8 +769,8 @@ def _record_nearest_places(monkeypatch: pytest.MonkeyPatch, record: _DoorRecord)
         record.nearest_observation_entities[pending.pop(0)] = built
         return built, warning
 
-    monkeypatch.setattr(phase_place_materialise, "_suggest_nearest_real", suggest)
-    monkeypatch.setattr(phase_place_materialise, "_observation_entities", entities)
+    monkeypatch.setattr(phase_place_materialise, "suggest_nearest_real", suggest)
+    monkeypatch.setattr(phase_place_materialise, "observation_entities", entities)
 
 
 def _coverage(case: _Case) -> FakeCoverageService:

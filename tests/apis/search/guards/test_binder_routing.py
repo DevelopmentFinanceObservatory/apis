@@ -79,12 +79,12 @@ def test_a_parsed_request_routes_on_its_parts_whatever_raw_query_it_echoes():
         return ParsedInput(parts=[part], raw_query=raw_query)
 
     routed = {
-        core._routing_text(parsed("fertility rate", raw_query))
+        core.routing_text(parsed("fertility rate", raw_query))
         for raw_query in ("fertility rate in Kenya", "births per woman, Kenya", None)
     }
 
     assert len(routed) == 1
-    assert core._routing_text(parsed("life expectancy", None)) not in routed
+    assert core.routing_text(parsed("life expectancy", None)) not in routed
 
 
 def test_the_default_binder_keys_as_before_the_routing():
@@ -112,4 +112,4 @@ def test_the_key_check_passes_a_binder_that_has_what_it_needs(monkeypatch, binde
     update = {"binder": binder, "jev_api_key": SecretStr(key)}
     monkeypatch.setattr(config, "SETTINGS", config.settings().model_copy(update=update))
 
-    request_helpers._require_jev_key()
+    request_helpers.require_jev_key()

@@ -1,7 +1,7 @@
 """Build and collapse the ``also_plausible`` candidate fan-out.
 
 Each candidate includes its shape, bindings, materialised result and place context
-(`_Candidate`). ``resolve_candidates`` returns ``None`` when no ambiguity survives.
+(`Candidate`). ``resolve_candidates`` returns ``None`` when no ambiguity survives.
 Its sibling modules import helpers here, so it imports those modules locally
 to avoid a cycle. Materialisation uses the shared retrieval interface.
 """
@@ -103,7 +103,7 @@ from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementErro
 
 logger = logging.getLogger(__name__)
 
-_UNIT_CHECK_NOT_PROBED: tuple[SpecObservations, Warning | None] = (
+UNIT_CHECK_NOT_PROBED: tuple[SpecObservations, Warning | None] = (
     omitted_observations(
         OBSERVATIONS_NOTHING_TO_PROBE,
         "the observation preview was not fetched: this candidate carries no data to "
@@ -113,12 +113,12 @@ _UNIT_CHECK_NOT_PROBED: tuple[SpecObservations, Warning | None] = (
 )
 """The preview a streamed bound-unit survivor states when it is a flagged-unavailable
 carrier (`available_at_place is False`), which holds no data to read
-(`candidate_collapse._assemble_definite`). It carries a real, omitted `SpecObservations`, the
-form `_build_observations` returns."""
+(`candidate_collapse.assemble_definite`). It carries a real, omitted `SpecObservations`, the
+form `build_observations` returns."""
 
 
 @dataclass(frozen=True)
-class _Candidate:
+class Candidate:
     """One shape offered for the answer: its bindings, its materialised result, the place
     context it is grounded and read over (`PlaceContext.settled` on `mat`), what the
     mint states of the members its walk settled (`MembershipResolution.walked`), and why the
@@ -139,11 +139,11 @@ class _Candidate:
     candidate's Spec is minted as that composite (`candidate_grounding._candidate_answer`).
 
     `text_recognized` and `grouped` are the properties an alternate binds as the query's
-    text reads them (`_Alternate`) that still contain values, which its Spec marks as the
+    text reads them (`Alternate`) that still contain values, which its Spec marks as the
     elected Spec marks `ResolveState.text_recognized_properties` and
     `ResolveState.grouped_properties`. `measure_elected` and `defaulted` are the properties
     its settling's measure election forced and its declared and slot defaults bound
-    (`_Alternate`), which its Spec marks as the elected Spec marks
+    (`Alternate`), which its Spec marks as the elected Spec marks
     `ResolveState.measure_elected_properties` and `ResolveState.defaulted_properties`. The
     elected shape reads all four from the state and leaves them empty."""
 
@@ -163,7 +163,7 @@ class _Candidate:
     defaulted: frozenset[str] = field(default=frozenset(), kw_only=True)
 
 
-def _prewarm_places(
+def prewarm_places(
     shape: ShapeDraft,
     bindings: Sequence[SlotBindingDraft],
     role_keys: RoleKeys,
@@ -190,7 +190,7 @@ def _prewarm_places(
 
 
 @dataclass(frozen=True)
-class _Alternate:
+class Alternate:
     """An alternate ready to materialise: its shape narrowed to the role class its entities
     elect, its constraint bindings (`walk_alternate`), whether the mint's walk left its
     members unsettled (`MembershipAuthority.settled`), and what the mint states of the
@@ -202,9 +202,9 @@ class _Alternate:
     mints. `text_recognized` and `grouped` are the properties that settling binds as the
     query's text reads them, with those that bound a sector concept's grouping;
     `measure_elected` those its measure election forced
-    (`vetted_reply._SettledBindings.measure_forced`), and `defaulted` those its fired
+    (`vetted_reply.SettledBindings.measure_forced`), and `defaulted` those its fired
     declared defaults and the shape's slot defaults bound, as a question electing the
-    shape installs them (`phase_election._install_repaired`, `_install_settled`). A twin
+    shape installs them (`phase_election.install_repaired`, `_install_settled`). A twin
     or a breakdown includes none."""
 
     shape: ShapeDraft
@@ -221,7 +221,7 @@ def alternate_representative(
     shape: ShapeDraft, *, elected_bindings: list[SlotBindingDraft], elected_has_data: bool
 ) -> str | None:
     """The `StatVar` a registry twin of the elected reading is offered as, whose constraint
-    bindings are the twin's (`alternate_plans._walk_plan`), or `None` when it has
+    bindings are the twin's (`alternate_plans.walk_plan`), or `None` when it has
     none.
 
     The shape arrives narrowed to the members the alternate guard offers it through, those
@@ -253,7 +253,7 @@ def walk_alternate(
     grouped: frozenset[str] = frozenset(),
     measure_elected: frozenset[str] = frozenset(),
     defaulted: frozenset[str] = frozenset(),
-) -> _Alternate | None:
+) -> Alternate | None:
     """Narrow an alternate bound as `bindings` to the role class its entities elect, or
     return `None` when the mint refuses its identity, when no table the part may answer the
     alternate from has a row for those bindings (`measure_election.PartNotServed`), so an
@@ -261,7 +261,7 @@ def walk_alternate(
     of another family, or when no member of a role-bearing family it reads whole has the
     bindings together (`role_resolve.unrealisable_bound_values`). The alternate has no way
     to state the departure an unbinding would make. `text_recognized`, `grouped`,
-    `measure_elected` and `defaulted` ride on the result (`_Alternate`).
+    `measure_elected` and `defaulted` ride on the result (`Alternate`).
 
     The alternate names the dataset its shape names (`with_named_source`), as the chosen
     shape does, so its identity is the one a question electing it mints. When the shape
@@ -286,7 +286,7 @@ def walk_alternate(
     returned shape's places (`place_roles.bound_after_election`) and settles them after
     this call.
     """
-    served = _served_alternate(shape, role_keys, bindings, scope=scope)
+    served = served_alternate(shape, role_keys, bindings, scope=scope)
     if served is None:
         return None
     shape, served_bindings = served
@@ -315,7 +315,7 @@ def walk_alternate(
         logger.info("alternate %r dropped: no member holds its bindings together", elected.shape_id)
         return None
     judged, walked = _judged_claims(elected, served_bindings, resolution.walked, role_keys)
-    return _Alternate(
+    return Alternate(
         elected,
         canonical_pin_bindings(elected, judged, role_keys),
         not resolution.authority.settled,
@@ -360,7 +360,7 @@ def _judged_claims(
     return judged, walked
 
 
-def _served_alternate(
+def served_alternate(
     shape: ShapeDraft,
     role_keys: RoleKeys,
     bindings: Sequence[SlotBindingDraft],
@@ -380,11 +380,11 @@ def _served_alternate(
     return shape, with_named_source(bindings, shape)
 
 
-class _AlternatesRead(NamedTuple):
-    """What `_materialise_alt_shapes` read: the candidates with data and an
+class AlternatesRead(NamedTuple):
+    """What `materialise_alt_shapes` read: the candidates with data and an
     `UnsupportedDraft` that blocks candidate collapse."""
 
-    candidates: list[_Candidate]
+    candidates: list[Candidate]
     blocking: UnsupportedDraft | None
     # Each alternate's record of the scopes its reading consulted and the reads it lost,
     # in `alternates` order. The caller includes those of the readings its rule compared
@@ -392,8 +392,8 @@ class _AlternatesRead(NamedTuple):
     consulted: tuple[DegradedReads, ...]
 
 
-def _materialise_alt_shapes(
-    alternates: Sequence[_Alternate],
+def materialise_alt_shapes(
+    alternates: Sequence[Alternate],
     *,
     places: Sequence[PlaceContext | UnsettledPlace],
     presence: ConsultedPresence | None = None,
@@ -406,8 +406,8 @@ def _materialise_alt_shapes(
     selection: ScopeState,
     operations: Sequence[Operation],
     excluded: frozenset[str],
-    over_bound: list[_Alternate] | None = None,
-) -> _AlternatesRead:
+    over_bound: list[Alternate] | None = None,
+) -> AlternatesRead:
     """Materialise alternates (`walk_alternate`), each in its place context.
 
     Each read elects its provider reading first, at the place it tries, under the part's
@@ -415,7 +415,7 @@ def _materialise_alt_shapes(
     mentions exclude (`excluded`), and reads the composite the reading names within its
     population, as the elected shape's read does (`reading.ElectedReads`). The alternates'
     elections share one set of scope facts (`reading.ElectionFacts`). The candidate includes
-    the election of the place it settled on (`_Candidate.reading`), and a reading whose composite refuses its table read
+    the election of the place it settled on (`Candidate.reading`), and a reading whose composite refuses its table read
     reads nothing, so the alternate is dropped as one without data.
 
     ``places`` has each alternate's places, in ``alternates`` order, for the shape the
@@ -440,7 +440,7 @@ def _materialise_alt_shapes(
     ``max_candidates - 1`` sequential reads. A role-bearing shape resolves from coverage
     and is not warmed. Shapes probed over the same places share one
     batch, and every default-scoped shape joins one batch that reads each member at its
-    scope (`_prewarm_places`, `facets_at_own_places`), in first-shape order. A shape whose
+    scope (`prewarm_places`, `facets_at_own_places`), in first-shape order. A shape whose
     read decides a place set is warmed at every place either reading binds
     (`UnsettledPlace.read_places`). Each batch reads the members its materialisation reads,
     those of the family the alternate's query elects (its bindings and role keys,
@@ -453,7 +453,7 @@ def _materialise_alt_shapes(
     # Each batch maps its members to the places they are read at, the first shape's first.
     # What each alternate's reading consulted and lost, in its record.
     consulted = tuple(DegradedReads() for _ in alternates)
-    readable: list[tuple[_Alternate, PlaceContext | UnsettledPlace, DegradedReads]] = []
+    readable: list[tuple[Alternate, PlaceContext | UnsettledPlace, DegradedReads]] = []
     prewarms: dict[tuple[str, ...] | None, dict[str, tuple[str, ...]]] = {}
     for alternate, unsettled, record in zip(alternates, places, consulted, strict=True):
         shape = alternate.shape
@@ -478,7 +478,7 @@ def _materialise_alt_shapes(
             shape,
             shape_query(shape, alternate.bindings, role_keys.bound, open_role_keys=role_keys.open),
         )
-        places_of = _prewarm_places(
+        places_of = prewarm_places(
             shape,
             alternate.bindings,
             role_keys,
@@ -500,7 +500,7 @@ def _materialise_alt_shapes(
             graph, {sv: batch[sv] for sv in members}, needs_dates=(date_request is not None)
         )
 
-    results: list[_Candidate] = []
+    results: list[Candidate] = []
     facts = ElectionFacts(coverage=coverage, operations=operations, excluded=excluded)
     for alternate, unsettled, record in readable:
         with recording_degraded_reads(into=record):
@@ -510,7 +510,7 @@ def _materialise_alt_shapes(
                 read_at: PlaceContext,
                 facet_batch: FacetBatch | None,
                 read_binding: ReadBinding,
-                alternate: _Alternate = alternate,
+                alternate: Alternate = alternate,
                 bindings: list[SlotBindingDraft] = bindings,
             ) -> Materialised | NoDataDraft | MaterialisedCandidates | UnsupportedDraft:
                 return materialise(
@@ -569,13 +569,13 @@ def _materialise_alt_shapes(
                 )
                 continue
             if isinstance(result, UnsupportedDraft):
-                return _AlternatesRead(results, result, consulted)
+                return AlternatesRead(results, result, consulted)
             if isinstance(result, Materialised) and result.has_data:
                 if alternate.unverified:
                     result = dataclasses.replace(result, membership_unverified=True)
                 held = {b.property_dcid for b in bindings if b.value_dcids}
                 results.append(
-                    _Candidate(
+                    Candidate(
                         settled_shape(alternate.shape, result),
                         with_where(bindings, place),
                         result,
@@ -589,11 +589,11 @@ def _materialise_alt_shapes(
                         defaulted=alternate.defaulted,
                     )
                 )
-    return _AlternatesRead(results, None, consulted)
+    return AlternatesRead(results, None, consulted)
 
 
 def _drop_over_bound(
-    alternate: _Alternate, exc: PlaceSetTooLargeError, over_bound: list[_Alternate] | None
+    alternate: Alternate, exc: PlaceSetTooLargeError, over_bound: list[Alternate] | None
 ) -> None:
     """Log an alternate dropped for the bound on the places a Spec binds, and record it in
     `over_bound` when the caller keeps one."""

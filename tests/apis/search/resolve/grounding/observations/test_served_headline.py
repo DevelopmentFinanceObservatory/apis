@@ -18,7 +18,7 @@ from dfo_apis.search.models.spec.observations import (
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from dfo_apis.search.resolve.grounding.observations.dispatch import _attach_observations
+from dfo_apis.search.resolve.grounding.observations.dispatch import attach_observations
 from tests.conftest import minimal_spec
 
 pytestmark = pytest.mark.usefixtures(
@@ -80,7 +80,7 @@ def test_delivered_series_leave_the_headline_as_coverage_counted_it():
         ]
     )
 
-    attached = _attach_observations(spec, (observations, None), [])
+    attached = attach_observations(spec, (observations, None), [])
 
     assert attached.resolved.observations is observations
     assert attached.resolved.headline == Headline(
@@ -102,12 +102,12 @@ def test_delivered_series_leave_the_headline_as_coverage_counted_it():
 
 def test_headline_is_unchanged_without_delivered_points():
     spec = _headline_spec()
-    attached = _attach_observations(
+    attached = attach_observations(
         spec, (_observations([_dated_series("Test_SV", "country/CHN", [])]), None), []
     )
     assert attached.resolved.headline == spec.resolved.headline
 
-    not_shipped = _attach_observations(
+    not_shipped = attach_observations(
         spec,
         (_observations([_dated_series("Test_SV", "country/CHN", ["2024"])]), None),
         [],

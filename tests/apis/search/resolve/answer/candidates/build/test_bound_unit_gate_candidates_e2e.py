@@ -61,7 +61,7 @@ def test_the_candidates_gate_reads_no_preview(monkeypatch):
     def _no_read(*args, **kwargs):
         raise AssertionError("the bound-unit gate must not read observations")
 
-    monkeypatch.setattr(dispatch_module, "_build_observations", _no_read)
+    monkeypatch.setattr(dispatch_module, "build_observations", _no_read)
     result = _three_way()
 
     assert result.status == "candidates", result

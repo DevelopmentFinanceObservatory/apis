@@ -18,7 +18,7 @@ from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionRe
 from dfo_apis.search.resolve.parts.assemble import build_no_data_part
 from dfo_apis.search.resolve.records.envelope import make_diagnostics, make_response, now_ms
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
-from dfo_apis.search.service.core import _quick_no_data
+from dfo_apis.search.service.core import quick_no_data
 from tests.apis.search.resolve.parts.test_parts_shape import (
     MIDDLE_FAILS_QUERY,
     MIDDLE_FAILS_VARIABLES,
@@ -187,8 +187,8 @@ def test_no_variables_extracted_no_data_envelope_sentence(monkeypatch):
 
 
 def test_quick_no_data_shortcut_envelope_sentence():
-    """The unreachable `_quick_no_data` fallback carries the envelope sentence."""
-    response = _quick_no_data(
+    """The unreachable `quick_no_data` fallback carries the envelope sentence."""
+    response = quick_no_data(
         reason="variable_not_resolved", query="", engine_build="test", start_ms=now_ms()
     )
     assert response.rendered_sentence

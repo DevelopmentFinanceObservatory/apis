@@ -24,7 +24,7 @@ from dfo_apis.search.families.shape import SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.reading.interpretation import Interpretation
 from dfo_apis.search.resolve.election.rank_bind import house_moves
-from dfo_apis.search.resolve.election.rank_bind.phase import _phase_bind, _stand_in_declined
+from dfo_apis.search.resolve.election.rank_bind.phase import _phase_bind, stand_in_declined
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import LLMInfraError
@@ -413,7 +413,7 @@ def test_every_shape_seated_after_the_binder_s_menu_is_off_it(
 ):
     """The binder read a menu of one shape. A basis sibling then takes the seat after it
     and the house rule's dataset's derived shape the seat after that, both through the
-    one seat writer (`house_moves._take_seat`), so the part holds two seats the binder
+    one seat writer (`house_moves.take_seat`), so the part holds two seats the binder
     read no word on. An answer on either is off the binder's menu
     (`ResolveState.bind_menu_size`, `StatedWordsRequest.on_bind_menu`), so Jev rates its
     words in a request of its own; an answer on the menu shape reads the bind's rating and
@@ -429,7 +429,7 @@ def test_every_shape_seated_after_the_binder_s_menu_is_off_it(
     assert state.bind_result is not None
     seated = [state.bind_result.chosen_shape_index]
     for target in shapes[1:]:
-        moved = house_moves._take_seat(
+        moved = house_moves.take_seat(
             state,
             state.bind_result,
             target,
@@ -453,7 +453,7 @@ def test_every_shape_seated_after_the_binder_s_menu_is_off_it(
 
 def test_a_stand_in_for_a_declined_election_is_off_the_binder_s_menu(search_settings):
     """The binder read a menu of one shape and declined it, so the refused reading it named
-    as nearest stands in, seated after the menu (`_stand_in_declined`). The bind rated
+    as nearest stands in, seated after the menu (`stand_in_declined`). The bind rated
     none of the stand-in's words, so Jev rates "refugee" on it in a request of its own,
     and its answer leaves no read lost."""
     search_settings(qualifier_coverage="refuse")
@@ -465,7 +465,7 @@ def test_a_stand_in_for_a_declined_election_is_off_the_binder_s_menu(search_sett
     state.bind_menu_size = 1
     state.bind_result = _UniversalBindOutput(chosen_shape_index=0)
     state.bind_decision = BindResult(output=state.bind_result, binder="jev")
-    _stand_in_declined(state, Interpretation(shape=READER_PERSONS, reason="variable_not_resolved"))
+    stand_in_declined(state, Interpretation(shape=READER_PERSONS, reason="variable_not_resolved"))
     state.binder = binder = _RecordingJev(ask := FakeAsk({}, stated={"refugee": 0.1}))
 
     with recording_degraded_reads() as lost:

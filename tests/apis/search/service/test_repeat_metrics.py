@@ -14,7 +14,7 @@ def test_repeat_metrics_distinguish_answers_from_stream_errors(
     if timeout:
         search_settings(request_timeout_s=0.05, finalise_grace_s=0.05)
         monkeypatch.setattr(
-            "dfo_apis.search.service.core._resolve_pipeline_events", _stalled_pipeline
+            "dfo_apis.search.service.core.resolve_pipeline_events", _stalled_pipeline
         )
     with caplog.at_level(logging.INFO):
         response = make_client().post(

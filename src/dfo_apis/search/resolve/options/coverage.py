@@ -2,7 +2,7 @@
 
 Count slot options from the answer's served observation groups (`count_slot_options`).
 Probe only menus still uncounted, and skip that probe and entity-option label reads if
-`include_option_coverage` is off. Build facet options either way (`_maybe_build_facet_options`).
+`include_option_coverage` is off. Build facet options either way (`maybe_build_facet_options`).
 Use the materialised result for open-role members and counts. Dispatch previews separately.
 """
 
@@ -73,23 +73,23 @@ from dfo_apis.search.resolve.facets.facet_refusals import pin_admitted, pins_adm
 from dfo_apis.search.resolve.facets.un_system import un_unavailable_warning
 from dfo_apis.search.resolve.options.counts import (
     CountedSlotOptions,
-    _counted_from_probe,
-    _drifted,
-    _enrich_entity_options,
-    _FacetSource,
-    _IndexPick,
-    _observed_facets,
-    _options_may_elect_elsewhere,
-    _pick_series,
-    _PickGroup,
-    _PickPopulation,
-    _pinned_national_currencies,
-    _plan_facts,
-    _serving_open_keys,
-    _SlotOptionsProbe,
-    _uncounted,
+    FacetSource,
+    IndexPick,
+    PickGroup,
+    PickPopulation,
+    SlotOptionsProbe,
     count_slot_options,
+    counted_from_probe,
+    counts_drifted,
+    enrich_entity_options,
     logger,
+    observed_facets,
+    options_may_elect_elsewhere,
+    pick_series,
+    pinned_national_currencies,
+    plan_facts,
+    serving_open_keys,
+    uncounted,
 )
 from dfo_apis.search.resolve.records.events import (
     EntityOptionsEvent,
@@ -98,8 +98,8 @@ from dfo_apis.search.resolve.records.events import (
 )
 from dfo_apis.search.resolve.records.facet_probe import NO_PINS, FacetPins, FacetProbe
 from dfo_apis.search.resolve.records.probe_results import (
-    _OptionEvent,
-    _OptionProbeResult,
+    OptionEvent,
+    OptionProbeResult,
 )
 from dfo_apis.search.resolve.records.refs import provenance_labels
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -197,7 +197,7 @@ class RoleServedFilter:
 
         def admits(sv: str, facet_id: str) -> bool:
             found = metadata.get(facet_id)
-            return publishes(datasets, sv, _FacetSource(found.provenance_id if found else None))
+            return publishes(datasets, sv, FacetSource(found.provenance_id if found else None))
 
         by_roles: dict[RoleNames, list[str]] = {}
         for sv in member_facts:
@@ -299,13 +299,13 @@ def role_served_filter(
     )
 
 
-def _pick_population(
+def pick_population(
     shape: ShapeDraft,
     bindings: Sequence[SlotBindingDraft],
     served_filter: RoleServedFilter,
     *,
     index_only: bool,
-) -> _PickPopulation | None:
+) -> PickPopulation | None:
     """The members an answer over `shape` under `bindings` reads from (`query_members`).
     None when `index_only` and neither the code index decides the family nor the catalogue
     contains it whole for the shape (`held_family_exact`): a graph-walked family has the
@@ -316,14 +316,14 @@ def _pick_population(
     members, index_sourced = query_members(shape, query)
     if index_only and not index_sourced and not held_family_exact(shape):
         return None
-    return _PickPopulation(
+    return PickPopulation(
         members=members, constraints={sv: m.read_constraints() for sv, m in members.items()}
     )
 
 
-def _index_option_picks(
+def index_option_picks(
     query: FamilyQuery, prop: str, values: Sequence[str]
-) -> dict[str, _IndexPick] | None:
+) -> dict[str, IndexPick] | None:
     """For each of `values`, the members a pick of it on `prop` reads when the code index
     decides the picks: the family the index elects for `query` with `prop` bound to the
     value (`dfo_data_tools.indexes.code_index.views.members.option_families`), reduced to its antichain-minimal members,
@@ -336,11 +336,11 @@ def _index_option_picks(
         return None
     if families is None:
         return None
-    picks: dict[str, _IndexPick] = {}
+    picks: dict[str, IndexPick] = {}
     for value, family in families.items():
         rows = {row.dcid: row for row in family.rows}
         constraints = {dcid: dict(row.constraint_properties) for dcid, row in rows.items()}
-        picks[value] = _IndexPick(
+        picks[value] = IndexPick(
             dataset=family.provenance,
             members={
                 sv: IndexMemberFacts(row=rows[sv], dataset=family.provenance)
@@ -362,7 +362,7 @@ def _family_rows(
         list(members), {sv: member.read_constraints() for sv, member in members.items()}
     )
     served = served_filter.served({sv: members[sv] for sv in minimal})
-    return served_rows(_pick_series(served, minimal))
+    return served_rows(pick_series(served, minimal))
 
 
 def option_axis_facts(
@@ -381,9 +381,9 @@ def option_axis_facts(
 
     A role-bearing family counts in memory (`served_filter`), each option over the members
     its pick reads: the family the code index elects with the option bound where the index
-    decides the picks (`_index_option_picks`), so a pick another dataset serves counts that
+    decides the picks (`index_option_picks`), so a pick another dataset serves counts that
     dataset's rows, else those of the pick's population, reduced as that pick's family is
-    (`_PickPopulation.picks`). Each pick counts the facets of the dataset its election
+    (`PickPopulation.picks`). Each pick counts the facets of the dataset its election
     serves, though another pick elects another dataset for a row both publish. An
     unbound slot's pick reads the answer's family, whether the code index or the mint's
     graph walk decides it, so an answer serving its family total still counts the parts a
@@ -391,19 +391,19 @@ def option_axis_facts(
     every other binding kept, which only the code index resolves without a graph walk.
     Skip bound slots of graph-walked families. Under an answer that leaves flow axes
     open, a pick whose members do not declare every open axis gets a zero count
-    (`_serving_open_keys`). A menu counted at zero for every option while members include
+    (`serving_open_keys`). A menu counted at zero for every option while members include
     some of them, under an answer that serves data, means the coverage index and the
     members disagree (a facet without metadata, a population that differs from the one
     materialised) when the slot is unbound or an option overlaps its bound value, so it
-    does not get any fact and the coverage probe counts it (`_drifted`). A bound root's menu of the
+    does not get any fact and the coverage probe counts it (`counts_drifted`). A bound root's menu of the
     other roots alone overlaps nothing and may count zero throughout.
 
     A subject-place family's served test needs graph reads, so an unbound slot uses the
-    observation groups `plan` serves in its years (`_plan_series`), unless none of their variables
+    observation groups `plan` serves in its years (`plan_series`), unless none of their variables
     declares it: an answer serving its family total leaves the slot to the coverage probe
-    (`_maybe_enrich_slot_options`), as it does every bound slot. A family the code index
+    (`maybe_enrich_slot_options`), as it does every bound slot. A family the code index
     decides with more than one eligible dataset does not get any fact, since a pick may elect a
-    dataset the plan does not read (`_options_may_elect_elsewhere`). The probe counts its
+    dataset the plan does not read (`options_may_elect_elsewhere`). The probe counts its
     menus, each option over the dataset its election serves. A subject-place plan is
     always a pair plan. Only a role-bearing read plans in bulk (`read_plan.plan_role_read`),
     and every role-bearing answer has a served filter (`role_served_filter`). Without a
@@ -422,9 +422,9 @@ def option_axis_facts(
         and slot.axis in ("what", "how")
     )
     if served_filter is None:
-        if not isinstance(plan, PairPlan) or _options_may_elect_elsewhere(shape, bindings):
+        if not isinstance(plan, PairPlan) or options_may_elect_elsewhere(shape, bindings):
             return ()
-        return _plan_facts(
+        return plan_facts(
             [prop for prop in slot_properties if prop not in bound],
             menus,
             plan=plan,
@@ -437,12 +437,12 @@ def option_axis_facts(
     # election serves, or the population it is drawn from. A row two datasets publish thus
     # counts the facets of each pick's dataset. The picks of one group overlap, so the
     # coverage index is read once per group.
-    groups: dict[_PickGroup, dict[str, MemberFacts]] = {}
-    prop_picks: dict[str, dict[str, tuple[_PickGroup, Sequence[str]]]] = {}
-    answer_population: _PickPopulation | None = None
+    groups: dict[PickGroup, dict[str, MemberFacts]] = {}
+    prop_picks: dict[str, dict[str, tuple[PickGroup, Sequence[str]]]] = {}
+    answer_population: PickPopulation | None = None
     for prop in slot_properties:
         pick_bindings = without_values(bindings, {prop}) if prop in bound else bindings
-        index_picks = _index_option_picks(
+        index_picks = index_option_picks(
             shape_query(shape, pick_bindings, role_keys.bound, open_role_keys=role_keys.open),
             prop,
             menus[prop],
@@ -454,15 +454,15 @@ def option_axis_facts(
                 groups.setdefault(group, {}).update(pick.members)
                 prop_picks[prop][value] = (
                     group,
-                    _serving_open_keys(pick.members, list(pick.members), role_keys.open),
+                    serving_open_keys(pick.members, list(pick.members), role_keys.open),
                 )
             continue
         if prop in bound:
-            population = _pick_population(shape, pick_bindings, served_filter, index_only=True)
+            population = pick_population(shape, pick_bindings, served_filter, index_only=True)
             group = ("population", prop)
         else:
             if answer_population is None:
-                answer_population = _pick_population(
+                answer_population = pick_population(
                     shape, bindings, served_filter, index_only=False
                 )
             population = answer_population
@@ -470,7 +470,7 @@ def option_axis_facts(
         if population is not None:
             groups[group] = dict(population.members)
             prop_picks[prop] = {
-                value: (group, _serving_open_keys(population.members, svs, role_keys.open))
+                value: (group, serving_open_keys(population.members, svs, role_keys.open))
                 for value, svs in population.picks(prop, menus[prop]).items()
             }
     served = {group: served_filter.served(members) for group, members in groups.items()}
@@ -480,10 +480,10 @@ def option_axis_facts(
         fact = OptionServedFact(
             property=prop,
             served={
-                value: _pick_series(served[group], svs) for value, (group, svs) in grouped.items()
+                value: pick_series(served[group], svs) for value, (group, svs) in grouped.items()
             },
         )
-        if not _drifted(fact, picks, current=bound.get(prop), shape_id=shape.shape_id):
+        if not counts_drifted(fact, picks, current=bound.get(prop), shape_id=shape.shape_id):
             facts.append(fact)
     return tuple(facts)
 
@@ -580,8 +580,8 @@ def _pick_members(
 ) -> dict[str, dict[str, list[str] | None]]:
     """For each menu's property and each of its options, the members a pick of that option
     reads. Where the code index decides the picks, each reads the family the index elects
-    with the option bound (`_index_option_picks`), so a pick another dataset serves reads
-    that dataset's rows. Otherwise each reads, as `_PickPopulation.picks` selects them, the
+    with the option bound (`index_option_picks`), so a pick another dataset serves reads
+    that dataset's rows. Otherwise each reads, as `PickPopulation.picks` selects them, the
     members of the pick's population including the option or a descendant, reduced to their
     antichain-minimal members. An unbound slot's pick reads the answer's population, a
     bound slot's the population with that slot left unbound (`query_members`).
@@ -593,7 +593,7 @@ def _pick_members(
     shape has its family exactly (`ShapeDraft.sv_arc_facts_complete`). A walked family
     has the answer's bindings alone, so it cannot rule out an option of a bound slot.
     A pick whose members do not declare every open key of `role_keys` reads none of them
-    (`_serving_open_keys`).
+    (`serving_open_keys`).
     """
     bound = bound_values_from_bindings(bindings)
     picks: dict[str, dict[str, list[str] | None]] = {}
@@ -609,10 +609,10 @@ def _pick_members(
             open_role_keys=role_keys.open,
         )
         values = [o.value.ref.ref for o in so.options if o.value.ref is not None]
-        index_picks = _index_option_picks(query, prop, values)
+        index_picks = index_option_picks(query, prop, values)
         if index_picks is not None:
             picks[prop] = {
-                value: _serving_open_keys(pick.members, list(pick.members), role_keys.open)
+                value: serving_open_keys(pick.members, list(pick.members), role_keys.open)
                 for value, pick in index_picks.items()
             }
             continue
@@ -622,19 +622,19 @@ def _pick_members(
             or held_family_exact(shape)
             or (not is_bound and shape.sv_arc_facts_complete)
         )
-        population = _PickPopulation(
+        population = PickPopulation(
             members=members, constraints={sv: m.read_constraints() for sv, m in members.items()}
         )
         picks[prop] = {
             value: counted
-            if (counted := _serving_open_keys(members, svs, role_keys.open)) or exact
+            if (counted := serving_open_keys(members, svs, role_keys.open)) or exact
             else None
             for value, svs in population.picks(prop, values).items()
         }
     return picks
 
 
-def _maybe_enrich_slot_options(
+def maybe_enrich_slot_options(
     shape_draft: ShapeDraft,
     bindings: list[SlotBindingDraft],
     slot_options: list[SlotOptions],
@@ -656,7 +656,7 @@ def _maybe_enrich_slot_options(
     alone, would only weaken it. Each uncounted menu is probed (`standard_option_coverage`)
     over the members a pick of each option reads (`_pick_members`), each option counted
     from the observation groups that pick serves, and an option with zero count dropped unless it is
-    the slot's current value (`_counted_from_probe`). A menu left empty is dropped.
+    the slot's current value (`counted_from_probe`). A menu left empty is dropped.
     Disabled coverage, a missing `materialise_graph`, or nothing to probe returns inputs
     unchanged. A `GraphInfraError` also returns the original options with an
     `OPTION_COVERAGE_PROBE_FAILED` warning, distinguishing failure from an empty result.
@@ -665,7 +665,7 @@ def _maybe_enrich_slot_options(
     family they elect (`standard_option_coverage`). `facets_pinned`, whether the answer's identity binds
     a facet, makes every probed count an upper bound.
     """
-    pending = [i for i, so in enumerate(slot_options) if _uncounted(so)]
+    pending = [i for i, so in enumerate(slot_options) if uncounted(so)]
     if not include_option_coverage or not pending:
         return slot_options, None
     try:
@@ -708,11 +708,11 @@ def _maybe_enrich_slot_options(
     enriched = list(slot_options)
     for i, so in zip(pending, probed, strict=True):
         prop = so.key.property.ref if so.key.property is not None else None
-        enriched[i] = _counted_from_probe(so, current.get(prop, frozenset()))
+        enriched[i] = counted_from_probe(so, current.get(prop, frozenset()))
     return [so for so in enriched if so.options], None
 
 
-def _stream_slot_options_events(
+def stream_slot_options_events(
     spec_id: str,
     shape_draft: ShapeDraft,
     bindings: list[SlotBindingDraft],
@@ -731,7 +731,7 @@ def _stream_slot_options_events(
     deadline: float | None,
     facets_pinned: bool,
     variable_labels: Mapping[str, str],
-) -> _OptionProbeResult:
+) -> OptionProbeResult:
     """Probe options and return trailing events and warnings after the response event.
 
     A `GraphInfraError` preserves slot/entity options and adds a warning. Facet failures return
@@ -744,7 +744,7 @@ def _stream_slot_options_events(
     """
 
     with recording_un_blocked_places() as un_blocked:
-        enriched, warn = _maybe_enrich_slot_options(
+        enriched, warn = maybe_enrich_slot_options(
             shape_draft,
             bindings,
             slot_options,
@@ -762,7 +762,7 @@ def _stream_slot_options_events(
         if entity_options:
             try:
                 # `variable_labels` is keyed by the Spec's member statistical variables.
-                enriched_entities = _enrich_entity_options(
+                enriched_entities = enrich_entity_options(
                     entity_options, graph=graph, sv_dcids=variable_labels
                 )
             except GraphInfraError:
@@ -785,14 +785,14 @@ def _stream_slot_options_events(
         facet_options: list[FacetOptions] = []
         facet_warn: Warning | None = None
         if facet_probe is not None:
-            facet_options, facet_warn = _maybe_build_facet_options(
+            facet_options, facet_warn = maybe_build_facet_options(
                 facet_probe,
                 graph=graph,
                 coverage=coverage,
                 deadline=deadline,
             )
 
-    events: list[_OptionEvent] = [
+    events: list[OptionEvent] = [
         SlotOptionsEvent(spec_id=spec_id, key=so.key, options=so.options, truncated=so.truncated)
         for so in enriched
         if so.options
@@ -826,7 +826,7 @@ def _stream_slot_options_events(
     return tuple(events), tuple(warns)
 
 
-def _launch_slot_options_task(
+def launch_slot_options_task(
     spec_id: str,
     shape_draft: ShapeDraft,
     bindings: list[SlotBindingDraft],
@@ -845,7 +845,7 @@ def _launch_slot_options_task(
     deadline: float | None,
     facets_pinned: bool,
     variable_labels: Mapping[str, str],
-) -> asyncio.Task[_OptionProbeResult]:
+) -> asyncio.Task[OptionProbeResult]:
     """Run the probe in a worker thread and return its task without awaiting it.
 
     `create_owned_task` assigns abandoned-task cleanup to the request scope. `resolve_variable`
@@ -853,7 +853,7 @@ def _launch_slot_options_task(
     """
     return create_owned_task(
         asyncio.to_thread(
-            _stream_slot_options_events,
+            stream_slot_options_events,
             spec_id,
             shape_draft,
             bindings,
@@ -875,7 +875,7 @@ def _launch_slot_options_task(
     )
 
 
-def _facet_options(
+def facet_options(
     sv_dcids: Sequence[str],
     probe_entities: Mapping[str, Sequence[str]],
     *,
@@ -888,7 +888,7 @@ def _facet_options(
 ) -> list[FacetOptions]:
     """List the facet values a pin serves alongside the spec's other pins.
 
-    `probe_entities` maps each bound role to its entities (`_observed_facets` reads it). A
+    `probe_entities` maps each bound role to its entities (`observed_facets` reads it). A
     value is offered when pinning it together with `pins`' bindings on the other axes is
     not refused, `facet_refusals.pin_admitted` over every `StatVar`'s candidates, and a facet
     including it that honours those other pins has an observation inside `years`: binding a
@@ -902,21 +902,21 @@ def _facet_options(
     among equals. Results cap at `settings().max_options` and mark truncation. Beside a unit
     pinned to each place's national currency, the provenance and method axes read each
     place's facets in its currency alone, and the unit axis every facet
-    (`_observed_facets`).
+    (`observed_facets`).
     Omit axes without values. Cached facet reads avoid duplicate graph calls. Resolve labels
     in one batch and use the dcid for unnamed nodes. Provenances join no batch: each is named
     by `refs.provenance_labels`. Source is always `observed`.
     """
     if not sv_dcids:
         return []
-    narrowed = _observed_facets(
+    narrowed = observed_facets(
         sv_dcids,
         probe_entities,
         years=years,
         graph=graph,
         coverage=coverage,
         datasets=datasets,
-        national_currencies=_pinned_national_currencies(pins),
+        national_currencies=pinned_national_currencies(pins),
     )
     observed_by_axis = {
         axis: (narrowed.every_unit or narrowed) if axis == "unit" else narrowed
@@ -983,7 +983,7 @@ def _facet_options(
     return result
 
 
-def _maybe_build_facet_options(
+def maybe_build_facet_options(
     probe: FacetProbe,
     *,
     graph: EngineGraphClient,
@@ -996,7 +996,7 @@ def _maybe_build_facet_options(
     """
     try:
         return (
-            _facet_options(
+            facet_options(
                 probe.sv_dcids,
                 probe.probe_entities,
                 years=probe.years,
@@ -1022,15 +1022,15 @@ def _maybe_build_facet_options(
         )
 
 
-async def _gather_slot_options_events(
-    probes: list[_SlotOptionsProbe],
+async def gather_slot_options_events(
+    probes: list[SlotOptionsProbe],
     *,
     graph: EngineGraphClient,
     sdmx: EngineSdmxClient,
     materialise_graph: GraphReader | None,
     coverage: CoverageIndex,
     deadline: float | None,
-) -> _OptionProbeResult:
+) -> OptionProbeResult:
     """Run candidate probes concurrently in worker threads and combine their events and warnings.
 
     The candidate path returns one `RegionResult` with a single deferred task for all specs.
@@ -1038,7 +1038,7 @@ async def _gather_slot_options_events(
     groups = await asyncio.gather(
         *[
             asyncio.to_thread(
-                _stream_slot_options_events,
+                stream_slot_options_events,
                 spec_id,
                 shape,
                 bindings,

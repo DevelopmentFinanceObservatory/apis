@@ -71,7 +71,7 @@ def _narrow_plan() -> PairPlan:
 
 def _wide_plan() -> PairPlan:
     """A scope-wide read of the same native US dollar facet at three places, whose converted
-    preview is withheld (`observations.fetch_dispatch._bulk_scope_dispatch`)."""
+    preview is withheld (`observations.fetch_dispatch.bulk_scope_dispatch`)."""
     places = ("country/SEN", "country/MLI", "country/NER")
     return PairPlan(
         members=("Test_SV",),

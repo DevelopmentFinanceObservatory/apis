@@ -48,12 +48,12 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.resolve.facets.un_system import NO_LABELS
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.options.counts import (
-    _build_and_enrich_entity_options,
+    build_and_enrich_entity_options,
     count_slot_options,
 )
 from dfo_apis.search.resolve.options.coverage import (
-    _maybe_build_facet_options,
-    _stream_slot_options_events,
+    maybe_build_facet_options,
+    stream_slot_options_events,
 )
 from dfo_apis.search.resolve.parts.same_shape import collapse_same_shape
 from dfo_apis.search.resolve.records.spec.spec_parts import RoleAxisFactInput
@@ -250,7 +250,7 @@ def _collapse(regions, coverage: CoverageIndex):
     return collapse_same_shape(
         regions,
         facet_options_for=functools.partial(
-            _maybe_build_facet_options, graph=FakeGraph(), coverage=coverage, deadline=None
+            maybe_build_facet_options, graph=FakeGraph(), coverage=coverage, deadline=None
         ),
     )
 
@@ -545,7 +545,7 @@ def _stream(monkeypatch, slot_options, bindings, probed: list) -> dict[str, list
         slot_keys=(SlotKeyDraft(axis="how", property_dcid="gender", label="gender"),),
         sv_arc_facts={f"Unemployment_{g}": _gender_arcs(g) for g in _PROBED},
     )
-    events, _warnings = _stream_slot_options_events(
+    events, _warnings = stream_slot_options_events(
         "spec_x",
         shape,
         bindings,
@@ -838,7 +838,7 @@ def test_an_edit_the_index_decides_elects_the_index_family():
     Datasets mint does. Here that is the non-export credit flow's members."""
     from types import SimpleNamespace
 
-    from dfo_apis.search.resolve.resubmit.steps.reread import _elected_members
+    from dfo_apis.search.resolve.resubmit.steps.reread import elected_members
 
     shape = identity_shape_for(
         pop_type_dcid="FinancialFlow",
@@ -856,7 +856,7 @@ def test_an_edit_the_index_decides_elects_the_index_family():
         shape, slots, entities=[origin_entity(_DEU), destination_entity(_GTM)]
     )
 
-    elected = _elected_members(SimpleNamespace(inp=SimpleNamespace(identity=identity)))
+    elected = elected_members(SimpleNamespace(inp=SimpleNamespace(identity=identity)))
 
     assert _OOF_EDUCATION in elected
     assert _PROJECT_EDUCATION not in elected
@@ -964,11 +964,11 @@ def test_only_a_menu_whose_options_members_carry_counts_as_drift(picks, current,
     that overlaps what the answer serves. When none carries any, as for a value another
     family's vocabulary lists, the menu serves nothing and is dropped. A bound root's menu
     of the other roots is disjoint from the bound value, so zero is a valid count."""
-    from dfo_apis.search.resolve.options.counts import _drifted
+    from dfo_apis.search.resolve.options.counts import counts_drifted
 
     fact = OptionServedFact(property=_FLOW, served={value: {} for value in picks})
 
-    assert _drifted(fact, picks, current=current, shape_id="aid") is drifted
+    assert counts_drifted(fact, picks, current=current, shape_id="aid") is drifted
 
 
 # ---------------------------------------------------------------------------
@@ -980,7 +980,7 @@ _INSTRUMENT = "idsInstrument"
 
 def _instrument_pick(value: str, *roles: str):
     from dfo_apis.search.families.series.member_facts import IndexMemberFacts
-    from dfo_apis.search.resolve.options.counts import _IndexPick
+    from dfo_apis.search.resolve.options.counts import IndexPick
     from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 
     row = StatVarRow(
@@ -993,7 +993,7 @@ def _instrument_pick(value: str, *roles: str):
         observation_properties=roles,
         constraint_properties={_INSTRUMENT: value},
     )
-    return _IndexPick(dataset="ids", members={row.dcid: IndexMemberFacts(row=row, dataset="ids")})
+    return IndexPick(dataset="ids", members={row.dcid: IndexMemberFacts(row=row, dataset="ids")})
 
 
 @pytest.mark.parametrize(
@@ -1018,7 +1018,7 @@ def test_a_pick_leaving_an_open_axis_undeclared_counts_no_series(monkeypatch, op
         "Loans": _instrument_pick("Loans", "creditor", "debtor"),
     }
     monkeypatch.setattr(
-        "dfo_apis.search.resolve.options.coverage._index_option_picks",
+        "dfo_apis.search.resolve.options.coverage.index_option_picks",
         lambda query, prop, values: {value: picks[value] for value in values},
     )
     monkeypatch.setattr(
@@ -1383,7 +1383,7 @@ def test_a_probed_options_rows_are_its_picks_download_rows():
             for g in ("Female", "Male")
         },
     )
-    events, _warnings = _stream_slot_options_events(
+    events, _warnings = stream_slot_options_events(
         "spec_x",
         shape,
         [
@@ -1562,7 +1562,7 @@ def test_both_transports_give_a_dac2a_donor_menu_the_trust_funds_dac2a_kind():
             member_dcids=frozenset({"IMFConcessionalTrustFunds", "InternationalMonetaryFund"}),
         )
     ]
-    raw, buffered, _warn = _build_and_enrich_entity_options(
+    raw, buffered, _warn = build_and_enrich_entity_options(
         shape,
         {},
         [],
@@ -1573,7 +1573,7 @@ def test_both_transports_give_a_dac2a_donor_menu_the_trust_funds_dac2a_kind():
         include_option_coverage=True,
         role_axis_facts=facts,
     )
-    events, _warnings = _stream_slot_options_events(
+    events, _warnings = stream_slot_options_events(
         "spec_x",
         shape,
         [],

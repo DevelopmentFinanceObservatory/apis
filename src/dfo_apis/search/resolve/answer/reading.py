@@ -99,7 +99,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_ELECTION = "reading election"
+ELECTION = "reading election"
 """The subject an election that raises is logged under (`scope_decision.note_undecided`),
 and the read an election's fault or refusal is noted as (`note_degraded_read`)."""
 
@@ -265,7 +265,7 @@ def elect_reading(
             return None
         scope_facts = facts.facts(index, _elected_dataset(identity, index))
         choice = choose_provider(identity, _snapshot(selection), scope_facts)
-        decision = build_part_scope(identity, choice, spec_id=_ELECTION, facts=scope_facts)
+        decision = build_part_scope(identity, choice, spec_id=ELECTION, facts=scope_facts)
         window = identity.requested_window
         if not decision.composite:
             return ReadingDecision(choice=choice, table=None, window=window)
@@ -284,10 +284,10 @@ def elect_reading(
                     exc.code,
                     exc,
                 )
-                note_degraded_read(_ELECTION)
+                note_degraded_read(ELECTION)
             return ReadingDecision(
                 choice=undecided_choice(
-                    identity, selection=selection, facts=scope_facts, subject=_ELECTION
+                    identity, selection=selection, facts=scope_facts, subject=ELECTION
                 ),
                 table=None,
                 refused=True,
@@ -299,7 +299,7 @@ def elect_reading(
         if identity is None and isinstance(exc, EngineInputError) and exc.code == "request_invalid":
             # A reversed window, refused building the document (`_read_window`).
             raise
-        note_undecided(_ELECTION, exc)
+        note_undecided(ELECTION, exc)
         unchosen = ProviderChoice(
             states_scope=False, bilateral=None, withheld=None, selection=selection, provider=None
         )
@@ -503,9 +503,9 @@ class ReadScope:
     reading was read within a composite's population and no scope minting that composite
     could be decided, so its rows have no label to stand under, and every producer answers
     no_data `facet_not_available` in its place (`closing.failed_closed`): the definite
-    answer (`definite_answer._gather_definite_coverage`), each candidate
+    answer (`definite_answer.gather_definite_coverage`), each candidate
     (`candidate_grounding.ground_candidates`) and a flagged match
-    (`phase_shared._elected_flagged_match`)."""
+    (`phase_shared.elected_flagged_match`)."""
 
     answer: AnswerIdentity
     decision: ScopeDecision | None
@@ -539,10 +539,10 @@ def decide_read_scope(
 ) -> ReadScope:
     """The scope of the reading `answer` names, whose read elected `reading`
     (`elect_at_read`), and the composite its Spec is minted as: the definite answer's
-    (`definite_answer._decide_answer_scope`), each candidate's
+    (`definite_answer.decide_answer_scope`), each candidate's
     (`candidate_grounding._candidate_answer`), each nearest-real suggestion's
-    (`nearest_real._relaxed_binding_suggestion`) and a flagged match's
-    (`phase_shared._elected_flagged_match`). `selection` has the part's scope entries and
+    (`nearest_real.relaxed_binding_suggestion`) and a flagged match's
+    (`phase_shared.elected_flagged_match`). `selection` has the part's scope entries and
     records, `operations` its operations, `excluded` the member provenances its source
     mentions exclude, and the composite is minted under `catalogue`, else the one in force.
 
@@ -552,7 +552,7 @@ def decide_read_scope(
     (`_unelected_choice`). A reading whose election raised (`ReadingDecision.undecided`)
     reads the table as total ODA, saying so where the bilateral default reaches `answer`'s
     identity (`scope_decision.undecided_choice`). The scope is built over the reading's identity, which names
-    what the request named, and checked against the scope decided over it (`_checked`). A
+    what the request named, and checked against the scope decided over it (`checked`). A
     scope that compiles a composite mints the Spec as it (`MintedComposite`), with the
     composite's components listed on its compiled scope and the identity its rows were read
     for (`_read_identity`). A decision that raises leaves the reading as a single table that
@@ -588,7 +588,7 @@ def decide_read_scope(
             choice = reading.choice
         decision = build_part_scope(identity, choice, spec_id=answer.spec_id, facts=facts)
         if reading is not None:
-            decision = _checked(decision, identity, reading, selection=selection, facts=facts)
+            decision = checked(decision, identity, reading, selection=selection, facts=facts)
         built = decision.scope
         if not decision.composite or built is None:
             return decision
@@ -678,11 +678,11 @@ def _unelected_choice(
         spec_id,
         choice.bilateral,
     )
-    note_degraded_read(_ELECTION)
+    note_degraded_read(ELECTION)
     return undecided_choice(identity, selection=selection, facts=facts, subject=spec_id)
 
 
-def _checked(
+def checked(
     decision: ScopeDecision,
     identity: BaseIdentity,
     reading: ReadingDecision,
@@ -754,7 +754,7 @@ def _checked(
         " within the composite's population" if read_within else "",
         settled or "the table",
     )
-    note_degraded_read(_ELECTION)
+    note_degraded_read(ELECTION)
     return _as_read(decision, identity, read_within=read_within, selection=selection)
 
 
@@ -771,7 +771,7 @@ def _window_explains(
     choice = choose_provider(read, selection, facts)
     if choice.withheld != reading.choice.withheld:
         return False
-    return _composite_of(build_part_scope(read, choice, spec_id=_ELECTION, facts=facts)) is None
+    return _composite_of(build_part_scope(read, choice, spec_id=ELECTION, facts=facts)) is None
 
 
 def _as_read(

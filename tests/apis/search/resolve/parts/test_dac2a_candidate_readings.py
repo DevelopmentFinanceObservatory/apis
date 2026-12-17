@@ -54,7 +54,7 @@ from dfo_apis.search.resolve.answer.candidates.build import (
     grounding as candidate_grounding,
 )
 from dfo_apis.search.resolve.election import requirements
-from dfo_apis.search.resolve.facets.scope_decision import _withheld_warning
+from dfo_apis.search.resolve.facets.scope_decision import withheld_warning
 from dfo_apis.search.resolve.grounding.ground import carrier_flag_warnings
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts import pipeline_phases
@@ -287,7 +287,7 @@ def test_a_set_whose_elected_reading_s_read_holds_no_row_answers_no_data(
     the read to read no row India gives, as a table the snapshot disagrees with would.
 
     The no_data answer's search for nearest-real suggestions reads relaxed queries of its
-    own (`nearest_real._relaxed_binding_suggestion`), which read no reading of the set and are
+    own (`nearest_real.relaxed_binding_suggestion`), which read no reading of the set and are
     left out of the count."""
     held = {key: value for key, value in _HELD.items() if key[1] != IND or key[2] == AGENCY}
     patch_india_coverage(monkeypatch, held)
@@ -370,14 +370,14 @@ def test_a_set_left_with_one_composite_reading_answers_it_as_its_resubmit_does(
 
     monkeypatch.setattr(candidate_collapse, "finished_scope", judged)
     results: list[Any] = []
-    assemble = candidate_collapse._assemble_definite
+    assemble = candidate_collapse.assemble_definite
 
     async def assembled(*args: Any, **kwargs: Any) -> Any:
         result = await assemble(*args, **kwargs)
         results.append(result.scope_decision)
         return result
 
-    monkeypatch.setattr(candidate_collapse, "_assemble_definite", assembled)
+    monkeypatch.setattr(candidate_collapse, "assemble_definite", assembled)
 
     with caplog.at_level(logging.ERROR, logger=reading.__name__):
         part = _india(india_request(open_role="recipient"))
@@ -409,24 +409,24 @@ def test_a_reading_dropped_unminted_raises_no_warning_of_its_reads(
 ) -> None:
     """The recipient reading's composite cannot be minted, so it is dropped and the donor
     reading answers. Each reading's reads are made to raise an observation warning and
-    every carrier flag (`candidate_grounding._carrier_flags`); the answer states the donor
+    every carrier flag (`candidate_grounding.carrier_flags`); the answer states the donor
     reading's observation warning and none of the dropped reading's, and no carrier flag,
     since the elected donor reading's flags warned at binding."""
     refuse_the_recipient_reading_s_mint(monkeypatch)
-    observed = candidate_grounding._candidate_observation_entities
+    observed = candidate_grounding.candidate_observation_entities
 
     def warning_of(cand: Any) -> Any:
         entities, _warning = observed(cand)
         role = "recipient" if cand.place.roles.obs_destination_dcid == IND else "donor"
         return entities, Warning(code=f"observed_{role}", severity="info", message=role)
 
-    monkeypatch.setattr(candidate_grounding, "_candidate_observation_entities", warning_of)
-    flags = candidate_grounding._CarrierFlags(True, True, True)
+    monkeypatch.setattr(candidate_grounding, "candidate_observation_entities", warning_of)
+    flags = candidate_grounding.CarrierFlags(True, True, True)
     monkeypatch.setattr(
         candidate_grounding,
-        "_carrier_flags",
+        "carrier_flags",
         lambda _cand, *, elected: (
-            candidate_grounding._CarrierFlags(False, False, False) if elected else flags
+            candidate_grounding.CarrierFlags(False, False, False) if elected else flags
         ),
     )
 
@@ -448,7 +448,7 @@ def test_a_survivor_no_scope_states_fails_closed_launching_no_task(
 ) -> None:
     """A survivor whose rows were read within the bilateral population but whose Spec is
     minted as the table, under a decision made for the composite, is stated by no scope. It
-    is judged once, before anything of it launches (`candidate_collapse._assemble_definite`,
+    is judged once, before anything of it launches (`candidate_collapse.assemble_definite`,
     `closing.finished_scope`), so it fails closed with no warning about it and no
     related read, option or preview of its own, and the related read started for the
     elected shape before grounding is cancelled: no_data `facet_not_available` stands in its
@@ -479,9 +479,9 @@ def test_a_survivor_no_scope_states_fails_closed_launching_no_task(
         "note_denominator_unverified",
         "_unit_omitted_warning",
         "related_read_for",
-        "_attach_candidate_slot_options",
-        "_make_slot_options_task",
-        "_relaunch_place_options",
+        "attach_candidate_slot_options",
+        "make_slot_options_task",
+        "start_place_options_relaunch",
         "CompositeRelaunch",
     ):
         monkeypatch.setattr(
@@ -494,7 +494,7 @@ def test_a_survivor_no_scope_states_fails_closed_launching_no_task(
             recording(name, getattr(candidate_collapse.PreviewReader, name)),
         )
     assembled: list[tuple[Any, RegionResult]] = []
-    assemble = candidate_collapse._assemble_definite
+    assemble = candidate_collapse.assemble_definite
 
     async def capture(
         state: Any, specs: list[Any], grounded: Any, rate_cache: Any, **kwargs: Any
@@ -503,7 +503,7 @@ def test_a_survivor_no_scope_states_fails_closed_launching_no_task(
         assembled.append((grounded[specs[0].spec_id].candidate, result))
         return result
 
-    monkeypatch.setattr(candidate_collapse, "_assemble_definite", capture)
+    monkeypatch.setattr(candidate_collapse, "assemble_definite", capture)
     decorated: list[tuple[str, str | None]] = []
     departures = requirements.with_requirement_departures
 
@@ -568,13 +568,13 @@ def test_a_survivor_that_fails_closed_raises_and_judges_nothing(
         return ground(state, candidates)
 
     monkeypatch.setattr(candidate_collapse, "ground_candidates", grounding)
-    assemble = candidate_collapse._assemble_definite
+    assemble = candidate_collapse.assemble_definite
 
     async def assembling(state: Any, *args: Any, **kwargs: Any) -> Any:
         held["assembly"] = holding(state)
         return await assemble(state, *args, **kwargs)
 
-    monkeypatch.setattr(candidate_collapse, "_assemble_definite", assembling)
+    monkeypatch.setattr(candidate_collapse, "assemble_definite", assembling)
     closed: list[Any] = []
     close = candidate_collapse.failed_closed
 
@@ -624,14 +624,14 @@ def test_a_survivor_stated_as_no_composite_reads_as_its_table(
 
     monkeypatch.setattr(candidate_collapse, "finished_scope", as_no_composite)
     results: list[RegionResult] = []
-    assemble = candidate_collapse._assemble_definite
+    assemble = candidate_collapse.assemble_definite
 
     async def assembling(*args: Any, **kwargs: Any) -> Any:
         result = await assemble(*args, **kwargs)
         results.append(result)
         return result
 
-    monkeypatch.setattr(candidate_collapse, "_assemble_definite", assembling)
+    monkeypatch.setattr(candidate_collapse, "assemble_definite", assembling)
 
     offline_events(
         india_request(open_role="recipient", observations=True),
@@ -667,13 +667,13 @@ def test_each_candidate_is_minted_under_the_request_s_catalogue(
 
     monkeypatch.setattr(candidate_grounding, "decide_read_scope", narrowed)
     states: list[ResolveState] = []
-    assemble = candidate_collapse._assemble_candidate_set
+    assemble = candidate_collapse.assemble_candidate_set
 
     async def capture(state: Any, specs: list[Any], grounded: Any, truncated: bool) -> Any:
         states.append(state)
         return await assemble(state, specs, grounded, truncated)
 
-    monkeypatch.setattr(candidate_collapse, "_assemble_candidate_set", capture)
+    monkeypatch.setattr(candidate_collapse, "assemble_candidate_set", capture)
 
     _candidates()
 
@@ -713,17 +713,17 @@ def test_a_refusal_showing_a_composite_candidate_carries_its_mint_on_its_own(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A candidate a refusal shows as its flagged match hands the composite it is minted as to
-    the refusal (`candidate_collapse._shown`), whose whole-total warnings read the identity
+    the refusal (`candidate_collapse.shown`), whose whole-total warnings read the identity
     its rows were read for, and leaves the part's own answer's composite
     (`ResolveState.minted`) unchanged."""
     seen: list[tuple[Any, Any, list[Any]]] = []
-    assemble = candidate_collapse._assemble_candidate_set
+    assemble = candidate_collapse.assemble_candidate_set
 
     async def capture(state: Any, specs: list[Any], grounded: Any, truncated: bool) -> Any:
         seen.append((state, grounded, specs))
         return await assemble(state, specs, grounded, truncated)
 
-    monkeypatch.setattr(candidate_collapse, "_assemble_candidate_set", capture)
+    monkeypatch.setattr(candidate_collapse, "assemble_candidate_set", capture)
     _candidates()
     ((state, grounded, specs),) = seen
     before = state.minted
@@ -731,7 +731,7 @@ def test_a_refusal_showing_a_composite_candidate_carries_its_mint_on_its_own(
     minted = grounded[spec.spec_id].minted
     assert minted is not None
 
-    matched = candidate_collapse._shown(state, grounded, spec)
+    matched = candidate_collapse.shown(state, grounded, spec)
 
     assert state.minted is before
     assert matched == (minted,)
@@ -746,13 +746,13 @@ def test_a_refusal_offering_a_composite_alternate_carries_its_mint(
     as a flagged match does, so the alternate's whole-total warnings read the identity its
     rows were read for."""
     seen: list[tuple[Any, Any, list[Any]]] = []
-    assemble = candidate_collapse._assemble_candidate_set
+    assemble = candidate_collapse.assemble_candidate_set
 
     async def capture(state: Any, specs: list[Any], grounded: Any, truncated: bool) -> Any:
         seen.append((state, grounded, specs))
         return await assemble(state, specs, grounded, truncated)
 
-    monkeypatch.setattr(candidate_collapse, "_assemble_candidate_set", capture)
+    monkeypatch.setattr(candidate_collapse, "assemble_candidate_set", capture)
     _candidates()
     ((state, grounded, specs),) = seen
     minted = grounded[specs[0].spec_id].minted
@@ -772,7 +772,7 @@ def test_a_refusal_offering_a_composite_alternate_carries_its_mint(
     # The elected shape holds no data and no stand-in answers for it.
     state.elected_has_data = False
 
-    refused = candidate_collapse._handle_sparse_survivors(state, list(specs), grounded, None)
+    refused = candidate_collapse.handle_sparse_survivors(state, list(specs), grounded, None)
 
     assert isinstance(refused, RegionResult)
     assert refused.alternate_match is specs[0]
@@ -787,13 +787,13 @@ def test_each_candidate_carries_its_own_withheld_reading_warning() -> None:
     grounded = {
         spec.spec_id: SimpleNamespace(
             decision=SimpleNamespace(
-                warnings=(_withheld_warning(spec.spec_id, Withheld(why="option_not_covered")),)
+                warnings=(withheld_warning(spec.spec_id, Withheld(why="option_not_covered")),)
             )
         )
         for spec in specs
     }
 
-    found = candidate_collapse._decision_warnings((), cast(Any, grounded), cast(Any, specs))
+    found = candidate_collapse.decision_warnings((), cast(Any, grounded), cast(Any, specs))
 
     assert [(w.spec_id, w.message) for w in found] == [
         ("spec_a", found[0].message),
@@ -828,6 +828,6 @@ def test_a_refusal_s_composite_readings_leave_the_pipeline_as_minted(
         nearest_real=(near,),
     )
 
-    stated = pipeline_phases._with_scope_choices(refused)
+    stated = pipeline_phases.with_scope_choices(refused)
 
     assert stated is refused

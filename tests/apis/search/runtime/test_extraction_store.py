@@ -171,9 +171,9 @@ def test_samples_that_disagree_serve_the_first_store_nothing_and_read_again(
 @pytest.mark.parametrize(
     "version",
     [
-        extract_version(extract_module._EXTRACTION_SYSTEM_PROMPT + " ", Extraction),
+        extract_version(extract_module.EXTRACTION_SYSTEM_PROMPT + " ", Extraction),
         extract_version(
-            extract_module._EXTRACTION_SYSTEM_PROMPT,
+            extract_module.EXTRACTION_SYSTEM_PROMPT,
             create_model("Extraction", __base__=Extraction, note=(str, "")),
         ),
     ],

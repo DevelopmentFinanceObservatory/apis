@@ -697,7 +697,7 @@ def test_a_second_mint_reads_what_the_release_holds_from_its_memos(
     codes (`measure_families._members_held_codes`); a second menu of the same release builds
     none of them and mints the same rows."""
     origin = _ORIGINS["oda-to-kenya"]()
-    monkeypatch.setattr(mint_module, "_TARGET_ROWS", weakref.WeakKeyDictionary())
+    monkeypatch.setattr(mint_module, "TARGET_ROWS", weakref.WeakKeyDictionary())
     monkeypatch.setattr(measure_families, "served_cache", {})
     monkeypatch.setattr(measure_election, "served_cache", {})
     monkeypatch.setattr(
@@ -737,14 +737,14 @@ def test_a_row_that_fails_to_mint_leaves_the_others(
     """IATI's row raising greys it `mint_failed` and logs its dataset and the origin's
     spec_id; the origin's own row and every other row stand."""
     origin = _ORIGINS["oda-to-kenya"]()
-    mint = mint_module._mint
+    mint = mint_module.mint
 
     def failing(context, target):
         if target == IATI:
             raise ValueError("a defect minting IATI")
         return mint(context, target)
 
-    monkeypatch.setattr(mint_module, "_mint", failing)
+    monkeypatch.setattr(mint_module, "mint", failing)
 
     menu = _menu(origin)
 

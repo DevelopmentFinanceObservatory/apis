@@ -552,7 +552,7 @@ def test_available_at_place_false_never_probes_coverage(monkeypatch):
         raise AssertionError("facet_options probe must not be reached")
 
     monkeypatch.setattr(
-        "dfo_apis.search.resolve.options.coverage._facet_options", _fail_if_facet_called
+        "dfo_apis.search.resolve.options.coverage.facet_options", _fail_if_facet_called
     )
 
     req = ResolveRequest(
@@ -836,7 +836,7 @@ def test_deadline_cancelled_probe_preserves_primary_completion(monkeypatch):
     from dfo_apis.search.service.entry import raw_text
 
     real_option_coverage = standard_option_coverage
-    real_stream_slot_options = raw_text._stream_slot_options
+    real_stream_slot_options = raw_text.stream_slot_options
     release_probe = threading.Event()
 
     def _hanging_option_coverage(*args, **kwargs):
@@ -852,7 +852,7 @@ def test_deadline_cancelled_probe_preserves_primary_completion(monkeypatch):
         "dfo_apis.search.resolve.options.coverage.standard_option_coverage",
         _hanging_option_coverage,
     )
-    monkeypatch.setattr(raw_text, "_stream_slot_options", _expired_stream_slot_options)
+    monkeypatch.setattr(raw_text, "stream_slot_options", _expired_stream_slot_options)
 
     async def _body():
         try:
@@ -962,7 +962,7 @@ def test_probe_failure_still_streams_the_event_and_surfaces_a_warning(monkeypatc
 
 def test_probe_non_infra_error_propagates_instead_of_degrading(monkeypatch):
     """`GraphInfraError` becomes a warning; a resolver bug propagates unchanged."""
-    from dfo_apis.search.resolve.options.coverage import _maybe_enrich_slot_options
+    from dfo_apis.search.resolve.options.coverage import maybe_enrich_slot_options
 
     class _ResolverBug(Exception):
         pass
@@ -976,7 +976,7 @@ def test_probe_non_infra_error_propagates_instead_of_degrading(monkeypatch):
     )
 
     with pytest.raises(_ResolverBug):
-        _maybe_enrich_slot_options(
+        maybe_enrich_slot_options(
             _gender_shape(),
             [
                 SlotBindingDraft(
@@ -996,7 +996,7 @@ def test_probe_non_infra_error_propagates_instead_of_degrading(monkeypatch):
 
 def test_real_materialise_transport_failure_degrades_through_the_real_translation(monkeypatch):
     """A real `GraphReadError` becomes a coverage warning through the bridge."""
-    from dfo_apis.search.resolve.options.coverage import _maybe_enrich_slot_options
+    from dfo_apis.search.resolve.options.coverage import maybe_enrich_slot_options
     from dfo_data_tools.datacommons.graph.errors import GraphReadError
 
     class _RaisingGraphReader(FakeGraphReader):
@@ -1008,7 +1008,7 @@ def test_real_materialise_transport_failure_degrades_through_the_real_translatio
         ):
             raise GraphReadError("simulated transport error")
 
-    enriched, warn = _maybe_enrich_slot_options(
+    enriched, warn = maybe_enrich_slot_options(
         _gender_shape(),
         [SlotBindingDraft(axis="how", property_dcid="gender", kind="value", value_dcids=["Male"])],
         [_gender_slot_options("Male", "Female")],
@@ -1124,7 +1124,7 @@ def test_the_probe_counts_the_series_a_pick_serves_and_drops_a_value_no_member_c
     its 3 rows where counting every member carrying the activity would state 9. Each sector
     serves its part's 3 rows. Construction, which the menu lists but no member of the held
     family carries, serves nothing and is dropped."""
-    from dfo_apis.search.resolve.options.coverage import _maybe_enrich_slot_options
+    from dfo_apis.search.resolve.options.coverage import maybe_enrich_slot_options
 
     shape = ShapeDraft(
         shape_id="gdp",
@@ -1152,7 +1152,7 @@ def test_the_probe_counts_the_series_a_pick_serves_and_drops_a_value_no_member_c
         }
     )
 
-    enriched, warn = _maybe_enrich_slot_options(
+    enriched, warn = maybe_enrich_slot_options(
         shape,
         [
             SlotBindingDraft(

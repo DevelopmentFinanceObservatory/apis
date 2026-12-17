@@ -1,5 +1,5 @@
 """Deadline timeouts inside preview reads yield an `observations_timed_out`
-omission instead of the builtin `TimeoutError` escaping `_build_observations`. Pipeline checkpoint timeouts propagate outside these catches; the
+omission instead of the builtin `TimeoutError` escaping `build_observations`. Pipeline checkpoint timeouts propagate outside these catches; the
 bulk `subject_observations` API has no deadline parameter.
 """
 

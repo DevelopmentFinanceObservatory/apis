@@ -214,7 +214,7 @@ def _sdmx_requests(clients: list[FakeSdmxClient]) -> int:
 # shape, labels, types and facet policies, and for an answer resolved through the event
 # stream whether the graph declares facet defaults at all. Dating, scoping and the read decision read the plan and
 # the coverage index alone, so they add none. The catalogue names the sources each route's facet
-# options offer (`_maybe_build_facet_options`), so a role route's options read no label, and the
+# options offer (`maybe_build_facet_options`), so a role route's options read no label, and the
 # standard route's trailing label read, after a facets read, names the units its options offer.
 # A role route reads its facets, and the named places' availability, from the coverage index.
 _NAMED_FIRST = [
@@ -264,7 +264,7 @@ _STANDARD_FIRST = [
     "node_labels_batch",
     *["node_arcs_many"] * 3,
     # The menu's StatVar denominators, read for bind's list and the quantity gate
-    # (`quantity_reads._read_denominators`).
+    # (`quantity_reads.read_denominator_kinds`).
     "node_arcs_batch",
     "node_labels_batch",
     "default_facet_policies",
@@ -846,7 +846,7 @@ def test_each_candidates_slot_options_read_its_own_settled_years(
         probed.update({spec_id: date_request for spec_id, *_rest, date_request in batch})
         return asyncio.sleep(0, result=((), ()))
 
-    monkeypatch.setattr(candidate_options, "_gather_slot_options_events", gather)
+    monkeypatch.setattr(candidate_options, "gather_slot_options_events", gather)
     monkeypatch.setattr(candidate_options, "create_owned_task", asyncio.ensure_future)
     alt_flow = cited_sources.ALT_FLOW
     dates, _warning = parse_time_text("the last five years", current_year=2026)

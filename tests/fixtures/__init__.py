@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 import dfo_data_tools.indexes.entity_resolution.shared as shared_module
 from dfo_apis.search.families.series.facts import dcids_for
-from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT
+from dfo_apis.search.reading.model_reads.extract import EXTRACTION_SYSTEM_PROMPT
 from dfo_apis.search.retrieval.clients.graph import (
     DetectedSV,
     Detection,
@@ -305,7 +305,7 @@ def _append_harvest_line(
         f.write(line + "\n")
 
 
-_YEAR_PREFIX, _, _YEAR_SUFFIX = _EXTRACTION_SYSTEM_PROMPT.partition("[[YEAR]]")
+_YEAR_PREFIX, _, _YEAR_SUFFIX = EXTRACTION_SYSTEM_PROMPT.partition("[[YEAR]]")
 
 
 def _recorded_system(system: str) -> str:
@@ -317,7 +317,7 @@ def _recorded_system(system: str) -> str:
     if not (system.startswith(_YEAR_PREFIX) and system.endswith(_YEAR_SUFFIX)):
         return system
     year = system[len(_YEAR_PREFIX) : len(_YEAR_PREFIX) + 4]
-    return _EXTRACTION_SYSTEM_PROMPT if year.isdigit() else system
+    return EXTRACTION_SYSTEM_PROMPT if year.isdigit() else system
 
 
 class FakeLLM:

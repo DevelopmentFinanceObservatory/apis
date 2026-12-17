@@ -69,7 +69,7 @@ logger = logging.getLogger(__name__)
 
 
 # The SSE path uses this envelope for the same catalogue and capability version as JSON.
-_ENVELOPE = Envelope(catalogue=CODE_CATALOG, capability_version=settings().capability_version)
+ENVELOPE = Envelope(catalogue=CODE_CATALOG, capability_version=settings().capability_version)
 
 
 # Set to "1" on a buffered resolve whose answer stands on less than a later request may read
@@ -85,7 +85,7 @@ _FALLBACK_ERROR_TITLE = "Internal Server Error"
 _FALLBACK_ERROR_DETAIL = "An unexpected error occurred."
 
 
-def _accepts_sse(request: Request) -> bool:
+def accepts_sse(request: Request) -> bool:
     """Return true only for an explicit `text/event-stream` token with `q>0`. Wildcards,
     missing headers, and `q=0` select buffered JSON.
     """
@@ -110,7 +110,7 @@ def _accepts_sse(request: Request) -> bool:
     return False
 
 
-def _api_key_caller() -> bool:
+def api_key_caller() -> bool:
     """Whether the request in flight was made with an API key, that is by a vouched `user:`
     caller. The website names the account key only after it has checked the key
     (`dfo_data_tools.platform.wire.caller`)."""
@@ -122,7 +122,7 @@ def _api_key_caller() -> bool:
     )
 
 
-def _catch_all_problem() -> dict[str, object]:
+def catch_all_problem() -> dict[str, object]:
     """The catch-all problem body, from constants, with no catalogue lookup to fail."""
     return {
         "type": f"/codes/{refusal.UNHANDLED_DEFAULT.code}",
@@ -131,12 +131,12 @@ def _catch_all_problem() -> dict[str, object]:
         "detail": _FALLBACK_ERROR_DETAIL,
         "code": refusal.UNHANDLED_DEFAULT.code,
         "trace_id": get_trace_id(),
-        "capability_version": _ENVELOPE.capability_version,
+        "capability_version": ENVELOPE.capability_version,
         "retryable": refusal.UNHANDLED_DEFAULT.retryable,
     }
 
 
-def _error_event(
+def route_error_event(
     exc: BaseException, *, classify: Callable[[BaseException], ProblemSpec]
 ) -> ErrorEvent:
     """The problem the route serves for `exc`, on either transport, and the only reading of
@@ -144,7 +144,7 @@ def _error_event(
     classification that fails serves the catch-all, as the platform's exception handler does.
     The event includes only the client detail."""
     try:
-        return ErrorEvent(**_ENVELOPE.problem(classify(exc)).model_dump())
+        return ErrorEvent(**ENVELOPE.problem(classify(exc)).model_dump())
     except Exception as classify_exc:
         logger.error(
             "classifying %s for its problem body failed: %s",
@@ -152,20 +152,20 @@ def _error_event(
             classify_exc,
             exc_info=classify_exc,
         )
-        return ErrorEvent.model_validate(_catch_all_problem())
+        return ErrorEvent.model_validate(catch_all_problem())
 
 
-class _Frame(NamedTuple):
+class Frame(NamedTuple):
     """One frame of the SSE merge queue, and whether it ends the stream."""
 
     text: str
     last: bool = False
 
 
-_PING = _Frame(": ping\n\n")
+PING = Frame(": ping\n\n")
 
 
-def _schema_payload_response_schema() -> dict:
+def schema_payload_response_schema() -> dict:
     """Derive the OpenAPI body schema from `schema_payload`, keeping property types aligned
     with the returned document.
     """
@@ -206,7 +206,7 @@ def search_documents() -> SearchDocuments:
     )
 
 
-_RESOLVE_RESPONSES: dict[int | str, dict[str, object]] = {
+RESOLVE_RESPONSES: dict[int | str, dict[str, object]] = {
     200: {
         "description": (
             "A buffered ResolveResponse JSON document or, with "
@@ -294,15 +294,15 @@ class SearchCatalogueUnavailable(EngineInfraError):
 
 
 # The job publishes at most every 15 minutes, so a client may reuse a body for five.
-_CATALOGUE_CACHE_CONTROL = "public, max-age=300"
+CATALOGUE_CACHE_CONTROL = "public, max-age=300"
 
 
-def _logged(message: str, release: Callable[..., object], *args: object) -> None:
+def logged(message: str, release: Callable[..., object], *args: object) -> None:
     release(*args)
     logger.info(message)
 
 
-def _register(
+def register(
     registrations: ExitStack,
     generation: GenerationProvider,
     name: str,
@@ -313,18 +313,18 @@ def _register(
     registrations.callback(generation.register(name, stats=stats, clear=clear).close)
 
 
-def _note_breadth_fallback() -> None:
+def note_breadth_fallback() -> None:
     """Note a tie the whole-variable breadth would have decided, left to the unit's name
     because the breadth was not read, so the resolution's region is marked degraded and its
     answer is not cached (`dfo_data_tools.materialise.facets.candidates.bound_variable_breadth`'s `on_fallback`)."""
     note_degraded_read("whole-variable breadth")
 
 
-_CONVERSION_CATALOGUE_LOAD_S = 120.0
+CONVERSION_CATALOGUE_LOAD_S = 120.0
 """The bound on one conversion catalogue load's graph and SDMX reads."""
 
 
-_CONVERSION_CATALOGUE_STARTUP_WAIT_S = 15.0
+CONVERSION_CATALOGUE_STARTUP_WAIT_S = 15.0
 """How long startup waits for the first conversion catalogue load to end: about eight times
 a cold load's 1.9 s, so a slow upstream delays boot by 15 s at most. When the load fails or
 outlasts the wait, the app serves, its currency answers warn `unit_conversion_unavailable`,
@@ -332,7 +332,7 @@ and the load goes on, retried, in the background."""
 
 
 @contextmanager
-def _request_scope(
+def request_scope(
     catalogue: CatalogueService,
     release: ReleaseService,
     conversion_catalogue: ConversionCatalogueService | None,
@@ -349,13 +349,13 @@ def _request_scope(
         # Search stores no election, so a tie an unread breadth would have decided falls
         # back to the unit's name and marks the answer degraded.
         bound_variable_breadth(
-            variable_breadth, refuse_unread=False, on_fallback=_note_breadth_fallback
+            variable_breadth, refuse_unread=False, on_fallback=note_breadth_fallback
         ),
     ):
         yield
 
 
-def _warm_sources(release: Release) -> None:
+def warm_sources(release: Release) -> None:
     """Build the rows `release`'s sources mint from (`sources.mint.warm_target_rows`) before
     the release serves, so its first request mints from memory. A failure is logged and the
     release still serves: each mint then builds the rows it reads."""
@@ -366,7 +366,7 @@ def _warm_sources(release: Release) -> None:
         logger.exception("the sources of release %s were not warmed", release.release_id)
 
 
-def _require_jev_key() -> None:
+def require_jev_key() -> None:
     """Refuse to serve when `Settings.binder` is ``jev`` or ``shadow`` and no TypeSafe key
     is set, since every call routed to Jev would then fall back to Gemini."""
     config = settings()
@@ -374,7 +374,7 @@ def _require_jev_key() -> None:
         raise RuntimeError(f"SEARCH_BINDER={config.binder} needs TYPESAFE_API_KEY; it is unset")
 
 
-def _load_catalogue_and_release() -> tuple[CatalogueService, ReleaseService]:
+def load_catalogue_and_release() -> tuple[CatalogueService, ReleaseService]:
     """The origin catalogue and graph release services, the release loading on a daemon thread
     under the caller's context while the catalogue loads on this one, since each first load
     downloads its artefact.

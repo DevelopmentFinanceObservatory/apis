@@ -198,7 +198,7 @@ def _price_basis_vocabulary_of(
     )
 
 
-def _price_basis_vocabulary(measure_index: MeasureIndex) -> frozenset[str]:
+def price_basis_vocabulary(measure_index: MeasureIndex) -> frozenset[str]:
     """The price-basis words of the measurement-qualifier axis's value labels and synonyms
     (`_price_basis_words`)."""
     return _price_basis_vocabulary_of(
@@ -223,7 +223,7 @@ def leaves_price_basis_unread(phrases: Iterable[str], *, operation_phrases: Iter
     prices" counts, and "in naira", "in US dollars" and "by sector" do not.
     """
     index, measure_index = get_index(), get_measure_index()
-    vocabulary = _price_basis_vocabulary(measure_index)
+    vocabulary = price_basis_vocabulary(measure_index)
     operations = {normalize(phrase) for phrase in operation_phrases}
     return any(
         normalize(phrase) not in operations
@@ -366,7 +366,7 @@ def is_cross_population_false_friend(elected: ShapeDraft, alternate: ShapeDraft)
     )
 
 
-def _registry_twins(
+def registry_twins(
     served_dcids: Collection[str], alternate: ShapeDraft
 ) -> dict[str, EquivalentCluster]:
     """Return the alternate's members that share a twin cluster with another member of the
@@ -459,7 +459,7 @@ def _read_member(
 _index_members_cache: dict[int, dict[tuple[str, ...], tuple[_Member, ...]]] = {}
 
 
-def _index_members(rows: Sequence[StatVarRow], index: CodeIndex) -> tuple[_Member, ...]:
+def index_members(rows: Sequence[StatVarRow], index: CodeIndex) -> tuple[_Member, ...]:
     """The readings of `rows`, the index rows that serve a shape (`serving_member_rows`), read
     once per set of rows per index. A row with no constraint reads its residence from no label
     here."""
@@ -644,7 +644,7 @@ class AlternateJudge:
                     member
                     if member.constraints
                     else _read_member(row.dcid, IndexMemberFacts(row=row), label(row.dcid), {})
-                    for row, member in zip(rows, _index_members(rows, index), strict=True)
+                    for row, member in zip(rows, index_members(rows, index), strict=True)
                 )
             else:
                 members = tuple(
@@ -754,7 +754,7 @@ class AlternateJudge:
         # A twin that serves the quantity passes for diversion through its twin members
         # alone, so the representative and offered members use the registered encoding of
         # the elected reading.
-        twins = _registry_twins(self.served_dcids, alternate)
+        twins = registry_twins(self.served_dcids, alternate)
         if twins and quantity is None:
             members, _ = self.members(alternate)
             return _Verdict(None, tuple(m for m in members if m.dcid in twins), twin=True)
@@ -1030,7 +1030,7 @@ class AlternateJudge:
         """Whether `alternate` passes as a registry twin of the elected reading
         (`_shape_verdict`): offered through its twin members (`offered`) and walked under
         the bindings of the `StatVar` it is offered as
-        (`alternate_plans._walk_plan`)."""
+        (`alternate_plans.walk_plan`)."""
         verdict = self._shape_verdict(alternate)
         return verdict is not None and verdict.twin
 
@@ -1061,7 +1061,7 @@ class AlternateJudge:
         for index, alternate in alternates:
             twins = {
                 dcid: cluster
-                for dcid, cluster in _registry_twins(self.served_dcids, alternate).items()
+                for dcid, cluster in registry_twins(self.served_dcids, alternate).items()
                 if dcid not in self.served_dcids
             }
             if twins:

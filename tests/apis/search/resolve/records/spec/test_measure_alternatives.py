@@ -29,7 +29,7 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.resolve.records.spec import spec_parts
 from dfo_apis.search.resolve.records.spec.spec_parts import (
-    _measure_alternatives,
+    measure_alternatives,
     measure_axis_values,
     measure_label_for_partition,
 )
@@ -167,7 +167,7 @@ def _elected_identity(meas_prop: str, pop_type: str):
 def test_no_measure_family_publishes_none_not_an_empty_list():
     identity = _elected_identity("count", "Widget")
 
-    alternatives, (label, label_axes, _) = _measure_alternatives(identity, None, ())
+    alternatives, (label, label_axes, _) = measure_alternatives(identity, None, ())
 
     assert alternatives is None
     assert label is None
@@ -182,7 +182,7 @@ def test_siblings_reach_the_output_in_stable_order_with_distinct_labels(monkeypa
     # follows the caller's own siblings order rather than re-sorting it.
     siblings = (_partition("count", "Gadget"), _partition("count", "Gizmo"))
 
-    alternatives, (elected_label, elected_label_axes, _) = _measure_alternatives(
+    alternatives, (elected_label, elected_label_axes, _) = measure_alternatives(
         identity, elected_partition, siblings
     )
 
@@ -212,7 +212,7 @@ def test_every_alternative_spec_id_differs_from_the_elected_and_from_each_other(
     elected_partition = _partition("count", "Widget")
     siblings = (_partition("count", "Gizmo"), _partition("count", "Gadget"))
 
-    alternatives, _ = _measure_alternatives(identity, elected_partition, siblings)
+    alternatives, _ = measure_alternatives(identity, elected_partition, siblings)
 
     assert alternatives is not None
     spec_ids = [a.definition.spec_id for a in alternatives]
@@ -228,7 +228,7 @@ def test_a_sibling_matching_no_authored_label_is_absent_with_no_exception(monkey
     # dropped silently, not raised as an error.
     siblings = (_partition("count", "Gizmo"), _partition("grams", "Widget"))
 
-    alternatives, _ = _measure_alternatives(identity, elected_partition, siblings)
+    alternatives, _ = measure_alternatives(identity, elected_partition, siblings)
 
     assert alternatives is not None
     assert len(alternatives) == 1
@@ -240,7 +240,7 @@ def test_the_elected_label_is_composed_the_same_way_as_alternatives(monkeypatch)
     identity = _elected_identity("count", "Gizmo")
     elected_partition = _partition("count", "Gizmo")
 
-    _, (elected_label, _, _) = _measure_alternatives(identity, elected_partition, ())
+    _, (elected_label, _, _) = measure_alternatives(identity, elected_partition, ())
 
     match = label_for_pairs(elected_partition.values, _LABELS)
     assert match is not None
@@ -248,13 +248,13 @@ def test_the_elected_label_is_composed_the_same_way_as_alternatives(monkeypatch)
 
 
 def test_measure_label_for_partition_agrees_with_measure_alternatives(monkeypatch):
-    """`_measure_alternatives` and `measure_label_for_partition` return the same label."""
+    """`measure_alternatives` and `measure_label_for_partition` return the same label."""
     monkeypatch.setattr(spec_parts, "get_measure_index", _synthetic_measure_index)
     identity = _elected_identity("count", "Widget")
     elected_partition = _partition("count", "Widget")
     siblings = (_partition("count", "Gadget"), _partition("count", "Gizmo"))
 
-    _, elected_label = _measure_alternatives(identity, elected_partition, siblings)
+    _, elected_label = measure_alternatives(identity, elected_partition, siblings)
 
     assert measure_label_for_partition(elected_partition) == elected_label
 
@@ -267,7 +267,7 @@ def test_an_elected_partition_with_no_authored_label_publishes_none_alongside_al
     elected_partition = _partition("grams", "Widget")
     siblings = (_partition("count", "Widget"),)
 
-    alternatives, (elected_label, elected_label_axes, _) = _measure_alternatives(
+    alternatives, (elected_label, elected_label_axes, _) = measure_alternatives(
         identity, elected_partition, siblings
     )
 
@@ -336,7 +336,7 @@ def test_real_index_every_partition_taken_as_elected_disambiguates_and_carries_a
         ]
         _, elected_identity = make_base(elected_shape, elected_slots)
 
-        alternatives, (elected_label, elected_label_axes, _) = _measure_alternatives(
+        alternatives, (elected_label, elected_label_axes, _) = measure_alternatives(
             elected_identity, elected_partition, siblings
         )
 
@@ -407,7 +407,7 @@ def _priced_identity(meas_prop: str, qualifier: str):
 def test_a_price_basis_sibling_is_a_unit_option_that_switches_the_qualifier(monkeypatch):
     monkeypatch.setattr(spec_parts, "get_measure_index", _priced_index)
 
-    alternatives, (elected_label, _, _) = _measure_alternatives(
+    alternatives, (elected_label, _, _) = measure_alternatives(
         _priced_identity("count", "RealValue"),
         _priced_partition("count", "RealValue"),
         (_priced_partition("count", "Nominal"),),
@@ -425,7 +425,7 @@ def test_the_measure_menu_offers_each_measure_once_at_the_elected_price_basis(mo
     monkeypatch.setattr(spec_parts, "get_measure_index", _priced_index)
     siblings = (_priced_partition("mass", "RealValue"), _priced_partition("mass", "Nominal"))
 
-    alternatives, _ = _measure_alternatives(
+    alternatives, _ = measure_alternatives(
         _priced_identity("count", "Nominal"), _priced_partition("count", "Nominal"), siblings
     )
 
@@ -438,7 +438,7 @@ def test_the_measure_menu_offers_each_measure_once_at_the_elected_price_basis(mo
 def test_a_measure_held_only_at_another_price_basis_stays_on_the_measure_menu(monkeypatch):
     monkeypatch.setattr(spec_parts, "get_measure_index", _priced_index)
 
-    alternatives, _ = _measure_alternatives(
+    alternatives, _ = measure_alternatives(
         _priced_identity("count", "Nominal"),
         _priced_partition("count", "Nominal"),
         (_priced_partition("mass", "RealValue"),),

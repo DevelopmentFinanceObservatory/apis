@@ -364,7 +364,7 @@ _NODES = {
         "arcs": _sv_arcs_from_real_row(_GRANT_EQ_SV, meas_prop=_GRANT_EQ_MEAS_PROP),
     },
     # SlotOptions only surfaces an entry for a slot whose option dcids
-    # resolve at least one ->name label (records.refs._refs_present) --
+    # resolve at least one ->name label (records.refs.refs_present) --
     # labelling the flat crsTypeOfFlow axis's two real, index-carried values
     # is enough to observe truncated on that entry, without labelling
     # crsPurpose's own 200+ covering-root dcids.

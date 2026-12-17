@@ -1,7 +1,7 @@
 """The closed lists of words that name nothing a query restricts.
 
 Extraction reads them when it restores a variable's word order and when it judges a
-dropped qualifier, and the qualifier coverage rule (`query_records._coverage_records`)
+dropped qualifier, and the qualifier coverage rule (`query_records.coverage_records`)
 reads `FUNCTION_WORDS`, `AMOUNT_WORDS`, `DATA_WORDS` and `FLOW_VERBS` as words no
 reader needs to cover, `RATIO_WORDS` on a shape that divides by a denominator,
 `COUNT_WORDS` on a shape that measures a count, and `PERSON_WORDS` on one that counts

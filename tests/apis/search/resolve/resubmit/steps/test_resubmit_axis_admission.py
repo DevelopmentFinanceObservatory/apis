@@ -15,8 +15,8 @@ from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
-from dfo_apis.search.resolve.resubmit.steps.reread import _family_measurement_qualifier
-from dfo_apis.search.resolve.resubmit.steps.shape import _confirm_axes_against_family
+from dfo_apis.search.resolve.resubmit.steps.reread import family_measurement_qualifier
+from dfo_apis.search.resolve.resubmit.steps.shape import confirm_axes_against_family
 from dfo_apis.search.runtime.errors import EngineInfraError
 from tests.apis.search.end_to_end.test_resubmit_standard_widen import GENDER_FEMALE
 from tests.apis.search.support._axis_doubles import (
@@ -84,11 +84,11 @@ def test_provisional_qualifier_keeps_its_family_match_value():
         },
     }
 
-    confirmed = _confirm_axes_against_family(
+    confirmed = confirm_axes_against_family(
         ["gender", "age"],
         family_arcs,
         ft=ft,
-        measurement_qualifiers=frozenset({_family_measurement_qualifier(raw_arcs)}),
+        measurement_qualifiers=frozenset({family_measurement_qualifier(raw_arcs)}),
     )
 
     assert ft.meas_qual_dcid is None

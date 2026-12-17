@@ -19,13 +19,13 @@ from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import compose_measure_label
 
 
-def _facet_provenance_ids(facets: list[Facet]) -> set[str]:
+def facet_provenance_ids(facets: list[Facet]) -> set[str]:
     """Distinct provenanceIds across an observation-facet list, dropping any
     facet the graph reported with no provenanceId."""
     return {f.provenance_id for f in facets if f.provenance_id is not None}
 
 
-def _shapes_are_measure_siblings(a: ShapeDraft, b: ShapeDraft) -> bool:
+def shapes_are_measure_siblings(a: ShapeDraft, b: ShapeDraft) -> bool:
     """Match shapes with the same subject and denominator that differ only by measure.
 
     A denominator, declared-role, or optional-role difference keeps the shape separate. The
@@ -43,7 +43,7 @@ def _shapes_are_measure_siblings(a: ShapeDraft, b: ShapeDraft) -> bool:
     )
 
 
-def _fold_measure_sibling_candidates(
+def fold_measure_sibling_candidates(
     specs: list[Spec],
     shapes_by_spec_id: Mapping[str, ShapeDraft],
     measure_partitions_by_spec_id: Mapping[str, MeasurePartition | None],
@@ -77,7 +77,7 @@ def _fold_measure_sibling_candidates(
             if other.spec_id in consumed:
                 continue
             other_shape = shapes_by_spec_id[other.spec_id]
-            if not _shapes_are_measure_siblings(shape, other_shape):
+            if not shapes_are_measure_siblings(shape, other_shape):
                 continue
             other_partition = measure_partitions_by_spec_id.get(other.spec_id)
             if other_partition is None:

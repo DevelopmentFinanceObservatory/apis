@@ -144,7 +144,7 @@ def test_a_merge_of_answers_narrowed_to_their_own_elected_units_rebuilds_no_plan
         catalogue=current_catalogue(),
     )
 
-    counted = same_shape._merged_counts(
+    counted = same_shape.merged_counts(
         group, group[0].spec, window=None, diff_key=("how", "sector"), reads=reads
     )
 

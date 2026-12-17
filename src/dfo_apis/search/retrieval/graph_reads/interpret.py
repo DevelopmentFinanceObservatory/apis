@@ -292,7 +292,7 @@ async def detect(
 def code_phrases(variable: str, index: CodeIndex) -> list[list[CodeRow]]:
     """The code rows each span of `variable` read in every code system names there
     (`cross_vocabulary_codes`), for each span naming one or more codes, with the reader the
-    bind phase reads it with (`read_by_vocabulary`, as `house_policy_step._read_sources` calls
+    bind phase reads it with (`read_by_vocabulary`, as `house_policy_step.read_sources` calls
     it), so recall adds a family for exactly the phrases the later checks find in the
     variable. The reader keeps the scan, so the bind phase reads the variable without
     scanning it again."""

@@ -66,8 +66,8 @@ from dfo_apis.search.resolve.election.rank_bind import (
 )
 from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind_module
 from dfo_apis.search.resolve.election.rank_bind.house_shapes import (
-    _dataset_candidates,
-    _out_of_scope_records,
+    dataset_candidates,
+    out_of_scope_records,
 )
 from dfo_apis.search.resolve.places.place_context import empty_place_context
 from dfo_apis.search.resolve.readings.named_source import with_named_source, without_dataset_drafts
@@ -252,7 +252,7 @@ def test_a_part_elects_from_the_shapes_of_the_dataset_it_names(source, kept):
         "commitments": _commitments_shape(),
         "population": _population_shape(),
     }
-    candidates = _dataset_candidates(list(shapes.values()), part_scope(source))
+    candidates = dataset_candidates(list(shapes.values()), part_scope(source))
 
     # Candidacy stamps the datasets the part may answer from and the one it names, which
     # enter equality.
@@ -305,7 +305,7 @@ def test_an_alternate_shape_is_materialised_under_the_dataset_its_shape_names(mo
         return NoDataDraft(reason="no_observations")
 
     monkeypatch.setattr(candidates_module, "materialise", _capture)
-    imputed, population = _dataset_candidates(
+    imputed, population = dataset_candidates(
         [
             dataclasses.replace(_imputed_family_shape(), sv_arc_facts=_imputed_arcs()),
             dataclasses.replace(_population_shape(), sv_arc_facts=_aid_shape().sv_arc_facts),
@@ -342,7 +342,7 @@ def test_an_alternate_whose_bindings_hold_the_pins_mints_the_canonical_spec_id(m
         return NoDataDraft(reason="no_observations")
 
     monkeypatch.setattr(candidates_module, "materialise", _capture)
-    (imputed,) = _dataset_candidates(
+    (imputed,) = dataset_candidates(
         [dataclasses.replace(_imputed_family_shape(), sv_arc_facts=_imputed_arcs())], None
     )
     materialise_alternates(
@@ -720,7 +720,7 @@ def _narrow_shape() -> ShapeDraft:
 
 def _candidate(source: str | None) -> ShapeDraft:
     derived = _narrow_shape() if source == _NARROW else _publisher_shape()
-    (shape,) = _dataset_candidates([derived], part_scope(source))
+    (shape,) = dataset_candidates([derived], part_scope(source))
     return shape
 
 
@@ -814,7 +814,7 @@ def test_a_part_keeps_the_shapes_its_datasets_publish_on_a_shared_five_tuple(
         dataclasses.replace(_publisher_shape(), shape_id="unindexed", pop_type_dcid="Person"),
     ]
 
-    candidates = _dataset_candidates(shapes, scope)
+    candidates = dataset_candidates(shapes, scope)
 
     assert [shape.shape_id for shape in candidates] == kept
     assert [shape.datasets for shape in candidates] == datasets
@@ -833,7 +833,7 @@ def test_imputed_multilateral_aid_excluding_the_crs_answers_from_the_imputed_tab
     scope = DatasetScope(allowed=frozenset(get_index().datasets) - {excluded}, named=False)
     imputed = dataclasses.replace(_imputed_family_shape(), sv_arc_facts=_imputed_arcs())
 
-    candidates = _dataset_candidates([imputed], scope)
+    candidates = dataset_candidates([imputed], scope)
 
     assert [shape.named_dataset for shape in candidates] == ([IMPUTED_PROVENANCE] if kept else [])
 
@@ -874,8 +874,8 @@ def test_a_scope_leaving_no_shape_names_its_sources_and_the_opt_in_tables(monkey
     scope = part_scope(excluded={_WIDE})
     assert scope.allowed == {side}
 
-    assert _dataset_candidates([shape], scope) == []
-    records = _out_of_scope_records([shape], scope)
+    assert dataset_candidates([shape], scope) == []
+    records = out_of_scope_records([shape], scope)
     assert [record.text for record in records] == [_WIDE, side]
     assert [[ref.ref for ref in record.named] for record in records] == [[_WIDE], [side]]
 
@@ -905,7 +905,7 @@ def test_a_listed_five_tuple_stays_where_a_listed_row_is_in_scope(scope, kept):
     )
     assert any(_IDS in row.datasets for row in get_index().listed_statvars)
 
-    assert bool(_dataset_candidates([position], scope)) is kept
+    assert bool(dataset_candidates([position], scope)) is kept
 
 
 @pytest.mark.parametrize(
@@ -940,8 +940,8 @@ def test_a_named_and_an_unnamed_part_on_one_five_tuple_keep_their_own_vocabulari
     family is two shapes, so a mapping keyed on them holds both vocabularies and both pin
     sets."""
     derived = _publisher_shape()
-    unnamed = _dataset_candidates([derived], None)[0]
-    named = _dataset_candidates([derived], part_scope(_WIDE))[0]
+    unnamed = dataset_candidates([derived], None)[0]
+    named = dataset_candidates([derived], part_scope(_WIDE))[0]
 
     by_shape = {unnamed: unnamed.slot_taxonomy, named: named.slot_taxonomy}
 

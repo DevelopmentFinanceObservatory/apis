@@ -15,8 +15,8 @@ import pytest
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.resolve.grounding.observations.bulk_role_series import (
-    _bulk_role_series,
-    _plan_role_bulk_fetch,
+    plan_role_bulk_fetch,
+    serve_bulk_role_series,
 )
 from dfo_apis.search.retrieval.clients.sdmx import RoleFacetCandidate
 from dfo_apis.search.retrieval.materialise.results import Materialised
@@ -117,7 +117,7 @@ def _bulk_preview(result: Materialised, date_name: str) -> dict[str, Any]:
     )
     # Discovery plans the facet the preview serves, the ranking's top.
     assert ranked[0].facet_id == plan.facet_id
-    fetch = _plan_role_bulk_fetch(plan)
+    fetch = plan_role_bulk_fetch(plan)
     to_fetch = [[sv, [list(entry) for entry in rt]] for sv, rt in fetch.to_fetch]
     return {
         "time_period": list(plan.read_years) if plan.read_years is not None else None,
@@ -253,10 +253,10 @@ def test_a_latest_bulk_read_of_open_oda_reads_the_family_year_once(
     series of 2024."""
     plan = _discover(_snapshot, "latest", "destination").read_plan
     assert isinstance(plan, BulkPlan) and plan.elected_years is not None
-    fetch = _plan_role_bulk_fetch(plan)
+    fetch = plan_role_bulk_fetch(plan)
     sdmx = CountingSdmxClient(observations=plan_observations(plan))
 
-    _bulk_role_series(
+    serve_bulk_role_series(
         plan,
         list(plan.members),
         sdmx=sdmx,

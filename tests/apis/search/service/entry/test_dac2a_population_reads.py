@@ -39,7 +39,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.render.facts import pins
 from dfo_apis.search.render.facts.pins import identity_pinned_properties
 from dfo_apis.search.resolve.answer import composite_answer
-from dfo_apis.search.resolve.grounding.observations.bulk_pair_reads import _bound_key
+from dfo_apis.search.resolve.grounding.observations.bulk_pair_reads import bound_key
 from dfo_apis.search.resolve.options.options_response_cache import options_response_cache_key
 from dfo_apis.search.resolve.options.resolve import resolve_options_target
 from dfo_apis.search.resolve.options.surface import compute_options
@@ -295,7 +295,7 @@ def test_a_population_filter_keys_search_s_sdmx_reads_by_its_members() -> None:
     among = Among(members=members, side="bilateral")
 
     assert entities_key(among) == members
-    assert _bound_key({"financingRecipient": among}) == (("financingRecipient", members),)
+    assert bound_key({"financingRecipient": among}) == (("financingRecipient", members),)
 
 
 _UNPLACED = "DACRecipientOnNoSide"

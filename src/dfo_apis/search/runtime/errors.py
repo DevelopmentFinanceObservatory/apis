@@ -287,9 +287,9 @@ class DefaultScopeIndexSourcedError(Exception):
     elected shape or the shape a resubmit posts, which refuses the request as the unhandled
     default (500 `internal_error`) before any member meets an unread `StatVar`, unless the
     elected answer leaves terms unmet and the part refuses `qualifier_not_bound` instead
-    (`parts.pipeline_phases._run_phases`). An alternate
+    (`parts.pipeline_phases.run_phases`). An alternate
     in that position is dropped from the offer, and the answer proceeds without it
-    (`candidates.alternate_plans._bind_alternates`).
+    (`candidates.alternate_plans.bind_alternates`).
     """
 
 

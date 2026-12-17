@@ -564,4 +564,4 @@ def test_a_live_preview_states_the_unit_a_mint_of_its_member_states(
         else {_GROWTH: ArcsMemberFacts(arcs={"statType": {"nodes": [{"dcid": graph_stat_type}]}})}
     )
 
-    assert fetch._stated_units([f"dcid:{_GROWTH}"], facts) == stated
+    assert fetch.stated_units_by_dcid([f"dcid:{_GROWTH}"], facts) == stated

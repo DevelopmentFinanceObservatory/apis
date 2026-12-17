@@ -121,7 +121,7 @@ def _table(axis: ScopeAxis, base: BaseIdentity, facts: ScopeFacts) -> AxisTable 
     named = sorted(base.entities[key])
     spanning = _spanning(axis, key, dataset, named, table_identity, facts)
     containing = _containing(dataset, flow)
-    marked = () if rebound or containing else _marked(dataset, flow, base.requested_window)
+    marked = () if rebound or containing else marked_totals(dataset, flow, base.requested_window)
     total = rebound or containing or (marked[0] if len(marked) == 1 else None)
     held = f"{axis}:named"
     members = f"{axis}:members"
@@ -134,7 +134,9 @@ def _table(axis: ScopeAxis, base: BaseIdentity, facts: ScopeFacts) -> AxisTable 
     )
     totals = [*marked] if len(marked) > 1 else [total] if total is not None else []
     if outside:
-        totals += [dcid for dcid in _marked(dataset, flow, base.requested_window) if dcid != total]
+        totals += [
+            dcid for dcid in marked_totals(dataset, flow, base.requested_window) if dcid != total
+        ]
     options = [
         Option(
             option_id=held,
@@ -362,7 +364,7 @@ def _group_members(
     return members_of(row.totals)
 
 
-def _marked(dataset: str, flow: RoleAxis, window: IdentityWindow) -> tuple[str, ...]:
+def marked_totals(dataset: str, flow: RoleAxis, window: IdentityWindow) -> tuple[str, ...]:
     """The totals the code index marks whole on `flow` in `dataset` over `window`."""
     from dfo_apis.search.resolve.places.wholes.whole_totals import population_totals
 

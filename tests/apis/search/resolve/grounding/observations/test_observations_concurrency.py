@@ -152,7 +152,7 @@ def test_build_observations_total_preview_concurrency_is_process_wide_bounded(
     total_cap = 4
     search_settings(obs_preview_concurrency=8)
     monkeypatch.setattr(
-        fetch_dispatch, "_OBS_PREVIEW_TOTAL_SEMAPHORE", threading.BoundedSemaphore(total_cap)
+        fetch_dispatch, "OBS_PREVIEW_TOTAL_SEMAPHORE", threading.BoundedSemaphore(total_cap)
     )
     lock = threading.Lock()
     in_flight = 0
@@ -284,7 +284,7 @@ def test_build_observations_pair_degrades_when_total_semaphore_wait_times_out(
     search_settings(graph_timeout_s=0.05)
     held_semaphore = threading.BoundedSemaphore(1)
     held_semaphore.acquire()  # the process-wide permit is already held elsewhere
-    monkeypatch.setattr(fetch_dispatch, "_OBS_PREVIEW_TOTAL_SEMAPHORE", held_semaphore)
+    monkeypatch.setattr(fetch_dispatch, "OBS_PREVIEW_TOTAL_SEMAPHORE", held_semaphore)
 
     def _unreached(
         request, *, sdmx, graph, limit, ceiling, deadline=None, rate_cache=None, precomputed=None
@@ -331,7 +331,7 @@ def test_build_observations_permit_wait_ends_at_the_bound_request_deadline(
     however long `SEARCH_GRAPH_TIMEOUT_S` allows. The pair counts as timed out."""
     search_settings(graph_timeout_s=30)
     permits = _HeldPermits()
-    monkeypatch.setattr(fetch_dispatch, "_OBS_PREVIEW_TOTAL_SEMAPHORE", permits)
+    monkeypatch.setattr(fetch_dispatch, "OBS_PREVIEW_TOTAL_SEMAPHORE", permits)
 
     with request_deadline(time.monotonic() - 1):
         observations, warn = build_observations_planned(

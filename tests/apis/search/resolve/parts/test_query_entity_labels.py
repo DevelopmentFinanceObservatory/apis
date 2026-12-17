@@ -14,7 +14,7 @@ from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.heading import heading_from_parts
 from dfo_apis.search.render.plan import render_sentence, render_sentence_plan
 from dfo_apis.search.render.tokens import plan_tokens, sentence_from_plan
-from dfo_apis.search.resolve.grounding.ground import _build_entity, _ground_answer
+from dfo_apis.search.resolve.grounding.ground import build_entity, ground_answer
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.records.spec.spec_parts import build_shape_model
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
@@ -50,7 +50,7 @@ _SHAPE = ShapeDraft(
 
 def _grounded_place(*, dcid: str, graph_label: str, query_text: str | None):
     graph = FakeGraph(nodes={dcid: {"label": graph_label, "type": "Country"}})
-    grounded = _ground_answer(
+    grounded = ground_answer(
         _SHAPE,
         [SlotBindingDraft(axis="where", property_dcid=None, kind="value", value_dcids=[dcid])],
         [],
@@ -59,7 +59,7 @@ def _grounded_place(*, dcid: str, graph_label: str, query_text: str | None):
         query_entity_text_by_dcid={dcid: query_text} if query_text else None,
         open_axes=frozenset(),
     )
-    entities = [_build_entity(*entity_data, grounded[1]) for entity_data in grounded[5]]
+    entities = [build_entity(*entity_data, grounded[1]) for entity_data in grounded[5]]
     shape = build_shape_model(_SHAPE, grounded[3], grounded[0], member_count=1, members=None)
     sentence = sentence_from_plan(
         plan_tokens(
@@ -99,7 +99,7 @@ def test_omitted_or_stored_place_name_keeps_graph_label(query_text: str | None) 
 def test_query_place_text_is_used_when_the_graph_label_is_missing() -> None:
     dcid = "country/SWZ"
     graph = FakeGraph(nodes={dcid: {"type": "Country"}})
-    grounded = _ground_answer(
+    grounded = ground_answer(
         _SHAPE,
         [SlotBindingDraft(axis="where", property_dcid=None, kind="value", value_dcids=[dcid])],
         [],
@@ -108,7 +108,7 @@ def test_query_place_text_is_used_when_the_graph_label_is_missing() -> None:
         query_entity_text_by_dcid={dcid: "Eswatini"},
         open_axes=frozenset(),
     )
-    entities = [_build_entity(*entity_data, grounded[1]) for entity_data in grounded[5]]
+    entities = [build_entity(*entity_data, grounded[1]) for entity_data in grounded[5]]
     shape = build_shape_model(_SHAPE, grounded[3], grounded[0], member_count=1, members=None)
     sentence = sentence_from_plan(
         plan_tokens(
@@ -130,7 +130,7 @@ def test_query_entity_text_never_relabels_stat_vars_or_sources() -> None:
         }
     )
 
-    grounded = _ground_answer(
+    grounded = ground_answer(
         _SHAPE,
         [
             SlotBindingDraft(

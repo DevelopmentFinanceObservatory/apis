@@ -17,11 +17,11 @@ from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.vocab import CandidateBasis
 from dfo_apis.search.resolve.answer.candidates import collapse as candidate_collapse
-from dfo_apis.search.resolve.answer.candidates.admission import _AlternatesAdmission
-from dfo_apis.search.resolve.answer.candidates.build.alternates import _Candidate
+from dfo_apis.search.resolve.answer.candidates.admission import AlternatesAdmission
+from dfo_apis.search.resolve.answer.candidates.build.alternates import Candidate
 from dfo_apis.search.resolve.answer.candidates.build.grounding import (
-    _GroundedCandidate,
-    _GroundedCandidates,
+    GroundedCandidate,
+    GroundedCandidates,
 )
 from dfo_apis.search.resolve.facets.convertibility import UnitCoverage
 from dfo_apis.search.resolve.facets.scope_decision import ScopeDecision
@@ -54,12 +54,12 @@ def _shape(shape_id: str) -> ShapeDraft:
 
 def _entry(
     spec: Spec, sv: str, shape: ShapeDraft, basis: CandidateBasis | None
-) -> _GroundedCandidate:
+) -> GroundedCandidate:
     """A kept candidate reading StatVar `sv` on `shape`, offered on `basis`."""
     mat = Materialised(sv_dcids=[sv], has_data=True, coverage=CoverageBare(has_data=True))
-    return _GroundedCandidate(
+    return GroundedCandidate(
         spec=spec,
-        candidate=_Candidate(
+        candidate=Candidate(
             shape=shape,
             bindings=[],
             mat=mat,
@@ -95,15 +95,15 @@ def _entry(
 
 def grounded_candidates(
     *rows: tuple[Spec, str, ShapeDraft, CandidateBasis | None],
-) -> _GroundedCandidates:
+) -> GroundedCandidates:
     """Grounded candidates from (spec, StatVar, shape, basis) rows, in order."""
-    return _GroundedCandidates(
+    return GroundedCandidates(
         entries={row[0].spec_id: _entry(*row) for row in rows}, answer_t0=0, failed=None
     )
 
 
 def settle(
-    monkeypatch: pytest.MonkeyPatch, state: ResolveState, grounded: _GroundedCandidates
+    monkeypatch: pytest.MonkeyPatch, state: ResolveState, grounded: GroundedCandidates
 ) -> tuple[list[Spec], ResolveState]:
     """The specs `assemble_candidates` hands definite assembly for `grounded`."""
     monkeypatch.setattr(candidate_collapse, "ground_candidates", lambda _state, _c: grounded)
@@ -111,9 +111,9 @@ def settle(
     async def _definite(_state, specs, _grounded, _rate_cache, **_kwargs):
         return specs
 
-    monkeypatch.setattr(candidate_collapse, "_assemble_definite", _definite)
+    monkeypatch.setattr(candidate_collapse, "assemble_definite", _definite)
     specs = asyncio.run(
-        candidate_collapse.assemble_candidates(state, _AlternatesAdmission(), rate_cache=None)
+        candidate_collapse.assemble_candidates(state, AlternatesAdmission(), rate_cache=None)
     )
     return cast(list[Spec], specs), state
 

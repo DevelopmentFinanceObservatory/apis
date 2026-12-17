@@ -124,7 +124,7 @@ def _level_suggestion(state: ResolveState, monkeypatch: pytest.MonkeyPatch) -> N
         state.shape_draft,
         Relaxation(axis="what", property_dcid="measurementDenominator", dropped_value_dcids=["x"]),
     )
-    near = asyncio.run(phase_place_materialise._nearest_real_for(state, level=level))
+    near = asyncio.run(phase_place_materialise.nearest_real_for(state, level=level))
     assert near is not None
     (suggestion,) = near
     return suggestion
@@ -144,7 +144,7 @@ def test_a_flagged_match_settling_on_the_bilateral_composite_is_minted_as_it(
     answered = state.minted
     assert answered is not None
 
-    match = asyncio.run(phase_shared._elected_flagged_match(state))
+    match = asyncio.run(phase_shared.elected_flagged_match(state))
 
     flagged = match.spec
     assert _provenance(flagged) == BILATERAL
@@ -165,7 +165,7 @@ def test_a_flagged_match_minted_as_the_composite_states_the_scope_warning_as_its
     (stated,) = _coded(state, "role_scope_defaulted")
     assert stated.spec_id is None
 
-    match = asyncio.run(phase_shared._elected_flagged_match(state))
+    match = asyncio.run(phase_shared.elected_flagged_match(state))
 
     (keyed,) = _coded(state, "role_scope_defaulted")
     assert (keyed.spec_id, keyed.params, keyed.message) == (
@@ -200,7 +200,7 @@ def test_a_flagged_match_elects_and_decides_off_the_event_loop(
 
         monkeypatch.setattr(phase_shared, name, recorded)
 
-    asyncio.run(phase_shared._elected_flagged_match(state))
+    asyncio.run(phase_shared.elected_flagged_match(state))
 
     assert ran == [("elect_at_read", False), ("decide_read_scope", False)]
 
@@ -215,7 +215,7 @@ def test_a_flagged_match_whose_composite_refuses_its_read_says_it_reads_total_od
     decided, keyed to its own spec_id. The refusal is logged once and noted as a degraded
     read once, at the election. The match's identity chooses the bilateral composite, as the
     part's did, and the reading's undecided choice differs from it by design, which is no
-    election fault (`reading._checked`), so the check notes nothing more."""
+    election fault (`reading.checked`), so the check notes nothing more."""
     state = fresh_state()
     assert state.reading is not None
     bilateral = state.reading.choice
@@ -230,7 +230,7 @@ def test_a_flagged_match_whose_composite_refuses_its_read_says_it_reads_total_od
     monkeypatch.setattr(reading, "note_degraded_read", degraded.append)
 
     with caplog.at_level(logging.ERROR, logger=reading.__name__):
-        match = asyncio.run(phase_shared._elected_flagged_match(state))
+        match = asyncio.run(phase_shared.elected_flagged_match(state))
 
     assert [r.levelno for r in caplog.records if r.name == reading.__name__] == [logging.ERROR]
     assert degraded == ["reading election"]
@@ -267,7 +267,7 @@ def test_a_discarded_flagged_match_leaves_its_election_s_degraded_read_behind(
     monkeypatch.setattr(resubmit, "composite_mint", raising)
 
     with recording_degraded_reads() as record:
-        match = asyncio.run(phase_shared._elected_flagged_match(state))
+        match = asyncio.run(phase_shared.elected_flagged_match(state))
 
     assert isinstance(match, phase_shared.FlaggedMatch)
     assert match.minted is None
@@ -290,7 +290,7 @@ def test_a_flagged_match_whose_composite_cannot_be_minted_fails_closed(
 
     monkeypatch.setattr(resubmit, "composite_mint", raising)
 
-    refused = asyncio.run(phase_shared._elected_flagged_match(state))
+    refused = asyncio.run(phase_shared.elected_flagged_match(state))
 
     assert isinstance(refused, RegionResult), refused
     assert (refused.status, refused.no_data_reason) == ("no_data", "facet_not_available")
@@ -302,16 +302,16 @@ def test_a_flagged_match_whose_composite_cannot_be_minted_fails_closed(
     ("reason", "refuse"),
     [
         pytest.param(
-            "role_incompatible", phase_shared._role_incompatible_no_data, id="role-incompatible"
+            "role_incompatible", phase_shared.role_incompatible_no_data, id="role-incompatible"
         ),
         pytest.param(
             "denominator_not_available",
-            lambda state: phase_place_materialise._denominator_refusal(state, None),
+            lambda state: phase_place_materialise.denominator_refusal(state, None),
             id="denominator",
         ),
         pytest.param(
             "qualifier_not_bound",
-            phase_place_materialise._declined_refusal,
+            phase_place_materialise.declined_refusal,
             id="pinned-code",
         ),
     ],
@@ -335,7 +335,7 @@ def test_a_refusal_that_read_nothing_keeps_its_own_reason_when_no_composite_can_
         """No nearest-real suggestion, whose own read within the population would note its
         lost mint."""
 
-    monkeypatch.setattr(phase_place_materialise, "_nearest_real_for", unsuggested)
+    monkeypatch.setattr(phase_place_materialise, "nearest_real_for", unsuggested)
 
     def raising(*_args: object, **_kwargs: object) -> object:
         raise RuntimeError("mint failed")
@@ -398,7 +398,7 @@ def test_a_nearest_real_suggestion_settling_on_the_bilateral_composite_is_minted
         state.shape_draft,
         Relaxation(axis="what", property_dcid="measurementDenominator", dropped_value_dcids=["x"]),
     )
-    near = asyncio.run(phase_place_materialise._nearest_real_for(state, level=level))
+    near = asyncio.run(phase_place_materialise.nearest_real_for(state, level=level))
 
     assert counted(population_reads) == _ANSWER_READ
     assert near is not None
@@ -426,7 +426,7 @@ def test_each_reading_the_bilateral_default_cannot_reach_says_so_under_its_own_s
     assert state.reading is not None and state.reading.table is None
 
     suggestion = _level_suggestion(state, monkeypatch)
-    match = asyncio.run(phase_shared._elected_flagged_match(state))
+    match = asyncio.run(phase_shared.elected_flagged_match(state))
 
     withheld = _coded(state, "bilateral_reading_unavailable")
     assert suggestion.spec_id != match.spec.spec_id
@@ -457,7 +457,7 @@ def test_a_netting_basis_relaxation_elects_the_bilateral_composite_as_its_resubm
     monkeypatch.setattr(role_resolve, "graph_confirm_resolve", confirmed)
 
     with caplog.at_level("WARNING"):
-        near = asyncio.run(phase_place_materialise._nearest_real_for(state))
+        near = asyncio.run(phase_place_materialise.nearest_real_for(state))
 
     assert counted(population_reads) == _ANSWER_READ
     assert near is not None
@@ -496,13 +496,13 @@ def test_a_part_naming_no_destination_reads_the_total_inside_its_read_alone(
     (`reading.roles_read`)."""
     patched_coverage(monkeypatch, held)
     before: list[ResolveState] = []
-    task = phase_place_materialise._materialise_task
+    task = phase_place_materialise.start_materialise_task
 
     def reading_from(state: ResolveState) -> Any:
         before.append(dataclasses.replace(state.place))
         return task(state)
 
-    monkeypatch.setattr(phase_place_materialise, "_materialise_task", reading_from)
+    monkeypatch.setattr(phase_place_materialise, "start_materialise_task", reading_from)
     state = ended_state(monkeypatch, scenario, sdmx=fake_sdmx(held))
 
     assert state.reading is not None and state.reading.table is not None
@@ -528,7 +528,7 @@ def test_a_part_naming_no_destination_reads_the_total_inside_its_read_alone(
         state.shape_draft,
         Relaxation(axis="what", property_dcid="measurementDenominator", dropped_value_dcids=["x"]),
     )
-    near = asyncio.run(phase_place_materialise._nearest_real_for(state, level=level))
+    near = asyncio.run(phase_place_materialise.nearest_real_for(state, level=level))
 
     assert near is not None
     (suggestion,) = near
@@ -546,7 +546,7 @@ def test_a_standard_relaxation_reads_with_the_totals_its_reading_binds(
 ) -> None:
     """A relaxation read through the standard route reads the totals the reading it elected
     binds on the axes the part leaves out (`reading.ReadBinding.entities`), as the answer's
-    own read does (`phase_place_materialise._materialise_task`), so a suggestion minted as
+    own read does (`phase_place_materialise.start_materialise_task`), so a suggestion minted as
     the composite reads the rows it is labelled with."""
     patched_coverage(monkeypatch, AT_TOTAL)
     state = ended_state(monkeypatch, "D2", sdmx=fake_sdmx(AT_TOTAL))
@@ -565,7 +565,7 @@ def test_a_standard_relaxation_reads_with_the_totals_its_reading_binds(
         state.shape_draft,
         Relaxation(axis="what", property_dcid="measurementDenominator", dropped_value_dcids=["x"]),
     )
-    asyncio.run(phase_place_materialise._nearest_real_for(state, level=level))
+    asyncio.run(phase_place_materialise.nearest_real_for(state, level=level))
 
     assert entities
     assert all(

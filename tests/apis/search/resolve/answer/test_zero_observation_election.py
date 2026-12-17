@@ -1015,15 +1015,15 @@ def test_placeless_sibling_reelects_over_its_own_default_scope(monkeypatch):
     the answer covers and reads those two, warns once that the scope was defaulted, and
     resubmits to the same spec."""
     read_entities: list[dict[str, list[str]]] = []
-    observation_entities = phase_answer._observation_entities
+    observation_entities = phase_answer.observation_entities
 
     def recording_observation_entities(shape, **kwargs):
         entities_read, warning = observation_entities(shape, **kwargs)
         read_entities.append(entities_read)
         return entities_read, warning
 
-    monkeypatch.setattr(phase_answer, "_observation_entities", recording_observation_entities)
-    monkeypatch.setattr(definite_answer, "_observation_entities", recording_observation_entities)
+    monkeypatch.setattr(phase_answer, "observation_entities", recording_observation_entities)
+    monkeypatch.setattr(definite_answer, "observation_entities", recording_observation_entities)
     result = _run_placeless(_SIBLING_OBS)
 
     assert result.status == "definite", result
@@ -1386,7 +1386,7 @@ class _StrayFemaleBindLLM:
 )
 def test_a_stray_value_is_met_by_a_stand_in_holding_it(sibling, outcome):
     """ "female literacy rate in Bangladesh" elects a literacy rate with no gender slot and
-    no data, and the bind drafts Female on it, a stray value (`_stray_requirements`). The
+    no data, and the bind drafts Female on it, a stray value (`stray_requirements`). The
     alternate guard reads it as a value the request names (`requirements.stray_values`), so
     an estimated sibling holding Female stands in (status rule 1), meets it, and nothing
     refuses or departs for it. A sibling holding Male is pinned out, and the part refuses
@@ -1691,7 +1691,7 @@ def test_a_stray_value_binds_every_candidate_the_elected_reading_included(
     elected, others, drafted, outcome
 ):
     """ "female literacy rate in Bangladesh" elects a literacy rate with no gender slot that
-    has data, and the bind drafts `drafted` on it, stray values (`_stray_requirements`),
+    has data, and the bind drafts `drafted` on it, stray values (`stray_requirements`),
     and nominates the two other readings, which have data. Each answer is held to every
     drafted value: the alternate guard pins out a reading that holds another gender or none
     (`AlternateJudge._stray_refusal`), and the elected reading, which cannot apply it,
@@ -1740,13 +1740,13 @@ def test_the_measure_fold_reads_only_the_answers_that_meet_a_stray_value(monkeyp
     never folded into an elected reading that leaves for it: the fold is handed the two
     nominees holding Female and not the elected reading."""
     folded: list[list[str]] = []
-    fold = candidate_collapse._fold_measure_sibling_candidates
+    fold = candidate_collapse.fold_measure_sibling_candidates
 
     def _recording(specs, shapes, partitions):
         folded.append(sorted(m.ref.ref for spec in specs for m in spec.resolved.members))
         return fold(specs, shapes, partitions)
 
-    monkeypatch.setattr(candidate_collapse, "_fold_measure_sibling_candidates", _recording)
+    monkeypatch.setattr(candidate_collapse, "fold_measure_sibling_candidates", _recording)
 
     resolve_stray_gender(
         LITERACY_UNSEXED_SV, [ADULT_FEMALE_LITERACY_SV, YOUTH_FEMALE_LITERACY_SV], ["Female"]
@@ -2064,13 +2064,13 @@ def test_a_stand_in_whose_probe_read_data_is_replayed_past_the_deadline(monkeypa
     """The request's deadline passes once the stand-in's probe has read its data. The
     replayed election still runs, its materialise read served from what the probe read, and
     the part answers with the stand-in."""
-    replayed = phase_place_materialise._replayed_election
+    replayed = phase_place_materialise.replayed_election
 
     async def past_the_deadline(state, index, **kwargs):
         state.deadline = time.monotonic()
         return await replayed(state, index, **kwargs)
 
-    monkeypatch.setattr(phase_place_materialise, "_replayed_election", past_the_deadline)
+    monkeypatch.setattr(phase_place_materialise, "replayed_election", past_the_deadline)
 
     result = run(
         svs=[ELECTED_SV, SIBLING_SV],
@@ -2088,7 +2088,7 @@ def test_a_stand_in_s_replay_cannot_elect_a_stand_in_the_probe_read_empty(monkey
     The second's replayed election elects it outright (`ResolveState.replayed_index`) and
     holds every shape the request read empty (`ResolveState.read_empty`), the elected
     shape and the first sibling, as confirmed absences."""
-    probe = phase_place_materialise._materialise_alt_shapes
+    probe = phase_place_materialise.materialise_alt_shapes
 
     def first_sibling_reads_empty(alternates, **kwargs):
         read = probe(alternates, **kwargs)
@@ -2101,16 +2101,16 @@ def test_a_stand_in_s_replay_cannot_elect_a_stand_in_the_probe_read_empty(monkey
         )
 
     monkeypatch.setattr(
-        phase_place_materialise, "_materialise_alt_shapes", first_sibling_reads_empty
+        phase_place_materialise, "materialise_alt_shapes", first_sibling_reads_empty
     )
-    phases = phase_place_materialise._replayed_phases
+    phases = phase_place_materialise.replayed_phases
     read_empty: list[frozenset[int]] = []
 
     async def spying_phases(fork, index, **kwargs):
         read_empty.append(fork.read_empty)
         return await phases(fork, index, **kwargs)
 
-    monkeypatch.setattr(phase_place_materialise, "_replayed_phases", spying_phases)
+    monkeypatch.setattr(phase_place_materialise, "replayed_phases", spying_phases)
 
     result = run(
         svs=[ELECTED_SV, SIBLING_SV, _SIBLING_SV_2],
@@ -2136,12 +2136,12 @@ def test_a_stand_in_s_replay_cannot_elect_a_stand_in_the_probe_read_empty(monkey
 )
 def test_only_a_probe_that_completed_empty_is_a_confirmed_absence(record, read_empty):
     """A stand-in's replayed election takes as confirmed absences the elected shape and
-    each stand-in whose probe read completed with no data (`_read_empty`). A probe that
+    each stand-in whose probe read completed with no data (`read_empty`). A probe that
     lost or cut a read found no data on a partial read, and the one with data is none."""
     state = cast(ResolveState, SimpleNamespace(elected_index=0))
 
     assert (
-        phase_place_materialise._read_empty(state, {1: record, 2: DegradedReads()}, with_data=[2])
+        phase_place_materialise.read_empty(state, {1: record, 2: DegradedReads()}, with_data=[2])
         == read_empty
     )
 
@@ -2149,7 +2149,7 @@ def test_only_a_probe_that_completed_empty_is_a_confirmed_absence(record, read_e
 def test_a_stand_in_s_held_facets_key_on_the_date_need_the_graph_reads_with():
     """A read inside a block forcing full facets reads dated facets, as the live client keys
     it, so the replay's view serves a forced read from a forced probe and reads a dateless
-    one through the graph (`_FacetReads`)."""
+    one through the graph (`FacetReads`)."""
     reads: list[bool] = []
 
     class _Graph:
@@ -2157,7 +2157,7 @@ def test_a_stand_in_s_held_facets_key_on_the_date_need_the_graph_reads_with():
             reads.append(needs_dates)
             return {sv: {entity: [] for entity in entities} for sv in stat_vars}
 
-    probe = phase_place_materialise._FacetReads(_Graph())
+    probe = phase_place_materialise.FacetReads(_Graph())
     with force_full_facets(True):
         probe.observation_facets_batch(["sv"], ["place"], False)
     replay = probe.served()
@@ -2203,14 +2203,14 @@ def test_the_values_grounding_narrowed_out_are_those_the_grounded_bindings_carry
         bind_result=SimpleNamespace(bindings=[narrowed], chosen_shape_index=1),
     )
 
-    phase_election._require_narrowed_out(state, state.bind_result.bindings)
+    phase_election.record_narrowed_out(state, state.bind_result.bindings)
 
     assert recorded == [("gender", ("Male",))]
 
 
 def test_an_adopted_stand_in_reads_through_the_part_s_own_graph(monkeypatch):
     """Only the replay's materialise read goes through the probe's view of the graph
-    (`_FacetReads`), so nothing the part holds once it adopts the stand-in reads through
+    (`FacetReads`), so nothing the part holds once it adopts the stand-in reads through
     it: the pre-election snapshot reads the part's graph."""
     adopted: list[object] = []
     adopt = phase_place_materialise.ResolveState.adopt
@@ -2229,5 +2229,5 @@ def test_an_adopted_stand_in_reads_through_the_part_s_own_graph(monkeypatch):
 
     assert result.status == "definite"
     [part] = adopted
-    assert not isinstance(part.graph, phase_place_materialise._FacetReads)
-    assert not isinstance(part.pre_election.graph, phase_place_materialise._FacetReads)
+    assert not isinstance(part.graph, phase_place_materialise.FacetReads)
+    assert not isinstance(part.pre_election.graph, phase_place_materialise.FacetReads)

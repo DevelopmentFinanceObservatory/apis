@@ -52,15 +52,15 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
-from dfo_apis.search.resolve.election.rank_bind.quantity_reads import _rank_key
+from dfo_apis.search.resolve.election.rank_bind.quantity_reads import rank_key
 from dfo_apis.search.resolve.options import population as options_population_module
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.resolve.resubmit.steps import reread as promote_reread_module
 from dfo_apis.search.resolve.resubmit.steps.edits import _phase_detect_edits
-from dfo_apis.search.resolve.resubmit.steps.reread import _elected_members, _phase_reread_arcs
+from dfo_apis.search.resolve.resubmit.steps.reread import _phase_reread_arcs, elected_members
 from dfo_apis.search.resolve.resubmit.steps.shape import _phase_build_shape
-from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
+from dfo_apis.search.resolve.resubmit.steps.state import PromoteState
 from dfo_apis.search.resolve.resubmit.steps.survivors import _phase_resolve_survivors
 from dfo_apis.search.resolve.resubmit.steps.validate import _phase_validate
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes, member_group_class
@@ -277,7 +277,7 @@ def test_the_index_half_of_a_split_ranks_first_on_a_full_tie():
         crs, sv_arc_facts=dict(list((crs.sv_arc_facts or {}).items())[:3])
     )
 
-    assert sorted([tied, crs_tied], key=_rank_key) == [crs_tied, tied]
+    assert sorted([tied, crs_tied], key=rank_key) == [crs_tied, tied]
 
 
 def test_the_index_shape_of_a_mixed_pool_equals_the_pure_crs_shape():
@@ -498,10 +498,10 @@ def _flow_identity(slots: list[Slot]) -> tuple[str, BaseIdentity]:
     return make_base(shape, slots, entities=[destination_entity(_KEN)])
 
 
-def _promote_state(graph: FakeGraph, slots: list[Slot]) -> _PromoteState:
+def _promote_state(graph: FakeGraph, slots: list[Slot]) -> PromoteState:
     """A resubmit's state over `graph`, whose StatVars the member walk reads."""
     _spec_id, identity = _flow_identity(slots)
-    return _PromoteState(
+    return PromoteState(
         inp=ResubmitIdentityPayload(identity=identity),
         graph=cast(Any, graph),
         sdmx=cast(Any, None),
@@ -577,7 +577,7 @@ def test_an_ids_identity_elects_its_listed_members_without_walking_the_graph(mon
         monkeypatch.setattr(walked_members, "get_index", lambda: listing)
         state = _promote_state(graph, slots)
         _phase_validate(state)
-        assert _elected_members(state) == [_IDS_DEBT_SERVICE]
+        assert elected_members(state) == [_IDS_DEBT_SERVICE]
 
         unlisted = _index_listing()
         monkeypatch.setattr(bound_values_module, "get_index", lambda: unlisted)
@@ -586,13 +586,13 @@ def test_an_ids_identity_elects_its_listed_members_without_walking_the_graph(mon
         monkeypatch.setattr(walked_members, "get_index", lambda: unlisted)
         walked = _promote_state(graph, slots)
         _phase_validate(walked)
-        assert not isinstance(_elected_members(walked), list)
+        assert not isinstance(elected_members(walked), list)
 
 
 def _resubmit_electing(monkeypatch, members: list[str]) -> RegionResult:
     """A resubmit of the IDS debt-service identity at Kenya whose election settles
     `members`, over a graph holding only the debt-service total, which holds data at Kenya."""
-    monkeypatch.setattr(promote_reread_module, "_elected_members", lambda _state: members)
+    monkeypatch.setattr(promote_reread_module, "elected_members", lambda _state: members)
     graph = _graph({_IDS_DEBT_SERVICE: _ids_arcs("ServicingPayment")})
     coverage = build_coverage_index(
         [(_IDS_DEBT_SERVICE, "f", "", _KEN, [2020])],
@@ -845,14 +845,14 @@ def test_an_ids_shape_id_is_the_same_whether_or_not_crs_rows_were_recalled():
     assert crs_shape().shape_id == crs.shape_id == "financialflow_amount_measuredvalue_nominal"
 
 
-def _ids_no_op_resubmit() -> tuple[ShapeDraft, _PromoteState]:
+def _ids_no_op_resubmit() -> tuple[ShapeDraft, PromoteState]:
     _, ids = _mixed_shapes()
     graph = _graph({_IDS_DEBT_SERVICE: _ids_arcs("ServicingPayment")})
     slots = [_slot("financialFlowType", "ServicingPayment"), _slot("guaranteeStatus", _PPG)]
     return ids, _promote_state(graph, slots)
 
 
-def _crs_no_op_resubmit() -> tuple[ShapeDraft, _PromoteState]:
+def _crs_no_op_resubmit() -> tuple[ShapeDraft, PromoteState]:
     rows = _crs_rows()
     graph = _graph({row.dcid: crs_arcs(row) for row in rows})
     return crs_shape(), _promote_state(graph, _crs_identity_slots())

@@ -25,7 +25,7 @@ from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.answer.candidates import alternate_plans
 from dfo_apis.search.resolve.answer.candidates import collapse as candidate_collapse
-from dfo_apis.search.resolve.answer.candidates.build.grounding import _GroundedCandidates
+from dfo_apis.search.resolve.answer.candidates.build.grounding import GroundedCandidates
 from dfo_apis.search.resolve.grounding import availability
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
@@ -579,7 +579,7 @@ def test_the_breakdown_read_is_chunked_and_bounded(monkeypatch: pytest.MonkeyPat
     graph = _RecordingFacets()
     state = cast(ResolveState, SimpleNamespace(shape_draft=shape, graph=graph, deadline=None))
 
-    alternate_plans._breakdown_coverage(state, shape, Candidates(members=members))
+    alternate_plans.breakdown_coverage(state, shape, Candidates(members=members))
 
     asked = [sv for stat_vars, _places in graph.requests for sv in stat_vars]
     assert len(graph.requests) > 1
@@ -766,7 +766,7 @@ def test_a_breakdown_copy_serving_series_another_copy_serves_folds_into_it(
     served = {str(i): series for i, (_basis, series) in enumerate(readings)}
     monkeypatch.setattr(
         candidate_collapse,
-        "_served_series",
+        "served_series",
         lambda plan: (frozenset(served[plan]), None, None),
     )
     grounded = _ElectedFirst(
@@ -775,8 +775,8 @@ def test_a_breakdown_copy_serving_series_another_copy_serves_folds_into_it(
     )
     specs = [SimpleNamespace(spec_id=str(i)) for i in range(len(readings))]
 
-    folded = candidate_collapse._one_reading_per_series(
-        cast(list[Spec], specs), cast(_GroundedCandidates, grounded)
+    folded = candidate_collapse.one_reading_per_series(
+        cast(list[Spec], specs), cast(GroundedCandidates, grounded)
     )
 
     assert [spec.spec_id for spec in folded] == kept

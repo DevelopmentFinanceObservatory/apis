@@ -1984,16 +1984,16 @@ def test_a_part_whose_scope_compiles_another_identity_fails_closed(
     (bilateral,) = _ask_dac1_parts(monkeypatch, ("bilateral ODA net disbursements",))
     (total,) = _ask_dac1_parts(monkeypatch, texts)
     if mismatched and door == "fresh":
-        stated = pipeline_phases._with_scope_choices
+        stated = pipeline_phases.with_scope_choices
 
         def other_scope(result: RegionResult) -> RegionResult:
             return dataclasses.replace(stated(result), scope_choices=_scope(bilateral.spec))
 
-        monkeypatch.setattr(pipeline_phases, "_with_scope_choices", other_scope)
+        monkeypatch.setattr(pipeline_phases, "with_scope_choices", other_scope)
     if mismatched and door == "resubmit":
         monkeypatch.setattr(
             dataset_resubmit,
-            "_served_scope",
+            "served_scope",
             lambda _served, _region, stated=None: _scope(bilateral.spec),
         )
     request = (

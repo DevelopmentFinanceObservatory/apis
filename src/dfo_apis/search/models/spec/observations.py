@@ -470,7 +470,7 @@ class SpecObservations(StrictModel):
     _served_latest: ServedLatest | None = PrivateAttr(default=None)
     # The headline the answer states once the read departs from its plan's
     # (`fetch._restated_headline`):
-    # the buffered path replaces the Spec's with it (`dispatch._attach_observations`) and the
+    # the buffered path replaces the Spec's with it (`dispatch.attach_observations`) and the
     # streamed path sends it with the trailing event (`ObservationsEvent.headline`).
     _headline: Headline | None = PrivateAttr(default=None)
 

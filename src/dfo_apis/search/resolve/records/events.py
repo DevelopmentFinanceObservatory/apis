@@ -487,7 +487,7 @@ class ObservationsEvent(BaseModel):
     )
     # Whether the read behind this preview swallowed a read (`degraded_reads`), so the answer
     # it completes stands on less than a later request may read. The stream reports such an
-    # event as incomplete (`enrichment._stream_slot_options`), so no cache stores the bundle.
+    # event as incomplete (`enrichment.stream_slot_options`), so no cache stores the bundle.
     # It stays off the wire.
     _degraded: bool = PrivateAttr(default=False)
 
@@ -622,7 +622,7 @@ class HeldEvents:
     (`ResolveState.sources_alone`). Buffer later events behind the first buffered event to preserve order at `sink`.
     `withheld` lists the events still buffered when the leg ends, which the door sends once every leg ends while the
     request stays a resolution. A catalogue answer sends its `step` events alone
-    (`fanout._FanOutResult.withheld`)."""
+    (`fanout.FanOutResult.withheld`)."""
 
     def __init__(self, sink: EventSink) -> None:
         self._sink = sink

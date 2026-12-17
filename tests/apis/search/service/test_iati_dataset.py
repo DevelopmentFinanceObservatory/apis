@@ -59,7 +59,7 @@ from dfo_apis.search.resolve.election import phase_intake
 from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.grounding.state_records import UnPool
-from dfo_apis.search.resolve.options.population import _widen_hierarchical_slots
+from dfo_apis.search.resolve.options.population import widen_hierarchical_slots
 from dfo_apis.search.resolve.parts import pipeline as pipeline_module
 from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_apis.search.resolve.parts.conjoin import assemble_region
@@ -744,8 +744,8 @@ def _exclude_dataset(monkeypatch: pytest.MonkeyPatch, dataset: str) -> None:
 
     monkeypatch.setattr(
         pipeline_phases,
-        "_PHASES",
-        tuple(excluding if phase is prune_and_rank else phase for phase in pipeline_phases._PHASES),
+        "PHASES",
+        tuple(excluding if phase is prune_and_rank else phase for phase in pipeline_phases.PHASES),
     )
 
 
@@ -1268,14 +1268,14 @@ def test_a_first_pass_refusing_on_another_reason_runs_no_second_pass(
     """Only a no-observations answer opens the second pass. Our pass's answer to
     "disbursements to Kenya in 2026", turned into a `qualifier_not_bound` refusal on the
     same elected shape, stands as it is."""
-    within_source_code = pipeline_phases._within_source_code
+    within_source_code = pipeline_phases.within_source_code
 
     def refused(result, state):
         return dataclasses.replace(
             within_source_code(result, state), no_data_reason="qualifier_not_bound"
         )
 
-    monkeypatch.setattr(pipeline_module, "_within_source_code", refused)
+    monkeypatch.setattr(pipeline_module, "within_source_code", refused)
     recalls = _recalls(monkeypatch)
     llm = DefaultSeatLLM("disbursements", date=_IN_2026, entities=(_TO_KENYA,))
 
@@ -1380,7 +1380,7 @@ def test_a_second_pass_that_fails_leaves_the_crs_no_data_standing(
     """A second pass that fails upstream, refuses the whole request or fails on a defect
     leaves the CRS's no-data answer to "disbursements to Kenya in 2026" standing, and the
     request answers. An upstream failure marks the part degraded."""
-    run_phases = pipeline_phases._run_phases
+    run_phases = pipeline_phases.run_phases
     lost: list[str] = []
 
     async def failing(state: ResolveState):
@@ -1388,7 +1388,7 @@ def test_a_second_pass_that_fails_leaves_the_crs_no_data_standing(
             raise failure
         return await run_phases(state)
 
-    monkeypatch.setattr(pipeline_module, "_run_phases", failing)
+    monkeypatch.setattr(pipeline_module, "run_phases", failing)
     monkeypatch.setattr(pipeline_module, "note_degraded_read", lost.append)
     monkeypatch.setattr(pipeline_phases, "note_degraded_read", lost.append)
     llm = DefaultSeatLLM("disbursements", date=_IN_2026, entities=(_TO_KENYA,))
@@ -1419,7 +1419,7 @@ def _kenya_2026(**kwargs):
 def _on_the_second_pass(monkeypatch: pytest.MonkeyPatch, after) -> None:
     """Run `after(state)` once the second pass, the one reading under a named scope, has run
     its phases."""
-    run_phases = pipeline_phases._run_phases
+    run_phases = pipeline_phases.run_phases
 
     async def running(state: ResolveState):
         result = await run_phases(state)
@@ -1427,7 +1427,7 @@ def _on_the_second_pass(monkeypatch: pytest.MonkeyPatch, after) -> None:
             after(state)
         return result
 
-    monkeypatch.setattr(pipeline_module, "_run_phases", running)
+    monkeypatch.setattr(pipeline_module, "run_phases", running)
 
 
 @pytest.mark.usefixtures(
@@ -1504,7 +1504,7 @@ def test_an_iati_answer_dropping_the_purpose_leaves_the_crs_no_data_standing(
     2026" and finds no data. An IATI pass that ends definite on disbursements for every
     purpose, on the same measure values, leaves IATI's shape's purpose open, so it answers
     another question and the CRS's no data stands."""
-    run_phases = pipeline_phases._run_phases
+    run_phases = pipeline_phases.run_phases
     second: list[RegionResult] = []
 
     async def dropping(state: ResolveState):
@@ -1517,7 +1517,7 @@ def test_an_iati_answer_dropping_the_purpose_leaves_the_crs_no_data_standing(
             return second[-1]
         return await run_phases(state)
 
-    monkeypatch.setattr(pipeline_module, "_run_phases", dropping)
+    monkeypatch.setattr(pipeline_module, "run_phases", dropping)
     variable = "tobacco use control disbursements"
     llm = DefaultSeatLLM(variable, date=_IN_2026, entities=(_TO_KENYA,))
 
@@ -1561,7 +1561,7 @@ def test_only_a_binding_the_question_named_holds_the_crs_no_data(
     IATI's answer does not bind. Bound as the slot's sole option, the question named no
     purpose, so IATI's answer stands. Drafted by the reply as mentioned, the question named
     it, and the CRS's no data stands."""
-    run_phases = pipeline_phases._run_phases
+    run_phases = pipeline_phases.run_phases
     purpose = SlotBindingDraft(
         axis="how",
         property_dcid="crsPurpose",
@@ -1578,7 +1578,7 @@ def test_only_a_binding_the_question_named_holds_the_crs_no_data(
             state.bindings = [*kept, purpose]
         return result
 
-    monkeypatch.setattr(pipeline_module, "_run_phases", binding_a_purpose)
+    monkeypatch.setattr(pipeline_module, "run_phases", binding_a_purpose)
 
     with caplog.at_level(logging.INFO, logger=pipeline_phases.__name__):
         response = _kenya_2026()
@@ -1605,7 +1605,7 @@ def test_an_iati_answer_departing_from_the_question_leaves_the_crs_no_data_stand
     """An IATI answer to "disbursements to Kenya in 2026" that binds what the CRS bound but
     carries a departure answering another question, here `measure_not_applied`, gives way
     to the CRS's no data."""
-    run_phases = pipeline_phases._run_phases
+    run_phases = pipeline_phases.run_phases
     fact = measure_not_applied(asked="tobacco use control", property_dcid="crsPurpose")
 
     async def departing(state: ResolveState):
@@ -1616,7 +1616,7 @@ def test_an_iati_answer_departing_from_the_question_leaves_the_crs_no_data_stand
         raised = {**result.departure_facts, ("query_qualifier_dropped", fact.asked): fact}
         return dataclasses.replace(result, departure_facts=raised)
 
-    monkeypatch.setattr(pipeline_module, "_run_phases", departing)
+    monkeypatch.setattr(pipeline_module, "run_phases", departing)
 
     _no_defaulted(_kenya_2026())
 
@@ -1676,7 +1676,7 @@ def test_a_party_reading_runs_the_parts_one_second_pass(monkeypatch: pytest.Monk
     fcdo = PartyWord(word="fcdo", measured_property="amount", axis="origin", party=FCDO_PARTY)
     monkeypatch.setattr(pipeline_module, "stated_party_words", lambda state: (fcdo,))
     recalls = _recalls(monkeypatch)
-    run_phases = pipeline_phases._run_phases
+    run_phases = pipeline_phases.run_phases
     readings: list[bool] = []
 
     async def reading(state: ResolveState):
@@ -1684,7 +1684,7 @@ def test_a_party_reading_runs_the_parts_one_second_pass(monkeypatch: pytest.Monk
             readings.append(state.party_words_off)
         return await run_phases(state)
 
-    monkeypatch.setattr(pipeline_module, "_run_phases", reading)
+    monkeypatch.setattr(pipeline_module, "run_phases", reading)
 
     response = _kenya_2026()
 
@@ -1966,7 +1966,7 @@ def test_disbursements_to_uganda_with_iati_recalled_alone_name_no_iati_source(
     the CRS family joins recall, and IATI leaves the bind because the index's default
     families publish gross disbursements, whatever recall returned. The step after the
     election moves the part to DAC2a, the house rule's recipient table
-    (`phase_rank_bind._house_dataset_step`). "latest" answers 2024 from it, and 2025,
+    (`phase_rank_bind.house_dataset_step`). "latest" answers 2024 from it, and 2025,
     which neither default table holds, finds no data, in place of answering from IATI."""
     members = _recalled_alone(IATI_DISBURSEMENTS)
     patch_coverage(
@@ -2027,7 +2027,7 @@ def test_iati_leaves_an_unnamed_part_whatever_joined_the_menu(
     none of those: DAC1's commitments are another five-tuple's. The refusal reads the
     question's codes in no vocabulary of the IATI shape that left."""
     frame_codes: list[set[str]] = []
-    refuse = phase_rank_bind._refuse_without_a_menu
+    refuse = phase_rank_bind.refuse_without_a_menu
 
     async def recording(state: ResolveState, refused, pinned_part_read):
         frame_codes.append(
@@ -2035,7 +2035,7 @@ def test_iati_leaves_an_unnamed_part_whatever_joined_the_menu(
         )
         return await refuse(state, refused, pinned_part_read)
 
-    monkeypatch.setattr(phase_rank_bind, "_refuse_without_a_menu", recording)
+    monkeypatch.setattr(phase_rank_bind, "refuse_without_a_menu", recording)
     patch_coverage(
         monkeypatch,
         [(IATI_DISBURSEMENTS, "fcdo", FCDO_PARTY, UGA, [*_YEARS, 2025])],
@@ -2066,7 +2066,7 @@ def test_oda_to_kenya_recalling_iati_beside_dac1_answers_the_recipient_default(
     gains the CRS family IATI's rows bring in. IATI leaves the unnamed part and DAC1 is
     refused for want of a recipient, so the election takes the CRS, and the step after it
     moves the part to DAC2a, the house rule's recipient table
-    (`phase_rank_bind._house_dataset_step`)."""
+    (`phase_rank_bind.house_dataset_step`)."""
     hits = [
         DetectedSV(dcid=dcid, score=0.9, type_of="StatisticalVariable", sentence=None)
         for dcid in (IATI_DISBURSEMENTS, _DAC1_GROSS_ODA)
@@ -2188,10 +2188,10 @@ def _scoped_to_the_crs_and_iati(monkeypatch: pytest.MonkeyPatch) -> None:
         state.scope = scope
         return await phase_rank_bind._phase_prune_and_rank(state)
 
-    phases = pipeline_phases._PHASES
+    phases = pipeline_phases.PHASES
     monkeypatch.setattr(
         pipeline_phases,
-        "_PHASES",
+        "PHASES",
         tuple(
             scoped if phase is phase_rank_bind._phase_prune_and_rank else phase for phase in phases
         ),
@@ -2240,7 +2240,7 @@ def test_iati_answering_beside_the_crs_binds_what_electing_iati_binds(
     default, the disbursements parent, also over a drafted expenditure beside it, which the measure word
     replaces (`bind_repair._beside_default_unnamed`). "funding" names no transaction type,
     so the `when_open` default binds the same parent, and the scope naming IATI names the
-    property (`alternate_plans._named_properties`)."""
+    property (`alternate_plans.named_properties`)."""
     _scoped_to_the_crs_and_iati(monkeypatch)
 
     spec = assert_stand_in_replays(monkeypatch, _beside_the_crs(variable, drafted))
@@ -2476,7 +2476,7 @@ def test_a_set_of_the_parent_and_type_4_widens_to_each_type_once():
     }
 
     searched = expand_values(index, [_EXPENDITURE, _DISBURSEMENTS_ALL])
-    widened = _widen_hierarchical_slots(
+    widened = widen_hierarchical_slots(
         {_TRANSACTION_TYPE: ("set", (_EXPENDITURE, _DISBURSEMENTS_ALL))}
     )[_TRANSACTION_TYPE]
     assert widened[0] == "set"
@@ -2519,7 +2519,7 @@ def test_a_late_pass_the_deadline_prevents_leaves_the_no_data_uncached(
     cache = ResponseCache()
     monkeypatch.setattr(response_cache_flow, "is_region_storable", lambda *_a, **_k: True)
     with monkeypatch.context() as short:
-        short.setattr(pipeline_module, "_UN_PASS_RESERVE_S", 1e9)
+        short.setattr(pipeline_module, "UN_PASS_RESERVE_S", 1e9)
         with recording_degraded_reads(detached=True) as reads:
             response = _kenya_2026_cached(cache)
     _no_observations(response)

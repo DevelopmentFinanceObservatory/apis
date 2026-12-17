@@ -152,7 +152,7 @@ def test_a_call_that_does_not_answer_every_question_raises(
 ) -> None:
     """An error status or a reply missing a question raises a `DecisionFailure` naming the
     error behind it, so the part answers nothing to the move questions
-    (`house_moves._judge_move`)."""
+    (`house_moves.judge_move`)."""
     _install(monkeypatch, lambda _request: response)
 
     with pytest.raises(DecisionFailure) as raised:

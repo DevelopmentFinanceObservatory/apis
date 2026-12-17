@@ -130,7 +130,7 @@ def test_the_flagged_unavailable_carrier_still_reports_no_member_has_data_at_pla
     fires, with the carrier flagged. The refusal is judged on the carrier, and nothing
     departs. A word the carrier leaves unmet refuses `qualifier_not_bound` naming it, with
     no gate: definite assembly judges the answer before its no-data gates
-    (`phase_answer._assemble_carve_outs`), as `NO_DATA_RESOLUTION_ORDER` ranks
+    (`phase_answer.assemble_carve_outs`), as `NO_DATA_RESOLUTION_ORDER` ranks
     `qualifier_not_bound` before `no_observations`."""
     result = _run(unplaced)
     assert result.status == "no_data", result

@@ -23,7 +23,7 @@ The seven policies run in order, each over the survivors of the one before:
    start year, so the years before it stay in the answer. A part with no basis because a
    place is named without a direction keeps both where its wanted dataset publishes one of
    them, so the step after the election takes the one its wanted dataset publishes
-   (`phase_rank_bind._house_dataset_step`).
+   (`phase_rank_bind.house_dataset_step`).
 3. `net_vs_gross`: among shapes with a `nettingBasis` slot, one that offers the basis's
    netting basis, Gross for a basis that includes none and with no basis.
 4. `commit_vs_disb`: among FinancialObligation shapes and FinancialFlow shapes with a
@@ -41,7 +41,7 @@ The seven policies run in order, each over the survivors of the one before:
    does not publish leaves none of its shapes standing, so the policy keeps the shapes of
    the dataset that does. A recipient's grant equivalents are the CRS's. The bind step defers this policy: the move to the wanted dataset is decided once,
    after the election, by the step that keeps this policy's shapes
-   (`phase_rank_bind._house_dataset_step`).
+   (`phase_rank_bind.house_dataset_step`).
 7. `data_at_places`: a shape with data at the named places.
 
 The five convention policies (`CONVENTION_POLICIES`) run first, so a dataset default

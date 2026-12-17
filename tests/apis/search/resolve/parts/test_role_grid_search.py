@@ -64,7 +64,7 @@ from dfo_apis.search.families.values.walked_members import (
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
-from dfo_apis.search.resolve.grounding.state_records import _served_members
+from dfo_apis.search.resolve.grounding.state_records import served_members
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 from dfo_apis.search.retrieval.materialise.role_resolve import (
@@ -317,7 +317,7 @@ class _Asked:
 
     def served(self) -> frozenset[str]:
         with _process_index(self.path, self.cell.population):
-            return frozenset(_served_members(self.shape, self.query()))
+            return frozenset(served_members(self.shape, self.query()))
 
     def stated(self, open_roles: Collection[str] | None = None) -> tuple[int, str | None] | None:
         """`stated_members` for the identity minted from the answer (`minted_identity`):

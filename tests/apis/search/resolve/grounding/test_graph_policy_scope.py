@@ -251,7 +251,7 @@ def test_posted_set_cut_marks_resubmit_done(monkeypatch, parts) -> None:
         raise failure
 
     monkeypatch.setattr(trailing, "ResubmitIdentityEntry", entry)
-    monkeypatch.setattr(resubmit_request, "_graph_members", cut)
+    monkeypatch.setattr(resubmit_request, "graph_members", cut)
     regions = [trailing.stub_region(None) for _ in range(parts)]
     _, done = trailing._run(regions, deadline=monotonic() + 30, stream=True)
     assert [event.degraded_leg for event in done] == [True]

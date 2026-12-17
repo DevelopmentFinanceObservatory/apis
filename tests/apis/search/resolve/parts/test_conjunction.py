@@ -31,7 +31,7 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.models.terms.vocab import (
     StatusLiteral,
 )
-from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
+from dfo_apis.search.reading.model_reads.extract import EXTRACTION_SYSTEM_PROMPT, Extraction
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.parts.conjoin import BINDING_FOLDED, VARIABLES_CLAMPED, combine_regions
 from dfo_apis.search.resolve.records.envelope import now_ms
@@ -72,7 +72,7 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _extract_key(query: str) -> str:
-    return fixture_key(Extraction, _EXTRACTION_SYSTEM_PROMPT, query)
+    return fixture_key(Extraction, EXTRACTION_SYSTEM_PROMPT, query)
 
 
 def _rr(

@@ -766,8 +766,8 @@ def test_a_resubmit_states_no_reading_its_own_pass_built(monkeypatch: pytest.Mon
 
     monkeypatch.setattr(
         resubmit_promote,
-        "_PROMOTE_PHASES",
-        tuple(reading(p) for p in resubmit_promote._PROMOTE_PHASES),
+        "PROMOTE_PHASES",
+        tuple(reading(p) for p in resubmit_promote.PROMOTE_PHASES),
     )
     restored = dataset_resubmit.restored_question
     seen: list[dict[str, AskedReading]] = []
@@ -913,7 +913,7 @@ def test_a_candidates_set_rebuilt_from_entries_with_no_question_record_holds_no_
         ],
     )
 
-    region = dataset_entries._build_candidates_region(entry, readings, index=0)
+    region = dataset_entries.build_candidates_region(entry, readings, index=0)
 
     assert region.status == "candidates"
     assert region.entity_words is None
@@ -947,7 +947,7 @@ def test_a_set_takes_a_labels_reading_from_the_survivor_that_supplied_its_words(
         ],
     )
 
-    region = dataset_entries._build_candidates_region(entry, [first, second], index=0)
+    region = dataset_entries.build_candidates_region(entry, [first, second], index=0)
 
     assert region.entity_words == {"DAC countries": "official donors"}
     assert region.entity_readings == {}

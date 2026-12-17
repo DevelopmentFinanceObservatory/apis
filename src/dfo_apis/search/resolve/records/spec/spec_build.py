@@ -100,18 +100,18 @@ from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.resolve.records.spec.spec_parts import (
     MeasureLabel,
     RoleAxisFactInput,
-    _dcids_by_role,
-    _measure_alternatives,
-    _open_axis_facts,
-    _resolved_entities,
-    _resolved_stat_vars,
-    _role_group,
     elected_sources,
+    entity_dcids_by_role,
     identity_shape_from_wire,
+    measure_alternatives,
     measure_axis_values,
+    open_axis_projection,
+    resolved_entities,
     role_entity_groups,
+    role_group,
     role_group_totals,
     role_named_sets,
+    stat_var_counts,
     with_multilateral_holdings,
     with_served_provenance,
     with_side_classes,
@@ -159,7 +159,7 @@ if TYPE_CHECKING:
     from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 
-def _role_axis_facts(
+def role_axis_projection(
     facts: Sequence[RoleAxisFactInput],
     *,
     parties: Mapping[str, PartyRow],
@@ -203,7 +203,7 @@ def _axis_holds_multilaterals(
     return multilaterals.holds_multilaterals(fact.member_dcids, parties=parties, datasets=datasets)
 
 
-def _shared_qualifiers(
+def shared_qualifiers(
     measure_label: MeasureLabel,
     slots: Sequence[Slot],
     open_axis_facts: Sequence[OpenConstraintAxisFact] | None,
@@ -268,7 +268,7 @@ def _distinct_labels(labels: Iterable[str]) -> list[str]:
 
 def _concept_value_label(prop: str, ref: GraphRef, index: CodeIndex) -> str:
     """The label of code `ref` bound on `prop` as the concept label names it: the label of
-    the published total a provider option reads it as a scope of (`_shared_qualifiers`),
+    the published total a provider option reads it as a scope of (`shared_qualifiers`),
     else the label of `ref`."""
     total = provider_total_code(prop, ref.ref, index)
     row = index.code_by_dcid(total) if total not in (None, ref.ref) else None
@@ -436,7 +436,7 @@ def _restate_whole_groups(
     (`whole_reading.unread_whole_group`): dropped where it stands for one whole total, and
     kept as the plain named set where the role binds a whole total set's members. The roles
     read are those the
-    request named as one whole population alone (`place_assignment._named_wholes`) or was offered
+    request named as one whole population alone (`place_assignment.named_wholes`) or was offered
     one on (`place_roles.whole_total_candidates`), whatever the years the binding judged, so
     the label depends only on the identity and its roles, as a resubmit's does. A request
     whose years depend on the observations ("the last five years") so states the
@@ -445,11 +445,11 @@ def _restate_whole_groups(
     wholes = tuple(group for group in named_groups if group.whole_of)
     if not wholes:
         return named_groups
-    dcids_by_role = _dcids_by_role(entities)
+    dcids_by_role = entity_dcids_by_role(entities)
     roles = {
         role: group
         for role, dcids in dcids_by_role.items()
-        if (group := _role_group(wholes, role, dcids)) is not None
+        if (group := role_group(wholes, role, dcids)) is not None
     }
     read = whole_groups_over_identity(identity, roles)
     unread = (
@@ -736,7 +736,7 @@ def build_spec(
     elif shape.member_digest is not None:
         shape = shape.model_copy(update={"member_digest": None})
 
-    alternative_measures, measure_label = _measure_alternatives(
+    alternative_measures, measure_label = measure_alternatives(
         identity_doc, measure_partition, measure_siblings, measure_served_rows
     )
     elected_axis_values = (
@@ -744,14 +744,14 @@ def build_spec(
         if measure_partition is not None and measure_label.text is not None
         else []
     )
-    resolved_open_axis_facts = _open_axis_facts(open_axis_facts)
-    resolved_role_axis_facts = _role_axis_facts(
+    resolved_open_axis_facts = open_axis_projection(open_axis_facts)
+    resolved_role_axis_facts = role_axis_projection(
         role_axis_facts, parties=index.parties, datasets=served_datasets
     )
 
     # Identity is minted before the display label is composed. See _wire_shape_label.
     qualifiers, concept_qualifiers = (
-        _shared_qualifiers(measure_label, slots, resolved_open_axis_facts, index=index)
+        shared_qualifiers(measure_label, slots, resolved_open_axis_facts, index=index)
         if measure_partition is not None
         else ([], [])
     )
@@ -813,7 +813,7 @@ def build_spec(
             )
     unserved = unserved_entities(plan)
     left_out = set(unserved_members(plan))
-    resolved_stat_vars = _resolved_stat_vars(
+    resolved_stat_vars = stat_var_counts(
         stat_vars,
         member_count=stat_vars_member_count,
         member_count_exact=stat_vars_member_count_exact,
@@ -873,7 +873,7 @@ def build_spec(
             entity_options=entity_options or [],
             facet_options=facet_options or [],
             stat_vars=resolved_stat_vars,
-            entities=_resolved_entities(entities, parties=index.parties, datasets=served_datasets),
+            entities=resolved_entities(entities, parties=index.parties, datasets=served_datasets),
             entity_groups=entity_groups or None,
             coverage=coverage,
             headline=headline,

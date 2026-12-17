@@ -568,7 +568,7 @@ class TestDegradedResultsAreNeverCached:
 
         def compute(deadline: float) -> ComputedOptions:
             calls.append(deadline)
-            items = surface._build_observation_about_options(
+            items = surface.build_observation_about_options(
                 _Labels(),
                 ["country/FRA"],
                 include_coverage=True,
@@ -653,13 +653,13 @@ class TestUnSystemWarnings:
         result naming them is stored and a hit returns their warning. A place refused only
         while serving may be a stray refusal, and a UN read that failed during the compute
         is a failure; either leaves the result uncached."""
-        real = surface._observation_about_options_set
+        real = surface.observation_about_options_set
 
         def unserving(*args, **kwargs):
             unserved()
             return real(*args, **kwargs)
 
-        monkeypatch.setattr(surface, "_observation_about_options_set", unserving)
+        monkeypatch.setattr(surface, "observation_about_options_set", unserving)
         graph = _counting_graph()
         service = fake_catalogue_service(FakeCatalogue(un_blocked_places=build_refuses))
         with catalogue_service_module.singleton.poisoned_for_test(service):

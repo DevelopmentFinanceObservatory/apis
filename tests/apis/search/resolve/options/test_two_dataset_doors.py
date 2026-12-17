@@ -16,7 +16,7 @@ import pytest
 from dfo_apis.search.families.values import measure_election, measure_families, walked_members
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
-from dfo_apis.search.resolve.options.coverage import _maybe_build_facet_options
+from dfo_apis.search.resolve.options.coverage import maybe_build_facet_options
 from dfo_apis.search.resolve.records.spec import spec_build, spec_parts
 from dfo_apis.search.scope import sources as source_scope
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -229,7 +229,7 @@ def test_every_offered_source_is_one_the_mint_serves(two_dataset_world: World) -
     request = _mint_request(world)
     for answer in (first, again):
         assert answer.result is not None and answer.result.facet_probe is not None
-        options, warning = _maybe_build_facet_options(
+        options, warning = maybe_build_facet_options(
             answer.result.facet_probe,
             graph=world.graph(),
             coverage=world.index,

@@ -1,7 +1,7 @@
 """The trailing probes of a resubmitted definite part, kept apart from the request's clients.
 
 A resubmit resolves in a worker thread, so its definite region includes relaunch closures that
-the event loop calls once the region returns (`enrichment._launch_trailing_tasks`). The resolution
+the event loop calls once the region returns (`enrichment.launch_trailing_tasks`). The resolution
 fixes the facts those closures read. The clients, deadline, pools and memos they read belong to
 the request. `PromoteRelaunch` has the options probes' facts and the region's
 `preview_read` the preview's (`dispatch.PreviewRead`), and `bind_relaunches` builds the
@@ -28,10 +28,10 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.resolve.grounding.observations.dispatch import PreviewReader
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
-from dfo_apis.search.resolve.options.coverage import _launch_slot_options_task
+from dfo_apis.search.resolve.options.coverage import launch_slot_options_task
 from dfo_apis.search.resolve.records.events import PlaceOptionsEvent
 from dfo_apis.search.resolve.records.facet_probe import FacetProbe
-from dfo_apis.search.resolve.records.probe_results import _OptionProbeResult
+from dfo_apis.search.resolve.records.probe_results import OptionProbeResult
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
@@ -83,9 +83,9 @@ def bind_relaunches(
 
     def _relaunch_slot_options(
         spec_id: str, opts: list[SlotOptions], facet_probe: FacetProbe | None = None
-    ) -> asyncio.Task[_OptionProbeResult]:
+    ) -> asyncio.Task[OptionProbeResult]:
         """A facet probe override lets a merged result judge its options over every member."""
-        return _launch_slot_options_task(
+        return launch_slot_options_task(
             spec_id,
             facts.shape_draft,
             list(facts.bindings),

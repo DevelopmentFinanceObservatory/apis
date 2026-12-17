@@ -44,7 +44,7 @@ from dfo_apis.search.resolve.answer.composite_answer import ComponentReads
 from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool, replayed_place_options
 from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
 from dfo_apis.search.resolve.parts.conjoin import assemble_region
-from dfo_apis.search.resolve.parts.enrichment import _stream_slot_options
+from dfo_apis.search.resolve.parts.enrichment import stream_slot_options
 from dfo_apis.search.resolve.parts.sources.wire import listed_sources
 from dfo_apis.search.resolve.records.envelope import now_ms
 from dfo_apis.search.resolve.records.events import (
@@ -72,14 +72,14 @@ from dfo_apis.search.scope.sources import (
     without_source_words,
 )
 from dfo_apis.search.service.cache_flow.flow import CacheScope
-from dfo_apis.search.service.entry.multi import _stream_combined_regions
+from dfo_apis.search.service.entry.multi import stream_combined_regions
 from dfo_apis.search.service.entry.params import EntryParams
 from dfo_apis.search.service.fanout import (
-    _FanOutResult,
-    _resolve_entities_bounded,
-    _run_variables_streaming,
+    FanOutResult,
     answered_provenance,
+    resolve_entities_bounded,
     restated_sources,
+    run_variables_streaming,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -107,11 +107,11 @@ def _time_for_part(part: ParsedPart) -> tuple[list[ExtractedDate], Warning | Non
     return [], time_window_defaulted_warning()
 
 
-def _role_query_for_part(part: ParsedPart) -> tuple[str, list[Warning]]:
+def role_query_for_part(part: ParsedPart) -> tuple[str, list[Warning]]:
     """Build the role query from variable text and bare entity names.
 
     Spaces separate entity names, keeping direction cues local. Axes come from
-    `_entity_roles_for_part`. Return warnings for unrecognised role text. Those
+    `entity_roles_for_part`. Return warnings for unrecognised role text. Those
     entities remain undirected.
     """
     warnings: list[Warning] = []
@@ -133,7 +133,7 @@ def _role_query_for_part(part: ParsedPart) -> tuple[str, list[Warning]]:
     return parsed_role_query(part), warnings
 
 
-def _entity_roles_for_part(part: ParsedPart) -> dict[str, list[DoorRole]]:
+def entity_roles_for_part(part: ParsedPart) -> dict[str, list[DoorRole]]:
     """Map each entity's identity (`ParsedEntity.identity`) to its declared axes, each with
     the entity's text as its verbatim span and whether the row requests its members
     (`DoorRole.members`), for one part.
@@ -158,7 +158,7 @@ def _entity_roles_for_part(part: ParsedPart) -> dict[str, list[DoorRole]]:
     return roles
 
 
-def _open_axes_for_part(part: ParsedPart, *, pointer_prefix: str) -> frozenset[RoleAxis]:
+def open_axes_for_part(part: ParsedPart, *, pointer_prefix: str) -> frozenset[RoleAxis]:
     """Map the part's open role words to flow axes, as `role_text` maps an entity's.
 
     An unrecognised word, or an axis an entity of the part binds through its `role_text`,
@@ -294,7 +294,7 @@ def interpret_parts(
     entries, so identical parts include the same inputs and warnings on either door.
 
     Only absent time text gets `time_window_defaulted`. Unrecognised text gets the
-    parser's warning. An open role word `_open_axes_for_part` refuses, an entity
+    parser's warning. An open role word `open_axes_for_part` refuses, an entity
     `part_entities` refuses, and a source mention `compile_part_sources` refuses, point
     into its part's entry of `pointer_prefixes`. Each part's
     `source_scopes` entry is its compiled sources against the request's catalogue:
@@ -312,7 +312,7 @@ def interpret_parts(
         for p, prefix in zip(parts, pointer_prefixes, strict=True)
     ]
     open_axes = [
-        _open_axes_for_part(p, pointer_prefix=prefix)
+        open_axes_for_part(p, pointer_prefix=prefix)
         for p, prefix in zip(parts, pointer_prefixes, strict=True)
     ]
     entities = [
@@ -342,7 +342,7 @@ def interpret_parts(
             text = without_code_words(text, p.source_code)
         variable_texts.append(text)
     dates_and_warnings = [_time_for_part(p) for p in parts]
-    role_queries_and_warnings = [_role_query_for_part(p) for p in parts]
+    role_queries_and_warnings = [role_query_for_part(p) for p in parts]
     return PartsInterpretation(
         variable_texts=variable_texts,
         entities=[[e.identity for e in (p.entities or [])] for p in parts],
@@ -351,7 +351,7 @@ def interpret_parts(
         dates=[dates for dates, _ in dates_and_warnings],
         date_requests=[dates_to_request(dates) for dates, _ in dates_and_warnings],
         role_queries=[rq for rq, _ in role_queries_and_warnings],
-        entity_roles=[_entity_roles_for_part(p) for p in parts],
+        entity_roles=[entity_roles_for_part(p) for p in parts],
         member_entities=[e.member_entities for e in entities],
         unit_texts=[p.unit_text for p in parts],
         operations=[tuple(p.operations) for p in parts],
@@ -361,13 +361,12 @@ def interpret_parts(
         source_codes=source_codes,
         warnings=_per_part_warnings(parts, dates_and_warnings, role_queries_and_warnings),
         restatements=[
-            _part_restatement(p, variable_text=v)
-            for p, v in zip(parts, variable_texts, strict=True)
+            part_restatement(p, variable_text=v) for p, v in zip(parts, variable_texts, strict=True)
         ],
     )
 
 
-def _part_restatement(part: ParsedPart, *, variable_text: str) -> ParsedPart | None:
+def part_restatement(part: ParsedPart, *, variable_text: str) -> ParsedPart | None:
     """Rebuild a part from the inputs used by its resolution leg. Its source mentions are
     the posted ones, the deprecated fields folded in; `PartsInterpretation.interpreted`
     restates them with their resolved references once the leg has run.
@@ -391,7 +390,7 @@ def _part_restatement(part: ParsedPart, *, variable_text: str) -> ParsedPart | N
         return None
 
 
-def _dedupe_parts_with_indices(parts: list[ParsedPart]) -> list[tuple[int, ParsedPart]]:
+def dedupe_parts_with_indices(parts: list[ParsedPart]) -> list[tuple[int, ParsedPart]]:
     """Deduplicate identical parts in first-seen order, keeping each posted index.
 
     Equality includes variable text, entities with name, role text, dcid pins and the
@@ -602,7 +601,7 @@ async def per_part_pre_resolved(
 
     async def _resolve_batch(batch: dict[str, str | None]) -> dict[str, Resolution]:
         async with permits:
-            return await _resolve_entities_bounded(
+            return await resolve_entities_bounded(
                 list(batch),
                 resolver=resolver,
                 deadline=deadline,
@@ -651,7 +650,7 @@ async def handle(
 
     A fresh run reports its health to `scope` so the caller stores only a complete
     answer. Direct callers may omit `scope`."""
-    parts_with_indices = _dedupe_parts_with_indices(inp.parts)
+    parts_with_indices = dedupe_parts_with_indices(inp.parts)
     original_indices = [i for i, _ in parts_with_indices]
     parts = [p for _, p in parts_with_indices]
     scope_intakes = part_scope_intakes(
@@ -716,9 +715,9 @@ async def handle(
     )
 
     if len(variable_texts) == 1:
-        out = _FanOutResult()
+        out = FanOutResult()
         async with aclosing(
-            _run_variables_streaming(
+            run_variables_streaming(
                 variable_texts,
                 entities=interpretation.entities[0],
                 date_request=interpretation.date_requests[0],
@@ -792,7 +791,7 @@ async def handle(
         late_departures: list[LateDepartures] = []
         incomplete: list[str] = []
         async with aclosing(
-            _stream_slot_options(
+            stream_slot_options(
                 [region],
                 deadline=params.deadline,
                 warnings_out=slot_options_warnings,
@@ -824,9 +823,9 @@ async def handle(
         parts, confirmed, resolver=resolver, deadline=params.deadline
     )
 
-    out = _FanOutResult()
+    out = FanOutResult()
     async with aclosing(
-        _run_variables_streaming(
+        run_variables_streaming(
             variable_texts,
             entities=[],
             date_request=None,
@@ -877,7 +876,7 @@ async def handle(
     regions = [interpretation.interpreted(region, i) for i, region in enumerate(out.regions)]
 
     async with aclosing(
-        _stream_combined_regions(
+        stream_combined_regions(
             regions,
             initial_llm_usage=None,
             query="",

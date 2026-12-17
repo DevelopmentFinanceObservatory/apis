@@ -822,7 +822,7 @@ def test_a_streamed_provenance_event_carries_each_answering_parts_complete_sourc
         truncated=False,
     )
 
-    carried = enrichment._with_part_sources(
+    carried = enrichment.with_part_sources(
         event,
         response=response,
         answered=answered,
@@ -870,7 +870,7 @@ def test_on_sse_the_provenance_event_carries_the_list_with_its_same_series_rows(
         source="observed",
     )
     monkeypatch.setattr(
-        option_coverage, "_maybe_build_facet_options", lambda *_a, **_k: ([streamed], None)
+        option_coverage, "maybe_build_facet_options", lambda *_a, **_k: ([streamed], None)
     )
     variable = "basic nutrition aid"
     request = make_request(f"{variable} to Kenya in 2024").model_copy(
@@ -1246,9 +1246,9 @@ def test_a_part_whose_sources_raise_lists_nothing_and_the_others_stand(
         return wrapped
 
     if at == "reading":
-        monkeypatch.setattr(wire_module, "_own_origin", fail(wire_module._own_origin))
+        monkeypatch.setattr(wire_module, "own_origin", fail(wire_module.own_origin))
     else:
-        monkeypatch.setattr(wire_module, "_same_series", fail(wire_module._same_series))
+        monkeypatch.setattr(wire_module, "same_series", fail(wire_module.same_series))
 
     built = _with_sources(parts, [None, None])
 
@@ -1266,11 +1266,11 @@ def test_a_streamed_rebuild_that_raises_or_runs_past_the_deadline_leaves_the_eve
     def boom(*_args: object, **_kwargs: object) -> FacetOptionsEvent:
         raise KeyError("injected")
 
-    monkeypatch.setattr(enrichment, "_with_part_sources", boom)
+    monkeypatch.setattr(enrichment, "with_part_sources", boom)
 
     def rebuilt(deadline: float) -> FacetOptionsEvent:
         return asyncio.run(
-            enrichment._bounded_part_sources(
+            enrichment.bounded_part_sources(
                 event, response=None, answered=[], coverage=None, deadline=deadline
             )
         )
@@ -1922,9 +1922,9 @@ def _excluding_the_fcdo(
         parties=parties,
     )
     stretch = LeftOut(_EXCLUDING_THE_FCDO, ("FCDO",), (0,), _EXCLUDING_THE_FCDO)
-    found = (extraction_prep._OrganisationExclusion(stretch, (fcdo,), (0, 1)),)
-    monkeypatch.setattr(raw_text, "_organisation_exclusions", lambda *_args: found)
-    monkeypatch.setattr(extraction_prep, "_left_out_by", lambda _scope, _source: True)
+    found = (extraction_prep.OrganisationExclusion(stretch, (fcdo,), (0, 1)),)
+    monkeypatch.setattr(raw_text, "organisation_exclusions", lambda *_args: found)
+    monkeypatch.setattr(extraction_prep, "left_out_by", lambda _scope, _source: True)
     response = resolve(
         "ODA to Kenya and basic nutrition aid to Kenya in 2024",
         DefaultSeatLLM("ODA", "basic nutrition aid", date=IN_2024, entities=(TO_KENYA,)),
@@ -2223,7 +2223,7 @@ def test_a_verbatim_replay_and_a_click_keep_every_parts_warnings(
     entry verbatim reproduces every part's warnings, code, message and params, and each
     click on a row of the ODA part leaves the nutrition part's warnings as they were, with
     no model call."""
-    monkeypatch.setattr(phase_election, "_representative_score_is_weak", lambda _score: True)
+    monkeypatch.setattr(phase_election, "representative_score_is_weak", lambda _score: True)
     parts = _excluding_the_fcdo(monkeypatch, frozenset({GBR, FCDO_PARTY}))
     oda, nutrition = parts
     for part in parts:

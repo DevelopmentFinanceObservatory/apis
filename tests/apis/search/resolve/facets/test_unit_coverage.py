@@ -794,8 +794,8 @@ def test_a_natively_satisfied_unit_expands_no_row_and_loads_no_table(plan, monke
         expanded.append(args)
         return set()
 
-    monkeypatch.setattr(convertibility, "_pair_rows", counted)
-    monkeypatch.setattr(convertibility, "_bulk_member_rows", counted)
+    monkeypatch.setattr(convertibility, "pair_rows", counted)
+    monkeypatch.setattr(convertibility, "bulk_member_rows", counted)
     server = _server(_RATES)
     gap = unit_coverage(
         plan,

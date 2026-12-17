@@ -199,7 +199,7 @@ class _ChooseShape0AlsoPlausibleShapes12LLM:
     _EXTRA_SV0's own real value, and names shapes 1 (FinancialObligation/
     amount) and 2 (the fabricated non-indexed shape) as also_plausible --
     genuine alternates, materialised through
-    build.alternates._materialise_alt_shapes/standard_bindings_from_arcs
+    build.alternates.materialise_alt_shapes/standard_bindings_from_arcs
     rather than through this bind call at all."""
 
     async def generate_structured(self, *, prompt, system, schema):

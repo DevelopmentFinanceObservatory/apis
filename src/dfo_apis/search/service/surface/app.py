@@ -138,31 +138,31 @@ from dfo_apis.search.service.surface.deps import (
     search_deps,
 )
 from dfo_apis.search.service.surface.request_helpers import (
-    _CATALOGUE_CACHE_CONTROL,
-    _CONVERSION_CATALOGUE_LOAD_S,
-    _CONVERSION_CATALOGUE_STARTUP_WAIT_S,
-    _PING,
-    _RESOLVE_RESPONSES,
+    CATALOGUE_CACHE_CONTROL,
+    CONVERSION_CATALOGUE_LOAD_S,
+    CONVERSION_CATALOGUE_STARTUP_WAIT_S,
     DEGRADED_LEG_HEADER,
+    PING,
+    RESOLVE_RESPONSES,
+    Frame,
     SearchCatalogueUnavailable,
-    _accepts_sse,
-    _api_key_caller,
-    _catch_all_problem,
-    _error_event,
-    _Frame,
-    _load_catalogue_and_release,
-    _logged,
-    _register,
-    _request_scope,
-    _require_jev_key,
-    _schema_payload_response_schema,
-    _warm_sources,
+    accepts_sse,
+    api_key_caller,
+    catch_all_problem,
     get_capabilities,
     get_health,
     get_json_schema,
+    load_catalogue_and_release,
+    logged,
     logger,
     read_stated_scopes,
+    register,
+    request_scope,
+    require_jev_key,
+    route_error_event,
+    schema_payload_response_schema,
     search_documents,
+    warm_sources,
 )
 from dfo_apis.search.service.traces.parser_replay import (
     PARSER_ARM_HEADER,
@@ -250,19 +250,19 @@ def _logged_classification(exc: BaseException) -> ProblemSpec:
     return spec
 
 
-def _served_code(exc: BaseException) -> str:
+def served_code(exc: BaseException) -> str:
     """The code the route serves for `exc`. The platform's handler logs the failure itself."""
-    return _error_event(exc, classify=served_problem).code
+    return route_error_event(exc, classify=served_problem).code
 
 
-def _has_preview_data(event: ObservationsEvent) -> bool:
+def has_preview_data(event: ObservationsEvent) -> bool:
     preview = event.observations
     return preview.omitted is None and any(
         point.value is not None for series in preview.series for point in series.points
     )
 
 
-async def _event_source(
+async def event_source(
     stream: AsyncGenerator[Event],
     *,
     hard_deadline: float,
@@ -290,7 +290,7 @@ async def _event_source(
     resolve's trace export follows the last frame, so the client has its answer first.
     """
     metrics = current_metrics.get()
-    queue: asyncio.Queue[_Frame] = asyncio.Queue()
+    queue: asyncio.Queue[Frame] = asyncio.Queue()
 
     async def enqueue_frames() -> None:
         last_queued = False
@@ -313,18 +313,18 @@ async def _event_source(
                             metrics.mark("first_definite_ms")
                         if metrics is not None and isinstance(ev, ObservationsEvent):
                             metrics.mark("observations_ms")
-                            if _has_preview_data(ev):
+                            if has_preview_data(ev):
                                 metrics.mark("preview_data_ms")
                         is_done = isinstance(ev, DoneEvent)
-                        queue.put_nowait(_Frame(serialize_sse(ev), last=is_done))
+                        queue.put_nowait(Frame(serialize_sse(ev), last=is_done))
                         last_queued = last_queued or is_done
         except Exception as exc:
             # This is the sole conversion of a pipeline failure into a terminal ErrorEvent. A
             # failure after `done` is logged and sends nothing: the stream has ended.
-            error_event = _error_event(exc, classify=_logged_classification)
+            error_event = route_error_event(exc, classify=_logged_classification)
             if not last_queued:
                 record.error_code = error_event.code
-                queue.put_nowait(_Frame(serialize_sse(error_event), last=True))
+                queue.put_nowait(Frame(serialize_sse(error_event), last=True))
                 last_queued = True
         finally:
             hb_task.cancel()
@@ -332,10 +332,10 @@ async def _event_source(
                 logger.error(
                     "the SSE stream ended with no terminal event", exc_info=sys.exception()
                 )
-                problem = _catch_all_problem()
+                problem = catch_all_problem()
                 record.error_code = refusal.UNHANDLED_DEFAULT.code
                 frame = f"event: error\ndata: {json.dumps({**problem, 'kind': 'error'})}\n\n"
-                queue.put_nowait(_Frame(frame, last=True))
+                queue.put_nowait(Frame(frame, last=True))
 
     async def produce() -> None:
         # A replay's pipeline and the classification of its terminal error log nothing,
@@ -346,7 +346,7 @@ async def _event_source(
     async def heartbeat() -> None:
         while True:
             await asyncio.sleep(10)
-            queue.put_nowait(_PING)
+            queue.put_nowait(PING)
 
     async with line:
         # A disconnect at the first frame still closes the resolve line as cancelled.
@@ -410,7 +410,7 @@ async def resolve(
     if replay is not None:
         if not isinstance(body.input, RawTextInput):
             raise EngineInputError("Parser replay accepts raw_text searches only.", status=422)
-        if not _accepts_sse(request):
+        if not accepts_sse(request):
             raise EngineInputError("Parser replay requires an SSE request.", status=422)
         replay_record = ReplayRecord(replay, query=body.input.query)
 
@@ -436,7 +436,7 @@ async def resolve(
             )
 
     skip_cache = body.response_options is not None and body.response_options.skip_cache
-    if skip_cache and not _api_key_caller():
+    if skip_cache and not api_key_caller():
         raise EngineInputError(
             "response_options.skip_cache is open only to requests made with an API key.",
             code="request_invalid",
@@ -447,7 +447,7 @@ async def resolve(
     if (metrics := current_metrics.get()) is not None:
         release = bound_release_or_none()
         metrics.fields["release_id"] = release.release_id if release else None
-    early = _accepts_sse(request) and settings().stream_accepted
+    early = accepts_sse(request) and settings().stream_accepted
     record = ResolveRecord(parser_replay=replay_record)
 
     async def refresh() -> None:
@@ -503,7 +503,7 @@ async def resolve(
     caller = request.headers.get("user-agent")
 
     # JSON and SSE share the ResolveResponse body. SSE adds trailing slot-option coverage events.
-    if _accepts_sse(request):
+    if accepts_sse(request):
         headers = {
             # `no-transform` prevents intermediaries such as the Next dev proxy from
             # gzip-buffering progressive frames into one burst.
@@ -528,13 +528,13 @@ async def resolve(
                     yield event
 
         return StreamingResponse(
-            _event_source(
+            event_source(
                 after_accepted() if early else stream,
                 accepted=early,
                 hard_deadline=budget.hard,
                 record=record,
                 line=resolve_line(
-                    body, record, caller=caller, transport="sse", served_code=_served_code
+                    body, record, caller=caller, transport="sse", served_code=served_code
                 ),
             ),
             media_type="text/event-stream",
@@ -544,7 +544,7 @@ async def resolve(
     # The soft deadline returns a partial response first. The hard cap, finalise_grace_s
     # later, ends a request whose unfinished work does not unwind in time.
     async with resolve_line(
-        body, record, caller=caller, transport="buffered", served_code=_served_code
+        body, record, caller=caller, transport="buffered", served_code=served_code
     ):
         with request_deadline(budget.hard):
             async with asyncio.timeout(budget.hard - time.monotonic()):
@@ -679,7 +679,7 @@ async def get_catalogue(
             )
         body = scoped
     return JSONResponse(
-        body.model_dump(mode="json"), headers={"Cache-Control": _CATALOGUE_CACHE_CONTROL}
+        body.model_dump(mode="json"), headers={"Cache-Control": CATALOGUE_CACHE_CONTROL}
     )
 
 
@@ -706,7 +706,7 @@ def _build_response_cache(
     def _clear() -> None:
         loop.call_soon_threadsafe(cache.clear_sync)
 
-    _register(registrations, generation, "search.response_cache", stats=_stats, clear=_clear)
+    register(registrations, generation, "search.response_cache", stats=_stats, clear=_clear)
     return cache
 
 
@@ -725,7 +725,7 @@ def _build_part_memo(registrations: ExitStack, generation: GenerationProvider) -
     def _clear() -> None:
         loop.call_soon_threadsafe(memo.clear)
 
-    _register(
+    register(
         registrations, generation, "search.response_cache_memo", stats=memo.stats, clear=_clear
     )
     return memo
@@ -794,18 +794,18 @@ async def _open_search_deps(
             )
         )
         owned.callback(
-            _logged, "graph generation provider released", release_shared_generation, generation
+            logged, "graph generation provider released", release_shared_generation, generation
         )
         logger.info("graph generation provider acquired (service base: %s)", settings().graph_base)
 
     # The code index's views are built on first read, so build them before serving, from the
     # index a request would read. `to_thread` includes the binding into the worker thread.
     # Each release the service swaps in builds the rows its sources mint from before it
-    # serves (`_warm_sources`).
+    # serves (`warm_sources`).
     with bound_served_release(release) as served:
         await asyncio.to_thread(prepare_index_views)
-        await asyncio.to_thread(_warm_sources, served)
-    owned.callback(release.before_serve(_warm_sources))
+        await asyncio.to_thread(warm_sources, served)
+    owned.callback(release.before_serve(warm_sources))
 
     shared_resolvekit: SharedResolver | None = None
     if resolver is None:
@@ -813,14 +813,14 @@ async def _open_search_deps(
         # that brings other records.
         with bound_served_release(release):
             shared_resolvekit = await _build_resolver() if warm_before_ready else acquire_shared()
-        owned.callback(_logged, "EntityResolver released", release_shared, shared_resolvekit)
+        owned.callback(logged, "EntityResolver released", release_shared, shared_resolvekit)
         owned.callback(follow_swaps(shared_resolvekit, release))
 
     if materialise_sdmx is None:
         caching_materialise_sdmx = build_materialise_sdmx_client(generation=generation)
-        owned.callback(_logged, "materialise SdmxClient closed", caching_materialise_sdmx.close)
+        owned.callback(logged, "materialise SdmxClient closed", caching_materialise_sdmx.close)
         logger.info("materialise SdmxClient started (graph: %s)", settings().graph_base)
-        _register(
+        register(
             registrations,
             generation,
             "search.materialise_sdmx",
@@ -832,9 +832,9 @@ async def _open_search_deps(
     if sdmx is None:
         # Share one process-wide SDMX cache across resolve, options, and resubmit.
         caching_sdmx = CachingSdmxClient(LiveSdmxClient(), generation=generation)
-        owned.callback(_logged, "LiveSdmxClient closed", caching_sdmx.close)
+        owned.callback(logged, "LiveSdmxClient closed", caching_sdmx.close)
         logger.info("LiveSdmxClient started (graph: %s)", settings().graph_base)
-        _register(
+        register(
             registrations,
             generation,
             "search.sdmx",
@@ -846,11 +846,11 @@ async def _open_search_deps(
     live_graph: LiveGraphClient | None = None
     if graph is None:
         live_graph = LiveGraphClient.from_search_settings(settings(), generation=generation)
-        owned.callback(_logged, "LiveGraphClient closed", live_graph.close)
+        owned.callback(logged, "LiveGraphClient closed", live_graph.close)
         # Naming the graph target at boot makes a wrong graph_base visible
         # before it surfaces as opaque 503s mid-request.
         logger.info("LiveGraphClient started (graph: %s)", settings().graph_base)
-        _register(
+        register(
             registrations,
             generation,
             "search.graph_client",
@@ -879,7 +879,7 @@ async def _open_search_deps(
 
     # The default place scope's memo is process-wide and keys on the generation stamp, so a
     # clear only frees its entries.
-    _register(
+    register(
         registrations,
         generation,
         "search.default_place_scope",
@@ -903,7 +903,7 @@ async def _open_search_deps(
             generation_config.GRAPH_CACHE_MAX_AGE_SECONDS,
             generation_config.GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS,
         )
-        _register(
+        register(
             registrations,
             generation,
             "search.options_response_cache",
@@ -921,7 +921,7 @@ async def _open_search_deps(
             generation_config.GRAPH_CACHE_MAX_AGE_SECONDS,
             generation_config.GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS,
         )
-        _register(
+        register(
             registrations,
             generation,
             "search.options_population_memo",
@@ -935,13 +935,13 @@ async def _open_search_deps(
             options_cache=options_response_cache,
         )
         # Running jobs can outlive `shutdown()`. Release the pool before their clients.
-        owned.callback(_logged, "PlaceOptionsPool shut down", place_options_pool.shutdown)
+        owned.callback(logged, "PlaceOptionsPool shut down", place_options_pool.shutdown)
         logger.info("PlaceOptionsPool built (max_workers=%d)", settings().place_options_workers)
 
     # A missing or unreadable catalogue leaves the service empty, so startup never waits on it.
     search_catalogue = await asyncio.to_thread(search_catalogue_service)
     if search_catalogue is not None:
-        owned.callback(_logged, "SearchCatalogueService closed", search_catalogue.close)
+        owned.callback(logged, "SearchCatalogueService closed", search_catalogue.close)
 
     if resolver is None:
         assert shared_resolvekit is not None
@@ -949,7 +949,7 @@ async def _open_search_deps(
             graph=graph, shared=shared_resolvekit, generation=generation, code_index=get_index
         )
         logger.info("EntityResolver started")
-        _register(
+        register(
             registrations,
             generation,
             "search.entity_resolver",
@@ -960,7 +960,7 @@ async def _open_search_deps(
     if admission is None:
         admission = Admission(graph=graph, generation=generation)
         logger.info("Admission started")
-        _register(
+        register(
             registrations,
             generation,
             "search.admission",
@@ -1002,7 +1002,7 @@ async def _open_search_deps(
         )
         owned.push_async_callback(
             asyncio.to_thread,
-            _logged,
+            logged,
             "facet profile cache released",
             release_shared_profiles,
             profiles,
@@ -1034,7 +1034,7 @@ async def _open_search_deps(
         )
 
     if conversion_loading is not None:
-        await _wait_for_conversion_catalogue(conversion_loading)
+        await wait_for_conversion_catalogue(conversion_loading)
 
     return search_deps(
         graph=graph,
@@ -1089,11 +1089,11 @@ def _start_conversion_catalogue_load(
                 reader=reader,
                 sdmx=sdmx,
                 cache=rate_cache,
-                deadline=time.monotonic() + _CONVERSION_CATALOGUE_LOAD_S,
+                deadline=time.monotonic() + CONVERSION_CATALOGUE_LOAD_S,
             )
 
-    owned.callback(_logged, "conversion catalogue loading stopped", service.close)
-    _register(
+    owned.callback(logged, "conversion catalogue loading stopped", service.close)
+    register(
         registrations,
         generation,
         "search.conversion_catalogue",
@@ -1104,14 +1104,14 @@ def _start_conversion_catalogue_load(
     return service
 
 
-async def _wait_for_conversion_catalogue(service: ConversionCatalogueService) -> None:
-    """Wait at most `_CONVERSION_CATALOGUE_STARTUP_WAIT_S` for the first catalogue load to
+async def wait_for_conversion_catalogue(service: ConversionCatalogueService) -> None:
+    """Wait at most `CONVERSION_CATALOGUE_STARTUP_WAIT_S` for the first catalogue load to
     end, and log a WARNING when the app starts serving without a catalogue."""
-    if not await asyncio.to_thread(service.wait_first_load, _CONVERSION_CATALOGUE_STARTUP_WAIT_S):
+    if not await asyncio.to_thread(service.wait_first_load, CONVERSION_CATALOGUE_STARTUP_WAIT_S):
         logger.warning(
             "conversion catalogue not loaded at startup (bound %.0f s); serving without it "
             "while it loads in the background",
-            _CONVERSION_CATALOGUE_STARTUP_WAIT_S,
+            CONVERSION_CATALOGUE_STARTUP_WAIT_S,
         )
 
 
@@ -1170,18 +1170,18 @@ def search_surface(
 
     Raises:
         RuntimeError: `Settings.binder` sends calls to Jev and ``TYPESAFE_API_KEY`` is
-            unset (`_require_jev_key`).
+            unset (`require_jev_key`).
     """
-    _require_jev_key()
+    require_jev_key()
     # Fail during construction when an artefact or the graph release is missing or unreadable.
-    catalogue, release = _load_catalogue_and_release()
+    catalogue, release = load_catalogue_and_release()
     # The documents read the code index as they are built, so they are built under the
     # release a request would bind.
     with bound_served_release(release):
         documents = search_documents()
     owns_conversion = conversion_catalogue is None
     conversions = conversion_catalogue or ConversionCatalogueService()
-    # The lifespan sets the reader it builds, so each request binds it (`_request_scope`).
+    # The lifespan sets the reader it builds, so each request binds it (`request_scope`).
     variable_breadth: VariableBreadthReader | None = None
 
     @asynccontextmanager
@@ -1229,16 +1229,16 @@ def search_surface(
     router = APIRouter()
     # The handler returns a pre-built Response, so response_model only
     # documents the body in /openapi.json.
-    router.post(
-        "/api/search/resolve", response_model=ResolveResponse, responses=_RESOLVE_RESPONSES
-    )(resolve)
+    router.post("/api/search/resolve", response_model=ResolveResponse, responses=RESOLVE_RESPONSES)(
+        resolve
+    )
     router.post("/api/search/options", response_model=OptionsResponse)(list_options)
     router.post("/api/search/stated-scope", response_model=StatedScopeResponse)(read_stated_scopes)
     router.get("/api/search/healthz", response_model=HealthResponse)(get_health)
     router.get(
         "/api/search/json-schema",
         responses={
-            200: {"content": {"application/json": {"schema": _schema_payload_response_schema()}}}
+            200: {"content": {"application/json": {"schema": schema_payload_response_schema()}}}
         },
     )(get_json_schema)
     router.get("/api/search/capabilities", response_model=SearchCapabilities)(get_capabilities)
@@ -1291,7 +1291,7 @@ def search_surface(
                 "/api/search/catalogue": "search.catalogue",
             },
         ),
-        request_scope=lambda: _request_scope(catalogue, release, conversions, variable_breadth),
+        request_scope=lambda: request_scope(catalogue, release, conversions, variable_breadth),
     )
 
 

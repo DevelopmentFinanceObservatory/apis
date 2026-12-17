@@ -103,7 +103,7 @@ class Detection:
     `candidates` come from our resolve. `un` settles to the UN System Data
     Commons' candidates, or to ``None`` when that resolve failed; it may still be running when
     the detection returns. When scope allows, derive UN shapes alongside DFO shapes.
-    Only a part whose DFO pass returns `no_data` or answers on a pick its binder doubted (`parts.pipeline._fill_gap`) waits for them, at most
+    Only a part whose DFO pass returns `no_data` or answers on a pick its binder doubted (`parts.pipeline.fill_gap`) waits for them, at most
     ``SEARCH_UN_FIRST_PASS_WAIT_S`` from the start of derivation
     (`election.phase_intake.un_pool_shapes`)."""
 
@@ -287,7 +287,7 @@ def with_rival_families(
     basis of (`DetectedSV.basis_of`) and takes their best score. A basis is a scope choice
     of the reading the binder elects, so the binder does not read its shape while one of
     those families stands on the menu, and the shape joins the policies' pool only beside
-    one of them (`house_policy_step._HousePolicyStep`): DAC1's ODA amounts at the tail of the
+    one of them (`house_policy_step.HousePolicyStep`): DAC1's ODA amounts at the tail of the
     cut for "greenhouse gas emissions" put no grant equivalents before the binder.
 
     A recalled family only opt-in datasets publish (`opt_in_family`) brings in a row of
@@ -295,7 +295,7 @@ def with_rival_families(
     has its measure values (`default_families_of`), as the CRS family includes the same gross
     disbursement measure as IATI, regardless of other recall results. A part naming no source answers an
     opt-in table only when it names a breakdown no such family offers
-    (`house_shapes._without_unasked_opt_in`), and that rule reads the same families, so
+    (`house_shapes.without_unasked_opt_in`), and that rule reads the same families, so
     every family it compares an opt-in shape against is in the pool. "ODA to Kenya" that
     recalls IATI's rows beside DAC1's provider totals gains the CRS, DAC2a and DAC2b families,
     one of which answers once IATI leaves and DAC1 is refused for want of a recipient. Such
@@ -408,7 +408,7 @@ def house_family_rows(
     (`house_policy.default_dataset`), while recall ranks sentences: "ODA from the United
     States to Kenya" recalls the CRS flows alone and none of DAC2a's, the recipient's
     house default. Once the binder elects the CRS flows, the bind derives these rows'
-    shapes and seats the one standing beside the CRS (`phase_rank_bind._house_dataset_step`)."""
+    shapes and seats the one standing beside the CRS (`phase_rank_bind.house_dataset_step`)."""
     scope = catalogue.scope
     if scope is not None and dataset not in scope:
         return ()

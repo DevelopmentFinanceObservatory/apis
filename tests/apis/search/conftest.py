@@ -131,9 +131,9 @@ class _InlinePool:
 
 @pytest.fixture
 def _label_reads_inline(monkeypatch: pytest.MonkeyPatch):
-    """Run an answer's label read (`grounding._LABEL_POOL`) as it is submitted, before the
+    """Run an answer's label read (`grounding.LABEL_POOL`) as it is submitted, before the
     types read beside it, so the doubles see the two in one order on every run."""
-    monkeypatch.setattr(grounding, "_LABEL_POOL", _InlinePool())
+    monkeypatch.setattr(grounding, "LABEL_POOL", _InlinePool())
 
 
 @pytest.fixture

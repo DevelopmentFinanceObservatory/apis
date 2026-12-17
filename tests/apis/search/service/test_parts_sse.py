@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
-from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
+from dfo_apis.search.reading.model_reads.extract import EXTRACTION_SYSTEM_PROMPT, Extraction
 from dfo_apis.search.resolve.records.events import (
     ResponseEvent,
     SentenceEvent,
@@ -35,7 +35,7 @@ pytestmark = pytest.mark.usefixtures(
 
 
 def _extract_key(query: str) -> str:
-    return fixture_key(Extraction, _EXTRACTION_SYSTEM_PROMPT, query)
+    return fixture_key(Extraction, EXTRACTION_SYSTEM_PROMPT, query)
 
 
 def _run(coro):

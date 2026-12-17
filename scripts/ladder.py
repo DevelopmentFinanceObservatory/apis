@@ -41,10 +41,10 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO_ROOT / "src"))
 sys.path.insert(0, str(_REPO_ROOT))
 
-from dfo_apis.search.binding.bind import _MEASURING_BIND_SYSTEM_PROMPT  # noqa: E402
+from dfo_apis.search.binding.bind import MEASURING_BIND_SYSTEM_PROMPT  # noqa: E402
 from dfo_apis.search.eval.corpus.cases import Case, expectation_hash, load_case_files  # noqa: E402
 from dfo_apis.search.eval.run.live_clients import live_engine_clients  # noqa: E402
-from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT  # noqa: E402
+from dfo_apis.search.reading.model_reads.extract import EXTRACTION_SYSTEM_PROMPT  # noqa: E402
 from dfo_apis.search.runtime import config  # noqa: E402
 from dfo_apis.search.runtime.clients.llm import LLM  # noqa: E402
 from dfo_apis.search.runtime.config import settings  # noqa: E402
@@ -259,8 +259,8 @@ def cmd_capture(args: argparse.Namespace) -> int:
                 graph_base=settings().graph_base,
                 corpus_sha256=_corpus_sha256(),
                 seeds=(),
-                extract_system_sha1=_sha1(_EXTRACTION_SYSTEM_PROMPT),
-                bind_system_sha1=_sha1(_MEASURING_BIND_SYSTEM_PROMPT),
+                extract_system_sha1=_sha1(EXTRACTION_SYSTEM_PROMPT),
+                bind_system_sha1=_sha1(MEASURING_BIND_SYSTEM_PROMPT),
             )
             store = CaptureStore.create(capture_root, manifest=manifest)
     except StoreError as exc:

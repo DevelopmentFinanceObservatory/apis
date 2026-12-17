@@ -208,7 +208,7 @@ def reporters_at(
     if query is None:
         return frozenset()
     covered, by_role = query
-    return _filing_provenances(
+    return filing_provenances(
         coverage,
         variables=covered,
         bound=by_role,
@@ -217,7 +217,7 @@ def reporters_at(
     )
 
 
-def _filing_provenances(
+def filing_provenances(
     coverage: CoverageIndex,
     *,
     variables: Sequence[str],

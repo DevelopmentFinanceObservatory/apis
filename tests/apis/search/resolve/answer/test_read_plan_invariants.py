@@ -961,7 +961,7 @@ def test_an_open_origin_switches_to_bulk_when_its_creditor_series_pass_the_cap(
     of 3 sends the read to bulk, a cap of 4 keeps it per pair, and both serve the same four
     series."""
     calls: dict[str, int] = {"bulk": 0, "per_pair": 0}
-    real_bulk, real_pair = bulk_role_series._bulk_role_series, region_fetch._preview_one
+    real_bulk, real_pair = bulk_role_series.serve_bulk_role_series, region_fetch.preview_one
 
     def _bulk(*args, **kwargs):
         calls["bulk"] += 1
@@ -971,8 +971,8 @@ def test_an_open_origin_switches_to_bulk_when_its_creditor_series_pass_the_cap(
         calls["per_pair"] += 1
         return real_pair(*args, **kwargs)
 
-    monkeypatch.setattr(fetch_dispatch, "_bulk_role_series", _bulk)
-    monkeypatch.setattr(region_fetch, "_preview_one", _pair)
+    monkeypatch.setattr(fetch_dispatch, "serve_bulk_role_series", _bulk)
+    monkeypatch.setattr(region_fetch, "preview_one", _pair)
     spec = open_origin_answer(
         monkeypatch,
         search_settings,

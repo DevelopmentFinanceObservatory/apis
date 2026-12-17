@@ -11,8 +11,8 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.spec.coverage import CoverageBare, CoverageExact
 from dfo_apis.search.models.terms.grammar import GraphRef, TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.resolve.answer.candidates.build.nearest_real import _suggest_nearest_real
-from dfo_apis.search.resolve.grounding.state_records import _elected_stat_vars
+from dfo_apis.search.resolve.answer.candidates.build.nearest_real import suggest_nearest_real
+from dfo_apis.search.resolve.grounding.state_records import elected_stat_vars
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 from dfo_apis.search.retrieval.materialise.role_resolve import graph_confirm_resolve
@@ -517,7 +517,7 @@ def test_no_data_draft_sv_dcids_excludes_constraint_mismatched_members():
     assert result.sv_dcids == [_SV_MATCH], (
         f"the bound-constraint filter must exclude {_SV_MISMATCH!r}; got {result.sv_dcids}"
     )
-    assert _elected_stat_vars(result, shape) == [GraphRef(ref=_SV_MATCH, label=_SV_MATCH)]
+    assert elected_stat_vars(result, shape) == [GraphRef(ref=_SV_MATCH, label=_SV_MATCH)]
 
 
 _EXTRA_PROP = "prop:instrument"
@@ -571,7 +571,7 @@ def test_no_data_draft_sv_dcids_preserves_specificity_order(monkeypatch):
     assert result.sv_dcids == [_SV_SPECIFIC], (
         f"the most specific SV must be the representative; got {result.sv_dcids}"
     )
-    assert _elected_stat_vars(result, shape) == [GraphRef(ref=_SV_SPECIFIC, label=_SV_SPECIFIC)]
+    assert elected_stat_vars(result, shape) == [GraphRef(ref=_SV_SPECIFIC, label=_SV_SPECIFIC)]
 
     coverage = _patch_coverage_snapshot(
         monkeypatch,
@@ -1162,7 +1162,7 @@ def test_the_nearest_real_relaxation_probe_carries_the_caller_own_deadline(monke
     }
     graph = _DeadlineRecordingGraph(nodes=nodes)
 
-    suggestions, warnings, _reads, _presence = _suggest_nearest_real(
+    suggestions, warnings, _reads, _presence = suggest_nearest_real(
         scope_selection=ScopeState(),
         operations=(),
         excluded=frozenset(),

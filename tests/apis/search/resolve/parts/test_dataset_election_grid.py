@@ -1,7 +1,7 @@
 """Search's first resolve elects the dataset, the family and the pins every identity door
 reads back from the identity it mints.
 
-The first resolve keeps the part's candidate shapes (`_dataset_candidates`), withholds the
+The first resolve keeps the part's candidate shapes (`dataset_candidates`), withholds the
 invariants every dataset of the part declares (`shape_invariants`), takes the model's
 codes, puts each slot an invariant of the elected dataset fixes in canonical form
 (`canonical_pin_bindings`), reads
@@ -151,35 +151,35 @@ from dfo_apis.search.resolve.election.alternate_guard import (
     query_pins,
 )
 from dfo_apis.search.resolve.election.phase_election import (
-    _install,
-    _install_repaired,
     _phase_settle,
-    _settle_repair,
+    install,
+    install_repaired,
     judge_coverage,
+    settle_repair,
     settle_shape,
 )
 from dfo_apis.search.resolve.election.rank_bind import phase, quantity_reads
 from dfo_apis.search.resolve.election.rank_bind.house_moves import (
-    _stray_requirements,
+    stray_requirements,
 )
 from dfo_apis.search.resolve.election.rank_bind.house_shapes import (
-    _dataset_candidates,
-    _out_of_scope_records,
+    dataset_candidates,
+    out_of_scope_records,
 )
 from dfo_apis.search.resolve.election.rank_bind.phase import (
     _phase_prune_and_rank,
 )
 from dfo_apis.search.resolve.election.rank_bind.qualifier_admission import (
-    _undeclared_qualifiers,
-    _unheld_bound_codes,
+    undeclared_qualifiers,
+    unheld_bound_codes,
 )
 from dfo_apis.search.resolve.election.rank_bind.query_records import (
-    _resolve_query_qualifiers,
+    resolve_query_qualifiers,
 )
 from dfo_apis.search.resolve.election.requirements import judge
 from dfo_apis.search.resolve.facets.arcs import standard_bindings_from_arcs
 from dfo_apis.search.resolve.grounding import related_read as related_read_module
-from dfo_apis.search.resolve.grounding.ground import _ground_answer
+from dfo_apis.search.resolve.grounding.ground import ground_answer
 from dfo_apis.search.resolve.grounding.related_read import start_answer_related_read
 from dfo_apis.search.resolve.grounding.state import (
     ResolveState,
@@ -195,11 +195,11 @@ from dfo_apis.search.resolve.grounding.state_records import (
 from dfo_apis.search.resolve.options import counts as options_counts
 from dfo_apis.search.resolve.options.coverage import (
     RoleServedFilter,
-    _maybe_enrich_slot_options,
+    maybe_enrich_slot_options,
     option_axis_facts,
 )
 from dfo_apis.search.resolve.options.population import options_population
-from dfo_apis.search.resolve.parts.conjoin import _unbound_terms
+from dfo_apis.search.resolve.parts.conjoin import unbound_terms
 from dfo_apis.search.resolve.places.place_assignment import (
     PlaceAssignment,
 )
@@ -211,7 +211,7 @@ from dfo_apis.search.resolve.places.place_roles import (
     placed_roles,
 )
 from dfo_apis.search.resolve.records.result import RegionResult
-from dfo_apis.search.resolve.records.sentence_events import _build_shape_event
+from dfo_apis.search.resolve.records.sentence_events import build_shape_event
 from dfo_apis.search.resolve.records.spec.spec_parts import (
     build_slot,
     pair_slot_drafts,
@@ -602,7 +602,7 @@ def first_resolve(
     """Run the first resolve of one part on `five_tuple`'s shape of the family `family_of`
     belongs to among `index_rows` (`_derived_shape`), naming `source` or none, about the
     entities of `roles`, where the bind model binds `model`."""
-    candidates = _dataset_candidates(
+    candidates = dataset_candidates(
         [_derived_shape(five_tuple, index_rows=index_rows, family_of=family_of)], part_scope(source)
     )
     if not candidates:
@@ -1058,7 +1058,7 @@ def test_a_named_part_refuses_a_code_its_table_does_not_carry(index, named, memb
     `qualifier_not_bound` once bound. The part naming `_DETAIL` can bind it. Member names
     cover only a term in a code system the shape declares no slot for, so `_DONORS` still
     refuses K1 when every member's name holds it."""
-    (shape,) = _dataset_candidates([_derived_shape(_SHARED)], part_scope(named))
+    (shape,) = dataset_candidates([_derived_shape(_SHARED)], part_scope(named))
     if member_name is not None:
         shape = dataclasses.replace(
             shape,
@@ -1073,7 +1073,7 @@ def test_a_named_part_refuses_a_code_its_table_does_not_carry(index, named, memb
     spans = reading.everywhere.spans
     assert [row.code_system for span in spans for row in span.rows] == ["channel"]
 
-    undeclared = _undeclared_qualifiers(
+    undeclared = undeclared_qualifiers(
         "K1 aid",
         spans,
         [shape],
@@ -1088,17 +1088,17 @@ def test_a_part_excluding_a_dataset_answers_from_the_other_publishers(index):
     """A part excluding the first-ranked publisher of `_SHARED` keeps the shape, stamped with
     the other publishers that are not opt-in. A part excluding every one of them keeps
     nothing of the shape, since an opt-in publisher answers only a part that names it."""
-    (unnamed,) = _dataset_candidates([_derived_shape(_SHARED)], None)
+    (unnamed,) = dataset_candidates([_derived_shape(_SHARED)], None)
     first, *others = unnamed.datasets
     assert others
 
-    (shape,) = _dataset_candidates(
+    (shape,) = dataset_candidates(
         [_derived_shape(_SHARED)], part_scope(excluded=frozenset({first}))
     )
 
     assert shape.datasets == tuple(others)
     assert (
-        _dataset_candidates(
+        dataset_candidates(
             [_derived_shape(_SHARED)], part_scope(excluded=frozenset(unnamed.datasets))
         )
         == []
@@ -1170,8 +1170,8 @@ def _worded_resolve(
     """Run the first resolve of a part on `five_tuple` whose words name the table `source`
     or exclude the `_excluded` one (`_worded_scope`), where the bind model binds `model` and
     the query text matches the codes `admitted`: candidacy under the scope
-    (`_dataset_candidates`), whose refusal names the scope's sources
-    (`_out_of_scope_records`), then vetting (`_phase_settle`). The minted outcome, or
+    (`dataset_candidates`), whose refusal names the scope's sources
+    (`out_of_scope_records`), then vetting (`_phase_settle`). The minted outcome, or
     the refusal."""
     scope = _worded_scope(source)
     assert scope is not None
@@ -1181,11 +1181,11 @@ def _worded_resolve(
         declared_roles=_DONOR_RECIPIENT,
         optional_roles=frozenset({"financingRecipient"}),
     )
-    candidates = _dataset_candidates([derived], scope)
+    candidates = dataset_candidates([derived], scope)
     if not candidates:
         state = _repair_state(derived, _PLACES[roles], model)
         return state.no_data(
-            "qualifier_not_bound", unbound_sources=_out_of_scope_records([derived], scope)
+            "qualifier_not_bound", unbound_sources=out_of_scope_records([derived], scope)
         )
     (shape,) = candidates
     state = _repair_state(shape, _PLACES[roles], model)
@@ -1345,7 +1345,7 @@ def test_an_alternate_under_an_exclusion_mints_the_identity_a_fresh_question_min
         for five_tuple in (_PINNED, _SHARED)
     ]
     scope = _worded_scope(_excluded(BROAD)) if excluded else None
-    pinned, shared = _dataset_candidates(roled, scope)
+    pinned, shared = dataset_candidates(roled, scope)
     shared = dataclasses.replace(
         shared,
         sv_arc_facts={
@@ -1443,7 +1443,7 @@ def test_words_naming_a_table_refuse_a_bound_code_the_table_lacks(
     sectors alone, so a model binding sector A or B, which no row of the named table
     holds, refuses `qualifier_not_bound` naming the sector, as a part naming the table by
     its ref refuses the term once bound. A sector the query text names, which the engine
-    forces into the bindings after the model's (`_force_qualifier_bindings`), refuses
+    forces into the bindings after the model's (`force_qualifier_bindings`), refuses
     alike. A sector the named table holds binds."""
     match = QualifierMatch(
         code_system="sector", code_dcid=sector, label=sector, source="code", matched_text=sector
@@ -1478,7 +1478,7 @@ def test_words_naming_a_table_refuse_a_bound_code_the_table_lacks(
 )
 def test_an_exclusion_reads_a_forced_code_as_it_reads_a_drafted_one(index, source, sector, elected):
     """A sector the query text names reaches the bindings as a forced match
-    (`_force_qualifier_bindings`), and the exclusion reads it as it reads the same sector
+    (`force_qualifier_bindings`), and the exclusion reads it as it reads the same sector
     the model drafts. Once `_BROAD` is out, sector A, which `_DETAIL` lacks, names
     `_DONORS`, and the shared sector C names `_DETAIL`. Once `_DETAIL` is out, no remaining
     table holds sector D, so the part refuses `qualifier_not_bound` naming the sector and
@@ -1517,10 +1517,10 @@ def test_the_code_check_reads_the_part_s_tables_less_the_excluded_ones(index, ex
     """Only `_DETAIL` holds sector D on `_SHARED`. The unnamed part's shape is stamped with
     every default publisher, so the check holds sector D, unless the part excludes
     `_DETAIL` and candidacy stamps the shape without it."""
-    (shape,) = _dataset_candidates([_derived_shape(_SHARED)], part_scope(excluded=excluded))
+    (shape,) = dataset_candidates([_derived_shape(_SHARED)], part_scope(excluded=excluded))
     sector_d = SlotBindingDraft(axis="how", property_dcid="sector", kind="value", value_dcids=["D"])
 
-    refused = _unheld_bound_codes([sector_d], shape)
+    refused = unheld_bound_codes([sector_d], shape)
 
     assert [[ref.ref for ref in record.named] for record in refused] == unheld
 
@@ -1548,14 +1548,14 @@ def test_a_named_part_refuses_a_code_only_another_table_holds_once_bound(
     only the other holds goes on to bind and records the sector as unbound with evidence
     "unavailable". Once its bindings are final the part refuses `qualifier_not_bound`
     naming the sector, because no row of its scope's tables holds the forced code
-    (`_unheld_bound_codes`). A part naming the table that holds the sector records
+    (`unheld_bound_codes`). A part naming the table that holds the sector records
     nothing unavailable and binds it."""
     state = _repair_state(_derived_shape(_SHARED), {}, {})
     state.variable = variable
     state.shapes_found = [_derived_shape(_SHARED)]
     state.scope = part_scope(named)
-    monkeypatch.setattr(quantity_reads, "_record_shape_step", _no_record)
-    monkeypatch.setattr(phase, "_record_shape_step", _no_record)
+    monkeypatch.setattr(quantity_reads, "record_shape_step", _no_record)
+    monkeypatch.setattr(phase, "record_shape_step", _no_record)
     monkeypatch.setattr(
         phase_election_module,
         "get_measure_index",
@@ -1571,7 +1571,7 @@ def test_a_named_part_refuses_a_code_only_another_table_holds_once_bound(
     assert asyncio.run(_phase_prune_and_rank(state)) is None
     unavailable = [
         [ref.ref for ref in record.named]
-        for record in _resolve_query_qualifiers(
+        for record in resolve_query_qualifiers(
             dataclasses.replace(state, shape_draft=state.capped_shapes[0])
         )
         if record.evidence == "unavailable"
@@ -1588,7 +1588,7 @@ def test_a_named_part_refuses_a_code_only_another_table_holds_once_bound(
     else:
         assert vetted is None
         assert (
-            _install(
+            install(
                 state,
                 settle_shape(
                     state,
@@ -1720,7 +1720,7 @@ def _flow_shape(
     """The candidate shape of a part under `scope`, else naming `source` or none, on
     `five_tuple` among `index_rows`, declaring `roles`, of which the recipient is
     optional."""
-    (shape,) = _dataset_candidates(
+    (shape,) = dataset_candidates(
         [_derived_shape(five_tuple, index_rows=index_rows)],
         scope if scope is not None else part_scope(source),
     )
@@ -1790,7 +1790,7 @@ def _repair(
 ) -> list[SlotBindingDraft]:
     """Run `settle_shape` and `_install` under the measure `axes`, and return the bindings the
     qualifier dispositions read. `vetted=False` runs the repair stage alone on the drafts as
-    given (`_settle_repair`, `_install_repaired`), so vetting pins no dataset invariant."""
+    given (`settle_repair`, `install_repaired`), so vetting pins no dataset invariant."""
     monkeypatch.setattr(
         phase_election_module,
         "get_measure_index",
@@ -1807,7 +1807,7 @@ def _repair(
         disposed.append(list(state.bindings))
         return []
 
-    monkeypatch.setattr(phase_election_module, "_query_records", _dispositions)
+    monkeypatch.setattr(phase_election_module, "query_records", _dispositions)
     if vetted:
         settled = settle_shape(
             state,
@@ -1815,9 +1815,9 @@ def _repair(
             state.bind_result.bindings,
             lambda shape: placed_roles(state, shape),
         )
-        assert _install(state, settled) is None
+        assert install(state, settled) is None
     else:
-        repair = _settle_repair(
+        repair = settle_repair(
             state,
             state.shape_draft,
             state.bind_result.bindings,
@@ -1826,7 +1826,7 @@ def _repair(
             menu_choices=state.menu_choices,
             engine_authored_properties=state.measure_elected_properties,
         )
-        assert _install_repaired(state, repair) is None
+        assert install_repaired(state, repair) is None
     (bindings,) = disposed
     assert bindings == state.bindings
     return bindings
@@ -2091,7 +2091,7 @@ class _Labels:
 def _menus(outcome: Outcome) -> dict[str, set[str]]:
     """The values of the answer's slot menus for `outcome`'s identity, by property."""
     assert outcome.shape is not None
-    grounded = _ground_answer(
+    grounded = ground_answer(
         outcome.shape,
         list(outcome.bindings),
         sorted(outcome.members),
@@ -2163,7 +2163,7 @@ def _option_points(
             for sv, by_provenance in points.items()
         }
     )
-    enriched, warning = _maybe_enrich_slot_options(
+    enriched, warning = maybe_enrich_slot_options(
         shape,
         list(outcome.bindings),
         [
@@ -2253,12 +2253,12 @@ def test_the_shape_event_offers_the_menus_of_the_datasets_the_part_answers_from(
 ):
     """Before bind, a part offers a menu when the datasets of its shape's family it may
     answer from carry the slot's property."""
-    (shape,) = _dataset_candidates(
+    (shape,) = dataset_candidates(
         [_derived_shape(_DRILLED, family_of=family_of)], part_scope(source)
     )
 
     event = asyncio.run(
-        _build_shape_event(shape, variable_index=0, graph=cast(EngineGraphClient, _EchoLabels()))
+        build_shape_event(shape, variable_index=0, graph=cast(EngineGraphClient, _EchoLabels()))
     )
 
     assert {cast(GraphRef, menu.key.property).ref for menu in event.slot_options} == menus
@@ -2474,7 +2474,7 @@ def test_a_subject_place_menu_is_counted_from_the_plan_only_when_one_dataset_can
     use_index(monkeypatch, fixture_index(rows=rows, ranks={BROAD: 0, _DETAIL: 1}))
     monkeypatch.setattr(
         options_counts,
-        "_plan_series",
+        "plan_series",
         lambda _plan, **_kw: {
             row.dcid: {(row.dcid, "geoId/1"): SeriesRows(rows=5, exact=True)} for row in _PLACE_ROWS
         },
@@ -2556,7 +2556,7 @@ def test_an_alternate_is_judged_by_the_rows_of_the_table_that_serves_it(
     refuses the alternate. Judged by every candidate table's rows, the second table's
     sector-only row would pass and admit it."""
     use_index(monkeypatch, fixture_index(rows=ROWS + _guard_rows(second)))
-    elected, alternate = _dataset_candidates([_guard_shape(None), _guard_shape("RealValue")], None)
+    elected, alternate = dataset_candidates([_guard_shape(None), _guard_shape("RealValue")], None)
     assert alternate.datasets == stamped
 
     reason = inadmissible_reason(
@@ -3022,7 +3022,7 @@ def test_a_constant_no_serving_dataset_declares_stays_in_the_bind_menu_and_the_i
     does not declare it, since its other rows hold H. The bind menu offers `basis`, and a
     question that binds it keeps it bound in the identity Search mints, so a later export
     that adds `_DETAIL` rows of basis H to the five-tuple still serves basis G alone."""
-    (shape,) = _dataset_candidates([_derived_shape(_PINNED)], None)
+    (shape,) = dataset_candidates([_derived_shape(_PINNED)], None)
 
     prompt = _build_universal_bind_prompt("pinned amount", [shape])
     outcome = first_resolve(_PINNED, None, "donor-recipient", {"basis": "G", "flow": "F3"})
@@ -3147,7 +3147,7 @@ def test_a_shape_declares_the_recipient_when_a_table_the_part_reads_holds_it_on_
     """ "aid to Kenya" needs the recipient. `_FULL` holds it on every row, so the unnamed
     part keeps the shape though `_PARTIAL`'s total lacks it. Alone, `_PARTIAL` holds it on
     one row only, and the shape lacks it, as DAC1's provider totals do. A part naming
-    `_PARTIAL` reads that table alone (`_dataset_candidates`), so its shape lacks the
+    `_PARTIAL` reads that table alone (`dataset_candidates`), so its shape lacks the
     recipient beside `_FULL`, as the election of its identity finds. A family no dataset
     publishes declares what its rows hold. Beside `_PARTIAL` those rows serve no part, so
     the shape lacks the recipient as `_PARTIAL` alone does."""
@@ -3535,8 +3535,8 @@ def _settle(monkeypatch: pytest.MonkeyPatch, state: ResolveState) -> RegionResul
         "get_measure_index",
         lambda: MeasureIndex(axes=(), values=(), partition_labels=()),
     )
-    monkeypatch.setattr(phase_election_module, "_query_records", lambda _state: [])
-    monkeypatch.setattr(phase_election_module, "_resolve_query_qualifiers", lambda _state: [])
+    monkeypatch.setattr(phase_election_module, "query_records", lambda _state: [])
+    monkeypatch.setattr(phase_election_module, "resolve_query_qualifiers", lambda _state: [])
     return asyncio.run(_phase_settle(as_bound(state)))
 
 
@@ -3574,7 +3574,7 @@ def test_a_part_none_of_whose_tables_holds_its_codes_together_refuses_naming_the
     monkeypatch, rows, source, slots, model, refused, elected
 ):
     """Each code the part binds is held by a row of a table it may answer from, so the
-    code check passes (`_unheld_bound_codes`), but no such table holds them on one row.
+    code check passes (`unheld_bound_codes`), but no such table holds them on one row.
     The part refuses `qualifier_not_bound` once its bindings are final: naming the table it
     excludes, where that table alone holds the row, and the table it names, by its ref or
     by its words, where that table lacks it. It answers from no other table. A part
@@ -3611,7 +3611,7 @@ def test_a_part_naming_two_tables_neither_serves_refuses_naming_only_those_table
     assert result is not None
     assert result.no_data_reason == "qualifier_not_bound"
     assert result.unbound_sources == ()
-    _terms, sources, _naming = _unbound_terms(dataclasses.replace(result, source_scope=scope))
+    _terms, sources, _naming = unbound_terms(dataclasses.replace(result, source_scope=scope))
     assert [[ref.ref for ref in record.named] for record in sources or ()] == [
         [BROAD],
         [_DETAIL],
@@ -3647,7 +3647,7 @@ def test_a_part_whose_keys_select_another_family_refuses_naming_its_codes(monkey
     answers for it."""
     part = _NAMED_PARTS["keys-select-a-default-family-that-alone-holds-the-code"]
     index = _axis_index(monkeypatch, part.rows)
-    (shape,) = _dataset_candidates(
+    (shape,) = dataset_candidates(
         [dataclasses.replace(_named_part_shape(part), declared_roles=_DONOR_RECIPIENT)], None
     )
     query = shape_query(shape, [], ())
@@ -3660,7 +3660,7 @@ def test_a_part_whose_keys_select_another_family_refuses_naming_its_codes(monkey
 
 def _record_stray_female(state: ResolveState) -> None:
     """Record in `state`'s ledger the requirement bind records for `gender` Female drafted
-    on a slot the elected shape lacks (`_stray_requirements`), which the word "female"
+    on a slot the elected shape lacks (`stray_requirements`), which the word "female"
     names."""
     stray = SlotBindingDraft(
         axis="how", property_dcid="gender", kind="value", value_dcids=["Female"]
@@ -3675,7 +3675,7 @@ def _record_stray_female(state: ResolveState) -> None:
         query_text=None,
         dropped_qualifier_phrases=(),
     )
-    for requirement in asyncio.run(_stray_requirements(cast(ResolveState, labels), [stray])):
+    for requirement in asyncio.run(stray_requirements(cast(ResolveState, labels), [stray])):
         state.requirements = with_requirement(state.requirements, requirement)
 
 
@@ -3752,15 +3752,15 @@ def test_the_ledger_dispositions_count_each_departure_disclosing_a_phrase(twice)
 
 def _early_refusal_state(monkeypatch: pytest.MonkeyPatch, case: str) -> ResolveState:
     """The state of a part that settlement refuses before any answer is judged: a part
-    naming `_DETAIL` that binds sector A, which no row of it holds (`_unheld_bound_codes`);
+    naming `_DETAIL` that binds sector A, which no row of it holds (`unheld_bound_codes`);
     one binding sector C and channel K1, which `_DETAIL` holds on no one row
-    (`_settle_served_dataset`, naming the table); one whose keys select `_THIRD`'s family
+    (`settle_served_dataset`, naming the table); one whose keys select `_THIRD`'s family
     (naming the code); and a plain part binding no code that no table serves, which has
     no source or code to name."""
     if case == "keys-select-another-family":
         part = _NAMED_PARTS["keys-select-a-default-family-that-alone-holds-the-code"]
         _axis_index(monkeypatch, part.rows)
-        (shape,) = _dataset_candidates(
+        (shape,) = dataset_candidates(
             [dataclasses.replace(_named_part_shape(part), declared_roles=_DONOR_RECIPIENT)], None
         )
         return _part_state(shape, "donor-recipient", {"sector": "A"})
@@ -3770,7 +3770,7 @@ def _early_refusal_state(monkeypatch: pytest.MonkeyPatch, case: str) -> ResolveS
         def _not_served(*_args: object) -> None:
             raise PartNotServed
 
-        monkeypatch.setattr(vetted_reply, "_name_served_dataset", _not_served)
+        monkeypatch.setattr(vetted_reply, "name_served_dataset", _not_served)
         shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, index_rows=ROWS)
         return _part_state(shape, "donor-recipient", {})
     model = {"sector": "A"} if case == "unheld-code" else {"sector": "C", "channel": "K1"}
@@ -3798,7 +3798,7 @@ def test_a_refusal_before_any_answer_names_a_stray_value_and_departs_nothing_for
     monkeypatch, case, refused
 ):
     """The bind drafted `gender` Female on a slot the elected shape lacks, and recorded it
-    in the ledger (`_stray_requirements`). Each refusal settlement makes before any answer
+    in the ledger (`stray_requirements`). Each refusal settlement makes before any answer
     is judged names it beside its own records (`requirements.settle_unanswered`), as a
     refusal on a judged answer would, and nothing departs for it. A part with no source
     or code to name names it alone, and refuses `qualifier_not_bound` in place of
@@ -4187,7 +4187,7 @@ def test_no_door_serves_a_part_from_a_table_it_excludes_or_does_not_own(monkeypa
                     "words": _worded_scope(table),
                     "excluded": _worded_scope(_excluded(table)),
                 }.get(kind)
-                candidates = _dataset_candidates([base], scope)
+                candidates = dataset_candidates([base], scope)
                 if not candidates:
                     continue
                 (shape,) = candidates

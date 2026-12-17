@@ -63,7 +63,7 @@ _POPULATION_FLIGHTS: Final = ThreadPoolExecutor(
 derivation never holds the thread that derivation needs."""
 
 
-def _population_key(identity: BaseIdentity) -> str:
+def population_key(identity: BaseIdentity) -> str:
     """sha256 of the RFC 8785 (JCS) canonical JSON of `identity`'s shape, slots, and the
     digest of its `identity_query` (`family_query_digest`), which includes the role keys,
     the dataset and the source scope the query elects under. These are the fields
@@ -135,7 +135,7 @@ class OptionsPopulationMemo:
         join_inflight: bool = True,
     ) -> OptionsPopulation:
         """Return the cached population or derive it on a miss, keyed on the identity's
-        population key (`_population_key`) and the read identity of `graph`.
+        population key (`population_key`) and the read identity of `graph`.
 
         Derivation refusals and infrastructure errors propagate and are never
         stored. `deadline` bounds this caller's wait, whether it started the
@@ -152,7 +152,7 @@ class OptionsPopulationMemo:
         read = reader_identity(graph)
         try:
             return self._cache.get_or_fetch(
-                (read, _population_key(identity)),
+                (read, population_key(identity)),
                 lambda flight_deadline: options_population(
                     identity, graph, deadline=flight_deadline
                 ),

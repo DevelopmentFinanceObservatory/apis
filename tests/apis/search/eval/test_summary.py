@@ -14,7 +14,6 @@ from dfo_apis.search.eval.summary import (
     COMMENT_CAP,
     Delta,
     ReportError,
-    _truncate,
     main,
     mcnemar_p,
     merge_reports,
@@ -23,6 +22,7 @@ from dfo_apis.search.eval.summary import (
     pr_comment_markdown,
     single_markdown,
     single_text,
+    truncate,
 )
 
 
@@ -648,7 +648,7 @@ def test_the_shard_summary_leaves_out_the_probe_round():
 def test_truncate_stays_within_its_limit_when_it_closes_a_details_block(limit: int):
     text = "<details><summary>x</summary>\n\n" + "".join(f"- item {i}\n" for i in range(100))
 
-    cut = _truncate(text, limit)
+    cut = truncate(text, limit)
 
     assert len(cut) <= limit
     assert cut.count("<details>") == cut.count("</details>")

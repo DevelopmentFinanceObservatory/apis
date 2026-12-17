@@ -44,7 +44,7 @@ _SUBJECT_ROLE: Final = "observationAbout"
 # The re-read ends this long before the request deadline. The fan-out cancels a leg still
 # running at the deadline and serves a placeholder in place of its answer, so the leg keeps
 # this time to queue the answer the re-read would only have annotated.
-_HANDOFF_RESERVE_S: Final = 0.25
+HANDOFF_RESERVE_S: Final = 0.25
 
 
 @runtime_checkable
@@ -103,7 +103,7 @@ async def with_withheld_warning(
     result: RegionResult, graph: object, *, deadline: float | None
 ) -> RegionResult:
     """Add `withheld_by_registry` to the first eligible no-data answer when the
-    catalogue withholds provenances for its elected variables at the named places. A `graph` without the re-read reads nothing. The re-read ends `_HANDOFF_RESERVE_S`
+    catalogue withholds provenances for its elected variables at the named places. A `graph` without the re-read reads nothing. The re-read ends `HANDOFF_RESERVE_S`
     before `deadline`, the request's, or the fail-open budget after it starts
     (`degraded_reads.fail_open_reads`), whichever comes first, and `result` stands unwarned
     when it cannot finish by then."""
@@ -113,7 +113,7 @@ async def with_withheld_warning(
     if series is None or not current_scope().claim_withheld_read():
         return result
     variables, places = series
-    bound = None if deadline is None else deadline - _HANDOFF_RESERVE_S
+    bound = None if deadline is None else deadline - HANDOFF_RESERVE_S
     withheld: tuple[str, ...] = ()
     with fail_open_reads(
         "withheld re-read",

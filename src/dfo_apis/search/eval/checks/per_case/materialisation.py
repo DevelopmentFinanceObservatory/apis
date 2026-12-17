@@ -577,14 +577,14 @@ def _counted_reads(
             _CountedRead(
                 [sv for sv in stat_vars if sv in members],
                 {**stated, "provenance": (component.recipe.dataset, False)},
-                _clipped(window, component.identity.get("requested_window")),
+                clipped_window(window, component.identity.get("requested_window")),
                 within,
             )
         )
     return reads
 
 
-def _clipped(window: TimeWindow | None, requested: object) -> TimeWindow | None:
+def clipped_window(window: TimeWindow | None, requested: object) -> TimeWindow | None:
     """`window` clipped to a component's `requested` window document, under the coverage
     window's opt-in or, with no coverage window, the requested window's; a window that is not
     a range clips nothing."""

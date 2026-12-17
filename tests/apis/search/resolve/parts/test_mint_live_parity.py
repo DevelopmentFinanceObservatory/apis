@@ -3,7 +3,7 @@
 Each case builds one upstream: the graph the engine reads (`FakeGraph`), the same nodes as the
 materialise graph reader, and one SDMX double that serves every facet's rows and the DAC
 conversion tables. Live resolve (`resolve_variable` with `include_observations`) builds its
-preview through `_build_observations`. The spec's definition is then minted through
+preview through `build_observations`. The spec's definition is then minted through
 `POST /api/datasets` (`serve_definition`) over the same upstream, and the minted version is read
 back through `GET /api/datasets/{spec_id}/{content_version}/observations`. The two bodies must be
 equal, so a mint that elects another facet, records another conversion, or labels a constrained
@@ -445,7 +445,7 @@ class _FixedBindLLM:
 
 
 def _resolve_live(upstream: _Upstream) -> Spec:
-    """The live answer for the upstream's places, its preview built by `_build_observations`."""
+    """The live answer for the upstream's places, its preview built by `build_observations`."""
     graph = upstream.engine_graph()
     region = asyncio.run(
         resolve_variable(

@@ -74,11 +74,11 @@ class PlaceAssignment:
     # (`PlaceSet.end`).
     sets: Mapping[EntityRoleKey, tuple[PlaceSet, ...]] = field(default_factory=dict)
     # The place keys of the sets whose members the request specifies: a set named for its
-    # members, one a rank runs over (`_members_asked`), and a party closure two or more
-    # reporting organisations file (`_closures_reported_apart`).
+    # members, one a rank runs over (`members_asked`), and a party closure two or more
+    # reporting organisations file (`closures_reported_apart`).
     members_asked: frozenset[str] = frozenset()
     # The residual buckets each recipient set read as one sum binds beside its members,
-    # by place key (`_with_region_residuals`). A set absent here binds its members alone.
+    # by place key (`with_region_residuals`). A set absent here binds its members alone.
     residuals: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     # Unfilled flow axes requested in full. Empty for a subject-only shape.
     open_axes: frozenset[RoleAxis] = frozenset()
@@ -95,7 +95,7 @@ class PlaceAssignment:
     # `sets` (`whole_total_candidates`), `None` when it reads none.
     whole: WholeReading | None = None
     # The sides no place is named on where a whole population a text names reads as left
-    # unnamed (`_named_wholes`) or is listed (`ResolveState.whole_listed`), set where the
+    # unnamed (`named_wholes`) or is listed (`ResolveState.whole_listed`), set where the
     # places are bound (`bind_place_roles`). No `role_scope_defaulted` warning says the
     # request named nothing there.
     unnamed_wholes: frozenset[RoleAxis] = frozenset()
@@ -163,13 +163,13 @@ class PlaceRoles:
     unnamed_wholes: frozenset[RoleAxis] = frozenset()
     # Each set the binding read otherwise than the request's set, by place key: the
     # OECD's reading of a set read as the OECD's region (`PlaceSet.oecd`,
-    # `_with_region_residuals`), the set of each end of a place read on each end alone
+    # `with_region_residuals`), the set of each end of a place read on each end alone
     # (`PlaceSet.end`), and a party read with its descendants (`PlaceSet.party_closure`).
     # The groups and refs the answer names read each set as the binding did
     # (`request_named_groups`, `bound_entity_refs`).
     readings: Mapping[str, PlaceSet] = field(default_factory=dict)
     # The place keys of the party closures two or more reporting organisations file
-    # (`_closures_reported_apart`). The answer names no group for them, so each party
+    # (`closures_reported_apart`). The answer names no group for them, so each party
     # stands apart. A closure one organisation files is named as its party's group.
     reported_apart: frozenset[str] = frozenset()
 
@@ -184,11 +184,11 @@ def _required_role_axis(shape: ShapeDraft) -> RoleAxis | None:
 
 
 # The rules that settle an undirected place's axis from the query's structure, which
-# outrank a shape's one required role (`_undirected_place_axis`).
+# outrank a shape's one required role (`undirected_place_axis`).
 _QUERY_RULES: frozenset[UndirectedRule] = frozenset({"operation", "complement"})
 
 
-def _undirected_place_axis(
+def undirected_place_axis(
     state: ResolveState, shape: ShapeDraft, place_set: PlaceSet
 ) -> RoleAxis | None:
     """Return the flow axis an undirected `place_set` fills on `shape`. Resolver groups,
@@ -223,7 +223,7 @@ def _undirected_place_axis(
     to, when it declares a role on that axis: an alternate reads the variable another way,
     not the place, so a debt total's recipient stays the recipient of a by-creditor
     alternate, and a place the elected shape reads on the one direction with data
-    (`alternate_plans._settle_direction`) keeps that direction on every alternate
+    (`alternate_plans.settle_direction`) keeps that direction on every alternate
     the status rule weighs. That axis is read from the elected shape's assignment as
     admitted (`state.elected_place_roles`), taken before the role-class election narrowed
     it, since the narrowed shape can require two roles.
@@ -327,13 +327,13 @@ def part_sets(state: ResolveState) -> dict[str, PlaceSet]:
         asked = any(place_set.reading == "members" for place_set in named)
         sets[key] = dataclasses.replace(
             whole,
-            name=next((s.name for s in named if _pin_label(state, s.name) is None), named[0].name),
+            name=next((s.name for s in named if pin_label(state, s.name) is None), named[0].name),
             reading="members" if asked else whole.reading,
         )
     return sets
 
 
-def _asks_members(state: ResolveState, name: str, axis: RoleAxis) -> bool:
+def requests_members(state: ResolveState, name: str, axis: RoleAxis) -> bool:
     """Whether `name` requests its members on `axis`. A resolution with member reading
     (`Resolved.reading`) applies to every axis. Otherwise use the axes specified at the
     door (`role_text.asks_members`), or every axis for a member reading without a direction."""
@@ -344,14 +344,14 @@ def _asks_members(state: ResolveState, name: str, axis: RoleAxis) -> bool:
     return asks_members(roles, axis, asked=state.place_sets[name].reading == "members")
 
 
-def _pin_label(state: ResolveState, name: str) -> str | None:
+def pin_label(state: ResolveState, name: str) -> str | None:
     """The graph's label for the dcid the caller pinned `name` to, or `None` when `name`
     is no pin. A pin's text is only the key the caller pinned the dcid under."""
     resolution = None if state.rcl is None else state.rcl.resolutions.get(name)
     return resolution.entity.name if isinstance(resolution, PinnedResolved) else None
 
 
-def _members_asked(
+def members_asked(
     state: ResolveState,
     sets: Mapping[EntityRoleKey, tuple[PlaceSet, ...]],
     named: Mapping[str, PlaceSet],
@@ -413,7 +413,7 @@ def place_set_kinds(
     `place_set` can settle to on `roles` (`choice`, from `set_choices`), `None` for one
     nothing states.
 
-    Members, and the total a dataset publishes for them (`_wholes`), have the kind of the
+    Members, and the total a dataset publishes for them (`whole_places`), have the kind of the
     graph type the members share (`PlaceSet.member_type`, read as the resolver reads a
     node's types). A node has its kind (`_node_kind`). A group that can settle whole at
     a node the roles admit has both kinds, since the Spec's read decides which it binds: the
@@ -435,7 +435,7 @@ def place_set_kinds(
     return frozenset({members})
 
 
-def _fills_with_kind(
+def fills_with_kind(
     state: ResolveState,
     shape: ShapeDraft,
     assignment: PlaceAssignment,
@@ -508,7 +508,7 @@ def part_states(state: ResolveState, word: str) -> bool:
     return word_stated(word, (state.variable, *(coded.phrase for coded in state.qualifiers or ())))
 
 
-def _held_party_words(
+def party_words_on_shape(
     state: ResolveState, shape: ShapeDraft, assignment: PlaceAssignment
 ) -> tuple[PartyWord, ...]:
     """The words of the part (`stated_party_words`) that name a party on `shape` beside the
@@ -517,7 +517,7 @@ def _held_party_words(
     A word names its party on a role-bearing shape when every dataset the shape answers from
     (`measure_election.declared_datasets`) declares it for the shape's measured property, the
     named places fill the axes of its `where` with parties of the kind it names
-    (`_fills_with_kind`), intake read the party's place set (`ResolveState.party_sets`), and
+    (`fills_with_kind`), intake read the party's place set (`ResolveState.party_sets`), and
     the shape declares the word's axis and no place fills it there, an undirected one
     included. The part states the word only on an axis the request leaves unnamed
     (`stated_party_words`). "Multilateral ODA to Kenya" names `DACMultilaterals`, the DAC's
@@ -542,7 +542,7 @@ def _held_party_words(
             and named.axis in unnamed
             and named.measured_property == shape.meas_prop_dcid
             and all(named in dataset.party_words for dataset in datasets[1:])
-            and _fills_with_kind(state, shape, assignment, named.where)
+            and fills_with_kind(state, shape, assignment, named.where)
             and _beside_words_read(state.variable, shape, named.word)
         )
 
@@ -595,7 +595,7 @@ def _beside_words_read(variable: str, shape: ShapeDraft, word: str) -> bool:
 
 class PlacedRoles(NamedTuple):
     """The query's places assigned to a shape's roles, or the refusal (`placed_roles`),
-    with the part's region record the assignment settles (`_with_region_residuals`): None
+    with the part's region record the assignment settles (`with_region_residuals`): None
     where it binds no recipient region or the part's scope selection already has one."""
 
     assignment: PlaceAssignment | PlaceRoleRefusal
@@ -640,7 +640,7 @@ def region_selection(state: ResolveState, assignment: PlaceAssignment) -> tuple[
     return wanted, entry
 
 
-def _with_region_residuals(
+def with_region_residuals(
     state: ResolveState, shape: ShapeDraft, assignment: PlaceAssignment
 ) -> tuple[PlaceAssignment, AxisRecord | None]:
     """`assignment` with the residuals each recipient set binds beside its members where
@@ -725,14 +725,14 @@ def _members_entry(state: ResolveState, place_set: PlaceSet) -> Entry:
     )
 
 
-def _in_axis_order(assignment: PlaceAssignment) -> PlaceAssignment:
+def in_axis_order(assignment: PlaceAssignment) -> PlaceAssignment:
     """`assignment` with its sets destination first, the order `assign_named_places` gives."""
     sets = assignment.sets
     ordered = {axis: sets[axis] for axis in ("destination", "origin") if axis in sets}
     return dataclasses.replace(assignment, sets=ordered)
 
 
-def _named_wholes(
+def named_wholes(
     state: ResolveState, shape: ShapeDraft, assignment: PlaceAssignment
 ) -> PlaceAssignment:
     """`assignment` with the sets of each whole population a text names
@@ -799,7 +799,7 @@ def _named_wholes(
         ),
         None,
     )
-    return _in_axis_order(
+    return in_axis_order(
         dataclasses.replace(
             assignment,
             sets=sets,
@@ -836,7 +836,7 @@ def named_whole_axes(state: ResolveState) -> frozenset[RoleAxis]:
     return frozenset(parties[dcids[0]].sole_axis() for dcids in state.whole_named.values())
 
 
-def _with_party_closures(
+def with_party_closures(
     shape: ShapeDraft, sets: Mapping[EntityRoleKey, tuple[PlaceSet, ...]]
 ) -> dict[EntityRoleKey, tuple[PlaceSet, ...]]:
     """`sets` with each origin set that names one party read with its `parentEntity`
@@ -864,7 +864,7 @@ def _with_party_closures(
     return {**sets, "origin": tuple(closed(place_set) for place_set in origin)}
 
 
-def _closures_reported_apart(
+def closures_reported_apart(
     state: ResolveState, shape: ShapeDraft, sets: Mapping[EntityRoleKey, tuple[PlaceSet, ...]]
 ) -> frozenset[str]:
     """The place keys of the party closures in `sets` (`PlaceSet.party_closure`) whose
@@ -902,7 +902,7 @@ def _closures_reported_apart(
 type SetChoice = Literal["node", "members", "either"]
 
 
-def _wholes(
+def whole_places(
     place_set: PlaceSet,
     roles: Sequence[EntityRoleKey],
     *,
@@ -965,7 +965,7 @@ def set_choices(
     A reading is used only on roles that admit its type. A set requested as members
     reads its members when every role it fills admits their type, and has no reading
     otherwise. Any other set with members can read them when every role it fills admits their
-    type, and can read itself whole (`_wholes`) at its node when every role admits one of the
+    type, and can read itself whole (`whole_places`) at its node when every role admits one of the
     node's types or at its total on flow roles: `either` when it can read both ways, its node
     when only the node is admitted, its members when it cannot read whole, and no reading
     when neither qualifies. A set with no member reads its node, and a set with no node its
@@ -993,7 +993,7 @@ def set_choices(
         members_ok = member_type is not None and all(admits(role, member_type) for role in roles)
         if key in assignment.members_asked:
             choices[key] = "members" if members_ok else None
-        elif members_ok and _wholes(place_set, roles, admits=admits, index=index):
+        elif members_ok and whole_places(place_set, roles, admits=admits, index=index):
             choices[key] = "either"
         elif node_ok:
             choices[key] = "node"
@@ -1002,7 +1002,7 @@ def set_choices(
     return choices
 
 
-def _contradicted_names(state: ResolveState, names: Iterable[str]) -> tuple[str, ...]:
+def contradicted_names(state: ResolveState, names: Iterable[str]) -> tuple[str, ...]:
     """The names in `names`, in order, one of whose stated directions the query's
     wording contradicts (`role_text.role_contradicted`): the occurrences the door tied the
     role to, else every occurrence in the role query."""

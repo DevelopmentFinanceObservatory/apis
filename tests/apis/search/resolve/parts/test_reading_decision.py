@@ -130,10 +130,10 @@ def _elect_and_decide(
     """The reading each table read of `request` elects from the part's state before it
     reads, and the scope decided over each identity the answer phase mints after it
     (`scope_decision.decide_scope`), which the answer phase checks its applied choice
-    against (`reading._checked`)."""
+    against (`reading.checked`)."""
     elected: list[ReadingDecision | None] = []
     decided: list[_Decided] = []
-    task, checked = phase_place_materialise._materialise_task, reading._checked
+    task, checked = phase_place_materialise.start_materialise_task, reading.checked
 
     def electing_task(state: Any) -> Any:
         unsettled = state.unsettled_place
@@ -169,8 +169,8 @@ def _elect_and_decide(
         decided.append(_Decided(spec_id, identity, facts, decision))
         return checked(applied, identity, elected, selection=selection, facts=facts)
 
-    monkeypatch.setattr(phase_place_materialise, "_materialise_task", electing_task)
-    monkeypatch.setattr(reading, "_checked", recording_check)
+    monkeypatch.setattr(phase_place_materialise, "start_materialise_task", electing_task)
+    monkeypatch.setattr(reading, "checked", recording_check)
     offline_resolve(request, graph=graph_with_parties(), llm=ScriptedLLM(VARIABLE), sdmx=sdmx)
     return elected, decided
 
@@ -443,7 +443,7 @@ def _decided_as_the_table(monkeypatch: pytest.MonkeyPatch, *, spec_id: str | Non
     """The answer phase's scope from here on compiles no composite and mints none, so the
     finished answer is the table's Spec. The decision is made for another answer, or, with
     `spec_id` None, for the answer itself, the table's Spec (`ReadScope.answer`)."""
-    decide = definite_answer._decide_answer_scope
+    decide = definite_answer.decide_answer_scope
 
     def as_table(*args: Any) -> Any:
         scope = decide(*args)
@@ -456,7 +456,7 @@ def _decided_as_the_table(monkeypatch: pytest.MonkeyPatch, *, spec_id: str | Non
         )
         return dataclasses.replace(scope, decision=decision, minted=None)
 
-    monkeypatch.setattr(phase_answer, "_decide_answer_scope", as_table)
+    monkeypatch.setattr(phase_answer, "decide_answer_scope", as_table)
 
 
 @pytest.mark.parametrize(
@@ -544,7 +544,7 @@ def test_a_finished_answer_that_fails_closed_raises_and_judges_nothing(
 ) -> None:
     """An answer that fails closed at its check contributes no warning, departure fact or
     judgement. Over the trailing years, grounding departs `date_coverage_partial` for the
-    stale years it settles on (`phase_answer._ground_elected_answer`), the Spec minted as
+    stale years it settles on (`phase_answer.ground_elected_answer`), the Spec minted as
     the composite rewords `role_scope_defaulted` to count the composite's parties
     (`CompositeMint.role_scope_warnings`), and the carve-outs judge the answer
     (`requirements.settle_answer`). Refused at its check, the part holds what it had raised
@@ -559,20 +559,20 @@ def test_a_finished_answer_that_fails_closed_raises_and_judges_nothing(
     def holding(state: Any) -> tuple[Any, ...]:
         return (tuple(state.warnings), dict(state.departure_facts), state.judgement)
 
-    ground = phase_answer._ground_elected_answer
+    ground = phase_answer.ground_elected_answer
 
     async def grounding(state: Any) -> Any:
         held["grounding"] = holding(state)
         return await ground(state)
 
-    monkeypatch.setattr(phase_answer, "_ground_elected_answer", grounding)
-    assemble = phase_answer._assemble_definite_answer
+    monkeypatch.setattr(phase_answer, "ground_elected_answer", grounding)
+    assemble = phase_answer.assemble_definite_answer
 
     async def assembling(state: Any, *args: Any) -> Any:
         held["assembly"] = holding(state)
         return await assemble(state, *args)
 
-    monkeypatch.setattr(phase_answer, "_assemble_definite_answer", assembling)
+    monkeypatch.setattr(phase_answer, "assemble_definite_answer", assembling)
     closed: list[Any] = []
     close = answer_closing.failed_closed
 
@@ -617,13 +617,13 @@ def test_a_finished_answer_is_judged_by_the_reading_its_own_rows_were_read_under
     population. Not minted as the composite and stated by no decision, it fails closed,
     noted as a degraded read."""
     captured: list[tuple[Any, Any]] = []
-    composite_preview = pipeline_phases._with_composite_preview
+    composite_preview = pipeline_phases.with_composite_preview
 
     async def capture(result: Any, state: Any) -> Any:
         captured.append((result, state))
         return await composite_preview(result, state)
 
-    monkeypatch.setattr(pipeline_phases, "_with_composite_preview", capture)
+    monkeypatch.setattr(pipeline_phases, "with_composite_preview", capture)
     readings: list[Any] = []
     finished = answer_closing.finished_scope
 
@@ -659,13 +659,13 @@ def test_a_definite_answer_carries_the_scope_decision_it_states(
     (`RegionResult.scope_decision`), and the pass states that decision's scope, whatever the
     pass's state holds by then. A definite result carrying none raises."""
     captured: list[Any] = []
-    scope_choices = pipeline_phases._with_scope_choices
+    scope_choices = pipeline_phases.with_scope_choices
 
     def capture(result: Any) -> Any:
         captured.append(result)
         return scope_choices(result)
 
-    monkeypatch.setattr(pipeline_phases, "_with_scope_choices", capture)
+    monkeypatch.setattr(pipeline_phases, "with_scope_choices", capture)
     response = offline_resolve(
         SCENARIOS["H1"](), graph=graph_with_parties(), llm=ScriptedLLM(VARIABLE), sdmx=fake_sdmx()
     )
@@ -683,7 +683,7 @@ def test_a_definite_answer_carries_the_scope_decision_it_states(
 
 
 def _narrowed(start: int, end: int) -> Any:
-    """`definite_answer._over_conversion_period` narrowing every answer to `start` to `end`, as
+    """`definite_answer.partial_conversion_answer` narrowing every answer to `start` to `end`, as
     a conversion whose tables cover those years alone narrows it (`_narrowed_to_period`)."""
 
     def over_period(
@@ -694,7 +694,7 @@ def _narrowed(start: int, end: int) -> Any:
             years=(start, end),
             limited_by="exchange_rates",
         )
-        mat_result, filtered, _shown = definite_answer._narrowed_to_period(
+        mat_result, filtered, _shown = definite_answer.narrowed_to_period(
             state, mat_result, admission, period, requested=None
         )
         return mat_result, filtered
@@ -727,7 +727,7 @@ def test_a_latest_request_narrowed_to_a_range_keeps_the_reading_it_read(
     the reading it read. Where the range would have read the composite the latest year
     withheld, it says so, and no fault is logged."""
     sdmx = ragged(monkeypatch, years)
-    monkeypatch.setattr(definite_answer, "_over_conversion_period", _narrowed(2018, 2020))
+    monkeypatch.setattr(definite_answer, "partial_conversion_answer", _narrowed(2018, 2020))
     (parsed,) = SCENARIOS["H6"]().input.parts
     request = SCENARIOS["H6"]().model_copy(deep=True)
     request.input.parts[0] = parsed.model_copy(update={"time_text": "latest"})
@@ -814,7 +814,7 @@ def test_a_place_set_settling_on_its_members_reads_with_their_election(
     )
 
     async def read() -> Any:
-        return await phase_place_materialise._materialise_task(state)
+        return await phase_place_materialise.start_materialise_task(state)
 
     settled = asyncio.run(read())
 
@@ -949,11 +949,11 @@ def test_a_carve_out_flagging_a_reading_that_reads_total_oda_says_so(
 ) -> None:
     """Over every donor with bilateral destinations covering fewer years than the answer,
     the part reads total ODA. A carve-out refusal that flags that answer
-    (`phase_answer._assemble_carve_outs`), here no member holding data at the place, carries
+    (`phase_answer.assemble_carve_outs`), here no member holding data at the place, carries
     the decision's `bilateral_reading_unavailable` keyed to the flagged match, as a definite
     answer of it does."""
     years_short(monkeypatch)
-    carve_outs = phase_answer._assemble_carve_outs
+    carve_outs = phase_answer.assemble_carve_outs
 
     async def unavailable(state: Any, mat_result: Any, *args: Any, **kwargs: Any) -> Any:
         unheld = dataclasses.replace(mat_result, available_at_place=False)
@@ -962,8 +962,8 @@ def test_a_carve_out_flagging_a_reading_that_reads_total_oda_says_so(
     async def no_suggestion(*_args: object, **_kwargs: object) -> None:
         return None
 
-    monkeypatch.setattr(phase_answer, "_assemble_carve_outs", unavailable)
-    monkeypatch.setattr(phase_answer, "_nearest_real_for", no_suggestion)
+    monkeypatch.setattr(phase_answer, "assemble_carve_outs", unavailable)
+    monkeypatch.setattr(phase_answer, "nearest_real_for", no_suggestion)
 
     response = offline_resolve(
         SCENARIOS["H6"](), graph=graph_with_parties(), llm=ScriptedLLM(VARIABLE), sdmx=fake_sdmx()

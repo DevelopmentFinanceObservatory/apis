@@ -53,7 +53,7 @@ composite answer.
 
 An identity entry that posts `scope_entries` compiles them over its identity
 (`scope.build.build_part_scope`), resolves the identity they compile to, and includes the
-scope on its definite part (`_compiled_scope`, `_served_scope`); one that asks for its
+scope on its definite part (`compiled_scope`, `served_scope`); one that asks for its
 `whole` resolves and includes the whole's scope (`wholes.whole.derive_whole`). A composite identity, posted
 or compiled, resolves the identity its option was set on
 (`identity_edit.composite_table_identity`) with no observation preview, mints its Spec as
@@ -167,11 +167,11 @@ from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool
 from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
 from dfo_apis.search.resolve.parts.conjoin import assemble_region
-from dfo_apis.search.resolve.parts.enrichment import _launch_trailing_tasks, _stream_slot_options
+from dfo_apis.search.resolve.parts.enrichment import launch_trailing_tasks, stream_slot_options
 from dfo_apis.search.resolve.parts.sources.wire import keeps_origin, listed_sources
 from dfo_apis.search.resolve.places.wholes.whole import WholeRefusal, derive_whole, whole_error
 from dfo_apis.search.resolve.places.wholes.whole_totals import stating_wholes
-from dfo_apis.search.resolve.records.envelope import _terminal_events, now_ms
+from dfo_apis.search.resolve.records.envelope import now_ms, terminal_events
 from dfo_apis.search.resolve.records.events import DoneEvent, DoneTelemetry, Event, LateDepartures
 from dfo_apis.search.resolve.records.result import (
     RegionResult,
@@ -205,7 +205,7 @@ from dfo_apis.search.service.entry.dataset_entries import (
     resolve_parsed_entries,
     spec_resubmit_input_for_identity,
 )
-from dfo_apis.search.service.entry.multi import _stream_combined_regions
+from dfo_apis.search.service.entry.multi import stream_combined_regions
 from dfo_apis.search.service.entry.params import EntryParams
 from dfo_apis.search.service.entry.placeholder_replay import (
     CHOICE_REASONS,
@@ -273,7 +273,7 @@ def _served_entry(
     """`entry` with its identity and scope entries as a fresh search of the identity would
     serve them (`resubmit_request.served_posted_identity`), so a no-op resubmit of a fresh
     answer answers the same Spec, with the scope its scope entries compile to
-    (`_compiled_scope`), or its whole's where it asks for one, the identity it answers and
+    (`compiled_scope`), or its whole's where it asks for one, the identity it answers and
     the question record that identity keeps (`_part_origin`). Where it posts neither scope
     entries nor a whole, the scope its identity compiles to with no entry judges the stated
     entries that record holds (`_stated_entries`). No scope compiles a stated entry, so the
@@ -301,10 +301,10 @@ def _served_entry(
             origin=origin,
             carried=carried,
         )
-    scope = _compiled_scope(entry, index=index, coverage=coverage)
+    scope = compiled_scope(entry, index=index, coverage=coverage)
     origin, carried = _part_origin(posted, scope.compiled.identity)
     if stated := _stated_entries(origin, carried):
-        scope = _compiled_scope(entry, index=index, coverage=coverage, read=stated)
+        scope = compiled_scope(entry, index=index, coverage=coverage, read=stated)
     return _Served(
         entry=entry,
         scope=scope,
@@ -397,7 +397,7 @@ def _response_warnings(regions: list[RegionResult]) -> list[Warning]:
 
 
 def _entry_scope_facts(entry: ResubmitIdentityEntry, coverage: CoverageSnapshot) -> ScopeFacts:
-    """The facts `entry`'s scope is built over (`_compiled_scope`): the code index,
+    """The facts `entry`'s scope is built over (`compiled_scope`): the code index,
     `coverage`, and its operations, groups, dataset and excluded sources."""
     dataset = identity_dataset(entry.identity)
     # The comprehension widens the posted role keys to `str`, which `dict()` cannot.
@@ -416,7 +416,7 @@ def _entry_scope_facts(entry: ResubmitIdentityEntry, coverage: CoverageSnapshot)
     )
 
 
-def _compiled_scope(
+def compiled_scope(
     entry: ResubmitIdentityEntry,
     *,
     index: int,
@@ -453,7 +453,7 @@ def _as_composite(
     """`region`, whose Spec `resolve_spec_resubmit` minted as composite `identity`
     (`ResubmitIdentityPayload.composite`), including the closure that reads the composite's
     preview per component over `reads` (`composite_answer.CompositeRelaunch`), which
-    `_launch_trailing_tasks` launches once every promote has returned, or
+    `launch_trailing_tasks` launches once every promote has returned, or
     `composite_answer.settled_composite` reads inline. The slot-options, place-options and
     preview probes of the table identity it read are dropped, so none launches and no table
     option event streams under the composite's spec_id. The closure reads the composite's
@@ -502,7 +502,7 @@ def _with_withheld_reading(
     return dataclasses.replace(region, warnings=(*region.warnings, warning))
 
 
-def _served_scope(
+def served_scope(
     scope: PartScope | None, region: RegionResult, *, stated: PartScope | None = None
 ) -> PartScope | None:
     """`scope`, for a region answering a Spec; None when it answers none. A part posting no
@@ -736,7 +736,7 @@ def _with_confirmed_sets(
     return inp.model_copy(update={"entries": entries}), degraded
 
 
-def _placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionResult:
+def placeholder_region(entry: ResubmitPlaceholderEntry, index: int) -> RegionResult:
     """Build a no-data or unsupported region from the entry's warnings and restatement.
     Build this without graph or LLM calls, leaving entity refs unread (`RegionResult.refs_unread`)."""
     warnings = tuple(entry.warnings)
@@ -980,7 +980,7 @@ async def handle(
             variable_text=entry.variable_text,
             earliest_index=index,
             separate=entry.separate,
-            scope_choices=_served_scope(scope, region, stated=served.stated),
+            scope_choices=served_scope(scope, region, stated=served.stated),
             excluded_sources=frozenset(entry.excluded_sources),
             posted_identity=True,
         )
@@ -1006,7 +1006,7 @@ async def handle(
             return refused
         if composite:
             # Streamed, its closure launches with the other trailing tasks
-            # (`_launch_trailing_tasks`).
+            # (`launch_trailing_tasks`).
             return await settled_composite(
                 answered,
                 stream=params.stream_observations,
@@ -1157,7 +1157,7 @@ async def handle(
     regions: list[RegionResult] = []
     for i, entry in enumerate(inp.entries):
         if isinstance(entry, ResubmitPlaceholderEntry):
-            region = replayed.regions.get(i) or choices.get(i) or _placeholder_region(entry, i)
+            region = replayed.regions.get(i) or choices.get(i) or placeholder_region(entry, i)
             if i in replayed.lost:
                 # A stub that stands on a failed read is not what a later read may give.
                 region = dataclasses.replace(region, degraded=True)
@@ -1176,7 +1176,7 @@ async def handle(
 
     # Resubmit closures create tasks on the event loop. Placeholders have none.
     regions = [
-        _launch_trailing_tasks(
+        launch_trailing_tasks(
             region,
             launch_slot_options=params.stream_option_coverage,
             launch_observations=params.stream_observations,
@@ -1219,7 +1219,7 @@ async def handle(
         if not params.stream_option_coverage and not params.stream_observations:
             for ev in response_sentence_events(response):
                 yield ev
-            for ev in _terminal_events(
+            for ev in terminal_events(
                 response, start_ms=start_ms, degraded_leg=degraded_leg, llm_usage=total_usage
             ):
                 yield ev
@@ -1229,7 +1229,7 @@ async def handle(
         slot_options_warnings: list[Warning] = []
         late_departures: list[LateDepartures] = []
         async with aclosing(
-            _stream_slot_options(
+            stream_slot_options(
                 [region],
                 deadline=trailing_deadline,
                 warnings_out=slot_options_warnings,
@@ -1255,7 +1255,7 @@ async def handle(
         return
 
     async with aclosing(
-        _stream_combined_regions(
+        stream_combined_regions(
             regions,
             initial_llm_usage=None,
             query="",

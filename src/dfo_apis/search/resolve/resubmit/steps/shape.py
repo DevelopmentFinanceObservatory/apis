@@ -25,13 +25,13 @@ from dfo_apis.search.families.values.walked_members import (
 )
 from dfo_apis.search.resolve.facets.arcs import declared_props_from_arcs
 from dfo_apis.search.resolve.grounding.ground import (
-    _shape_with_taxonomy,
     membership_unverified_warning,
+    shape_with_taxonomy,
 )
 from dfo_apis.search.resolve.records.envelope import now_ms
 from dfo_apis.search.resolve.records.result import RegionResult
-from dfo_apis.search.resolve.resubmit.steps.results import _no_data_region, _scope_too_broad_region
-from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
+from dfo_apis.search.resolve.resubmit.steps.results import no_data_region, scope_too_broad_region
+from dfo_apis.search.resolve.resubmit.steps.state import PromoteState
 from dfo_apis.search.retrieval.graph_reads.derive import (
     index_shape_label,
     member_group_class,
@@ -53,7 +53,7 @@ from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 logger = logging.getLogger(__name__)
 
 
-def _confirm_axes_against_family(
+def confirm_axes_against_family(
     axes: Sequence[str],
     arcs_by_dcid: Mapping[str, dict[str, tuple[str, ...]] | None],
     *,
@@ -97,17 +97,17 @@ def _confirm_axes_against_family(
     return confirmed
 
 
-def _reads_slot_taxonomy(shape: ShapeDraft) -> bool:
+def reads_slot_taxonomy(shape: ShapeDraft) -> bool:
     """Whether grounding builds `shape`'s slot options from its slot taxonomy. A shape the
     code index includes (`slot_taxonomy_index_sourced`) takes level-scoped index menus
     instead, so nothing reads its taxonomy."""
     return not shape.slot_taxonomy_index_sourced
 
 
-def _family_axis_sample(state: _PromoteState, axes: Sequence[str]) -> dict[str, list[str]]:
+def family_axis_sample(state: PromoteState, axes: Sequence[str]) -> dict[str, list[str]]:
     """Sample the values of `axes` across the shape's five-tuple family with one
     `node_subjects` and one `node_arcs_many` read, returning the confirmed non-empty ones
-    (`_confirm_axes_against_family`). The batch read follows `nextToken` and EngineGraphClient's
+    (`confirm_axes_against_family`). The batch read follows `nextToken` and EngineGraphClient's
     batch read does not. A failed read fails the request, so it waits up to the request
     deadline. A missing materialise client raises `EngineInfraError`."""
     if state.materialise_graph is None:
@@ -146,7 +146,7 @@ def _family_axis_sample(state: _PromoteState, axes: Sequence[str]) -> dict[str, 
             *axes,
         ),
     )
-    confirmed = _confirm_axes_against_family(
+    confirmed = confirm_axes_against_family(
         axes,
         family_arcs,
         ft=state.ft,
@@ -155,14 +155,14 @@ def _family_axis_sample(state: _PromoteState, axes: Sequence[str]) -> dict[str, 
     return {prop: values for prop, values in confirmed.items() if values}
 
 
-def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
+def _phase_build_shape(state: PromoteState) -> RegionResult | None:
     """Rebuild the ShapeDraft from resolved members' arcs.
 
     Fold constraints across resolved statistical variables, limited to posted slot properties. Preserve
     every posted key. Axes outside resolved declarations stay unbound. Build the shape with
     observed-union taxonomy. For a shape whose slot taxonomy grounding reads, one the code
-    index does not include (`_reads_slot_taxonomy`), those axes receive the values a family
-    sample confirms (`_family_axis_sample`). The sample is skipped when `measuredProperty` is
+    index does not include (`reads_slot_taxonomy`), those axes receive the values a family
+    sample confirms (`family_axis_sample`). The sample is skipped when `measuredProperty` is
     absent. Role sets the election cannot order return `no_data(role_signature_incompatible)`.
     The shape has the family the mint resolves (`elected_role_class_shape`), whose arcs join `resolved_arcs`. A family
     the mint's walk does not settle stays as elected, under a warning."""
@@ -256,14 +256,14 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
         try:
             roles = group_roles(sv_arc_facts)
         except RoleSignatureError:
-            return _no_data_region(
+            return no_data_region(
                 state.variable_text, "role_signature_incompatible", warnings=tuple(warnings)
             )
 
         # Label a shape as derive does: an index shape by its family's rows, any other by
         # its family (`walked_family_label`), the representative's name first among the
         # resolved members', with the standard label as fallback. The shape id includes
-        # identity. `_shape_with_taxonomy` supplies slot options.
+        # identity. `shape_with_taxonomy` supplies slot options.
         pop_type = state.ft.pop_type_dcid
         if state.index_family is not None:
             shape_label = index_shape_label(
@@ -281,7 +281,7 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
                 or STANDARD_SHAPE_LABEL
             )
 
-        state.shape_draft = _shape_with_taxonomy(
+        state.shape_draft = shape_with_taxonomy(
             shape_draft_from(
                 shape_id=state.regenerated_shape_id,
                 label=shape_label,
@@ -310,8 +310,8 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
         # Grounding reads slot taxonomy only for a shape the code index does not include, so
         # only such a shape pays for the family sample of its unconfirmed axes.
         axis_taxonomy_additions: dict[str, list[str]] = {}
-        if unconfirmed_axes and state.ft.meas_prop_dcid and _reads_slot_taxonomy(state.shape_draft):
-            axis_taxonomy_additions = _family_axis_sample(state, unconfirmed_axes)
+        if unconfirmed_axes and state.ft.meas_prop_dcid and reads_slot_taxonomy(state.shape_draft):
+            axis_taxonomy_additions = family_axis_sample(state, unconfirmed_axes)
 
         # The mint serves the antichain-minimal members of the family its walk resolves, so
         # the shape has that family.
@@ -324,15 +324,15 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
                 deadline=state.deadline,
             )
         except RoleSignatureError:
-            return _no_data_region(
+            return no_data_region(
                 state.variable_text, "role_signature_incompatible", warnings=tuple(warnings)
             )
         except FamilyNotResolvableError:
-            return _no_data_region(
+            return no_data_region(
                 state.variable_text, "variable_not_resolved", warnings=tuple(warnings)
             )
         except MembershipTooBroadError as exc:
-            return _scope_too_broad_region(
+            return scope_too_broad_region(
                 state.variable_text, state.inp.identity, str(exc), warnings=tuple(warnings)
             )
         if not served.authority.settled:

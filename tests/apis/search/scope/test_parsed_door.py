@@ -103,7 +103,7 @@ def _write_records(
     first entry on it for `sector_concept` when it names the held option, and, with
     `basis`, the measure basis as a binder applying precedence would: the first entry on
     the axis, else net by default. Returns the states the binders saw."""
-    assemble = phase_answer._assemble_definite_answer
+    assemble = phase_answer.assemble_definite_answer
     seen: list[ScopeState] = []
 
     async def recording(state, *args):
@@ -140,7 +140,7 @@ def _write_records(
             )
         return await assemble(state, *args)
 
-    monkeypatch.setattr(phase_answer, "_assemble_definite_answer", recording)
+    monkeypatch.setattr(phase_answer, "assemble_definite_answer", recording)
     return seen
 
 

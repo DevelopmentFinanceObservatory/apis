@@ -19,8 +19,8 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.resolve.options.population import OptionsPopulation, options_population
 from dfo_apis.search.resolve.options.resolve import (
-    _check_entity_role_admission,
-    _declared_axis_roles,
+    check_entity_role_admission,
+    declared_axis_roles,
     resolve_options_target,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -64,13 +64,13 @@ class TestDeclaredAxisRolesCatchesSameAxisCollision:
     def test_declared_axis_roles_refuses_role_signature_incompatible(self):
         """A provider/creditor axis collision becomes a typed input error."""
         with pytest.raises(EngineInputError) as exc_info:
-            _declared_axis_roles(_population(("provider", "creditor")))
+            declared_axis_roles(_population(("provider", "creditor")))
         assert exc_info.value.code == "role_signature_incompatible"
         assert exc_info.value.status == 422
         assert exc_info.value.pointer == "/for/role"
 
     def test_non_colliding_roles_resolve_cleanly(self):
-        result = _declared_axis_roles(_population(("financingProvider", "financingRecipient")))
+        result = declared_axis_roles(_population(("financingProvider", "financingRecipient")))
         assert result == {"origin": "financingProvider", "destination": "financingRecipient"}
 
 
@@ -265,13 +265,13 @@ def _population_for_admission(declared_roles: tuple[str, ...]) -> OptionsPopulat
 
 class TestCheckEntityRoleAdmission:
     def test_no_entities_bound_is_a_no_op_for_either_shape(self):
-        _check_entity_role_admission(
+        check_entity_role_admission(
             BaseIdentity(
                 shape=_NON_INDEX_SHAPE, slots=[], entities={}, requested_window=IdentityWindowAll()
             ),
             {},
         )
-        _check_entity_role_admission(
+        check_entity_role_admission(
             BaseIdentity(
                 shape=_NON_INDEX_SHAPE, slots=[], entities={}, requested_window=IdentityWindowAll()
             ),
@@ -286,7 +286,7 @@ class TestCheckEntityRoleAdmission:
             requested_window=IdentityWindowAll(),
         )
         with pytest.raises(EngineInputError) as exc_info:
-            _check_entity_role_admission(identity, {})
+            check_entity_role_admission(identity, {})
         assert exc_info.value.code == "role_incompatible"
         assert exc_info.value.status == 422
         assert exc_info.value.pointer == "/identity/entities/destination"
@@ -299,7 +299,7 @@ class TestCheckEntityRoleAdmission:
             requested_window=IdentityWindowAll(),
         )
         with pytest.raises(EngineInputError) as exc_info:
-            _check_entity_role_admission(
+            check_entity_role_admission(
                 identity, {"origin": "financingProvider", "destination": "financingRecipient"}
             )
         assert exc_info.value.code == "role_incompatible"
@@ -315,7 +315,7 @@ class TestCheckEntityRoleAdmission:
             requested_window=IdentityWindowAll(),
         )
         with pytest.raises(EngineInputError) as exc_info:
-            _check_entity_role_admission(identity, {"destination": "financingRecipient"})
+            check_entity_role_admission(identity, {"destination": "financingRecipient"})
         assert exc_info.value.code == "role_incompatible"
         assert exc_info.value.status == 422
         assert exc_info.value.pointer == "/identity/entities/origin"

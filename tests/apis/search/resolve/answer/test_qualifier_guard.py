@@ -1,4 +1,4 @@
-"""Test `_resolve_query_qualifiers` through `settle_shape`.
+"""Test `resolve_query_qualifiers` through `settle_shape`.
 
 Cases use the fixture code and measure indexes for real CRS terms, with
 synthetic shapes that prevent measure-family election from changing bindings.
@@ -32,28 +32,28 @@ from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.reading.matches.quantity import NamedDenominator
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.role_text import DoorRole
-from dfo_apis.search.resolve.answer.phase_answer import _assemble_carve_outs
+from dfo_apis.search.resolve.answer.phase_answer import assemble_carve_outs
 from dfo_apis.search.resolve.election.phase_election import (
-    _install,
-    _install_repaired,
-    _settle_repair,
+    install,
+    install_repaired,
     judge_coverage,
+    settle_repair,
     settle_shape,
 )
 from dfo_apis.search.resolve.election.rank_bind.menus import (
-    _unread_runs,
     served_member_names,
+    unread_runs,
     value_requirements,
 )
 from dfo_apis.search.resolve.election.rank_bind.qualifier_admission import (
-    _qualifier_disposition,
+    qualifier_disposition,
 )
 from dfo_apis.search.resolve.election.rank_bind.query_records import (
-    _coverage_reading,
-    _nominated_words,
-    _resolve_query_qualifiers,
-    _unrated_words,
+    coverage_reading,
     judge_value_requirements,
+    nominated_words,
+    resolve_query_qualifiers,
+    unrated_words,
 )
 from dfo_apis.search.resolve.election.requirements import (
     Judgement,
@@ -76,13 +76,13 @@ from dfo_apis.search.resolve.grounding.state_records import (
     qualifier_dropped_warning,
     unapplied_departure,
 )
-from dfo_apis.search.resolve.parts.conjoin import _build_part
+from dfo_apis.search.resolve.parts.conjoin import build_part
 from dfo_apis.search.resolve.places.place_roles import placed_roles
 from dfo_apis.search.resolve.resubmit.steps.unrealisable import (
-    _unapplied,
-    _unnamed_departure,
-    _value_requirements,
+    unapplied,
     unbind_unrealisable,
+    unnamed_departure,
+    value_code_requirements,
 )
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
@@ -220,11 +220,11 @@ def run(state: ResolveState) -> list[ResolvedQualifier]:
     async def run() -> None:
         if state.capped_shapes:
             settled = settle_shape(state, state.shape_draft, state.bind_result.bindings, places)
-            refused = _install(state, settled)
+            refused = install(state, settled)
         else:
             # An elected shape off the menu has no seat to install a vetted reading on:
             # the repair stage settles the drafts as given.
-            repair = _settle_repair(
+            repair = settle_repair(
                 state,
                 state.shape_draft,
                 state.bind_result.bindings,
@@ -233,7 +233,7 @@ def run(state: ResolveState) -> list[ResolvedQualifier]:
                 menu_choices=state.menu_choices,
                 engine_authored_properties=state.measure_elected_properties,
             )
-            refused = _install_repaired(state, repair)
+            refused = install_repaired(state, repair)
         assert refused is None, "expected the settled bindings to install"
         await judge_coverage(state)
 
@@ -463,7 +463,7 @@ def test_an_uncovered_word_beside_a_code_is_a_record(search_settings, variable, 
     state = qualifier_state(
         variable=variable, shape_draft=shape, bindings=[], unplaced=[], entities=_ENTITIES
     )
-    uncovered = [q for q in _resolve_query_qualifiers(state) if q.evidence == "uncovered"]
+    uncovered = [q for q in resolve_query_qualifiers(state) if q.evidence == "uncovered"]
     assert [(q.text, [ref.ref for ref in q.named]) for q in uncovered] == records
     assert all(q.disposition == "unbound" for q in uncovered)
     assert [variable[q.start : q.end] for q in uncovered if q.start is not None] == [
@@ -778,7 +778,7 @@ def test_each_word_of_the_variable_is_read_or_unread(
     if base_words is not None:
         state.named_denominator = NamedDenominator(ref=None, base_words=base_words)
 
-    assert list(_coverage_reading(state, []).verdicts) == verdicts
+    assert list(coverage_reading(state, []).verdicts) == verdicts
 
 
 @pytest.mark.parametrize(
@@ -830,7 +830,7 @@ def test_a_word_naming_a_resolved_entity_by_part_of_its_name_reads_as_the_entity
         {"Senegal": "country/SEN", **({donor: "Donor"} if resolved else {})}
     )
 
-    verdicts = dict(_coverage_reading(state, []).verdicts)
+    verdicts = dict(coverage_reading(state, []).verdicts)
 
     assert verdicts[word] == verdict
     assert verdicts["Senegal"] == "entity"
@@ -973,9 +973,9 @@ def test_a_word_beside_no_code_is_unread_only_when_rated_below_the_bar(
     state = qualifier_state(variable=variable, shape_draft=shape, bindings=[], unplaced=[])
     state.stated_word_ratings = ratings
 
-    reading = _coverage_reading(state, [])
+    reading = coverage_reading(state, [])
     assert list(reading.verdicts) == verdicts
-    uncovered = [q for q in _resolve_query_qualifiers(state) if q.evidence == "uncovered"]
+    uncovered = [q for q in resolve_query_qualifiers(state) if q.evidence == "uncovered"]
     assert [(q.text, q.disposition) for q in uncovered] == [
         (text, "no_vocabulary") for text in records
     ]
@@ -1129,7 +1129,7 @@ def test_a_word_naming_a_measure_value_the_answer_lacks_refuses_whatever_its_rat
     materialised = Materialised(
         sv_dcids=["psi_member"], has_data=True, coverage=CoverageBare(has_data=True)
     )
-    result = asyncio.run(_assemble_carve_outs(state, materialised, spec, decision=None))
+    result = asyncio.run(assemble_carve_outs(state, materialised, spec, decision=None))
 
     terms = result.unbound_qualifiers if result is not None else ()
     assert (result is not None and result.no_data_reason == "qualifier_not_bound") == bool(refused)
@@ -1157,7 +1157,7 @@ def test_jev_rates_the_nominated_words_in_the_bind_and_the_rule_reads_its_rating
     request = BindRequest(
         variable=state.variable,
         shapes=state.capped_shapes,
-        nominated_words=[_nominated_words(state, shape) for shape in state.capped_shapes],
+        nominated_words=[nominated_words(state, shape) for shape in state.capped_shapes],
         query_text=None,
         apply_policies=keep_the_pick,
     )
@@ -1244,10 +1244,10 @@ def test_every_word_left_unrated_after_the_bind_was_nominated_before_it(
     total, bound, scored, served, unrated
 ):
     """The words the coverage rule leaves unrated on the elected shape over its bindings
-    (`_unrated_words`) are among those nominated for that shape before the bind
-    (`_nominated_words`), so a binder that rates the nominated words in the bind holds a
+    (`unrated_words`) are among those nominated for that shape before the bind
+    (`nominated_words`), so a binder that rates the nominated words in the bind holds a
     rating for each word it is later asked about. Only the names of the members the read
-    `served` read words (`_member_measure_words`)."""
+    `served` read words (`member_measure_words`)."""
     members = [{"gender": "Female"}, {"gender": "Male"}]
     names = ["Female refugee population", "Male population of camps"]
     shape = _value_shape(
@@ -1271,13 +1271,13 @@ def test_every_word_left_unrated_after_the_bind_was_nominated_before_it(
         unplaced=[],
         entities=(),
     )
-    nominated = _nominated_words(state, state.shape_draft)
+    nominated = nominated_words(state, state.shape_draft)
     state.bindings = state.bind_result.bindings
     if served:
         state.mat_result = served_read(*served)
 
     assert nominated == ("female", "refugee", "camps")
-    assert _unrated_words(state) == unrated
+    assert unrated_words(state) == unrated
     assert set(unrated) <= set(nominated)
 
 
@@ -1333,11 +1333,11 @@ def test_a_held_total_recall_did_not_find_reads_its_name(bind_catalogue, kind):
         unplaced=[],
         entities=(),
     )
-    nominated = _nominated_words(state, state.shape_draft)
+    nominated = nominated_words(state, state.shape_draft)
     state.bindings = state.bind_result.bindings
 
     assert nominated == ("female",)
-    assert _unrated_words(state) == ("female",)
+    assert unrated_words(state) == ("female",)
 
 
 def test_a_served_member_with_no_name_clears_no_word_the_named_ones_alone_hold():
@@ -1377,7 +1377,7 @@ def test_a_served_member_with_no_name_clears_no_word_the_named_ones_alone_hold()
         "gdp_0": "Nominal gross domestic product",
         "gdp_2": None,
     }
-    assert _unrated_words(state) == ("gdp",)
+    assert unrated_words(state) == ("gdp",)
 
 
 def served_read(*dcids: str) -> Materialised:
@@ -1480,7 +1480,7 @@ def test_a_word_a_table_states_of_country_recipients_is_read_beside_one(
     state = _naming_kenya_as_recipient(
         qualifier_state(variable=variable, shape_draft=shape, bindings=[], unplaced=[]), recipient
     )
-    uncovered = [q for q in _resolve_query_qualifiers(state) if q.evidence == "uncovered"]
+    uncovered = [q for q in resolve_query_qualifiers(state) if q.evidence == "uncovered"]
     assert [(q.text, [ref.ref for ref in q.named]) for q in uncovered] == records
 
 
@@ -1652,7 +1652,7 @@ def test_neighbour_traversal_keeps_connective_and_punctuation_boundaries(variabl
     start = variable.index("ODA")
     tokens = tokenize(variable)
     code_span = QualifierSpan(matched_text="ODA", start=start, end=start + 3, rows=(row,))
-    reading = _unread_runs(
+    reading = unread_runs(
         variable,
         tokens,
         [code_span],
@@ -1694,7 +1694,7 @@ def test_an_ancestor_binds_a_code_only_through_a_union_that_selected_both(union,
     """Sexually transmitted disease control (13040) lies under 130. A binding of 130 binds
     a 13040 record only when the union that record joined selected 130 too."""
     assert (
-        _qualifier_disposition(
+        qualifier_disposition(
             [("crsPurpose", "CRSPurposeCode13040")],
             {"crsPurpose": ["CRSPurposeCode130"]},
             get_index(),
@@ -1730,7 +1730,7 @@ def test_unplaced_measure_noun_guard_fails_without_the_overlap_rule():
     # against, so "ODA" survives into the unplaced/no_vocabulary branch
     # exactly as it would with rule 4 never written.
     state.variable_spans_by_vocabulary = {}
-    qualifiers = _resolve_query_qualifiers(state)
+    qualifiers = resolve_query_qualifiers(state)
     by_text = {q.text: q for q in qualifiers}
     assert by_text["ODA"].disposition == "no_vocabulary"
     assert _has_miss(qualifiers)
@@ -1775,7 +1775,7 @@ def test_unplaced_per_person_rate_base_on_a_per_person_shape_is_not_refused(vari
         ],
         unplaced=[phrase],
     )
-    assert _resolve_query_qualifiers(state) == []
+    assert resolve_query_qualifiers(state) == []
 
 
 def test_unplaced_per_person_rate_base_on_a_person_count_denominator_is_not_refused():
@@ -1790,7 +1790,7 @@ def test_unplaced_per_person_rate_base_on_a_person_count_denominator_is_not_refu
         unplaced=["per 100 people"],
     )
     state.denominator_kinds = {"Count_Person_15OrMoreYears": "person"}
-    assert _resolve_query_qualifiers(state) == []
+    assert resolve_query_qualifiers(state) == []
 
 
 def test_unplaced_per_person_rate_base_without_a_per_person_denominator_is_refused():
@@ -1802,7 +1802,7 @@ def test_unplaced_per_person_rate_base_without_a_per_person_denominator_is_refus
         ],
         unplaced=["per 100 people"],
     )
-    qualifiers = _resolve_query_qualifiers(state)
+    qualifiers = resolve_query_qualifiers(state)
     assert [(q.text, q.disposition) for q in qualifiers] == [("per 100 people", "no_vocabulary")]
 
 
@@ -1815,7 +1815,7 @@ def test_unplaced_narrowing_phrase_on_a_per_person_shape_is_refused():
         ],
         unplaced=["prepaid", "per 100 people"],
     )
-    qualifiers = _resolve_query_qualifiers(state)
+    qualifiers = resolve_query_qualifiers(state)
     assert [(q.text, q.disposition) for q in qualifiers] == [("prepaid", "no_vocabulary")]
 
 
@@ -1878,7 +1878,7 @@ def test_unplaced_slot_noun(variable, slots, phrase, refused):
         ],
         unplaced=[phrase],
     )
-    qualifiers = _resolve_query_qualifiers(state)
+    qualifiers = resolve_query_qualifiers(state)
     assert [(q.text, q.disposition) for q in qualifiers if q.text != "ODA"] == refused
 
 
@@ -1947,7 +1947,7 @@ def test_unplaced_dataset_label_words(datasets, named, phrase, refused):
         bindings=[_binding("crsTypeOfFlow", kind="value", value_dcids=["CRSTypeOfFlow10"])],
         unplaced=[phrase],
     )
-    qualifiers = _resolve_query_qualifiers(state)
+    qualifiers = resolve_query_qualifiers(state)
     assert [(q.text, q.disposition) for q in qualifiers if q.text != "ODA"] == refused
 
 
@@ -1980,7 +1980,7 @@ def test_an_unplaced_word_the_answering_dataset_states_is_placed(shape, phrase, 
         bindings=[_binding("crsTypeOfFlow", kind="value", value_dcids=["CRSTypeOfFlow10"])],
         unplaced=[phrase],
     )
-    qualifiers = _resolve_query_qualifiers(state)
+    qualifiers = resolve_query_qualifiers(state)
     assert [(q.text, q.disposition) for q in qualifiers if q.text != "ODA"] == refused
 
 
@@ -2296,7 +2296,7 @@ def test_qualifier_not_bound_wire_no_data_assembles_with_gate_less_flagged_match
         gate=None,
         unbound_qualifiers=tuple(qualifiers),
     )
-    part = _build_part(
+    part = build_part(
         region,
         representative=region,
         folded=False,
@@ -2744,7 +2744,7 @@ def _value_refusal(
     state.entity_roles = entity_roles
     state.capped_shapes = [*menu, elected]
     state.stated_word_ratings = ratings or {}
-    record_reading(state, _resolve_query_qualifiers(state))
+    record_reading(state, resolve_query_qualifiers(state))
     state.requirements = (*state.requirements, *value_requirements(state, state.query_qualifiers))
     missed = refusal_terms(state, state.shape_draft, state.bindings)
     return [(q.text, q.disposition, q.slot) for q in missed]
@@ -2777,7 +2777,7 @@ def test_a_value_held_on_two_slots_is_named_on_the_first_property(search_setting
     )
     state.bindings = state.bind_result.bindings
     state.capped_shapes = [_VALUE_INFANT_TWO_SLOTS]
-    record_reading(state, _resolve_query_qualifiers(state))
+    record_reading(state, resolve_query_qualifiers(state))
     state.requirements = (*state.requirements, *value_requirements(state, state.query_qualifiers))
 
     refused = list(refusal_terms(state, _VALUE_INFANT_TWO_SLOTS, state.bindings))
@@ -2939,7 +2939,7 @@ def test_a_candidate_set_departs_an_unmet_value_once(search_settings, unbound):
     )
     state.bindings = state.bind_result.bindings
     state.capped_shapes = [_VALUE_FEMALE_SIBLING, _VALUE_LITERACY]
-    record_reading(state, _resolve_query_qualifiers(state))
+    record_reading(state, resolve_query_qualifiers(state))
     state.requirements = (
         *state.requirements,
         *value_requirements(state, state.query_qualifiers),
@@ -2960,7 +2960,7 @@ def test_a_candidate_set_departs_an_unmet_value_once(search_settings, unbound):
 
 
 def _oda_record(code: str, label: str) -> ResolvedQualifier:
-    """A coverage record of "ODA" in "maternal ODA" naming `code` (`_uncovered_record`)."""
+    """A coverage record of "ODA" in "maternal ODA" naming `code` (`uncovered_record`)."""
     return ResolvedQualifier(
         text="ODA",
         named=[GraphRef(ref=code, label=label)],
@@ -3037,7 +3037,7 @@ def test_a_phrase_a_value_and_unbinding_both_require_is_judged_once(
     )
     state.bindings = state.bind_result.bindings
     state.capped_shapes = [_VALUE_FEMALE_SIBLING, _VALUE_LITERACY_BY_GENDER]
-    record_reading(state, _resolve_query_qualifiers(state))
+    record_reading(state, resolve_query_qualifiers(state))
     state.requirements = (
         *state.requirements,
         *value_requirements(state, state.query_qualifiers),
@@ -3210,7 +3210,7 @@ def test_a_phrase_sharing_a_departure_departs_once(
         _VALUE_LITERACY,
         _VALUE_YOUTH_LITERACY,
     ]
-    record_reading(state, _resolve_query_qualifiers(state))
+    record_reading(state, resolve_query_qualifiers(state))
     state.requirements = (*state.requirements, *value_requirements(state, state.query_qualifiers))
     state.bindings = [*state.bindings, _binding("gender", kind="value", value_dcids=values)]
     unbind_unrealisable(
@@ -3360,7 +3360,7 @@ def _invariant_ledger(
             named=(),
             departure=shared if key == "shared" else None,
             origin="unbinding",
-            generic=_unnamed_departure("gender", "gender"),
+            generic=unnamed_departure("gender", "gender"),
         )
         codes.append((requirement, code))
     return [*values, *codes]
@@ -3478,14 +3478,14 @@ def test_a_joined_departure_of_many_values_departs_once_or_alone(met):
     answer leaving every value unmet departs it once; one meeting the first departs each
     other value alone."""
     labels = {f"V{i}": f"Value {i}" for i in range(24)}
-    joined = _unapplied(" and ".join(labels.values()), "prop")
+    joined = unapplied(" and ".join(labels.values()), "prop")
     requirements = tuple(
-        _value_requirements(
+        value_code_requirements(
             "prop",
             list(labels),
             labels,
             joined,
-            unnamed=_unnamed_departure("prop", "prop"),
+            unnamed=unnamed_departure("prop", "prop"),
             named_only=True,
         )
     )

@@ -67,14 +67,14 @@ from dfo_apis.search.resolve.election.admissibility import (
 from dfo_apis.search.resolve.election.alternate_guard import (
     AlternateJudge,
     QueryPins,
-    _registry_twins,
     inadmissible_alternates,
     inadmissible_reason,
     offered_alternates,
     query_pins,
+    registry_twins,
     twin_alternates,
 )
-from dfo_apis.search.resolve.election.rank_bind.quantity_reads import _named_measure_nouns
+from dfo_apis.search.resolve.election.rank_bind.quantity_reads import named_measure_nouns
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.readings.qualifier_readings import shape_carries_measure_match
@@ -1843,10 +1843,10 @@ def test_the_imf_series_is_a_twin_of_the_elected_gdp_reading():
     )
 
     assert inadmissible_reason(gdp, _NOMINAL_GDP_WITH_SECTORS, _IMF_GDP) is None
-    assert _registry_twins(
+    assert registry_twins(
         AlternateJudge(gdp, _NOMINAL_GDP_WITH_SECTORS).served_dcids, _IMF_GDP
     ).keys() == {IMF_GDP_SV}
-    assert not _registry_twins(
+    assert not registry_twins(
         AlternateJudge(agriculture, _NOMINAL_GDP_WITH_SECTORS).served_dcids, _IMF_GDP
     )
 
@@ -2915,7 +2915,7 @@ def test_a_named_measure_noun_refuses_a_shape_every_member_of_which_measures_ano
         "external health expenditure as a share of GDP", places={"Malawi": ("country/MWI", ())}
     )
     state.named_denominator = NamedDenominator(ref=None, base_words="GDP")
-    spans = _named_measure_nouns(state, declared_measures_named(state.variable))
+    spans = named_measure_nouns(state, declared_measures_named(state.variable))
     assert [[noun.label for noun in span.alternatives] for span in spans] == [
         ["health expenditure"]
     ]
@@ -2946,7 +2946,7 @@ def test_the_longest_declared_name_wins_its_words(variable, named):
     its `also_called` name, since no declared name covers the longer phrase. One name
     stands for every noun that shares it, so "GDP" is one name of WEO's and WDI's GDP, and
     of WEO's GDP at purchasing power parity where the variable names that price basis too."""
-    spans = _named_measure_nouns(_part(variable), declared_measures_named(variable))
+    spans = named_measure_nouns(_part(variable), declared_measures_named(variable))
     assert [[noun.label for noun in span.alternatives] for span in spans] == named
 
 
@@ -2999,7 +2999,7 @@ def test_a_name_refuses_only_a_shape_that_contradicts_every_noun_sharing_it(
         state,
         [Interpretation(shape=shape)],
         {},
-        _named_measure_nouns(state, declared_measures_named(state.variable)),
+        named_measure_nouns(state, declared_measures_named(state.variable)),
     )
 
     assert (judged.reason, judged.pinned_failure) == (reason, None)
@@ -3065,7 +3065,7 @@ def test_a_noun_the_denominator_carries_names_the_base(variable, members, reason
     expenditure"."""
     state = _part(variable)
     state.denominator_reads = {_ADM_GDP_NOMINAL: _ADM_GDP_READ}
-    spans = _named_measure_nouns(state, declared_measures_named(state.variable))
+    spans = named_measure_nouns(state, declared_measures_named(state.variable))
     assert "GDP" in {noun.label for span in spans for noun in span.alternatives}
     shape = _with_slot(
         _gdp(None, _ADM_GDP_NOMINAL, label="share of GDP"), "activitySource", members

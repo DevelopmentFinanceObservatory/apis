@@ -118,7 +118,7 @@ def test_handle_close_finishes_combiner_cleanup_before_aclose_returns():
         patch("dfo_apis.search.service.entry.raw_text.extract", _fake_extract),
         patch("dfo_apis.search.service.fanout.resolve_variable", _fake_resolve_variable),
         patch(
-            "dfo_apis.search.service.entry.raw_text._stream_combined_regions",
+            "dfo_apis.search.service.entry.raw_text.stream_combined_regions",
             fake_combined_regions(log),
         ),
     ):

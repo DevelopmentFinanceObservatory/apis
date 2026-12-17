@@ -111,7 +111,7 @@ def reading_for_shape(readings: QualifierReadings, shape: ShapeDraft) -> Qualifi
     """The one reading `shape` includes, or `None` when it includes both or neither.
 
     The code reading is included when the shape declares its code system as a constraint
-    property, the test `_admit_qualifier_matches_against_elected_shape` applies to an
+    property, the test `admit_qualifier_matches_against_elected_shape` applies to an
     ordinary match, among them a slot a breakdown decision left out
     (`ShapeDraft.omitted_slots`). The measure reading is included per
     `shape_carries_measure_match`.
@@ -140,7 +140,7 @@ def match_query_readings(
 ) -> tuple[tuple[QualifierReadings, ...], frozenset[str]]:
     """Collect two-reading spans from `variable`, `query_text` and each dropped phrase.
 
-    Sources are matched separately, as `_match_query_qualifiers` matches them. The second
+    Sources are matched separately, as `match_query_qualifiers` matches them. The second
     value has the normalised phrases of `variable` and `query_text` readings, and the
     raw-text path owns dropped phrases. A reading of `query_text` naming only some of the
     words of one of `places`, the part's place names, or all of the words of one of

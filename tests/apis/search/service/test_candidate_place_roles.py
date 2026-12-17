@@ -68,10 +68,10 @@ from dfo_apis.search.resolve.answer.candidates.build import (
     options as candidate_options,
 )
 from dfo_apis.search.resolve.answer.candidates.place_bindings import _phase_place_bindings
-from dfo_apis.search.resolve.election.phase_intake import _party_word_sets
+from dfo_apis.search.resolve.election.phase_intake import party_word_sets
 from dfo_apis.search.resolve.election.rank_bind import quantity_reads
 from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
-    _dataset_stated_words,
+    dataset_stated_words,
     with_party_reading,
 )
 from dfo_apis.search.resolve.grounding import (
@@ -699,7 +699,7 @@ def _population_arcs(population: str, roles: tuple[str, ...] = ()) -> dict:
 
 
 def _admissions(monkeypatch) -> list[Any]:
-    """Record each candidate admission (`_AlternatesAdmission`) the request makes."""
+    """Record each candidate admission (`AlternatesAdmission`) the request makes."""
     real = candidate_admission.admit_alternates
     seen: list[Any] = []
 
@@ -1104,8 +1104,8 @@ def test_a_dataset_states_a_word_where_the_parts_party_is_of_the_kind_it_names(
     state = _state_naming(variable, party, axis)
     shape = _flow_shape(provenance, measured_property)
 
-    assert _dataset_stated_words(shape, get_index(), state) == stated
-    assert _dataset_stated_words(shape, get_index(), None) == _NOTHING
+    assert dataset_stated_words(shape, get_index(), state) == stated
+    assert dataset_stated_words(shape, get_index(), None) == _NOTHING
 
 
 _MULTILATERALS = "DACMultilaterals"
@@ -1288,7 +1288,7 @@ def test_a_word_names_a_party_where_every_dataset_declares_it_and_its_axis_is_un
     assert [named.word for named in held_party_words(state, shape)] == (
         ["multilateral"] if held else []
     )
-    assert ("multilateral" in _dataset_stated_words(shape, get_index(), state)) == held
+    assert ("multilateral" in dataset_stated_words(shape, get_index(), state)) == held
     providers = [place_set.name for place_set in assignment.sets.get("origin", ())]
     if held:
         assert providers == ["multilaterals (DAC)"]
@@ -1341,7 +1341,7 @@ def test_intake_reads_the_party_of_a_word_stated_on_an_unnamed_axis(
 
     assert [named.word for named in stated_party_words(state)] == words
     with recording_degraded_reads() as lost, caplog.at_level(logging.WARNING):
-        sets = asyncio.run(_party_word_sets(state))
+        sets = asyncio.run(party_word_sets(state))
     assert {dcid: (s.name, s.node) for dcid, s in sets.items()} == (
         {_MULTILATERALS: ("multilaterals (DAC)", PlaceNode(_MULTILATERALS, ("DACGroup",)))}
         if words and typed
@@ -1480,7 +1480,7 @@ def test_a_pinned_recipient_keeps_its_kind() -> None:
     (resolution,) = state.rcl.resolutions.values()
     state.rcl = Recall(candidates=[], resolutions={"KEN": resolution})
 
-    assert _dataset_stated_words(_flow_shape("OECDDAC2A"), get_index(), state) == _STATED
+    assert dataset_stated_words(_flow_shape("OECDDAC2A"), get_index(), state) == _STATED
 
 
 def test_a_part_holding_no_declared_word_binds_no_place(monkeypatch) -> None:
@@ -1495,9 +1495,9 @@ def test_a_part_holding_no_declared_word_binds_no_place(monkeypatch) -> None:
     monkeypatch.setattr(quantity_reads, "parties_of_kind", refuse)
     shape = _flow_shape("OECDDAC2A")
 
-    assert _dataset_stated_words(shape, get_index(), _state_naming("ODA", "country")) == _NOTHING
+    assert dataset_stated_words(shape, get_index(), _state_naming("ODA", "country")) == _NOTHING
     with pytest.raises(AssertionError, match="bound the part's places"):
-        _dataset_stated_words(shape, get_index(), _state_naming("bilateral ODA", "country"))
+        dataset_stated_words(shape, get_index(), _state_naming("bilateral ODA", "country"))
 
 
 @pytest.mark.parametrize(
@@ -2309,7 +2309,7 @@ def test_a_declaration_reading_names_its_dataset_off_the_event_loop(
     reading = UndirectedReading("origin", "declaration", listed_by=("provenance/Listing",))
 
     with recording_degraded_reads() as degraded:
-        named = asyncio.run(alternate_plans._listing_source(state, reading))
+        named = asyncio.run(alternate_plans.listing_source(state, reading))
 
     assert (named, graph.on_loop, degraded.reads) == (listed_by, [False], lost)
 
@@ -2783,7 +2783,7 @@ def test_each_candidates_slot_option_probe_binds_its_own_entities(
             probes[next(iter(shape.sv_arc_facts))] = entities
         return asyncio.sleep(0, result=[])
 
-    monkeypatch.setattr(candidate_options, "_gather_slot_options_events", _gather)
+    monkeypatch.setattr(candidate_options, "gather_slot_options_events", _gather)
     monkeypatch.setattr(candidate_options, "create_owned_task", asyncio.ensure_future)
     result, _, _ = _scenario_candidates(
         monkeypatch,
@@ -2998,7 +2998,7 @@ def test_more_requests_than_walk_workers_keep_every_alternate_evaluated(monkeypa
     alone = scenarios.resolve(scenario)
     threads: dict[str, list[str]] = {"walk": [], "presence": []}
     walk = candidates.walk_alternate
-    presence = place_bindings._presence_after_listing
+    presence = place_bindings.presence_after_listing
 
     def _slow_walk(**kwargs):
         threads["walk"].append(threading.current_thread().name)
@@ -3011,12 +3011,12 @@ def test_more_requests_than_walk_workers_keep_every_alternate_evaluated(monkeypa
 
     monkeypatch.setattr(
         alternate_plans,
-        "_WALK_POOL",
+        "WALK_POOL",
         concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="alternate-walks"),
     )
     monkeypatch.setattr(alternate_plans, "walk_alternate", _slow_walk)
     monkeypatch.setattr(place_bindings, "walk_alternate", _slow_walk)
-    monkeypatch.setattr(place_bindings, "_presence_after_listing", _presence)
+    monkeypatch.setattr(place_bindings, "presence_after_listing", _presence)
 
     async def _four_requests() -> list[Any]:
         def _resolve(resolve: Coroutine[Any, Any, Any]) -> Any:
@@ -3053,8 +3053,8 @@ def _stalling_presence_reads(monkeypatch, stat_var: str) -> tuple[threading.Even
 def _await_a_free_alternates_presence_pool() -> None:
     """Wait until every worker of the alternates' presence pool is free, as a read an
     earlier test released finishes."""
-    slots = alternate_plans._ALTERNATES_SLOTS
-    workers = alternate_plans._ALTERNATES_WORKERS
+    slots = alternate_plans.ALTERNATES_SLOTS
+    workers = alternate_plans.ALTERNATES_WORKERS
     for _ in range(workers):
         assert slots.acquire(timeout=5), "an alternates presence read is still running"
     for _ in range(workers):
@@ -3074,7 +3074,7 @@ def test_a_stalled_alternates_presence_read_holds_no_worker_required_work_runs_o
     the pool is free again."""
     _await_a_free_alternates_presence_pool()
     release, threads = _stalling_presence_reads(monkeypatch, scenarios.PPP)
-    workers = alternate_plans._ALTERNATES_WORKERS
+    workers = alternate_plans.ALTERNATES_WORKERS
     role_elected = scenarios.SCENARIOS["placeless-role-bearing-elected-subject-alternate"]
     named = scenarios.SCENARIOS["named-definite"]
 
@@ -3157,11 +3157,11 @@ def test_an_alternates_presence_read_the_answer_does_not_reach_is_not_waited_for
 def _alternates_presence_workers_busy(monkeypatch, *, refusals: int | None) -> None:
     """Find no worker of the alternates' pool free for the first `refusals` presence reads,
     or for every presence read when `refusals` is `None`."""
-    real = place_bindings._submit_alternates_read
+    real = place_bindings.submit_alternates_read
     left = [refusals]
 
     def submit(read, /, **kwargs):
-        if read is place_bindings._presence_after_listing:
+        if read is place_bindings.presence_after_listing:
             if left[0] is None:
                 return None
             if left[0]:
@@ -3169,7 +3169,7 @@ def _alternates_presence_workers_busy(monkeypatch, *, refusals: int | None) -> N
                 return None
         return real(read, **kwargs)
 
-    monkeypatch.setattr(place_bindings, "_submit_alternates_read", submit)
+    monkeypatch.setattr(place_bindings, "submit_alternates_read", submit)
 
 
 _REASONS = ("no_capacity", "upstream_error", "timed_out")
@@ -3220,7 +3220,7 @@ def _states_unevaluated(result: Any, reason: str) -> bool:
 
 def _admission_reasons(monkeypatch) -> list[dict[int, str]]:
     """Record, for each candidate admission, the reason each unevaluated alternate carries
-    on the admission result (`_AlternatesAdmission.unevaluated`)."""
+    on the admission result (`AlternatesAdmission.unevaluated`)."""
     real = candidate_admission.admit_alternates
     reasons: list[dict[int, str]] = []
 
@@ -3461,7 +3461,7 @@ def test_every_pass_result_states_an_unevaluated_alternate_or_nothing(left_uneva
         alternates_presence_failure="timed_out",
     )
 
-    stated = pipeline_phases._stating_unevaluated(refusal, cast(Any, state))
+    stated = pipeline_phases.stating_unevaluated(refusal, cast(Any, state))
 
     assert _states_unevaluated(stated, "timed_out") == left_unevaluated
     assert stated.alternates_left_out == left_unevaluated
@@ -3580,23 +3580,23 @@ def test_each_option_probe_of_a_lone_candidate_binds_its_own_entities(monkeypatc
         seen.append(kwargs.get("entities", args[1] if len(args) > 1 else None))
         raise _Captured
 
-    monkeypatch.setattr(candidate_options, "_maybe_enrich_slot_options", _capture_entities)
-    monkeypatch.setattr(candidate_options, "_build_and_enrich_entity_options", _capture_entities)
-    monkeypatch.setattr(candidate_options, "_candidate_facet_probe", lambda *_: None)
+    monkeypatch.setattr(candidate_options, "maybe_enrich_slot_options", _capture_entities)
+    monkeypatch.setattr(candidate_options, "build_and_enrich_entity_options", _capture_entities)
+    monkeypatch.setattr(candidate_options, "candidate_facet_probe", lambda *_: None)
 
     with pytest.raises(_Captured):
         asyncio.run(
-            candidate_options._attach_candidate_slot_options(
+            candidate_options.attach_candidate_slot_options(
                 cast(Any, state), cast(Any, grounded), cast(Any, spec)
             )
         )
     with pytest.raises(_Captured):
         asyncio.run(
-            candidate_options._attach_candidate_entity_options(
+            candidate_options.attach_candidate_entity_options(
                 cast(Any, state), cast(Any, grounded), cast(Any, spec)
             )
         )
-    relaunch = candidate_options._make_slot_options_relaunch(
+    relaunch = candidate_options.make_slot_options_relaunch(
         cast(Any, state), cast(Any, grounded), cast(Any, spec), entity_options_raw=None
     )
 

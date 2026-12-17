@@ -58,7 +58,7 @@ snapshot)."""
 
 FacetOptionsReader = Callable[[FacetProbe], "tuple[list[FacetOptions], Warning | None]"]
 """Build facet options over a probe, with a warning when the read fails
-(`option_coverage._maybe_build_facet_options` bound to the request's clients)."""
+(`option_coverage.maybe_build_facet_options` bound to the request's clients)."""
 
 
 def five_tuple_key(
@@ -101,7 +101,7 @@ def fold_key(region: RegionResult) -> tuple[object, ...]:
     return five_tuple_key(region.spec)
 
 
-def _slot_key_t(slot) -> tuple[str, str | None]:
+def slot_key_t(slot) -> tuple[str, str | None]:
     """Return a slot's axis/property key for Slot or SlotOptions."""
     return (slot.key.axis, slot.key.property.ref if slot.key.property else None)
 
@@ -121,7 +121,7 @@ def _slot_signature(slots_by_key: Mapping, key: tuple[str, str | None]) -> tuple
     return ("set", *sorted(v.ref.ref for v in s.binding.values if v.ref))
 
 
-def _union_slot_options(
+def union_slot_options(
     group: list[RegionResult], merged_slots: Sequence[Slot]
 ) -> tuple[list[SlotOptions], tuple[OptionServedFact, ...]]:
     """Union options by slot key, deduplicating values in group order, and count the union
@@ -138,7 +138,7 @@ def _union_slot_options(
     seen_dcids: dict[tuple[str, str | None], set[str]] = {}
     for r in group:
         for so in r.spec.resolved.slot_options:
-            key = _slot_key_t(so)
+            key = slot_key_t(so)
             if key not in by_key:
                 by_key[key] = so
                 seen_dcids[key] = {o.value.ref.ref for o in so.options if o.value.ref}
@@ -206,7 +206,7 @@ def _union_option_axis_facts(group: list[RegionResult]) -> tuple[OptionServedFac
     return tuple(merged)
 
 
-def _merge_facet_options(
+def merge_facet_options(
     group: list[RegionResult],
     merged_spec: Spec,
     facet_options_for: FacetOptionsReader | None,
@@ -243,7 +243,7 @@ def _merge_facet_options(
     return merged_spec, merged_probe, warning
 
 
-def _union_equivalent_readings(group: list[RegionResult]) -> list[Spec] | None:
+def union_equivalent_readings(group: list[RegionResult]) -> list[Spec] | None:
     """Union member twins by ``spec_id`` in group order, or return ``None``.
 
     The merged spec spans every member's statistical variables, so it needs each member's twins.
@@ -258,7 +258,7 @@ def _union_equivalent_readings(group: list[RegionResult]) -> list[Spec] | None:
     return merged or None
 
 
-def _union_query_qualifiers(group: list[RegionResult]) -> list[ResolvedQualifier]:
+def union_query_qualifiers(group: list[RegionResult]) -> list[ResolvedQualifier]:
     """Union qualifier records in group order, one per text, offsets, operation and
     selected codes.
 
@@ -282,7 +282,7 @@ def _simplify_merged_union(refs: list[GraphRef]) -> list[GraphRef]:
     """Drop each of `refs` that descends from another of them.
 
     A fold reads its members as a union, as the bind of one part reads codes a union
-    connective joins (`qualifier_admission._combine_matches`): HIV/AIDS (13040) folded with
+    connective joins (`qualifier_admission.combine_matches`): HIV/AIDS (13040) folded with
     reproductive health (130) binds 130, since 130 already includes 13040. Codes that do not
     nest keep their values, so health (120) and HIV/AIDS (13040) stay a set.
     """
@@ -296,7 +296,7 @@ def _simplify_merged_union(refs: list[GraphRef]) -> list[GraphRef]:
     return [ref for ref in refs if ref.ref not in nested]
 
 
-def _union_open_axis_facts(group: list[RegionResult]) -> tuple[OpenAxisFact, ...]:
+def union_open_axis_facts(group: list[RegionResult]) -> tuple[OpenAxisFact, ...]:
     """Union each property's per-member values across the group.
 
     A where-axis merge can serve one `StatVar` in several members, so the union is keyed
@@ -350,7 +350,7 @@ def _merge_option_dcids(opts: Sequence[EntityOptions]) -> tuple[list, set[str]]:
     return merged, seen
 
 
-def _union_role_axis_facts(
+def union_role_axis_facts(
     group: list[RegionResult],
 ) -> tuple[list[RoleAxisFactInput], list[EntityOptions]]:
     """Merge role facts and entity options together so their counts agree.
@@ -421,7 +421,7 @@ def _union_role_axis_facts(
     return role_inputs, merged_options
 
 
-def _bound_facet_axes(group: list[RegionResult]) -> set[str]:
+def request_bound_facet_axes(group: list[RegionResult]) -> set[str]:
     """Return request-bound facet axes across the group.
 
     Bound means ``basis == "bound"`` or a unit facet has ``request_basis``.
@@ -436,7 +436,7 @@ def _bound_facet_axes(group: list[RegionResult]) -> set[str]:
     return axes
 
 
-def _merge_resolved_facets(
+def merge_resolved_facets(
     group: list[RegionResult], bound_axes: set[str]
 ) -> dict[str, ResolvedFacet]:
     """Merge resolved facets, keeping request-bound axes unchanged.
@@ -471,7 +471,7 @@ def _merge_resolved_facets(
             distinct.setdefault(f.ref, f)
         if not heterogeneous and len(distinct) == 1:
             shared = next(iter(distinct.values()))
-            prices, stated_prices = _merged_prices(present, every_member=not heterogeneous)
+            prices, stated_prices = merged_prices(present, every_member=not heterogeneous)
             result[axis] = ResolvedFacet(
                 basis=basis,
                 ref=shared.ref,
@@ -485,7 +485,7 @@ def _merge_resolved_facets(
                 stated_prices=stated_prices,
             )
         else:
-            prices, stated_prices = _merged_prices(present, every_member=len(present) == len(group))
+            prices, stated_prices = merged_prices(present, every_member=len(present) == len(group))
             refs = (ref for f in present for ref in ([f.ref] if f.ref else f.refs or ()))
             result[axis] = ResolvedFacet(
                 basis=basis,
@@ -497,7 +497,7 @@ def _merge_resolved_facets(
     return result
 
 
-def _merged_prices(
+def merged_prices(
     facets: Sequence[ResolvedFacet], *, every_member: bool
 ) -> tuple[list[PricesKind] | None, list[PricesKind] | None]:
     """The price bases a merged unit facet states: `ResolvedFacet.prices`, the union of
@@ -515,7 +515,7 @@ def _merged_prices(
     return merged, [prices for prices in merged if prices not in inferred]
 
 
-def _union_entities(group: list[RegionResult]) -> list[Entity]:
+def union_entities(group: list[RegionResult]) -> list[Entity]:
     """Union displayed entities by ``(role, dcid)`` in group order.
 
     One dcid can appear under different roles across members.
@@ -531,7 +531,7 @@ def _union_entities(group: list[RegionResult]) -> list[Entity]:
     return entities
 
 
-def _union_sources(group: list[RegionResult]) -> list[ProvenanceRef]:
+def union_sources(group: list[RegionResult]) -> list[ProvenanceRef]:
     """Union the members' cited sources by dcid in group order. Each member cites the
     sources its read plan serves, and the merged answer serves every member's."""
     sources: dict[str, ProvenanceRef] = {}
@@ -541,7 +541,7 @@ def _union_sources(group: list[RegionResult]) -> list[ProvenanceRef]:
     return list(sources.values())
 
 
-def _identity_entity_bucket_diff(group: list[RegionResult]) -> set[str]:
+def identity_entity_bucket_diff(group: list[RegionResult]) -> set[str]:
     """Return identity role buckets whose dcid sets differ across members.
 
     Missing buckets count as empty. The merge gate uses this to catch entity
@@ -566,7 +566,7 @@ def _identity_entity_bucket_diff(group: list[RegionResult]) -> set[str]:
     return diff
 
 
-def _union_identity_entities(group: list[RegionResult]) -> list[Entity]:
+def union_identity_entities(group: list[RegionResult]) -> list[Entity]:
     """Union identity entities from the buckets that fed each member's spec id.
 
     Use definition buckets rather than displayed entities: the dev-finance
@@ -598,63 +598,63 @@ def _union_identity_entities(group: list[RegionResult]) -> list[Entity]:
     return entities
 
 
-class _RefuseMerge(Exception):
+class RefuseMerge(Exception):
     """Internal signal that a group fails a merge gate."""
 
 
-def _binds_composite(spec: Spec) -> bool:
+def binds_composite_provenance(spec: Spec) -> bool:
     """Whether `spec`'s identity binds a declared composite provenance
     (`dfo_data_tools.indexes.code_index.model.composites.binds_composite`)."""
     return binds_composite(spec.definition.identity.model_dump(mode="json", include={"facets"}))
 
 
-def _check_merge_gates(group: list[RegionResult], base_spec: Spec) -> None:
+def check_merge_gates(group: list[RegionResult], base_spec: Spec) -> None:
     """Reject differences in shared window, scope, identity facets and open roles, trace
     versions, or request-bound facet values, and a composite answer beside one that is not
-    (`_binds_composite`).
+    (`binds_composite_provenance`).
 
     These fields become group-wide after merging, so a difference would be lost. The
     windows are compared without their opt-in (`TimeWindow.include`), which each member
     settles from runs in its read, and which the merge settles again for the
-    union (`_merged_window`).
+    union (`merged_window`).
     """
     base_window = _without_opt_in(base_spec.resolved.trace.requested_window)
     if any(
         _without_opt_in(r.spec.resolved.trace.requested_window) != base_window for r in group[1:]
     ):
-        raise _RefuseMerge
+        raise RefuseMerge
     if any(r.spec.resolved.scope != base_spec.resolved.scope for r in group[1:]):
-        raise _RefuseMerge
+        raise RefuseMerge
 
     base_facets = base_spec.definition.identity.facets
     if any(r.spec.definition.identity.facets != base_facets for r in group[1:]):
-        raise _RefuseMerge
+        raise RefuseMerge
     # A composite answer merges only with composites, so the merge mints the composite.
-    if len({_binds_composite(r.spec) for r in group}) > 1:
-        raise _RefuseMerge
+    if len({binds_composite_provenance(r.spec) for r in group}) > 1:
+        raise RefuseMerge
 
     base_open_roles = base_spec.definition.identity.open_roles
     if any(r.spec.definition.identity.open_roles != base_open_roles for r in group[1:]):
-        raise _RefuseMerge
+        raise RefuseMerge
 
     base_unit_lexicon_version = base_spec.resolved.unit_lexicon_version
     if any(r.spec.resolved.unit_lexicon_version != base_unit_lexicon_version for r in group[1:]):
-        raise _RefuseMerge
+        raise RefuseMerge
 
     base_declaration_version = base_spec.resolved.declaration_version
     if any(r.spec.resolved.declaration_version != base_declaration_version for r in group[1:]):
-        raise _RefuseMerge
+        raise RefuseMerge
 
-    bound_facet_axes = _bound_facet_axes(group)
+    bound_facet_axes = request_bound_facet_axes(group)
     if any(
         r.spec.resolved.facets.get(axis) != base_spec.resolved.facets.get(axis)
         for axis in bound_facet_axes
         for r in group[1:]
     ):
-        raise _RefuseMerge
+        raise RefuseMerge
 
 
-def _resolve_diff_key(
+def resolve_diff_key(
     group: list[RegionResult],
     base_slots: Mapping[tuple[str, str | None], object],
 ) -> tuple[str, str | None] | None:
@@ -666,7 +666,7 @@ def _resolve_diff_key(
     member_slots_by_key: list[Mapping[tuple[str, str | None], object]] = [base_slots]
     all_keys: set[tuple[str, str | None]] = set(base_slots)
     for r in group[1:]:
-        r_slots = {_slot_key_t(s): s for s in r.spec.resolved.slots}
+        r_slots = {slot_key_t(s): s for s in r.spec.resolved.slots}
         member_slots_by_key.append(r_slots)
         all_keys |= set(r_slots)
 
@@ -685,10 +685,10 @@ def _resolve_diff_key(
         return None
     if len(differing_keys) == 1:
         return next(iter(differing_keys))
-    raise _RefuseMerge
+    raise RefuseMerge
 
 
-def _build_merged_slots(
+def build_merged_slots(
     group: list[RegionResult],
     base_spec: Spec,
     base_slots: Mapping[tuple[str, str | None], object],
@@ -712,7 +712,7 @@ def _build_merged_slots(
         seen_keys = set(base_slots)
         for r in group[1:]:
             for sl in r.spec.resolved.slots:
-                k = _slot_key_t(sl)
+                k = slot_key_t(sl)
                 if k not in seen_keys:
                     seen_keys.add(k)
                     merged_slots.append(sl)
@@ -720,12 +720,12 @@ def _build_merged_slots(
 
     bindings: list[BindingValue | BindingSet] = []
     for r in group:
-        s = next((sl for sl in r.spec.resolved.slots if _slot_key_t(sl) == diff_key), None)
+        s = next((sl for sl in r.spec.resolved.slots if slot_key_t(sl) == diff_key), None)
         if s is None or isinstance(s.binding, BindingUnbound):
-            raise _RefuseMerge
+            raise RefuseMerge
         if isinstance(s.binding, BindingSet) and diff_key[0] == "where":
             # A place set reads a region, and this merge reads no containment of places.
-            raise _RefuseMerge
+            raise RefuseMerge
         bindings.append(s.binding)
     member_values = [[b.value] if isinstance(b, BindingValue) else b.values for b in bindings]
     member_refs = [[value.ref for value in values if value.ref] for values in member_values]
@@ -733,12 +733,12 @@ def _build_merged_slots(
         len(refs) < len(values) for refs, values in zip(member_refs, member_values, strict=True)
     ):
         # A literal or a window names no code to union.
-        raise _RefuseMerge
+        raise RefuseMerge
     member_codes = [frozenset(ref.ref for ref in refs) for refs in member_refs]
     # Members that share a code would count it in two parts of one answer.
     distinct_codes = set(member_codes)
     if sum(len(codes) for codes in distinct_codes) != len(frozenset().union(*distinct_codes)):
-        raise _RefuseMerge
+        raise RefuseMerge
 
     diff_refs: list[GraphRef] = []
     seen_dcids: set[str] = set()
@@ -747,7 +747,7 @@ def _build_merged_slots(
             seen_dcids.add(ref.ref)
             diff_refs.append(ref)
     if len(diff_refs) < 2:
-        raise _RefuseMerge
+        raise RefuseMerge
     kept = _simplify_merged_union(diff_refs)
     dropped = {ref.ref for ref in diff_refs} - {ref.ref for ref in kept}
     if any(
@@ -755,7 +755,7 @@ def _build_merged_slots(
         for region, codes in zip(group, member_codes, strict=True)
     ):
         # A posted Spec answers the figure its identity names.
-        raise _RefuseMerge
+        raise RefuseMerge
     diff_refs = kept
 
     # Slot values may be enum values, so retain the source value_kind.
@@ -779,12 +779,12 @@ def _build_merged_slots(
             merged_set_ref = set_ref_for([r.ref for r in diff_refs])
         binding = BindingSet(values=values, set_ref=merged_set_ref)
     return [
-        sl.model_copy(update={"binding": binding}) if _slot_key_t(sl) == diff_key else sl
+        sl.model_copy(update={"binding": binding}) if slot_key_t(sl) == diff_key else sl
         for sl in base_spec.resolved.slots
     ]
 
 
-def _merge_stat_vars(
+def merge_stat_vars(
     group: list[RegionResult],
     is_where: bool,
     diff_key: tuple[str, str | None] | None,
@@ -832,7 +832,7 @@ def _merge_stat_vars(
     )
 
 
-def _merge_shape(group: list[RegionResult], base_spec: Spec, is_where: bool):
+def merge_shape(group: list[RegionResult], base_spec: Spec, is_where: bool):
     """Recompute shape population metadata across the merged group.
 
     Count the union of admitted dcids only when every population is present and exact,
@@ -867,7 +867,7 @@ def _merge_shape(group: list[RegionResult], base_spec: Spec, is_where: bool):
     )
 
 
-def _merged_walked(group: list[RegionResult]) -> WalkedMembers | None:
+def merged_walked(group: list[RegionResult]) -> WalkedMembers | None:
     """The mint's statement about the members of every merged Spec when each states the
     same served count and family digest for the same walk (`walk_key`). A where-axis merge
     binds one identity's members at more places, so `build_spec` keeps the statement.
@@ -900,7 +900,7 @@ def _merged_walked(group: list[RegionResult]) -> WalkedMembers | None:
     )
 
 
-def _merge_slot_flags(
+def merge_slot_flags(
     group: list[RegionResult], merged_slots: list[Slot]
 ) -> tuple[list[str], list[str]]:
     """Return the merged spec's (inapplicable_slots, unresolved_slots), sorted.
@@ -939,7 +939,7 @@ def _slot_codes(slot: Slot) -> frozenset[str]:
     return frozenset(value.ref.ref for value in values if value.ref is not None)
 
 
-def _read_members(
+def merged_read_members(
     group: list[RegionResult],
     merged_slots: list[Slot],
     diff_key: tuple[str, str | None] | None,
@@ -950,11 +950,11 @@ def _read_members(
     identity keeps and one it drops, since its plan reads the observations for both."""
     if diff_key is None:
         return group
-    (merged,) = (slot for slot in merged_slots if _slot_key_t(slot) == diff_key)
+    (merged,) = (slot for slot in merged_slots if slot_key_t(slot) == diff_key)
     kept = _slot_codes(merged)
     members: list[RegionResult] = []
     for region in group:
-        (slot,) = (s for s in region.spec.resolved.slots if _slot_key_t(s) == diff_key)
+        (slot,) = (s for s in region.spec.resolved.slots if slot_key_t(s) == diff_key)
         codes = _slot_codes(slot)
         if codes <= kept:
             members.append(region)
@@ -963,7 +963,7 @@ def _read_members(
     return members
 
 
-class _MergedCounts(NamedTuple):
+class MergedCounts(NamedTuple):
     """The merged answer's read plan (`merged_plan.merged_read_plan`), and the coverage and
     headline stated from it, read from the request's coverage index."""
 
@@ -978,9 +978,9 @@ def _without_opt_in(window: RequestedWindow | None) -> RequestedWindow | None:
     return window.model_copy(update={"include": None}) if isinstance(window, TimeWindow) else window
 
 
-def _merged_window(group: list[RegionResult]) -> RequestedWindow | None:
+def merged_window(group: list[RegionResult]) -> RequestedWindow | None:
     """The window the merged answer of `group` requests: the years every member asks for,
-    which the merge gate contains them to (`_check_merge_gates`), opting in to each kind some
+    which the merge gate contains them to (`check_merge_gates`), opting in to each kind some
     member's window opts in to. Each member settled its opt-in as the kinds of the runs its
     read includes inside the window that the request may serve (`facets.settled_opt_in`), so
     their union is the opt-in the union of the members' runs settles."""

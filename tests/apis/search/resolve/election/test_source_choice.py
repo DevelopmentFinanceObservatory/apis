@@ -66,10 +66,10 @@ from dfo_apis.search.resolve.election.source_choice import (
     with_withheld_composites,
 )
 from dfo_apis.search.resolve.facets.arcs import standard_bindings_from_arcs
-from dfo_apis.search.resolve.facets.filters import _resolved_facets
+from dfo_apis.search.resolve.facets.filters import resolved_facets
 from dfo_apis.search.resolve.options import surface as surface_module
 from dfo_apis.search.resolve.options.resolve import ResolvedOptionsTarget
-from dfo_apis.search.resolve.parts.conjoin import _build_part, _unbound_terms
+from dfo_apis.search.resolve.parts.conjoin import build_part, unbound_terms
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.readings.named_source import with_named_source
 from dfo_apis.search.resolve.records.result import RegionResult, source_refusal_result
@@ -94,7 +94,7 @@ from dfo_apis.search.scope.sources import (
 )
 from dfo_apis.search.service.core import resolve_async
 from dfo_apis.search.service.entry import extraction_prep
-from dfo_apis.search.service.entry.parsed import _dedupe_parts_with_indices
+from dfo_apis.search.service.entry.parsed import dedupe_parts_with_indices
 from dfo_apis.search.service.fanout import restated_sources
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import current_source_scope
@@ -279,7 +279,7 @@ def test_a_mention_of_the_same_source_dedupes_with_the_deprecated_field():
         variable_text="aid", sources=[SourceMention(ref=_CENSUS, polarity="exclude")]
     )
 
-    kept = _dedupe_parts_with_indices([plain, mention, excluded])
+    kept = dedupe_parts_with_indices([plain, mention, excluded])
 
     assert [index for index, _part in kept] == [0, 2]
 
@@ -624,7 +624,7 @@ def test_a_scoped_part_the_read_leaves_empty_names_its_sources(bind_catalogue, s
 
 
 def _part_for(region: RegionResult):
-    return _build_part(
+    return build_part(
         region,
         representative=region,
         folded=False,
@@ -824,7 +824,7 @@ def test_the_options_door_reads_under_the_target_s_provenance_pin(monkeypatch):
     class _Stop(Exception):
         pass
 
-    monkeypatch.setattr(surface_module, "_observation_about_options_set", _capture)
+    monkeypatch.setattr(surface_module, "observation_about_options_set", _capture)
 
     target = SimpleNamespace(facets={"provenance": IdentityBindingSet(refs=[_WDI, _CENSUS])})
     request = SimpleNamespace(include_coverage=False, for_=SimpleNamespace(role="observationAbout"))
@@ -859,9 +859,7 @@ def test_the_provenance_facet_states_the_account_of_a_declared_dataset(provenanc
     """A client reads whose account of a flow the answer gives from the served provenance:
     the code index's declaration for a dataset it declares, the one account a composite's
     component tables share, none for any other."""
-    facets = _resolved_facets(
-        [{"provenance": SeriesFacetRef(ref=provenance, label=provenance)}], {}
-    )
+    facets = resolved_facets([{"provenance": SeriesFacetRef(ref=provenance, label=provenance)}], {})
 
     assert facets["provenance"].account == account
 
@@ -983,7 +981,7 @@ def test_an_exclusion_publishing_none_of_the_recalled_shapes_warns_and_is_never_
 
     assert [w.code for w in warnings] == (["query_qualifier_dropped"] if warns else [])
     assert all(f'"{words}"' in w.message for w in warnings)
-    named = _unbound_terms(
+    named = unbound_terms(
         RegionResult(
             variable_text="aid",
             status="no_data",
@@ -1122,7 +1120,7 @@ def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
         publisher=False,
         parties=parties,
     )
-    excluded = extraction_prep._OrganisationExclusion(stretch, (world_bank,), (0,))
+    excluded = extraction_prep.OrganisationExclusion(stretch, (world_bank,), (0,))
     scope = _excluding_scope("World Bank")
 
     warnings = excluded.warnings([cast(Spec, spec)], scope=scope)
@@ -1153,7 +1151,7 @@ def test_a_party_takes_the_role_noun_of_its_answers_flow_family(monkeypatch, fam
         lambda _spec: SimpleNamespace(heading=SimpleNamespace(family=family)),
     )
 
-    named = source_choice_module._role_nouns(cast(Spec, None), ("origin", "destination"))
+    named = source_choice_module.role_nouns(cast(Spec, None), ("origin", "destination"))
 
     assert tuple(noun.singular for noun in named) == nouns
 
@@ -1168,7 +1166,7 @@ def test_an_organisation_warning_names_each_organisation_in_its_own_role(monkeyp
     monkeypatch.setattr(source_choice_module, "parties_eligible", lambda _spec, parties: ())
     monkeypatch.setattr(
         source_choice_module,
-        "_role_nouns",
+        "role_nouns",
         lambda _spec, counted: tuple(role_wording("aid").noun(axis) for axis in counted),
     )
     sources = tuple(
@@ -1184,7 +1182,7 @@ def test_an_organisation_warning_names_each_organisation_in_its_own_role(monkeyp
         for name in axes
     )
     phrase = "excluding the World Bank and IMF"
-    excluded = extraction_prep._OrganisationExclusion(
+    excluded = extraction_prep.OrganisationExclusion(
         LeftOut(phrase, tuple(axes), (15,), phrase), sources, (0,)
     )
     scope = SourceScope(
@@ -1218,7 +1216,7 @@ def test_an_organisation_counted_on_one_role_and_eligible_on_another_is_named_fo
     )
     monkeypatch.setattr(
         source_choice_module,
-        "_role_nouns",
+        "role_nouns",
         lambda _spec, counted: tuple(role_wording("aid").noun(axis) for axis in counted),
     )
     imf = ExcludedSource(
@@ -1231,7 +1229,7 @@ def test_an_organisation_counted_on_one_role_and_eligible_on_another_is_named_fo
         parties=frozenset({"IMF"}),
     )
     phrase = "excluding the IMF"
-    excluded = extraction_prep._OrganisationExclusion(
+    excluded = extraction_prep.OrganisationExclusion(
         LeftOut(phrase, ("IMF",), (15,), phrase), (imf,), (0,)
     )
 

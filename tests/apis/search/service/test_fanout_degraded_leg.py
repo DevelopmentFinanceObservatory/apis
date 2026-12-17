@@ -15,14 +15,14 @@ from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.families.places.place import ConsultedPresence, read_default_presence
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.measure_election import RoleKeys
-from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import _carry_readings
+from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import carry_readings
 from dfo_apis.search.resolve.grounding.state import presence_covering
 from dfo_apis.search.resolve.grounding.state_records import TakerStatVars
 from dfo_apis.search.resolve.records.events import FrameEvent, StepEvent
 from dfo_apis.search.resolve.records.result import RegionResult, any_degraded
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
-from dfo_apis.search.service.fanout import _FanOutResult, _run_variables_streaming
+from dfo_apis.search.service.fanout import FanOutResult, run_variables_streaming
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, DefaultPresence
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
@@ -49,7 +49,7 @@ async def _drain(agen: AsyncIterator[object]) -> None:
 
 
 def _fanout_kwargs(**overrides: Any) -> dict[str, Any]:
-    """Shared plumbing for a two-leg `_run_variables_streaming` run: fresh
+    """Shared plumbing for a two-leg `run_variables_streaming` run: fresh
     fakes, an unbounded deadline, and no semaphore, overridden per test
     where a case needs something else (a short deadline, for instance).
     """
@@ -98,11 +98,11 @@ def test_non_infra_exception_under_degrade_sets_degraded_leg():
             raise ValueError("simulated leg failure")
         return _no_data_region(variable)
 
-    async def _scenario() -> _FanOutResult:
-        out = _FanOutResult()
+    async def _scenario() -> FanOutResult:
+        out = FanOutResult()
         with patch("dfo_apis.search.service.fanout.resolve_variable", new=_stub_resolve_variable):
             await _drain(
-                _run_variables_streaming(
+                run_variables_streaming(
                     ["v0", "v1"],
                     degrade_on_error=True,
                     out=out,
@@ -124,11 +124,11 @@ def test_clean_multi_variable_run_leaves_degraded_leg_false():
     async def _stub_resolve_variable(variable: str, **_kwargs: object) -> RegionResult:
         return _no_data_region(variable)
 
-    async def _scenario() -> _FanOutResult:
-        out = _FanOutResult()
+    async def _scenario() -> FanOutResult:
+        out = FanOutResult()
         with patch("dfo_apis.search.service.fanout.resolve_variable", new=_stub_resolve_variable):
             await _drain(
-                _run_variables_streaming(
+                run_variables_streaming(
                     ["v0", "v1"],
                     degrade_on_error=True,
                     out=out,
@@ -150,11 +150,11 @@ def test_a_leg_whose_region_stands_on_less_than_it_read_sets_degraded_leg():
         region = _no_data_region(variable)
         return dataclasses.replace(region, degraded=kwargs["variable_index"] == 1)
 
-    async def _scenario() -> _FanOutResult:
-        out = _FanOutResult()
+    async def _scenario() -> FanOutResult:
+        out = FanOutResult()
         with patch("dfo_apis.search.service.fanout.resolve_variable", new=_stub_resolve_variable):
             await _drain(
-                _run_variables_streaming(
+                run_variables_streaming(
                     ["v0", "v1"],
                     degrade_on_error=True,
                     out=out,
@@ -317,7 +317,7 @@ def test_a_stand_in_s_scopes_count_only_where_it_decided_the_answer() -> None:
     )
 
     with recording_degraded_reads() as lost:
-        _carry_readings({0: standing, 1: passed_over}, compared=[0])
+        carry_readings({0: standing, 1: passed_over}, compared=[0])
 
     assert (lost.reads, lost.unsettled) == (["walk", "dates"], {_SERVED})
 
@@ -335,15 +335,15 @@ def test_infra_error_fails_the_request_and_never_sets_degraded_leg():
             raise GraphInfraError("simulated graph transport failure")
         return _no_data_region(variable)
 
-    async def _scenario() -> tuple[_FanOutResult, BaseException | None]:
-        out = _FanOutResult()
+    async def _scenario() -> tuple[FanOutResult, BaseException | None]:
+        out = FanOutResult()
         raised: BaseException | None = None
         try:
             with patch(
                 "dfo_apis.search.service.fanout.resolve_variable", new=_stub_resolve_variable
             ):
                 await _drain(
-                    _run_variables_streaming(
+                    run_variables_streaming(
                         ["v0", "v1"],
                         degrade_on_error=True,
                         out=out,
@@ -369,12 +369,12 @@ def test_deadline_backfill_sets_timed_out_and_leaves_degraded_leg_false():
         await asyncio.Event().wait()  # leg 1 never finishes
         raise AssertionError("unreachable")
 
-    async def _scenario() -> _FanOutResult:
-        out = _FanOutResult()
+    async def _scenario() -> FanOutResult:
+        out = FanOutResult()
         kwargs = _fanout_kwargs(deadline=time.monotonic() + 0.05)
         with patch("dfo_apis.search.service.fanout.resolve_variable", new=_stub_resolve_variable):
             await _drain(
-                _run_variables_streaming(
+                run_variables_streaming(
                     ["v0", "v1"],
                     degrade_on_error=True,
                     out=out,
@@ -404,8 +404,8 @@ def test_a_leg_cut_at_the_deadline_hands_on_the_events_it_held():
         await asyncio.Event().wait()  # leg 1 never finishes
         raise AssertionError("unreachable")
 
-    async def _scenario() -> _FanOutResult:
-        out = _FanOutResult()
+    async def _scenario() -> FanOutResult:
+        out = FanOutResult()
         # Set the deadline after building the fakes. Building them can take over a second
         # on a loaded runner, and a deadline set before them could cut the leg before it
         # sends anything. The leg needs about a millisecond to reach `resolve_variable`.
@@ -413,7 +413,7 @@ def test_a_leg_cut_at_the_deadline_hands_on_the_events_it_held():
         kwargs["deadline"] = time.monotonic() + 1.0
         with patch("dfo_apis.search.service.fanout.resolve_variable", new=_stub_resolve_variable):
             await _drain(
-                _run_variables_streaming(
+                run_variables_streaming(
                     ["v0", "v1"],
                     degrade_on_error=True,
                     out=out,

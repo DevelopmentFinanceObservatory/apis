@@ -752,11 +752,11 @@ def test_an_alternate_is_judged_on_the_properties_its_own_bindings_name(
     """The CRS, elected for aid to Kenya, holds no series there and no DAC2a aid type,
     and DAC2a is nominated beside it. DAC2a's aid type is a property the elected reading
     lacks, so DAC2a answers only where its own bindings name it
-    (`alternate_plans._named_properties`). Its declared default, total ODA, fires on
+    (`alternate_plans.named_properties`). Its declared default, total ODA, fires on
     the open slot and names it only where the part's sources name DAC2a; a reply asking for
     every aid type names it with the slot open. A question naming no source moves to DAC2a
     after the election, the house rule's recipient table, which holds the series
-    (`phase_rank_bind._house_dataset_step`), and its default fires there."""
+    (`phase_rank_bind.house_dataset_step`), and its default fires there."""
     bind_catalogue(
         FakeCatalogue(
             provenances={
@@ -1087,8 +1087,8 @@ def test_a_party_reading_dropped_after_its_answer_marks_the_reply_degraded(
     consulted decided its withdrawal and holds for this request only too. A reading withdrawn
     before it answers, or answering unsupported, hands on no scope it consulted."""
     _party_coverage(monkeypatch, from_the_party=False)
-    stating = pipeline_phases._stating_unevaluated
-    run_phases = pipeline_phases._run_phases
+    stating = pipeline_phases.stating_unevaluated
+    run_phases = pipeline_phases.run_phases
 
     def leaving_an_alternate(result, state):
         if not state.party_words_off and first_reading == "lost":
@@ -1107,8 +1107,8 @@ def test_a_party_reading_dropped_after_its_answer_marks_the_reply_degraded(
             return dataclasses.replace(await run_phases(state), status="unsupported")
         return await run_phases(state)
 
-    monkeypatch.setattr(pipeline_phases, "_stating_unevaluated", leaving_an_alternate)
-    monkeypatch.setattr(pipeline_module, "_run_phases", withdrawing)
+    monkeypatch.setattr(pipeline_phases, "stating_unevaluated", leaving_an_alternate)
+    monkeypatch.setattr(pipeline_module, "run_phases", withdrawing)
     variable = "multilateral ODA"
 
     events = offline_events(
@@ -1789,7 +1789,7 @@ def _answers(response: ResolveResponse) -> list[tuple[str | None, str, bool]]:
     ]
 
 
-_PHASES = pipeline_phases._PHASES
+_PHASES = pipeline_phases.PHASES
 
 
 def name_dataset(monkeypatch: pytest.MonkeyPatch, provenance: str) -> None:
@@ -1802,7 +1802,7 @@ def name_dataset(monkeypatch: pytest.MonkeyPatch, provenance: str) -> None:
 
     monkeypatch.setattr(
         pipeline_phases,
-        "_PHASES",
+        "PHASES",
         tuple(named if phase is _phase_prune_and_rank else phase for phase in _PHASES),
     )
 
@@ -2252,7 +2252,7 @@ def test_a_part_that_refuses_for_an_unmet_requirement_reads_no_preview(
     answers: bool,
 ):
     """The answer phase judges the part's requirements before it launches the preview
-    (`definite_answer._gate_carve_out`), so a part that refuses `qualifier_not_bound` never
+    (`definite_answer.gate_carve_out`), so a part that refuses `qualifier_not_bound` never
     requests the preview read, and a part that answers requests it."""
     name_dataset(monkeypatch, provenance)
     reads: list[str] = []
@@ -2911,7 +2911,7 @@ def _menus(monkeypatch: pytest.MonkeyPatch) -> list[list[tuple[str, ...]]]:
 
     monkeypatch.setattr(
         pipeline_phases,
-        "_PHASES",
+        "PHASES",
         tuple(recorded if phase is _phase_prune_and_rank else phase for phase in _PHASES),
     )
     return menus

@@ -363,7 +363,7 @@ def _inserted(text: str, *, before: str, insert: str) -> str:
 # The bind system prompt the bind call sends. It is `_UNIVERSAL_BIND_SYSTEM_PROMPT` asking
 # for `_UniversalBindOutput.measuring` in one paragraph before the binding rules and in both
 # example outputs.
-_MEASURING_BIND_SYSTEM_PROMPT: str = _inserted(
+MEASURING_BIND_SYSTEM_PROMPT: str = _inserted(
     _inserted(
         _inserted(
             _UNIVERSAL_BIND_SYSTEM_PROMPT,
@@ -674,13 +674,13 @@ def _listed_slots(shape: ShapeDraft, withheld_measure_axes: frozenset[str]) -> l
 @dataclass(frozen=True, slots=True)
 class CandidateMenu:
     """A phrase of the variable that no code reads in full, and the codes a shape's prompt
-    block offers for it (`menus._candidate_menus`).
+    block offers for it (`menus.phrase_candidate_menus`).
 
     `text` is the phrase, `start` and `end` its offsets in the variable. `candidates`
     has the codes available for the shape's family, in menu order
     (`dfo_data_tools.indexes.code_index.model.query.CodeIndex.candidate_codes`). `hits` has those of them that share
     a word of the phrase the shape's reading leaves unread. Only a choice of a hit,
-    or of a descendant of one, reads the phrase (`menus._menu_choices`).
+    or of a descendant of one, reads the phrase (`menus.menu_choices`).
     """
 
     text: str
@@ -1046,7 +1046,7 @@ async def bind_universal(
     graph-sourced text. The frame shows a place by the places it resolved to and an operation
     by its verb. Other user text in the frame is limited to unresolved place names and
     the words of source mentions. The reply also rates each shape that measures the
-    phrase (`_MEASURING_BIND_SYSTEM_PROMPT`), in a schema bounded to the menu
+    phrase (`MEASURING_BIND_SYSTEM_PROMPT`), in a schema bounded to the menu
     (`bind_schema`).
 
     Returns the structured output, with the engine's rules applied to its drafts
@@ -1069,7 +1069,7 @@ async def bind_universal(
     sampled = await generate_structured_async(
         for_stage(llm, "bind"),
         prompt=prompt,
-        system=_MEASURING_BIND_SYSTEM_PROMPT,
+        system=MEASURING_BIND_SYSTEM_PROMPT,
         schema=bind_schema(len(shapes)),
     )
     return ground_bind_output(sampled.answer, shapes), sampled.usage
@@ -1142,7 +1142,7 @@ def population_kind(shape: ShapeDraft) -> PopulationKind:
 def narrows_at(shape: ShapeDraft) -> Literal["grounding", "walk"]:
     """Narrow a drafted set at grounding (`narrowed_to_held`) if its taxonomy covers the
     whole family, from the index's rows or an exact catalogue family. Otherwise defer to
-    the family the walk settles (`place_bindings._narrow_to_walked`) because a
+    the family the walk settles (`place_bindings.narrow_to_walked`) because a
     member absent from the taxonomy may supply another value."""
     if population_kind(shape) in (PopulationKind.INDEX_ROWS, PopulationKind.HELD_FAMILY_EXACT):
         return "grounding"
@@ -1152,7 +1152,7 @@ def narrows_at(shape: ShapeDraft) -> Literal["grounding", "walk"]:
 def claim_needs_walk(shape: ShapeDraft) -> bool:
     """Whether a ``sole_option`` claim on `shape` rests on a recall sample, so a claim the
     sample does not refute is marked `SlotBindingDraft.sampled` for the walk to settle
-    (`vetted_reply._validate_sole_option_bindings`). A claim on the index's rows or on any
+    (`vetted_reply.validate_sole_option_bindings`). A claim on the index's rows or on any
     family the catalogue has a member of is judged on that family as whole.
 
     The walk may extend a catalogue family of base variables (`narrows_at`). Judge a
@@ -1184,7 +1184,7 @@ def narrowed_to_held(bindings: list[SlotBindingDraft], shape: ShapeDraft) -> lis
     binds Female. A single value, a set with no applicable taxonomy value, and a slot with
     no taxonomy entry stay as written for `steps.unrealisable` to judge. On a recall sample
     a set stays as written too, since a member the sample lacks may have the value, and the walk of
-    the family narrows it (`place_bindings._narrow_to_walked`)."""
+    the family narrows it (`place_bindings.narrow_to_walked`)."""
     taxonomy = shape.slot_taxonomy or {}
     narrowed: list[SlotBindingDraft] = []
     complete: bool | None = None

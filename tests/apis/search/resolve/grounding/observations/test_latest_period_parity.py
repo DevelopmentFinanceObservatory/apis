@@ -32,8 +32,8 @@ from dfo_apis.search.resolve.grounding.observations import (
 )
 from dfo_apis.search.resolve.grounding.observations import fetch as fetch_module
 from dfo_apis.search.resolve.grounding.observations.fetch_dispatch import (
-    _at_latest_periods,
-    _SeriesRead,
+    GroupSeriesRead,
+    at_latest_periods,
 )
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.records.events import ObservationsEvent
@@ -696,14 +696,14 @@ def test_a_series_the_read_did_not_read_keeps_the_index_dating(
     world = World(
         route=route, rows=rows, stat_vars={rows[0].stat_var: ("latestParityAmount", None)}
     )
-    original = fetch_module._preview_one
+    original = fetch_module.preview_one
 
     def failing_at(dispatch, **kwargs):
         if failing is not None and ("debtor", failing) in dispatch.bound:
             raise GraphReadError("an injected upstream failure")
         return original(dispatch, **kwargs)
 
-    monkeypatch.setattr(fetch_module, "_preview_one", failing_at)
+    monkeypatch.setattr(fetch_module, "preview_one", failing_at)
     with world_module.door_loop():
         answer = world.first(
             sorted({row.place for row in rows}), DATES["latest"], preview=True, unit_text=None
@@ -1281,8 +1281,8 @@ def test_a_latest_read_whose_elected_year_holds_only_blank_values_serves_the_new
     assert _datasets_served(world) == {(ALAND, "2023")}
 
 
-def _read(*dates: str) -> _SeriesRead:
-    return _SeriesRead(
+def _read(*dates: str) -> GroupSeriesRead:
+    return GroupSeriesRead(
         points=[(date, 1.0) for date in dates],
         total_rows=len(dates),
         selections={},
@@ -1308,7 +1308,7 @@ def test_a_preview_keeps_the_reads_one_latest_period_across_its_statvars() -> No
         key(other, ALAND): _read("2020"),
     }
 
-    kept, dropped = _at_latest_periods(reads)
+    kept, dropped = at_latest_periods(reads)
 
     assert {k: read.points for k, read in kept.items()} == {key(flow, BLAND): [("2023-12", 1.0)]}
     assert kept[key(flow, BLAND)].total_rows == 1

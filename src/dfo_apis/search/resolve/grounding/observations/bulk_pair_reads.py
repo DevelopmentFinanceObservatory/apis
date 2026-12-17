@@ -1,7 +1,7 @@
 """Batch a role-bearing preview's per-pair reads into exact SDMX requests.
 
 The per-pair preview runs one `materialise_preview` per member and bound role tuple
-(`fetch_dispatch._Dispatch`), and each streams rows from SDMX in a separate request. Above
+(`fetch_dispatch.Dispatch`), and each streams rows from SDMX in a separate request. Above
 `obs_preview_concurrency` reads those requests run in more than one wave of the preview's
 pool. `BulkPairSdmx` stands in for the materialise SDMX client those reads share: the first
 read of a request fetches, in one `stream_data_batches` call, the rows of every planned read
@@ -128,7 +128,7 @@ def _period_key(time_period: Literal["LATEST"] | Sequence[str] | None) -> _Perio
     return tuple(time_period)
 
 
-def _bound_key(entities: Mapping[str, EntityFilter]) -> _Bound | None:
+def bound_key(entities: Mapping[str, EntityFilter]) -> _Bound | None:
     """`entities` as a planned read's `bound`, a population as its members
     (`dfo_data_tools.datacommons.sdmx.query.Among.members`), or None for a containment filter, which no planned read
     sends."""
@@ -204,7 +204,7 @@ class BulkPairSdmx:
         makes this request, else by the wrapped client. A served read past `max_rows` raises
         `SdmxCapExceededError`, as its request would."""
         period = _period_key(time_period)
-        bound = _bound_key(entities)
+        bound = bound_key(entities)
         read = (
             self._reads.get((variables[0], bound))
             if len(variables) == 1 and bound is not None

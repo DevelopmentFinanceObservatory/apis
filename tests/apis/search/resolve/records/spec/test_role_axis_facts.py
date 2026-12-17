@@ -7,7 +7,7 @@ import pytest
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.models.spec.resolved_facts import RoleAxisFact
-from dfo_apis.search.resolve.records.spec.spec_build import _role_axis_facts
+from dfo_apis.search.resolve.records.spec.spec_build import role_axis_projection
 from dfo_apis.search.resolve.records.spec.spec_parts import RoleAxisFactInput
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised
@@ -106,7 +106,7 @@ def test_bound_destination_open_origin_derives_open_origin_dcids(monkeypatch):
 def test_bound_destination_open_origin_publishes_a_role_axis_fact(monkeypatch):
     result = _bound_destination_open_origin_result(monkeypatch)
 
-    facts = _role_axis_facts(
+    facts = role_axis_projection(
         [RoleAxisFactInput(role="origin", member_dcids=result.open_origin_dcids)],
         parties={},
         datasets=(),
@@ -202,7 +202,7 @@ def test_both_axes_open_derives_the_same_fact_from_role_index_by_sv(monkeypatch)
     )
     assert members == frozenset({"country/FRA", "country/USA"})
 
-    facts = _role_axis_facts(
+    facts = role_axis_projection(
         [RoleAxisFactInput(role="origin", member_dcids=members)], parties={}, datasets=()
     )
     assert facts == [
@@ -216,11 +216,11 @@ def test_both_axes_open_derives_the_same_fact_from_role_index_by_sv(monkeypatch)
 
 
 def test_role_axis_facts_none_when_empty():
-    assert _role_axis_facts([], parties={}, datasets=()) is None
+    assert role_axis_projection([], parties={}, datasets=()) is None
 
 
 def test_role_axis_facts_reports_both_roles_when_both_open():
-    facts = _role_axis_facts(
+    facts = role_axis_projection(
         [
             RoleAxisFactInput(role="destination", member_dcids=frozenset({"country/KEN"})),
             RoleAxisFactInput(role="origin", member_dcids=frozenset()),
@@ -268,7 +268,7 @@ _PARTIES = {
     ],
 )
 def test_role_axis_facts_count_parties_beside_totals(members, datasets, count):
-    facts = _role_axis_facts(
+    facts = role_axis_projection(
         [RoleAxisFactInput(role="origin", member_dcids=frozenset(members))],
         parties=_PARTIES,
         datasets=datasets,

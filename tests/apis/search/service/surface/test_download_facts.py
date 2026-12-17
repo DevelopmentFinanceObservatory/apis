@@ -25,7 +25,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.resolve.facets.convertibility import _reads_tables, facet_selections
+from dfo_apis.search.resolve.facets.convertibility import facet_selections, reads_conversion_tables
 from dfo_apis.search.retrieval.download import answer_years, download_facts, window_free
 from dfo_apis.search.retrieval.materialise.role_resolve import role_plan
 from dfo_apis.search.retrieval.plans import plan_series
@@ -58,7 +58,7 @@ from dfo_apis.search.retrieval.units.rate_years import (
     served_keys,
 )
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
-from dfo_apis.search.service.surface.request_helpers import _note_breadth_fallback
+from dfo_apis.search.service.surface.request_helpers import note_breadth_fallback
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CardFacts, DatasetRef
@@ -566,7 +566,7 @@ def _serves(windowed: ReadPlan, index: CoverageIndex, facets, year: int) -> bool
     """Whether `windowed`, a plan read under `year` alone, counts a row: its download counts
     one (`download_facts`), and under a unit request the door converts its rows in the
     year. The door's builder (`rate_years.converted_years`) reads the rows whose elected
-    unit selection reads the tables (`convertibility.facet_selections`, `_reads_tables`),
+    unit selection reads the tables (`convertibility.facet_selections`, `reads_conversion_tables`),
     as `convertibility.unit_request_period` passes them. The door refuses a year it does
     not convert, and a conversion the tables cannot read, so neither serves a row."""
     window = TimeWindow(start_year=year, end_year=year)
@@ -582,7 +582,7 @@ def _serves(windowed: ReadPlan, index: CoverageIndex, facets, year: int) -> bool
     elected = _elected_selections(windowed, request)
 
     def reads_tables(sv: str, key: FacetKey) -> bool:
-        return _reads_tables(facet_selections(elected.get(sv, ()), key))
+        return reads_conversion_tables(facet_selections(elected.get(sv, ()), key))
 
     if not any(reads_tables(sv, key) for sv, keys in served_keys(windowed).items() for key in keys):
         return True
@@ -708,7 +708,7 @@ def test_the_years_with_data_elect_nothing_again_and_read_no_breadth() -> None:
         reads.append(tuple(stat_vars))
         return {}
 
-    with bound_variable_breadth(reader, refuse_unread=False, on_fallback=_note_breadth_fallback):
+    with bound_variable_breadth(reader, refuse_unread=False, on_fallback=note_breadth_fallback):
         plan = plan_standard(
             {(_SV, _PLACE): (eur, usd)},
             members=[_SV],

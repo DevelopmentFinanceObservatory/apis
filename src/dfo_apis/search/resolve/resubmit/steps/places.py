@@ -16,8 +16,8 @@ from dfo_apis.search.resolve.places.place_context import place_context
 from dfo_apis.search.resolve.records.envelope import now_ms
 from dfo_apis.search.resolve.records.refs import confirm_dcids_present, refuse_wrong_kind
 from dfo_apis.search.resolve.records.result import RegionResult
-from dfo_apis.search.resolve.resubmit.steps.results import _no_data_region
-from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
+from dfo_apis.search.resolve.resubmit.steps.results import no_data_region
+from dfo_apis.search.resolve.resubmit.steps.state import PromoteState
 from dfo_apis.search.runtime.errors import EngineInputError, RoleEntityUnplaced
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
@@ -25,7 +25,7 @@ from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 from dfo_data_tools.platform.wire.named import named_capped
 
 
-def _posted_entities(state: _PromoteState) -> dict[str, list[str]] | None:
+def _posted_entities(state: PromoteState) -> dict[str, list[str]] | None:
     """Map the posted entities to the shape's role names, or `None` when one has no role.
 
     A directional shape reads the destination and origin refs. An observationAbout ref on it
@@ -75,9 +75,7 @@ def _posted_entities(state: _PromoteState) -> dict[str, list[str]] | None:
         return None
 
 
-def _posted_place_roles(
-    state: _PromoteState, resolved_entities: dict[str, list[str]]
-) -> PlaceRoles:
+def _posted_place_roles(state: PromoteState, resolved_entities: dict[str, list[str]]) -> PlaceRoles:
     """The posted identity's binding of its places to the shape.
 
     A directional shape binds its destinations as the where places and keeps its origins. A
@@ -121,7 +119,7 @@ def _shape_family(shape: ShapeDraft) -> FlowFamily | None:
     )
 
 
-def _phase_where_places(state: _PromoteState) -> RegionResult | None:
+def _phase_where_places(state: PromoteState) -> RegionResult | None:
     """Bind the posted places to the shape and derive its place context (`place_context`).
 
     Every read the context drives names the posted dcids themselves. A posted continent or
@@ -191,7 +189,7 @@ def _phase_where_places(state: _PromoteState) -> RegionResult | None:
         )
         state.warnings.extend(place.warnings)
         if resolved_entities is None:
-            return _no_data_region(
+            return no_data_region(
                 state.variable_text, "role_incompatible", warnings=tuple(state.warnings)
             )
         state.place = place

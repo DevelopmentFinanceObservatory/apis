@@ -27,11 +27,11 @@ from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.grounding import availability
 from dfo_apis.search.resolve.grounding.availability import (
-    _subject_has_data,
     has_data_where_asked,
     menu_read_places,
     read_coverage,
     read_menu_availability,
+    subject_has_data,
 )
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.places.place_set import PlaceNode, PlaceSet
@@ -573,8 +573,8 @@ class TestMenuAvailabilityRead:
         assert graph.bounds == {"max_bytes": settings().sdmx_max_bytes, "deadline": requested}
         assert failed is True
         assert read.named_place_coverage is None
-        assert _subject_has_data(read, None, asked=_SET_MEMBERS) is None
-        assert _subject_has_data(read, None, asked=_SET_MEMBERS[:1]) is False
+        assert subject_has_data(read, None, asked=_SET_MEMBERS) is None
+        assert subject_has_data(read, None, asked=_SET_MEMBERS[:1]) is False
         # Data at the named country outside the requested years is no absence at the set.
         dates = DateRequest(window=TimeWindow(start_year=1990, end_year=1995), latest=False)
         facets = _span_graph(_SET_MEMBERS[:1]).observation_facets(
@@ -585,8 +585,8 @@ class TestMenuAvailabilityRead:
             place_available=True,
             member_coverage={_SPAN_SV: {_SET_MEMBERS[0]: observed_years(facets)}},
         )
-        assert _subject_has_data(outside, dates, asked=_SET_MEMBERS) is None
-        assert _subject_has_data(outside, dates, asked=_SET_MEMBERS[:1]) is False
+        assert subject_has_data(outside, dates, asked=_SET_MEMBERS) is None
+        assert subject_has_data(outside, dates, asked=_SET_MEMBERS[:1]) is False
         assert record.reads == ["menu availability"]
 
     @FAIL_OPEN_REQUESTS
@@ -636,8 +636,8 @@ class TestMenuAvailabilityRead:
         )
 
         assert failed is False
-        assert _subject_has_data(at_set, dates, asked=_SET_MEMBERS) is has_data
-        assert _subject_has_data(at_country, dates, asked=["country/GHA"]) is has_data
+        assert subject_has_data(at_set, dates, asked=_SET_MEMBERS) is has_data
+        assert subject_has_data(at_country, dates, asked=["country/GHA"]) is has_data
 
 
 def test_an_absence_read_at_the_named_country_alone_is_unknown_for_a_set_and_notes_nothing():

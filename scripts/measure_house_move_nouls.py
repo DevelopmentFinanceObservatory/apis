@@ -3,7 +3,7 @@
 The house move after the election asks, of each slot P the elected shape keys by and the
 house rule's dataset's shape lacks, whether the query splits or narrows the measure by P
 (`jev_request.move_questions`), and the answers decide the move
-(`house_moves._move_verdict`). This script measures them on the labelled cases in
+(`house_moves.move_verdict`). This script measures them on the labelled cases in
 ``tests/fixtures/house_move_labels.yaml``.
 
 Subcommands:
@@ -108,7 +108,7 @@ def _install_spies(arm: str) -> None:
     from dfo_apis.search.resolve.election.rank_bind import house_moves, house_shapes
     from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
 
-    derive = phase_intake._derive_pool
+    derive = phase_intake.derive_pool
 
     async def derive_pool(state, pool, *, timings):
         if _record is not None:
@@ -116,9 +116,9 @@ def _install_spies(arm: str) -> None:
             _record[key].append(len(list(pool)))
         return await derive(state, pool, timings=timings)
 
-    _patch(phase_intake, "_derive_pool", derive_pool)
-    if hasattr(house_shapes, "_derive_pool"):
-        _patch(house_shapes, "_derive_pool", derive_pool)
+    _patch(phase_intake, "derive_pool", derive_pool)
+    if hasattr(house_shapes, "derive_pool"):
+        _patch(house_shapes, "derive_pool", derive_pool)
 
     elect = jev_module.JevBinder.elect
 
@@ -162,9 +162,9 @@ def _install_spies(arm: str) -> None:
 
     _patch(GeminiBinder, "bind", recorded_gemini_bind)
 
-    if not hasattr(phase_rank_bind, "_house_dataset_step"):
+    if not hasattr(phase_rank_bind, "house_dataset_step"):
         return
-    seat = phase_rank_bind._house_dataset_step
+    seat = phase_rank_bind.house_dataset_step
 
     async def recorded_seat(*args, **kwargs):
         token = _in_seat.set(True)
@@ -173,9 +173,9 @@ def _install_spies(arm: str) -> None:
         finally:
             _in_seat.reset(token)
 
-    _patch(phase_rank_bind, "_house_dataset_step", recorded_seat)
+    _patch(phase_rank_bind, "house_dataset_step", recorded_seat)
 
-    no_election = house_shapes._house_shapes_without_election
+    no_election = house_shapes.house_shapes_without_election
 
     async def recorded_no_election(*args, **kwargs):
         token = _in_seat.set(True)
@@ -184,11 +184,11 @@ def _install_spies(arm: str) -> None:
         finally:
             _in_seat.reset(token)
 
-    _patch(phase_rank_bind, "_house_shapes_without_election", recorded_no_election)
+    _patch(phase_rank_bind, "house_shapes_without_election", recorded_no_election)
 
     if arm == "plain":
-        _patch(phase_rank_bind, "_house_move_slots", lambda pick, added: ())
-        _patch(house_moves, "_house_move_slots", lambda pick, added: ())
+        _patch(phase_rank_bind, "house_move_slots", lambda pick, added: ())
+        _patch(house_moves, "house_move_slots", lambda pick, added: ())
 
 
 class _SeatLines(logging.Handler):

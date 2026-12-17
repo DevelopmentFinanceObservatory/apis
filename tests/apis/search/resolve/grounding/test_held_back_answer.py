@@ -26,8 +26,8 @@ from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.resolve.grounding.resubmit_request import (
-    _date_request_for_resubmit,
-    _requested_window_from_identity,
+    date_request_for_resubmit,
+    requested_window_from_identity,
 )
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.records.result import RegionResult
@@ -310,7 +310,7 @@ def test_a_range_to_a_projected_year_opts_in_and_names_the_projections(
 def test_an_identity_window_round_trips_its_opt_in(window, member):
     """A resubmitted range keeps its opt-in in the identity core's normal form, and one
     without an opt-in omits the `include` key."""
-    assert requested_window_member(_requested_window_from_identity(window)) == member
+    assert requested_window_member(requested_window_from_identity(window)) == member
 
 
 def test_a_posted_range_keeps_its_opt_in_whatever_its_window_holds():
@@ -320,7 +320,7 @@ def test_a_posted_range_keeps_its_opt_in_whatever_its_window_holds():
     posted = IdentityWindowRange(start_year=2010, end_year=2015, include=["partial"])
     inp = SimpleNamespace(identity=SimpleNamespace(requested_window=posted))
 
-    spec = _spec(_answer(_PARTIAL, _date_request_for_resubmit(cast(Any, inp))))
+    spec = _spec(_answer(_PARTIAL, date_request_for_resubmit(cast(Any, inp))))
 
     assert spec.definition.identity.requested_window == posted
     assert _held(spec) == [("partial", False, CRS, "OECD CRS", 2025, 2025, None)]
@@ -330,7 +330,7 @@ def test_a_latest_window_with_an_opt_in_is_refused():
     """Search reads held-back years on a range alone, so a `latest` window carrying an
     opt-in is refused rather than answered under another spec_id."""
     with pytest.raises(EngineInputError) as raised:
-        _requested_window_from_identity(IdentityWindowLatest(include=["partial"]))
+        requested_window_from_identity(IdentityWindowLatest(include=["partial"]))
     assert raised.value.code == "request_invalid"
 
 

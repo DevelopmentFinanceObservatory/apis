@@ -22,12 +22,12 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.render.observations import series_facet_map
 from dfo_apis.search.resolve.facets.filters import (
-    _resolved_facets,
+    resolved_facets,
 )
-from dfo_apis.search.resolve.grounding.resubmit_request import _facet_filter_from_bindings
+from dfo_apis.search.resolve.grounding.resubmit_request import facet_filter_from_bindings
 from dfo_apis.search.resolve.options.coverage import (
-    _facet_options,
-    _maybe_build_facet_options,
+    facet_options,
+    maybe_build_facet_options,
 )
 from dfo_apis.search.resolve.records.facet_probe import facet_probe
 from dfo_apis.search.resolve.records.result import FacetAxisFilter
@@ -136,9 +136,7 @@ def test_resolved_facets_single_ref_shape():
     )
     assert warn is None
     assert observations is not None
-    facets = _resolved_facets(
-        [s.facet for s in observations.series], {"measurementMethod": "bound"}
-    )
+    facets = resolved_facets([s.facet for s in observations.series], {"measurementMethod": "bound"})
     assert facets["measurementMethod"].basis == "bound"
     assert facets["measurementMethod"].ref == "GrossDisbursement"
     assert facets["measurementMethod"].selection is None
@@ -164,7 +162,7 @@ def test_resolved_facets_per_series_shape():
         assert warn is None
         assert observations is not None
         series += observations.series
-    facets = _resolved_facets([s.facet for s in series], {})
+    facets = resolved_facets([s.facet for s in series], {})
     entry = facets["measurementMethod"]
     assert entry.selection == "per_series"
     assert entry.ref is None
@@ -179,7 +177,7 @@ def test_resolved_facets_request_basis_carrying_shape():
     materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     graph = FakeGraph(currency_units={"USD": "USD", "EUR": "EUR", "GBP": "GBP"})
     request = IdentityUnitRequest(currency="USD", prices="current")
-    filter_ = _facet_filter_from_bindings(
+    filter_ = facet_filter_from_bindings(
         graph, [], {"unit": IdentityFacetValueRequest(request=request)}, deadline=None
     )
     observations, warn = build_observations_planned(
@@ -193,7 +191,7 @@ def test_resolved_facets_request_basis_carrying_shape():
     )
     assert warn is None
     assert observations is not None
-    facets = _resolved_facets(
+    facets = resolved_facets(
         [s.facet for s in observations.series],
         {"unit": "bound"},
         request_basis={"currency": "bound", "prices": "bound"},
@@ -222,7 +220,7 @@ def test_resolved_facets_absent_axis_shape():
     )
     assert warn is None
     assert observations is not None
-    facets = _resolved_facets([s.facet for s in observations.series], {})
+    facets = resolved_facets([s.facet for s in observations.series], {})
     assert set(facets) == {"measurementMethod", "provenance"}
     assert "unit" not in facets
 
@@ -233,7 +231,7 @@ def test_resolved_facets_series_missing_axis_forces_per_series():
     """
     usd_series = {"unit": SeriesFacetRef(ref="USD", label="US dollars")}
     axisless_series = {"measurementMethod": SeriesFacetRef(ref="GrossDisbursement", label=None)}
-    facets = _resolved_facets([usd_series, axisless_series], {})
+    facets = resolved_facets([usd_series, axisless_series], {})
     entry = facets["unit"]
     assert entry.selection == "per_series"
     assert entry.ref is None
@@ -244,7 +242,7 @@ def test_resolved_facets_series_all_carrying_the_same_value_stays_single_ref():
     """All series carry the same unit, so one `ref` represents them."""
     s1 = {"unit": SeriesFacetRef(ref="USD", label="US dollars")}
     s2 = {"unit": SeriesFacetRef(ref="USD", label="US dollars")}
-    facets = _resolved_facets([s1, s2], {})
+    facets = resolved_facets([s1, s2], {})
     entry = facets["unit"]
     assert entry.selection is None
     assert entry.ref == "USD"
@@ -255,7 +253,7 @@ def test_resolved_facets_no_series_carries_axis_stays_omitted():
     """An axis absent from every series is omitted."""
     s1 = {"measurementMethod": SeriesFacetRef(ref="GrossDisbursement", label=None)}
     s2 = {"measurementMethod": SeriesFacetRef(ref="GrossDisbursement", label=None)}
-    facets = _resolved_facets([s1, s2], {})
+    facets = resolved_facets([s1, s2], {})
     assert "unit" not in facets
 
 
@@ -272,7 +270,7 @@ def test_resolved_facets_key_order_follows_facet_axis_order():
     )
     assert warn is None
     assert observations is not None
-    facets = _resolved_facets([s.facet for s in observations.series], {})
+    facets = resolved_facets([s.facet for s in observations.series], {})
     assert list(facets) == [a for a in ("provenance", "measurementMethod", "unit") if a in facets]
 
 
@@ -292,7 +290,7 @@ def test_facet_options_ranks_by_in_window_count_desc_then_ref_asc():
             expected_unit_counts[f.unit] = expected_unit_counts.get(f.unit, 0) + len(f.dates)
     expected_unit_order = sorted(expected_unit_counts, key=lambda d: (-expected_unit_counts[d], d))
 
-    options = _facet_options(
+    options = facet_options(
         [MULTI_AXIS_SV],
         {"observationAbout": ["country/USA"]},
         years=None,
@@ -326,7 +324,7 @@ def test_a_method_option_label_drops_its_trailing_full_stop():
         detect={},
         resolve={},
     )
-    options = _facet_options(
+    options = facet_options(
         [MULTI_AXIS_SV],
         {"observationAbout": ["country/USA"]},
         years=None,
@@ -347,7 +345,7 @@ def test_a_method_option_label_drops_its_trailing_full_stop():
 def test_facet_options_deterministic_across_repeated_calls():
     """Repeated calls with the same graph return identical option order."""
     graph = facet_axis_graph()
-    first = _facet_options(
+    first = facet_options(
         [MULTI_AXIS_SV],
         {"observationAbout": ["country/USA"]},
         years=None,
@@ -355,7 +353,7 @@ def test_facet_options_deterministic_across_repeated_calls():
         coverage=_NO_COVERAGE,
         deadline=None,
     )
-    second = _facet_options(
+    second = facet_options(
         [MULTI_AXIS_SV],
         {"observationAbout": ["country/USA"]},
         years=None,
@@ -369,7 +367,7 @@ def test_facet_options_deterministic_across_repeated_calls():
 def test_facet_options_omits_axis_with_no_data():
     """A facet with only `measurementMethod` yields no unit or provenance options."""
     graph = facet_axis_graph()
-    options = _facet_options(
+    options = facet_options(
         [SINGLE_FACET_SV],
         {"observationAbout": ["country/USA"]},
         years=None,
@@ -382,7 +380,7 @@ def test_facet_options_omits_axis_with_no_data():
 
 def test_facet_options_source_is_always_observed():
     graph = facet_axis_graph()
-    options = _facet_options(
+    options = facet_options(
         [MULTI_AXIS_SV],
         {"observationAbout": ["country/USA"]},
         years=None,
@@ -418,7 +416,7 @@ def test_facet_options_unaffected_by_a_narrowing_binding():
     assert warn is None
     assert {s.facet["measurementMethod"].ref for s in narrowed.series} == {"GrantEquivalent"}
 
-    options = _facet_options(
+    options = facet_options(
         sv,
         {"observationAbout": entity},
         years=None,
@@ -434,7 +432,7 @@ def test_facet_options_unaffected_by_a_narrowing_binding():
 def test_facet_options_caps_at_search_max_options(search_settings):
     search_settings(max_options=2)
     graph = facet_axis_graph()
-    options = _facet_options(
+    options = facet_options(
         [MULTI_AXIS_SV],
         {"observationAbout": ["country/USA"]},
         years=None,
@@ -466,7 +464,7 @@ def test_facet_options_excludes_zero_obs_facets():
     graph.observation_facets_batch = lambda *a, **k: {  # type: ignore[method-assign]
         "sv": {"entity": [zero_obs_facet]}
     }
-    options = _facet_options(
+    options = facet_options(
         ["sv"],
         {"observationAbout": ["entity"]},
         years=None,
@@ -524,7 +522,7 @@ def test_facet_options_list_only_values_with_observations_in_the_window(
     facet declares no method, so it is the ref-less option (`None` here), listed only beside
     a declared method."""
     graph = _ids_like_facet_graph(monkeypatch)
-    options = _facet_options(
+    options = facet_options(
         ["sv"],
         {"observationAbout": ["country/KEN"]},
         years=window,
@@ -571,7 +569,7 @@ def test_facet_options_offer_a_facet_whose_dates_came_back_short(monkeypatch):
         lambda *a, **k: {"sv": {"country/KEN": [short, complete]}},
     )
 
-    options = _facet_options(
+    options = facet_options(
         ["sv"],
         {"observationAbout": ["country/KEN"]},
         years=TimeWindow(start_year=2020, end_year=2024),
@@ -586,7 +584,7 @@ def test_facet_options_offer_a_facet_whose_dates_came_back_short(monkeypatch):
 
 def test_maybe_build_facet_options_builds():
     graph = facet_axis_graph()
-    options, warn = _maybe_build_facet_options(
+    options, warn = maybe_build_facet_options(
         facet_probe([MULTI_AXIS_SV], {"observationAbout": ["country/USA"]}, years=None),
         graph=graph,
         coverage=_NO_COVERAGE,
@@ -604,7 +602,7 @@ def test_maybe_build_facet_options_fails_open_on_graph_error():
         raise GraphInfraError("graph down")
 
     graph.observation_facets_batch = _boom  # type: ignore[method-assign]
-    options, warn = _maybe_build_facet_options(
+    options, warn = maybe_build_facet_options(
         facet_probe([MULTI_AXIS_SV], {"observationAbout": ["country/USA"]}, years=None),
         graph=graph,
         coverage=_NO_COVERAGE,
@@ -624,7 +622,7 @@ def test_maybe_build_facet_options_non_infra_error_propagates():
 
     graph.observation_facets_batch = _boom  # type: ignore[method-assign]
     with pytest.raises(TypeError):
-        _maybe_build_facet_options(
+        maybe_build_facet_options(
             [MULTI_AXIS_SV],
             {"observationAbout": ["country/USA"]},
             years=None,
@@ -653,7 +651,7 @@ def test_facet_options_skip_a_short_read_whose_span_ends_before_the_window(monke
         graph, "observation_facets_batch", lambda *a, **k: {"sv": {"country/KEN": [short]}}
     )
 
-    options = _facet_options(
+    options = facet_options(
         ["sv"],
         {"observationAbout": ["country/KEN"]},
         years=TimeWindow(start_year=2020, end_year=2024),

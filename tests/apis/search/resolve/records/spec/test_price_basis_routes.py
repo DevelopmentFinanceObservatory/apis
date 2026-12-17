@@ -27,7 +27,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.records.spec import spec_parts
-from dfo_apis.search.resolve.records.spec.spec_parts import _measure_alternatives
+from dfo_apis.search.resolve.records.spec.spec_parts import measure_alternatives
 from dfo_apis.search.retrieval.units.conversion_catalogue import bound_conversion_catalogue
 from dfo_data_tools.indexes.code_index.model.types import (
     MeasureAxis,
@@ -166,7 +166,7 @@ def test_the_unit_option_beside_a_unit_request_serves_the_basis_it_names(
     prices from the fixture's members published in real terms."""
     monkeypatch.setattr(spec_parts, "get_measure_index", lambda: _PRICED_INDEX)
     elected = conversion_resubmit(currency="USD").inp.identity
-    alternatives, _ = _measure_alternatives(
+    alternatives, _ = measure_alternatives(
         elected, _partition("Nominal"), (_partition("RealValue"),)
     )
     assert alternatives is not None

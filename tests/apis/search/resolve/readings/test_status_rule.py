@@ -864,7 +864,7 @@ def test_one_direction_with_data_answers_and_states_the_direction_it_inferred(
 def test_both_directions_with_data_offer_a_direction_candidate(scores, confidence):
     """The elected reading and its other direction grade alike. A direction rival is no
     structural or nominated rival, so a weak score grades both medium, neither low
-    (`_grade_confidence`)."""
+    (`grade_confidence`)."""
     result = _income_of_norway(_PAID_ROW, _RECEIVED_ROW, scores=scores)
     assert result.status == "candidates"
     assert _norway_role(result) == ["origin", "destination"]

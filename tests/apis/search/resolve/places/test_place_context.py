@@ -28,7 +28,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.resolve.answer.candidates.place_bindings import (
-    _await_alternates_presence,
+    await_alternates_presence,
 )
 from dfo_apis.search.resolve.grounding.observations.bulk_scope import bulk_scope_for
 from dfo_apis.search.resolve.places import place_context as place_context_module
@@ -708,7 +708,7 @@ def test_the_alternates_presence_read_is_merged_into_the_requests_presence() -> 
         )
     )
 
-    reason = asyncio.run(_await_alternates_presence(cast(Any, state), alternates_read))
+    reason = asyncio.run(await_alternates_presence(cast(Any, state), alternates_read))
 
     assert reason is None
     assert raw_presence(state.default_presence).countries == countries

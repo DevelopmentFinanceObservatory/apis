@@ -888,7 +888,7 @@ _RECORDED_ARCS = Path(__file__).parents[3] / "fixtures" / "recorded_resolver_hit
 def test_a_mint_and_a_live_preview_state_one_unit_for_each_recorded_variable() -> None:
     """For each `StatVar` the dev graph answered for (`recorded_resolver_hit_arcs.json`), the
     unit a mint states (`stated_unit_of` over `resolve_shape`'s first `statType`) and the one
-    a live preview shows (`fetch._stated_unit`, over the member's fetched arcs) agree. Each
+    a live preview shows (`fetch.stated_unit`, over the member's fetched arcs) agree. Each
     recorded `growthRate`, WDI's GDP growth among them, states `Percent`, and nothing else
     does."""
     recorded = json.loads(_RECORDED_ARCS.read_text())["variables"]
@@ -910,7 +910,7 @@ def test_a_mint_and_a_live_preview_state_one_unit_for_each_recorded_variable() -
             }
         )
         mint = to_materialisation_request(identity, shape=shape, code_index=code_index).stated_unit
-        preview = fetch._stated_unit(dcid, {dcid: facts})
+        preview = fetch.stated_unit(dcid, {dcid: facts})
         minted[dcid] = None if mint is None else mint.unit
         previewed[dcid] = None if preview is None else preview.unit
 

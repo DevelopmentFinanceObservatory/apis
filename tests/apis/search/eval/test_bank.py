@@ -19,7 +19,7 @@ from dfo_apis.search.reading.model_reads.extract import (
     _extraction_system,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import (
-    _QUANTITY_SYSTEM_PROMPT,
+    QUANTITY_SYSTEM_PROMPT,
     QuantityOutput,
 )
 from dfo_apis.search.runtime.clients.llm import LLM
@@ -51,7 +51,7 @@ def test_model_raw_sample_is_parsed_again_on_replay(tmp_path: Path) -> None:
     def read(bank: Bank) -> tuple[QuantityOutput, dict | None]:
         return asyncio.run(
             BankModel(bank).generate_structured(
-                system=_QUANTITY_SYSTEM_PROMPT, prompt="amount", schema=QuantityOutput
+                system=QUANTITY_SYSTEM_PROMPT, prompt="amount", schema=QuantityOutput
             )
         )
 

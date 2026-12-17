@@ -16,7 +16,7 @@ from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
-from dfo_apis.search.eval.corpus.cases import Case, _expanded_expect, ineligibility
+from dfo_apis.search.eval.corpus.cases import Case, expanded_expect, ineligibility
 from dfo_apis.search.eval.run.run_record import answerability
 
 CORE_COVERAGE = 2
@@ -55,7 +55,7 @@ def coverage_items(case: Case) -> frozenset[str]:
             continue
         values = value if isinstance(value, list) else [value]
         items.update(f"{axis}:{v}" for v in values if v not in _SKIPPED_VALUES)
-    items.update(f"dataset:{d}" for d in _datasets(_expanded_expect(case)))
+    items.update(f"dataset:{d}" for d in _datasets(expanded_expect(case)))
     items.update(f"answerability:{kind}" for kind in answerability(case))
     return frozenset(items)
 

@@ -1,4 +1,4 @@
-"""Tests projected-row warnings from ``_attach_observations`` and materialise conversions."""
+"""Tests projected-row warnings from ``attach_observations`` and materialise conversions."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
-from dfo_apis.search.resolve.grounding.observations.dispatch import _attach_observations
+from dfo_apis.search.resolve.grounding.observations.dispatch import attach_observations
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -92,7 +92,7 @@ def _observations(series: list[ObservationSeries]) -> SpecObservations:
 def _attach(observations: SpecObservations, *, include_points: bool = True) -> list[Warning]:
     spec = Spec.model_validate(minimal_spec())
     warnings: list[Warning] = []
-    _attach_observations(spec, (observations, None), warnings, include_points=include_points)
+    attach_observations(spec, (observations, None), warnings, include_points=include_points)
     return warnings
 
 
@@ -281,7 +281,7 @@ def _fetch_and_attach(*, eur_projected: bool) -> list[Warning]:
     assert observations is not None
     spec = Spec.model_validate(minimal_spec())
     warnings: list[Warning] = []
-    _attach_observations(spec, (observations, None), warnings)
+    attach_observations(spec, (observations, None), warnings)
     return warnings
 
 

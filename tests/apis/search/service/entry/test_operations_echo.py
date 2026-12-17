@@ -23,8 +23,8 @@ from dfo_apis.search.models.doors.response import (
 )
 from dfo_apis.search.reading.model_reads.extracted import MAX_OPERATIONS
 from dfo_apis.search.runtime.config import SearchSettings
-from dfo_apis.search.service.entry.parsed import _dedupe_parts_with_indices
-from dfo_apis.search.service.fanout import _placeholder_no_data
+from dfo_apis.search.service.entry.parsed import dedupe_parts_with_indices
+from dfo_apis.search.service.fanout import placeholder_no_data
 from tests.apis.search.support._harness import offline_resolve
 
 pytestmark = pytest.mark.usefixtures(
@@ -98,7 +98,7 @@ def test_parts_that_differ_only_in_their_open_roles_stay_distinct():
         for open_roles in (None, ["donor"])
     ]
 
-    assert [part for _, part in _dedupe_parts_with_indices(parts)] == parts
+    assert [part for _, part in dedupe_parts_with_indices(parts)] == parts
 
 
 def test_parts_that_differ_only_in_their_series_code_stay_distinct():
@@ -107,7 +107,7 @@ def test_parts_that_differ_only_in_their_series_code_stay_distinct():
         for code in (None, "DT.TDS.DEGG.CD")
     ]
 
-    assert [part for _, part in _dedupe_parts_with_indices(parts)] == parts
+    assert [part for _, part in dedupe_parts_with_indices(parts)] == parts
 
 
 def test_parts_that_differ_only_in_a_forecast_target_stay_distinct():
@@ -119,7 +119,7 @@ def test_parts_that_differ_only_in_a_forecast_target_stay_distinct():
         for year in (2040, 2050)
     ]
 
-    assert [part for _, part in _dedupe_parts_with_indices(parts)] == parts
+    assert [part for _, part in dedupe_parts_with_indices(parts)] == parts
 
 
 def test_the_part_cap_admits_every_operation_extract_can_keep():
@@ -217,7 +217,7 @@ def test_an_untargeted_operation_serialises_without_a_target_year():
 
 def test_a_leg_backfilled_at_the_deadline_keeps_its_operations():
     """The soft-deadline placeholder carries the leg's operations and restates them."""
-    region = _placeholder_no_data(
+    region = placeholder_no_data(
         "education aid", 0, reason="timed_out", entities=["Kenya"], operations=(_RANK_PLACES,)
     )
 

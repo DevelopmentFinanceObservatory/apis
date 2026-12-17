@@ -308,7 +308,7 @@ def run(
 
         stack.enter_context(
             patch(
-                "dfo_apis.search.service.surface.app._wait_for_conversion_catalogue", wait_for_rates
+                "dfo_apis.search.service.surface.app.wait_for_conversion_catalogue", wait_for_rates
             )
         )
         stack.enter_context(decision_reads(bank))

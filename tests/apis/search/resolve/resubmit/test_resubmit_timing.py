@@ -34,7 +34,7 @@ from dfo_apis.search.resolve.resubmit import (
 from dfo_apis.search.resolve.resubmit.flow import (
     resolve_spec_resubmit,
 )
-from dfo_apis.search.resolve.resubmit.promote import _PROMOTE_PHASES
+from dfo_apis.search.resolve.resubmit.promote import PROMOTE_PHASES
 from dfo_apis.search.resolve.resubmit.steps import (
     bindings as promote_bindings,
 )
@@ -227,7 +227,7 @@ def test_standard_promote_resubmit_books_its_whole_wall_time(monkeypatch):
 
     assert region.status == "definite"
     by_step = region.timing_by_step
-    phases = {f"phase_{phase.__name__.removeprefix('_phase_')}" for phase in _PROMOTE_PHASES}
+    phases = {f"phase_{phase.__name__.removeprefix('_phase_')}" for phase in PROMOTE_PHASES}
     assert phases <= set(by_step)
     assert by_step["phase_ground_build"] >= 1 and by_step["phase_finalize"] >= 1
     assert sum(by_step.values()) == clock[0] - 1_000

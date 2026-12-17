@@ -36,7 +36,7 @@ from dfo_apis.search.models.terms.grammar import (
     SlotValue,
 )
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
-from dfo_apis.search.resolve.records.spec.spec_parts import _measure_alternatives
+from dfo_apis.search.resolve.records.spec.spec_parts import measure_alternatives
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -241,7 +241,7 @@ def _net_alternative_identity():
     """The elected partition's Net sibling, and the identity of the alternative it mints."""
     election = _real_election()
     _, elected_identity = _elected_identity()
-    alternatives, _ = _measure_alternatives(elected_identity, election.elected, election.siblings)
+    alternatives, _ = measure_alternatives(elected_identity, election.elected, election.siblings)
     assert alternatives is not None
     net_alt = _net_alternative(alternatives)
     return _net_partition(election), net_alt
@@ -442,7 +442,7 @@ def test_the_net_alternative_round_trips_definite_and_remints_its_own_spec_id(
     monkeypatch.setattr(walked_members, "get_index", lambda: _augmented_index(target_dcid))
 
     _, elected_identity = _elected_identity()
-    alternatives, _ = _measure_alternatives(elected_identity, election.elected, election.siblings)
+    alternatives, _ = measure_alternatives(elected_identity, election.elected, election.siblings)
     assert alternatives is not None
     net_alt = _net_alternative(alternatives)
 

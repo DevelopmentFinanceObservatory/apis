@@ -569,10 +569,10 @@ class TestUnrealisableValuesUnbound:
         return beside it."""
         from dfo_apis.search.models.parts.envelope import Warning
         from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
-        from dfo_apis.search.resolve.parts.assemble import _surviving_qualifier_warnings
+        from dfo_apis.search.resolve.parts.assemble import surviving_qualifier_warnings
 
         phrase = "for women"
-        match_query_qualifiers = house_policy_step._match_query_qualifiers
+        match_query_qualifiers = house_policy_step.match_query_qualifiers
 
         def _matching_women(sources, **kwargs):
             read = match_query_qualifiers(sources, **kwargs)
@@ -586,15 +586,15 @@ class TestUnrealisableValuesUnbound:
             matches = {vocabulary: (*own, women) for vocabulary, own in read.matches.items()}
             return replace(read, matches=matches)
 
-        monkeypatch.setattr(house_moves, "_match_query_qualifiers", _matching_women)
-        monkeypatch.setattr(house_shapes, "_match_query_qualifiers", _matching_women)
-        monkeypatch.setattr(rank_bind_phase, "_match_query_qualifiers", _matching_women)
+        monkeypatch.setattr(house_moves, "match_query_qualifiers", _matching_women)
+        monkeypatch.setattr(house_shapes, "match_query_qualifiers", _matching_women)
+        monkeypatch.setattr(rank_bind_phase, "match_query_qualifiers", _matching_women)
         result = _resolve_unemployment(_gender_binding("unbound"), monkeypatch, dropped=(phrase,))
         dropped = Warning(code="query_qualifier_dropped", severity="info", message=phrase)
 
         assert _refusal(result) == ("qualifier_not_bound", [(phrase, "gender")])
         assert _departures(result) == []
-        assert _surviving_qualifier_warnings([dropped], [phrase], [result]) == []
+        assert surviving_qualifier_warnings([dropped], [phrase], [result]) == []
 
     def test_an_engine_chosen_value_no_member_holds_is_dropped_silently(self, monkeypatch):
         without = _resolve_unemployment(_gender_binding("unbound"))
@@ -612,13 +612,13 @@ class TestUnrealisableValuesUnbound:
         male-only family holds Female. An alternate states no departure, so it is dropped
         where an election would unbind the value."""
         from dfo_apis.search.resolve.answer.candidates.build.alternates import (
-            _Alternate,
-            _materialise_alt_shapes,
+            Alternate,
+            materialise_alt_shapes,
         )
         from tests.apis.search.support._builders import bound_place_context, subject_place_roles
 
-        results, unsupported, _consulted = _materialise_alt_shapes(
-            [_Alternate(_male_only_shape(), [_gender_binding("value", "Female")])],
+        results, unsupported, _consulted = materialise_alt_shapes(
+            [Alternate(_male_only_shape(), [_gender_binding("value", "Female")])],
             places=[bound_place_context(subject_place_roles(RECIPIENT))],
             named_place_dcids=[RECIPIENT],
             graph=_graph_with_male_data(),
@@ -708,7 +708,7 @@ class TestUnrealisableValuesUnbound:
             _MALE_RURAL_SV: _two_axis_arcs(gender="Male", residence="Rural"),
             _FEMALE_RURAL_SV: _two_axis_arcs(gender="Female", residence="Rural"),
         }
-        monkeypatch.setattr(promote_reread, "_elected_members", lambda _state: list(members))
+        monkeypatch.setattr(promote_reread, "elected_members", lambda _state: list(members))
 
         def _binding_posted_urban(state):
             result = _phase_build_bindings(state)
@@ -720,10 +720,10 @@ class TestUnrealisableValuesUnbound:
 
         monkeypatch.setattr(
             resubmit_promote,
-            "_PROMOTE_PHASES",
+            "PROMOTE_PHASES",
             tuple(
                 _binding_posted_urban if phase is _phase_build_bindings else phase
-                for phase in resubmit_promote._PROMOTE_PHASES
+                for phase in resubmit_promote.PROMOTE_PHASES
             ),
         )
         region = _resubmit_unemployment({"gender": "Male", "residence": posted}, members)
@@ -748,7 +748,7 @@ class TestUnrealisableValuesUnbound:
             _FEMALE_RURAL_SV: _two_axis_arcs(gender="Female", residence="Rural"),
             _MALE_PERI_SV: _two_axis_arcs(gender="Male", residence=_UNNAMED_RESIDENCE),
         }
-        monkeypatch.setattr(promote_reread, "_elected_members", lambda _state: list(members))
+        monkeypatch.setattr(promote_reread, "elected_members", lambda _state: list(members))
 
         region = _resubmit_unemployment(
             {"gender": "Female", "residence": ["Rural", "Urban"]}, members
@@ -769,7 +769,7 @@ class TestUnrealisableValuesUnbound:
             _MALE_RURAL_SV: _two_axis_arcs(gender="Male", residence="Rural"),
             _MALE_PERI_SV: _two_axis_arcs(gender="Male", residence=_UNNAMED_RESIDENCE),
         }
-        monkeypatch.setattr(promote_reread, "_elected_members", lambda _state: list(members))
+        monkeypatch.setattr(promote_reread, "elected_members", lambda _state: list(members))
 
         region = _resubmit_unemployment(
             {"gender": "Male", "residence": ["Rural", "Urban"]}, members
@@ -3203,7 +3203,7 @@ class TestNamedMemberBinding:
         phrase that names one member."""
         from dfo_apis.search.families.values.measure_election import RoleKeys
         from dfo_apis.search.models.doors.request import Operation
-        from dfo_apis.search.resolve.election.rank_bind.query_records import _open_operation_slots
+        from dfo_apis.search.resolve.election.rank_bind.query_records import open_operation_slots
         from dfo_apis.search.retrieval.materialise.standard_members import bind_named_member_values
 
         shape = _named_shape(
@@ -3219,7 +3219,7 @@ class TestNamedMemberBinding:
         )
         assert [b.value_dcids for b in added] == [["CRSTypeOfFlow11"]]
 
-        opened = _open_operation_slots(
+        opened = open_operation_slots(
             [open_slot], [Operation(verb="rank", phrase="top 5 flow types", over="category")], shape
         )
 
@@ -3290,7 +3290,7 @@ class TestNamedMemberBinding:
     def test_the_named_member_answers_over_recall(self, bind_catalogue):
         """Recall scores the GDP and the gross value added member, so its evidence binds
         nothing (`bind_partition_values`). The phrase names the second one's activity
-        source, so settlement binds it as text-recognised (`_with_named_values`) and the
+        source, so settlement binds it as text-recognised (`with_named_values`) and the
         part serves that member, definite."""
         arcs = {
             **_ACTIVITY_ARCS,

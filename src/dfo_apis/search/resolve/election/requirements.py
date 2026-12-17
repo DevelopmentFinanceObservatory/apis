@@ -59,7 +59,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measur
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS, PRICES_BY_QUALIFIER
 
 if TYPE_CHECKING:
-    from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
+    from dfo_apis.search.resolve.resubmit.steps.state import PromoteState
 
 # A final answer: its shape and the bindings it is read under.
 type Answer = tuple[ShapeDraft, Sequence[SlotBindingDraft]]
@@ -690,7 +690,7 @@ def settle_candidate_set(
     )
 
 
-def settle_posted(state: _PromoteState) -> tuple[ResolvedQualifier, ...]:
+def settle_posted(state: PromoteState) -> tuple[ResolvedQualifier, ...]:
     """Judge a resubmit's answer on the values it posts and cannot apply
     (`unrealisable.drop_posted_values`), and keep the judgement for its departures. A posted
     identity's values are what the caller stated, so each is required: a posted set whose
@@ -702,7 +702,7 @@ def settle_posted(state: _PromoteState) -> tuple[ResolvedQualifier, ...]:
     return refused
 
 
-def posted_refusal_terms(state: _PromoteState) -> tuple[ResolvedQualifier, ...]:
+def posted_refusal_terms(state: PromoteState) -> tuple[ResolvedQualifier, ...]:
     """The terms a resubmit's refusal would name on its answer (`settle_posted`), without
     keeping the judgement."""
     return judge(state.requirements, [(state.shape_draft, state.bindings)]).terms(0)
@@ -731,7 +731,7 @@ def with_requirement_departures(
 
 def record_reading(state: ResolveState, records: Sequence[ResolvedQualifier]) -> None:
     """Set `records`, the elected shape's query records over the final bindings
-    (`query_records._resolve_query_qualifiers`), as `state.query_qualifiers`, and record
+    (`query_records.resolve_query_qualifiers`), as `state.query_qualifiers`, and record
     each one no binding covers as a requirement (`_record_unbound`), replacing the previous
     reading's."""
     state.query_qualifiers = list(records)
@@ -783,7 +783,7 @@ def _record_unbound(
 
 def _strays(requirements: Iterable[Requirement]) -> list[Requirement]:
     """The requirements of the values the bind drafted on slots the elected reading lacks
-    and a recorded term supports (`house_moves._stray_requirements`), one per
+    and a recorded term supports (`house_moves.stray_requirements`), one per
     property."""
     return [
         r
@@ -794,7 +794,7 @@ def _strays(requirements: Iterable[Requirement]) -> list[Requirement]:
 
 def stray_values(requirements: Iterable[Requirement]) -> frozenset[tuple[str, str]]:
     """The (property, value) pairs the bind drafted on slots the elected reading lacks and a
-    recorded term supports (`house_moves._stray_requirements`), which the request
+    recorded term supports (`house_moves.stray_requirements`), which the request
     names though no binding of the elected reading contains them."""
     return frozenset(
         pair

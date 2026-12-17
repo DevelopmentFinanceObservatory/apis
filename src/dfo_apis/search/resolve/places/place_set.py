@@ -87,7 +87,7 @@ class PlaceSet:
     # (`scope_conventions.REGION_READINGS`): the DAC group's members, its regional total and
     # the group's registry id, under this set's node, name and label. A shape answering from
     # a dataset that publishes the total binds it in place of this set where the part sums
-    # the region (`place_assignment._with_region_residuals`). `None` for any other set.
+    # the region (`place_assignment.with_region_residuals`). `None` for any other set.
     oecd: PlaceSet | None = None
     # Whether this set is such an OECD reading, which a request names by its registry group
     # rather than by the graph node it shares with the request's set

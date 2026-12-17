@@ -1,4 +1,4 @@
-"""`_label_words` is a cached pure function, and `_member_names` reads through the cache."""
+"""`label_words` is a cached pure function, and `member_names` reads through the cache."""
 
 from typing import cast
 
@@ -36,7 +36,7 @@ LABELS = [
 
 @pytest.mark.parametrize("label", LABELS)
 def test_label_words_returns_a_frozenset(label):
-    assert isinstance(house_shapes._label_words(label), frozenset)
+    assert isinstance(house_shapes.label_words(label), frozenset)
 
 
 def test_member_names_hits_cache(monkeypatch):
@@ -49,7 +49,7 @@ def test_member_names_hits_cache(monkeypatch):
     monkeypatch.setattr(menus, "read_name", lambda _arcs, dcid: "Unique cache probe label")
     monkeypatch.setattr(quantity_reads, "read_name", lambda _arcs, dcid: "Unique cache probe label")
     monkeypatch.setattr(query_records, "read_name", lambda _arcs, dcid: "Unique cache probe label")
-    house_shapes._member_names(SHAPE)
-    hits = house_shapes._label_words.cache_info().hits
-    house_shapes._member_names(SHAPE)
-    assert house_shapes._label_words.cache_info().hits == hits + len(arcs)
+    house_shapes.member_names(SHAPE)
+    hits = house_shapes.label_words.cache_info().hits
+    house_shapes.member_names(SHAPE)
+    assert house_shapes.label_words.cache_info().hits == hits + len(arcs)

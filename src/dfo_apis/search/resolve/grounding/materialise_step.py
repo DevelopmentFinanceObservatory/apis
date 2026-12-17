@@ -245,7 +245,7 @@ def resubmit_family_total_absent_departure(
     resubmit, whose door has no words for the measure. The departure states only the
     member shown, by the measure noun of `spec`'s heading, else by its label. The warning
     has no `spec_id`, and a resubmit stamps its ground warnings once its answer is
-    definite (`_PromoteState.definite_warnings`)."""
+    definite (`PromoteState.definite_warnings`)."""
     return _family_total_absent(fact, spec=spec, variable_text=None, label_of=label_of)
 
 

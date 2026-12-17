@@ -1,4 +1,4 @@
-"""Pins the breakdown reader (`query_records._open_breakdown_slots`): a phrase asking for
+"""Pins the breakdown reader (`query_records.open_breakdown_slots`): a phrase asking for
 a slot's values side by side opens that slot as a ``requested_all`` claim, ahead of the
 partition binding that would otherwise bind it from recall."""
 
@@ -13,7 +13,7 @@ from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.election.rank_bind.query_records import _open_breakdown_slots
+from dfo_apis.search.resolve.election.rank_bind.query_records import open_breakdown_slots
 from tests.apis.search.support._binders import RatingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -171,7 +171,7 @@ def _opened(bindings: list[SlotBindingDraft]) -> dict[str, str | None]:
     ],
 )
 def test_a_breakdown_phrase_opens_the_slot_it_names(variable, dropped, opened):
-    bindings = _open_breakdown_slots(list(_OPEN), variable, dropped, _SHAPE, entities=["Kenya"])
+    bindings = open_breakdown_slots(list(_OPEN), variable, dropped, _SHAPE, entities=["Kenya"])
 
     assert _opened(bindings) == opened
     assert {b.property_dcid for b in bindings} == {b.property_dcid for b in _OPEN}
@@ -182,13 +182,13 @@ def test_a_slot_the_bindings_hold_a_value_on_stays_bound():
         axis="how", property_dcid=_SEX, kind="value", value_dcids=["undata/SEX-F"]
     )
 
-    bindings = _open_breakdown_slots([female], "deaths by sex", [], _SHAPE, entities=())
+    bindings = open_breakdown_slots([female], "deaths by sex", [], _SHAPE, entities=())
 
     assert bindings == [female]
 
 
 def test_a_slot_the_bindings_leave_out_is_added_open():
-    assert _open_breakdown_slots([], "deaths by sex", [], _SHAPE, entities=()) == [
+    assert open_breakdown_slots([], "deaths by sex", [], _SHAPE, entities=()) == [
         SlotBindingDraft(
             axis="how",
             property_dcid=_SEX,
@@ -214,7 +214,7 @@ def test_an_index_sourced_slot_reads_its_declared_name():
         slot_taxonomy_index_sourced=True,
     )
 
-    bindings = _open_breakdown_slots([], "ODA disbursements by sector", [], shape, entities=())
+    bindings = open_breakdown_slots([], "ODA disbursements by sector", [], shape, entities=())
 
     assert _opened(bindings) == {"crsPurpose": "by sector"}
 

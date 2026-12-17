@@ -29,8 +29,8 @@ from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
 from dfo_apis.search.service.core import resolve_async, resolve_events
 from dfo_apis.search.service.entry.parsed import (
-    _dedupe_parts_with_indices,
     confirm_part_pins,
+    dedupe_parts_with_indices,
     interpret_parts,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -1364,7 +1364,7 @@ class TestPinnedDcidC2:
                 variable_text="population", entities=[ParsedEntity(text="Africa", members=True)]
             ),
         ]
-        assert [part for _, part in _dedupe_parts_with_indices(parts)] == parts
+        assert [part for _, part in dedupe_parts_with_indices(parts)] == parts
         interpretation = interpret_parts(parts, pointer_prefixes=["/p/0", "/p/1"])
         assert interpretation.member_entities == [frozenset(), frozenset({"Africa"})]
 

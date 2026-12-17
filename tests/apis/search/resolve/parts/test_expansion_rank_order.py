@@ -15,14 +15,14 @@ from dfo_apis.search.resolve.election import source_choice
 from dfo_apis.search.resolve.election.rank_bind import house_moves, house_shapes, quantity_reads
 from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
 from dfo_apis.search.resolve.election.rank_bind.house_shapes import (
-    _declined_terminal,
-    _refused_on_pinned,
+    declined_terminal,
+    refused_on_pinned_part,
 )
 from dfo_apis.search.resolve.election.rank_bind.phase import (
     _phase_prune_and_rank,
 )
 from dfo_apis.search.resolve.grounding.state import ResolveState
-from dfo_apis.search.resolve.parts.pipeline import _un_pass_skip
+from dfo_apis.search.resolve.parts.pipeline import un_pass_skip
 from dfo_apis.search.resolve.records.events import Event, FrameEvent
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -375,7 +375,7 @@ class TestMenuSeatsWholeRoots:
         measure_class_refusal = Interpretation(
             shape=_shape("other_class", score=0.9), reason="variable_not_resolved"
         )
-        seated = _refused_on_pinned([*refused, measure_class_refusal], None)
+        seated = refused_on_pinned_part([*refused, measure_class_refusal], None)
         assert [i.shape.shape_id for i in seated] == ["flow", "small0", "small1", "ratio"]
         assert all(i.pinned_failure == "form" for i in seated)
 
@@ -419,7 +419,7 @@ class TestMenuSeatsWholeRoots:
         "aid to Kenya, not imputed" refuses its flow on a code, so the menu is empty, the
         flow is the not-electable list and bind runs. With nothing refused the part
         refuses `variable_not_resolved`. A part whose named source removed a reading
-        refuses `qualifier_not_bound` naming the source (`_declined_terminal`). A part
+        refuses `qualifier_not_bound` naming the source (`declined_terminal`). A part
         whose exclusion removed a reading refuses on the exclusion before bind, with one
         frame event and the scope marked as settling the answer, whether or not another
         reading was refused. It holds what its eligible readings read, an in-scope reading
@@ -468,21 +468,21 @@ class TestMenuSeatsWholeRoots:
             # The scope holds every shape but `outside`, and its exclusion is not idle.
             monkeypatch.setattr(
                 house_shapes,
-                "_dataset_candidates",
+                "dataset_candidates",
                 lambda shapes, given: [
                     s for s in shapes if given is None or s.shape_id != excluded_shape
                 ],
             )
             monkeypatch.setattr(
                 house_moves,
-                "_dataset_candidates",
+                "dataset_candidates",
                 lambda shapes, given: [
                     s for s in shapes if given is None or s.shape_id != excluded_shape
                 ],
             )
             monkeypatch.setattr(
                 phase_rank_bind,
-                "_dataset_candidates",
+                "dataset_candidates",
                 lambda shapes, given: [
                     s for s in shapes if given is None or s.shape_id != excluded_shape
                 ],
@@ -633,17 +633,17 @@ class TestMenuSeatsWholeRoots:
         scope = dataclasses.replace(scope, allowed=scope.allowed | {un_source})
         monkeypatch.setattr(
             house_shapes,
-            "_dataset_candidates",
+            "dataset_candidates",
             lambda found, given: [s for s in found if given is None or s.shape_id not in excluded],
         )
         monkeypatch.setattr(
             house_moves,
-            "_dataset_candidates",
+            "dataset_candidates",
             lambda found, given: [s for s in found if given is None or s.shape_id not in excluded],
         )
         monkeypatch.setattr(
             phase_rank_bind,
-            "_dataset_candidates",
+            "dataset_candidates",
             lambda found, given: [s for s in found if given is None or s.shape_id not in excluded],
         )
         monkeypatch.setattr(phase_rank_bind, "with_idle_exclusions", lambda given, _: given)
@@ -654,12 +654,12 @@ class TestMenuSeatsWholeRoots:
         assert excluded.isdisjoint(s.shape_id for s in state.capped_shapes)
         assert (result is None) is binds
         assert bool(state.capped_shapes) is binds
-        declined = result or _declined_terminal(state)
+        declined = result or declined_terminal(state)
         assert declined.no_data_reason == (
             "qualifier_not_bound" if removed else "variable_not_resolved"
         )
         assert state.scope_settled is removed
-        assert _un_pass_skip(declined, state) == ("source_scope" if removed else None)
+        assert un_pass_skip(declined, state) == ("source_scope" if removed else None)
 
     def _pruned(
         self, shapes: list[ShapeDraft], scope=None
@@ -692,20 +692,20 @@ def test_an_exclusion_publishing_only_shapes_below_the_floor_removes_nothing(
     assert scope is not None
     monkeypatch.setattr(
         house_shapes,
-        "_dataset_candidates",
+        "dataset_candidates",
         lambda found, given: [s for s in found if s.shape_id != "noise"],
     )
     monkeypatch.setattr(
         house_moves,
-        "_dataset_candidates",
+        "dataset_candidates",
         lambda found, given: [s for s in found if s.shape_id != "noise"],
     )
     monkeypatch.setattr(
         phase_rank_bind,
-        "_dataset_candidates",
+        "dataset_candidates",
         lambda found, given: [s for s in found if s.shape_id != "noise"],
     )
-    monkeypatch.setattr(source_choice, "_may_publish", lambda shape, *_: shape.shape_id == "noise")
+    monkeypatch.setattr(source_choice, "may_publish", lambda shape, *_: shape.shape_id == "noise")
     shapes = [_shape("answer", score=0.90), _shape("noise", score=noise_score)]
 
     state, _, _ = TestMenuSeatsWholeRoots()._pruned(shapes, scope)
@@ -914,7 +914,7 @@ class TestRankKeyOrder:
     """The ranked-shape sort key breaks score ties by breadth."""
 
     def test_the_broader_shape_sorts_first_on_a_score_tie(self):
-        from dfo_apis.search.resolve.election.rank_bind.quantity_reads import _rank_key
+        from dfo_apis.search.resolve.election.rank_bind.quantity_reads import rank_key
 
         broad = _shape("broad", score=0.74, pop_type="FinancialObligation", meas_prop="amount")
         narrow = _shape("narrow", score=0.74, pop_type="FinancialObligation", meas_prop="amount")
@@ -922,7 +922,7 @@ class TestRankKeyOrder:
         narrow = dataclasses.replace(narrow, sv_arc_facts={key: {} for key in ["a"]})
 
         # Breadth breaks the rank tie.
-        assert min([narrow, broad], key=_rank_key) is broad
+        assert min([narrow, broad], key=rank_key) is broad
 
     @pytest.mark.parametrize(
         ("regional_score", "expected"),
@@ -937,7 +937,7 @@ class TestRankKeyOrder:
     ):
         """Two readings of one sentence: the one with data in more countries leads on an
         exact tie, and a higher score still leads whatever its breadth."""
-        from dfo_apis.search.resolve.election.rank_bind.quantity_reads import _rank_key
+        from dfo_apis.search.resolve.election.rank_bind.quantity_reads import rank_key
 
         bind_catalogue(
             restrictive_catalogue(
@@ -968,7 +968,7 @@ class TestRankKeyOrder:
             sv_arc_facts={"GdpPerCountPerson": {}},
         )
 
-        ranked = sorted([regional, wide], key=_rank_key)
+        ranked = sorted([regional, wide], key=rank_key)
 
         assert [s.shape_id for s in ranked] == expected
 

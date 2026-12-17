@@ -24,7 +24,7 @@ from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
-from dfo_apis.search.resolve.parts.conjoin import _build_part
+from dfo_apis.search.resolve.parts.conjoin import build_part
 from dfo_apis.search.resolve.resubmit.flow import (
     resolve_spec_resubmit,
 )
@@ -392,7 +392,7 @@ class TestRequestedWindowAppliedToStandardRetrieval:
                 EngineOptions(include_observations=False),
             ),
         )
-        part = _build_part(
+        part = build_part(
             region,
             representative=region,
             folded=False,
@@ -457,7 +457,7 @@ class TestRequestedWindowAppliedToStandardRetrieval:
             raise AssertionError("facet_options probe must not be reached")
 
         monkeypatch.setattr(
-            "dfo_apis.search.resolve.options.coverage._facet_options", _fail_if_facet_called
+            "dfo_apis.search.resolve.options.coverage.facet_options", _fail_if_facet_called
         )
 
         inp = standard_window_inp(requested_window=WINDOW_REQUESTED)

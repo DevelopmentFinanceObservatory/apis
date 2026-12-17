@@ -31,9 +31,9 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
-from dfo_apis.search.resolve.records.spec.spec_parts import _measure_alternatives
+from dfo_apis.search.resolve.records.spec.spec_parts import measure_alternatives
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
-from dfo_apis.search.resolve.resubmit.steps.bindings import _covered_by_posted_binding
+from dfo_apis.search.resolve.resubmit.steps.bindings import covered_by_posted_binding
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
@@ -252,7 +252,7 @@ def test_base_spec_and_every_real_alternative_round_trip_over_an_open_purpose_ax
     assert len(election.siblings) == 2
 
     _spec_id, elected_identity = _elected_identity()
-    alternatives, (elected_label, _, _) = _measure_alternatives(
+    alternatives, (elected_label, _, _) = measure_alternatives(
         elected_identity, election.elected, election.siblings
     )
     assert alternatives is not None
@@ -484,15 +484,15 @@ def test_covered_by_posted_binding_accepts_a_rollup_covering_its_real_leaf_desce
     index = get_index()
     leaves = [d for d in index.descendants(_FINANCE_ROLLUP) if d != _FINANCE_ROLLUP]
     assert leaves, "fixture drift: expected real leaf descendants of the finance rollup"
-    assert _covered_by_posted_binding([_FINANCE_ROLLUP], leaves)
-    assert _covered_by_posted_binding([_FINANCE_ROLLUP], leaves[:1])
+    assert covered_by_posted_binding([_FINANCE_ROLLUP], leaves)
+    assert covered_by_posted_binding([_FINANCE_ROLLUP], leaves[:1])
 
 
 def test_covered_by_posted_binding_accepts_a_posted_leaf_set_matching_exactly():
     """A posted leaf set covers itself and any subset."""
     leaf_a, leaf_b = "CRSTypeOfFinance110", "CRSTypeOfFinance210"
-    assert _covered_by_posted_binding([leaf_a, leaf_b], [leaf_a, leaf_b])
-    assert _covered_by_posted_binding([leaf_a, leaf_b], [leaf_a])
+    assert covered_by_posted_binding([leaf_a, leaf_b], [leaf_a, leaf_b])
+    assert covered_by_posted_binding([leaf_a, leaf_b], [leaf_a])
 
 
 def test_covered_by_posted_binding_refuses_a_value_outside_the_posted_rollup():
@@ -513,10 +513,10 @@ def test_covered_by_posted_binding_refuses_a_value_outside_the_posted_rollup():
         and leaf not in finance_descendants
     )
 
-    assert not _covered_by_posted_binding([_FINANCE_ROLLUP], [outside_leaf])
+    assert not covered_by_posted_binding([_FINANCE_ROLLUP], [outside_leaf])
     inside_leaf = next(iter(finance_descendants - {_FINANCE_ROLLUP}))
-    assert not _covered_by_posted_binding([_FINANCE_ROLLUP], [inside_leaf, outside_leaf])
+    assert not covered_by_posted_binding([_FINANCE_ROLLUP], [inside_leaf, outside_leaf])
 
 
 def test_covered_by_posted_binding_refuses_an_empty_posted_value():
-    assert not _covered_by_posted_binding([], ["CRSTypeOfFinance110"])
+    assert not covered_by_posted_binding([], ["CRSTypeOfFinance110"])

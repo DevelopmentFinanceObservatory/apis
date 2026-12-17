@@ -19,7 +19,7 @@ comparison of the read's two samples all take.
 `read_exclusions` takes two samples of the read and `stored_exclusion_read` serves an agreed one
 from the extraction store under its key, so a repeated query spends no call. The door runs
 the read beside extraction and cancels the speculative parse on a hit
-(`entry.raw_text._read_and_extract`).
+(`entry.raw_text.read_and_extract`).
 """
 
 from __future__ import annotations

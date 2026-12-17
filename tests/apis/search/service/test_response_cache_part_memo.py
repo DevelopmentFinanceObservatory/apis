@@ -182,14 +182,14 @@ def test_equal_inputs_built_independently_share_a_key():
 
 def test_a_resubmit_passes_the_preview_years_its_options_name_to_the_promote(monkeypatch):
     """`EngineOptions.preview_years` reaches the promote, whose preview reads rows in those
-    years (`fetch._build_observations`)."""
+    years (`fetch.build_observations`)."""
     bound: list[frozenset[int] | None] = []
 
     def recording(*_args: object, preview_years: frozenset[int] | None, **_kwargs: object):
         bound.append(preview_years)
         raise _Stopped
 
-    monkeypatch.setattr(resubmit_module, "_resolve_standard_promote", recording)
+    monkeypatch.setattr(resubmit_module, "resolve_standard_promote", recording)
     for years in (frozenset({2019, 2020}), None):
         with pytest.raises(_Stopped):
             resolve_spec_resubmit(
@@ -506,7 +506,7 @@ def test_a_part_whose_read_its_budget_cut_is_served_whole_and_not_stored(monkeyp
         )
 
     clean = _resolve(PartMemo())
-    promote = resubmit_module._resolve_standard_promote
+    promote = resubmit_module.resolve_standard_promote
     fired: list[str] = []
 
     def cut_then_promote(*args, **kwargs):
@@ -515,7 +515,7 @@ def test_a_part_whose_read_its_budget_cut_is_served_whole_and_not_stored(monkeyp
             raise TimeoutError("the promote read ran past its budget")
         return promote(*args, **kwargs)
 
-    monkeypatch.setattr(resubmit_module, "_resolve_standard_promote", cut_then_promote)
+    monkeypatch.setattr(resubmit_module, "resolve_standard_promote", cut_then_promote)
     memo = PartMemo()
     cut = _resolve(memo)
     repeat = _resolve(memo)

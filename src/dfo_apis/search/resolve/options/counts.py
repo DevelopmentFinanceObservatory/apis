@@ -159,7 +159,7 @@ def _entity_options_count_only(
     ]
 
 
-def _enrich_entity_options(
+def enrich_entity_options(
     entity_options: list[EntityOptions],
     *,
     graph: EngineGraphClient,
@@ -211,13 +211,13 @@ def _enrich_entity_options(
     ]
 
 
-class _FacetSource(NamedTuple):
+class FacetSource(NamedTuple):
     """A coverage facet's provenance, the field an elected dataset's test reads."""
 
     provenance_id: str | None
 
 
-def _plan_series(
+def plan_series(
     plan: PairPlan, *, facets_pinned: bool, conversion: CountConversion
 ) -> Mapping[str, ServedSeriesRows]:
     """Group the plan's served observations by `StatVar` and count each group's rows
@@ -240,7 +240,7 @@ def _plan_series(
 
 
 @dataclass(frozen=True)
-class _PickPopulation:
+class PickPopulation:
     """The members a pick of some slot's options reads from, before antichain reduction,
     and their constraints."""
 
@@ -258,13 +258,13 @@ class _PickPopulation:
         }
 
 
-type _PickGroup = tuple[Literal["elected", "population"], str | None]
+type PickGroup = tuple[Literal["elected", "population"], str | None]
 """The members a pick is counted over (`option_axis_facts`): those of the dataset its
 election serves, by provenance, or those of the population it is drawn from, by the bound
 property it leaves open, None for the answer's own."""
 
 
-class _IndexPick(NamedTuple):
+class IndexPick(NamedTuple):
     """The members a pick of one option reads where the code index decides the picks, and
     the dataset its election serves them from."""
 
@@ -273,7 +273,7 @@ class _IndexPick(NamedTuple):
     """The antichain-minimal members of the family the pick elects, in pick order."""
 
 
-def _options_may_elect_elsewhere(shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]) -> bool:
+def options_may_elect_elsewhere(shape: ShapeDraft, bindings: Sequence[SlotBindingDraft]) -> bool:
     """Whether a pick of an option of an answer over `shape` under `bindings` may elect a
     dataset other than the answer's: the code index decides the family and more than one
     dataset is eligible for it (`dfo_data_tools.indexes.code_index.views.members.eligible_datasets`). The answer's plan
@@ -283,14 +283,12 @@ def _options_may_elect_elsewhere(shape: ShapeDraft, bindings: Sequence[SlotBindi
     return index_decides(index, query) and len(eligible_datasets(index, query)) > 1
 
 
-def _pick_series(
-    served: Mapping[str, ServedSeriesRows], members: Sequence[str]
-) -> ServedSeriesRows:
+def pick_series(served: Mapping[str, ServedSeriesRows], members: Sequence[str]) -> ServedSeriesRows:
     """The served observation groups for a pick of `members`."""
     return {key: rows for sv in members for key, rows in served.get(sv, {}).items()}
 
 
-def _serving_open_keys(
+def serving_open_keys(
     facts: Mapping[str, MemberFacts], members: Sequence[str], open_keys: frozenset[str]
 ) -> list[str]:
     """The members a pick reading `members` counts under an answer leaving `open_keys`
@@ -305,7 +303,7 @@ def _serving_open_keys(
     return []
 
 
-def _drifted(
+def counts_drifted(
     fact: OptionServedFact,
     picks: Mapping[str, Sequence[str]],
     *,
@@ -344,7 +342,7 @@ def _drifted(
     return True
 
 
-def _plan_facts(
+def plan_facts(
     properties: Sequence[str],
     menus: Mapping[str, Sequence[str]],
     *,
@@ -355,7 +353,7 @@ def _plan_facts(
 ) -> tuple[OptionServedFact, ...]:
     """Count served groups whose variables declare each option in `properties`. Skip a
     property that none of the served variables declares (`option_axis_facts`)."""
-    served = _plan_series(plan, facets_pinned=facets_pinned, conversion=conversion)
+    served = plan_series(plan, facets_pinned=facets_pinned, conversion=conversion)
     constraints = {sv: m.read_constraints() for sv, m in member_facts.items() if sv in served}
     facts: list[OptionServedFact] = []
     for prop in properties:
@@ -368,7 +366,7 @@ def _plan_facts(
         facts.append(
             OptionServedFact(
                 property=prop,
-                served={value: _pick_series(served, svs) for value, svs in admitted.items()},
+                served={value: pick_series(served, svs) for value, svs in admitted.items()},
             )
         )
     return tuple(facts)
@@ -440,12 +438,12 @@ class CountedSlotOptions(NamedTuple):
     facts: tuple[OptionServedFact, ...]
 
 
-def _uncounted(so: SlotOptions) -> bool:
+def uncounted(so: SlotOptions) -> bool:
     """Whether no option of `so` includes served rows, so the coverage probe counts it."""
     return all(o.served_rows is None for o in so.options)
 
 
-def _counted_from_probe(so: SlotOptions, kept: frozenset[str]) -> SlotOptions:
+def counted_from_probe(so: SlotOptions, kept: frozenset[str]) -> SlotOptions:
     """`so` after the coverage probe: each option the probe counted dropped when it serves
     nothing, unless it is the slot's current value (`kept`). An option the probe could not
     count does not keep any count."""
@@ -460,7 +458,7 @@ def _counted_from_probe(so: SlotOptions, kept: frozenset[str]) -> SlotOptions:
     )
 
 
-def _build_and_enrich_entity_options(
+def build_and_enrich_entity_options(
     shape_draft: ShapeDraft,
     role_entities: Mapping[str, list[str]],
     entities: list[Entity],
@@ -488,7 +486,7 @@ def _build_and_enrich_entity_options(
     if not include_option_coverage:
         return raw, _entity_options_count_only(role_axis_facts), None
     try:
-        return raw, _enrich_entity_options(raw, graph=graph, sv_dcids=sv_dcids), None
+        return raw, enrich_entity_options(raw, graph=graph, sv_dcids=sv_dcids), None
     except GraphInfraError:
         logger.warning(
             "entity_options label probe failed for shape_id=%r; returning unlabelled entity_options",
@@ -521,7 +519,7 @@ class _ObservedFacets(NamedTuple):
     every_unit: _ObservedFacets | None = None
 
 
-def _pinned_national_currencies(pins: FacetPins) -> Mapping[str, str] | None:
+def pinned_national_currencies(pins: FacetPins) -> Mapping[str, str] | None:
     """Each place's national currency by ISO code when `pins` bind the unit to it
     (`ConversionCatalogue.national_currencies`), None for any other unit pin. With no
     conversion catalogue loaded, raises a retryable `EngineInfraError`."""
@@ -535,7 +533,7 @@ def _pinned_national_currencies(pins: FacetPins) -> Mapping[str, str] | None:
     return catalogue.national_currencies
 
 
-def _observed_facets(
+def observed_facets(
     sv_dcids: Sequence[str],
     probe_entities: Mapping[str, Sequence[str]],
     *,
@@ -635,7 +633,7 @@ def _observed_facets(
 # Probe inputs follow _stream_slot_options_events' positional fields, then its
 # `facets_pinned`, `variable_labels` and `date_request` from the probed Spec. A missing
 # facet probe skips facets. `entity_options` includes the raw list for streamed events.
-_SlotOptionsProbe = tuple[
+SlotOptionsProbe = tuple[
     str,
     ShapeDraft,
     list[SlotBindingDraft],

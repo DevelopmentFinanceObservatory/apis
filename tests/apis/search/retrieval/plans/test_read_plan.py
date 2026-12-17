@@ -16,14 +16,14 @@ from dfo_apis.search.models.spec.coverage import CoverageBreadth, CoverageExact
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.scope_window import WindowTooLong
 from dfo_apis.search.reading.model_reads.extracted import DateRequest, TrailingSpan
-from dfo_apis.search.resolve.facets.convertibility import _served_keys
+from dfo_apis.search.resolve.facets.convertibility import served_facet_keys
 from dfo_apis.search.resolve.facets.filters import FacetAdmission, answer_facets, filter_answer
 from dfo_apis.search.resolve.grounding.observations.bulk_role_series import (
-    _bulk_role_series,
-    _plan_role_bulk_fetch,
+    plan_role_bulk_fetch,
+    serve_bulk_role_series,
 )
-from dfo_apis.search.resolve.grounding.observations.fetch import _dispatched_series
-from dfo_apis.search.resolve.grounding.observations.fetch_dispatch import _dispatches
+from dfo_apis.search.resolve.grounding.observations.fetch import dispatched_series
+from dfo_apis.search.resolve.grounding.observations.fetch_dispatch import planned_dispatches
 from dfo_apis.search.resolve.options.coverage import RoleServedFilter
 from dfo_apis.search.retrieval.download import download_facts
 from dfo_apis.search.retrieval.materialise.results import Materialised
@@ -61,7 +61,7 @@ from dfo_apis.search.retrieval.units.unit_refs import unit_prices
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.runtime.observation_settings import observation_settings
-from dfo_apis.search.service.surface.request_helpers import _note_breadth_fallback
+from dfo_apis.search.service.surface.request_helpers import note_breadth_fallback
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
 from dfo_data_tools.indexes.series_coverage.schema import (
@@ -393,7 +393,7 @@ def _bulk_named_answer(search_settings, metadata: dict[str, FacetMetadata]):
 def _read_facets(plan: BulkPlan, sv_dcids: list[str]) -> set[str]:
     """The facet ids the bulk read requests for `plan`, the same in each of its reads."""
     sdmx = FakeSdmxClient(observations={})
-    _bulk_role_series(
+    serve_bulk_role_series(
         plan, sv_dcids, sdmx=sdmx, graph=FakeGraph(), facet_filter=None, stated_units={}
     )
     (facet_ids,) = {frozenset(call["facet_ids"]) for call in sdmx.series_calls}
@@ -564,7 +564,7 @@ def _bulk_reads(plan: BulkPlan) -> list[tuple[list[str], str | list[str]]]:
     """The `(variables, time_period)` of each `role_series` call a bulk preview of `plan`
     makes, in order, against an SDMX that agrees with coverage (`plan_observations`)."""
     sdmx = FakeSdmxClient(observations=plan_observations(plan))
-    _bulk_role_series(
+    serve_bulk_role_series(
         plan,
         list(plan.members),
         sdmx=sdmx,
@@ -577,7 +577,7 @@ def _bulk_reads(plan: BulkPlan) -> list[tuple[list[str], str | list[str]]]:
 
 def _bulk_pairs(plan: BulkPlan) -> dict[str, int]:
     """The pairs a bulk preview of `plan` dispatches for each member."""
-    fetch = _plan_role_bulk_fetch(plan)
+    fetch = plan_role_bulk_fetch(plan)
     return {
         sv: sum(1 for member, _role_tuple in fetch.to_fetch if member == sv)
         for sv in fetch.facet_svs
@@ -586,11 +586,11 @@ def _bulk_pairs(plan: BulkPlan) -> dict[str, int]:
 
 def _latest_read(plan: PairPlan) -> dict[str, tuple[int | None, int]]:
     """What a per-pair `latest` preview of `plan` reads for each member: the year it names
-    beside `LATEST` (`_Dispatch.elected_year`), None for `LATEST` alone, and the series it
+    beside `LATEST` (`Dispatch.elected_year`), None for `LATEST` alone, and the series it
     dispatches."""
     read: dict[str, tuple[int | None, int]] = {}
-    for dispatch in _dispatches(
-        _dispatched_series(plan, plan.members),
+    for dispatch in planned_dispatches(
+        dispatched_series(plan, plan.members),
         {"debtor": _ELECTION_DEBTORS},
         years=plan.years,
         elected=plan.elected_years or {},
@@ -716,7 +716,7 @@ def test_a_two_member_latest_read_serves_the_year_elected_over_both_members(
     # A conversion checks each member's rows in the year the read serves.
     assert {
         sv: {block.year for rows in keys.values() for block in rows()}
-        for sv, keys in _served_keys(plan).items()
+        for sv, keys in served_facet_keys(plan).items()
     } == {_TOTAL: {2024}, _HEALTH: {2024}}
 
     headline = answer_headline(plan, index, date_request=_LATEST)
@@ -821,7 +821,7 @@ def test_a_failed_year_read_of_a_bulk_preview_serves_no_series(
         observations=plan_observations(plan), raise_series=lambda i: failure if i == 1 else None
     )
 
-    observations, warning = _bulk_role_series(
+    observations, warning = serve_bulk_role_series(
         plan,
         [_TOTAL, _HEALTH],
         sdmx=sdmx,
@@ -2153,7 +2153,7 @@ def test_a_bulk_plan_narrowed_per_statvar_serves_one_set_of_members(
     assert narrowed.served_members == (health,)
     assert narrowed.population == 3
     assert narrowed.elected is not None
-    fetch = _plan_role_bulk_fetch(narrowed)
+    fetch = plan_role_bulk_fetch(narrowed)
     assert {sv for sv, _ in fetch.to_fetch} == {health}
     assert isinstance(filtered.coverage, CoverageExact)
     assert filtered.coverage.observation_count == 3
@@ -2361,7 +2361,7 @@ def test_search_falls_back_on_an_unread_breadth_and_notes_a_degraded_read(
         bound_variable_breadth(
             lambda stat_vars, *, deadline: profiled,
             refuse_unread=False,
-            on_fallback=_note_breadth_fallback,
+            on_fallback=note_breadth_fallback,
         ),
     ):
         plan = plan_standard(

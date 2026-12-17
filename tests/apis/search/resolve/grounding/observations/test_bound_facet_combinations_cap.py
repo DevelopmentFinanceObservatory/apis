@@ -13,12 +13,12 @@ import pytest
 import dfo_apis.search.resolve.grounding.observations.fetch as region_fetch
 from dfo_apis.search.models.terms.identity import IdentityUnitRequest
 from dfo_apis.search.resolve.facets.convertibility import (
-    _BOUND_FACET_COMBINATIONS_MAX,
-    _REQUEST_PROBE_BUDGET_MAX,
+    BOUND_FACET_COMBINATIONS_MAX,
+    REQUEST_PROBE_BUDGET_MAX,
     BoundFacetCombinationsCeilingExceededError,
-    _bound_facet_combinations,
-    _combination_count,
+    bound_facet_combinations,
     decide_spec_unit,
+    facet_combination_count,
 )
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.materialise.facets.selection import FacetSelection
@@ -61,7 +61,7 @@ def _unit_combo() -> dict[str, FacetSelection]:
     }
 
 
-@pytest.mark.parametrize("combos_per_sv", [1, 2, _BOUND_FACET_COMBINATIONS_MAX])
+@pytest.mark.parametrize("combos_per_sv", [1, 2, BOUND_FACET_COMBINATIONS_MAX])
 def test_a_converting_preview_makes_one_read_per_series_whatever_the_combinations(
     combos_per_sv: int,
 ):
@@ -110,20 +110,20 @@ def test_a_converting_preview_makes_one_read_per_series_whatever_the_combination
 
 
 def test_combination_count_at_ceiling_yields_every_combination():
-    """Exactly `_BOUND_FACET_COMBINATIONS_MAX` members fit within the cap."""
-    refs = [f"p{i}" for i in range(_BOUND_FACET_COMBINATIONS_MAX)]
-    combos = list(_bound_facet_combinations({"provenance": refs}))
-    assert len(combos) == _BOUND_FACET_COMBINATIONS_MAX
+    """Exactly `BOUND_FACET_COMBINATIONS_MAX` members fit within the cap."""
+    refs = [f"p{i}" for i in range(BOUND_FACET_COMBINATIONS_MAX)]
+    combos = list(bound_facet_combinations({"provenance": refs}))
+    assert len(combos) == BOUND_FACET_COMBINATIONS_MAX
 
 
 def test_combination_count_over_ceiling_raises_before_yielding_any_combination():
     """One member over the ceiling raises before yielding a combination."""
-    refs = [f"p{i}" for i in range(_BOUND_FACET_COMBINATIONS_MAX + 1)]
-    generator = _bound_facet_combinations({"provenance": refs})
+    refs = [f"p{i}" for i in range(BOUND_FACET_COMBINATIONS_MAX + 1)]
+    generator = bound_facet_combinations({"provenance": refs})
     with pytest.raises(BoundFacetCombinationsCeilingExceededError) as exc_info:
         next(generator)
-    assert exc_info.value.count == _BOUND_FACET_COMBINATIONS_MAX + 1
-    assert exc_info.value.cap == _BOUND_FACET_COMBINATIONS_MAX
+    assert exc_info.value.count == BOUND_FACET_COMBINATIONS_MAX + 1
+    assert exc_info.value.cap == BOUND_FACET_COMBINATIONS_MAX
 
 
 def test_32x32_binding_rejected_with_zero_graph_probes():
@@ -147,13 +147,13 @@ def test_32x32_binding_rejected_with_zero_graph_probes():
             coverage=_UNUSED_COVERAGE,
         )
     assert exc_info.value.count == 1024
-    assert exc_info.value.cap == _BOUND_FACET_COMBINATIONS_MAX
+    assert exc_info.value.cap == BOUND_FACET_COMBINATIONS_MAX
     assert reader.calls["variable_facets_batch"] == 0
 
 
 def test_multiple_sv_dcids_never_probe_when_product_over_ceiling():
     """The request-level ceiling rejects the first StatVar before any graph probe."""
-    provenance_refs = [f"prov{i}" for i in range(_BOUND_FACET_COMBINATIONS_MAX + 1)]
+    provenance_refs = [f"prov{i}" for i in range(BOUND_FACET_COMBINATIONS_MAX + 1)]
     reader = FakeGraphReader()
     with pytest.raises(BoundFacetCombinationsCeilingExceededError):
         decide_spec_unit(
@@ -173,17 +173,17 @@ def test_multiple_sv_dcids_never_probe_when_product_over_ceiling():
 def test_combination_count_helper_matches_bound_facet_combinations_length():
     """The combination count matches yielded combinations for string and Set bindings."""
     bound_facets = {"provenance": ["p0", "p1", "p2"], "measurementMethod": "mm0"}
-    assert _combination_count(bound_facets) == 3
-    assert len(list(_bound_facet_combinations(bound_facets))) == 3
+    assert facet_combination_count(bound_facets) == 3
+    assert len(list(bound_facet_combinations(bound_facets))) == 3
 
 
 def test_request_level_probe_budget_rejected_with_zero_graph_probes():
     """A 60-wide binding multiplied by the StatVar count exceeds the request budget.
     The request fails before probing.
     """
-    combination_width = _BOUND_FACET_COMBINATIONS_MAX
+    combination_width = BOUND_FACET_COMBINATIONS_MAX
     provenance_refs = [f"prov{i}" for i in range(combination_width)]
-    sv_count = (_REQUEST_PROBE_BUDGET_MAX // combination_width) + 1
+    sv_count = (REQUEST_PROBE_BUDGET_MAX // combination_width) + 1
     sv_dcids = [f"Count_Person_{i}" for i in range(sv_count)]
     reader = FakeGraphReader()
     with pytest.raises(BoundFacetCombinationsCeilingExceededError) as exc_info:
@@ -199,13 +199,13 @@ def test_request_level_probe_budget_rejected_with_zero_graph_probes():
             coverage=_UNUSED_COVERAGE,
         )
     assert exc_info.value.count == sv_count * combination_width
-    assert exc_info.value.cap == _REQUEST_PROBE_BUDGET_MAX
+    assert exc_info.value.cap == REQUEST_PROBE_BUDGET_MAX
     assert reader.calls["variable_facets_batch"] == 0
 
 
 def test_promote_door_returns_422_facet_probe_ceiling_over_the_wire():
     """The promote endpoint maps an over-cap binding to `facet_probe_ceiling` with status 422."""
-    provenance_refs = [f"prov{i}" for i in range(_BOUND_FACET_COMBINATIONS_MAX + 1)]
+    provenance_refs = [f"prov{i}" for i in range(BOUND_FACET_COMBINATIONS_MAX + 1)]
     with pytest.raises(EngineInputError) as exc_info:
         resubmit(
             request=IdentityUnitRequest(currency="USD", prices="current"),

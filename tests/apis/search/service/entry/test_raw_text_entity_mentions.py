@@ -24,14 +24,14 @@ from dfo_apis.search.resolve.records.events import InterpretationEvent
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.service.entry import raw_text
 from dfo_apis.search.service.entry.extraction_prep import (
-    _entity_surfaces,
-    _ExtractionPrep,
-    _name_corrections,
-    _recover_entity_surfaces,
+    ExtractionPrep,
+    entity_query_surfaces,
+    name_corrections,
+    recover_entity_surfaces,
 )
 from dfo_apis.search.service.entry.params import EntryParams
 from dfo_apis.search.service.entry.raw_text import (
-    _prepare_extraction,
+    prepare_extraction,
 )
 from dfo_data_tools.indexes.entity_resolution.admission import (
     Admission,
@@ -99,7 +99,7 @@ def _recover(
 ) -> list[ExtractedEntity]:
     """Recover the entities' surfaces as the raw-text door does before its scans."""
     return asyncio.run(
-        _recover_entity_surfaces(
+        recover_entity_surfaces(
             entities,
             query=query,
             resolver=cast(EntityResolver, resolver),
@@ -117,7 +117,7 @@ def _lookup(
         resolve_names(
             names,
             resolver=cast(EntityResolver, resolver),
-            surfaces=_entity_surfaces(entities, query=query),
+            surfaces=entity_query_surfaces(entities, query=query),
         )
     )
     return dict(zip(names, resolutions, strict=True))
@@ -759,7 +759,7 @@ def test_preparation_keeps_canonical_keys_and_query_wording_separate() -> None:
     )
     extraction = Extraction(kind="resolution", variables=["aid"], entities=[entity])
 
-    prep = _prepare_extraction(
+    prep = prepare_extraction(
         extraction,
         ExtractionResult(extraction=extraction, qualifiers={}),
         query="aid to Asie",
@@ -822,19 +822,19 @@ class _ExtractionLLM:
 
 async def _raw_pipeline_capture(
     query: str, extraction: Extraction
-) -> tuple[InterpretationEvent, _ExtractionPrep, dict[str, Resolution]]:
+) -> tuple[InterpretationEvent, ExtractionPrep, dict[str, Resolution]]:
     """Run the raw-text door up to its single-variable leg and resolve the prepared names
     as the leg's recall does."""
-    captured: list[_ExtractionPrep] = []
+    captured: list[ExtractionPrep] = []
 
-    async def capture(prep: _ExtractionPrep, **kwargs: object):
+    async def capture(prep: ExtractionPrep, **kwargs: object):
         captured.append(prep)
         if False:
             yield None
 
     graph = FakeGraph()
     resolver = make_resolver(graph)
-    with patch("dfo_apis.search.service.entry.raw_text._handle_single_variable", capture):
+    with patch("dfo_apis.search.service.entry.raw_text.handle_single_variable", capture):
         async with scoped_concurrency():
             events = [
                 event
@@ -1036,7 +1036,7 @@ def test_a_name_corrects_typed_words_that_list_no_name_or_alias_of_its_entity(
     no listed name or alias of the entity the name settles on."""
     resolver = _Resolver(answers)
     corrections = asyncio.run(
-        _name_corrections(
+        name_corrections(
             [entity],
             query=query,
             resolver=cast(EntityResolver, resolver),

@@ -55,7 +55,7 @@ class QuantityOutput(BaseModel):
     )
 
 
-_QUANTITY_SYSTEM_PROMPT: str = """\
+QUANTITY_SYSTEM_PROMPT: str = """\
 PART 3 — read the quantity the variable phrase asks for, from the phrase's own words alone,
 never from the shape you chose and never from the shapes the menu offers: a menu of ratio or
 share series says nothing about what the phrase asks. Set a field only when words in the
@@ -123,7 +123,7 @@ async def read_stated_quantity(
         sampled = await generate_structured_async(
             for_stage(llm, "quantity"),
             prompt=build_quantity_prompt(variable, denominators),
-            system=_QUANTITY_SYSTEM_PROMPT,
+            system=QUANTITY_SYSTEM_PROMPT,
             schema=QuantityOutput,
         )
         return sampled.answer, sampled.usage

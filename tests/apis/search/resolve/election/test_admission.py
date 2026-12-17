@@ -11,7 +11,7 @@ import pytest
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.election.phase_intake import _prune_shapes_by_admission
+from dfo_apis.search.resolve.election.phase_intake import prune_shapes_by_admission
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.places.place_set import PlaceNode, PlaceSet, PlaceSetKind
@@ -302,7 +302,7 @@ def test_pruning_keeps_only_the_role_bearing_shape():
     )
 
     survivors, never_admitted = asyncio.run(
-        _prune_shapes_by_admission(state, [_SUBJECT_SHAPE, _ROLE_BEARING_SHAPE])
+        prune_shapes_by_admission(state, [_SUBJECT_SHAPE, _ROLE_BEARING_SHAPE])
     )
     assert survivors == [_ROLE_BEARING_SHAPE]
     assert never_admitted == []
@@ -329,9 +329,7 @@ def test_a_flow_shape_admits_a_set_by_its_members_type_and_records_each_answer()
         {"Africa": admitted_place_set("Africa", ("africa", "Continent"), "Country")}
     )
 
-    survivors, never_admitted = asyncio.run(
-        _prune_shapes_by_admission(state, [_ROLE_BEARING_SHAPE])
-    )
+    survivors, never_admitted = asyncio.run(prune_shapes_by_admission(state, [_ROLE_BEARING_SHAPE]))
 
     assert survivors == [_ROLE_BEARING_SHAPE]
     assert never_admitted == []
@@ -377,9 +375,7 @@ def test_a_set_neither_of_whose_types_a_role_admits_is_refused(
     and the refusal names the set by its node, or by its first member when it has none."""
     state = pruning_state({place_set.name: place_set})
 
-    survivors, never_admitted = asyncio.run(
-        _prune_shapes_by_admission(state, [_ROLE_BEARING_SHAPE])
-    )
+    survivors, never_admitted = asyncio.run(prune_shapes_by_admission(state, [_ROLE_BEARING_SHAPE]))
 
     assert survivors == []
     assert [(e.text, e.dcid, e.graph_type) for e in never_admitted] == [(place_set.name, *reported)]
@@ -420,7 +416,7 @@ def test_the_party_a_word_names_passes_role_admission_like_a_named_set(
     }
     shape = dataclasses.replace(_ROLE_BEARING_SHAPE, datasets=("provenance/OECDDAC2A",))
 
-    survivors, never_admitted = asyncio.run(_prune_shapes_by_admission(state, [shape]))
+    survivors, never_admitted = asyncio.run(prune_shapes_by_admission(state, [shape]))
 
     assert survivors == ([shape] if survives else [])
     assert [(e.text, e.dcid) for e in never_admitted] == (
@@ -443,9 +439,7 @@ def test_a_set_asked_for_its_members_is_admitted_by_their_type_alone(reading, su
     )
     state = pruning_state({place_set.name: place_set})
 
-    survivors, never_admitted = asyncio.run(
-        _prune_shapes_by_admission(state, [_ROLE_BEARING_SHAPE])
-    )
+    survivors, never_admitted = asyncio.run(prune_shapes_by_admission(state, [_ROLE_BEARING_SHAPE]))
 
     assert survivors == ([_ROLE_BEARING_SHAPE] if survives else [])
     assert [e.text for e in never_admitted] == ([] if survives else [place_set.name])

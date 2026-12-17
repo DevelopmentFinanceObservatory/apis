@@ -6,11 +6,11 @@ from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.values.measure_election import expand_values
 from dfo_apis.search.models.terms.grammar import BindingSet, BindingValue
 from dfo_apis.search.resolve.records.envelope import now_ms
-from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
+from dfo_apis.search.resolve.resubmit.steps.state import PromoteState
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 
 
-def _phase_detect_edits(state: _PromoteState) -> None:
+def _phase_detect_edits(state: PromoteState) -> None:
     """Record the elected members' constraints and the identity's bound what/how values.
 
     Each bound property's requested values are kept. A property whose elected members

@@ -32,8 +32,8 @@ from dfo_apis.search.resolve.election.rank_bind import (
 from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind_module
 from dfo_apis.search.resolve.grounding import related_read as related_read_module
 from dfo_apis.search.resolve.parts.assemble import (
-    _surviving_qualifier_warnings,
     build_definite_part,
+    surviving_qualifier_warnings,
 )
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.parts.same_shape import collapse_same_shape
@@ -371,7 +371,7 @@ def test_surviving_qualifier_warnings_is_request_wide_across_regions():
             message='The requested qualifier "Standard Grants" was not applied.',
         )
     ]
-    survivors = _surviving_qualifier_warnings(
+    survivors = surviving_qualifier_warnings(
         warnings, ["Standard Grants"], [unadmitted_region, admitted_region]
     )
     assert survivors == []

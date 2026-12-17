@@ -850,7 +850,7 @@ def open_role_reading(
 
 def served_datasets(facts: SentenceFacts | None, member_dcids: Sequence[str]) -> frozenset[str]:
     """The provenances that publish the served statistical variables (`CodeIndex.statvar_provenances`),
-    the datasets the role axis facts are split in (`spec_build._role_axis_facts`): the
+    the datasets the role axis facts are split in (`spec_build.role_axis_projection`): the
     served members (`SentenceFacts.members`), else the elected `member_dcids`."""
     members = [member.ref for member in (facts.members if facts is not None else ())]
     return get_index().statvar_provenances(members or member_dcids)

@@ -22,7 +22,7 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.resolve.answer.candidates.build.options import _elected_sibling_warning
+from dfo_apis.search.resolve.answer.candidates.build.options import elected_sibling_warning
 from dfo_apis.search.resolve.parts.conjoin import BINDING_FOLDED, combine_regions
 from dfo_apis.search.resolve.parts.same_shape import collapse_same_shape
 from dfo_apis.search.resolve.records.envelope import now_ms
@@ -237,7 +237,7 @@ def test_a_merge_folds_each_parts_elected_shape_no_data_into_one_union():
     r_a = dataclasses.replace(
         region_result(spec_kenya, "aid to Kenya", earliest_index=0),
         warnings=(
-            _elected_sibling_warning(no_data=["net"], elected=["gross"]).model_copy(
+            elected_sibling_warning(no_data=["net"], elected=["gross"]).model_copy(
                 update={"spec_id": spec_kenya.spec_id}
             ),
         ),
@@ -245,7 +245,7 @@ def test_a_merge_folds_each_parts_elected_shape_no_data_into_one_union():
     r_b = dataclasses.replace(
         region_result(spec_ethiopia, "aid to Ethiopia", earliest_index=1),
         warnings=(
-            _elected_sibling_warning(no_data=["commitments"], elected=["gross"]).model_copy(
+            elected_sibling_warning(no_data=["commitments"], elected=["gross"]).model_copy(
                 update={"spec_id": spec_ethiopia.spec_id}
             ),
         ),

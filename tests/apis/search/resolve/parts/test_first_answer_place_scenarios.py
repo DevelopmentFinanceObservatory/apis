@@ -150,9 +150,9 @@ _RECORDED_CLASSES: tuple[type, ...] = (
 POOL_MODULES = (observation_fetch, materialise_bridge, candidate_grounding, resubmit_request)
 # The pools a module builds at import, on which requests run beside the resolve.
 EXECUTORS = (
-    (place_bindings, "_ALTERNATES_POOL"),
-    (alternate_plans, "_WALK_POOL"),
-    (grounding, "_LABEL_POOL"),
+    (place_bindings, "ALTERNATES_POOL"),
+    (alternate_plans, "WALK_POOL"),
+    (grounding, "LABEL_POOL"),
 )
 # The doubles' methods the live graph client answers without a request
 # (`dfo_data_tools.datacommons.graph.client.GraphClient.default_facet_policy`, `default_facet_policies`, `generation_stamp`,
@@ -890,7 +890,7 @@ class _ObservationEntities:
         self._lock = threading.Lock()
 
     def wrap(self, module: Any, name: str) -> Callable[..., Any]:
-        real = module._observation_entities
+        real = module.observation_entities
 
         @functools.wraps(real)
         def recorded(shape, **kwargs):
@@ -1282,7 +1282,7 @@ def test_first_answer_matches_its_snapshot(scenario_id, monkeypatch, search_sett
         (candidate_grounding, "candidate_grounding"),
         (phase_place_materialise, "phase_place_materialise"),
     ):
-        monkeypatch.setattr(module, "_observation_entities", reads.wrap(module, label))
+        monkeypatch.setattr(module, "observation_entities", reads.wrap(module, label))
     pools = [_JoinedPool(getattr(module, name)) for module, name in EXECUTORS]
     for (module, name), pool in zip(EXECUTORS, pools, strict=True):
         monkeypatch.setattr(module, name, pool)
@@ -1464,7 +1464,7 @@ def test_first_answer_keeps_its_serial_depth(scenario_id, monkeypatch, search_se
     `_SERIAL_STEPS_ADDED` is deeper by its steps and gives an answer the baseline does not;
     one in `_SERIAL_STEPS_ADDED_FOR_A_SHAPE_THE_BASELINE_DROPS` is deeper by its steps; one
     in `_SERIAL_STEPS_SAVED` is shallower by its steps. The requests a Spec's facet options
-    make (`_maybe_build_facet_options`) are left out of the chain when the scenario sets no
+    make (`maybe_build_facet_options`) are left out of the chain when the scenario sets no
     option coverage, since the baseline engine built them only under it; every other
     request counts."""
     scenario = SCENARIOS[scenario_id]

@@ -614,7 +614,7 @@ def test_observation_facets_batch_reuses_observation_facets_cache(tmp_path):
 
 def test_observation_facets_batch_passes_its_deadline_to_a_miss_read(tmp_path):
     """A miss reads the inner graph under the caller's deadline, as the bound-unit gate's
-    dated read (`convertibility._dated_plan`) passes it; a replay reads nothing."""
+    dated read (`convertibility.dated_plan`) passes it; a replay reads nothing."""
     inner = _CountingGraph()
     cache = _cache(tmp_path, inner)
 

@@ -471,7 +471,7 @@ def _imf_split(place: str, *, usd: bool) -> list[dict]:
 def test_a_cluster_answer_states_its_own_currency_s_years_for_a_window_outside_them():
     """IMF GDP at Kenya runs 2017 to 2019 in US dollars, the GDP cluster's currency, and
     2020 to 2022 in shillings. The part reads only the US dollar series
-    (`phase_place_materialise._cluster_hold`), so 2021 answers the window gap, naming the
+    (`phase_place_materialise.cluster_hold`), so 2021 answers the window gap, naming the
     years the US dollar series runs, though the shilling series holds 2021."""
     result = _resolve(
         {IMF_GDP_SV: IMF_GDP_NODE},
@@ -489,13 +489,13 @@ def test_a_cluster_answer_states_its_own_currency_s_years_for_a_window_outside_t
 
 
 def test_a_cluster_hold_reads_its_probe_within_the_request_deadline():
-    """The facet read that decides a twin cluster's hold (`_cluster_hold`) runs within the
+    """The facet read that decides a twin cluster's hold (`cluster_hold`) runs within the
     part's deadline, as every other read of the part does, and holds IMF GDP at Kenya to US
     dollars."""
     from types import SimpleNamespace
     from typing import Any, cast
 
-    from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import _cluster_hold
+    from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import cluster_hold
     from dfo_apis.search.resolve.places.place_context import PlaceContext
     from tests.apis.search.support._builders import subject_place_roles
 
@@ -515,7 +515,7 @@ def test_a_cluster_hold_reads_its_probe_within_the_request_deadline():
         roles=subject_place_roles(KEN), probe_dcids=None, mode="bound", scope_warning=None
     )
 
-    hold = _cluster_hold(cast(Any, state), cast(Any, shape), target)
+    hold = cluster_hold(cast(Any, state), cast(Any, shape), target)
 
     assert hold is not None
     assert hold.currency == "USD"

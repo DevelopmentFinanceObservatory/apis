@@ -55,10 +55,10 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.resolve.answer.composite_answer import ComponentReads
 from dfo_apis.search.resolve.facets.facet_refusals import facet_refusal
 from dfo_apis.search.resolve.facets.un_system import NO_LABELS
-from dfo_apis.search.resolve.options.coverage import _facet_options, _maybe_build_facet_options
-from dfo_apis.search.resolve.options.relaunch import _relaunch_slot_options
+from dfo_apis.search.resolve.options.coverage import facet_options, maybe_build_facet_options
+from dfo_apis.search.resolve.options.relaunch import start_slot_options_relaunch
 from dfo_apis.search.resolve.parts.conjoin import BINDING_FOLDED, combine_regions
-from dfo_apis.search.resolve.parts.enrichment import _reconcile_after_collapse
+from dfo_apis.search.resolve.parts.enrichment import reconcile_after_collapse
 from dfo_apis.search.resolve.parts.same_shape import collapse_same_shape
 from dfo_apis.search.resolve.parts.sources import wire
 from dfo_apis.search.resolve.records.envelope import now_ms
@@ -68,7 +68,7 @@ from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.records.spec.spec_build import NamedGroup, build_spec
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.errors import GraphInfraError
-from dfo_apis.search.service.entry.multi import _stream_combined_regions
+from dfo_apis.search.service.entry.multi import stream_combined_regions
 from dfo_apis.search.service.entry.params import EntryParams
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.platform.vocabulary.roles import (
@@ -993,7 +993,7 @@ def test_merged_facet_options_offer_only_what_a_pin_on_the_merged_spec_serves():
     (merged,), residual = collapse_same_shape(
         [r_a, r_b],
         facet_options_for=functools.partial(
-            _maybe_build_facet_options,
+            maybe_build_facet_options,
             graph=_MERGE_GRAPH,
             coverage=build_coverage_index([], role_names={}),
             deadline=None,
@@ -1039,7 +1039,7 @@ def test_a_merged_probe_reads_every_members_places_and_elected_units():
     def _options(probe, graph: FakeGraph) -> dict[str, list[str]]:
         return {
             fo.axis: [o.value.ref.ref for o in fo.options if o.value.ref is not None]
-            for fo in _facet_options(
+            for fo in facet_options(
                 probe.sv_dcids,
                 probe.probe_entities,
                 years=probe.years,
@@ -1106,7 +1106,7 @@ def test_a_failed_merged_facet_read_warns_on_the_merged_spec():
     (merged,), _residual = collapse_same_shape(
         [r_a, r_b],
         facet_options_for=functools.partial(
-            _maybe_build_facet_options,
+            maybe_build_facet_options,
             graph=_FacetReadFailingGraph(),
             coverage=build_coverage_index([], role_names={}),
             deadline=None,
@@ -1150,7 +1150,7 @@ def test_a_multi_variable_answer_offers_the_merged_facet_options(
     )
 
     async def _response():
-        async for event in _stream_combined_regions(
+        async for event in stream_combined_regions(
             [r_a, r_b],
             initial_llm_usage=None,
             query="a and b",
@@ -1392,7 +1392,7 @@ def test_a_merged_relaunch_judges_options_over_the_merged_probe():
     r_b = _member("ValB", "sv_b", (), 1)
     effective, _residual = collapse_same_shape([r_a, r_b])
 
-    _reconcile_after_collapse([r_a, r_b], effective)
+    reconcile_after_collapse([r_a, r_b], effective)
 
     assert [probe.sv_dcids for probe in seen] == [("sv_a", "sv_b")]
     assert dict(seen[0].probe_entities) == {"observationAbout": (_KEN,)}
@@ -1420,7 +1420,7 @@ def test_a_merged_relaunch_streams_options_over_every_members_places():
 
     async def _events():
         async with scoped_concurrency():
-            return await _relaunch_slot_options(
+            return await start_slot_options_relaunch(
                 "spec_merged",
                 [],
                 merge_facet_probes([kenya, ethiopia], years=None),

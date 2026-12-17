@@ -112,7 +112,7 @@ class LegReading:
 @dataclass(frozen=True, slots=True)
 class PartyReading:
     """The readings of a leg whose reading reads its `contested` organisations as its
-    source (`extraction_prep._ExtractionPrep.per_variable_party_readings`), one per organisation the
+    source (`extraction_prep.ExtractionPrep.per_variable_party_readings`), one per organisation the
     query names: `reading`, with every one of them as a party to the flow, named as an entity
     and left out of the leg's sources, and `reading_with`, with those whose words it is given
     as parties and the rest as sources."""
@@ -132,7 +132,7 @@ _DIRECTIONAL_ROLES: frozenset[str] = frozenset(get_args(RoleAxis.__value__))
 
 
 @dataclass(frozen=True, slots=True)
-class _RegionDone:
+class RegionDone:
     """Terminal marker: one variable leg finished with a RegionResult."""
 
     index: int
@@ -148,7 +148,7 @@ class _TaskFailed:
 
 
 @dataclass
-class _FanOutResult:
+class FanOutResult:
     """Out-parameter for the async generator's final state.
 
     The generator assigns these fields only on normal completion. `regions`
@@ -164,7 +164,7 @@ class _FanOutResult:
     withheld: list[Event] = field(default_factory=list)
 
 
-def _date_request_to_time_text(date_request: DateRequest | None) -> str | None:
+def date_request_to_time_text(date_request: DateRequest | None) -> str | None:
     """Encode the date request in the parsed door's `time_text` grammar.
 
     Returns `latest`, `last N years` for a trailing span, a year/range/`since`
@@ -189,7 +189,7 @@ def _date_request_to_time_text(date_request: DateRequest | None) -> str | None:
     return f"{window.start_year} to {window.end_year}"
 
 
-def _region_has_directional_entity(region: RegionResult) -> bool | None:
+def region_has_directional_entity(region: RegionResult) -> bool | None:
     """True when some Spec this leg produced bound an entity onto a
     directional role axis (_DIRECTIONAL_ROLES) rather than the subject axis.
     False when it inspected at least one Spec and none bound one.
@@ -204,7 +204,7 @@ def _region_has_directional_entity(region: RegionResult) -> bool | None:
     have landed on a directional axis (e.g. an unresolvable region name on
     one side of an "X to Y" query) as for a reason unrelated to direction.
     Callers must not treat that absence of evidence as proof of "not
-    directional"; see `_success_directional`, the only caller, for the
+    directional"; see `success_directional`, the only caller, for the
     conservative value it falls back to instead.
     """
     specs: list = list(region.specs)
@@ -221,7 +221,7 @@ def _region_has_directional_entity(region: RegionResult) -> bool | None:
     )
 
 
-def _success_directional(
+def success_directional(
     region: RegionResult,
     *,
     role_query: str | None,
@@ -238,7 +238,7 @@ def _success_directional(
     """
     if region.status == "definite" and len(region.answered_roles or ()) == 1:
         return False
-    found = _region_has_directional_entity(region)
+    found = region_has_directional_entity(region)
     if found is None and region.no_data_reason == "entity_ambiguous":
         roles = entity_roles or {}
         return any(roles.get(name) for name in entities)
@@ -298,7 +298,7 @@ def _leg_parsed_form(
                 for axis, party in _axis_parties(roles.get(e) or ()).items()
             ]
             or None,
-            time_text=_date_request_to_time_text(date_request),
+            time_text=date_request_to_time_text(date_request),
             unit_text=unit_text,
             sources=list(sources),
             source_code=source_code,
@@ -310,7 +310,7 @@ def _leg_parsed_form(
         return None
 
 
-def _leg_restatement(
+def leg_restatement(
     variable_text: str,
     *,
     entities: Sequence[str],
@@ -350,7 +350,7 @@ def _leg_restatement(
     )
 
 
-def _placeholder_no_data(
+def placeholder_no_data(
     variable: str,
     index: int,
     *,
@@ -376,7 +376,7 @@ def _placeholder_no_data(
     uncertain and suppresses the echo. `degraded` marks a swallowed error, which reads as a
     real miss. The deadline's cut is reported by `timed_out`.
     """
-    restatement = _leg_restatement(
+    restatement = leg_restatement(
         variable,
         entities=entities,
         date_request=date_request,
@@ -472,7 +472,7 @@ async def _stream_one_variable(
     base_timing: dict[str, int],
     pre_resolved: dict[str, Resolution] | None,
     deadline: float,
-    queue: asyncio.Queue[Event | _RegionDone | _TaskFailed],
+    queue: asyncio.Queue[Event | RegionDone | _TaskFailed],
     landed: list[RegionResult],
     sem: asyncio.Semaphore | None,
     degrade_on_error: bool,
@@ -723,7 +723,7 @@ async def _stream_one_variable(
         if isinstance(exc, (EngineInfraError, *RATE_TABLE_REFUSALS)) or not degrade_on_error:
             await queue.put(_TaskFailed(index=i, exc=exc))
             return
-        region = _placeholder_no_data(
+        region = placeholder_no_data(
             texts(own)[1],
             i,
             reason="variable_not_resolved",
@@ -746,14 +746,14 @@ async def _stream_one_variable(
         # echo is attached here, from the inputs of the reading the answer stands on.
         variable_text = texts(reading)[1]
         sources = restated_sources(reading.source_scope, answered_provenance(region))
-        restatement = _leg_restatement(
+        restatement = leg_restatement(
             variable_text,
             entities=reading.entities,
             date_request=date_request,
             unit_text=unit_text,
             sources=sources,
             source_code=code,
-            directional=_success_directional(
+            directional=success_directional(
                 region,
                 role_query=role_query if role_query is not None else query,
                 entities=reading.entities,
@@ -793,15 +793,15 @@ async def _stream_one_variable(
         await hold.release()
     # Ownership attaches the instant `region` is final, ahead of the marker.
     landed.append(region)
-    await queue.put(_RegionDone(index=i, region=region))
+    await queue.put(RegionDone(index=i, region=region))
 
 
 @dataclass(frozen=True, slots=True)
 class _LegOverrides:
     """The broadcast values and per-index overrides every leg-lookup helper
-    below reads, bundled so `_run_variables_streaming` and
+    below reads, bundled so `run_variables_streaming` and
     `_launch_variable_tasks` pass one object instead of nine separate
-    parameters. See `_run_variables_streaming` for the `per_variable_*` overrides
+    parameters. See `run_variables_streaming` for the `per_variable_*` overrides
     and their broadcast defaults.
     """
 
@@ -942,7 +942,7 @@ def _leg_pre_resolved(overrides: _LegOverrides, i: int) -> dict[str, Resolution]
 def _leg_variable_text(overrides: _LegOverrides, i: int) -> str:
     """`unique[i]` composed with this leg's sidecar phrases (see
     `_stream_one_variable`'s `qualifiers=` comment) -- used for the
-    soft-deadline backfill, the one `_placeholder_no_data` caller that never
+    soft-deadline backfill, the one `placeholder_no_data` caller that never
     reaches `_stream_one_variable`'s composition.
     """
     return recall_text(
@@ -1122,7 +1122,7 @@ def _launch_variable_tasks(
 
 @dataclass(slots=True)
 class _FanOutProgress:
-    """Mutable fold state `_run_variables_streaming`'s queue-draining loop
+    """Mutable fold state `run_variables_streaming`'s queue-draining loop
     threads through `_handle_fanout_item`: which leg indices have landed so
     far and the first hard failure any leg raised.
     """
@@ -1133,14 +1133,14 @@ class _FanOutProgress:
 
 
 def _handle_fanout_item(
-    progress: _FanOutProgress, item: Event | _RegionDone | _TaskFailed
+    progress: _FanOutProgress, item: Event | RegionDone | _TaskFailed
 ) -> Event | None:
     """Fold one queue item into `progress`, or pass an Event through
-    unchanged. `_stream_one_variable` has already appended a `_RegionDone`'s
+    unchanged. `_stream_one_variable` has already appended a `RegionDone`'s
     region to `landed`, so this fold feeds only the terminal
-    `out.regions` assembly at the end of `_run_variables_streaming`.
+    `out.regions` assembly at the end of `run_variables_streaming`.
     """
-    if isinstance(item, _RegionDone):
+    if isinstance(item, RegionDone):
         progress.results[item.index] = item.region
         progress.n_pending -= 1
         return None
@@ -1152,7 +1152,7 @@ def _handle_fanout_item(
     return item
 
 
-async def _run_variables_streaming(
+async def run_variables_streaming(
     unique: list[str],
     *,
     entities: list[str],
@@ -1170,7 +1170,7 @@ async def _run_variables_streaming(
     deadline: float,
     degrade_on_error: bool,
     use_semaphore: bool,
-    out: _FanOutResult,
+    out: FanOutResult,
     include_option_coverage: bool = False,
     stream_slot_options: bool = False,
     include_observations: bool = False,
@@ -1395,7 +1395,7 @@ async def _run_variables_streaming(
 
     for i in range(len(unique)):
         if i not in progress.results:
-            progress.results[i] = _placeholder_no_data(
+            progress.results[i] = placeholder_no_data(
                 _leg_variable_text(overrides, i),
                 i,
                 reason="timed_out",
@@ -1440,7 +1440,7 @@ def leg_runs(
     )
 
 
-async def _resolve_entities_bounded(
+async def resolve_entities_bounded(
     unique_entities: list[str],
     *,
     resolver: EntityResolver,

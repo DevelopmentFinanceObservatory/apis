@@ -1,4 +1,4 @@
-"""Pins the outcome fields of the one `resolve` log line `_log_resolve` writes per request."""
+"""Pins the outcome fields of the one `resolve` log line `log_resolve` writes per request."""
 
 from __future__ import annotations
 
@@ -52,8 +52,8 @@ from dfo_apis.search.resolve.records.events import (
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_apis.search.service.cache_flow.flow import CacheScope
-from dfo_apis.search.service.core import ResolveRecord, _log_resolve, resolve_events, resolve_line
-from dfo_apis.search.service.surface.app import _event_source, _served_code
+from dfo_apis.search.service.core import ResolveRecord, log_resolve, resolve_events, resolve_line
+from dfo_apis.search.service.surface.app import event_source, served_code
 from dfo_apis.search.service.traces.resolve_trace import TraceOutcome
 from dfo_data_tools.platform.telemetry.cloud_logging import TRACE_FIELD, JsonFormatter
 from dfo_data_tools.platform.telemetry.trace import (
@@ -119,9 +119,9 @@ def _done(*, timed_out: bool = False, degraded_leg: bool = False) -> DoneEvent:
 
 
 def _logged(request: ResolveRequest, record: ResolveRecord) -> dict:
-    """The JSON object of the one line `_log_resolve` writes for `record`."""
+    """The JSON object of the one line `log_resolve` writes for `record`."""
     with resolve_log_lines() as lines:
-        _log_resolve(
+        log_resolve(
             request,
             record,
             caller=None,
@@ -370,7 +370,7 @@ def test_the_resolve_line_reports_the_time_before_the_route_body_and_in_the_refr
         return
         yield  # pragma: no cover - makes this an async generator
 
-    monkeypatch.setattr("dfo_apis.search.service.core._resolve_pipeline_events", _pipeline)
+    monkeypatch.setattr("dfo_apis.search.service.core.resolve_pipeline_events", _pipeline)
 
     with resolve_log_lines() as lines:
         _client().post("/api/search/resolve", json=_RAW_BODY)
@@ -405,7 +405,7 @@ def test_the_resolve_line_names_the_code_the_route_served(
         raise raises
         yield  # pragma: no cover - makes this an async generator
 
-    monkeypatch.setattr("dfo_apis.search.service.core._resolve_pipeline_events", _pipeline)
+    monkeypatch.setattr("dfo_apis.search.service.core.resolve_pipeline_events", _pipeline)
     headers = {"Accept": "text/event-stream"} if transport == "sse" else {}
 
     with resolve_log_lines() as lines:
@@ -442,7 +442,7 @@ def test_what_follows_done_ends_the_request_only_where_the_client_lacks_its_answ
             raise _BOOM
         await asyncio.sleep(5)
 
-    monkeypatch.setattr("dfo_apis.search.service.core._resolve_pipeline_events", _pipeline)
+    monkeypatch.setattr("dfo_apis.search.service.core.resolve_pipeline_events", _pipeline)
     headers = {"Accept": "text/event-stream"} if transport == "sse" else {}
 
     with resolve_log_lines() as lines:
@@ -479,7 +479,7 @@ def test_a_failure_classification_cannot_finish_still_reads_as_a_failure(monkeyp
         yield  # pragma: no cover - makes this an async generator
 
     monkeypatch.setattr("dfo_apis.search.service.surface.app.served_problem", _broken)
-    monkeypatch.setattr("dfo_apis.search.service.core._resolve_pipeline_events", _pipeline)
+    monkeypatch.setattr("dfo_apis.search.service.core.resolve_pipeline_events", _pipeline)
 
     with resolve_log_lines() as lines:
         resp = _client().post("/api/search/resolve", json=_RAW_BODY)
@@ -494,7 +494,7 @@ def test_a_log_line_that_raises_leaves_the_response_standing(monkeypatch, transp
     def _raising_log_line(*_args, **_kwargs):
         raise ValueError("simulated log failure")
 
-    monkeypatch.setattr("dfo_apis.search.service.core._log_resolve", _raising_log_line)
+    monkeypatch.setattr("dfo_apis.search.service.core.log_resolve", _raising_log_line)
     headers = {"Accept": "text/event-stream"} if transport == "sse" else {}
 
     resp = _client().post("/api/search/resolve", json=_RAW_BODY, headers=headers)
@@ -569,11 +569,11 @@ def test_a_stream_with_no_terminal_event_ends_on_the_catch_all(
     record = ResolveRecord()
 
     async def _run() -> list[str]:
-        body = _event_source(
+        body = event_source(
             stream(),
             hard_deadline=time.monotonic() + 60,
             record=record,
-            line=resolve_line(_RAW, record, caller=None, transport="sse", served_code=_served_code),
+            line=resolve_line(_RAW, record, caller=None, transport="sse", served_code=served_code),
         )
         # A body that never ends would hang the run, so a missing catch-all fails here.
         return await asyncio.wait_for(_collect(body), timeout=5)
@@ -596,11 +596,11 @@ def test_the_heartbeat_stops_with_the_producer_while_a_client_stalls():
         yield _done()
 
     async def _run() -> set[str]:
-        body = _event_source(
+        body = event_source(
             _stream(),
             hard_deadline=time.monotonic() + 60,
             record=record,
-            line=resolve_line(_RAW, record, caller=None, transport="sse", served_code=_served_code),
+            line=resolve_line(_RAW, record, caller=None, transport="sse", served_code=served_code),
         )
         await anext(body)
         for _ in range(5):
@@ -628,11 +628,11 @@ def test_a_client_gone_before_done_left_reads_cancelled_under_the_request_trace_
         yield record.done
 
     async def _run() -> None:
-        body = _event_source(
+        body = event_source(
             _stream(),
             hard_deadline=time.monotonic() + 60,
             record=record,
-            line=resolve_line(_RAW, record, caller=None, transport="sse", served_code=_served_code),
+            line=resolve_line(_RAW, record, caller=None, transport="sse", served_code=served_code),
         )
         identity_token = set_delivery_identity(
             replace(UNRESOLVED_IDENTITY, surface=DeliverySurface.studio, turn_id=_TURN_ID)
@@ -681,11 +681,11 @@ def test_a_client_gone_once_done_left_reads_clean_while_the_pipeline_unwinds():
             await asyncio.sleep(60)
 
     async def _drain() -> None:
-        body = _event_source(
+        body = event_source(
             _stream(),
             hard_deadline=time.monotonic() + 60,
             record=record,
-            line=resolve_line(_RAW, record, caller=None, transport="sse", served_code=_served_code),
+            line=resolve_line(_RAW, record, caller=None, transport="sse", served_code=served_code),
         )
         async for _frame in body:
             pass
@@ -726,7 +726,7 @@ def test_a_stream_closed_at_a_yield_closes_the_pipeline_first(monkeypatch):
         def from_search_settings(*_args, **_kwargs):
             return _ClosingGraph()
 
-    monkeypatch.setattr("dfo_apis.search.service.core._resolve_pipeline_events", _pipeline)
+    monkeypatch.setattr("dfo_apis.search.service.core.resolve_pipeline_events", _pipeline)
     monkeypatch.setattr("dfo_apis.search.service.core.LiveGraphClient", _OwnGraph)
     record = ResolveRecord()
 

@@ -531,7 +531,7 @@ def _project_id() -> str:
     return project_id
 
 
-def _connect(project_id: str) -> Langfuse:
+def langfuse_client(project_id: str) -> Langfuse:
     """A Langfuse client for ``project_id``, from the environment's keys and base URL.
 
     The client sends on a separate tracer provider, so ``LANGFUSE_SAMPLE_RATE`` does not
@@ -588,7 +588,7 @@ class _InfraError(Exception):
     """A read the run needs before any case failed on infrastructure. ``main`` exits 3."""
 
 
-def _schema(url: str) -> tuple[Any, str]:
+def served_schema(url: str) -> tuple[Any, str]:
     """The search schema the app at ``url`` serves, and the commit its response names.
 
     The commit is ``unknown`` when the ``x-dfo-commit`` header is absent or empty, or when
@@ -631,7 +631,7 @@ def _sync(by_file: Mapping[str, Sequence[Case]], langfuse: Langfuse) -> None:
         )
 
 
-def _run_nightly(
+def run_nightly(
     by_file: Mapping[str, Sequence[Case]],
     url: str,
     schema: Mapping[str, Any],
@@ -690,7 +690,7 @@ def _main(args: argparse.Namespace) -> int:
     if args.nightly:
         return _main_nightly(args, by_file)
     try:
-        langfuse = _connect(_project_id())
+        langfuse = langfuse_client(_project_id())
     except _InfraError as exc:
         print(f"eval infrastructure error: {exc}", file=sys.stderr)
         return _EXIT_INFRA
@@ -716,7 +716,7 @@ def _main_nightly(args: argparse.Namespace, by_file: Mapping[str, Sequence[Case]
     """
     project_id = _project_id()
     try:
-        langfuse: Langfuse | None = _connect(project_id)
+        langfuse: Langfuse | None = langfuse_client(project_id)
         unreachable = None
     except _InfraError as exc:
         print(f"eval infrastructure error: {exc}", file=sys.stderr)
@@ -743,7 +743,7 @@ def _nightly_with(
     started_at = datetime.now(UTC)
     try:
         # The app's schema loads first, so an outage of the app reads as one.
-        schema, revision = _schema(args.nightly)
+        schema, revision = served_schema(args.nightly)
         release = _open_release()
         sync_crash: Exception | None = None
         if langfuse is not None:
@@ -764,7 +764,7 @@ def _nightly_with(
                     unreachable = (
                         f"the dataset sync failed, so the run was not pushed ({_describe(exc)})"
                     )
-        run = _run_nightly(by_file, args.nightly, schema, release)
+        run = run_nightly(by_file, args.nightly, schema, release)
     except _InfraError as exc:
         print(f"eval infrastructure error: {exc}", file=sys.stderr)
         return _EXIT_INFRA

@@ -181,7 +181,7 @@ type NotOfferedWhy = Literal[
     "slot_not_served",
 ]
 """Why a provider option is not offered (`provider_not_offered`): the keys of
-`scope_decision._NOT_OFFERED_WHYS`, which words each."""
+`scope_decision.NOT_OFFERED_WHYS`, which words each."""
 
 
 _SLOT_NOT_SERVED: NotOfferedWhy = "slot_not_served"

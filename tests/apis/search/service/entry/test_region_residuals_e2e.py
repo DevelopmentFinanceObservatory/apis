@@ -199,28 +199,28 @@ def test_settling_the_elected_shape_leaves_the_region_record_to_the_install(
 
     async def settle(state: ResolveState) -> Any:
         await phase_election.read_held_families(state.capped_shapes)
-        vetted_reply._elect(state)
+        vetted_reply.elect(state)
         del state.scope_selection.records["region"]
         before = field_copies(state)
         settled = phase_election.settle_shape(
             state,
             state.shape_draft,
             state.bind_result.bindings,
-            vetted_reply._place_binder(state),
+            vetted_reply.place_binder(state),
         )
         changed.append(
             {name for name, value in field_copies(state).items() if before[name] != value}
         )
         assert "region" not in state.scope_selection.records
         assert settled.repair is not None and settled.repair.region_record is not None
-        return phase_election._install(state, settled)
+        return phase_election.install(state, settled)
 
     monkeypatch.setattr(
         pipeline_phases,
-        "_PHASES",
+        "PHASES",
         tuple(
             settle if phase is phase_election._phase_settle else phase
-            for phase in pipeline_phases._PHASES
+            for phase in pipeline_phases.PHASES
         ),
     )
 

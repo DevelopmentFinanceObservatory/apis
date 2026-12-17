@@ -564,7 +564,7 @@ def pr_comment_markdown(
     text = _render(view, fold=True)
     if len(text) + len(footer) <= COMMENT_CAP:
         return text + footer
-    return _truncate(text, COMMENT_CAP - len(footer)) + footer
+    return truncate(text, COMMENT_CAP - len(footer)) + footer
 
 
 @dataclass(frozen=True)
@@ -954,7 +954,7 @@ def _fold(title: str, items: list[str], *, bodies: bool, note: str = "") -> list
     ]
 
 
-def _truncate(text: str, limit: int) -> str:
+def truncate(text: str, limit: int) -> str:
     """Whole lines of ``text`` within ``limit`` characters, a pointer to the artefacts, and
     any ``<details>`` the cut left open closed."""
     note = "\n_Cut here to fit GitHub's limit. The full lists are in the shard reports._\n"

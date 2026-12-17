@@ -9,7 +9,7 @@ from dfo_apis.search.binding.bind import validate_requested_all_bindings
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import Operation
-from dfo_apis.search.resolve.election.rank_bind.query_records import _open_operation_slots
+from dfo_apis.search.resolve.election.rank_bind.query_records import open_operation_slots
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -240,7 +240,7 @@ def test_a_category_operation_opens_the_open_slot_its_phrase_names():
     absent_flow = SlotBindingDraft(axis="how", property_dcid="crsTypeOfFlow", kind="absent")
 
     for binding in (flow, absent_flow):
-        assert _open_operation_slots([binding], [_rank("top 5 flow types")], _CRS_SHAPE) == [
+        assert open_operation_slots([binding], [_rank("top 5 flow types")], _CRS_SHAPE) == [
             _opened("top 5 flow types")
         ]
 
@@ -249,7 +249,7 @@ def test_a_category_operation_adds_a_claim_for_a_named_slot_bind_omitted():
     """A named slot bind left out of its bindings is added, open."""
     purpose = _unbound("crsPurpose")
 
-    opened = _open_operation_slots([purpose], [_rank("the three largest modalities")], _CRS_SHAPE)
+    opened = open_operation_slots([purpose], [_rank("the three largest modalities")], _CRS_SHAPE)
 
     assert opened == [
         purpose,
@@ -269,7 +269,7 @@ def test_a_slot_bind_gave_a_value_stays_bound():
         axis="how", property_dcid="crsTypeOfFlow", kind="value", value_dcids=["CRSTypeOfFlow10"]
     )
 
-    assert _open_operation_slots([oda], [_rank("top 5 flows")], _CRS_SHAPE) == [oda]
+    assert open_operation_slots([oda], [_rank("top 5 flows")], _CRS_SHAPE) == [oda]
 
 
 def test_an_operation_naming_no_slot_or_over_another_axis_opens_nothing():
@@ -281,7 +281,7 @@ def test_an_operation_naming_no_slot_or_over_another_axis_opens_nothing():
         _rank("top 5 flow providers", over="origin"),
         _rank("flowers"),
     ):
-        assert _open_operation_slots(bindings, [operation], _CRS_SHAPE) == bindings
+        assert open_operation_slots(bindings, [operation], _CRS_SHAPE) == bindings
 
 
 def test_a_phrase_naming_two_slots_opens_neither():
@@ -289,6 +289,6 @@ def test_a_phrase_naming_two_slots_opens_neither():
     rank runs over is unsaid and both stay as bind left them."""
     bindings = [_unbound(), _unbound("crsPurpose")]
 
-    assert _open_operation_slots(bindings, [_rank("top 5 sectors by aid flows")], _CRS_SHAPE) == (
+    assert open_operation_slots(bindings, [_rank("top 5 sectors by aid flows")], _CRS_SHAPE) == (
         bindings
     )

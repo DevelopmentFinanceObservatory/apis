@@ -138,7 +138,7 @@ def with_idle_exclusions(
 
     A mention whose words resolved to no source stands for no provenance, so it always
     removes nothing. Any other mention removes nothing when the provenances it stands for
-    (`SourceScope.expansions`) may publish none of `shapes` (`_may_publish`): candidacy
+    (`SourceScope.expansions`) may publish none of `shapes` (`may_publish`): candidacy
     then keeps every shape it would keep without the mention, and no read of them meets a
     facet of those provenances. The mark stands unless the mention withholds a composite
     the part is offered (`with_withheld_composites`), which only the answer's scope shows."""
@@ -152,7 +152,7 @@ def with_idle_exclusions(
             zip(scope.mentions, scope.expansions, strict=True)
         )
         if mention.polarity == "exclude"
-        and not any(_may_publish(shape, expansion, index, catalogue) for shape in shapes)
+        and not any(may_publish(shape, expansion, index, catalogue) for shape in shapes)
     )
     return dataclasses.replace(scope, idle=idle)
 
@@ -242,7 +242,7 @@ def organisation_exclusion_warning(
     """The `query_qualifier_dropped` warning of the exclusion quoted as `phrase`, which left
     `organisations`, each by its name with its parties, out as a source, on `spec`, under
     its `spec_id`, naming those `spec` counts or may count as a party, each with the roles in `spec`'s flow family it is counted in or that may
-    include it (`_role_nouns`). A reading counts an organisation where a total it binds is
+    include it (`role_nouns`). A reading counts an organisation where a total it binds is
     shown to have one of its parties (`parties_counted`), and may count it where it reads
     every party on an axis whose dataset publishes one (`parties_eligible`). Its `params`
     include the quoted phrase (`exclusion`), the organisations (`organisations`) and, in their
@@ -254,9 +254,9 @@ def organisation_exclusion_warning(
     read: list[tuple[str, tuple[RoleNoun, ...], bool]] = []
     for name, parties in organisations:
         if counted := parties_counted(spec, parties):
-            read.append((name, _role_nouns(spec, counted), True))
+            read.append((name, role_nouns(spec, counted), True))
         if eligible := parties_eligible(spec, parties):
-            read.append((name, _role_nouns(spec, eligible), False))
+            read.append((name, role_nouns(spec, eligible), False))
     if not read:
         return None
     names = " and ".join(dict.fromkeys(name for name, _, _ in read))
@@ -284,7 +284,7 @@ def organisation_exclusion_warning(
     )
 
 
-def _role_nouns(spec: Spec, axes: Sequence[RoleAxis]) -> tuple[RoleNoun, ...]:
+def role_nouns(spec: Spec, axes: Sequence[RoleAxis]) -> tuple[RoleNoun, ...]:
     """The noun of each of `axes` in `spec`'s flow family (`dfo_data_tools.platform.vocabulary.roles.role_wording`),
     as its `open_role` assumptions name it: a creditor in a debt answer, a provider in aid."""
     wording = role_wording(heading_for(spec).heading.family)
@@ -356,7 +356,7 @@ def _dropped_warning(message: str) -> Warning:
     return Warning(code=QUERY_QUALIFIER_DROPPED, severity="degraded", message=message)
 
 
-def _may_publish(
+def may_publish(
     shape: ShapeDraft, provenances: frozenset[str], index: CodeIndex, catalogue: Catalogue
 ) -> bool:
     """Whether one of `provenances`, datasets as a scope contains them
@@ -405,11 +405,11 @@ class ContestedOrganisation:
     """An organisation a part's query identifies that it may read as its source or as a party to
     the flow (`source_scan.SourceHit.contested`): its words, the dcids the entity pack names
     it (`dfo_data_tools.indexes.entity_resolution.pack.pack.organisations_named`), whether the extraction states its role
-    in the part, with a cue the query includes (`role_stated`, `extraction_prep._role_stated`), the
+    in the part, with a cue the query includes (`role_stated`, `extraction_prep.role_stated`), the
     position of its mention among the part's source mentions in the reading with it as the
     source (`mention`, from `source_scan.SourceScan.hit_mentions`, `None` where the part's
     mentions were full), and the entity its party reading names it by (`entity`,
-    `extraction_prep._entity_key`)."""
+    `extraction_prep.entity_key`)."""
 
     words: str
     parties: frozenset[str]
@@ -550,7 +550,7 @@ def party_possible(
 
     The judgement is a forecast of the pass's. It reads the raw recall in recall order,
     while the pass applies the same rule (`flow_governance.governs`) to the shapes it
-    admitted, in rank order (`quantity_reads._role_bearing_outranks`). Where the pass
+    admitted, in rank order (`quantity_reads.role_bearing_outranks`). Where the pass
     admits no flow shape that governs, as when the recall's leading flow family is not
     admitted and a subject-only shape ranks first, the party reading refuses
     `entity_role_not_admitted` on the organisation's words, and the answer says it was read
@@ -729,7 +729,7 @@ async def read_organisations(
             for organisation, allowed in zip(contested, tables, strict=True)
         ],
         measure=_recalled(measure, index, catalogue, unrecorded=frozenset()),
-        # As candidacy reads a shape no one records a publisher for (`_may_publish`), any of
+        # As candidacy reads a shape no one records a publisher for (`may_publish`), any of
         # the organisations' tables but a declared dataset may publish such an indicator.
         scoped=_recalled(scoped, index, catalogue, unrecorded=all_tables - index.datasets.keys()),
         named=others,

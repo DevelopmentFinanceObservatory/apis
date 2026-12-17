@@ -85,13 +85,13 @@ from dfo_apis.search.resolve.grounding.state_records import (
 from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool, replayed_place_options
 from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
 from dfo_apis.search.resolve.parts.conjoin import VARIABLES_CLAMPED, assemble_region
-from dfo_apis.search.resolve.parts.enrichment import _stream_slot_options
+from dfo_apis.search.resolve.parts.enrichment import stream_slot_options
 from dfo_apis.search.resolve.parts.sources.wire import listed_sources
 from dfo_apis.search.resolve.records.envelope import (
-    _terminal_events,
     make_diagnostics,
     make_query_echo,
     now_ms,
+    terminal_events,
 )
 from dfo_apis.search.resolve.records.events import (
     DoneEvent,
@@ -129,51 +129,51 @@ from dfo_apis.search.scope.sources import (
 )
 from dfo_apis.search.service.cache_flow.flow import CacheScope
 from dfo_apis.search.service.entry.extraction_prep import (
-    _answers_as_catalogue,
-    _applied_unplaced,
-    _as_catalogue,
-    _breakdown_under,
-    _compiled_code,
-    _confirmed_country,
-    _discarded_usage,
-    _disclosed_exclusions,
-    _DoorRead,
-    _dropped_phrase_fact,
-    _empty_query_response,
-    _entity_key,
-    _entity_surfaces,
-    _exclusion_warning,
-    _ExtractionPrep,
-    _held_by_one,
-    _held_entities,
-    _holds_words,
-    _leg_readings,
-    _log_unclaimed_words,
-    _name_corrections,
-    _narrowing_words,
-    _no_variables_response,
-    _organisation_exclusions,
-    _part_unit_text,
-    _recall_timing,
-    _recover_entity_surfaces,
-    _role_stated,
-    _scan,
-    _scoping_parts,
-    _split_entities,
-    _split_unit_phrases,
-    _with_organisations,
-    _with_route,
+    DoorRead,
+    ExtractionPrep,
+    answers_as_catalogue,
+    applied_unplaced,
+    as_catalogue,
+    breakdown_under,
+    compiled_code,
+    confirmed_country,
+    discarded_usage,
+    disclosed_exclusions,
+    dropped_phrase_fact,
+    empty_query_response,
+    entity_key,
+    entity_query_surfaces,
+    exclusion_warning,
+    held_by_one,
+    held_entities,
+    holds_whole_words,
+    leg_readings,
+    log_unclaimed_words,
     logger,
+    name_corrections,
+    narrowing_words,
+    no_variables_response,
+    organisation_exclusions,
+    part_unit_text,
+    recall_timing,
+    recover_entity_surfaces,
+    role_stated,
+    scan_requested_sources,
+    scoping_parts,
+    split_entities,
+    split_unit_phrases,
+    with_organisations,
+    with_route,
 )
-from dfo_apis.search.service.entry.multi import _stream_combined_regions
+from dfo_apis.search.service.entry.multi import stream_combined_regions
 from dfo_apis.search.service.entry.params import EntryParams
 from dfo_apis.search.service.fanout import (
+    FanOutResult,
     LegReading,
     PartyReading,
-    _FanOutResult,
-    _resolve_entities_bounded,
-    _run_variables_streaming,
     leg_runs,
+    resolve_entities_bounded,
+    run_variables_streaming,
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -201,9 +201,9 @@ async def _run_extract_phase(
     return extract_result, extract_usage, timing_extract
 
 
-async def _read_and_extract(
+async def read_and_extract(
     query: str, *, llm: SupportsLLM, deadline: float, extract_llm: SupportsLLM | None = None
-) -> _DoorRead:
+) -> DoorRead:
     """Read what `query` asks to leave out and extract the query without it.
 
     If the store has the exclusion read, use it and extract the resulting text, using a
@@ -216,14 +216,14 @@ async def _read_and_extract(
     has its second sample apart from the request's holder, which adopts it when the parse
     stands. A discarded parse's second sample is cancelled with it. The discarded parse's
     tokens, its second sample's included, count in the usage when it had already finished,
-    else it counts as uncounted calls (`_discarded_usage`): its requests were sent, and no
+    else it counts as uncounted calls (`discarded_usage`): its requests were sent, and no
     response reports their tokens. A read whose every stretch is kept unblanked
     (an empty `LeftOut.at`) leaves the text as it was, so the speculative parse stands.
 
     The read and the extraction each take two samples (`read_exclusions`, `extract`) and
     serve the first. A read whose samples disagree still decides the text from its first
     sample, and the reading as a whole is agreed only when both the read and the extraction
-    agreed (`_DoorRead.agreed`). A stored exclusion read counts as agreed, so record only
+    agreed (`DoorRead.agreed`). A stored exclusion read counts as agreed, so record only
     the extraction's agreement.
 
     A failed read raises as a failed extraction does and fails the query, and the speculative
@@ -242,7 +242,7 @@ async def _read_and_extract(
             reading.text, llm=extract_llm, deadline=deadline
         )
         timing = {"extract": timing_extract, "exclusion_read": 0}
-        return _DoorRead(result, usage, reading, timing, agreed=(result.agreed,))
+        return DoorRead(result, usage, reading, timing, agreed=(result.agreed,))
 
     t0 = now_ms()
     holder = held_by(extract_llm)
@@ -269,7 +269,7 @@ async def _read_and_extract(
             result, usage, timing_extract = await speculative
             stands = True
         else:
-            discarded = await _discarded_usage(speculative, speculative_samples)
+            discarded = await discarded_usage(speculative, speculative_samples)
             result, usage, timing_extract = await _run_extract_phase(
                 reading.text, llm=extract_llm, deadline=deadline
             )
@@ -284,7 +284,7 @@ async def _read_and_extract(
                 await speculative_samples.aclose()
     timing = {"extract": timing_extract, "exclusion_read": timing_read}
     agreed = (read_agreed, result.agreed)
-    return _DoorRead(result, sum_usage(read_usage, usage), reading, timing, agreed=agreed)
+    return DoorRead(result, sum_usage(read_usage, usage), reading, timing, agreed=agreed)
 
 
 async def _disposition_response(
@@ -307,7 +307,7 @@ async def _disposition_response(
     """Answer a catalogue, out-of-scope or requires-analysis question straight
     after extract, with no recall, bind or second cache lookup, including `warnings`. A
     resolution whose text names sources alone and whose parts elect no shape answers here
-    too, once recall ends (`_answers_as_catalogue`), combining the legs' `timed_out` and
+    too, once recall ends (`answers_as_catalogue`), combining the legs' `timed_out` and
     `degraded_leg` flags with the answer's flags.
 
     `scope.sources` are the sources the read's `requests` name in `text`, read against
@@ -361,7 +361,7 @@ async def _disposition_response(
     timing_source_scan = now_ms() - scan_t0
     check_t0 = now_ms()
     try:
-        place = await _confirmed_country(places, resolver=resolver, deadline=params.deadline)
+        place = await confirmed_country(places, resolver=resolver, deadline=params.deadline)
     except TimeoutError:
         place, timed_out = None, True
     except Exception:
@@ -396,7 +396,7 @@ async def _disposition_response(
             )
         case _:
             raise AssertionError(f"not a disposition kind: {extraction.kind!r}")
-    for ev in _terminal_events(
+    for ev in terminal_events(
         response,
         start_ms=start_ms,
         timed_out=timed_out,
@@ -406,22 +406,22 @@ async def _disposition_response(
         yield ev
 
 
-def _prepare_extraction(
+def prepare_extraction(
     extraction: Extraction,
     extract_result: ExtractionResult,
     *,
     query: str,
     left_out: Sequence[LeftOut] = (),
     requests: Sequence[SourceRequest] = (),
-) -> _ExtractionPrep:
+) -> ExtractionPrep:
     """Prepare deduped extraction fields, qualifiers, and warnings for `handle`.
     ``query`` is the text with each of the ``left_out`` stretches blanked, and ``requests``
     the read's source requests (`exclusion_read.QueryReading.requests`). `handle` adds the
-    name corrections, read from `_ExtractionPrep.extraction`.
+    name corrections, read from `ExtractionPrep.extraction`.
 
     An organisation the query identifies that is no source and that no entity covers
     (`source_scan.find_organisations`) joins the extraction's entities first, as if the
-    model had returned it (`_with_organisations`). A contested source
+    model had returned it (`with_organisations`). A contested source
     (`source_scan.SourceHit.contested`) gives its parts a reading with it as a party
     (`_party_readings`)."""
     date_request = dates_to_request(extraction.dates)
@@ -432,7 +432,7 @@ def _prepare_extraction(
     catalogue = current_catalogue()
     dictionary = source_dictionary(catalogue)
     codes = code_spans(query, get_index())
-    extraction = _with_organisations(
+    extraction = with_organisations(
         extraction,
         [
             (mention.text, mention.targets)
@@ -449,7 +449,7 @@ def _prepare_extraction(
         query=query,
         unique=unique,
     )
-    scan = _scan(
+    scan = scan_requested_sources(
         extraction,
         query=query,
         unique=unique,
@@ -470,7 +470,7 @@ def _prepare_extraction(
     ]
     exclusions = tuple(stretch for stretch, _ in disclosed)
     exclusion_targets = tuple(targets for _, targets in disclosed)
-    exclusion_warnings = tuple(_exclusion_warning(stretch.phrase) for stretch in exclusions)
+    exclusion_warnings = tuple(exclusion_warning(stretch.phrase) for stretch in exclusions)
     per_part_stretches = [
         tuple(stretch for stretch, targets in disclosed if i in targets) for i in range(len(unique))
     ]
@@ -486,11 +486,11 @@ def _prepare_extraction(
     per_variable_source_codes = scan_source_codes(query, measures=unique, index=get_index())
     # An entity that only asks for one value per member of a flow role (`"every donor"`,
     # `"across donors"`) names no place (`role_text.breakdown_axis`): it is a breakdown
-    # phrase, which opens that role as a dropped one does (`_breakdown_under`), on the
+    # phrase, which opens that role as a dropped one does (`breakdown_under`), on the
     # parts it scopes.
-    extracted_entities, entity_breakdowns = _split_entities(extraction, scan, query=query)
-    entities: list[str] = list(dict.fromkeys(_entity_key(e) for e in extracted_entities))
-    legs = _leg_readings(
+    extracted_entities, entity_breakdowns = split_entities(extraction, scan, query=query)
+    entities: list[str] = list(dict.fromkeys(entity_key(e) for e in extracted_entities))
+    legs = leg_readings(
         extracted_entities,
         scan,
         query=query,
@@ -555,28 +555,28 @@ def _prepare_extraction(
         )
     )
     narrowing = [
-        _narrowing_words(without_scope_phrases(v, intake))
+        narrowing_words(without_scope_phrases(v, intake))
         for v, intake in zip(unique, intakes, strict=True)
     ]
     per_variable_dropped_phrases = [
         tuple(
             phrase
             for phrase in dropped
-            if _held_by_one(phrase, narrowing) and phrase.casefold() in words
+            if held_by_one(phrase, narrowing) and phrase.casefold() in words
         )
         for words in narrowing
     ]
-    dropped = [phrase for phrase in dropped if not _held_by_one(phrase, narrowing)]
+    dropped = [phrase for phrase in dropped if not held_by_one(phrase, narrowing)]
     naming_sources = source_phrases(dropped, query=query, hits=scan.hits) | {
         phrase
         for phrase in dropped
-        if _applied_unplaced(phrase, left_out, applied=scan.source_stretches)
+        if applied_unplaced(phrase, left_out, applied=scan.source_stretches)
     }
-    unit_text, dropped_qualifier_phrases = _split_unit_phrases(
+    unit_text, dropped_qualifier_phrases = split_unit_phrases(
         [phrase for phrase in dropped if phrase not in naming_sources]
     )
     # An operation whose phrase only asks for one value per member of a flow role is a
-    # breakdown (`_breakdown_under`): it opens that role, as `open_roles` does on the parsed
+    # breakdown (`breakdown_under`): it opens that role, as `open_roles` does on the parsed
     # door, and runs no operation. A dropped phrase, or an entity asking for it on the parts
     # it scopes, opens that role on each such part whose operations read it so, by the same
     # rule. Beside a sum it opens no part, and the total meets it (`role_text.breakdown_axis`),
@@ -587,14 +587,14 @@ def _prepare_extraction(
         operations = extract_result.operations.get(v, ())
         verbs = {op.verb for op in operations}
         read = [
-            (op, _breakdown_under(op.phrase, verbs=(op.verb,), query=query)) for op in operations
+            (op, breakdown_under(op.phrase, verbs=(op.verb,), query=query)) for op in operations
         ]
         breakdown_phrases = [
             *(words for words, scope in entity_breakdowns if v in scope),
             *dropped_qualifier_phrases,
         ]
         phrase_axes = (
-            _breakdown_under(phrase, verbs=verbs, query=query) for phrase in breakdown_phrases
+            breakdown_under(phrase, verbs=verbs, query=query) for phrase in breakdown_phrases
         )
         per_variable_operations.append(tuple(op for op, axis in read if axis is None))
         per_variable_open_axes.append(
@@ -612,7 +612,9 @@ def _prepare_extraction(
     dropped_qualifier_phrases += [
         words
         for words in scan.unread
-        if not any(_holds_words(phrase, words) for phrase in [*dropped, *dropped_qualifier_phrases])
+        if not any(
+            holds_whole_words(phrase, words) for phrase in [*dropped, *dropped_qualifier_phrases]
+        )
     ]
     qualifier_warnings = [
         Warning(
@@ -625,7 +627,7 @@ def _prepare_extraction(
     qualifier_facts = {
         warning_key(warning): fact
         for warning, phrase in zip(qualifier_warnings, dropped_qualifier_phrases, strict=True)
-        if (fact := _dropped_phrase_fact(phrase)) is not None
+        if (fact := dropped_phrase_fact(phrase)) is not None
     }
     request_phrases = {normalize(phrase) for phrase in dropped}
     per_variable_measure_qualifiers = [
@@ -635,18 +637,18 @@ def _prepare_extraction(
 
     entity_words: dict[str, str] = {}
     for entity in extracted_entities:
-        entity_words.setdefault(_entity_key(entity), (entity.span or entity.text).strip())
-    entity_surfaces = _entity_surfaces(extracted_entities, query=query)
+        entity_words.setdefault(entity_key(entity), (entity.span or entity.text).strip())
+    entity_surfaces = entity_query_surfaces(extracted_entities, query=query)
 
     reading = read_sources(query, interpretation_variables)
 
     per_variable_source_scopes = [leg.source_scope for leg in legs]
     per_variable_compiled_codes = [
-        _compiled_code(code, scope)
+        compiled_code(code, scope)
         for code, scope in zip(per_variable_source_codes, per_variable_source_scopes, strict=True)
     ]
     per_variable_unit_texts = [
-        _part_unit_text(extract_result.unit_texts.get(v), unit_text) for v in unique
+        part_unit_text(extract_result.unit_texts.get(v), unit_text) for v in unique
     ]
     claimed = [
         *interpretation_variables,
@@ -664,7 +666,7 @@ def _prepare_extraction(
         *(code for code in per_variable_source_codes if code),
     ]
 
-    return _ExtractionPrep(
+    return ExtractionPrep(
         date_request=date_request,
         unique=unique,
         entities=entities,
@@ -701,7 +703,7 @@ def _prepare_extraction(
         exclusions=exclusions,
         exclusion_warnings=exclusion_warnings,
         exclusion_targets=exclusion_targets,
-        organisation_exclusions=_organisation_exclusions(left_out, scan.stretch_targets),
+        organisation_exclusions=organisation_exclusions(left_out, scan.stretch_targets),
         applied_exclusions=tuple(
             (stretch, targets)
             for stretch, targets in zip(left_out, scan.stretch_targets, strict=True)
@@ -756,10 +758,10 @@ def _party_readings(
 
     A part's contest records the words for each organisation, with the dcids the entity
     pack names it (`dfo_data_tools.indexes.entity_resolution.pack.pack.organisations_named`), whether the extraction
-    states its role in the part (`_role_stated`), the position of its mention among the
+    states its role in the part (`role_stated`), the position of its mention among the
     part's sources (`SourceScan.hit_mentions`), and the entity a reading with it as a party
     names it by: the extracted entity of its words where one contains them, else its words
-    (`_with_organisations`). Its
+    (`with_organisations`). Its
     readings read a set of the organisations as parties (`_readings_with`): every one of
     them (`PartyReading.reading`), or the set the part's data choose
     (`PartyReading.reading_with`)."""
@@ -771,7 +773,7 @@ def _party_readings(
         for hit, mentions in zip(scan.hits, scan.hit_mentions, strict=True)
         if hit.contested
     }
-    held = _held_entities(extraction)
+    held = held_entities(extraction)
 
     @functools.cache
     def legs(parties: frozenset[str]) -> list[LegReading]:
@@ -798,7 +800,7 @@ def _party_readings(
             ContestedOrganisation(
                 words=words,
                 parties=organisations_named(words),
-                role_stated=_role_stated(extraction, words, measure=unique[i], query=query),
+                role_stated=role_stated(extraction, words, measure=unique[i], query=query),
                 mention=next(
                     (mentions[hit][i] for hit in hits if hit.text == words and i in mentions[hit]),
                     None,
@@ -835,15 +837,15 @@ def _readings_with(
     `unique`.
 
     The reading adds an entity for each of `parties` the extraction did not return
-    (`_with_organisations`) and scans the query again with them among the scan's `parties`,
+    (`with_organisations`) and scans the query again with them among the scan's `parties`,
     so the scan reads each as a party and every other source as a source; its entities,
     their roles and its source scope follow from that scan as the source reading's do
-    (`_leg_readings`), and the part's publisher code from `source_codes` compiles within that
+    (`leg_readings`), and the part's publisher code from `source_codes` compiles within that
     scope."""
-    party = _with_organisations(
+    party = with_organisations(
         extraction, [(hit.text, hit.targets) for hit in parties], query=query, unique=unique
     )
-    scan = _scan(
+    scan = scan_requested_sources(
         party,
         query=query,
         unique=unique,
@@ -853,8 +855,8 @@ def _readings_with(
         parties=frozenset(normalise_source_text(hit.text) for hit in parties),
         requests=requests,
     )
-    extracted, _ = _split_entities(party, scan, query=query)
-    legs = _leg_readings(
+    extracted, _ = split_entities(party, scan, query=query)
+    legs = leg_readings(
         extracted,
         scan,
         query=query,
@@ -863,14 +865,14 @@ def _readings_with(
         catalogue=catalogue,
     )
     return [
-        dataclasses.replace(leg, source_code=_compiled_code(code, leg.source_scope))
+        dataclasses.replace(leg, source_code=compiled_code(code, leg.source_scope))
         for leg, code in zip(legs, source_codes, strict=True)
     ]
 
 
 async def _catalogue_answer_events(
-    prep: _ExtractionPrep,
-    out: _FanOutResult,
+    prep: ExtractionPrep,
+    out: FanOutResult,
     *,
     query: str,
     resolver: EntityResolver,
@@ -881,7 +883,7 @@ async def _catalogue_answer_events(
     scope: CacheScope | None,
 ) -> AsyncGenerator[Event]:
     """The catalogue answer of a resolution whose text names sources alone
-    (`_answers_as_catalogue`), once its recall in `out` ends: the sources its text names,
+    (`answers_as_catalogue`), once its recall in `out` ends: the sources its text names,
     read with no measure since its parts elected none, its legs' health, usage and step
     timings, and the extraction's warnings.
 
@@ -890,7 +892,7 @@ async def _catalogue_answer_events(
     (`degraded_reads.note_words_read`) and stores nothing on layer 2 under that key.
 
     Send buffered `step` events ahead of any `frame` or `shape` events, in order. Discard
-    the other buffered events because they describe measures absent from the answer (`_FanOutResult.withheld`)."""
+    the other buffered events because they describe measures absent from the answer (`FanOutResult.withheld`)."""
     await cancel_trailing_tasks(out.regions)
     for ev in out.withheld:
         if isinstance(ev, StepEvent):
@@ -907,7 +909,7 @@ async def _catalogue_answer_events(
     async with aclosing(
         _disposition_response(
             query,
-            _as_catalogue(prep.extraction),
+            as_catalogue(prep.extraction),
             text=prep.text,
             measures=(),
             requests=prep.requests,
@@ -915,7 +917,7 @@ async def _catalogue_answer_events(
             start_ms=start_ms,
             params=params,
             extract_usage=usage,
-            timing=_recall_timing(timing, out.regions),
+            timing=recall_timing(timing, out.regions),
             scope=scope,
             warnings=prep.clamp_warnings,
             timed_out=out.timed_out,
@@ -926,8 +928,8 @@ async def _catalogue_answer_events(
             yield ev
 
 
-async def _handle_single_variable(
-    prep: _ExtractionPrep,
+async def handle_single_variable(
+    prep: ExtractionPrep,
     *,
     query: str,
     timing: dict[str, int],
@@ -949,10 +951,10 @@ async def _handle_single_variable(
     """Resolve one variable directly, bypassing the same-shape combiner. On a text naming
     sources alone the buffered events behind the leg's `frame` and `shape` events follow the
     fan-out, and a catalogue answer sends their `step` events alone
-    (`_FanOutResult.withheld`)."""
-    out = _FanOutResult()
+    (`FanOutResult.withheld`)."""
+    out = FanOutResult()
     async with aclosing(
-        _run_variables_streaming(
+        run_variables_streaming(
             prep.unique,
             entities=prep.entities,
             per_variable_entities=prep.per_variable_entities,
@@ -1014,7 +1016,7 @@ async def _handle_single_variable(
     if scope is not None:
         scope.note_health(timed_out=out.timed_out, degraded_leg=any_degraded(out.regions))
     total_usage = sum_usage(extract_usage, region.llm_usage)
-    if _answers_as_catalogue(prep, out.regions):
+    if answers_as_catalogue(prep, out.regions):
         async with aclosing(
             _catalogue_answer_events(
                 prep,
@@ -1060,7 +1062,7 @@ async def _handle_single_variable(
     late_departures: list[LateDepartures] = []
     incomplete: list[str] = []
     async with aclosing(
-        _stream_slot_options(
+        stream_slot_options(
             [answered],
             deadline=params.deadline,
             warnings_out=slot_options_warnings,
@@ -1087,7 +1089,7 @@ async def _handle_single_variable(
 
 
 async def _handle_multi_variable(
-    prep: _ExtractionPrep,
+    prep: ExtractionPrep,
     *,
     query: str,
     timing: dict[str, int],
@@ -1113,7 +1115,7 @@ async def _handle_multi_variable(
     (`leg_runs`), so a request whose every leg a source settles calls no resolver. On a
     text naming sources alone the buffered events behind the legs' `frame` and `shape`
     events follow the fan-out, and a catalogue answer sends their `step` events alone
-    (`_FanOutResult.withheld`).
+    (`FanOutResult.withheld`).
     """
     runs = any(
         leg_runs(source_scope, source_code)
@@ -1122,7 +1124,7 @@ async def _handle_multi_variable(
         )
     )
     pre_resolved = (
-        await _resolve_entities_bounded(
+        await resolve_entities_bounded(
             prep.entities,
             resolver=resolver,
             deadline=params.deadline,
@@ -1131,9 +1133,9 @@ async def _handle_multi_variable(
         if runs
         else {}
     )
-    out = _FanOutResult()
+    out = FanOutResult()
     async with aclosing(
-        _run_variables_streaming(
+        run_variables_streaming(
             prep.unique,
             entities=prep.entities,
             per_variable_entities=prep.per_variable_entities,
@@ -1189,7 +1191,7 @@ async def _handle_multi_variable(
         async for ev in events:
             yield ev
 
-    if _answers_as_catalogue(prep, out.regions):
+    if answers_as_catalogue(prep, out.regions):
         if scope is not None:
             scope.note_health(timed_out=out.timed_out, degraded_leg=any_degraded(out.regions))
         async with aclosing(
@@ -1212,7 +1214,7 @@ async def _handle_multi_variable(
         yield ev
 
     async with aclosing(
-        _stream_combined_regions(
+        stream_combined_regions(
             [
                 prep.onto(region, i, max_candidates=params.max_candidates)
                 for i, region in enumerate(out.regions)
@@ -1276,7 +1278,7 @@ async def handle(
 
     if not query.strip():
         async with aclosing(
-            _empty_query_response(query, start_ms=start_ms, params=params)
+            empty_query_response(query, start_ms=start_ms, params=params)
         ) as events:
             async for ev in events:
                 yield ev
@@ -1292,7 +1294,7 @@ async def handle(
         )
     routing = params.studio_routing
     jev_read = JevRead.start(query, routing=routing) if routing is not None else None
-    door_read = await _read_and_extract(
+    door_read = await read_and_extract(
         query, llm=door_llm, extract_llm=extract_llm, deadline=params.deadline
     )
     extract_result, extract_usage, timing = (
@@ -1325,13 +1327,13 @@ async def handle(
         elif route is not None and extraction.kind == "resolution":
             # Moved to Studio, so answered as the parse answers a question requiring analysis.
             extraction = extraction.model_copy(update={"kind": "requires_analysis"})
-    stamp = functools.partial(_with_route, route=route, routed=routing is not None)
+    stamp = functools.partial(with_route, route=route, routed=routing is not None)
 
     # An answer with no parts reports unapplied exclusions,
     # beside the disposition the rest of the query reads as: text left without a measure once
     # a stretch is blanked refuses as any query naming none does.
     unapplied = (
-        [_exclusion_warning(stretch.phrase) for stretch in _disclosed_exclusions(left_out)]
+        [exclusion_warning(stretch.phrase) for stretch in disclosed_exclusions(left_out)]
         if left_out and (extraction.kind != "resolution" or not extraction.variables)
         else []
     )
@@ -1361,7 +1363,7 @@ async def handle(
 
     if not extraction.variables:
         async with aclosing(
-            _no_variables_response(
+            no_variables_response(
                 query,
                 start_ms=start_ms,
                 params=params,
@@ -1376,7 +1378,7 @@ async def handle(
 
     extraction = extraction.model_copy(
         update={
-            "entities": await _recover_entity_surfaces(
+            "entities": await recover_entity_surfaces(
                 extraction.entities,
                 query=text,
                 resolver=resolver,
@@ -1384,7 +1386,7 @@ async def handle(
             )
         }
     )
-    prep = _prepare_extraction(
+    prep = prepare_extraction(
         extraction, extract_result, query=text, left_out=left_out, requests=requests
     )
     # The prep's extraction has the organisations the query names. Nothing reads the
@@ -1392,7 +1394,7 @@ async def handle(
     extraction = prep.extraction
     prep = dataclasses.replace(
         prep,
-        name_corrections=await _name_corrections(
+        name_corrections=await name_corrections(
             extraction.entities, query=text, resolver=resolver, deadline=params.deadline
         ),
     )
@@ -1419,7 +1421,7 @@ async def handle(
             text=text,
             exclusions=prep.keyed_exclusions(),
             variables=prep.unique,
-            entities=_scoping_parts(
+            entities=scoping_parts(
                 extraction.entities, variables=extraction.variables, parts=prep.unique
             ),
             dates=extraction.dates,
@@ -1445,7 +1447,7 @@ async def handle(
             unread_sources=prep.unread_sources,
             llm_usage=extract_usage,
         )
-    _log_unclaimed_words(prep)
+    log_unclaimed_words(prep)
     if scope is not None and cached is not None:
         async with aclosing(
             scope.hit_events(
@@ -1470,7 +1472,7 @@ async def handle(
 
     if len(prep.unique) == 1:
         async with aclosing(
-            _handle_single_variable(
+            handle_single_variable(
                 prep,
                 query=query,
                 timing=timing,

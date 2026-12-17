@@ -31,7 +31,7 @@ from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.resolve.answer.candidates import phase_place_materialise as materialise
 from dfo_apis.search.resolve.answer.candidates.build import nearest_real
 from dfo_apis.search.resolve.answer.reading import ElectionFacts
-from dfo_apis.search.resolve.election.rank_bind.house_moves import _stray_requirements
+from dfo_apis.search.resolve.election.rank_bind.house_moves import stray_requirements
 from dfo_apis.search.resolve.facets import convertibility
 from dfo_apis.search.resolve.grounding import ground as grounding
 from dfo_apis.search.resolve.grounding import related_read, state_records
@@ -185,7 +185,7 @@ def _relaxation_walk(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
     monkeypatch.setattr(nearest_real, "shape_query", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(nearest_real, "entity_role_keys", _no_role_keys)
     monkeypatch.setattr(nearest_real, "elected_role_class_shape", _raising(error))
-    assert nearest_real._walked_relaxations(_relaxation_ctx(), [[]]) == [None]
+    assert nearest_real.walked_relaxations(_relaxation_ctx(), [[]]) == [None]
 
 
 def _relaxations_presence(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
@@ -197,14 +197,14 @@ def _relaxations_presence(monkeypatch: pytest.MonkeyPatch, error: Exception) -> 
     monkeypatch.setattr(nearest_real, "entity_role_keys", _no_role_keys)
     monkeypatch.setattr(place, "read_default_presence", _raising(error))
     ctx = _relaxation_ctx()
-    assert nearest_real._relaxations_presence(ctx, [(ctx.shape_draft, [])]) is ctx.presence
+    assert nearest_real.relaxations_presence(ctx, [(ctx.shape_draft, [])]) is ctx.presence
 
 
 def _relaxed_suggestion(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
     monkeypatch.setattr(nearest_real, "is_role_bearing", lambda _shape: False)
     monkeypatch.setattr(nearest_real, "standard_resolve", _raising(error))
     ctx = _relaxation_ctx()
-    suggestion = nearest_real._relaxed_binding_suggestion(ctx, ctx.shape_draft, [], None)
+    suggestion = nearest_real.relaxed_binding_suggestion(ctx, ctx.shape_draft, [], None)
     assert suggestion == (None, None, None, None)
 
 
@@ -230,7 +230,7 @@ def _stray_value_labels(error: Exception) -> None:
     """A stray value no menu shape or code index labels, named in words from its dcid when
     the graph's label read fails, so no dcid reaches the prose that discloses it."""
     state = _stray_state(_raising(error))
-    (requirement,) = asyncio.run(_stray_requirements(cast(ResolveState, state), [_STRAY]))
+    (requirement,) = asyncio.run(stray_requirements(cast(ResolveState, state), [_STRAY]))
     assert requirement.term.text == "sex female"
     assert requirement.departure is not None
     assert requirement.departure[1].asked == "sex female"
@@ -321,7 +321,7 @@ def test_a_refused_relaxation_walk_notes_nothing(monkeypatch) -> None:
     monkeypatch.setattr(nearest_real, "entity_role_keys", _no_role_keys)
     monkeypatch.setattr(nearest_real, "elected_role_class_shape", _refused)
     with recording_degraded_reads() as lost:
-        assert nearest_real._walked_relaxations(_relaxation_ctx(), [[]]) == [None]
+        assert nearest_real.walked_relaxations(_relaxation_ctx(), [[]]) == [None]
     assert lost.reads == []
 
 
@@ -562,7 +562,7 @@ def _dated_plan(monkeypatch: pytest.MonkeyPatch, *, deadline: float | None) -> N
     reader = SimpleNamespace(
         observation_facets_batch=_raising(GraphDeadlineFailure("the dated read timed out"))
     )
-    plan = convertibility._dated_plan(
+    plan = convertibility.dated_plan(
         cast(PairPlan, SimpleNamespace(served=[served])),
         cast(convertibility.DatedFacetReader, reader),
         deadline=deadline,
@@ -712,7 +712,7 @@ def test_the_stray_value_label_read_sees_the_fail_open_budget_in_its_thread() ->
 
     started = time.monotonic()
     (requirement,) = asyncio.run(
-        _stray_requirements(cast(ResolveState, _stray_state(label_dcids)), [_STRAY])
+        stray_requirements(cast(ResolveState, _stray_state(label_dcids)), [_STRAY])
     )
 
     assert requirement.term.text == "female"
@@ -762,16 +762,16 @@ class _NearestRealRecorder:
 
 
 def _nearest_real(monkeypatch: pytest.MonkeyPatch, recorder: _NearestRealRecorder):
-    monkeypatch.setattr(materialise, "_suggest_nearest_real", recorder.suggest)
-    monkeypatch.setattr(materialise, "_build_observations", recorder.build_observations)
+    monkeypatch.setattr(materialise, "suggest_nearest_real", recorder.suggest)
+    monkeypatch.setattr(materialise, "build_observations", recorder.build_observations)
     monkeypatch.setattr(materialise, "request_named_groups", lambda *_args: ())
     monkeypatch.setattr(materialise, "stamp_offered_place_warnings", lambda *_a, **_k: None)
     monkeypatch.setattr(
         materialise,
-        "_observation_entities",
+        "observation_entities",
         lambda *_args, **_kwargs: ({"observationAbout": ["country/KEN"]}, None),
     )
-    monkeypatch.setattr(materialise, "_attach_observations", recorder.attach)
+    monkeypatch.setattr(materialise, "attach_observations", recorder.attach)
     state = SimpleNamespace(
         graph=None,
         sdmx=None,
@@ -803,7 +803,7 @@ def _nearest_real(monkeypatch: pytest.MonkeyPatch, recorder: _NearestRealRecorde
         warnings=[],
         departure_facts={},
     )
-    return materialise._nearest_real_for(cast(ResolveState, state))
+    return materialise.nearest_real_for(cast(ResolveState, state))
 
 
 def test_the_nearest_real_probe_and_each_preview_read_under_their_own_budget(
@@ -848,7 +848,7 @@ def _timed_out_preview() -> tuple[object, Warning]:
 def test_a_timed_out_preview_is_dropped_with_its_warning(
     lost: str, budget_s: float, noted: list[str], cut: list[str], monkeypatch
 ) -> None:
-    """A preview read that raises past a deadline, or that `_build_observations` omits as
+    """A preview read that raises past a deadline, or that `build_observations` omits as
     `observations_timed_out`, leaves its suggestion without a preview or warning. It is noted
     lost, or cut when the preview's own budget ran out first, which leaves an answer that is
     not degraded and that no cache stores."""

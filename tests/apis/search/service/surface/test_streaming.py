@@ -71,7 +71,7 @@ from dfo_apis.search.resolve.records.events import (
     StepEvent,
 )
 from dfo_apis.search.resolve.records.result import RegionResult
-from dfo_apis.search.resolve.records.sentence_events import _build_shape_event
+from dfo_apis.search.resolve.records.sentence_events import build_shape_event
 from dfo_apis.search.resolve.records.spec.spec_build import build_spec
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.runtime.errors import (
@@ -81,7 +81,7 @@ from dfo_apis.search.runtime.errors import (
 )
 from dfo_apis.search.service.core import resolve_async, resolve_events
 from dfo_apis.search.service.surface.app import classify_search_exception
-from dfo_apis.search.service.surface.request_helpers import _ENVELOPE
+from dfo_apis.search.service.surface.request_helpers import ENVELOPE
 from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.types import NotFound
@@ -117,7 +117,7 @@ def _run(coro: Coroutine[Any, Any, Any]) -> Any:
 async def _slow_resolver_resolve(self, texts: list[str]) -> list[NotFound]:
     """Stand-in for EntityResolver.resolve that blocks past the shared
     deadline, for the entity pre-resolution deadline tests below.
-    fanout._resolve_entities_bounded calls resolver.resolve() to resolve a
+    fanout.resolve_entities_bounded calls resolver.resolve() to resolve a
     fan-out's named entities. It does not call graph.resolve_entity, so this
     patches EntityResolver.resolve itself. Matches _await_bounded's own
     docstring: dispatches its blocking work to a thread via
@@ -290,7 +290,7 @@ def test_shape_event_suppresses_only_unresolved_population_type_ref(
         slot_keys=(),
     )
 
-    event = _run(_build_shape_event(shape_draft, variable_index=0, graph=FakeGraph()))
+    event = _run(build_shape_event(shape_draft, variable_index=0, graph=FakeGraph()))
 
     assert sentence_from_plan(event.sentence_plan) == expected_sentence
 
@@ -314,7 +314,7 @@ def test_shape_event_publishes_the_classifications_roots_for_an_index_sourced_sl
     labels = {r.dcid: r.label for r in index.codes if r.dcid in roots}
 
     event = _run(
-        _build_shape_event(
+        build_shape_event(
             shape_draft,
             variable_index=0,
             graph=FakeGraph(nodes={d: {"label": labels[d]} for d in roots}),
@@ -364,7 +364,7 @@ def test_shape_event_option_labels_come_from_the_code_index_not_the_raw_graph_na
     monkeypatch.setattr(transport.GraphTransport, "post", fake_post)
     graph = LiveGraphClient(base="http://fake")
 
-    event = _run(_build_shape_event(shape_draft, variable_index=0, graph=graph))
+    event = _run(build_shape_event(shape_draft, variable_index=0, graph=graph))
 
     assert len(event.slot_options) == 1
     options = event.slot_options[0].options
@@ -831,7 +831,7 @@ def test_sse_terminal_error_matches_the_json_paths_envelope_render(monkeypatch, 
     sse_payload = frames[0][1]
 
     spec = classify_search_exception(exc) or refusal.classify_default(exc)
-    expected = json.loads(bytes(_ENVELOPE.render(spec).body))
+    expected = json.loads(bytes(ENVELOPE.render(spec).body))
 
     for field in (
         "status",
@@ -1284,13 +1284,13 @@ async def _return_after(result: tuple, *, delay: float = 0.0) -> tuple:
 
 def test_drain_reraises_a_non_infra_error_from_a_trailing_task():
     """A programming error from a trailing task propagates to the SSE route."""
-    from dfo_apis.search.resolve.parts.enrichment import _stream_slot_options
+    from dfo_apis.search.resolve.parts.enrichment import stream_slot_options
 
     async def _body():
         task = asyncio.create_task(_raise_after(TypeError("bug in a trailing task")))
         region = dataclasses.replace(_no_data_region("v"), slot_options_task=task)
         with pytest.raises(TypeError):
-            async for _ev in _stream_slot_options(
+            async for _ev in stream_slot_options(
                 [region],
                 deadline=time.monotonic() + 5,
                 warnings_out=[],
@@ -1306,7 +1306,7 @@ def test_drain_reraises_a_non_infra_error_from_a_trailing_task():
 
 def test_drain_degrades_a_graph_infra_error_without_suppressing_a_sibling_task(caplog):
     """A trailing `GraphInfraError` is logged while sibling task results still stream."""
-    from dfo_apis.search.resolve.parts.enrichment import _stream_slot_options
+    from dfo_apis.search.resolve.parts.enrichment import stream_slot_options
     from dfo_apis.search.runtime.errors import GraphInfraError
 
     async def _body():
@@ -1317,7 +1317,7 @@ def test_drain_degrades_a_graph_infra_error_without_suppressing_a_sibling_task(c
         )
         return [
             ev
-            async for ev in _stream_slot_options(
+            async for ev in stream_slot_options(
                 [region],
                 deadline=time.monotonic() + 5,
                 warnings_out=[],
@@ -1339,7 +1339,7 @@ def test_drain_degrades_a_graph_infra_error_without_suppressing_a_sibling_task(c
 
 def test_drain_retrieves_a_sibling_tasks_exception_from_the_same_wait_batch():
     """The drain propagates one task's error and retrieves its sibling's simultaneous error."""
-    from dfo_apis.search.resolve.parts.enrichment import _stream_slot_options
+    from dfo_apis.search.resolve.parts.enrichment import stream_slot_options
 
     async def _body():
         loop = asyncio.get_running_loop()
@@ -1358,7 +1358,7 @@ def test_drain_retrieves_a_sibling_tasks_exception_from_the_same_wait_batch():
         )
 
         with pytest.raises(ValueError):
-            async for _ev in _stream_slot_options(
+            async for _ev in stream_slot_options(
                 [region],
                 deadline=time.monotonic() + 5,
                 warnings_out=[],
@@ -1380,7 +1380,7 @@ def test_deadline_synthesizes_observations_timed_out_event_for_a_pending_task():
     """A pending observations task yields a timeout omission and warning."""
     from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_TIMED_OUT
     from dfo_apis.search.models.spec.spec import Spec
-    from dfo_apis.search.resolve.parts.enrichment import _stream_slot_options
+    from dfo_apis.search.resolve.parts.enrichment import stream_slot_options
     from dfo_apis.search.resolve.records.events import ObservationsEvent
     from tests.conftest import minimal_spec
 
@@ -1398,7 +1398,7 @@ def test_deadline_synthesizes_observations_timed_out_event_for_a_pending_task():
         warnings_out: list = []
         events = [
             ev
-            async for ev in _stream_slot_options(
+            async for ev in stream_slot_options(
                 [region],
                 deadline=time.monotonic() + 0.05,
                 warnings_out=warnings_out,
@@ -1444,7 +1444,7 @@ def test_done_carries_the_departures_a_streamed_read_adds(projected_count, late)
         SpecObservations,
     )
     from dfo_apis.search.resolve.parts.conjoin import assemble_region
-    from dfo_apis.search.resolve.parts.enrichment import _stream_slot_options
+    from dfo_apis.search.resolve.parts.enrichment import stream_slot_options
     from dfo_apis.search.resolve.records.events import (
         DoneEvent,
         DoneTelemetry,
@@ -1496,7 +1496,7 @@ def test_done_carries_the_departures_a_streamed_read_adds(projected_count, late)
             max_candidates=5,
         )
         late_departures: list = []
-        async for _ev in _stream_slot_options(
+        async for _ev in stream_slot_options(
             [region],
             deadline=time.monotonic() + 5,
             warnings_out=[],

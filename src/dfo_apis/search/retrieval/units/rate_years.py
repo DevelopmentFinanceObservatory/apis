@@ -50,7 +50,7 @@ declared dataset's id), the two axes a conversion decision reads."""
 def served_keys(plan: ReadPlan) -> dict[str, tuple[FacetKey, ...]]:
     """Each StatVar's facet keys `plan` serves rows under, in plan order and, within a
     StatVar, in the order its series' groups name them. The door's period and conversion
-    decisions (`convertibility._served_keys`) and an answer's years with data
+    decisions (`convertibility.served_facet_keys`) and an answer's years with data
     (`request_rate_years`) all read these keys.
 
     A per-series read keys each served series' group facets, and under `latest` only the

@@ -60,7 +60,7 @@ def test_discarded_speculative_parse_finishes_before_usage_is_counted() -> None:
             return None, {"input_tokens": 7}, 0
 
         task = asyncio.create_task(parse())
-        usage = await raw_text._discarded_usage(task, SecondSamples())
+        usage = await raw_text.discarded_usage(task, SecondSamples())
         assert usage is not None and usage["input_tokens"] == 7
         assert not task.cancelled()
 

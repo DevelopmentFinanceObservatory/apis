@@ -35,8 +35,8 @@ from dfo_apis.search.resolve.grounding.observations.bulk_conversion import (
     any_combination_converts,
 )
 from dfo_apis.search.resolve.grounding.observations.bulk_pair_reads import BulkPairSdmx, PlannedRead
-from dfo_apis.search.resolve.grounding.observations.bulk_role_series import _bulk_role_series
-from dfo_apis.search.resolve.grounding.observations.bulk_scope import BulkScope, _bulk_scope_series
+from dfo_apis.search.resolve.grounding.observations.bulk_role_series import serve_bulk_role_series
+from dfo_apis.search.resolve.grounding.observations.bulk_scope import BulkScope, bulk_scope_series
 from dfo_apis.search.resolve.grounding.observations.served_years import (
     no_points_in_served_years,
     year_count,
@@ -85,14 +85,14 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _standard_pairs(
+def standard_pairs(
     sv_dcids: list[str], entity_dcids: Sequence[str]
 ) -> list[tuple[str, tuple[tuple[str, str], ...]]]:
     """Build the per-pair input required by materialise's single-facet request design."""
     return [(sv, (("observationAbout", entity),)) for sv in sv_dcids for entity in entity_dcids]
 
 
-def _role_bearing_pairs(
+def role_bearing_pairs(
     sv_dcids: list[str], obs_entities: Mapping[str, Sequence[str]]
 ) -> list[tuple[str, tuple[tuple[str, str], ...]]]:
     """Build the `StatVar`-by-role-tuple product.
@@ -144,11 +144,11 @@ def _native_unit_refs(
     return native_refs or None
 
 
-_OBS_PREVIEW_TOTAL_SEMAPHORE = threading.BoundedSemaphore(settings().obs_preview_total_concurrency)
+OBS_PREVIEW_TOTAL_SEMAPHORE = threading.BoundedSemaphore(settings().obs_preview_total_concurrency)
 """Process-wide gate on in-flight per-pair preview fetches, sized by
 settings().obs_preview_total_concurrency. Each pair's `materialise_preview` dispatch in
-`_preview_one` holds a permit for the call's duration (`_preview_permit`), however many
-`_build_observations` calls fan out at once. settings().obs_preview_concurrency bounds one
+`preview_one` holds a permit for the call's duration (`preview_permit`), however many
+`build_observations` calls fan out at once. settings().obs_preview_concurrency bounds one
 call's pool; this bounds the sum across calls. Bulk reads and label lookups are outside it.
 Tests that need a different bound patch this attribute directly, since
 `threading.BoundedSemaphore` cannot be resized.
@@ -156,8 +156,8 @@ Tests that need a different bound patch this attribute directly, since
 
 
 @contextmanager
-def _preview_permit(deadline: float | None) -> Generator[None]:
-    """Have one `_OBS_PREVIEW_TOTAL_SEMAPHORE` permit for the block. The wait ends after
+def preview_permit(deadline: float | None) -> Generator[None]:
+    """Have one `OBS_PREVIEW_TOTAL_SEMAPHORE` permit for the block. The wait ends after
     `graph_timeout_s`, which raises `UpstreamResponseError`, or at `deadline` narrowed by the
     bound request deadline (`bounded_deadline`) when that comes first, which raises
     `TimeoutError`, as a read past the deadline does."""
@@ -165,12 +165,12 @@ def _preview_permit(deadline: float | None) -> Generator[None]:
     bound = bounded_deadline(deadline)
     remaining = None if bound is None else max(0.0, bound - time.monotonic())
     if remaining is not None and remaining < timeout:
-        if not _OBS_PREVIEW_TOTAL_SEMAPHORE.acquire(timeout=remaining):
+        if not OBS_PREVIEW_TOTAL_SEMAPHORE.acquire(timeout=remaining):
             raise TimeoutError(
                 "observation-preview permit not acquired before the deadline "
                 "(process-wide semaphore held by other in-flight preview calls)"
             )
-    elif not _OBS_PREVIEW_TOTAL_SEMAPHORE.acquire(timeout=timeout):
+    elif not OBS_PREVIEW_TOTAL_SEMAPHORE.acquire(timeout=timeout):
         raise UpstreamResponseError(
             f"observation-preview permit not acquired within {timeout}s "
             "(process-wide semaphore held by other in-flight preview calls)"
@@ -178,7 +178,7 @@ def _preview_permit(deadline: float | None) -> Generator[None]:
     try:
         yield
     finally:
-        _OBS_PREVIEW_TOTAL_SEMAPHORE.release()
+        OBS_PREVIEW_TOTAL_SEMAPHORE.release()
 
 
 _READ_GRAPH = "graph"
@@ -187,16 +187,16 @@ _READ_GRAPH = "graph"
 _READ_SDMX = "sdmx"
 
 
-_READ_UPSTREAM_RESPONSE = "upstream response"
+READ_UPSTREAM_RESPONSE = "upstream response"
 
 
-_EVERY_FAILING_READ_ORDER: tuple[str, ...] = (_READ_GRAPH, _READ_SDMX, _READ_UPSTREAM_RESPONSE)
+_EVERY_FAILING_READ_ORDER: tuple[str, ...] = (_READ_GRAPH, _READ_SDMX, READ_UPSTREAM_RESPONSE)
 """The three reads a per-pair hard failure resolves to, gathered in the one
 order _every_failing_read_message joins them -- a stable order that is a
 property of this tuple, not of the set iteration behind `hard_failed_reads`."""
 
 
-def _read_named_by(exc: BaseException) -> str:
+def read_named_by(exc: BaseException) -> str:
     """Name the failing read by exception type.
 
     `UpstreamResponseError` names neither read.
@@ -205,7 +205,7 @@ def _read_named_by(exc: BaseException) -> str:
         return _READ_GRAPH
     if isinstance(exc, SdmxClientError):
         return _READ_SDMX
-    return _READ_UPSTREAM_RESPONSE
+    return READ_UPSTREAM_RESPONSE
 
 
 def _every_failing_read_message(
@@ -247,7 +247,7 @@ def _preview_too_large(count: int) -> tuple[SpecObservations, Warning]:
     )
 
 
-def _series_too_large(
+def series_too_large(
     count: int, sv_dcids: list[str], obs_entities: Mapping[str, Sequence[str]]
 ) -> tuple[SpecObservations, Warning]:
     """`_preview_too_large` for a per-group read with `count` groups, logged."""
@@ -322,7 +322,7 @@ def _bulk_unit[P: _Narrowable](
     )
 
 
-def _bulk_scope_dispatch(
+def bulk_scope_dispatch(
     plan: PairPlan,
     sv_dcids: list[str],
     obs_entities: Mapping[str, Sequence[str]],
@@ -368,7 +368,7 @@ def _bulk_scope_dispatch(
             OBSERVATIONS_CLIENTS_UNAVAILABLE, _CONVERSION_CLIENTS_UNAVAILABLE
         ), None
     plan, conversion = unit
-    return _bulk_scope_series(
+    return bulk_scope_series(
         plan,
         sv_dcids,
         obs_entities.get("observationAbout", ()),
@@ -381,7 +381,7 @@ def _bulk_scope_dispatch(
     )
 
 
-def _role_bearing_bulk_dispatch(
+def role_bearing_bulk_dispatch(
     plan: ReadPlan | None,
     sv_dcids: list[str],
     obs_entities: Mapping[str, Sequence[str]],
@@ -409,9 +409,9 @@ def _role_bearing_bulk_dispatch(
     rather than a partial preview. A unit request converts the read's points or narrows the
     plan to the native units (`_bulk_unit`). A conversion without its inputs returns
     `OBSERVATIONS_CLIENTS_UNAVAILABLE`. A `latest` read serves every member the read's one
-    period (`_bulk_role_series`). `years`, where set, are the years the read takes rows in
+    period (`serve_bulk_role_series`). `years`, where set, are the years the read takes rows in
     (`read_plan.read_in_years`), applied once the unit has narrowed the plan, so the
-    narrowing elects under the plan's years. `_build_observations` has already checked
+    narrowing elects under the plan's years. `build_observations` has already checked
     that the plan's years have one of them.
     """
     readable = (
@@ -448,7 +448,7 @@ def _role_bearing_bulk_dispatch(
     plan, conversion = unit
     if years is not None:
         narrowed = read_in_years(plan, years)
-        assert narrowed is not None  # `_build_observations` read the same years first
+        assert narrowed is not None  # `build_observations` read the same years first
         bounded = all(_annual(ranked_facet(c, window=None)) for c in plan.candidates.values())
         if not bounded:
             # SDMX takes a year by its four digits, so a facet not annual on evidence reads
@@ -456,7 +456,7 @@ def _role_bearing_bulk_dispatch(
             narrowed = replace(narrowed, read_years=plan.read_years)
         _log_spans(bounded=int(bounded), whole_window=int(not bounded))
         plan = narrowed
-    return _bulk_role_series(
+    return serve_bulk_role_series(
         plan,
         sv_dcids,
         sdmx=sdmx,
@@ -472,19 +472,19 @@ def _role_bearing_bulk_dispatch(
 _RoleTuple = tuple[tuple[str, str], ...]
 
 
-_SeriesKey = tuple[str, _RoleTuple]
+SeriesKey = tuple[str, _RoleTuple]
 
 
 @dataclass(frozen=True)
-class _Dispatch:
+class Dispatch:
     """One preview read serves a member at one bound role tuple and its planned groups. `bound`
     has the roles named by the answer's entities. Any other role bound by a group stays
     open on the read. Groups with one bound tuple share the read, each taking rows matching
-    its dcid on the open role (`_split_series`). A fully bound tuple takes one read.
+    its dcid on the open role (`split_series`). A fully bound tuple takes one read.
     `years` is the window the read elects and takes its
     rows in, and `elected_year` the year the member elected under `latest`, None when it
     elected none. `span`, set for a plan `read_in_years` narrowed, reads the span of the
-    years it serves (`_span_read`). The read elects under `years`, the window the plan
+    years it serves (`span_read`). The read elects under `years`, the window the plan
     elected under, and keeps its rows in the span alone (`dfo_data_tools.materialise.run.preview_generation.SpanRead`)."""
 
     stat_var: str
@@ -513,7 +513,7 @@ class _Dispatch:
         return {"unit": FacetBinding(state="request", request=unit_request)}
 
 
-def _dispatches(
+def planned_dispatches(
     series: Sequence[PlanSeries],
     obs_entities: Mapping[str, Sequence[str]],
     *,
@@ -521,10 +521,10 @@ def _dispatches(
     elected: Mapping[str, int],
     served: TimeWindow | None = None,
     selections: Mapping[str, frozenset[str]] | None = None,
-) -> list[_Dispatch]:
+) -> list[Dispatch]:
     """Group planned observation groups into reads: one per member and tuple of the roles
     `obs_entities` names, in group order, each over `years`, reading the span `served`
-    where set (`_Dispatch.span`, `_span_read`) under each member's selected facet ids
+    where set (`Dispatch.span`, `span_read`) under each member's selected facet ids
     (`PairPlan.selections`).
 
     Under `latest` materialise asks SDMX for `LATEST` rows, and for the rows in the year
@@ -537,7 +537,7 @@ def _dispatches(
         bound = tuple((role, dcid) for role, dcid in s.role_tuple if role in bound_roles)
         grouped.setdefault((s.stat_var, bound), []).append(s)
     dispatches = [
-        _Dispatch(
+        Dispatch(
             stat_var=sv,
             bound=bound,
             series=tuple(members),
@@ -551,7 +551,7 @@ def _dispatches(
     return [
         replace(
             dispatch,
-            span=_span_read(
+            span=span_read(
                 dispatch,
                 served=served,
                 selected=(selections or {}).get(dispatch.stat_var, frozenset()),
@@ -561,7 +561,7 @@ def _dispatches(
     ]
 
 
-def _span_read(dispatch: _Dispatch, *, served: TimeWindow, selected: frozenset[str]) -> SpanRead:
+def span_read(dispatch: Dispatch, *, served: TimeWindow, selected: frozenset[str]) -> SpanRead:
     """How `dispatch` reads `served`, the span of the years its narrowed plan serves inside
     `dispatch.years`, the window the plan elected under, reading as few rows outside the span
     as the read's decisions allow (`dfo_data_tools.materialise.run.preview_generation.SpanRead`).
@@ -583,7 +583,7 @@ def _span_read(dispatch: _Dispatch, *, served: TimeWindow, selected: frozenset[s
     the window has no end, and a complete date list of every facet with observations.
     A window with no end reads to the clock's year, or to a facet's later last date, so a
     graph snapshot that lags SDMX cannot cut rows a mint of the window reads. Each observation group's
-    ranks name every facet the read dispatches (`_Dispatch.group_ids`), so the collapse
+    ranks name every facet the read dispatches (`Dispatch.group_ids`), so the collapse
     ranks every facet of the read over the window and none by its rows."""
     span = SpanRead(served=plan_window(served))
     group = [facet for s in dispatch.series for facet in s.group]
@@ -682,7 +682,7 @@ def _window_ranks(
 
 
 @dataclass(frozen=True)
-class _SeriesRead:
+class GroupSeriesRead:
     """A group's points in date order and its row count before read or display limits.
 
     Include its selected facets, conversion record, dates with estimated rows
@@ -705,12 +705,12 @@ class _SeriesRead:
     @property
     def holds_estimates(self) -> bool:
         """Whether a point the read keeps is dated where a row includes an estimated method,
-        so a cut of its points (`_at_latest_periods`, `_in_years`) drops the flag with the
+        so a cut of its points (`at_latest_periods`, `reads_in_years`) drops the flag with the
         estimated points it drops."""
         return any(date in self.estimated_dates for date, _value in self.points)
 
 
-def _split_series(dispatch: _Dispatch, result: PreviewResult) -> dict[_SeriesKey, _SeriesRead]:
+def split_series(dispatch: Dispatch, result: PreviewResult) -> dict[SeriesKey, GroupSeriesRead]:
     """Split rows into planned observation groups. If no role is open, one group takes all
     rows. Otherwise match each group's dcids on the open roles and keep its latest period,
     row count before limits, and conversion record (`materialise_preview`'s `series_roles`).
@@ -719,7 +719,7 @@ def _split_series(dispatch: _Dispatch, result: PreviewResult) -> dict[_SeriesKey
     if not open_roles:
         (series,) = dispatch.series
         return {
-            (series.stat_var, series.role_tuple): _SeriesRead(
+            (series.stat_var, series.role_tuple): GroupSeriesRead(
                 points=sorted(_frame_points(result.frame.rows, result), key=lambda p: p[0]),
                 total_rows=result.total_rows,
                 selections=result.selections,
@@ -733,13 +733,13 @@ def _split_series(dispatch: _Dispatch, result: PreviewResult) -> dict[_SeriesKey
     rows_by_dcids: dict[tuple[str, ...], list[tuple[object, ...]]] = {}
     for row in result.frame.rows:
         rows_by_dcids.setdefault(tuple(cast(str, row[i]) for i in indices), []).append(row)
-    reads: dict[_SeriesKey, _SeriesRead] = {}
+    reads: dict[SeriesKey, GroupSeriesRead] = {}
     for s in dispatch.series:
         by_role = dict(s.role_tuple)
         dcids = tuple(by_role[role] for role in open_roles)
         rows = rows_by_dcids.get(dcids, [])
         points = sorted(_frame_points(rows, result), key=lambda p: p[0])
-        reads[(s.stat_var, s.role_tuple)] = _SeriesRead(
+        reads[(s.stat_var, s.role_tuple)] = GroupSeriesRead(
             points=points,
             total_rows=result.series_total_rows.get(dcids, 0),
             selections=result.selections,
@@ -776,9 +776,9 @@ def _reporters(rows: Sequence[tuple[object, ...]], *, columns: Sequence[str]) ->
     return {cast(str, row[date]): row[reporter] for row in rows}
 
 
-def _at_latest_periods(
-    reads: Mapping[_SeriesKey, _SeriesRead],
-) -> tuple[dict[_SeriesKey, _SeriesRead], tuple[_SeriesKey, ...]]:
+def at_latest_periods(
+    reads: Mapping[SeriesKey, GroupSeriesRead],
+) -> tuple[dict[SeriesKey, GroupSeriesRead], tuple[SeriesKey, ...]]:
     """`reads` under a `latest` window, reduced to the read's one period across every read
     (`dfo_data_tools.materialise.vocabulary.window.latest_period` over their points' dates), as a mint of the answer's
     Spec keeps every member's rows at that period alone
@@ -787,8 +787,8 @@ def _at_latest_periods(
     points at that period and return the resulting reads and the keys dropped for having
     no point there."""
     latest = latest_period(date for read in reads.values() for date, _v in read.points)
-    kept: dict[_SeriesKey, _SeriesRead] = {}
-    dropped: list[_SeriesKey] = []
+    kept: dict[SeriesKey, GroupSeriesRead] = {}
+    dropped: list[SeriesKey] = []
     for key, read in reads.items():
         points = [point for point in read.points if point[0] == latest]
         if points:
@@ -798,15 +798,15 @@ def _at_latest_periods(
     return kept, tuple(dropped)
 
 
-def _in_years(
-    reads: Mapping[_SeriesKey, _SeriesRead], years: frozenset[int]
-) -> dict[_SeriesKey, _SeriesRead]:
+def reads_in_years(
+    reads: Mapping[SeriesKey, GroupSeriesRead], years: frozenset[int]
+) -> dict[SeriesKey, GroupSeriesRead]:
     """`reads` with each read's points in `years`, its `total_rows` less the points it lost,
     and a read left with no point dropped. A read over the span of a composite's served years
     (`read_plan.read_in_years`) includes points from years inside that span the composite does
     not serve, and these leave them out before any limit cuts. A point with no leading year
     is kept, as `dfo_apis.search.models.terms.grammar.in_window` keeps it."""
-    kept: dict[_SeriesKey, _SeriesRead] = {}
+    kept: dict[SeriesKey, GroupSeriesRead] = {}
     for key, read in reads.items():
         points = [point for point in read.points if in_years(point[0], years)]
         if points:
@@ -815,9 +815,9 @@ def _in_years(
     return kept
 
 
-def _scope_read_in_years(years: frozenset[int]) -> tuple[SpecObservations, Warning]:
+def scope_read_in_years(years: frozenset[int]) -> tuple[SpecObservations, Warning]:
     """The refusal of a scope-defaulted preview asked to read rows in `years`. Its read
-    serves one latest point per place (`_bulk_scope_dispatch`), which served years cannot
+    serves one latest point per place (`bulk_scope_dispatch`), which served years cannot
     narrow, and a composite's components, the one caller passing years, read flow families
     on their roles. Reaching here is a caller defect, logged as an error."""
     logger.error(
@@ -836,7 +836,7 @@ def _scope_read_in_years(years: frozenset[int]) -> tuple[SpecObservations, Warni
     )
 
 
-def _no_points_in_years(years: frozenset[int]) -> tuple[SpecObservations, None]:
+def no_points_in_years(years: frozenset[int]) -> tuple[SpecObservations, None]:
     """The omission of a preview whose plan's years contain none of `years`, the years it
     reads rows in (`read_plan.read_in_years`). No read is dispatched."""
     return (
@@ -851,7 +851,7 @@ def _no_points_in_years(years: frozenset[int]) -> tuple[SpecObservations, None]:
     )
 
 
-def _every_row_omitted(read: _SeriesRead) -> bool:
+def every_row_omitted(read: GroupSeriesRead) -> bool:
     """Whether a conversion left out every row returned by `read`, because no single currency names
     its entity (`ConversionRecord.omitted_entities`) or the deflator table lacks its values
     (`ConversionRecord.deflator_omitted`)."""
@@ -873,7 +873,7 @@ def _frame_points(
     return [(cast(str, row[date_idx]), cast("float | None", row[value_idx])) for row in rows]
 
 
-def _dispatched_facet_ids(result: PreviewResult) -> frozenset[str]:
+def dispatched_facet_ids(result: PreviewResult) -> frozenset[str]:
     """The facet ids materialise's selections dispatched."""
     return frozenset(
         selection.dispatch_facet_id
@@ -882,7 +882,7 @@ def _dispatched_facet_ids(result: PreviewResult) -> frozenset[str]:
     )
 
 
-def _dispatched_selection_ids(selections: Mapping[str, FacetSelection]) -> frozenset[str]:
+def dispatched_selection_ids(selections: Mapping[str, FacetSelection]) -> frozenset[str]:
     """Dispatch facet ids from a prepared or finished materialise selection."""
     return frozenset(
         selection.dispatch_facet_id
@@ -891,17 +891,17 @@ def _dispatched_selection_ids(selections: Mapping[str, FacetSelection]) -> froze
     )
 
 
-def _finish_preview_one(prepared: PreparedPreview, *, time_period: str | None) -> PreviewResult:
+def finish_preview_one(prepared: PreparedPreview, *, time_period: str | None) -> PreviewResult:
     """Finalise under the same process-wide permit as preparation.
 
     Role-shaped conversion can lazily load its tables during finalisation.
     """
-    with _preview_permit(None):
+    with preview_permit(None):
         return finish_materialise_preview(prepared, time_period=time_period)
 
 
-def _declared_roles(
-    dispatch: _Dispatch, member_facts: Mapping[str, MemberFacts] | None
+def dispatch_declared_roles(
+    dispatch: Dispatch, member_facts: Mapping[str, MemberFacts] | None
 ) -> tuple[str, ...]:
     """Return the roles from the member facts or, if absent, the dispatch's first group."""
     mf = (member_facts or {}).get(dispatch.stat_var)
@@ -910,8 +910,8 @@ def _declared_roles(
     return tuple(role for role, _dcid in dispatch.series[0].role_tuple)
 
 
-def _bulk_pair_sdmx(
-    dispatches: Sequence[_Dispatch],
+def bulk_pair_sdmx(
+    dispatches: Sequence[Dispatch],
     *,
     inner: MaterialiseSdmxClient,
     member_facts: Mapping[str, MemberFacts] | None,
@@ -925,9 +925,9 @@ def _bulk_pair_sdmx(
         [
             PlannedRead(
                 variable=dispatch.stat_var,
-                bound=_bound_filter(dispatch.bound),
+                bound=bound_filter(dispatch.bound),
                 facet_ids=dispatch.group_ids,
-                declared_roles=frozenset(_declared_roles(dispatch, member_facts)),
+                declared_roles=frozenset(dispatch_declared_roles(dispatch, member_facts)),
                 latest=dispatch.years == "latest",
                 elected_year=dispatch.elected_year,
                 periods=dispatch.span.fetched_periods if dispatch.span is not None else None,
@@ -942,9 +942,9 @@ def _bulk_pair_sdmx(
     return cast(MaterialiseSdmxClient, bulk)
 
 
-def _shared_spans(
-    dispatches: Sequence[_Dispatch], *, member_facts: Mapping[str, MemberFacts] | None
-) -> list[_Dispatch]:
+def shared_spans(
+    dispatches: Sequence[Dispatch], *, member_facts: Mapping[str, MemberFacts] | None
+) -> list[Dispatch]:
     """`dispatches` with every span read of one bulk group (`PlannedRead.group`) asking SDMX
     for the union of the group's fetched years, so the group makes one bulk request
     (`BulkPairSdmx`) where it would make one per distinct year list. A span read that asks
@@ -960,7 +960,7 @@ def _shared_spans(
         group = _bulk_group(dispatch, member_facts)
         fetched = dispatch.span.fetched
         shared[group] = _union(shared[group], fetched) if group in shared else fetched
-    widened: list[_Dispatch] = []
+    widened: list[Dispatch] = []
     for dispatch in dispatches:
         span = dispatch.span
         if span is None or is_un_dcid(dispatch.stat_var):
@@ -976,9 +976,9 @@ def _shared_spans(
     return widened
 
 
-def _log_span_reads(dispatches: Sequence[_Dispatch], *, widened: int) -> None:
+def log_span_reads(dispatches: Sequence[Dispatch], *, widened: int) -> None:
     """Log the span reads of `dispatches` (`_log_spans`): how many asked SDMX for bounded
-    years and how many for the whole window, with `widened`, the reads `_shared_spans` made
+    years and how many for the whole window, with `widened`, the reads `shared_spans` made
     ask for their bulk group's union of years. A read with no span counts nothing. A bulk
     role read of a narrowed plan counts as one read, bounded when every candidate facet is
     annual on evidence (`_annual`)."""
@@ -1021,17 +1021,17 @@ def _union(a: RequestedWindow | None, b: RequestedWindow | None) -> RequestedWin
 
 
 def _bulk_group(
-    dispatch: _Dispatch, member_facts: Mapping[str, MemberFacts] | None
+    dispatch: Dispatch, member_facts: Mapping[str, MemberFacts] | None
 ) -> tuple[frozenset[str], frozenset[str]]:
     """The bulk group `dispatch` reads in (`PlannedRead.group`)."""
     return (
-        frozenset(_declared_roles(dispatch, member_facts)),
+        frozenset(dispatch_declared_roles(dispatch, member_facts)),
         frozenset(role for role, _dcid in dispatch.bound),
     )
 
 
-def _bound_filter(bound: _RoleTuple) -> tuple[tuple[str, tuple[str, ...]], ...]:
-    """The entity filter a read at `bound` sends (`_preview_one`): each role's dcids in
+def bound_filter(bound: _RoleTuple) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """The entity filter a read at `bound` sends (`preview_one`): each role's dcids in
     order."""
     by_role: dict[str, list[str]] = {}
     for role, dcid in bound:
@@ -1040,10 +1040,10 @@ def _bound_filter(bound: _RoleTuple) -> tuple[tuple[str, tuple[str, ...]], ...]:
 
 
 @dataclass(frozen=True)
-class _PairFetchOutcome:
+class PairFetchOutcome:
     """Reads and rejection counts from one dispatch round, counted per group."""
 
-    pair_results: dict[_SeriesKey, _SeriesRead]
+    pair_results: dict[SeriesKey, GroupSeriesRead]
     hard_failed_pairs: int
     hard_failed_reads: frozenset[str]
     timed_out_pairs: int
@@ -1053,16 +1053,16 @@ class _PairFetchOutcome:
     unfiltered_empty_pairs: int
     plan_mismatched_pairs: int = 0
     # Planned groups for which a `latest` read returned zero points at their `StatVar`'s latest period
-    # (`_at_latest_periods`): coverage and SDMX disagree, so they are not served.
+    # (`at_latest_periods`): coverage and SDMX disagree, so they are not served.
     short_of_latest_pairs: int = 0
     # The groups of every dispatch that read and succeeded, served or not. A group outside
     # it was not read: its dispatch failed, timed out, was refused or mismatched its plan.
-    read_series: frozenset[_SeriesKey] = frozenset()
+    read_series: frozenset[SeriesKey] = frozenset()
 
 
-def _no_pairs_succeeded_omission(
+def no_pairs_succeeded_omission(
     requested: int,
-    outcome: _PairFetchOutcome,
+    outcome: PairFetchOutcome,
     *,
     facet_filter: Mapping[str, FacetAxisFilter] | None,
     elected_mode: bool,
@@ -1077,7 +1077,7 @@ def _no_pairs_succeeded_omission(
     Remaining empty fetches return `OBSERVATIONS_NO_POINTS` without a warning, stating
     the groups have no point in `served_years`, the years a narrowed plan serves, when set
     (`served_years.no_points_in_served_years`): every read of such a plan keeps its points
-    in them alone (`_in_years`), so an observation group SDMX returned empty and one whose rows the
+    in them alone (`reads_in_years`), so an observation group SDMX returned empty and one whose rows the
     years cut alike contain none there.
     """
     if not requested:
@@ -1162,7 +1162,7 @@ def _no_pairs_succeeded_omission(
     )
 
 
-def _series_read(read: _SeriesRead) -> SeriesRead:
+def series_read(read: GroupSeriesRead) -> SeriesRead:
     """`read` as the assembly's `SeriesRead`: its selections' refs per axis and its
     conversion record narrowed to the group (`SeriesConversion.from_record`)."""
     return SeriesRead(

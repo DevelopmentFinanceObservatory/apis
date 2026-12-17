@@ -8,7 +8,7 @@ import pytest
 
 from dfo_apis.search.families.series.facts import read_declared_roles
 from dfo_apis.search.resolve.places.decisions import detect_set_ref
-from dfo_apis.search.resolve.resubmit.steps.reread import _family_measurement_qualifier
+from dfo_apis.search.resolve.resubmit.steps.reread import family_measurement_qualifier
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
@@ -132,4 +132,4 @@ def test_dual_provenance_unresolvable_qualifier_still_reports_unresolved_node(mo
 
     arcs = client.node_arcs("sv/UNRESOLVABLE_QUAL")
 
-    assert _family_measurement_qualifier(arcs) == UNRESOLVED_NODE
+    assert family_measurement_qualifier(arcs) == UNRESOLVED_NODE

@@ -39,22 +39,22 @@ from dfo_apis.search.reading.matches.quantity import serves_every_form
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.answer.candidates import collapse as candidate_collapse
 from dfo_apis.search.resolve.answer.candidates.collapse import (
-    _record_unheld_values,
-    _unheld_requirement,
+    record_unheld_values,
+    unheld_requirement,
 )
 from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
 from dfo_apis.search.resolve.election.rank_bind import quantity_reads, query_records
 from dfo_apis.search.resolve.election.rank_bind.phase import (
     _phase_bind,
-    _stand_in_declined,
+    stand_in_declined,
 )
 from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
-    _read_quantity_answer,
-    _read_stated_quantity,
+    read_quantity_answer,
+    read_stated_quantity,
 )
 from dfo_apis.search.resolve.election.rank_bind.query_records import (
-    _logged_verdicts,
     judge_value_requirements,
+    logged_verdicts,
 )
 from dfo_apis.search.resolve.election.requirements import settle_answer, settle_candidate_set
 from dfo_apis.search.resolve.grounding.state import (
@@ -485,7 +485,7 @@ def test_a_share_of_spanning_the_variable_reads_it_as_the_numerator_measure(
     part reads as its measure's level. Any other operation phrase owns nothing."""
     state = _state(llm=_NoCallLLM(), variable=variable, operations=operations)
 
-    assert _read_quantity_answer(state, read, _LISTED, _FLOW_SHAPES)
+    assert read_quantity_answer(state, read, _LISTED, _FLOW_SHAPES)
 
     assert set(state.quantity_requirement.named) == named
     named_denominator = state.named_denominator
@@ -507,7 +507,7 @@ def test_a_denominator_index_outside_the_list_is_malformed_under_a_spanning_shar
     operation an index on no quoted base is dropped as ungrounded."""
     state = _state(llm=_NoCallLLM(), variable="share of bilateral ODA", operations=operations)
 
-    assert _read_quantity_answer(state, _read("share", None, 5), _LISTED, _FLOW_SHAPES) is (
+    assert read_quantity_answer(state, _read("share", None, 5), _LISTED, _FLOW_SHAPES) is (
         well_formed
     )
 
@@ -532,10 +532,10 @@ def test_a_share_of_the_whole_variable_leaves_its_measure_nouns_judged():
     variable = "share of GDP"
     state = _state(llm=_NoCallLLM(), variable=variable, operations=_share_of(variable))
 
-    assert _read_quantity_answer(state, _read("share", "GDP", 1), _LISTED, _FLOW_SHAPES)
+    assert read_quantity_answer(state, _read("share", "GDP", 1), _LISTED, _FLOW_SHAPES)
 
     assert state.named_denominator is None
-    assert quantity_reads._named_measure_nouns(state, declared_measures_named(variable))
+    assert quantity_reads.named_measure_nouns(state, declared_measures_named(variable))
 
 
 def test_a_failed_denominator_read_is_not_raised_for_the_share_of_s_own_base(
@@ -550,11 +550,11 @@ def test_a_failed_denominator_read_is_not_raised_for_the_share_of_s_own_base(
     monkeypatch.setattr(quantity_reads, "read_denominators", failing_read)
     variable = "share of bilateral ODA"
     state = _state(llm=_NoCallLLM(), variable=variable, operations=_share_of(variable))
-    asyncio.run(quantity_reads._read_denominators(state, _FLOW_SHAPES))
-    denominators = quantity_reads._quantity_denominators(state, _FLOW_SHAPES)
+    asyncio.run(quantity_reads.read_denominator_kinds(state, _FLOW_SHAPES))
+    denominators = quantity_reads.quantity_denominators(state, _FLOW_SHAPES)
 
     # The failed read lists no denominator, so index 0 is "none of these".
-    assert _read_quantity_answer(state, _read("share", "ODA", 0), denominators, _FLOW_SHAPES)
+    assert read_quantity_answer(state, _read("share", "ODA", 0), denominators, _FLOW_SHAPES)
     assert serves_every_form(state.quantity_requirement, _FLOW_SHAPES[0])
 
 
@@ -562,7 +562,7 @@ def test_a_code_only_part_sends_the_quantity_read_the_codes_graph_name():
     """The quantity read runs before the menu is seated, and a part whose text is only its
     series code, with two admissible shapes, sends the bind phrase the bind call reads: the
     graph name of the code's member among the admissible shapes. With one admissible shape
-    the part is code-pinned (`query_records._pins_on_code`) and the read sends nothing,
+    the part is code-pinned (`query_records.pins_on_code`) and the read sends nothing,
     since the code fixes the measure."""
     code = SeriesCodeMembers(code="DT.DOD.DECT.CD", provenance="WorldBank/IDS", dcids=("sv_debt",))
     name = "External debt stocks, total (DOD, current US$)"
@@ -575,19 +575,19 @@ def test_a_code_only_part_sends_the_quantity_read_the_codes_graph_name():
     state.source_code = code
     state.capped_shapes = []
 
-    assert asyncio.run(_read_stated_quantity(state, [shape, _shape("debt_share")])) is None
+    assert asyncio.run(read_stated_quantity(state, [shape, _shape("debt_share")])) is None
 
     (request,) = binder.quantity_requests
     assert (request.variable, request.bind_variable) == ("DT.DOD.DECT.CD", name)
 
     binder.quantity_requests.clear()
-    state.code_pinned = query_records._pins_on_code(state, [shape])
-    assert asyncio.run(_read_stated_quantity(state, [shape])) is None
+    state.code_pinned = query_records.pins_on_code(state, [shape])
+    assert asyncio.run(read_stated_quantity(state, [shape])) is None
     assert (state.code_pinned, binder.quantity_requests) == (True, [])
 
     # A dropped qualifier phrase Jev reads in the bind keeps the read.
     state.dropped_qualifier_phrases = ["across all debtor types"]
-    assert not query_records._pins_on_code(state, [shape])
+    assert not query_records.pins_on_code(state, [shape])
 
 
 _DEBTOR_SLOT = SlotKeyDraft(axis="how", property_dcid="idsDebtorType", label="debtor type")
@@ -653,7 +653,7 @@ def test_a_nominated_reading_that_cannot_hold_a_typed_value_departs_it(binder, l
     typed values, and nominates commitments, which have no debtor-type slot: Gemini's pool
     sets it aside but its rating keeps the nomination, and Jev's dataset-named pool leaves
     it out while its election keeps it plausible. The candidate set discloses "Public
-    sector" as a departure (`candidate_collapse._record_unheld_values`). A set whose
+    sector" as a departure (`candidate_collapse.record_unheld_values`). A set whose
     readings hold every typed value, in a slot or on each member under the value's own
     property, records and departs nothing, as does a value the request's words do not
     name. A member carrying the value under another property holds nothing of it."""
@@ -675,7 +675,7 @@ def test_a_nominated_reading_that_cannot_hold_a_typed_value_departs_it(binder, l
     def settle(answers):
         state.shape_draft, state.bindings = elected
         state.requirements = ()
-        asyncio.run(_record_unheld_values(state, answers))
+        asyncio.run(record_unheld_values(state, answers))
         settle_candidate_set(state, answers)
         assert state.judgement is not None
         return [fact.asked for _warning, fact in state.judgement.departures()]
@@ -798,7 +798,7 @@ def test_a_nominated_reading_holding_part_of_a_typed_set_departs_the_rest(binder
     def settle(shape):
         state.shape_draft, state.bindings = elected
         state.requirements = ()
-        asyncio.run(_record_unheld_values(state, [elected, (shape, [])]))
+        asyncio.run(record_unheld_values(state, [elected, (shape, [])]))
         settle_candidate_set(state, [elected, (shape, [])])
         assert state.judgement is not None
         return [fact.asked for _warning, fact in state.judgement.departures()]
@@ -819,7 +819,7 @@ def test_a_nominated_reading_holding_part_of_a_typed_set_departs_the_rest(binder
     state.shape_draft, state.bindings = elected
     state.requirements = ()
     answers = [elected, (both, []), (_AID_MENU[1], []), (neither, [])]
-    asyncio.run(_record_unheld_values(state, answers))
+    asyncio.run(record_unheld_values(state, answers))
     settle_candidate_set(state, answers)
     assert state.judgement is not None
     assert [fact.asked for _warning, fact in state.judgement.departures()] == [
@@ -957,13 +957,13 @@ def test_a_stand_in_s_verdict_is_stored_when_it_joins_the_menu(monkeypatch):
     state.bind_result = elected_reply(0, bindings=[], also_plausible=[])
     stand_in = _shape("population_stand_in")
 
-    _stand_in_declined(state, Interpretation(shape=stand_in, reason="variable_not_resolved"))
+    stand_in_declined(state, Interpretation(shape=stand_in, reason="variable_not_resolved"))
 
     def judged(*_args: object) -> list[str]:
         raise AssertionError("the line judged rule 4")
 
     monkeypatch.setattr(phase_rank_bind, "rule_four_verdicts", judged)
-    assert _logged_verdicts(state) == [{"GDP": "base"}, {"GDP": "holds"}, {"GDP": "unknown"}]
+    assert logged_verdicts(state) == [{"GDP": "base"}, {"GDP": "holds"}, {"GDP": "unknown"}]
 
 
 @pytest.mark.parametrize("fired", [True, False], ids=["broad-reading", "no-reading"])
@@ -1043,7 +1043,7 @@ def test_labels_are_read_only_for_a_value_some_answer_leaves_unmet(monkeypatch, 
         },
     )
 
-    asyncio.run(_record_unheld_values(state, [(_AID_MENU[0], drafts), (nominated, [])]))
+    asyncio.run(record_unheld_values(state, [(_AID_MENU[0], drafts), (nominated, [])]))
 
     assert read == ([[_EDUCATION]] if reads else [])
 
@@ -1072,7 +1072,7 @@ def test_a_value_is_judged_by_its_label_and_never_by_the_words_of_its_dcid(monke
     ]
     state.shape_draft, state.bindings = _MENU[1], drafts
 
-    asyncio.run(_record_unheld_values(state, [(_MENU[1], drafts), (_MENU[0], [])]))
+    asyncio.run(record_unheld_values(state, [(_MENU[1], drafts), (_MENU[0], [])]))
 
     assert read == [["Person"]]
     assert [requirement.term.text for requirement in state.requirements] == ["Women"]
@@ -1104,7 +1104,7 @@ def test_gross_national_income_on_another_property_is_met_by_its_label(read_word
     series carries GrossNationalIncome on `economicActivityType` instead. No value rule
     applies the drafted value across properties; the member's name holds every word of the
     value's label, so the label meets it."""
-    requirement = _unheld_requirement(
+    requirement = unheld_requirement(
         "activitySource",
         "GrossNationalIncome",
         "Gross national income",

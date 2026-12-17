@@ -194,7 +194,7 @@ def mint_sources(
     no composite reading one (`PartFacts.excluded`), as the part's search served it. A
     dataset the origin's request excluded (`PartAsked.excluded_datasets`) greys
     `source_excluded`. A dataset
-    other than the origin's mints its identity from the origin's (`_mint`), and the
+    other than the origin's mints its identity from the origin's (`mint`), and the
     origin's row posts the origin identity as it is. Every entry includes `origin` with the spec_ids of these rows among its offers (`with_offers`), so
     the part it rebuilds offers this same menu. The identities read the bound release's
     code index, and `coverage` is the request's snapshot. A row that fails to mint is
@@ -247,10 +247,10 @@ def with_offers(origin: PartOrigin, rows: Sequence[MintedSource]) -> PartOrigin:
 
 
 def _row(context: _Context, dataset: str) -> MintedSource:
-    """Use `_origin_row` for the home dataset and `_mint` for the others. If either raises,
+    """Use `_origin_row` for the home dataset and `mint` for the others. If either raises,
     log the dataset and the origin's `spec_id` and return a greyed `mint_failed` row."""
     try:
-        return _origin_row(context) if dataset == context.home else _mint(context, dataset)
+        return _origin_row(context) if dataset == context.home else mint(context, dataset)
     except Exception:
         logger.exception(
             "the %s row of origin %s failed to mint",
@@ -334,7 +334,7 @@ def _asked_values(context: _Context) -> dict[str, str]:
     return {item.axis: item.value for item in context.origin.asked.measure}
 
 
-def _mint(context: _Context, target: str) -> MintedSource:
+def mint(context: _Context, target: str) -> MintedSource:
     """`target`'s row: the origin's identity minted in `target`'s families, codes and
     parties, checked in order for the part's exclusions, its roles, its codes, its measure
     and its data. The rows it selects among are `target`'s memo (`target_rows`)."""
@@ -479,7 +479,7 @@ class TargetRows:
 
 # Each release's code index's memo of `TargetRows`, by quantity and dataset. The rows a
 # release publishes do not change, so each is built once and dies with its index.
-_TARGET_ROWS: weakref.WeakKeyDictionary[CodeIndex, dict[tuple[str, str], TargetRows]] = (
+TARGET_ROWS: weakref.WeakKeyDictionary[CodeIndex, dict[tuple[str, str], TargetRows]] = (
     weakref.WeakKeyDictionary()
 )
 _TARGET_ROWS_LOCK = threading.Lock()
@@ -489,13 +489,13 @@ def target_rows(index: CodeIndex, quantity: Quantity, dataset: str) -> TargetRow
     """The rows `dataset` publishes on `quantity`'s five-tuples in `index`
     (`build_target_rows`), built on first read and kept for the index's lifetime."""
     with _TARGET_ROWS_LOCK:
-        memo = _TARGET_ROWS.setdefault(index, {})
+        memo = TARGET_ROWS.setdefault(index, {})
         found = memo.get((quantity.id, dataset))
     if found is not None:
         return found
     built = build_target_rows(index, quantity, dataset)
     with _TARGET_ROWS_LOCK:
-        return _TARGET_ROWS.setdefault(index, {}).setdefault((quantity.id, dataset), built)
+        return TARGET_ROWS.setdefault(index, {}).setdefault((quantity.id, dataset), built)
 
 
 def warm_target_rows(index: CodeIndex) -> None:

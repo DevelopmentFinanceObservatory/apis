@@ -26,12 +26,12 @@ from dfo_apis.search.service.entry.dataset_entries import (
     confirm_and_interpret as dataset_door_confirm,
 )
 from dfo_apis.search.service.entry.parsed import (
-    _entity_roles_for_part,
-    _role_query_for_part,
     confirm_and_interpret,
+    entity_roles_for_part,
     interpret_parts,
+    role_query_for_part,
 )
-from dfo_apis.search.service.entry.raw_text import _prepare_extraction
+from dfo_apis.search.service.entry.raw_text import prepare_extraction
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
@@ -447,7 +447,7 @@ def test_an_operation_keeps_its_axis_beside_the_roles():
         operations={"ODA": (Operation(verb="rank", phrase="Top", over="origin"),)},
     )
 
-    prep = _prepare_extraction(extraction, result, query="Top donors of ODA received by Kenya")
+    prep = prepare_extraction(extraction, result, query="Top donors of ODA received by Kenya")
 
     assert prep.per_variable_entity_roles == [
         {"Kenya": [DoorRole(axis="destination", span="Kenya", party="recipient")]}
@@ -476,7 +476,7 @@ def test_a_breakdown_entity_opens_its_role_on_the_parts_it_scopes(
     )
     result = ExtractionResult(extraction=extraction, qualifiers={})
 
-    prep = _prepare_extraction(
+    prep = prepare_extraction(
         extraction, result, query="aid to Kenya from every donor and remittances to Kenya"
     )
 
@@ -611,7 +611,7 @@ def test_the_request_reads_each_entity_once_and_every_part_reads_its_own_roles(m
     veto_calls: list[int] = []
     stated_calls: list[str] = []
     veto_words = model_reads_extracted.veto_words
-    states_direction = extraction_prep._states_direction
+    states_direction = extraction_prep.states_direction
 
     def _veto_words(entities, *, query):
         veto_calls.append(len(entities))
@@ -622,7 +622,7 @@ def test_the_request_reads_each_entity_once_and_every_part_reads_its_own_roles(m
         return states_direction(entity, folded_query=folded_query)
 
     monkeypatch.setattr(extraction_prep, "veto_words", _veto_words)
-    monkeypatch.setattr(extraction_prep, "_states_direction", _states_direction)
+    monkeypatch.setattr(extraction_prep, "states_direction", _states_direction)
 
     per_part = part_roles(
         [
@@ -701,7 +701,7 @@ def test_an_active_sentence_and_its_passive_keep_the_same_parties(
 
 class TestParsedDoorCarriesEveryOccurrence:
     def test_one_name_on_both_axes_carries_both_in_mention_order(self):
-        roles = _entity_roles_for_part(
+        roles = entity_roles_for_part(
             ParsedPart(
                 variable_text="aid",
                 entities=[
@@ -718,7 +718,7 @@ class TestParsedDoorCarriesEveryOccurrence:
         }
 
     def test_an_exact_repeat_collapses_to_one_occurrence(self):
-        roles = _entity_roles_for_part(
+        roles = entity_roles_for_part(
             ParsedPart(
                 variable_text="aid",
                 entities=[
@@ -730,7 +730,7 @@ class TestParsedDoorCarriesEveryOccurrence:
         assert roles == {"Kenya": [DoorRole(axis="destination", span="Kenya")]}
 
     def test_an_unrecognised_or_absent_role_text_carries_no_occurrence(self):
-        roles = _entity_roles_for_part(
+        roles = entity_roles_for_part(
             ParsedPart(
                 variable_text="aid",
                 entities=[
@@ -877,9 +877,9 @@ def test_parsed_door_binds_a_declared_creditor_after_to(monkeypatch, variable_te
             ParsedEntity(text="Kenya", role_text="debtor"),
         ],
     )
-    role_query, warnings = _role_query_for_part(part)
+    role_query, warnings = role_query_for_part(part)
     assert (role_query, warnings) == (f"{variable_text} China Kenya", [])
-    door_roles = _entity_roles_for_part(part)
+    door_roles = entity_roles_for_part(part)
     assert door_roles == {
         "China": [DoorRole(axis="origin", span="China", party="creditor")],
         "Kenya": [DoorRole(axis="destination", span="Kenya", party="debtor")],

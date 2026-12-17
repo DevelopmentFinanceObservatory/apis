@@ -60,7 +60,7 @@ from dfo_data_tools.indexes.code_index.views.members import datasets_carry
 _SHAPE_EVENT_TAXONOMY_CAP = 15
 
 
-async def _member_count(shape_draft: ShapeDraft) -> int:
+async def shape_member_count(shape_draft: ShapeDraft) -> int:
     """The number of members `shape_draft` stands for (`shape_population_arcs`), the
     population the answer reads from. Read a catalogue family's members off the event loop."""
     if shape_draft.held_family is None:
@@ -73,7 +73,7 @@ def _empty_slots_for(slot_keys: list[SlotKey]) -> list[Slot]:
     return [Slot(key=sk, binding=BindingUnbound()) for sk in slot_keys]
 
 
-async def _build_shape_event(
+async def build_shape_event(
     shape_draft: ShapeDraft,
     *,
     variable_index: int,
@@ -163,7 +163,7 @@ async def _build_shape_event(
             )
 
     slots = _empty_slots_for(slot_keys)
-    member_count = await _member_count(shape_draft)
+    member_count = await shape_member_count(shape_draft)
     # Pre-bind: no confirmed five-tuple ref lookup has run yet. Do not project
     # an unresolved population-type dcid into the sentence plan: it can otherwise
     # be split and title-cased as if it were a confirmed label. Other five-tuple

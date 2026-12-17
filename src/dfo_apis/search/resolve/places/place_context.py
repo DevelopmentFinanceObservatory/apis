@@ -292,7 +292,7 @@ def cannot_take_default_scope(shape: ShapeDraft) -> bool:
     is probed over members absent from `sv_arc_facts`, which a default-scope presence
     read would not cover, so it does not take any default scope. A shape standing for a family the
     catalogue includes (`ShapeDraft.held_family`) does take one: the read covers the members a
-    mint serves for it under its bindings (`place_bindings._group_stat_vars`)."""
+    mint serves for it under its bindings (`place_bindings.group_stat_vars`)."""
     # Whether the index decides the population reads no binding and no role key.
     return not is_role_bearing(shape) and shape_member_facts(shape, shape_query(shape, (), ()))[1]
 

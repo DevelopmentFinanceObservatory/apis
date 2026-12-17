@@ -5,7 +5,7 @@ The election (`bound_values.elected_role_class_shape`) can narrow a debt shape h
 recipient-only total and its by-creditor variants to the by-creditor class, which requires
 both roles. Kenya, named with no direction, binds as the recipient on the shape as admitted
 and would bind to no role on the narrowed one. Each candidate carries the place context it
-was bound with into grounding (`candidates._Candidate.place`), and an alternate binds the
+was bound with into grounding (`candidates.Candidate.place`), and an alternate binds the
 undirected place on the axis of the elected shape's binding as admitted
 (`ResolveState.elected_place_roles`).
 """

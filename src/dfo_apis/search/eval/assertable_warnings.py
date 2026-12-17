@@ -42,7 +42,7 @@ ASSERTABLE_WARNINGS: frozenset[tuple[str, str]] = frozenset(
         # entity dcids come from the request. raw_text depends on extraction.
         ("entity_label_unresolved", "parsed"),
         ("entity_label_unresolved", "dataset_resubmit"),
-        # dispatch._deflator_projected_warning fires when a converted indicator has projected
+        # dispatch.deflator_projection_warning fires when a converted indicator has projected
         # points, and only while the request sets include_observations, which a case
         # opts into with its include_observations field. A resubmit posts the
         # identity's unit and window, and the projected rate or deflator facets come from
@@ -135,7 +135,7 @@ def _registry_resolve_doors_by_code() -> dict[str, frozenset[str] | None]:
     }
 
 
-def _pairs_not_registered(
+def pairs_not_registered(
     pairs: Iterable[tuple[str, str]], doors_by_code: Mapping[str, frozenset[str] | None]
 ) -> list[tuple[str, str]]:
     """Return pairs without an active ``search.resolve`` door registration.
@@ -156,7 +156,7 @@ def _pairs_not_registered(
 
 def doors_not_registered() -> list[tuple[str, str]]:
     """Return allowlisted pairs absent from the pinned search.resolve registry mappings."""
-    return _pairs_not_registered(ASSERTABLE_WARNINGS, _registry_resolve_doors_by_code())
+    return pairs_not_registered(ASSERTABLE_WARNINGS, _registry_resolve_doors_by_code())
 
 
 # Validate warning codes and doors against their registries at import time.

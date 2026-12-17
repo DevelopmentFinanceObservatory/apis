@@ -1,5 +1,5 @@
 """A unit-unprobed survivor carries `observations_nothing_to_probe` in its preview.
-The test attaches `_UNIT_CHECK_NOT_PROBED` through `_attach_observations`.
+The test attaches `UNIT_CHECK_NOT_PROBED` through `attach_observations`.
 """
 
 from __future__ import annotations
@@ -9,8 +9,8 @@ import pytest
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NOTHING_TO_PROBE
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.resolve.answer.candidates.build.alternates import _UNIT_CHECK_NOT_PROBED
-from dfo_apis.search.resolve.grounding.observations.dispatch import _attach_observations
+from dfo_apis.search.resolve.answer.candidates.build.alternates import UNIT_CHECK_NOT_PROBED
+from dfo_apis.search.resolve.grounding.observations.dispatch import attach_observations
 from tests.conftest import minimal_spec
 
 pytestmark = pytest.mark.usefixtures(
@@ -27,7 +27,7 @@ def test_not_probed_survivor_observations_carry_nothing_to_probe():
     spec = Spec.model_validate(minimal_spec())
     warnings: list[Warning] = []
 
-    attached = _attach_observations(spec, _UNIT_CHECK_NOT_PROBED, warnings)
+    attached = attach_observations(spec, UNIT_CHECK_NOT_PROBED, warnings)
 
     observations = attached.resolved.observations
     assert observations is not None, (

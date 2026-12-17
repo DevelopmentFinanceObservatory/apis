@@ -24,7 +24,7 @@ from dfo_apis.search.families.shape import (
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.answer.candidates.build.measure_fold import (
-    _shapes_are_measure_siblings,
+    shapes_are_measure_siblings,
 )
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
@@ -125,8 +125,8 @@ def test_optional_roles_keep_measure_siblings_apart() -> None:
     shape = twin_shape_draft(twin_nodes(), [TOTAL, BY_CREDITOR])
     sibling = dataclasses.replace(shape, meas_prop_dcid="debtService")
 
-    assert _shapes_are_measure_siblings(shape, sibling)
-    assert not _shapes_are_measure_siblings(
+    assert shapes_are_measure_siblings(shape, sibling)
+    assert not shapes_are_measure_siblings(
         shape, dataclasses.replace(sibling, optional_roles=frozenset())
     )
 

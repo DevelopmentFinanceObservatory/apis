@@ -31,11 +31,11 @@ from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.election.alternate_guard import (
     AlternateJudge,
     QueryPins,
-    _index_members,
-    _price_basis_vocabulary,
     inadmissible_alternates,
     inadmissible_reason,
+    index_members,
     measure_class,
+    price_basis_vocabulary,
     query_pins,
     shape_measure_class,
 )
@@ -2207,7 +2207,7 @@ def test_a_stray_value_is_held_by_values_alone_and_not_by_a_members_name():
 
 def _drafted_set(prop: str, values: tuple[str, ...]) -> list[Requirement]:
     """The ledger entries of `values` drafted together on `prop`, a slot the elected reading
-    lacks: the set, and each value disclosed on its own (`_stray_requirements`)."""
+    lacks: the set, and each value disclosed on its own (`stray_requirements`)."""
     named = [GraphRef(ref=value, label=value) for value in values]
     return [
         Requirement(
@@ -2272,7 +2272,7 @@ def test_the_price_basis_vocabulary_cache_holds_no_measure_index():
     index = dataclasses.replace(get_measure_index(), nouns=())
     before = sys.getrefcount(index)
 
-    vocabulary = _price_basis_vocabulary(index)
+    vocabulary = price_basis_vocabulary(index)
 
     assert vocabulary
     assert sys.getrefcount(index) == before
@@ -2290,6 +2290,6 @@ def test_index_member_readings_follow_the_rows_they_read():
     )
     first, second = families[0].rows, families[1].rows
 
-    read = [[member.dcid for member in _index_members(rows, index)] for rows in (first, second)]
+    read = [[member.dcid for member in index_members(rows, index)] for rows in (first, second)]
 
     assert read == [[row.dcid for row in rows] for rows in (first, second)]

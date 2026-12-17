@@ -1,7 +1,7 @@
 """Resolve a resubmitted identity through the standard promote path.
 
 Elect the identity's members as the Datasets mint does, re-read their arcs, and
-promote them. `_PROMOTE_PHASES` fixes the execution order.
+promote them. `PROMOTE_PHASES` fixes the execution order.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from dfo_apis.search.resolve.resubmit.steps.edits import _phase_detect_edits
 from dfo_apis.search.resolve.resubmit.steps.places import _phase_where_places
 from dfo_apis.search.resolve.resubmit.steps.reread import _phase_reread_arcs
 from dfo_apis.search.resolve.resubmit.steps.shape import _phase_build_shape
-from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState
+from dfo_apis.search.resolve.resubmit.steps.state import PromoteState
 from dfo_apis.search.resolve.resubmit.steps.survivors import _phase_resolve_survivors
 from dfo_apis.search.resolve.resubmit.steps.validate import _phase_validate
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -55,7 +55,7 @@ if TYPE_CHECKING:
     from dfo_data_tools.materialise.reads.graph import GraphReader
 
 
-def _resolve_standard_promote(
+def resolve_standard_promote(
     inp: ResubmitIdentityPayload,
     graph: EngineGraphClient,
     *,
@@ -77,11 +77,11 @@ def _resolve_standard_promote(
 ) -> RegionResult:
     """Resolve a resubmit from the identity alone, its Spec minted as `composite` where one
     is given (`spec_build.build_spec`), its preview reading rows in `preview_years` where set
-    (`fetch._build_observations`) and every phase before it electing under the identity's
+    (`fetch.build_observations`) and every phase before it electing under the identity's
     window.
 
     The identity's members are elected as the Datasets mint elects them
-    (`promote_reread._elected_members`): the release's code index for a named measure family or
+    (`promote_reread.elected_members`): the release's code index for a named measure family or
     an identity it decides, else the mint's graph walk, with its first page under
     `deadline` and its full read of a deep-root family under `full_read_deadline`, which
     defaults to `deadline`. A walk that ran the full read moves every later phase to
@@ -98,7 +98,7 @@ def _resolve_standard_promote(
     read a phase swallows is noted as lost (`degraded_reads.note_degraded_read`), and
     `resolve_spec_resubmit` marks the region `degraded`.
     """
-    state = _PromoteState(
+    state = PromoteState(
         inp=inp,
         graph=graph,
         sdmx=sdmx,
@@ -136,7 +136,7 @@ def _resolve_standard_promote(
     holding = False
     emptied: UnitEmptied | None = None
     try:
-        for phase in _PROMOTE_PHASES:
+        for phase in PROMOTE_PHASES:
             # Every phase after the member election reads under the identity's unit constraint
             # over the members it elected (`identity_unit_held_reads`).
             if state.stat_var_dcids and not holding:
@@ -150,7 +150,7 @@ def _resolve_standard_promote(
             try:
                 result = phase(state)
             finally:
-                # Every `_PROMOTE_PHASES` entry is a plain function, but `Callable` hides
+                # Every `PROMOTE_PHASES` entry is a plain function, but `Callable` hides
                 # its `__name__`.
                 name = phase.__name__.removeprefix("_phase_")  # ty: ignore[missing-attribute]
                 book_unbooked_time(
@@ -196,7 +196,7 @@ def _resolve_standard_promote(
             held_reads.close()
 
 
-def _read_places(state: _PromoteState) -> list[str]:
+def _read_places(state: PromoteState) -> list[str]:
     """The places the resubmit's read resolved (`PlaceContext.roles`), none before the place
     phase ran."""
     if state.place is None:
@@ -228,7 +228,7 @@ def _walk_spec_id(definition: BaseIdentity) -> str | None:
 # `facet_not_available`, `facet_binding_unsupported`, `recipe_not_declared`,
 # `rate_coverage_gap`, or `request_invalid`. Missing required clients raise
 # `EngineInfraError`. Finalize returns `no_observations` for empty windows.
-_PROMOTE_PHASES: tuple[Callable[[_PromoteState], RegionResult | None], ...] = (
+PROMOTE_PHASES: tuple[Callable[[PromoteState], RegionResult | None], ...] = (
     _phase_validate,
     _phase_reread_arcs,
     _phase_detect_edits,

@@ -50,7 +50,7 @@ from dfo_apis.search.reading.matches.qualifier_match import (
 )
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.render.phrases.labels import humanize_ref
-from dfo_apis.search.resolve.election.rank_bind.quantity_reads import _UNSET, _QueryQualifiers
+from dfo_apis.search.resolve.election.rank_bind.quantity_reads import UNSET, QueryQualifiers
 from dfo_apis.search.resolve.grounding.state import (
     ResolveState,
 )
@@ -67,7 +67,7 @@ from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
-_SHARED_FIELDS = frozenset(
+SHARED_FIELDS = frozenset(
     {
         # The part's clients, sinks and request-wide data, which both runs read alike.
         "graph",
@@ -105,20 +105,20 @@ _SHARED_FIELDS = frozenset(
         "alternate_walks",
         "alternate_judges",
         "countries_listings",
-        # What a fork of the pass shares with the part (`state_records._SHARED_ON_FORK`).
+        # What a fork of the pass shares with the part (`state_records.SHARED_ON_FORK`).
         "binding_elsewhere",
         "pre_election",
         "alternate_settles_entry",
     }
 )
-"""The fields of `ResolveState` a snapshot (`_saved`) shares with the state it was taken
+"""The fields of `ResolveState` a snapshot (`saved_state_fields`) shares with the state it was taken
 of."""
 
 
 # The fields of `ResolveState` a snapshot copies whole: what the part has read and decided,
 # which a run may change in place. Every field is one of these, a shared one or the
 # timings (`test_two_ended_menu.test_every_state_field_is_copied_or_shared`).
-_COPIED_FIELDS = frozenset(
+COPIED_FIELDS = frozenset(
     [
         "variable",
         "entities",
@@ -296,19 +296,19 @@ _COPIED_FIELDS = frozenset(
 )
 
 
-def _saved(state: ResolveState) -> dict[str, object]:
-    """Each field of `state` but its timings (`ResolveState.timing`), for `_rewind`, so the
+def saved_state_fields(state: ResolveState) -> dict[str, object]:
+    """Each field of `state` but its timings (`ResolveState.timing`), for `rewind`, so the
     state it is rewound to contains the snapshot values, however a run
     changed it in place, as a region record written on the part's scope selection
-    (`place_assignment._with_region_residuals`) changes it. The fields in `_COPIED_FIELDS` are
+    (`place_assignment.with_region_residuals`) changes it. The fields in `COPIED_FIELDS` are
     deep copies in which the objects of every other field stay shared, and every other field
     is shared, a list or dict among them a copy. An unset field is `_UNSET`."""
-    values = {f.name: getattr(state, f.name, _UNSET) for f in fields(state) if f.name != "timing"}
-    memo = {id(value): value for name, value in values.items() if name not in _COPIED_FIELDS}
+    values = {f.name: getattr(state, f.name, UNSET) for f in fields(state) if f.name != "timing"}
+    memo = {id(value): value for name, value in values.items() if name not in COPIED_FIELDS}
     saved: dict[str, object] = {}
     for name, value in values.items():
-        if name in _COPIED_FIELDS:
-            saved[name] = value if value is _UNSET else copy.deepcopy(value, memo)
+        if name in COPIED_FIELDS:
+            saved[name] = value if value is UNSET else copy.deepcopy(value, memo)
         elif isinstance(value, list | dict):
             saved[name] = copy.copy(value)
         else:
@@ -316,21 +316,21 @@ def _saved(state: ResolveState) -> dict[str, object]:
     return saved
 
 
-def _rewind(state: ResolveState, saved: Mapping[str, object]) -> None:
-    """Set each field of `state` back to its value in `saved` (`_saved`)."""
+def rewind(state: ResolveState, saved: Mapping[str, object]) -> None:
+    """Set each field of `state` back to its value in `saved` (`saved_state_fields`)."""
     for name, value in saved.items():
-        if value is _UNSET:
+        if value is UNSET:
             if hasattr(state, name):
                 delattr(state, name)
         else:
             setattr(state, name, value)
 
 
-def _house_picks(state: ResolveState) -> dict[FiveTuple, ShapeDraft]:
+def house_picks(state: ResolveState) -> dict[FiveTuple, ShapeDraft]:
     """Each recalled five-tuple a house default dataset answers
     (`CodeIndex.house_defaults`), in recall order, with its first recalled shape; none when
     the first recalled shape for the part's leading reading does not come from a house default
-    dataset (`_house_shapes_without_election`)."""
+    dataset (`house_shapes_without_election`)."""
     index = get_index()
     house = frozenset(index.house_defaults().values())
 
@@ -349,7 +349,7 @@ def _house_picks(state: ResolveState) -> dict[FiveTuple, ShapeDraft]:
     return picks
 
 
-def _family_ref(shape: ShapeDraft) -> str | None:
+def shape_family_ref(shape: ShapeDraft) -> str | None:
     """The index family `shape` is built from (`shape_family`), named as recall names a
     basis sibling's families (`clients.graph.family_ref`), None for a shape the index does
     not include."""
@@ -357,7 +357,7 @@ def _family_ref(shape: ShapeDraft) -> str | None:
     return family_ref(family) if family is not None else None
 
 
-def _filter_admitted_matches(
+def filter_admitted_matches(
     matches: tuple[QualifierMatch, ...], declared: set[str] | frozenset[str]
 ) -> tuple[QualifierMatch, ...]:
     """Keep matches on declared constraint properties."""
@@ -365,7 +365,7 @@ def _filter_admitted_matches(
 
 
 @dataclass(frozen=True, slots=True)
-class _SourceReadings:
+class SourceReadings:
     """Each text source read once in every code system and in each vocabulary
     (`qualifier_match.read_by_vocabulary`): the variable, then the query text when given,
     then each dropped phrase. The region path owns the first `owned`. The raw-text path
@@ -379,7 +379,7 @@ class _SourceReadings:
         return self.texts[0]
 
 
-def _read_sources(
+def read_sources(
     variable: str,
     dropped_qualifier_phrases: Sequence[str] = (),
     *,
@@ -388,7 +388,7 @@ def _read_sources(
     providers: Collection[str] = (),
     vocabularies: Iterable[frozenset[str]],
     datasets: Mapping[frozenset[str], Collection[str]] | None = None,
-) -> _SourceReadings:
+) -> SourceReadings:
     """Read ``variable``, optional ``query_text`` and each dropped phrase separately, so a
     match cannot span sources, each in every one of `vocabularies`, binding codes within
     the rows of its `datasets` entry (`qualifier_match.read_by_vocabulary`). The query's
@@ -406,18 +406,18 @@ def _read_sources(
     if query_text:
         spans = place_spans(query_text, places, providers=providers)
         read = (read[0], outside_places(read[1], spans), *read[2:])
-    return _SourceReadings(texts=read, owned=1 + bool(query_text))
+    return SourceReadings(texts=read, owned=1 + bool(query_text))
 
 
-def _part_sources(
+def part_sources(
     state: ResolveState, shapes: Iterable[ShapeDraft], *, query_text: str | None
-) -> _SourceReadings:
+) -> SourceReadings:
     """The part's texts read in every code system and in each vocabulary of `shapes`,
     each binding codes within the rows of its shapes' datasets (`vocabulary_datasets`,
-    `_read_sources`): its variable, the raw query `query_text` with the part's places and
+    `read_sources`): its variable, the raw query `query_text` with the part's places and
     providers, and its dropped phrases."""
     scopes = vocabulary_datasets(shapes)
-    return _read_sources(
+    return read_sources(
         state.variable,
         state.dropped_qualifier_phrases,
         query_text=query_text,
@@ -466,12 +466,12 @@ def _unlocated(match: QualifierMatch) -> QualifierMatch:
     return replace(match, start=None, end=None)
 
 
-def _match_query_qualifiers(
-    sources: _SourceReadings,
+def match_query_qualifiers(
+    sources: SourceReadings,
     *,
     qualifiers: Sequence[CodedQualifier] | None = None,
     vocabularies: Iterable[frozenset[str]],
-) -> _QueryQualifiers:
+) -> QueryQualifiers:
     """Collect raw qualifier matches and ties per vocabulary, and the phrases owned by this
     region path, from `sources` read in each of `vocabularies`.
 
@@ -527,10 +527,10 @@ def _match_query_qualifiers(
             seen_row_sets.add(key)
             joined_ties.append(QualifierTie(matched_text=tie.matched_text, rows=rows))
         ties[vocabulary] = read_ties + tuple(joined_ties)
-    return _QueryQualifiers(matches=matches, ties=ties, phrases=frozenset(phrases))
+    return QueryQualifiers(matches=matches, ties=ties, phrases=frozenset(phrases))
 
 
-def _admit_qualifier_matches(
+def admit_qualifier_matches(
     shapes: list[ShapeDraft],
     matches: Mapping[frozenset[str], tuple[QualifierMatch, ...]],
     also: tuple[QualifierMatch, ...] = (),
@@ -542,7 +542,7 @@ def _admit_qualifier_matches(
     matches so each variable's text is recognised once per vocabulary.
     """
     return merge_lists(
-        _filter_admitted_matches((*for_shape(matches, shape), *also), shape_vocabulary(shape))
+        filter_admitted_matches((*for_shape(matches, shape), *also), shape_vocabulary(shape))
         for shape in shapes
     )
 
@@ -553,7 +553,7 @@ def _admit_qualifier_matches(
 _ASKED_BREAKDOWN_CONNECTIVES = (*BREAKDOWN_CONNECTIVES, ("per",))
 
 
-def _asked_breakdown_properties(
+def asked_breakdown_properties(
     state: ResolveState,
     properties: Iterable[str],
     *,
@@ -561,36 +561,36 @@ def _asked_breakdown_properties(
 ) -> frozenset[str]:
     """The constraint properties among `properties` the part asks for as a breakdown,
     which make it the kind of question their code systems declare
-    (`_HousePolicyStep.breakdowns`): for each of its breakdown phrases
-    (`_asked_breakdown_words`), the property whose name words (`_property_name_words`)
+    (`HousePolicyStep.breakdowns`): for each of its breakdown phrases
+    (`asked_breakdown_words`), the property whose name words (`property_name_words`)
     cover more of the phrase's words than any other's, none on a tie. "ODA to Kenya by
     sector", "aid to Uganda by purpose", "aid per sector" and "ODA to Kenya by CRS
     purpose" name the CRS purpose codes, the last by "CRS" and "purpose" against the
     "CRS" alone of each other CRS property; "by CRS" names a dataset, every CRS property
     alike, so none. `query_text` is the raw query (`ResolveState.query_text`)."""
-    names = {prop: _property_name_words(prop) for prop in properties}
+    names = {prop: property_name_words(prop) for prop in properties}
     return frozenset(
         prop
-        for words in _asked_breakdown_words(state, query_text=query_text)
-        if (prop := _breakdown_property(words, names)) is not None
+        for words in asked_breakdown_words(state, query_text=query_text)
+        if (prop := breakdown_property(words, names)) is not None
     )
 
 
-def _breakdown_property(
+def breakdown_property(
     words: AbstractSet[str], names: Mapping[str, AbstractSet[str]]
 ) -> str | None:
-    """The property of `names`, each property's name words (`_property_name_words`), whose
+    """The property of `names`, each property's name words (`property_name_words`), whose
     name covers more of a breakdown phrase's content words `words` than any other's, None
     on a tie or where no name covers a word."""
-    covered = {prop: sum(_has_word(word, name) for word in words) for prop, name in names.items()}
+    covered = {prop: sum(has_word(word, name) for word in words) for prop, name in names.items()}
     most = max(covered.values(), default=0)
     named = [prop for prop, count in covered.items() if count == most]
     return named[0] if most and len(named) == 1 else None
 
 
-def _asked_breakdown_words(state: ResolveState, *, query_text: str | None) -> list[frozenset[str]]:
+def asked_breakdown_words(state: ResolveState, *, query_text: str | None) -> list[frozenset[str]]:
     """The content words of each phrase in which the part asks for the values of a slot
-    side by side (`_asked_breakdown_properties`).
+    side by side (`asked_breakdown_properties`).
 
     A breakdown span of the variable, a dropped phrase or the raw query `query_text` is one
     (`qualifier_match.breakdown_spans`), since extraction can leave "by sector" out of
@@ -599,7 +599,7 @@ def _asked_breakdown_words(state: ResolveState, *, query_text: str | None) -> li
     private sector", "all sectors combined") is none, and nor is a negated span ("not by
     sector").
 
-    Spans follow the rule role breakdowns follow (`entry.extraction_prep._breakdown_under`): an
+    Spans follow the rule role breakdowns follow (`entry.extraction_prep.breakdown_under`): an
     each or every span ("for each sector") asks for the breakdown under any operation, and
     a "by", "across" or "per" span only where no operation of the part but a rank runs and
     not over "all" members, since a total over every sector meets "total aid to Uganda
@@ -626,7 +626,7 @@ def _breakdown_words(
     operations: tuple[tuple[str, str | None, str], ...],
     entities: tuple[str, ...],
 ) -> tuple[frozenset[str], ...]:
-    """The words of `_asked_breakdown_words` over `texts`, the operations' verbs, axes and
+    """The words of `asked_breakdown_words` over `texts`, the operations' verbs, axes and
     phrases (`operations`) and the place names `entities`."""
     ranks_only = all(verb == "rank" for verb, _over, _phrase in operations)
     phrases = [
@@ -644,7 +644,7 @@ def _breakdown_words(
     return (*phrases, *spans)
 
 
-def _property_name_words(prop: str) -> frozenset[str]:
+def property_name_words(prop: str) -> frozenset[str]:
     """The content words naming constraint property `prop` in a question: its declared
     plain name (`CodeIndex.slot_plain_names`, or its code system's `plain_name`) and its
     dcid's words, so "sector", "CRS" and "purpose" name ``crsPurpose``."""
@@ -654,7 +654,7 @@ def _property_name_words(prop: str) -> frozenset[str]:
     return _content_words(plain) | _content_words(humanize_ref(prop, None))
 
 
-def _slot_properties(shape: ShapeDraft) -> frozenset[str]:
+def slot_properties(shape: ShapeDraft) -> frozenset[str]:
     """The constraint properties `shape`'s slots key by."""
     return frozenset(slot.property_dcid for slot in shape.slot_keys if slot.property_dcid)
 
@@ -679,7 +679,7 @@ def _folded_words(phrase: str) -> frozenset[str]:
     return frozenset(token.text.casefold() for token in word_tokens(phrase))
 
 
-def _has_word(word: str, words: AbstractSet[str]) -> bool:
+def has_word(word: str, words: AbstractSet[str]) -> bool:
     """Whether `word` is one of `words`, singular or plural, in the forms
     `qualifier_lookup.names_plain_name` reads a name in (`plural_forms`)."""
     return any(word in plural_forms(name) for name in words)
@@ -688,7 +688,7 @@ def _has_word(word: str, words: AbstractSet[str]) -> bool:
 @dataclass(frozen=True, slots=True)
 class _BasisMove:
     """The house policies elected the basis sibling at `sibling`, which joined their pool
-    beside the menu shape at `source`, both pool indices of `_HousePolicyStep`. The step
+    beside the menu shape at `source`, both pool indices of `HousePolicyStep`. The step
     judged the sibling against `drafts`, the binder's drafts on the menu shape at `pick`
     (`election.holds_mentioned_values`), and the move checks it against them again."""
 
@@ -698,31 +698,31 @@ class _BasisMove:
     drafts: tuple[SlotBindingDraft, ...]
 
 
-_ShapeRead = tuple[tuple[QualifierMatch, ...], tuple[QualifierTie, ...], tuple[QualifierTie, ...]]
-"""A shape's admitted qualifiers, ties and unheld ties (`_shape_qualifiers`)."""
+ShapeRead = tuple[tuple[QualifierMatch, ...], tuple[QualifierTie, ...], tuple[QualifierTie, ...]]
+"""A shape's admitted qualifiers, ties and unheld ties (`shape_qualifiers`)."""
 
 
 _STEP_POLICIES: tuple[PolicyName, ...] = tuple(p for p in POLICY_ORDER if p != "default_dataset")
-"""The policies `_HousePolicyStep` runs: every house policy but ``default_dataset``. The
+"""The policies `HousePolicyStep` runs: every house policy but ``default_dataset``. The
 bind never chooses a dataset; the step after the election alone moves a part to the
-dataset the house rule names (`_house_dataset_step`)."""
+dataset the house rule names (`house_dataset_step`)."""
 
 
 @dataclass(frozen=True, slots=True)
-class _Seat:
-    """The shape the part's election answers on, S of the house step (`_house_dataset_step`):
+class Seat:
+    """The shape the part's election answers on, S of the house step (`house_dataset_step`):
     the shape, its index on the part's menu (`ResolveState.capped_shapes`), on the binder's
     menu or seated after it, and its admitted qualifiers, ties and unheld ties
-    (`_shape_qualifiers`). A basis sibling seated after the menu and a menu shape read
+    (`shape_qualifiers`). A basis sibling seated after the menu and a menu shape read
     alike."""
 
     shape: ShapeDraft
     index: int
-    read: _ShapeRead
+    read: ShapeRead
 
 
 @dataclass(kw_only=True)
-class _HousePolicyStep:
+class HousePolicyStep:
     """A part's house-policy step (`BindRequest.apply_policies`): the house policies over a
     binder's pool (`house_policy.apply_house_policies`), the pool's first index the binder's
     pick, read against the part's menu, frame, each shape's admitted qualifiers and
@@ -745,7 +745,7 @@ class _HousePolicyStep:
     takes its source's rating and election probability. The binder reads a choice of its
     menu alone: a sibling the policies elect stands as its source, and the step records the
     move (`basis_move`) for the engine to answer on the sibling
-    (`_answer_on_basis_sibling`). The choice drops no sibling and states the facts and the
+    (`answer_on_basis_sibling`). The choice drops no sibling and states the facts and the
     policies that set aside menu shapes.
 
     A menu shape the binder left out of its pool joins it when it differs from the pick on
@@ -755,11 +755,11 @@ class _HousePolicyStep:
     (`qualifier_match.measure_values_named`), which that policy reads. The part's words and the query's unclaimed stretches (`ResolveState.unclaimed`) name
     values that the policy reads. This also counts measure words the extraction leaves
     outside the variable. `breakdowns` maps menu indices to, the slot properties the
-    part asks for as a breakdown of that shape (`_asked_breakdown_properties`), which the
+    part asks for as a breakdown of that shape (`asked_breakdown_properties`), which the
     context reads as code systems the part names, so "ODA to Kenya by sector" is a sector
     question as "education aid to Kenya" is. The step runs every policy but the dataset
     the house rule names (`_STEP_POLICIES`), which the step after the election decides
-    for every part, a code-pinned one among them (`_house_dataset_step`)."""
+    for every part, a code-pinned one among them (`house_dataset_step`)."""
 
     shapes: Sequence[ShapeDraft]
     frame: Frame
@@ -769,12 +769,12 @@ class _HousePolicyStep:
     basis_entries: Sequence[Entry] = ()
     undirected_axis: RoleAxis | None = None
     siblings: Sequence[ShapeDraft] = ()
-    read_sibling: Callable[[ShapeDraft], tuple[_ShapeRead, bool | None]] | None = None
+    read_sibling: Callable[[ShapeDraft], tuple[ShapeRead, bool | None]] | None = None
     named_values: frozenset[str] = frozenset()
     breakdowns: Sequence[frozenset[str]] = ()
     calls: int = 0
     basis_move: _BasisMove | None = None
-    sibling_reads: dict[int, tuple[_ShapeRead, bool | None]] = field(
+    sibling_reads: dict[int, tuple[ShapeRead, bool | None]] = field(
         default_factory=dict, init=False, repr=False
     )
     _facts: dict[int, ShapeFacts] = field(default_factory=dict, init=False, repr=False)
@@ -891,7 +891,7 @@ class _HousePolicyStep:
 
     def _family(self, index: int) -> str | None:
         if index not in self._families:
-            self._families[index] = _family_ref(self.shapes[index])
+            self._families[index] = shape_family_ref(self.shapes[index])
         return self._families[index]
 
     def qualifiers_of(self, index: int) -> Sequence[QualifierMatch]:
@@ -920,7 +920,7 @@ class _HousePolicyStep:
 
     def wanted_dataset(
         self,
-        seat: _Seat,
+        seat: Seat,
         beside: Sequence[str],
         *,
         breakdowns: Collection[str] = (),
@@ -932,7 +932,7 @@ class _HousePolicyStep:
         as a breakdown of their shapes (`Context.wanted_dataset`), so a basis convention
         row, a breakdown of theirs or a code admitted on a menu shape applies as it would
         with their shapes in the pool. A seat after the binder's menu reads
-        qualifiers (`_Seat.read`), as a menu seat does. Not a call of the step."""
+        qualifiers (`Seat.read`), as a menu seat does. Not a call of the step."""
         menu = [i for i in dict.fromkeys(menu) if i != seat.index]
         (own,) = shape_facts([seat.shape], [], [0], code_index=self.code_index)
         datasets = (*own.datasets, *(d for f in self._facts_of(menu) for d in f.datasets), *beside)

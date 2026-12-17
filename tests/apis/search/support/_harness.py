@@ -53,13 +53,13 @@ from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.resolve.facets.bound_unit_gate import UnitEvidence, plan_unit_evidence
 from dfo_apis.search.resolve.facets.convertibility import elected_unit_refs
 from dfo_apis.search.resolve.facets.filters import FacetAdmission, facet_admitted
-from dfo_apis.search.resolve.grounding.observations.bulk_role_series import _bulk_role_series
-from dfo_apis.search.resolve.grounding.observations.bulk_scope import BulkScope, _bulk_scope_series
-from dfo_apis.search.resolve.grounding.observations.fetch import _build_observations
+from dfo_apis.search.resolve.grounding.observations.bulk_role_series import serve_bulk_role_series
+from dfo_apis.search.resolve.grounding.observations.bulk_scope import BulkScope, bulk_scope_series
+from dfo_apis.search.resolve.grounding.observations.fetch import build_observations
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool
 from dfo_apis.search.resolve.records import envelope as envelope_mod
-from dfo_apis.search.resolve.records.envelope import _terminal_events, now_ms
+from dfo_apis.search.resolve.records.envelope import now_ms, terminal_events
 from dfo_apis.search.resolve.records.events import Event
 from dfo_apis.search.resolve.records.result import FacetAxisFilter
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -124,7 +124,7 @@ _TEST_PREPOSITION_RE = re.compile(r"\b(from|to)\b", re.IGNORECASE)
 async def observe_answer(scope: CacheScope, response: ResolveResponse) -> None:
     """Drive `scope` through an answer's `response` and `done` events, as a request
     without trailing events streams them (`CacheScope.observe`)."""
-    for event in _terminal_events(response, start_ms=now_ms(), degraded_leg=False):
+    for event in terminal_events(response, start_ms=now_ms(), degraded_leg=False):
         await scope.observe(event)
 
 
@@ -215,7 +215,7 @@ def pair_plan(
     coverage: CoverageIndex | None = None,
 ) -> PairPlan:
     """The per-series read plan a resolver records for every `(stat_var, role tuple)` of
-    `sv_dcids` at the product of `obs_entities`, for tests that call `_build_observations`.
+    `sv_dcids` at the product of `obs_entities`, for tests that call `build_observations`.
 
     A series' candidates come from `reader`'s facet probe for a standard pair, from
     materialise's coverage probe for a role-bearing pair `coverage` names, and otherwise are
@@ -360,7 +360,7 @@ def bulk_role_series_planned(
     elect: Callable[[ReadPlan], Mapping[str, int]] | None = None,
     **kwargs,
 ) -> tuple[SpecObservations, Warning | None]:
-    """`_bulk_role_series` over the bulk plan a resolver records for these inputs
+    """`serve_bulk_role_series` over the bulk plan a resolver records for these inputs
     (`bulk_plan`): `latest`, a range over `time_period`, or every year, narrowed by
     `facet_filter`, with the plan's bound `roles` when given, its `latest` years elected by
     `elect` when given, and elected as an index-resolved family's under `index_sourced`."""
@@ -387,7 +387,7 @@ def bulk_role_series_planned(
         plan = replace(plan, index_sourced=True).narrowed(lambda _sv, _candidate: True)
     if facet_filter:
         plan = plan.narrowed(lambda _sv, candidate: facet_admitted(facet_filter, candidate))
-    return _bulk_role_series(
+    return serve_bulk_role_series(
         plan, sv_dcids, facet_filter=facet_filter, **{"stated_units": {}, **kwargs}
     )
 
@@ -399,7 +399,7 @@ def bulk_scope_series_planned(
     scope: HarnessScope,
     **kwargs,
 ) -> tuple[SpecObservations, Warning | None]:
-    """`_bulk_scope_series` over the scope plan a resolver records for `scope`'s probed
+    """`bulk_scope_series` over the scope plan a resolver records for `scope`'s probed
     facets at `entity_dcids` (`harness_plan`)."""
     plan = harness_plan(
         sv_dcids,
@@ -409,7 +409,7 @@ def bulk_scope_series_planned(
         scope=scope,
     )
     assert isinstance(plan, PairPlan)
-    return _bulk_scope_series(
+    return bulk_scope_series(
         plan, sv_dcids, entity_dcids, scope=scope, **{"stated_units": {}, **kwargs}
     )
 
@@ -453,11 +453,11 @@ def _planned_read(
 def build_observations_planned(
     sv_dcids: list[str], obs_entities: Mapping[str, Sequence[str]], **kwargs
 ) -> tuple[SpecObservations, Warning | None]:
-    """`_build_observations` with the plan a resolver records for these inputs
+    """`build_observations` with the plan a resolver records for these inputs
     (`_planned_read`) when the call names none. `window`, `discovered_role_index` and
     `discovered_time_period` shape that plan."""
     plan = _planned_read(sv_dcids, obs_entities, kwargs)
-    return _build_observations(plan, sv_dcids, obs_entities, **kwargs)
+    return build_observations(plan, sv_dcids, obs_entities, **kwargs)
 
 
 def preview_and_plan(
@@ -466,7 +466,7 @@ def preview_and_plan(
     """`build_observations_planned`'s preview and the plan it read, the plan the bound-unit
     gate decides from (`bound_unit_gate.bound_unit_gate_reason`)."""
     plan = _planned_read(sv_dcids, obs_entities, kwargs)
-    return _build_observations(plan, sv_dcids, obs_entities, **kwargs), plan
+    return build_observations(plan, sv_dcids, obs_entities, **kwargs), plan
 
 
 def unit_check_planned(

@@ -51,8 +51,8 @@ from dfo_apis.search.models.terms.statvar import (
 )
 from dfo_apis.search.resolve.records.spec.spec_build import (
     NamedGroup,
-    _shared_qualifiers,
     build_spec,
+    shared_qualifiers,
 )
 from dfo_apis.search.resolve.records.spec.spec_parts import (
     NO_MEASURE_LABEL,
@@ -459,7 +459,7 @@ def test_the_concept_of_a_dac1_provider_scope_names_the_total_it_scopes(
     since the provider options state the scope; the shape label keeps each code's own."""
     slots = [_aid_type_slot(code)]
 
-    assert _shared_qualifiers(NO_MEASURE_LABEL, slots, None, index=get_index()) == (
+    assert shared_qualifiers(NO_MEASURE_LABEL, slots, None, index=get_index()) == (
         [shape_qualifier],
         ["official development assistance"],
     )
@@ -472,7 +472,7 @@ def test_a_value_the_measure_label_names_leaves_the_shape_label_and_keeps_the_co
     slots = [_aid_type_slot("DAC1AidType1015")]
     label = MeasureLabel("bilateral ODA", [], (("dac1AidType", "DAC1AidType1015"),))
 
-    assert _shared_qualifiers(label, slots, None, index=get_index()) == (
+    assert shared_qualifiers(label, slots, None, index=get_index()) == (
         [],
         ["official development assistance"],
     )

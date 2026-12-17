@@ -10,9 +10,9 @@ from contextlib import aclosing
 
 from dfo_apis.search.models.parts.envelope import QueryEcho, Warning
 from dfo_apis.search.resolve.answer.composite_answer import ComponentReads
-from dfo_apis.search.resolve.options.coverage import _maybe_build_facet_options
+from dfo_apis.search.resolve.options.coverage import maybe_build_facet_options
 from dfo_apis.search.resolve.parts.conjoin import combine_regions
-from dfo_apis.search.resolve.parts.enrichment import _reconcile_after_collapse, _stream_slot_options
+from dfo_apis.search.resolve.parts.enrichment import reconcile_after_collapse, stream_slot_options
 from dfo_apis.search.resolve.parts.pipeline import merged_scope_choices
 from dfo_apis.search.resolve.parts.sources.wire import listed_sources
 from dfo_apis.search.resolve.places.decisions import detect_set_ref
@@ -29,7 +29,7 @@ from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 
 
-async def _stream_combined_regions(
+async def stream_combined_regions(
     regions: list[RegionResult],
     *,
     initial_llm_usage: dict | None,
@@ -81,7 +81,7 @@ async def _stream_combined_regions(
             echo=echo,
             set_ref_for=lambda dcids: detect_set_ref(value_dcids=dcids, graph=graph),
             facet_options_for=functools.partial(
-                _maybe_build_facet_options,
+                maybe_build_facet_options,
                 graph=graph,
                 coverage=params.coverage.index,
                 deadline=params.deadline,
@@ -109,7 +109,7 @@ async def _stream_combined_regions(
             if scope is not None:
                 scope.note_health(degraded_leg=True)
 
-        streaming_regions, stale_tasks = _reconcile_after_collapse(regions, effective)
+        streaming_regions, stale_tasks = reconcile_after_collapse(regions, effective)
         await asyncio.gather(
             *(cancel_and_await(task) for task in stale_tasks), return_exceptions=True
         )
@@ -120,7 +120,7 @@ async def _stream_combined_regions(
         late_departures: list[LateDepartures] = []
         incomplete: list[str] = []
         async with aclosing(
-            _stream_slot_options(
+            stream_slot_options(
                 streaming_regions,
                 deadline=params.deadline,
                 warnings_out=warnings,

@@ -90,7 +90,7 @@ type MeasureFamily = tuple[MeasurePartition | None, tuple[MeasurePartition, ...]
 @dataclass(frozen=True, slots=True, kw_only=True)
 class BindingElsewhere:
     """The shapes another shape's candidate menu reads as bound elsewhere (`found`,
-    `house_shapes._binding_elsewhere`), beside every input they were built from: the
+    `house_shapes.binding_elsewhere`), beside every input they were built from: the
     recalled shapes, the source scope, the part's pinned matches and its operations."""
 
     shapes: tuple[ShapeDraft, ...]
@@ -176,12 +176,12 @@ class EngineOptions:
     # Monotonic deadline for graph and SDMX reads. `None` means unbounded.
     deadline: float | None = None
     # Years a resubmit's preview reads rows in, with members elected under the identity's
-    # window (`fetch._build_observations`). `None` reads the plan's years. A composite's
+    # window (`fetch.build_observations`). `None` reads the plan's years. A composite's
     # component read sets the years the component serves.
     preview_years: frozenset[int] | None = None
 
 
-def _bound_role_dcids(
+def bound_role_dcids(
     shape: ShapeDraft, resolved_entities: Mapping[str, Sequence[str]]
 ) -> dict[EntityRoleKey, tuple[str, ...]]:
     """Map each bound wire role to its dcids. Subject-only shapes return `{}`.
@@ -199,7 +199,7 @@ def _bound_role_dcids(
     return bound
 
 
-def _elected_stat_vars(
+def elected_stat_vars(
     mat_result: Materialised | MaterialisedCandidates | NoDataDraft | UnsupportedDraft | None,
     shape_draft: ShapeDraft,
     *,
@@ -245,11 +245,11 @@ def served_stat_vars(
 
     A subject-only shape's are the members `standard_resolve` reads at their default
     place scope (`standard_members.default_scope_members`), the family the mint keeps and the
-    members the resolve answers through. A role-bearing shape's are `_served_members` over
+    members the resolve answers through. A role-bearing shape's are `served_members` over
     `shape_query`."""
     if not is_role_bearing(shape):
         return default_scope_members(shape, list(bindings), role_keys.bound)
-    return _served_members(
+    return served_members(
         shape, shape_query(shape, bindings, role_keys.bound, open_role_keys=role_keys.open)
     )
 
@@ -269,8 +269,8 @@ def presence_stat_vars(
 ) -> list[str]:
     """The statistical variables a default-scope presence read covers for `shape` answered under
     `bindings` with its places bound under `role_keys`. Every reader of that presence for
-    the shape reads within them: the read itself (`place_bindings._group_stat_vars`),
-    the facet prewarm (`candidates._prewarm_places`), the place context and the resolve.
+    the shape reads within them: the read itself (`place_bindings.group_stat_vars`),
+    the facet prewarm (`candidates.prewarm_places`), the place context and the resolve.
 
     For a shape that stands for members past its recall they are first the members a mint
     serves for it under `bindings` (`served_stat_vars`): a shape with a catalogue family
@@ -286,10 +286,10 @@ def presence_stat_vars(
     if is_role_bearing(shape):
         return []
     past_recall = shape.held_family is not None or shape.walk_seeds is not None
-    return _covered(shape, served_stat_vars(shape, bindings, role_keys) if past_recall else ())
+    return covered(shape, served_stat_vars(shape, bindings, role_keys) if past_recall else ())
 
 
-def _covered(shape: ShapeDraft, served: Sequence[str]) -> list[str]:
+def covered(shape: ShapeDraft, served: Sequence[str]) -> list[str]:
     """What `presence_stat_vars` returns for `shape`, given the statistical variables a mint serves for it
     under its bindings."""
     if is_role_bearing(shape):
@@ -309,10 +309,10 @@ def identity_served_stat_vars(identity: BaseIdentity, shape: ShapeDraft) -> list
     index's family answers."""
     if index_decides_membership(identity):
         shape = replace(shape, sv_arc_facts_complete=False)
-    return _served_members(shape, identity_query(identity))
+    return served_members(shape, identity_query(identity))
 
 
-def _served_members(shape: ShapeDraft, query: FamilyQuery) -> list[str]:
+def served_members(shape: ShapeDraft, query: FamilyQuery) -> list[str]:
     """The statistical variables a Datasets mint serves for `shape` under `query`.
 
     The population is the one `shape_member_facts` resolves. For a query the code index
@@ -673,7 +673,7 @@ class UnPool:
     not serve, the UN places they named that the UN front door refuses and their failed UN
     reads (`unserved`), and the reads they swallowed (`lost`). Those reads describe the UN
     pool alone, so they join the part's records only when the pool reaches a menu: on the
-    UN pass (`pipeline._fill_gap`), or merged onto ours (`phase_intake._merge_un_pool`)."""
+    UN pass (`pipeline.fill_gap`), or merged onto ours (`phase_intake._merge_un_pool`)."""
 
     shapes: list[ShapeDraft]
     missed: str | None = None
@@ -694,7 +694,7 @@ class UnLeg:
 @dataclass(slots=True)
 class CountriesListings:
     """The listings of Earth's countries a pass started
-    (`place_bindings._start_countries_listing`), shared across forks of the pass (`_SHARED_ON_FORK`), so a stand-in's replayed election takes the listing the
+    (`place_bindings._start_countries_listing`), shared across forks of the pass (`SHARED_ON_FORK`), so a stand-in's replayed election takes the listing the
     elected shape's election started and Earth is listed once a pass. `on_loop` is the
     listing a default-scope presence read awaits. `on_alternates_pool` is the one a
     role-bearing elected shape's alternates' presence read waits for, which `on_loop`
@@ -724,7 +724,7 @@ class SlotDefaultDisclosure:
 # pre-election snapshot, which nothing writes, with the entry the settle memo is keyed to.
 # A pass and every fork of it read and add to these alike, so a fork shares them
 # by reference (`ResolveState.fork`).
-_SHARED_ON_FORK = frozenset(
+SHARED_ON_FORK = frozenset(
     {
         "admission",
         "binder",
@@ -752,22 +752,22 @@ _SHARED_ON_FORK = frozenset(
 
 # The fields of `ResolveState` a fork starts empty: memos whose entries close over the state
 # that built them, as each alternate judge reads its state's settlings
-# (`alternate_plans._guard_judge`). The fork builds this memo on first use.
-_EMPTIED_ON_FORK = frozenset({"alternate_judges"})
+# (`alternate_plans.guard_judge`). The fork builds this memo on first use.
+EMPTIED_ON_FORK = frozenset({"alternate_judges"})
 
 
 # The fields of `ResolveState` a part keeps when it adopts a fork's reading
 # (`ResolveState.adopt`): the pass's step timings, which already include the fork's phases,
 # and its `replayed_index`, which pins only the fork's election, so a later
 # election of the part ranks its menu as usual.
-_KEPT_ON_ADOPT = frozenset({"timing", "replayed_index"})
+KEPT_ON_ADOPT = frozenset({"timing", "replayed_index"})
 
 
-# The fields of `_SHARED_ON_FORK` a part takes from a fork it adopts (`ResolveState.adopt`):
+# The fields of `SHARED_ON_FORK` a part takes from a fork it adopts (`ResolveState.adopt`):
 # the pre-election snapshot the fork took when its election began, and the entry its
 # alternates' settlings were made on (`alternate_settles_entry`), which the settle memo the
 # part takes with it was keyed to.
-_TAKEN_ON_ADOPT = frozenset({"pre_election", "alternate_settles_entry"})
+TAKEN_ON_ADOPT = frozenset({"pre_election", "alternate_settles_entry"})
 
 
 # Values a fork shares by reference wherever they sit, as no reader mutates them: scalars,
@@ -799,7 +799,7 @@ _IMMUTABLE_TYPES: tuple[type, ...] = (
 _PENDING_TYPES: tuple[type, ...] = (Future, asyncio.Future)
 
 
-def _forked(value: object, memo: dict[int, object], where: str) -> object:
+def forked_value(value: object, memo: dict[int, object], where: str) -> object:
     """`value` as a fork contains it: shared when immutable or a pending read; a list, dict or
     set copied with each item forked. A mutable dataclass or pydantic model copied with
     each field forked; a frozen one, or a tuple whose items are all shared, shared. `memo`
@@ -811,7 +811,7 @@ def _forked(value: object, memo: dict[int, object], where: str) -> object:
     if (copied := memo.get(id(value))) is not None:
         return copied
     if isinstance(value, tuple):
-        items = [_forked(item, memo, where) for item in value]
+        items = [forked_value(item, memo, where) for item in value]
         if all(a is b for a, b in zip(items, value, strict=True)):
             return value
         forked: object = (
@@ -820,11 +820,11 @@ def _forked(value: object, memo: dict[int, object], where: str) -> object:
             else tuple(items)
         )
     elif isinstance(value, list):
-        forked = [_forked(item, memo, f"{where}[]") for item in value]
+        forked = [forked_value(item, memo, f"{where}[]") for item in value]
     elif isinstance(value, dict):
         mapping = cast(dict[object, object], copy.copy(value))
         for key, item in value.items():
-            mapping[key] = _forked(item, memo, f"{where}[]")
+            mapping[key] = forked_value(item, memo, f"{where}[]")
         forked = mapping
     elif isinstance(value, set):
         forked = set(value)
@@ -833,7 +833,7 @@ def _forked(value: object, memo: dict[int, object], where: str) -> object:
             return value
         forked = value.model_copy(
             update={
-                name: _forked(getattr(value, name), memo, f"{where}.{name}")
+                name: forked_value(getattr(value, name), memo, f"{where}.{name}")
                 for name in type(value).model_fields
             }
         )
@@ -843,7 +843,9 @@ def _forked(value: object, memo: dict[int, object], where: str) -> object:
         forked = copy.copy(value)
         for item in fields(value):
             setattr(
-                forked, item.name, _forked(getattr(value, item.name), memo, f"{where}.{item.name}")
+                forked,
+                item.name,
+                forked_value(getattr(value, item.name), memo, f"{where}.{item.name}"),
             )
     else:
         raise TypeError(

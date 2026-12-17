@@ -1044,7 +1044,7 @@ def load_case_files(corpus_dir: Path = DEFAULT_CORPUS_DIR) -> dict[str, list[Cas
     return by_file
 
 
-def _expanded_expect(case: Case) -> dict[str, Any]:
+def expanded_expect(case: Case) -> dict[str, Any]:
     """The expectation as authored with every family expanded: what the hash and the
     intent rule both read, so they cannot drift."""
     return case.expect.model_dump(mode="json", exclude_unset=True, context={"expand": True})
@@ -1066,7 +1066,7 @@ def check_intents(cases: Iterable[tuple[str, Case]]) -> list[str]:
             by_intent.setdefault(case.intent, []).append((file_name, case))
     errors = []
     for intent, variants in by_intent.items():
-        expects = {json.dumps(_expanded_expect(case), sort_keys=True) for _, case in variants}
+        expects = {json.dumps(expanded_expect(case), sort_keys=True) for _, case in variants}
         if len(expects) > 1:
             ids = ", ".join(f"{file_name}: {case.id}" for file_name, case in variants)
             errors.append(
@@ -1092,7 +1092,7 @@ def _normalised(case: Case) -> dict[str, Any]:
         if case.resubmit
         else None,
         "include_observations": case.include_observations,
-        "expect": _expanded_expect(case),
+        "expect": expanded_expect(case),
     }
     if case.repeat is not None:
         normalised["repeat"] = case.repeat

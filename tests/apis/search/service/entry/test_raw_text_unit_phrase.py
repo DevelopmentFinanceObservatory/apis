@@ -14,7 +14,7 @@ import pytest
 
 from dfo_apis.search.models.doors.request import RawTextInput
 from dfo_apis.search.reading.model_reads.extract import (
-    _EXTRACTION_SYSTEM_PROMPT,
+    EXTRACTION_SYSTEM_PROMPT,
     Extraction,
     ExtractionResult,
     extract,
@@ -48,11 +48,11 @@ pytestmark = pytest.mark.usefixtures(
 _POLICY = UnitDefaultPolicy(currency="USD", base_year=lambda: 2023)
 
 
-def _prep(*dropped: str, variables: tuple[str, ...] = ("aid",)) -> extraction_prep._ExtractionPrep:
+def _prep(*dropped: str, variables: tuple[str, ...] = ("aid",)) -> extraction_prep.ExtractionPrep:
     extraction = Extraction(
         kind="resolution", variables=list(variables), dropped_qualifiers=list(dropped)
     )
-    return raw_text._prepare_extraction(
+    return raw_text.prepare_extraction(
         extraction, ExtractionResult(extraction=extraction, qualifiers={}), query="aid"
     )
 
@@ -100,7 +100,7 @@ def test_a_typed_currency_phrase_binds_as_the_unit_text(phrase, currency, prices
 def test_a_unit_phrase_inside_the_variable_binds_as_the_unit_text(query, variable, dates, measure):
     llm = FakeLLM(
         responses={
-            fixture_key(Extraction, _EXTRACTION_SYSTEM_PROMPT, query): {
+            fixture_key(Extraction, EXTRACTION_SYSTEM_PROMPT, query): {
                 "kind": "resolution",
                 "variables": [variable],
                 "entities": [{"text": "Kenya", "span": "Kenya"}],
@@ -110,7 +110,7 @@ def test_a_unit_phrase_inside_the_variable_binds_as_the_unit_text(query, variabl
     )
     result, _ = asyncio.run(extract(query, llm=llm))
 
-    prep = raw_text._prepare_extraction(result.extraction, result, query=query)
+    prep = raw_text.prepare_extraction(result.extraction, result, query=query)
 
     assert prep.unique == [measure]
     assert prep.per_variable_unit_texts == ["in euros"]
@@ -174,7 +174,7 @@ async def _legs_unit_texts(
         patch("dfo_apis.search.service.entry.raw_text.extract", _extract),
         patch("dfo_apis.search.service.fanout.resolve_variable", _resolve_variable),
         patch(
-            "dfo_apis.search.service.entry.raw_text._stream_combined_regions",
+            "dfo_apis.search.service.entry.raw_text.stream_combined_regions",
             fake_combined_regions([]),
         ),
     ):

@@ -1153,7 +1153,7 @@ def test_each_member_is_counted_and_grounded_at_its_own_scope(answer, monkeypatc
         # As in `test_an_alternate_that_answers_states_its_own_scope`.
         monkeypatch.setattr(
             candidate_collapse,
-            "_handle_sparse_survivors",
+            "handle_sparse_survivors",
             lambda _state, specs, *_a, **_k: specs,
         )
     graph = _ProbeLogGraph(
@@ -1265,11 +1265,11 @@ def test_a_lone_alternate_match_states_its_own_scope_beside_the_elected_one():
 
 def test_an_alternate_that_answers_states_its_own_scope(monkeypatch):
     # A lone nominated alternate rides on the refusal of an elected shape with no data
-    # (`candidate_collapse._handle_sparse_survivors`); this lets it answer, to read the
+    # (`candidate_collapse.handle_sparse_survivors`); this lets it answer, to read the
     # scope it states.
     monkeypatch.setattr(
         candidate_collapse,
-        "_handle_sparse_survivors",
+        "handle_sparse_survivors",
         lambda _state, specs, *_a, **_k: specs,
     )
 

@@ -1,5 +1,5 @@
 """Tests for observation preview inputs, truncation, facet selection, and error
-handling in `_build_observations`.
+handling in `build_observations`.
 """
 
 from __future__ import annotations
