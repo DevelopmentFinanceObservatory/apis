@@ -156,6 +156,7 @@ class _Shared:
     warm_deadline: float | None = None
     warm_before_ready: bool = False
     graph_deps: GraphDepsCell | None = None
+    with_doors: bool = True
 
 
 def _datasets_factory(shared: _Shared) -> Surface:
@@ -164,6 +165,7 @@ def _datasets_factory(shared: _Shared) -> Surface:
     link = shared.datasets
     assert link is not None  # `datasets` is set whenever the Datasets surface mounts
     return datasets_surface(
+        with_doors=shared.with_doors,
         settings=shared.datasets_settings,
         rate_cache=shared.rate_cache,
         deps_cell=link.cell,
@@ -175,6 +177,7 @@ def _graph_factory(shared: _Shared) -> Surface:
     from dfo_apis.graph.app import graph_surface
 
     return graph_surface(
+        with_doors=shared.with_doors,
         warm_before_ready=shared.warm_before_ready,
         cold_on_mixer_mismatch=shared.warm_before_ready,
         cold_on_missing=shared.graph_cold_on_missing,
@@ -186,6 +189,7 @@ def _graph_factory(shared: _Shared) -> Surface:
 def build_presentation_surface(
     rate_cache: RateTableCache,
     *,
+    with_doors: bool = True,
     datasets: DatasetsLink | None = None,
     settings: DatasetsBuildSettings | None = None,
 ) -> Surface:
@@ -209,6 +213,7 @@ def build_presentation_surface(
     # same settings, whether or not the Datasets surface is mounted.
     settings = settings or DatasetsBuildSettings.from_env()
     return presentation_surface(
+        with_doors=with_doors,
         live_refresh=LiveRefreshPrincipal.resolve(settings=settings),
         principals=Principals.resolve(settings=settings),
         newest_frames=(
@@ -227,14 +232,17 @@ def build_presentation_surface(
 
 def _presentation_factory(shared: _Shared) -> Surface:
     return build_presentation_surface(
-        shared.rate_cache, datasets=shared.datasets, settings=shared.datasets_settings
+        shared.rate_cache,
+        datasets=shared.datasets,
+        settings=shared.datasets_settings,
+        with_doors=shared.with_doors,
     )
 
 
 def _skills_factory(shared: _Shared) -> Surface:
     from dfo_apis.skills.app import skills_surface
 
-    return skills_surface()
+    return skills_surface(with_doors=shared.with_doors)
 
 
 @dataclass(frozen=True, slots=True)
@@ -283,6 +291,7 @@ def all_surfaces() -> list[Surface]:
 
 def deployed_surfaces(
     *,
+    with_doors: bool = True,
     datasets_settings: DatasetsBuildSettings | None = None,
     datasets: DatasetsLink | None = None,
     search_deps: SearchDepsCell | None = None,
@@ -303,9 +312,11 @@ def deployed_surfaces(
         graph_cold_on_missing=flags.graph_cold_on_missing,
         warm_deadline=deadline,
         graph_deps=graph_deps,
+        with_doors=with_doors,
     )
     surfaces = [
         search_surface(
+            with_doors=with_doors,
             rate_cache=rate_cache,
             warm_before_ready=flags.warm_before_ready,
             warm_deadline=deadline,
@@ -373,7 +384,7 @@ def _install_readiness(app: FastAPI) -> None:
         return Response(status_code=200 if ready else 503, headers={"Cache-Control": "no-store"})
 
 
-def create_app() -> FastAPI:
+def create_app(*, with_doors: bool = True) -> FastAPI:
     """Build the service app. `DFO_WORKER_SURFACE` selects the separate worker app with
     `POST /internal/datasets/operations/{operation_id}/run`, which runs a `pass` job through
     Presentation's slot pass (`LiveSlotPass`). Enabled API surfaces
@@ -437,6 +448,7 @@ def create_app() -> FastAPI:
             v2_reads, v2_headers = public_read_paths(v2), RATE_LIMIT_HEADERS
         app = platform_create_app(
             deployed_surfaces(
+                with_doors=with_doors,
                 datasets_settings=settings,
                 datasets=link,
                 search_deps=search_deps,

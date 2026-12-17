@@ -217,6 +217,7 @@ def _rig(
     *,
     sync_budget_rows: int = 100_000,
     slots: int = 4,
+    dataset: str | None = None,
 ) -> _Rig:
     objects = DirectoryObjects(tmp_path / "bucket")
     deps = build_deps(store)
@@ -265,7 +266,7 @@ def _rig(
         store=store,
         tasks=tasks,
         deps=deps,
-        dataset=register_definition(deps),
+        dataset=dataset or register_definition(deps),
     )
 
 
