@@ -112,7 +112,7 @@ def code_unit_unservable(
     """The refusal of a part whose publisher code pins each place's currency
     (`ResolveState.code_unit`) and whose read plan that binding cannot serve
     (`facets.national_currency_unservable`). None for any other part or plan. The reads
-    already bind each place to its currency (`pipeline._unit_hold`)."""
+    already bind each place to its currency (`pipeline_phases._unit_hold`)."""
     if not isinstance(state.code_unit, IdentityFacetValueNationalCurrency):
         return None
     return national_currency_unservable(plan)

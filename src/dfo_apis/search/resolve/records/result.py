@@ -259,7 +259,7 @@ class RegionResult:
     # rests on them, so one reading the words name clears it; a refusal rests on the
     # election its pass settled or the stand-in it adopted. The entry door reads it with
     # `no_measure_matched` to answer such a text as a catalogue question
-    # (`extraction_prep._answers_as_catalogue`). Set by `pipeline._run_phases` from the result the
+    # (`extraction_prep._answers_as_catalogue`). Set by `pipeline_phases._run_phases` from the result the
     # pass returns (`_with_pass_facts`); a UN pass that did not finish clears it, as it
     # clears `no_measure_matched`.
     elected_measure_unnamed: bool = False
@@ -396,7 +396,7 @@ class RegionResult:
     # The scope a fresh pass's definite answer states (`closing.finished_scope`), which
     # each producer of one, `phase_answer._assemble_definite_answer` and
     # `candidate_collapse._assemble_definite`, includes from the check it makes before the
-    # answer launches anything, and which `pipeline._with_scope_choices` states as
+    # answer launches anything, and which `pipeline_phases._with_scope_choices` states as
     # `scope_choices`, and the merged scope a same-shape merge decides
     # (`same_shape._collapse_group`), from which its folded parts build their
     # `stated_choice_not_applied` warnings. None on every other result and door.
@@ -421,7 +421,7 @@ class RegionResult:
     idle_exclusions: tuple[str, ...] = ()
     # The words of the question some declared dataset notes (`question_noted_words`), which
     # its `asked.question` records, and the note each dataset a reading is served from
-    # declares on them, which the result's warnings state (`pipeline._stating_noted_words`).
+    # declares on them, which the result's warnings state (`pipeline_phases._stating_noted_words`).
     # Empty on a refusal, which states no note.
     noted_words: tuple[str, ...] = ()
     noted_warnings: tuple[Warning, ...] = ()
@@ -502,7 +502,7 @@ class RegionResult:
     # Whether the pass that produced this result may have waited on the binder's answer:
     # False only where the terminal came from the door's source and publisher-code refusals
     # (`source_refusal_result`, `source_code_refusal_result`, `empty_scope_result`) or from a
-    # phase that runs before the first binder call (`pipeline._BINDER_FREE_PHASES`). Such a
+    # phase that runs before the first binder call (`pipeline_phases._BINDER_FREE_PHASES`). Such a
     # refusal is decided by reads, so its parsed form resolves to it again with no model call
     # (`sources.wire._part_entry`).
     binder_awaited: bool = True

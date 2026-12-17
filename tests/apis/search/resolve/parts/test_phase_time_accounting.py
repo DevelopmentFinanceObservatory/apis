@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from dfo_apis.search.resolve.parts import pipeline
+from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_apis.search.resolve.records import envelope, phase_timing
 from dfo_apis.search.resolve.records.nested_steps import NESTED_SHAPE_STEPS
 from tests.apis.search.resolve.parts.test_candidates_unit_election_e2e import run
@@ -60,9 +60,9 @@ def test_booked_steps_sum_to_the_wall_time_of_the_resolve(monkeypatch):
     assert abs(booked - clock[0]) <= 0.05 * clock[0], (booked, clock[0], by_step)
     assert by_step["phase_place_bindings"] > 0, "a phase that books nothing carries its time"
     assert {"shape_quantity", "shape_denominators", "shape_rank"} <= set(by_step)
-    assert {f"phase_{phase.__name__.removeprefix('_phase_')}" for phase in pipeline._PHASES} <= set(
-        by_step
-    )
+    assert {
+        f"phase_{phase.__name__.removeprefix('_phase_')}" for phase in pipeline_phases._PHASES
+    } <= set(by_step)
 
 
 def test_a_step_that_began_in_an_earlier_phase_takes_that_phase_s_time_back():

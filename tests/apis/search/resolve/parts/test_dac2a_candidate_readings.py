@@ -53,12 +53,11 @@ from dfo_apis.search.resolve.answer.candidates import (
 from dfo_apis.search.resolve.answer.candidates.build import (
     grounding as candidate_grounding,
 )
+from dfo_apis.search.resolve.election import requirements
 from dfo_apis.search.resolve.facets.scope_decision import _withheld_warning
 from dfo_apis.search.resolve.grounding.ground import carrier_flag_warnings
 from dfo_apis.search.resolve.grounding.state import ResolveState
-from dfo_apis.search.resolve.parts import (
-    pipeline,
-)
+from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_apis.search.resolve.records.events import ResponseEvent
 from dfo_apis.search.resolve.records.result import (
     RegionResult,
@@ -506,13 +505,13 @@ def test_a_survivor_no_scope_states_fails_closed_launching_no_task(
 
     monkeypatch.setattr(candidate_collapse, "_assemble_definite", capture)
     decorated: list[tuple[str, str | None]] = []
-    departures = pipeline.with_requirement_departures
+    departures = requirements.with_requirement_departures
 
     def decorating(result: RegionResult, *args: Any) -> RegionResult:
         decorated.append((result.status, result.no_data_reason))
         return departures(result, *args)
 
-    monkeypatch.setattr(pipeline, "with_requirement_departures", decorating)
+    monkeypatch.setattr(pipeline_phases, "with_requirement_departures", decorating)
 
     events = offline_events(
         india_request(open_role="recipient", observations=True),
@@ -829,6 +828,6 @@ def test_a_refusal_s_composite_readings_leave_the_pipeline_as_minted(
         nearest_real=(near,),
     )
 
-    stated = pipeline._with_scope_choices(refused)
+    stated = pipeline_phases._with_scope_choices(refused)
 
     assert stated is refused

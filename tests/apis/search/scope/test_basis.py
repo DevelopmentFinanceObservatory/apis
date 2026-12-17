@@ -78,7 +78,7 @@ from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.resolve.answer.candidates import collapse as candidate_collapse
 from dfo_apis.search.resolve.answer.candidates.build import grounding as candidate_grounding
 from dfo_apis.search.resolve.grounding.state import ResolveState
-from dfo_apis.search.resolve.parts import pipeline
+from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_apis.search.resolve.parts.assemble import with_scope_choices
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.units.conversion import with_unit_conversion
@@ -1541,7 +1541,7 @@ def test_candidates_sharing_a_spec_id_offer_the_conversion_of_the_kept_one(
         return ground(state, [*candidates, twin])
 
     offers: list[tuple[tuple[str, ...], UnitConversion | None, UnitConversion | None]] = []
-    stated = pipeline._with_scope_choices
+    stated = pipeline_phases._with_scope_choices
 
     def captured(result: RegionResult) -> RegionResult:
         assert result.status == "definite", result.status
@@ -1567,7 +1567,7 @@ def test_candidates_sharing_a_spec_id_offer_the_conversion_of_the_kept_one(
 
     monkeypatch.setattr(candidate_collapse, "ground_candidates", sharing)
     monkeypatch.setattr(candidate_grounding, "_finish_candidate", counted)
-    monkeypatch.setattr(pipeline, "_with_scope_choices", captured)
+    monkeypatch.setattr(pipeline_phases, "_with_scope_choices", captured)
     nominated = FixedBinder(elected_reply(0, also_plausible=[1]))
 
     part, _ = _converted(_asked("2016"), range(2016, 2017), binder=nominated)

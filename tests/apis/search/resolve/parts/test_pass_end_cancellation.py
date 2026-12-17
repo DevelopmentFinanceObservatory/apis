@@ -1,5 +1,5 @@
 """A pass cancels the member walks and the listing of Earth's countries it queued, however
-it ends (`pipeline._cancel_queued_reads`). Each test drives `_run_phases` over fake phases
+it ends (`pipeline_phases._cancel_queued_reads`). Each test drives `_run_phases` over fake phases
 on a one-worker pool that a blocker holds, so what the pass queued is still queued when it
 ends. The blocker is released only once the test has checked the futures.
 """
@@ -16,7 +16,7 @@ import pytest
 
 from dfo_apis.search.resolve.answer.candidates import alternate_plans
 from dfo_apis.search.resolve.grounding.state import ResolveState
-from dfo_apis.search.resolve.parts import pipeline
+from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
@@ -167,10 +167,10 @@ def _walk_of(state: ResolveState) -> Future[object]:
 def test_a_terminal_result_cancels_the_queued_walk(
     pool: _Pool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(pipeline, "_PHASES", (_start_walk(pool), _terminal))
+    monkeypatch.setattr(pipeline_phases, "_PHASES", (_start_walk(pool), _terminal))
     state = _state()
 
-    result = asyncio.run(pipeline._run_phases(state))
+    result = asyncio.run(pipeline_phases._run_phases(state))
 
     assert result.status == "no_data"
     assert _walk_of(state).cancelled()
@@ -180,11 +180,11 @@ def test_a_terminal_result_cancels_the_queued_walk(
 def test_a_raising_phase_cancels_the_queued_walk(
     pool: _Pool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(pipeline, "_PHASES", (_start_walk(pool), _raises, _terminal))
+    monkeypatch.setattr(pipeline_phases, "_PHASES", (_start_walk(pool), _raises, _terminal))
     state = _state()
 
     with pytest.raises(_Boom):
-        asyncio.run(pipeline._run_phases(state))
+        asyncio.run(pipeline_phases._run_phases(state))
 
     assert _walk_of(state).cancelled()
     assert pool.drain() == []
@@ -197,8 +197,10 @@ def test_cancelling_the_pass_cancels_the_queued_walk(
 
     async def cancel_mid_pass() -> None:
         reached = asyncio.Event()
-        monkeypatch.setattr(pipeline, "_PHASES", (_start_walk(pool), _waits(reached), _terminal))
-        task = asyncio.create_task(pipeline._run_phases(state))
+        monkeypatch.setattr(
+            pipeline_phases, "_PHASES", (_start_walk(pool), _waits(reached), _terminal)
+        )
+        task = asyncio.create_task(pipeline_phases._run_phases(state))
         await reached.wait()
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -216,13 +218,13 @@ def test_a_timeout_around_the_pass_cancels_the_queued_walk(
     """A deadline that cancels `_run_phases` inside `asyncio.timeout`."""
     state = _state()
     monkeypatch.setattr(
-        pipeline, "_PHASES", (_start_walk(pool), _waits(asyncio.Event()), _terminal)
+        pipeline_phases, "_PHASES", (_start_walk(pool), _waits(asyncio.Event()), _terminal)
     )
 
     async def time_out_mid_pass() -> None:
         with pytest.raises(TimeoutError):
             async with asyncio.timeout(0):
-                await pipeline._run_phases(state)
+                await pipeline_phases._run_phases(state)
 
     asyncio.run(time_out_mid_pass())
 
@@ -243,10 +245,10 @@ def test_the_pass_end_cancels_an_untaken_countries_listing(
         state.countries_listing = loop.run_in_executor(pool.executor, pool.listing)
         assert len(pool.executor.submitted) == 1
 
-    monkeypatch.setattr(pipeline, "_PHASES", (start_listing, _terminal))
+    monkeypatch.setattr(pipeline_phases, "_PHASES", (start_listing, _terminal))
 
     async def run_pass() -> bool:
-        await pipeline._run_phases(state)
+        await pipeline_phases._run_phases(state)
         listing = state.countries_listing
         assert listing is not None
         # Five seconds only bounds a regression, which would otherwise hang on the blocker.

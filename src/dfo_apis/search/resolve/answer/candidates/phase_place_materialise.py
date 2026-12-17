@@ -795,7 +795,7 @@ def _cancel_fork_reads(
     fork: ResolveState, state: ResolveState, *, held_listings: CountriesListings
 ) -> None:
     """Cancel every read `fork` started that the part `state` does not retain, as the pass
-    does for reads started by the pass when it ends (`pipeline._cancel_queued_reads`): member walks and
+    does for reads started by the pass when it ends (`pipeline_phases._cancel_queued_reads`): member walks and
     alternates' presence read, its related-measures reads and a listing of Earth's countries
     it started in the pass's `countries_listings`, which goes back to the listings
     the listing references saved in `held_listings` when the fork began. A read still queued never runs,
@@ -1034,7 +1034,7 @@ async def _declined_refusal(state: ResolveState) -> RegionResult:
 async def refuse_unread_answer(state: ResolveState) -> RegionResult:
     """Refuse ``qualifier_not_bound`` on the elected answer, `state.shape_draft` read under
     `state.bindings`, when a read raised a refusal of the whole request before the answer
-    was served (`pipeline._run_phases`). The elected answer leaves terms unmet, so the
+    was served (`pipeline_phases._run_phases`). The elected answer leaves terms unmet, so the
     part answers nothing on that indicator and the indicator refuses no request. The refusal
     stands in for definite assembly's (`phase_answer._assemble_carve_outs`): it flags the
     elected answer with its bindings and places settled, as `_declined_refusal` does, and

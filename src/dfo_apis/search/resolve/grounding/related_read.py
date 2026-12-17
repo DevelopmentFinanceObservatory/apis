@@ -11,7 +11,7 @@ runs on a separate thread and the answer joins it as it finalises (`submit_relat
 `read_runner` starts both kinds off the calling thread.
 
 The pass that starts a read owns it: however the pass ends, it waits for every read it
-started before it returns (`settle_related_reads` in `pipeline._run_phases`,
+started before it returns (`settle_related_reads` in `pipeline_phases._run_phases`,
 `settle_pending_related` in `resubmit_promote._resolve_standard_promote`), so no read outlives
 the answer. A cancelled pass cancels its tasks instead, since waiting would have the
 cancellation.

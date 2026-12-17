@@ -12,7 +12,7 @@ slots hold, its elected shape's class honours every form its frame names, and it
 denominator matches the one the question names. Every candidate of a candidates part holds
 the form and denominator clauses, so a candidate set never offers a reading the gate
 refuses. A part is matched to the region pass that produced it by `spec_id`, through a spy
-on `pipeline._run_phases`.
+on `pipeline_phases._run_phases`.
 
 The closest-match rule fires at assembly, on one reading (`closest_match.spec_closest_match_fact`)
 or on a candidates part's readings together (`closest_match.substituted_readings_fact`), on
@@ -64,7 +64,7 @@ from dfo_apis.search.reading.matches.quantity import (
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.resolve.grounding.state import ResolveState
-from dfo_apis.search.resolve.parts import assemble, pipeline
+from dfo_apis.search.resolve.parts import assemble, pipeline, pipeline_phases
 from dfo_apis.search.resolve.records.events import Event, ResponseEvent, SentenceEvent, ShapeEvent
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -284,7 +284,7 @@ def _record_closest_matches(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def _record_passes(monkeypatch: pytest.MonkeyPatch) -> list[Pass]:
     """Record each region pass's final state and result for the rest of the test."""
     passes: list[Pass] = []
-    run_phases = pipeline._run_phases
+    run_phases = pipeline_phases._run_phases
 
     async def _recording(state: ResolveState) -> RegionResult:
         result = await run_phases(state)

@@ -50,9 +50,7 @@ from dfo_apis.search.resolve.answer.candidates import (
 )
 from dfo_apis.search.resolve.answer.candidates.build import alternates, nearest_real
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
-from dfo_apis.search.resolve.parts import (
-    pipeline,
-)
+from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_apis.search.resolve.parts.conjoin import assemble_region
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.records.events import SentenceEvent
@@ -629,7 +627,9 @@ def log_phases(monkeypatch: pytest.MonkeyPatch) -> None:
 
         return run
 
-    monkeypatch.setattr(pipeline, "_PHASES", tuple(logged(p) for p in pipeline._PHASES))
+    monkeypatch.setattr(
+        pipeline_phases, "_PHASES", tuple(logged(p) for p in pipeline_phases._PHASES)
+    )
     monkeypatch.setattr(
         phase_answer, "_ground_elected_answer", logged(phase_answer._ground_elected_answer)
     )

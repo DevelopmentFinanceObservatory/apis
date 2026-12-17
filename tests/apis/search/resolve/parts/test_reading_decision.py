@@ -54,9 +54,7 @@ from dfo_apis.search.resolve.facets.scope_decision import (
     ScopeDecision,
     build_part_scope,
 )
-from dfo_apis.search.resolve.parts import (
-    pipeline,
-)
+from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_apis.search.resolve.places.place_context import empty_place_context
 from dfo_apis.search.resolve.resubmit import (
     flow as resubmit,
@@ -619,13 +617,13 @@ def test_a_finished_answer_is_judged_by_the_reading_its_own_rows_were_read_under
     population. Not minted as the composite and stated by no decision, it fails closed,
     noted as a degraded read."""
     captured: list[tuple[Any, Any]] = []
-    composite_preview = pipeline._with_composite_preview
+    composite_preview = pipeline_phases._with_composite_preview
 
     async def capture(result: Any, state: Any) -> Any:
         captured.append((result, state))
         return await composite_preview(result, state)
 
-    monkeypatch.setattr(pipeline, "_with_composite_preview", capture)
+    monkeypatch.setattr(pipeline_phases, "_with_composite_preview", capture)
     readings: list[Any] = []
     finished = answer_closing.finished_scope
 
@@ -661,13 +659,13 @@ def test_a_definite_answer_carries_the_scope_decision_it_states(
     (`RegionResult.scope_decision`), and the pass states that decision's scope, whatever the
     pass's state holds by then. A definite result carrying none raises."""
     captured: list[Any] = []
-    scope_choices = pipeline._with_scope_choices
+    scope_choices = pipeline_phases._with_scope_choices
 
     def capture(result: Any) -> Any:
         captured.append(result)
         return scope_choices(result)
 
-    monkeypatch.setattr(pipeline, "_with_scope_choices", capture)
+    monkeypatch.setattr(pipeline_phases, "_with_scope_choices", capture)
     response = offline_resolve(
         SCENARIOS["H1"](), graph=graph_with_parties(), llm=ScriptedLLM(VARIABLE), sdmx=fake_sdmx()
     )

@@ -16,6 +16,8 @@ import pytest
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.election import phase_election
+from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from tests.apis.search.binding.test_candidates_member_count_ordering import (
     EXTRA_SV1,
@@ -224,10 +226,9 @@ def test_elected_candidate_carries_measure_elected_alt_does_not():
 
     The fixture sets `measure_elected_properties` directly to isolate propagation.
     """
-    import dfo_apis.search.resolve.parts.pipeline as pipeline_module
 
-    _orig_settle = pipeline_module._phase_settle
-    _orig_phases = pipeline_module._PHASES
+    _orig_settle = phase_election._phase_settle
+    _orig_phases = pipeline_phases._PHASES
 
     async def _settle_and_force_election(state):
         outcome = await _orig_settle(state)
@@ -235,13 +236,13 @@ def test_elected_candidate_carries_measure_elected_alt_does_not():
         return outcome
 
     # `resolve_variable` iterates `_PHASES`, so replace the tuple entry.
-    pipeline_module._PHASES = tuple(
+    pipeline_phases._PHASES = tuple(
         _settle_and_force_election if phase is _orig_settle else phase for phase in _orig_phases
     )
     try:
         result = run(QUERY, ElectShape0AlsoPlausibleShape1LLM(), binder=ReplyBinder())
     finally:
-        pipeline_module._PHASES = _orig_phases
+        pipeline_phases._PHASES = _orig_phases
 
     assert result.status == "candidates"
 

@@ -326,7 +326,7 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     "ODA to Nigeria excluding the World Bank" leaves the World Bank idle as "official
     development assistance to Nigeria excluding the World Bank" does. Its pass's outcome
     warns that it removed nothing unless the answer's scope shows it withheld a composite
-    (`pipeline._stating_idle_exclusions`), and no refusal names it.
+    (`pipeline_phases._stating_idle_exclusions`), and no refusal names it.
 
     A part whose run seats no menu, refusing or with only a not-electable list, and whose
     recall has a shape of a five-tuple a house default dataset publishes, the CRS, DAC1

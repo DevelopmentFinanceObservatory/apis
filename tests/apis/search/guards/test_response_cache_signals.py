@@ -60,7 +60,7 @@ _COVERED = {
     ("query_records.py", "_query_records", "state.query_text"): (1, "whole text"),
     ("quantity_reads.py", "_quantity_request", "state.query_text"): (1, "request"),
     ("quantity_reads.py", "_quantity_request", "state.role_query"): (1, "request"),
-    ("pipeline.py", "_run_phases", "state.role_query"): (1, "role signal"),
+    ("pipeline_phases.py", "_run_phases", "state.role_query"): (1, "role signal"),
     ("place_assignment.py", "_contradicted_names", "state.role_query"): (1, "role signal"),
     ("value_labels.py", "_worded_values", "state.query_text"): (1, "whole text"),
 }

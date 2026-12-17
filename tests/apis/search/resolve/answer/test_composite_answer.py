@@ -75,6 +75,7 @@ from dfo_apis.search.resolve.options import (
 )
 from dfo_apis.search.resolve.parts import (
     pipeline,
+    pipeline_phases,
     same_shape,
 )
 from dfo_apis.search.resolve.records.events import (
@@ -1047,13 +1048,13 @@ def test_the_answer_s_composite_facts_read_the_catalogue_the_preview_reads(monke
     the component years the answer states are the years the preview filters by."""
     first, _ = streamed_composite(monkeypatch)
     kept: list[tuple[RegionResult, ResolveState]] = []
-    preview = pipeline._with_composite_preview
+    preview = pipeline_phases._with_composite_preview
 
     async def capture(result: RegionResult, state: ResolveState) -> RegionResult:
         kept.append((result, state))
         return await preview(result, state)
 
-    monkeypatch.setattr(pipeline, "_with_composite_preview", capture)
+    monkeypatch.setattr(pipeline_phases, "_with_composite_preview", capture)
     scopes: list[frozenset[str] | None] = []
     mint = resubmit.composite_mint
 
@@ -1105,13 +1106,13 @@ def test_a_fresh_composite_answer_launches_none_of_its_table_s_trailing_tasks(mo
     (`composite_answer.CompositeRelaunch`)."""
     first, _ = streamed_composite(monkeypatch)
     arrived: list[RegionResult] = []
-    real = pipeline._with_scope_choices
+    real = pipeline_phases._with_scope_choices
 
     def capture(result: RegionResult) -> RegionResult:
         arrived.append(result)
         return real(result)
 
-    monkeypatch.setattr(pipeline, "_with_scope_choices", capture)
+    monkeypatch.setattr(pipeline_phases, "_with_scope_choices", capture)
 
     observed(stream_events(_fresh()))
 

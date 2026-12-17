@@ -85,7 +85,7 @@ from dfo_apis.search.resolve.answer.candidates import phase_place_materialise, p
 from dfo_apis.search.resolve.election.rank_bind import house_moves, house_shapes
 from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
 from dfo_apis.search.resolve.grounding.state import ResolveState
-from dfo_apis.search.resolve.parts import pipeline
+from dfo_apis.search.resolve.parts import pipeline, pipeline_phases
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.places.place_assignment import PlaceAssignment
 from dfo_apis.search.resolve.records.spec.spec_build import build_shape_model
@@ -748,7 +748,7 @@ def test_a_code_part_never_answers_from_another_provenance(monkeypatch):
 def test_a_spec_whose_provenance_binding_holds_no_ref_is_not_within_the_code(
     refs, refused, monkeypatch
 ):
-    monkeypatch.setattr(pipeline, "elects_within", lambda _identity, _dcids: True)
+    monkeypatch.setattr(pipeline_phases, "elects_within", lambda _identity, _dcids: True)
     binding = IdentityBindingSet.model_construct(state="set", refs=refs)
     spec = SimpleNamespace(
         spec_id="spec",
@@ -762,7 +762,7 @@ def test_a_spec_whose_provenance_binding_holds_no_ref_is_not_within_the_code(
     result = SimpleNamespace(specs=[spec], llm_usage=None)
 
     assert (
-        pipeline._within_source_code(cast(Any, result), cast(Any, state)) is not result
+        pipeline_phases._within_source_code(cast(Any, result), cast(Any, state)) is not result
     ) is refused
 
 
@@ -2804,7 +2804,7 @@ _DAC1 = "provenance/OECDDAC1"
 @pytest.mark.parametrize("place", ["country/KEN", "country/USA", "Earth"])
 def test_a_national_currency_pin_reads_the_facets_a_mint_of_its_binding_serves(place):
     """NGDP's pin holds Search's facet reads to each place's national currency
-    (`pipeline._unit_hold`, `admit_facets`), and a Datasets mint of the identity's
+    (`pipeline_phases._unit_hold`, `admit_facets`), and a Datasets mint of the identity's
     national-currency binding narrows its probe (`narrow_to_currencies`): at Kenya, the
     United States and World the two keep the same facets, which are none at World."""
     from dfo_apis.search.binding.source_code import SeriesCodeMembers
@@ -2837,7 +2837,7 @@ def test_a_national_currency_pin_reads_the_facets_a_mint_of_its_binding_serves(p
     with (
         bound_conversion_catalogue(conversion),
         bound_catalogue(FakeCatalogue()),
-        unit_held_reads(pipeline._unit_hold(code)),
+        unit_held_reads(pipeline_phases._unit_hold(code)),
     ):
         searched = graph.observation_facets(stat_var=_WEO_GDP, entity=place)
     minted, _gaps = narrow_to_currencies(
@@ -2884,7 +2884,7 @@ def test_a_code_pin_answers_unit_text_whose_currency_the_deployment_default_fill
 def test_a_national_currency_pin_on_another_role_binds_no_hold():
     """A national-currency pin naming a role other than the subject's binds no hold, and so
     reads no conversion catalogue, of which none is loaded here: the shape phase refuses it
-    (`pipeline._phase_unit_hold_shape`)."""
+    (`pipeline_phases._phase_unit_hold_shape`)."""
     code = SeriesCodeMembers(
         code="NGDP",
         provenance=_WEO,
@@ -2892,7 +2892,7 @@ def test_a_national_currency_pin_on_another_role_binds_no_hold():
         unit=NationalCurrency(role="destination"),
     )
 
-    assert pipeline._unit_hold(code) is None
+    assert pipeline_phases._unit_hold(code) is None
 
 
 @pytest.mark.parametrize(
@@ -2977,14 +2977,14 @@ def test_a_unit_pin_refuses_a_shape_its_hold_does_not_reach(
     """A hold admits facets by place, which a role-bearing read does not reach through, so a
     part whose code pins a unit refuses `facet_binding_unsupported` on a role-bearing shape,
     or under a national-currency pin naming a role other than the subject's
-    (`pipeline._phase_unit_hold_shape`). A subject-only shape under either pin reads on."""
+    (`pipeline_phases._phase_unit_hold_shape`). A subject-only shape under either pin reads on."""
     calls: list[tuple[str, str]] = []
 
     def _record(_state, code, *, pointer, **_kwargs):
         calls.append((code, pointer))
         return "refused"
 
-    monkeypatch.setattr(pipeline, "_unsupported", _record)
+    monkeypatch.setattr(pipeline_phases, "_unsupported", _record)
     state = SimpleNamespace(
         source_code=SeriesCodeMembers(code="NGDP", provenance=_WEO, dcids=(_WEO_GDP,), unit=unit),
         shape_draft=SimpleNamespace(declared_roles=declared_roles),
@@ -2992,7 +2992,7 @@ def test_a_unit_pin_refuses_a_shape_its_hold_does_not_reach(
         var_usage=None,
     )
 
-    result = asyncio.run(pipeline._phase_unit_hold_shape(cast(ResolveState, state)))
+    result = asyncio.run(pipeline_phases._phase_unit_hold_shape(cast(ResolveState, state)))
 
     assert (result is not None) == refused
     assert calls == ([("facet_binding_unsupported", "/identity/facets/unit")] if refused else [])

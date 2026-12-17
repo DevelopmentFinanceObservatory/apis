@@ -81,6 +81,7 @@ from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.grounding.undirected import settle_undirected_axis
 from dfo_apis.search.resolve.parts import (
     pipeline,
+    pipeline_phases,
 )
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.places import (
@@ -3460,7 +3461,7 @@ def test_every_pass_result_states_an_unevaluated_alternate_or_nothing(left_uneva
         alternates_presence_failure="timed_out",
     )
 
-    stated = pipeline._stating_unevaluated(refusal, cast(Any, state))
+    stated = pipeline_phases._stating_unevaluated(refusal, cast(Any, state))
 
     assert _states_unevaluated(stated, "timed_out") == left_unevaluated
     assert stated.alternates_left_out == left_unevaluated

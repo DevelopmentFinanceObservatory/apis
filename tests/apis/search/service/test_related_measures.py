@@ -47,6 +47,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.resolve.grounding import related_read
+from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.retrieval.clients.graph import SubjectsPage
@@ -391,13 +392,12 @@ def test_a_group_with_no_other_member_kept_states_none():
 @pytest.mark.parametrize("pin", ["CurrencyUSD", "national_currency"], ids=["ngdpd", "ngdp"])
 def test_a_series_code_s_unit_pin_leaves_its_related_measures_every_unit(pin):
     """A part naming WEO's GDP code (NGDPD, in US dollars, or NGDP, in each place's own
-    currency) reads under the code's unit hold (`pipeline._unit_hold`), and its related
+    currency) reads under the code's unit hold (`pipeline_phases._unit_hold`), and its related
     measures under the same hold. The hold narrows the code's StatVar alone, so a member
     reporting growth in percent keeps its facet at Kenya and is offered."""
     from types import MappingProxyType
 
     from dfo_apis.search.binding.source_code import SeriesCodeMembers
-    from dfo_apis.search.resolve.parts import pipeline
     from dfo_apis.search.retrieval.units.conversion_catalogue import (
         ConversionCatalogue,
         bound_conversion_catalogue,
@@ -430,7 +430,7 @@ def test_a_series_code_s_unit_pin_leaves_its_related_measures_every_unit(pin):
     with (
         bound_catalogue(FakeCatalogue()),
         bound_conversion_catalogue(conversion),
-        unit_held_reads(pipeline._unit_hold(code)),
+        unit_held_reads(pipeline_phases._unit_hold(code)),
     ):
         found = _read(graph, stat_var=_SV, arcs=nodes[_SV]["arcs"], places=(_KEN,))
 

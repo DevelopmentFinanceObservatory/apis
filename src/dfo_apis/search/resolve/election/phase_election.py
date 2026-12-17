@@ -704,7 +704,7 @@ def _install_repaired(state: ResolveState, repair: _RepairedBindings) -> RegionR
 async def judge_coverage(state: ResolveState) -> None:
     """Judge stated-word coverage on the elected shape over the final bindings, once per
     pass, before its answer is first judged. That is once the read serves members, or on a
-    refusal returned before it (`pipeline._run_phases`, `phase_shared._elected_flagged_match`).
+    refusal returned before it (`pipeline_phases._run_phases`, `phase_shared._elected_flagged_match`).
     The coverage rule reads the members the read served (`served_member_names`), so the
     lexical readers, the binder's rating and the answer describe one list.
 

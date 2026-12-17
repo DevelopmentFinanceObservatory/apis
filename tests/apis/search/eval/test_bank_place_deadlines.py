@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from dfo_apis.search.eval.run.bank import CASE_SECONDS, READ_SECONDS, Bank, BankError, data_reads
-from dfo_apis.search.resolve.parts import pipeline
+from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.materialise.reads import default_presence, place_scope
@@ -98,4 +98,4 @@ def test_trickling_capture_cannot_cross_the_request_deadline(tmp_path):
 
 
 def test_watchdog_fires_before_optional_pass_cutoffs():
-    assert READ_SECONDS - pipeline._UN_PASS_RESERVE_S > CASE_SECONDS
+    assert READ_SECONDS - pipeline_phases._UN_PASS_RESERVE_S > CASE_SECONDS

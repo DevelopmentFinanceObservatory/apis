@@ -61,6 +61,7 @@ from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.grounding.state_records import UnPool
 from dfo_apis.search.resolve.options.population import _widen_hierarchical_slots
 from dfo_apis.search.resolve.parts import pipeline as pipeline_module
+from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_apis.search.resolve.parts.conjoin import assemble_region
 from dfo_apis.search.resolve.parts.enrichment import late_departures, part_sources
 from dfo_apis.search.resolve.places import place_assignment
@@ -742,9 +743,9 @@ def _exclude_dataset(monkeypatch: pytest.MonkeyPatch, dataset: str) -> None:
         return await prune_and_rank(state)
 
     monkeypatch.setattr(
-        pipeline_module,
+        pipeline_phases,
         "_PHASES",
-        tuple(excluding if phase is prune_and_rank else phase for phase in pipeline_module._PHASES),
+        tuple(excluding if phase is prune_and_rank else phase for phase in pipeline_phases._PHASES),
     )
 
 
@@ -1045,7 +1046,7 @@ def test_no_second_pass_while_the_crs_series_reach_the_window_anywhere(
     recalls = _recalls(monkeypatch)
     llm = DefaultSeatLLM("disbursements", date=_IN_2026, entities=(_TO_KENYA,))
 
-    with caplog.at_level(logging.DEBUG, logger=pipeline_module.__name__):
+    with caplog.at_level(logging.DEBUG, logger=pipeline_phases.__name__):
         response = resolve(
             "disbursements to Kenya in 2026",
             llm,
@@ -1238,7 +1239,7 @@ def test_excluding_iati_after_the_crs_years_runs_no_second_pass(
     recalls = _recalls(monkeypatch)
     llm = DefaultSeatLLM("disbursements", date=_IN_2026, entities=(_TO_KENYA,))
 
-    with caplog.at_level(logging.INFO, logger=pipeline_module.__name__):
+    with caplog.at_level(logging.INFO, logger=pipeline_phases.__name__):
         response = resolve(
             "disbursements to Kenya in 2026",
             llm,
@@ -1267,7 +1268,7 @@ def test_a_first_pass_refusing_on_another_reason_runs_no_second_pass(
     """Only a no-observations answer opens the second pass. Our pass's answer to
     "disbursements to Kenya in 2026", turned into a `qualifier_not_bound` refusal on the
     same elected shape, stands as it is."""
-    within_source_code = pipeline_module._within_source_code
+    within_source_code = pipeline_phases._within_source_code
 
     def refused(result, state):
         return dataclasses.replace(
@@ -1341,7 +1342,7 @@ def test_an_answer_whose_measure_values_are_unknown_leaves_the_crs_no_data(
     """The measure guard fails closed: when either pass's elected members share no measure
     values (`coverage_series.elected_measure_values` gives `None`), IATI's definite answer
     to "disbursements to Kenya in 2026" gives way to the CRS's no data."""
-    monkeypatch.setattr(pipeline_module, "elected_measure_values", _unknown_measure)
+    monkeypatch.setattr(pipeline_phases, "elected_measure_values", _unknown_measure)
     llm = DefaultSeatLLM("disbursements", date=_IN_2026, entities=(_TO_KENYA,))
 
     response = resolve(
@@ -1379,7 +1380,7 @@ def test_a_second_pass_that_fails_leaves_the_crs_no_data_standing(
     """A second pass that fails upstream, refuses the whole request or fails on a defect
     leaves the CRS's no-data answer to "disbursements to Kenya in 2026" standing, and the
     request answers. An upstream failure marks the part degraded."""
-    run_phases = pipeline_module._run_phases
+    run_phases = pipeline_phases._run_phases
     lost: list[str] = []
 
     async def failing(state: ResolveState):
@@ -1389,6 +1390,7 @@ def test_a_second_pass_that_fails_leaves_the_crs_no_data_standing(
 
     monkeypatch.setattr(pipeline_module, "_run_phases", failing)
     monkeypatch.setattr(pipeline_module, "note_degraded_read", lost.append)
+    monkeypatch.setattr(pipeline_phases, "note_degraded_read", lost.append)
     llm = DefaultSeatLLM("disbursements", date=_IN_2026, entities=(_TO_KENYA,))
 
     response = resolve(
@@ -1417,7 +1419,7 @@ def _kenya_2026(**kwargs):
 def _on_the_second_pass(monkeypatch: pytest.MonkeyPatch, after) -> None:
     """Run `after(state)` once the second pass, the one reading under a named scope, has run
     its phases."""
-    run_phases = pipeline_module._run_phases
+    run_phases = pipeline_phases._run_phases
 
     async def running(state: ResolveState):
         result = await run_phases(state)
@@ -1502,7 +1504,7 @@ def test_an_iati_answer_dropping_the_purpose_leaves_the_crs_no_data_standing(
     2026" and finds no data. An IATI pass that ends definite on disbursements for every
     purpose, on the same measure values, leaves IATI's shape's purpose open, so it answers
     another question and the CRS's no data stands."""
-    run_phases = pipeline_module._run_phases
+    run_phases = pipeline_phases._run_phases
     second: list[RegionResult] = []
 
     async def dropping(state: ResolveState):
@@ -1559,7 +1561,7 @@ def test_only_a_binding_the_question_named_holds_the_crs_no_data(
     IATI's answer does not bind. Bound as the slot's sole option, the question named no
     purpose, so IATI's answer stands. Drafted by the reply as mentioned, the question named
     it, and the CRS's no data stands."""
-    run_phases = pipeline_module._run_phases
+    run_phases = pipeline_phases._run_phases
     purpose = SlotBindingDraft(
         axis="how",
         property_dcid="crsPurpose",
@@ -1578,7 +1580,7 @@ def test_only_a_binding_the_question_named_holds_the_crs_no_data(
 
     monkeypatch.setattr(pipeline_module, "_run_phases", binding_a_purpose)
 
-    with caplog.at_level(logging.INFO, logger=pipeline_module.__name__):
+    with caplog.at_level(logging.INFO, logger=pipeline_phases.__name__):
         response = _kenya_2026()
 
     (line,) = [m for m in caplog.messages if m.startswith("default_after_others ")]
@@ -1603,7 +1605,7 @@ def test_an_iati_answer_departing_from_the_question_leaves_the_crs_no_data_stand
     """An IATI answer to "disbursements to Kenya in 2026" that binds what the CRS bound but
     carries a departure answering another question, here `measure_not_applied`, gives way
     to the CRS's no data."""
-    run_phases = pipeline_module._run_phases
+    run_phases = pipeline_phases._run_phases
     fact = measure_not_applied(asked="tobacco use control", property_dcid="crsPurpose")
 
     async def departing(state: ResolveState):
@@ -1646,7 +1648,7 @@ def test_a_withdrawn_party_reading_leaves_the_crs_no_data_standing(
     graph._nodes[FCDO_PARTY] = {"label": "FCDO", "type": "GovernmentAgency"}
     llm = DefaultSeatLLM("disbursements", date=_IN_2026, entities=(_TO_KENYA,))
 
-    with caplog.at_level(logging.DEBUG, logger=pipeline_module.__name__):
+    with caplog.at_level(logging.DEBUG, logger=pipeline_phases.__name__):
         response = resolve("disbursements to Kenya in 2026", llm, graph)
 
     assert recalls == [None, None]
@@ -1674,7 +1676,7 @@ def test_a_party_reading_runs_the_parts_one_second_pass(monkeypatch: pytest.Monk
     fcdo = PartyWord(word="fcdo", measured_property="amount", axis="origin", party=FCDO_PARTY)
     monkeypatch.setattr(pipeline_module, "stated_party_words", lambda state: (fcdo,))
     recalls = _recalls(monkeypatch)
-    run_phases = pipeline_module._run_phases
+    run_phases = pipeline_phases._run_phases
     readings: list[bool] = []
 
     async def reading(state: ResolveState):
@@ -1710,7 +1712,7 @@ def test_a_second_pass_lost_read_degrades_the_part_only_when_its_answer_stands(
     the part shows the CRS's no data, which the read did not bear on."""
     _on_the_second_pass(monkeypatch, lambda _state: note_degraded_read("a second-pass read"))
     if not stands:
-        monkeypatch.setattr(pipeline_module, "elected_measure_values", _unknown_measure)
+        monkeypatch.setattr(pipeline_phases, "elected_measure_values", _unknown_measure)
     record = ResolveRecord()
 
     response = _kenya_2026(record=record)
@@ -2186,9 +2188,9 @@ def _scoped_to_the_crs_and_iati(monkeypatch: pytest.MonkeyPatch) -> None:
         state.scope = scope
         return await phase_rank_bind._phase_prune_and_rank(state)
 
-    phases = pipeline_module._PHASES
+    phases = pipeline_phases._PHASES
     monkeypatch.setattr(
-        pipeline_module,
+        pipeline_phases,
         "_PHASES",
         tuple(
             scoped if phase is phase_rank_bind._phase_prune_and_rank else phase for phase in phases

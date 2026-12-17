@@ -133,7 +133,7 @@ siblings a request may offer (`_start_alternate_walks`). Every walk is queued he
 is refused: admission waits for a walk still queued, so a busy pool delays a request's
 alternates and leaves none unevaluated. A walk still queued when its pass ends is
 cancelled, and a running one finishes with its result dropped
-(`pipeline._cancel_queued_reads`). No walk runs on the default executor or on the presence
+(`pipeline_phases._cancel_queued_reads`). No walk runs on the default executor or on the presence
 reads' pool (`_ALTERNATES_POOL`)."""
 
 

@@ -179,7 +179,7 @@ def _build_candidates_region(
     set reads each reading with its `asked` record, and a lone survivor's definite part states
     the survivor's `asked` record and warnings. In a set, the dataset notes a survivor states again are those of the datasets its
     reading is served from, under its spec_id, as a first-pass set states them
-    (`pipeline._stating_noted_words`), so a note reaches only the reading it is true of.
+    (`pipeline_phases._stating_noted_words`), so a note reaches only the reading it is true of.
     Candidates that rebuild
     to one spec_id keep the first, with its echo, as a first-pass set keeps one reading
     per spec_id. The part is `degraded` when any promote is, survivor or not: an answer built

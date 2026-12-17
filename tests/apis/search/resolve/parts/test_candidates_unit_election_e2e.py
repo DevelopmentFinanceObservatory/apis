@@ -36,7 +36,7 @@ from dfo_apis.search.resolve.election import phase_election as phase_election_mo
 from dfo_apis.search.resolve.facets import convertibility as convertibility_module
 from dfo_apis.search.resolve.facets.convertibility import UnitCoverage
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
-from dfo_apis.search.resolve.parts import pipeline as pipeline_module
+from dfo_apis.search.resolve.parts import pipeline
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.resubmit import ground as promote_ground_module
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
@@ -932,11 +932,11 @@ def test_a_rate_table_that_fails_to_load_leaves_a_carve_out_answer_as_it_was(mon
 
 def _pin_national_currency(monkeypatch, currency: str) -> None:
     """Hold every read of the part to Kenya's national currency `currency`, as a series code
-    pinning each place's own currency does (`pipeline._unit_hold`)."""
+    pinning each place's own currency does (`pipeline_phases._unit_hold`)."""
     hold = NationalCurrencyHold(
         codes={_KEN: frozenset({currency})}, stat_vars=frozenset({_SV_A, _SV_B})
     )
-    monkeypatch.setattr(pipeline_module, "_unit_hold", lambda _source_code: hold)
+    monkeypatch.setattr(pipeline, "_unit_hold", lambda _source_code: hold)
 
 
 @pytest.mark.parametrize(

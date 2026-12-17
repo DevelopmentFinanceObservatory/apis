@@ -103,7 +103,7 @@ from dfo_apis.search.resolve.election.source_choice import (
 )
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts.conjoin import combine_regions
-from dfo_apis.search.resolve.parts.pipeline import _with_pass_facts
+from dfo_apis.search.resolve.parts.pipeline_phases import _with_pass_facts
 from dfo_apis.search.resolve.records.envelope import now_ms
 from dfo_apis.search.resolve.records.events import (
     DoneEvent,
@@ -1263,7 +1263,7 @@ async def _elected_region(
     person count, person count after adolescent birth rate), or with a "-candidates" suffix
     offers two readings: person count and adolescent birth rate after "elected-replay",
     person count and household count otherwise. The result records whether the words name
-    a measure it rests on, as the pass's does (`pipeline._with_pass_facts`). On a text
+    a measure it rests on, as the pass's does (`pipeline_phases._with_pass_facts`). On a text
     naming more than sources (`sources_alone` unset) it records nothing."""
     if recall.startswith("elected-named"):
         menu, elected = (_ADOLESCENT_BIRTH_RATE,), _ADOLESCENT_BIRTH_RATE

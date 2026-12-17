@@ -109,7 +109,7 @@ def elected_measure_unnamed(state: ResolveState, result: RegionResult) -> bool:
     (`ResolveState.settled_measure_unnamed`), and no later rewrite of the shape draft
     changes that. A pass that refused before its election (`ResolveState.pre_election`
     unset) elected nothing. Read once, from the result the pass returns
-    (`pipeline._with_pass_facts`)."""
+    (`pipeline_phases._with_pass_facts`)."""
     words = state.sources_alone
     if words is None or state.pre_election is None:
         return False

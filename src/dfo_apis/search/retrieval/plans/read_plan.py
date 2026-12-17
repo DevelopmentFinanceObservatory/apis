@@ -980,7 +980,7 @@ def plan_role_read(
 
 
 # The binding for a national-currency read, which applies to subject-only reads
-# (`pipeline._phase_unit_hold_shape`, `facets.national_currency_unservable`).
+# (`pipeline_phases._phase_unit_hold_shape`, `facets.national_currency_unservable`).
 _HELD_NATIONAL_CURRENCY = NationalCurrency(role="observationAbout")
 
 

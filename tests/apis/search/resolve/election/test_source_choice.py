@@ -1517,7 +1517,7 @@ def test_an_exclusion_ranks_on_the_evidence_the_unscoped_question_reaches(
     assert scope is None or isinstance(scope, SourceScope)
     graph = _gdp_graph(nominal_publishers, scores=(0.9, 0.85))
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline_phases"):
         result = _resolve_gdp(graph, scope)
 
     assert [
@@ -1666,7 +1666,7 @@ def test_a_bind_declining_a_part_whose_scope_removed_shapes_refuses_naming_its_s
     )
     llm = _AskLLM()
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline_phases"):
         result = _resolve_flow(
             scope, {_family_member(_CRS): 0.66, _family_member(_DAC2A): 0.61}, llm, "aid"
         )

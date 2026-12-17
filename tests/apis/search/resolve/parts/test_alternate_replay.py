@@ -34,7 +34,7 @@ from dfo_apis.search.resolve.election import phase_election as phase_election_mo
 from dfo_apis.search.resolve.election.vetted_reply import SettledShape
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.grounding.state_records import CodeRule
-from dfo_apis.search.resolve.parts import pipeline as pipeline_module
+from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_apis.search.resolve.readings import value_labels as value_labels_module
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.runtime.degraded_reads import (
@@ -451,16 +451,16 @@ def test_a_stray_value_the_question_names_drops_an_alternate_whose_taxonomy_lack
     _hold_literacy_families(bind_catalogue)
     _held_whole(monkeypatch)
     placed: list[ResolveState] = []
-    facet_requests = pipeline_module._phase_facet_requests
+    facet_requests = place_bindings._phase_facet_requests
 
     async def recording(state: ResolveState):
         placed.append(state)
         return await facet_requests(state)
 
     monkeypatch.setattr(
-        pipeline_module,
+        pipeline_phases,
         "_PHASES",
-        tuple(recording if phase is facet_requests else phase for phase in pipeline_module._PHASES),
+        tuple(recording if phase is facet_requests else phase for phase in pipeline_phases._PHASES),
     )
 
     result = zero_observation.resolve_stray_gender(

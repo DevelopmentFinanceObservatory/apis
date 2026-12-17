@@ -905,7 +905,7 @@ class _ObservationEntities:
 class _JoinedPool:
     """Stands in for a pool a module builds at import (`_EXECUTORS`) and runs each job on that
     pool's threads. A job counts as running from the moment it is submitted, so the
-    cancellation at a pass's end (`pipeline._cancel_queued_reads`) never drops one still
+    cancellation at a pass's end (`pipeline_phases._cancel_queued_reads`) never drops one still
     queued, and `_join` waits for every job. The engine does not wait for the alternates'
     walks and reads an answer leaves untaken, so without the join their requests land in the
     log or not depending on the machine's load."""

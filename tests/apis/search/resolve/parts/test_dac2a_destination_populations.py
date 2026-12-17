@@ -64,9 +64,7 @@ from dfo_apis.search.resolve.facets import (
     scope_decision,
 )
 from dfo_apis.search.resolve.grounding.state import ResolveState
-from dfo_apis.search.resolve.parts import (
-    pipeline,
-)
+from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_apis.search.resolve.records.events import ObservationsEvent
 from dfo_apis.search.resolve.records.result import (
     RegionResult,
@@ -341,13 +339,13 @@ def ended_state(
     test's held rows (`_sdmx`): its shape, bindings and place, and the read that elected its
     reading."""
     captured: list[ResolveState] = []
-    preview = pipeline._with_composite_preview
+    preview = pipeline_phases._with_composite_preview
 
     async def capture(result: RegionResult, state: ResolveState) -> RegionResult:
         captured.append(state)
         return await preview(result, state)
 
-    monkeypatch.setattr(pipeline, "_with_composite_preview", capture)
+    monkeypatch.setattr(pipeline_phases, "_with_composite_preview", capture)
     offline_resolve(
         SCENARIOS[scenario](),
         graph=graph_with_parties(),

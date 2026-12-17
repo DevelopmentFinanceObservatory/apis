@@ -8,7 +8,6 @@ from collections.abc import Awaitable, Callable
 import pytest
 
 import dfo_apis.search.resolve.grounding.observations.dispatch as region_dispatch
-import dfo_apis.search.resolve.parts.pipeline as region_pipeline
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NOTHING_TO_PROBE
 from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.resolve.answer.candidates.resolution import resolve_candidates
@@ -21,6 +20,7 @@ from dfo_apis.search.resolve.grounding.observations.dispatch import (
     _observations_events,
 )
 from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
@@ -184,7 +184,7 @@ def resolve_candidates_in_pass(
     """Runs the lone-survivor bound-unit candidate fixture, set to stream its preview, and
     runs `body` on its state in place of the outcome stage (`phase_answer._phase_outcome`),
     whose first step is `resolve_candidates`, inside the live pass. The
-    pass cancels its queued member walks when it ends (`pipeline._cancel_queued_reads`), so
+    pass cancels its queued member walks when it ends (`pipeline_phases._cancel_queued_reads`), so
     `body` must await `resolve_candidates` before then."""
 
     async def _run_body_and_end(state: ResolveState) -> None:
@@ -193,9 +193,9 @@ def resolve_candidates_in_pass(
         raise _PassEnded
 
     patched_phases = tuple(
-        _run_body_and_end if phase is _phase_outcome else phase for phase in region_pipeline._PHASES
+        _run_body_and_end if phase is _phase_outcome else phase for phase in pipeline_phases._PHASES
     )
-    monkeypatch.setattr(region_pipeline, "_PHASES", patched_phases)
+    monkeypatch.setattr(pipeline_phases, "_PHASES", patched_phases)
     with pytest.raises(_PassEnded):
         run_candidate_unit(obs=LONE_SURVIVOR_MATCHED_UNIT_OBS, unit_text="US dollars")
 

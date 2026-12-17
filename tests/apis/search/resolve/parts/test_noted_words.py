@@ -1,6 +1,6 @@
 """A word a table notes (`DatasetDeclaration.noted_words`) is read on a part answering from
 that table, and the answer states the note as a ``slot_defaulted`` warning
-(`quantity_reads.dataset_noted_words`, `pipeline._stating_noted_words`).
+(`quantity_reads.dataset_noted_words`, `pipeline_phases._stating_noted_words`).
 
 The index and graph are those of `test_recall_reading_families`, with ONE's climate
 finance table noting "aid", "ODA" and "official development assistance", and the CRS the
@@ -61,7 +61,7 @@ from dfo_apis.search.resolve.answer.asked import (
     part_asked,
 )
 from dfo_apis.search.resolve.grounding.state import ResolveState
-from dfo_apis.search.resolve.parts import pipeline
+from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.parts.sources.wire import _reading_asked
 from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
@@ -928,8 +928,8 @@ def test_a_definite_answer_states_each_note_once_however_many_specs_serve_it(
     """A definite answer whose two specs are each served from a dataset noting "aid"
     states the note once, unscoped, as one part."""
     note = Warning(code=SLOT_DEFAULTED, severity="warn", message="Counts OOF as well as ODA.")
-    monkeypatch.setattr(pipeline, "question_noted_words", lambda _state: ("aid",))
-    monkeypatch.setattr(pipeline, "noted_warnings", lambda _spec, _words, spec_id: [note])
+    monkeypatch.setattr(pipeline_phases, "question_noted_words", lambda _state: ("aid",))
+    monkeypatch.setattr(pipeline_phases, "noted_warnings", lambda _spec, _words, spec_id: [note])
     region = role_bound_region(
         "country/KEN", origin_dcids=frozenset({"country/FRA"}), earliest_index=0
     )
@@ -938,7 +938,7 @@ def test_a_definite_answer_states_each_note_once_however_many_specs_serve_it(
     )
     region = dataclasses.replace(region, specs=(region.spec, other.spec))
 
-    stated = pipeline._stating_noted_words(region, cast("ResolveState", None))
+    stated = pipeline_phases._stating_noted_words(region, cast("ResolveState", None))
 
     assert stated.noted_warnings == (note,)
     assert [w for w in stated.warnings if w.code == SLOT_DEFAULTED] == [note]

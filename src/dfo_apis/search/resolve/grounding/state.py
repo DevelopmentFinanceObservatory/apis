@@ -409,7 +409,7 @@ class ResolveState:
     timing: dict[str, int]
     # The part's explicit and included scope entries, which binders read on their axis, and
     # the record of each axis they settle, from which the pass's definite answer states its
-    # scope choices (`pipeline._with_scope_choices`).
+    # scope choices (`pipeline_phases._with_scope_choices`).
     scope_selection: ScopeState = field(default_factory=ScopeState)
     # The provider reading the elected shape's read elected before it read
     # (`reading.elect_reading`), set beside `mat_result` by
@@ -449,7 +449,7 @@ class ResolveState:
     # Parsed unit identity, used only when `bound_unit_outcome` is set.
     unit_request: IdentityUnitRequest | None = None
     # The unit binding the part's publisher code pins (`source_code.pin_binding`), which the
-    # answer's identity includes and every read of the part preserves (`pipeline._unit_hold`),
+    # answer's identity includes and every read of the part preserves (`pipeline_phases._unit_hold`),
     # served unconverted (`place_bindings._bind_code_unit`). None when the code
     # pins none.
     code_unit: IdentityFacetBinding | None = None
@@ -773,7 +773,7 @@ class ResolveState:
     # qualifies.
     related_read: RelatedRead | None = None
     # Every related-measures read the pass started, including ones a later read replaced in
-    # `related_read`. The pass waits for them all before it returns (`pipeline._run_phases`).
+    # `related_read`. The pass waits for them all before it returns (`pipeline_phases._run_phases`).
     related_reads: list[RelatedRead] = field(default_factory=list)
     # Properties whose admitted qualifier matches bound the slot
     # (`qualifier_admission._force_qualifier_bindings`). `build_spec` marks their provenance.
@@ -919,7 +919,7 @@ class ResolveState:
     # The listing of Earth's countries started beside the elected shape's walk on a query
     # naming no place (`place_bindings._start_countries_listing`). The first
     # default-scope presence read takes it. `None` when none was started or once it is taken.
-    # One untaken when the pass ends is cancelled (`pipeline._cancel_queued_reads`).
+    # One untaken when the pass ends is cancelled (`pipeline_phases._cancel_queued_reads`).
     countries_listing: asyncio.Future[ConsultedPresence] | None = None
     # Every listing of Earth's countries this pass and its forks started, so each is
     # started once a pass (`CountriesListings`).
@@ -934,7 +934,7 @@ class ResolveState:
     # derived bindings (`alternate_plans._start_alternate_walks`, `_walk_key`). A
     # walk from a superseded plan stays here until the pass ends. A walk still queued when
     # its pass ends is cancelled, and a running one finishes with its result dropped
-    # (`pipeline._cancel_queued_reads`).
+    # (`pipeline_phases._cancel_queued_reads`).
     alternate_walks: dict[tuple[object, ...], Future[_Alternate | None]] = field(
         default_factory=dict
     )
@@ -966,7 +966,7 @@ class ResolveState:
     alternates_presence_failure: AlternateUnevaluatedReason | None = None
     # The alternates that passed the admission guards and were left unevaluated by that
     # failure, by capped-shape index, each with its reason. The result of the pass states
-    # them (`pipeline._stating_unevaluated`).
+    # them (`pipeline_phases._stating_unevaluated`).
     unevaluated_alternates: dict[int, AlternateUnevaluatedReason] = field(default_factory=dict)
     # Each default-scope taker's served and covered statistical variables (`taker_stat_vars`), elected off
     # the event loop once per shape, bindings and role keys
@@ -1462,7 +1462,7 @@ class ResolveState:
         )
 
     def emptied_by_unit_pin(self, candidate: _Candidate | None = None) -> bool:
-        """Whether the publisher code's unit pin (`pipeline._unit_hold`) left every place the
+        """Whether the publisher code's unit pin (`pipeline_phases._unit_hold`) left every place the
         part reads, or `candidate` reads, without the facets present for the code's statistical variables there
         (`dfo_data_tools.indexes.binding.catalogue.unit_emptied_record`). False for a part reading no place or
         under no pin."""

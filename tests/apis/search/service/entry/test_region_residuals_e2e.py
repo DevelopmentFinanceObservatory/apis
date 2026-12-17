@@ -40,7 +40,7 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.resolve.election import phase_election, vetted_reply
 from dfo_apis.search.resolve.facets import scope_decision
 from dfo_apis.search.resolve.grounding.state import ResolveState
-from dfo_apis.search.resolve.parts import pipeline as pipeline_module
+from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
 from dfo_apis.search.service.entry import dataset_resubmit
 from dfo_data_tools.indexes.code_index.model.scope_conventions import REGION_READINGS
@@ -216,11 +216,11 @@ def test_settling_the_elected_shape_leaves_the_region_record_to_the_install(
         return phase_election._install(state, settled)
 
     monkeypatch.setattr(
-        pipeline_module,
+        pipeline_phases,
         "_PHASES",
         tuple(
             settle if phase is phase_election._phase_settle else phase
-            for phase in pipeline_module._PHASES
+            for phase in pipeline_phases._PHASES
         ),
     )
 

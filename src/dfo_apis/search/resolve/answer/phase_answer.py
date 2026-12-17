@@ -270,7 +270,7 @@ async def _ground_elected_answer(state: ResolveState) -> RegionResult | None:
     # Coverage, the headline and the preview's read plan take the same filter once, before
     # any election (`filter_answer`): per-`StatVar` unit elections for a unit request, else the
     # literal unit filter, else the twin cluster's currency. A `series` code's pin has the
-    # reads to its unit (`pipeline._unit_hold`), and a national-currency pin refuses a plan
+    # reads to its unit (`pipeline_phases._unit_hold`), and a national-currency pin refuses a plan
     # it cannot serve place by place (`phase_shared.code_unit_unservable`).
     if state.unit_request is not None:
         _admission = FacetAdmission(
@@ -681,7 +681,7 @@ async def _finalize_definite_result(
     A Spec minted as a composite (`MintedComposite`) launches none of its table's slot
     options, place options or preview, which would stream under the composite's spec_id. It
     includes the closure that reads the composite's preview per component
-    (`composite_answer.CompositeRelaunch`), which `pipeline._with_composite_preview`
+    (`composite_answer.CompositeRelaunch`), which `pipeline_phases._with_composite_preview`
     launches. Its `whole_total_available` warnings are read over the identity its rows were
     read for and the populations its roles were read within
     (`state_records.whole_totals_as_read`)."""
@@ -743,7 +743,7 @@ async def _finalize_definite_result(
     # Create the deferred SSE task only after the Spec has an ID for correlation.
     observations_task: asyncio.Task[_ObsProbeResult] | None = None
     observations_relaunch: Callable[[str], asyncio.Task[_ObsProbeResult]] | None = None
-    # A composite's preview reads each component (`pipeline._with_composite_preview`).
+    # A composite's preview reads each component (`pipeline_phases._with_composite_preview`).
     if minted is not None:
         observations_relaunch = CompositeRelaunch(
             spec=spec, reads=component_reads(state), served=minted.mint.served

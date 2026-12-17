@@ -283,7 +283,7 @@ def test_birth_rate_ethiopia_answers_the_crude_birth_rate_beside_the_fertility_r
     capita with medicalStatus unbound and nominates the fertility rate. Our pass answers, so
     the UN's total fertility rate never reaches a menu."""
     llm = _RecordedBirthRateLLM()
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline_phases"):
         result = _resolve(
             _birth_rate_graph(un_score=0.73), query="birth rate", entities=["Ethiopia"], llm=llm
         )

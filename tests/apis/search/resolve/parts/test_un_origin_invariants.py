@@ -558,7 +558,7 @@ def test_a_question_only_refused_variables_answer_serves_none_of_them(
         {_BASE_SDG: 0.95, _SUPERSEDED_TOPIC: 0.9}, {_EXCLUDED: 0.95, SDG: 0.8}, data=_REFUSED
     )
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline_phases"):
         result = resolve(graph, llm=llm)
 
     assert (result.status, result.specs) == ("no_data", ())

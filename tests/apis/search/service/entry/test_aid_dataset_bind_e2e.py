@@ -70,6 +70,7 @@ from dfo_apis.search.resolve.election.rank_bind.phase import _phase_prune_and_ra
 from dfo_apis.search.resolve.grounding.observations.dispatch import PreviewReader
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts import pipeline as pipeline_module
+from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_apis.search.resolve.places.decisions import PartyReadingWithdrawn
 from dfo_apis.search.runtime import degraded_reads as degraded_reads_module
 from dfo_apis.search.runtime.clients.llm_clients import AnyAgreement, FixedAgreement
@@ -1023,7 +1024,7 @@ def test_a_party_reading_that_fails_or_refuses_leaves_the_base_reply(
         query = "multilateral ODA to Kenya"
         return _reply(resolve_scripted(query, ScriptedLLM("multilateral ODA"), graph=graph))
 
-    with caplog.at_level(logging.WARNING, logger=pipeline_module.__name__):
+    with caplog.at_level(logging.WARNING, logger=pipeline_phases.__name__):
         reply = resolve()
     assert noted == noted_as
     errors = [record for record in caplog.records if record.levelno >= logging.ERROR]
@@ -1086,8 +1087,8 @@ def test_a_party_reading_dropped_after_its_answer_marks_the_reply_degraded(
     consulted decided its withdrawal and holds for this request only too. A reading withdrawn
     before it answers, or answering unsupported, hands on no scope it consulted."""
     _party_coverage(monkeypatch, from_the_party=False)
-    stating = pipeline_module._stating_unevaluated
-    run_phases = pipeline_module._run_phases
+    stating = pipeline_phases._stating_unevaluated
+    run_phases = pipeline_phases._run_phases
 
     def leaving_an_alternate(result, state):
         if not state.party_words_off and first_reading == "lost":
@@ -1106,7 +1107,7 @@ def test_a_party_reading_dropped_after_its_answer_marks_the_reply_degraded(
             return dataclasses.replace(await run_phases(state), status="unsupported")
         return await run_phases(state)
 
-    monkeypatch.setattr(pipeline_module, "_stating_unevaluated", leaving_an_alternate)
+    monkeypatch.setattr(pipeline_phases, "_stating_unevaluated", leaving_an_alternate)
     monkeypatch.setattr(pipeline_module, "_run_phases", withdrawing)
     variable = "multilateral ODA"
 
@@ -1788,7 +1789,7 @@ def _answers(response: ResolveResponse) -> list[tuple[str | None, str, bool]]:
     ]
 
 
-_PHASES = pipeline_module._PHASES
+_PHASES = pipeline_phases._PHASES
 
 
 def name_dataset(monkeypatch: pytest.MonkeyPatch, provenance: str) -> None:
@@ -1800,7 +1801,7 @@ def name_dataset(monkeypatch: pytest.MonkeyPatch, provenance: str) -> None:
         return await _phase_prune_and_rank(state)
 
     monkeypatch.setattr(
-        pipeline_module,
+        pipeline_phases,
         "_PHASES",
         tuple(named if phase is _phase_prune_and_rank else phase for phase in _PHASES),
     )
@@ -2909,7 +2910,7 @@ def _menus(monkeypatch: pytest.MonkeyPatch) -> list[list[tuple[str, ...]]]:
         return result
 
     monkeypatch.setattr(
-        pipeline_module,
+        pipeline_phases,
         "_PHASES",
         tuple(recorded if phase is _phase_prune_and_rank else phase for phase in _PHASES),
     )

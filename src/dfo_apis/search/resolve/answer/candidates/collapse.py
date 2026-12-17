@@ -651,7 +651,7 @@ async def _assemble_definite(
     # read elected (`candidate_grounding._candidate_answer`), so a Spec minted as a composite
     # reads its preview per component and none of the table's. The survivor is judged by
     # that reading once (`closing.finished_scope`), before its related read, options or
-    # preview launch, and the result includes the decision for `pipeline._with_scope_choices`.
+    # preview launch, and the result includes the decision for `pipeline_phases._with_scope_choices`.
     # A survivor no scope states answers no_data in its place, describing it, with what it
     # raised dropped and the elected shape's related read cancelled.
     _decision = await finished_scope(
@@ -751,7 +751,7 @@ async def _assemble_definite(
     # keeps it reachable if cancellation follows.
     _obs_task: asyncio.Task[_ObsProbeResult] | None = None
     _obs_relaunch: Callable[[str], asyncio.Task[_ObsProbeResult]] | None = None
-    # A composite's preview reads each component (`pipeline._with_composite_preview`).
+    # A composite's preview reads each component (`pipeline_phases._with_composite_preview`).
     if _minted is not None:
         _obs_relaunch = CompositeRelaunch(
             spec=_survivor_spec, reads=component_reads(state), served=_minted.mint.served

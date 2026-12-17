@@ -30,7 +30,7 @@ from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
 )
 from dfo_apis.search.resolve.election.requirements import judge, settle_answer
 from dfo_apis.search.resolve.grounding.state import ResolveState
-from dfo_apis.search.resolve.parts.pipeline import _admitted_phrases
+from dfo_apis.search.resolve.parts.pipeline_phases import _admitted_phrases
 from dfo_apis.search.resolve.readings.qualifier_readings import match_query_readings
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient

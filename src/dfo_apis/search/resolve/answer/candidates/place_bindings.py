@@ -419,7 +419,7 @@ def _start_countries_listing(state: ResolveState, plan: _AdmissionPlan) -> None:
     presence read waits for it (`state.alternates_listing`). Either way the listing does not add any
     further step. A listing no read takes, because the walk made the shape role-bearing
     and no alternate needs it, is cancelled when the pass ends
-    (`pipeline._cancel_queued_reads`): still queued, it never runs, and running, it
+    (`pipeline_phases._cancel_queued_reads`): still queued, it never runs, and running, it
     finishes with its outcome discarded.
 
     A listing the pass or a fork of it already started (`state.countries_listings`) is
@@ -1080,7 +1080,7 @@ def _national_currency_of_each(currency: str | None, places: Sequence[str]) -> b
 def _bind_code_unit(state: ResolveState, pin: UnitPin) -> None:
     """Bind the part's unit facet to its `series` code's pin, served unconverted
     (`source_code.pin_binding`). Every read of the part already has the pin's facets
-    (`pipeline._unit_hold`)."""
+    (`pipeline_phases._unit_hold`)."""
     state.code_unit = pin_binding(pin)
 
 

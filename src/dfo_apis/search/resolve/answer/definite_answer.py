@@ -246,7 +246,7 @@ def _answer_unit_filter(
 ) -> dict[str, FacetAxisFilter] | None:
     """The literal unit filter, else the answer's twin cluster currency
     (`held_cluster_filter`) when the request binds no unit and its `series` code pins none.
-    A code's pin narrowed the reads instead (`pipeline._unit_hold`)."""
+    A code's pin narrowed the reads instead (`pipeline_phases._unit_hold`)."""
     if (
         state.unit_facet_filter is not None
         or state.unit_request is not None
@@ -541,7 +541,7 @@ async def _preview_unless_composite(
 ) -> tuple[SpecObservations, Warning | None] | None:
     """The answer's preview (`_fetch_definite_observations`), read once its scope is
     decided. It is None for an answer whose scope compiles a composite, whose preview reads
-    each component (`pipeline._with_composite_preview`)."""
+    each component (`pipeline_phases._with_composite_preview`)."""
     decision = (await scope).decision
     if decision is None or decision.composite:
         return None

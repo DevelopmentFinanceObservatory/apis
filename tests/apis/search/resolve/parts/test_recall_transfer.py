@@ -365,7 +365,7 @@ def test_with_the_un_origin_off_nothing_is_replaced_and_no_un_pass_runs(
     bind_catalogue(_catalogue(un_system_enabled=False))
     llm = ElectFirstLLM()
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline_phases"):
         result = resolve(_graph(un=((SDG, 0.9), (_WHO, 0.8)), data=(SDG, _WHO, _BASE)), llm=llm)
 
     assert (result.status, result.specs) == ("no_data", ())

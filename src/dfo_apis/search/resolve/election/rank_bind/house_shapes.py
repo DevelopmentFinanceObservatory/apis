@@ -602,7 +602,7 @@ def exclusion_records(state: ResolveState, excluding: SourceScope) -> tuple[Reso
     publishers out, so the UN pass does not run. It is the one place that sets the mark,
     and three refusals name their sources through here: the exclusion did not leave any reading that
     seats, the model declined what it left (`_declined_terminal`), or the scoped read found
-    the elected data excluded (`pipeline._excluded_from_the_place`). A refusal of the
+    the elected data excluded (`pipeline_phases._excluded_from_the_place`). A refusal of the
     election for codes or rows the part's tables lack settles nothing, though it may name
     an excluded dataset (`phase_election._unserved_sources`)."""
     state.scope_settled = True

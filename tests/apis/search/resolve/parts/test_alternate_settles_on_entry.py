@@ -9,11 +9,13 @@ from typing import Any, cast
 
 import pytest
 
+from dfo_apis.search.resolve.answer import phase_answer
 from dfo_apis.search.resolve.answer.candidates import alternate_plans
 from dfo_apis.search.resolve.election import phase_election
+from dfo_apis.search.resolve.election.rank_bind import phase as rank_bind_phase
 from dfo_apis.search.resolve.election.vetted_reply import SettledShape
 from dfo_apis.search.resolve.grounding.state import ResolveState
-from dfo_apis.search.resolve.parts import pipeline as pipeline_module
+from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_apis.search.resolve.places.place_assignment import PlacedRoles
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from tests.apis.search.service.entry import test_region_residuals_e2e as residuals
@@ -89,7 +91,7 @@ def test_an_alternate_settles_alike_before_the_install_and_after_the_read(
         before.update(_fresh_settles(state))
         return install(state, settled)
 
-    bind, outcome = pipeline_module._phase_bind, pipeline_module._phase_outcome
+    bind, outcome = rank_bind_phase._phase_bind, phase_answer._phase_outcome
 
     async def bind_leaving_no_region_record(state: ResolveState) -> Any:
         result = await bind(state)
@@ -103,9 +105,9 @@ def test_an_alternate_settles_alike_before_the_install_and_after_the_read(
     wrapped = {bind: bind_leaving_no_region_record, outcome: recording_outcome}
     monkeypatch.setattr(phase_election, "_install", recording_install)
     monkeypatch.setattr(
-        pipeline_module,
+        pipeline_phases,
         "_PHASES",
-        tuple(wrapped.get(phase, phase) for phase in pipeline_module._PHASES),
+        tuple(wrapped.get(phase, phase) for phase in pipeline_phases._PHASES),
     )
 
     offline_resolve(

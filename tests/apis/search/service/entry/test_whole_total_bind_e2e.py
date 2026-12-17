@@ -89,7 +89,7 @@ from dfo_apis.search.resolve.election import (
 from dfo_apis.search.resolve.facets import trailing as trailing_module
 from dfo_apis.search.resolve.grounding.resubmit_request import resubmit_named_groups
 from dfo_apis.search.resolve.grounding.state import ResolveState
-from dfo_apis.search.resolve.parts import pipeline as pipeline_module
+from dfo_apis.search.resolve.parts import pipeline_phases
 from dfo_apis.search.resolve.places import (
     place_assignment,
     place_roles,
@@ -1406,11 +1406,11 @@ def test_settling_the_elected_shape_writes_nothing_to_the_state(
         return phase_election._install(state, settled)
 
     monkeypatch.setattr(
-        pipeline_module,
+        pipeline_phases,
         "_PHASES",
         tuple(
             settle if phase is phase_election._phase_settle else phase
-            for phase in pipeline_module._PHASES
+            for phase in pipeline_phases._PHASES
         ),
     )
 

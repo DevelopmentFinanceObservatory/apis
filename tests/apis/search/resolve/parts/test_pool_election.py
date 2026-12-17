@@ -35,7 +35,7 @@ from dfo_apis.search.resolve.election import phase_intake
 from dfo_apis.search.resolve.election.rank_bind.house_shapes import _dataset_candidates
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions, UnLeg, UnPool
-from dfo_apis.search.resolve.parts import pipeline
+from dfo_apis.search.resolve.parts import pipeline, pipeline_phases
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.records.events import (
     Event,
@@ -343,7 +343,7 @@ def test_our_pass_answers_and_the_un_pool_reaches_no_menu(
     search_settings(un_on_first_menu=on_first_menu)
     llm = ElectLLM(_UN, nominate=(_UN,))
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline_phases"):
         result = resolve(_graph(data=(OURS, _UN), cls=cls), llm=llm)
 
     assert (result.status, elected_stat_vars(result)) == ("definite", [OURS])
@@ -364,7 +364,7 @@ def test_a_merged_menu_seats_our_pool_first(caplog, search_settings) -> None:
     llm = ElectLLM(OURS)
     graph = _graph(ours=((OURS, 0.68),), un=((_UN_GDP_PER_CAPITA, 0.85),), data=(OURS,))
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline_phases"):
         result = resolve(graph, llm=llm)
 
     assert _origins(_menu(llm)) == [
@@ -443,7 +443,7 @@ def test_a_part_ours_leaves_without_data_is_answered_by_the_un_pass(caplog) -> N
     async def collect(event: Event) -> None:
         events.append(event)
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline_phases"):
         result = resolve(_graph(), llm=llm, emit=collect)
 
     assert (result.status, elected_stat_vars(result)) == ("definite", [_UN])
@@ -466,7 +466,7 @@ def test_a_part_ours_leaves_without_data_is_answered_by_the_un_pass(caplog) -> N
 def test_a_un_pass_that_also_ends_no_data_keeps_our_refusal(caplog) -> None:
     llm = ElectLLM()
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline_phases"):
         result = resolve(_graph(data=()), llm=llm)
 
     assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
@@ -569,7 +569,7 @@ def test_an_entity_terminal_runs_no_un_pass(caplog, search_settings, entities, r
     search_settings(max_child_places=1)
     llm = ElectLLM()
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline_phases"):
         result = resolve(_graph(), entities=entities, llm=llm)
 
     assert (result.status, result.no_data_reason) == ("no_data", reason)
@@ -604,7 +604,7 @@ def test_a_scope_allowing_no_un_provenance_never_starts_the_un_leg(
     llm = ElectLLM()
     named = SourceScope(allowed=frozenset({"dc/base/WDI"}), named=True)
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline_phases"):
         result = asyncio.run(asyncio.wait_for(_resolving(graph, llm=llm, source_scope=named), 5))
 
     assert leg.waiters == 0
@@ -746,7 +746,7 @@ def test_a_weak_shape_waits_for_the_un_leg_and_an_answer_warns_on_a_miss(
     )
     started = time.monotonic()
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline_phases"):
         result = asyncio.run(asyncio.wait_for(_resolving(graph, llm=llm), 5))
 
     took = time.monotonic() - started
@@ -921,7 +921,7 @@ def test_the_un_legs_derivation_stays_out_of_our_shape_timing(monkeypatch, searc
 
 def _failing_un_pass(monkeypatch, error: Exception) -> None:
     """Our pass runs; the UN pass raises `error`."""
-    run_phases = pipeline._run_phases
+    run_phases = pipeline_phases._run_phases
 
     async def run(state: ResolveState) -> RegionResult:
         if state.pool == "un_system":
@@ -943,7 +943,7 @@ def test_a_failed_un_pass_keeps_our_refusal(monkeypatch, caplog, error, warned) 
     with its traceback and warns nothing."""
     _failing_un_pass(monkeypatch, error)
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline_phases"):
         result = resolve(_graph())
 
     assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
@@ -969,9 +969,9 @@ def test_a_un_pass_refusing_the_request_propagates(monkeypatch, error) -> None:
 
 def test_a_deadline_spent_before_the_un_pass_keeps_our_refusal_with_a_warning(caplog) -> None:
     llm = ElectLLM()
-    deadline = time.monotonic() + pipeline._UN_PASS_RESERVE_S - 0.5
+    deadline = time.monotonic() + pipeline_phases._UN_PASS_RESERVE_S - 0.5
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline_phases"):
         result = resolve(_graph(), llm=llm, deadline=deadline)
 
     assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
@@ -1212,7 +1212,7 @@ def test_a_doubted_answer_of_ours_gives_way_to_an_undoubted_un_answer(
     ours_result = _gap_result(ours, usage=1)
     un_result = _gap_result(un, alternate=cast(Spec, object()), usage=2)
 
-    with caplog.at_level(logging.INFO, logger=pipeline.__name__):
+    with caplog.at_level(logging.INFO, logger=pipeline_phases.__name__):
         chosen, ran = _fill(
             ours_result,
             un_result,
@@ -1305,7 +1305,7 @@ def test_a_un_refusal_before_election_leaves_ours_matching_none(caplog) -> None:
     nodes = {**NODES, _UN: sv_node(_UN, population_type=_UN, meas_prop="count")}
     graph = _graph(ours=(), un=((_UN, 0.7),), data=(_UN,), nodes=nodes)
 
-    with caplog.at_level(logging.INFO, logger=pipeline.__name__):
+    with caplog.at_level(logging.INFO, logger=pipeline_phases.__name__):
         result = resolve(graph, llm=ElectLLM(ask_without=True))
 
     assert "un_pass=ran:no_data/denominator_not_available " in _gap_fill_line(caplog)
@@ -1351,7 +1351,7 @@ def test_a_doubted_answer_on_a_merged_menu_runs_the_un_pass_over_its_unseated_sh
     `no_data` part runs the UN pass over the whole pool either way."""
     ours = _gap_result("definite")
 
-    with caplog.at_level(logging.INFO, logger=pipeline.__name__):
+    with caplog.at_level(logging.INFO, logger=pipeline_phases.__name__):
         chosen, ran = _fill(
             ours, _gap_result("definite"), ours_doubted=True, merged=True, seated=seated
         )
@@ -1450,7 +1450,7 @@ def test_current_health_expenditure_share_of_gdp_elects_who_on_the_un_pass(caplo
         matches=(_HEALTH,),
     )
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.search.resolve.parts.pipeline_phases"):
         result = resolve(_health_graph(), query=_HEALTH_QUERY, llm=llm, qualifiers=(sidecar,))
 
     ours, un = llm.prompts
