@@ -29,7 +29,6 @@ from pydantic import BaseModel, Field
 from dfo_apis.search.reading.matches.qualifier_match import label_runs
 from dfo_apis.search.reading.matches.source_scan import (
     english_source_name,
-    item_refs,
     written_as_source,
 )
 from dfo_apis.search.reading.matches.stated_scope import part_scope_intakes, scope_phrase_spans
@@ -89,11 +88,6 @@ class SourceRequest(BaseModel):
 
 class ExclusionRead(BaseModel):
     exclusions: list[Exclusion] = Field(description="Empty when nothing is left out.")
-    requests: list[SourceRequest] = Field(
-        default_factory=list,
-        description="Each stretch outside the exclusions that names a source or an "
-        "organisation. Empty when the question names none.",
-    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,59 +140,11 @@ class LeftOut:
 @dataclass(frozen=True, slots=True)
 class QueryReading:
     """The words every reader after the door's read takes: `text`, the query with each
-    admitted stretch blanked, the query itself when no stretch is blanked. `outside` counts
-    the items the read placed outside their phrase, which make the read unfit to store."""
+    admitted stretch blanked, the query itself when no stretch is blanked, and `left_out`,
+    the stretches it admitted."""
 
     text: str
     left_out: tuple[LeftOut, ...] = ()
-    outside: int = 0
-    requests: tuple[SourceRequest, ...] = ()
-    requested: frozenset[tuple[str, str, tuple[tuple[frozenset[str], str, bool], ...]]] = (
-        frozenset()
-    )
-
-    def compiled(self) -> tuple[object, ...]:
-        """What the answer reads from this reading: the blanked text and, for each stretch,
-        its quoted and judged words, its blanks, the words it leaves out casefolded less
-        function words, which judge nothing (`state.exclusion_requirements`), and the
-        references, mention words less the English words around a source's name
-        (`source_scan.english_source_name`, casefolded as the scope compares them), kind,
-        parties and, for an organisation, publisher flag of the sources it leaves out, in the
-        order the source scope reads and caps them (`_excluded_sources`), which the source
-        scope and the door's warnings read. Two readings that compile alike answer alike,
-        whatever English names their reads gave one source. The requests compile as
-        `requested`: each phrase and `edition` casefolded with its items' references, kinds and
-        publisher flags (`source_scan.item_refs`), an item's casefolded English name in place
-        of its references when the reading had no source dictionary."""
-        return (
-            self.text,
-            self.requested,
-            frozenset(
-                (
-                    stretch.phrase,
-                    stretch.shown,
-                    stretch.at,
-                    frozenset(
-                        token.text.casefold()
-                        for thing in stretch.things
-                        for token in word_tokens(thing)
-                    )
-                    - FUNCTION_WORDS,
-                    tuple(
-                        (
-                            source.refs,
-                            normalise_source_text(english_source_name(source.text)),
-                            source.organisation,
-                            source.organisation and source.publisher,
-                            source.parties,
-                        )
-                        for source in stretch.sources
-                    ),
-                    stretch.sources_alone,
-                )
-                for stretch in self.left_out
-            ),
-        )
 
 
 def _normalised(query: str) -> tuple[str, list[int], list[int]] | None:
@@ -417,7 +363,7 @@ class _Located:
     @property
     def counts(self) -> bool:
         """Whether the item counts towards what its phrase's stretch leaves out: all but an
-        item written only outside the phrase that the read calls other, which extraction
+        item written only outside the phrase that the read calls other, which the reading
         reads, so it is disclosed independently."""
         return not (self.outside and self.item.kind == "other")
 
@@ -559,33 +505,8 @@ def _resolved(
 def admit_exclusions(
     query: str, read: ExclusionRead, *, sources: SourceDictionary | None = None
 ) -> QueryReading:
-    """`query` read under `read`: its exclusions admitted and blanked (`_admit`), and its
-    source requests (`ExclusionRead.requests`) included as the read gave them, which the source
-    scan locates in the blanked text (`source_scan.find_source_hits`)."""
-    reading = _admit(query, read, sources=sources)
-    if not read.requests:
-        return reading
-    return replace(
-        reading,
-        requests=tuple(read.requests),
-        requested=frozenset(
-            (
-                request.phrase.casefold(),
-                request.edition.casefold(),
-                tuple(
-                    (
-                        item_refs(sources, item.span, item.text)
-                        if sources is not None
-                        else frozenset({item.text.casefold()}),
-                        item.kind,
-                        item.publisher,
-                    )
-                    for item in request.items
-                ),
-            )
-            for request in read.requests
-        ),
-    )
+    """`query` read under `read`: its exclusions admitted and blanked (`_admit`)."""
+    return _admit(query, read, sources=sources)
 
 
 def _admit(
@@ -629,9 +550,8 @@ def _admit(
     phrase's blank and the door's warnings read: "excluding data" read as leaving out "CRS"
     in "ODA excluding data from the CRS for Kenya" blanks `"ODA ; from the CRS for Kenya"` and
     leaves the CRS out. An item the read calls other that the query writes only outside the
-    phrase cannot be left out, since extraction reads its words, so it is a stretch made from those
-    words, unblanked and disclosed. `QueryReading.outside` counts the items written only
-    outside their phrase. A stretch the query does not write as read, even so normalised,
+    phrase cannot be left out, since the reading reads its words, so it is a stretch made from
+    those words, unblanked and disclosed. A stretch the query does not write as read, even so normalised,
     splits the same way and is kept unblanked with no `at` and no source, so the answer
     discloses it. A query with no stretch blanked comes back as it was written.
     """
@@ -649,7 +569,6 @@ def _admit(
     # range (`None` for one left unblanked), so each occurrence has its items.
     things: dict[tuple[str, tuple[int, int] | None], list[str]] = {}
     held: dict[tuple[str, tuple[int, int] | None], list[_Located]] = {}
-    outside = 0
     for exclusion, occurrences in _occurrences(read, normal, base.fold):
         phrase = base.fold(exclusion.phrase) if exclusion is not None else ""
         if exclusion is None:
@@ -667,13 +586,9 @@ def _admit(
         else:
             readings = [(None, [_unplaced(item, normal, base.fold) for item in exclusion.items])]
         items = exclusion.items if exclusion is not None else []
-        # An item outside its phrase at every occurrence counts once.
-        outside += sum(
-            all(located[index].outside for _, located in readings) for index in range(len(items))
-        )
         for index in range(len(items)):
             if not any(located[index].counts for _, located in readings):
-                # Counted at no occurrence, and extraction reads its words, so it cannot be
+                # Counted at no occurrence, and the reading reads its words, so it cannot be
                 # left out: disclosed alone.
                 words = readings[0][1][index].words
                 record = (words.casefold(), None)
@@ -735,7 +650,6 @@ def _admit(
                 LeftOut(quoted[key], words, (), shown[key], named, alone)
                 for key, words, named, alone in stretches
             ),
-            outside=outside,
         )
 
     starts, ends, source = base.starts, base.ends, base.source
@@ -771,13 +685,12 @@ def _admit(
             LeftOut(quoted[key], words, blanks_of(spans), shown[key], named, alone)
             for (key, words, named, alone), spans in stretches.items()
         ),
-        outside=outside,
     )
 
 
 def _places_kept(read: ExclusionRead, fold: Callable[[str], str]) -> ExclusionRead:
     """`read` with each phrase ended before the places it names after what it leaves out
-    (`_place_tail`), so the blank never hides a place extraction reads as a party: "excluding
+    (`_place_tail`), so the blank never hides a place the reading reads as a party: "excluding
     standard grants from France", read as leaving out "standard grants from France", is the
     stretch "excluding standard grants" and France stays in the query. A place an item names
     alone is what that item leaves out and stays in its phrase: "excluding France", "except to

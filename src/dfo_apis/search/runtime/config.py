@@ -197,8 +197,8 @@ class SearchSettings(BaseSettings):
     # below 100.
     jev_traffic_pct: int = 100
 
-    # Share of quantity reads and bind calls, 0 to 1, `binder="shadow"` also sends to Jev
-    # to compare with Gemini's answer.
+    # Share of bind calls, 0 to 1, `binder="shadow"` also sends to Jev to compare with
+    # Gemini's answer.
     jev_shadow_sample: float = 0.0
 
     # Share of those shadowed calls, 0 to 1, that ask Gemini a second time in place of Jev,

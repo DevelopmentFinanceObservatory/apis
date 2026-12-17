@@ -1,6 +1,6 @@
 """Identify the sources named in a raw-text request and attach them to its measures.
 
-The read (`exclusion_admission.ExclusionRead.requests`) gives each stretch of the query that names
+A source request (`exclusion_admission.SourceRequest`) gives each stretch of the query that names
 a source or an organisation outside its exclusions: the stretch verbatim and its items,
 each with the query's words, its English name, its kind and whether the wording names it as
 the publisher of the numbers. It reads the query in any language, so the scan has no
@@ -19,7 +19,7 @@ only what the item's words or English name name ("CRS" for "the CRS"). Otherwise
 English name, read whole, names it at the item's words ("Creditor Reporting System" for
 "SNPC" in "données du SNPC").
 
-The extraction's entities and measures and the code index then place each hit:
+The reading's entities and measures and the code index then place each hit:
 
 - A hit can keep its words if each overlapping entity occurrence lies inside the hit or
   contains it while staying inside the request phrase. The entity "Kenya" in
@@ -123,7 +123,7 @@ class SourceHit:
     the stretch's blank. `contested` marks an included organisation the entity pack names
     that the read does not mark as the publisher, which may be a party instead, whether or
     not an entity of the same words covers it. `phrase` is the characters of the request
-    phrase an included source came from (`ExclusionRead.requests`). `edition` marks the
+    phrase an included source came from (`SourceRequest.phrase`). `edition` marks the
     requested release, vintage or year within that phrase (`SourceRequest.edition`,
     `_edition_span`), or is `None` for the source as a whole."""
 
@@ -317,7 +317,7 @@ def _edition_span(
     found in order in `phrase`. For example, "latest vintage" matches "latest
     WEO vintage" in "the latest WEO vintage". Return `None` for the source as a whole.
     If the release words cannot be found in order, use the whole phrase so qualifiers
-    inside it stay unapplied (`source_phrases`)."""
+    inside it stay unapplied."""
     wanted = _folded(edition)
     if not wanted:
         return None
@@ -363,7 +363,7 @@ def _item_keys(
     as the publisher and the query writes its words as a source name can be written
     (`written_as_source`), so the read's "who" names no WHO. An organisation the read does
     not mark, whose words match no source key ("UNFPA" in "IATI spending by UNFPA"), stays
-    the extraction's entity."""
+    the reading's entity."""
     whole = _whole_refs(dictionary, query[at[0] : at[1]], item.text) | item_refs(
         dictionary, "", item.text
     )
@@ -412,7 +412,7 @@ def find_source_hits(
     requests: Sequence[SourceRequest] = (),
 ) -> list[SourceHit]:
     """The sources the read's `requests` name in `query`, in query order, read against the
-    extraction's entities (`entity_spans`, the query's words for each), its `measures` and
+    reading's entities (`entity_spans`, the query's words for each), its `measures` and
     the code labels `index` reads in it, each with the measures it qualifies, as the module
     describes. Each asks for its source. A hit that would be contested and whose words,
     normalised (`normalise_source_text`), are among `parties` is read as a party and is no
@@ -979,17 +979,17 @@ def sources_alone(
     """The sources `query` names when it names them and nothing else, else `None`.
 
     `query` is read with no measure (`find_source_hits` with `measures=()`), and the
-    extraction must ask for nothing beyond the request phrases (`SourceHit.phrase`) of the
+    reading must ask for nothing beyond the request phrases (`SourceHit.phrase`) of the
     hits that name a reference (`hit_references`), which the read gives as the words that
     only say where the numbers come from: no date or operation (`dated_or_operated`), and no
     entity (`entity_spans`), dropped qualifier (`dropped_qualifiers`) or measure
     (`measures`) whose words the text writes outside every request phrase. A dropped
-    qualifier the text does not write, which the extraction copies verbatim, asks for more
+    qualifier the text does not write, which the reading copies verbatim, asks for more
     too; an entity named in words the text does not write, or a measure, as "population"
     read from "Kenya census", does not. A place outside the phrases
     fails, since a listing answers no place: "CRS for Kenya" asks for data at Kenya. A place
     inside one is a word of the source's name: "Kenya" in "Kenya census". Ignore words absent
-    from the extraction's fields: "show me the Kenya census" lists. A text with a
+    from the reading's fields: "show me the Kenya census" lists. A text with a
     stretch it leaves out (`left_out`) names none. "Kenya census" and "World Bank data" name
     a source alone; "Kenya census households", "Kenya census 2019", "Kenya census by
     county" and "World Bank data excluding IDA" ask for more. Each part's
@@ -1045,8 +1045,8 @@ def _table_words(
     WHO's Adolescent Birth Rate table, while a publisher's name names no measure, whether
     it is a publishing Source ("World Bank") or a provenance named for its organisation
     ("UNHCR"). A part covers each hit its measure's words overlap in `query`, and each other
-    hit `_attach` gives it: every part where `query` writes no measure, as where an
-    extraction writes "Kenya census" as "population"."""
+    hit `_attach` gives it: every part where `query` writes no measure, as where a
+    reading writes "Kenya census" as "population"."""
     words = _words(query)
     measure_words = [_folded(measure) for measure in measures]
     occurrences = [_occurrences(measure, words) for measure in measures]

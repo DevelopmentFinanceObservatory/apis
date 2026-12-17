@@ -419,13 +419,9 @@ def test_a_failed_denominator_read_fails_a_request_naming_a_form(monkeypatch):
         )
 
 
-@pytest.mark.parametrize(
-    ("denominator", "stated_form"),
-    [("none of these", "rate"), ("none of these", None), (None, "rate")],
-    ids=["none-of-these-and-a-stated-form", "none-of-these", "stated-form"],
-)
+@pytest.mark.parametrize("stated_form", ["rate", None], ids=["stated-form", "base-only"])
 def test_a_failed_denominator_read_fails_a_request_the_model_reads_a_quantity_in(
-    denominator, stated_form, monkeypatch
+    stated_form, monkeypatch
 ):
     """ "debt to national income" names no form a phrase reads, so a failed read of the GNI
     denominator leaves the quantity read listing only "none of these". A stated form or a denominator
@@ -433,7 +429,6 @@ def test_a_failed_denominator_read_fails_a_request_the_model_reads_a_quantity_in
     where a `denominator_not_available` refusal would blame the series."""
     llm = _ReadingLLM(
         "External debt (% of GNI)",
-        denominator=denominator,
         base_words="national income",
         stated_form=stated_form,
     )
@@ -508,7 +503,6 @@ _DEBT_NODES = {
 _DEBT_MENU = [_DEBT_LEVEL, _DEBT_GNI, _DEBT_UN, _MILITARY_GDP]
 _CREDITOR_MENU = [*_DEBT_MENU, _SERVICE_PRIVATE, _SERVICE_OFFICIAL]
 _GDP_LINKED_MENU = [*_DEBT_MENU, _SERVICE_GDP_LINKED]
-_NONE_OF_THESE = "none of these"
 _OBS = {"earliestDate": "2020", "latestDate": "2022", "obsCount": 3}
 
 
@@ -516,28 +510,23 @@ _SHARE_OF_GNI = "External debt (% of GNI)"
 
 
 class _ReadingLLM(_MenuLLM):
-    """Elects the shape labelled `elect`, nominates the shapes labelled `also`, and states
-    the quantity naming the denominator `denominator` (a label, or "none of these") on the
-    phrase's words `base_words`, with `stated_form` as the form it states and `unplaced` as the
-    phrases it places nowhere. With no `elect` it asks, naming the NOT ELECTABLE entry
+    """Elects the shape labelled `elect`, nominates the shapes labelled `also`, and posts
+    the quantity with `stated_form` as its form and the phrase's words `base_words` as its
+    base, with `unplaced` as the phrases it places nowhere. With no `elect` it asks, naming the NOT ELECTABLE entry
     labelled `nearest` as nearest, or none."""
 
     def __init__(
         self,
         elect: str | None,
         *,
-        denominator: str | int | None = None,
         base_words: str | None = None,
         stated_form: str | None = None,
         also: tuple[str, ...] = (),
         unplaced: tuple[str, ...] = (),
         nearest: str | None = None,
     ) -> None:
-        """`denominator` names a denominator by label, or, as an int, the offset past the
-        "none of these" index (`1` is the first index outside the list)."""
         super().__init__()
         self.elect = elect
-        self.denominator = denominator
         self.base_words = base_words
         self.stated_form = stated_form
         self.also = also
@@ -578,16 +567,6 @@ class _ReadingLLM(_MenuLLM):
             unplaced=list(self.unplaced),
         )
         return output, None
-
-    def _denominator_index(self, denominators: Sequence[GraphRef]) -> int | None:
-        labels = [ref.label for ref in denominators]
-        if self.denominator is None:
-            return None
-        if isinstance(self.denominator, int):
-            return len(labels) + self.denominator
-        if self.denominator == _NONE_OF_THESE:
-            return len(labels)
-        return labels.index(self.denominator)
 
 
 def _resolve_debt(
@@ -707,7 +686,6 @@ def test_a_matching_denominator_answers(monkeypatch):
         "debt as a share of national income",
         _ReadingLLM(
             "External debt (% of GNI)",
-            denominator="Gross national income",
             base_words="national income",
         ),
         monkeypatch,
@@ -735,7 +713,7 @@ def test_a_denominator_index_outside_the_list_refuses_only_when_grounded(
     words the phrase lacks, the phrase names no base and the share of GNI answers."""
     result = _resolve_debt(
         "debt as a share of national income",
-        _ReadingLLM("External debt (% of GNI)", denominator=1, base_words=base_words),
+        _ReadingLLM("External debt (% of GNI)", base_words=base_words),
         monkeypatch,
     )
     assert (result.status, result.no_data_reason) == (status, reason)
@@ -757,9 +735,7 @@ def test_a_base_inside_a_hyphenated_ratio_grounds(query, base_words, monkeypatch
     does for "debt to GDP ratio"."""
     result = _resolve_debt(
         query,
-        _ReadingLLM(
-            "External debt (% of GNI)", denominator="Gross domestic product", base_words=base_words
-        ),
+        _ReadingLLM("External debt (% of GNI)", base_words=base_words),
         monkeypatch,
     )
     assert (result.status, result.no_data_reason) == ("no_data", "denominator_not_available")
@@ -810,7 +786,7 @@ def test_a_quote_of_form_words_alone_names_no_base(
     "total government spending" leaves "total spending" beside the value "Government"."""
     result = _resolve_debt(
         query,
-        _ReadingLLM(elect, denominator="Gross domestic product", base_words=base_words),
+        _ReadingLLM(elect, base_words=base_words),
         monkeypatch,
         menu=menu,
     )
@@ -830,9 +806,7 @@ def test_a_mismatched_denominator_refuses_with_both_denominators(monkeypatch):
     }
     result = _resolve_debt(
         "debt to GDP ratio",
-        _ReadingLLM(
-            "External debt (% of GNI)", denominator="Gross domestic product", base_words="GDP"
-        ),
+        _ReadingLLM("External debt (% of GNI)", base_words="GDP"),
         monkeypatch,
         obs=obs,
     )
@@ -928,7 +902,6 @@ def test_ghana_debt_to_gdp_flags_the_share_of_gni_with_the_debt_stock_nearest(mo
     }
     llm = _ReadingLLM(
         "Outstanding external debt (% of GNI)",
-        denominator="Nominal gross domestic product",
         base_words="GDP",
     )
     result, _, _ = _resolve(
@@ -999,7 +972,6 @@ def test_none_of_these_leaves_a_shape_with_a_denominator_arc_unverified(
         "debt to exports ratio",
         _ReadingLLM(
             elect,
-            denominator=_NONE_OF_THESE,
             base_words=base_words,
             also=also,
             nearest="External debt (current US$)",
@@ -1035,7 +1007,7 @@ def test_a_provisional_per_capita_series_names_people_as_its_base(monkeypatch):
     }
     result = _resolve_debt(
         "debt to exports ratio",
-        _ReadingLLM("External debt per capita", denominator=_NONE_OF_THESE, base_words="exports"),
+        _ReadingLLM("External debt per capita", base_words="exports"),
         monkeypatch,
         menu=[*_DEBT_MENU, _DEBT_PER_CAPITA],
         obs={f"{_DEBT_PER_CAPITA}|country/GHA": [_OBS]},
@@ -1047,23 +1019,20 @@ def test_a_provisional_per_capita_series_names_people_as_its_base(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("denominator", "nodes"),
+    "nodes",
     [
-        ("Gross domestic product", _DEBT_NODES),
-        (_NONE_OF_THESE, _DEBT_NODES),
-        (_GDP, {**_DEBT_NODES, _GDP: _unnamed_sv_node(_GDP, "EconomicActivity", "amount")}),
+        _DEBT_NODES,
+        {**_DEBT_NODES, _GDP: _unnamed_sv_node(_GDP, "EconomicActivity", "amount")},
     ],
-    ids=["listed", "none-of-these", "listed-unnamed"],
+    ids=["listed", "listed-unnamed"],
 )
-def test_a_series_stating_its_base_only_in_its_name_answers_unverified(
-    denominator, nodes, monkeypatch
-):
+def test_a_series_stating_its_base_only_in_its_name_answers_unverified(nodes, monkeypatch):
     """The warning quotes the question's own words for the base, "GDP", whichever entry the
     read named, and so never the dcid a denominator the graph gives no name is listed
     under."""
     result = _resolve_debt(
         "debt to GDP ratio",
-        _ReadingLLM("External debt to GDP ratio", denominator=denominator, base_words="GDP"),
+        _ReadingLLM("External debt to GDP ratio", base_words="GDP"),
         monkeypatch,
         nodes=nodes,
     )
@@ -1081,7 +1050,6 @@ def test_a_form_only_the_part_posts_refuses_the_level_before_bind(monkeypatch):
     llm = _ReadingLLM(
         None,
         nearest="External debt (current US$)",
-        denominator="Gross domestic product",
         base_words="GDP",
         stated_form="rate",
     )
@@ -1154,7 +1122,6 @@ def test_an_alternate_dividing_by_another_base_is_not_offered(monkeypatch):
         "debt to GDP ratio",
         _ReadingLLM(
             "External debt (% of GDP)",
-            denominator="Gross domestic product",
             base_words="GDP",
             also=("External debt (% of GNI)",),
         ),
@@ -1179,7 +1146,6 @@ def test_an_elected_share_answers_nothing_when_the_alternate_that_serves_holds_n
         "debt to GDP ratio",
         _ReadingLLM(
             "External debt (% of GNI)",
-            denominator="Gross domestic product",
             base_words="GDP",
             also=("External debt (% of GDP)",),
         ),
@@ -1198,9 +1164,7 @@ def test_an_unverified_series_without_data_raises_no_unverified_warning(monkeypa
     serves nothing, so the no-data answer carries no `denominator_unverified`."""
     result = _resolve_debt(
         "debt to GDP ratio",
-        _ReadingLLM(
-            "External debt to GDP ratio", denominator="Gross domestic product", base_words="GDP"
-        ),
+        _ReadingLLM("External debt to GDP ratio", base_words="GDP"),
         monkeypatch,
         without_data=frozenset({_DEBT_UN}),
     )
@@ -1258,7 +1222,6 @@ def test_the_quantity_read_reads_no_word_a_place_owns(base_words, stated_form, r
     llm = _ReadingLLM(
         "External debt (current US$)" if reason == "qualifier_not_bound" else None,
         nearest="External debt (current US$)",
-        denominator=None if base_words is None else _NONE_OF_THESE,
         base_words=base_words,
         stated_form=stated_form,
     )
