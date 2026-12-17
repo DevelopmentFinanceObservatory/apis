@@ -6006,7 +6006,7 @@
           "Presentation"
         ],
         "summary": "Post Share Snapshot",
-        "description": "Turn a live share into a snapshot under the same URLs. Each slot keeps the frame it serves now, pinned. Needs the share's write token in x-dfo-write-token. A snapshot answers as it is. No route turns a snapshot live. Each new pinned copy spends one unit of the caller's daily pin allowance and of the shared pin budgets.",
+        "description": "Turn a live share into a snapshot under the same URLs. Each slot keeps the frame it serves now, pinned. Needs the share's write token in x-dfo-write-token. A snapshot answers as it is. No route turns a snapshot live. A live share of a v2 answer refuses share_not_convertible. Each new pinned copy spends one unit of the caller's daily pin allowance and of the shared pin budgets.",
         "operationId": "presentation_post_share_snapshot",
         "parameters": [
           {
