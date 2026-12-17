@@ -117,7 +117,7 @@ def import_search_query(document: Mapping[str, Any], *, sources: Collection[str]
     unbound stays unbound."""
     rules = enabled_rules()
     query = project_v1(dict(document, identity_version=identity.IDENTITY_VERSION), rules)
-    families = rules.mint_families(query)
+    families = rules.mint_families(query, sources=sources)
     if families:
         family = select_family(query, families, allow_composite=True, sources=frozenset(sources))
         import_v1_slots(query, family)

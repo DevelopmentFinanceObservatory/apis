@@ -266,21 +266,31 @@ class IdentityRules:
     working: Taxonomy
     aliases: Mapping[str, str]
 
-    def mint_families(self, document: Mapping[str, Any]) -> tuple[Family, ...]:
-        """Keep cutover elections, including ambiguous ones, for every known source."""
+    def mint_families(
+        self, document: Mapping[str, Any], *, sources: Collection[str] = ()
+    ) -> tuple[Family, ...]:
+        """Keep cutover elections, including ambiguous ones, for every known source.
+
+        `sources` are the datasets an engine read the variables of `document` from, where
+        the caller knows them. A document binding no provenance whose `sources` no cutover
+        family publishes reads a source unknown at cutover, as one binding it does."""
         shape = document["shape"]
         frozen = self.baseline.families_for(shape)
-        refs = provenance_refs(document)
-        if frozen and (
-            not refs
-            or any(
+        if refs := provenance_refs(document):
+            known = any(
                 refs <= family.composite_sources
                 or all(family.members.get(ref, ref) in family.datasets for ref in refs)
                 for family in frozen
             )
-        ):
+        else:
+            known = not sources or any(
+                family.members.get(ref, ref) in family.datasets
+                for family in frozen
+                for ref in sources
+            )
+        if frozen and known:
             return frozen
-        # A new tuple or an explicit source unknown at cutover has no prior placement.
+        # A new tuple or a source unknown at cutover has no prior placement.
         return self.working.families_for(shape)
 
     def __post_init__(self) -> None:
