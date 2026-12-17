@@ -193,7 +193,7 @@ A migration after `1019` gets its approval in a release of its own on `v2`, one 
 
 The preflight refuses a floor rollback once any v2 version has a `hold` row or a `kept_at`. A released hold keeps its row, so the refusal stands once any hold was written. Expiry deletes a definition's released hold rows with its versions, so the check sees the holds and kept copies that still exist. A held or kept version is one a consumer may cite. The floor serves the `/v2` routes that open it, so this refusal is stricter than the floor needs: it limits a floor rollback to a store no consumer has cited. A consumer's first v2 write, `admin migrate-pins` and `admin backfill-cited-frames` without `--dry-run` each pass this point. Past it the v2 switches go off on the current image instead.
 
-dfo-ai stores conversation references in its own database, which no check here reads. The floor serves the `/v2` version routes, so a conversation that cites a native v2 version opens on the floor too.
+dfo-ai stores conversation references in its own database, which no check here reads. The floor serves the `/v2` version routes, but it has no route 4 (`POST /v2/search/resolve`) or route 7 (`GET /v2/datasets/{id}/options`), and it packages no identity taxonomy, so it cannot start with identity version 2 on (`DFO_V2_IDENTITY`) and serves no route 5. A conversation that cites a route 4 answer, or a definition minted through route 5 under identity version 2, calls routes the floor does not serve. Check dfo-ai's v2 settings history before a floor rollback.
 
 #### Preflight
 
@@ -221,6 +221,7 @@ A rollback dispatch on v2 waits for no CI on the tip and fails when the `v2` tip
 
 #### Drill
 
+1. Check dfo-ai's v2 settings history in the environment. A conversation held while its v2 switch was on may cite a route 4 answer or an identity version 2 definition, which the floor does not serve.
 1. Freeze pushes to `v2` with a ruleset that blocks updates to the branch, so no push deploys over the rollback while it runs.
 1. Turn the v2 switches off, so no route writes a version or a job. `recover` still restarts failed file jobs, inserts missing ones and writes purge rows, whatever the switches say.
 1. Let every queued or running v2 job end, with the `recover` schedule still running: `recover` settles the jobs whose lease lapsed.
