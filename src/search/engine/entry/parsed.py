@@ -145,6 +145,7 @@ from search.engine.entry.parsed_fields import (
     with_currency_qualifier,
     with_excluded_sources,
     with_posted_quantities,
+    with_price_basis,
     without_excluded,
     without_unmatched_sources,
 )
@@ -586,6 +587,7 @@ def interpret_parts(
     if read_by_parser:
         for i, part in enumerate(parts):
             parts[i], unmatched_sources[i] = without_unmatched_sources(part)
+            parts[i] = with_price_basis(parts[i])
     index, measure_index = get_index(), get_measure_index()
     qualifier_readings = [
         read_qualifiers(p, query=query, index=index, measure_index=measure_index) for p in parts

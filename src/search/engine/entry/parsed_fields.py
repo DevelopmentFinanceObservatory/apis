@@ -171,6 +171,20 @@ def unit_text(unit: ParsedUnit) -> UnitReading:
     )
 
 
+def with_price_basis(part: ParsedPart) -> ParsedPart:
+    """`part`, a reader's, with a unit stating constant prices alone read as the price
+    basis "real" names on the raw-text door: no unit, so no conversion to the tables' base
+    year (`base_year.declared_base_year`), and "real" in the measure, where the bind reads
+    it as the RealValue measure qualifier. A unit naming a currency or a base year, and a
+    client's post, keep their unit request."""
+    unit = part.unit
+    if unit is None or (unit.prices, unit.currency, unit.base_year) != ("constant", None, None):
+        return part
+    words = part.variable_text.casefold().split()
+    text = part.variable_text if "real" in words else f"real {part.variable_text}"
+    return part.model_copy(update={"unit": None, "variable_text": text})
+
+
 def measure_text(variable_text: str, unit_words: Sequence[str]) -> str:
     """`variable_text` followed by the `unit_words` its unit reads as measure words
     (`UnitReading.measure_words`)."""

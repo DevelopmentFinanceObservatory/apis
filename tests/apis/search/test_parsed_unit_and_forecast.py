@@ -340,3 +340,26 @@ def test_only_a_clients_dateless_part_warns_its_window_defaulted(parser_query, w
     )
     codes = {warning.code for warning in reading.warnings[0]}
     assert ("time_window_defaulted" in codes) is warned
+
+
+@pytest.mark.parametrize(
+    ("parser_query", "measure", "unit"),
+    [
+        (None, "GDP", "constant prices"),
+        ("GDP in constant prices", "real GDP", None),
+        ("real GDP", "real GDP", None),
+    ],
+    ids=["client", "reader", "reader-real-in-measure"],
+)
+def test_constant_prices_alone_are_a_readers_price_basis(parser_query, measure, unit) -> None:
+    """A reader's unit stating constant prices alone reads as the price basis "real" names,
+    with no unit to complete to the tables' base year. A client's post keeps its unit
+    request, which completes to that year."""
+    posted = ParsedPart(
+        variable_text="real GDP" if parser_query == "real GDP" else "GDP",
+        unit=ParsedUnit(prices="constant"),
+    )
+    reading = interpret_parts(
+        [posted], pointer_prefixes=["/input/parts/0"], parser_query=parser_query
+    )
+    assert (reading.variable_texts, reading.unit_texts) == ([measure], [unit])
