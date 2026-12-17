@@ -4,10 +4,12 @@ moves the slot to each new head version of its dataset.
 A slot keeps its version through a `hold` row whose holder is the slot
 (`share_holds.slot_holder`). The rule every writer keeps: the version a slot's check names
 always has a live `hold` row from that slot. A keep is acknowledged before the check names the
-version, and the `hold` row on the old version ends after the check has left it. Every writer of
-a slot's `hold` rows or check takes the slot's lock (`share_holds.lock_slot`) in a dataset store
-transaction it keeps open across its steps, and runs each other statement in a separate
-transaction. No transaction spans the two stores.
+version, and the `hold` row on the old version ends after the check has left it. After any
+settle the slot holds exactly the version its check names, or none. Every writer of a slot's
+`hold` rows or check takes the slot's lock (`share_holds.lock_slot`) in a dataset store
+transaction it keeps open across its steps. Each write of a slot's check or served frame runs
+inside a dataset store transaction fenced by `unservable`, which stays open across the
+Presentation commit, so no takedown commits between the fence's read and the write.
 
 `switch_slot` moves one slot to `target`, for the pass:
 
@@ -16,20 +18,28 @@ transaction. No transaction spans the two stores.
    no write.
 2. Under the slot's lock it reads the dataset's `latest_version` and stops when it is not
    `target`. It reads the card and check again and starts over once when either changed.
-3. A failed draw writes the check `stale` on the frame it had, due at once, logs the refusal
-   code, and stops. The old `hold` row stays and `target` gets none.
+3. A failed draw writes the check `stale` on the frame it had, due at once, in a transaction
+   fenced by `unservable`, logs the refusal code, and stops. When the fence refuses that frame,
+   withdrawn or no longer held, it writes nothing. The old `hold` row stays and `target` gets
+   none.
 4. It keeps `target` for the slot (`keeping.keep`, with no spend: the card's component pin paid
    for the card's frame, and the pass has no caller to bill), and reads the card's stored
    revision.
-5. A dataset store transaction locks the dataset row `FOR SHARE` and reads `latest_version`
-   again. When the head has moved off `target` the transaction ends, the slot's `hold` row on
-   `target` ends and the switch stops. Otherwise, inside that transaction, one Presentation
-   transaction locks the share row, requires the share live and the slot to show the card
-   read, writes the check `current` on `target` while it is on the frame read, and records the
-   frame in `served_frame` (`ShareStore.switch_slot_check`). The row lock conflicts with the
-   one `v2_versions.observe_head` takes, so a head move commits before this read, which sees
-   it, or after the Presentation write, and then inserts a pass whose batch reads the slot's
-   `hold` row on `target`: no slot is written `current` on a superseded head. When the
+5. A dataset store transaction, the fence, takes the retention lock shared
+   (`v2_versions.lock_retention`) and locks `target`'s row `FOR SHARE` (`unservable`), then
+   locks the dataset row `FOR SHARE` (`_fence_head`), and reads again that `target` has a row and no withdrawal, that
+   the slot has a live `hold` row on it, and that it is the dataset's `latest_version`. A
+   `target` withdrawn, gone or no longer held ends the transaction and the slot's `hold` row
+   on `target`, and the switch fails. A head moved off `target` does the same, and the switch
+   stops as moved.
+   Otherwise, inside that transaction, one Presentation transaction locks the share row,
+   requires the share live and the slot to show the card read, writes the check `current` on
+   `target` while it is on the frame read, and records the frame in `served_frame`
+   (`ShareStore.switch_slot_check`). Takedown takes the retention lock exclusive and the
+   dataset row lock conflicts with the one `v2_versions.observe_head` takes, so a withdrawal
+   or a head move commits before the fence, which reads it, or after the Presentation write.
+   A head move then inserts a pass whose batch reads the slot's `hold` row on `target`, so no
+   slot is written `current` on a superseded head or on a withdrawn version. When the
    Presentation transaction writes nothing, the slot's `hold` row on `target` ends unless the
    check names `target`, and the switch starts over once.
 6. It ends the slot's `hold` rows on every other version.
@@ -41,8 +51,10 @@ runs at the first read once the setting is off.
 the share and for `reconcile-slot-holds`. The slot's version is its check's frame, else its
 card's frame, and none for a share taken down or a snapshot, an empty slot, a note and a v1
 frame, and none for every slot while the setting is off. It keeps that version and ends the
-slot's other `hold` rows. When the version is the dataset's head and the slot has no check it
-writes one `current`. When it is not the head it inserts a pass job to the head
+slot's other `hold` rows. A keep that is refused ends them too, so the slot then holds that
+version, when it held it already, or none. When the version is the dataset's head and the slot has no check it
+writes one `current`, inside a dataset store transaction fenced by `unservable`, so a takedown
+commits before the fence, which then writes no check, or after the check. When it is not the head it inserts a pass job to the head
 (`jobs.insert_pass_job`) that visits the slot's `hold` row again, and returns it for the caller
 to dispatch.
 
@@ -69,7 +81,7 @@ from __future__ import annotations
 import contextvars
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import Executor, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as DrawTimeout
 from dataclasses import dataclass, field
@@ -148,6 +160,7 @@ __all__ = [
     "settle_locked_slot",
     "settle_slot",
     "switch_slot",
+    "unservable",
 ]
 
 logger = logging.getLogger(__name__)
@@ -323,6 +336,28 @@ def _draw_failure(card: ShareCard, target: FrameRef, deps: PassDeps) -> Exceptio
     return None
 
 
+def unservable(tx: Transaction, held: Mapping[str, str]) -> set[str]:
+    """The holders of `held`, a version id by slot holder id, that may not commit their slot on
+    their version, read in `tx`, which keeps what it locks until it ends. It takes the retention
+    lock shared (`v2_versions.lock_retention`), then the versions' rows `FOR SHARE` in id order.
+    A version with no row or with a withdrawal, or on which its holder has no live `hold` row,
+    is not servable. Takedown takes the retention lock exclusive, so no withdrawal commits
+    while `tx` is open, and a slot committed in it never lands on a withdrawn version."""
+    v2_versions.lock_retention(tx)
+    versions = sorted(set(held.values()))
+    present = set(v2_versions.lock_input_versions(tx, versions))
+    withdrawn = {withdrawal.version_id for withdrawal in v2_versions.withdrawals_of(tx, versions)}
+    refused: set[str] = set()
+    for holder_id, version_id in held.items():
+        if (
+            version_id not in present
+            or version_id in withdrawn
+            or not any(hold.version_id == version_id for hold in holder_holds(tx, holder_id))
+        ):
+            refused.add(holder_id)
+    return refused
+
+
 def _fence_head(tx: Transaction, *, dataset_id: str, version_id: str) -> bool:
     """Whether `version_id` is the head of `dataset_id`, read with the dataset row locked
     `FOR SHARE` until `tx` ends. The lock conflicts with the `FOR NO KEY UPDATE` lock
@@ -366,15 +401,28 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
                 return Switch.CURRENT
             now = deps.slots.now()
             if failure is not None:
-                share_store.set_slot_check(
-                    share_id=share_id,
-                    slot=slot,
-                    card=read.card,
-                    check=SlotCheck(
-                        frame=read.on, freshness="stale", checked_at=now, next_check_at=now
-                    ),
-                    read=read.check.frame if read.check is not None else None,
-                )
+                with store.transaction() as fence_tx:
+                    if unservable(fence_tx, {holder.id: read.on.content_version}):
+                        logger.warning(
+                            "Share %s slot %s: %s was withdrawn or is no longer held; its "
+                            "stale check is not written",
+                            share_id,
+                            slot,
+                            read.on,
+                        )
+                    else:
+                        share_store.set_slot_check(
+                            share_id=share_id,
+                            slot=slot,
+                            card=read.card,
+                            check=SlotCheck(
+                                frame=read.on,
+                                freshness="stale",
+                                checked_at=now,
+                                next_check_at=now,
+                            ),
+                            read=read.check.frame if read.check is not None else None,
+                        )
                 logger.warning(
                     "Share %s slot %s cannot draw %s on %s; it stays on %s",
                     share_id,
@@ -405,7 +453,12 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
             )
             switched: bool | None = None
             with store.transaction() as fence_tx:
-                if _fence_head(fence_tx, dataset_id=read.frame.spec_id, version_id=target):
+                refused: Switch | None = None
+                if unservable(fence_tx, {holder.id: target}):
+                    refused = Switch.FAILED
+                elif not _fence_head(fence_tx, dataset_id=read.frame.spec_id, version_id=target):
+                    refused = Switch.MOVED
+                else:
                     switched = share_store.switch_slot_check(
                         share_id=share_id,
                         slot=slot,
@@ -419,9 +472,19 @@ def switch_slot(share_id: str, slot: int, target: str, deps: PassDeps) -> Switch
                         ),
                         rendering=record.frame_rendering,
                     )
-            if switched is None:
+            if refused is not None:
                 keeping.release(store, version_id=target, holder=holder)
-                return Switch.MOVED
+                if refused is Switch.FAILED:
+                    logger.warning(
+                        "Share %s slot %s cannot commit %s, withdrawn or no longer held; it "
+                        "stays on %s",
+                        share_id,
+                        slot,
+                        target_frame,
+                        read.on,
+                    )
+                return refused
+            assert switched is not None
             if switched:
                 _end_other_holds(holder, kept=target, deps=deps.slots)
                 return Switch.SWITCHED
@@ -487,15 +550,18 @@ def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
         keeping.keep(store, deps.keeping.copies, version_id=version, holder=holder)
     except _KEEP_REFUSALS:
         logger.warning(
-            "Share %s slot %s cannot keep %s; its holds stay",
+            "Share %s slot %s cannot keep %s; it keeps no other version",
             share_id,
             slot,
             version,
             exc_info=True,
         )
+        _end_other_holds(holder, kept=version, deps=deps)
         return None
     _end_other_holds(holder, kept=version, deps=deps)
     with store.transaction() as tx:
+        # The fence: a takedown commits before this read or after the check below.
+        refused = bool(unservable(tx, {holder.id: version}))
         dataset = v2_versions.get_dataset(tx, read.frame.spec_id)
         if dataset is None or dataset.latest_version is None:
             return None
@@ -507,7 +573,16 @@ def settle_locked_slot(share_id: str, slot: int, deps: SlotDeps) -> Job | None:
                 version_id=dataset.latest_version,
                 rewind_to=kept - 1,
             )
-    if read.check is None:
+        if read.check is not None:
+            return None
+        if refused:
+            logger.warning(
+                "Share %s slot %s: %s was withdrawn or is no longer held; no check is written",
+                share_id,
+                slot,
+                version,
+            )
+            return None
         now = deps.now()
         deps.share_store.set_slot_check(
             share_id=share_id,
