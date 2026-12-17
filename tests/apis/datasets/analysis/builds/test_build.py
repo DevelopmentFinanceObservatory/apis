@@ -5,7 +5,6 @@ continuations a derived build reads from the versions under its inputs
 from __future__ import annotations
 
 from dataclasses import replace
-from types import SimpleNamespace
 
 import pyarrow.compute as pc
 import pytest
@@ -21,6 +20,7 @@ from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
 from dfo_apis.datasets.analysis.runner.computing import compute_analysis
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
+from dfo_apis.stores.database.v2_versions import Lineage
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from tests.apis.datasets._frame_chunks import frame_of_rows
 from tests.apis.datasets.analysis.builds.test_tree import _Frames
@@ -109,9 +109,15 @@ def test_the_facts_state_every_resolved_period_with_the_growth_starts(resolved):
 
 def test_the_continuations_come_from_every_base_version_under_the_inputs():
     versions = {
-        "cv_base": SimpleNamespace(manifest={"trace": _TRACE}, inputs={}),
-        "cv_plain": SimpleNamespace(manifest={"trace": {}}, inputs={}),
-        "cv_derived": SimpleNamespace(manifest=None, inputs={"x": "cv_plain", "y": "cv_base"}),
+        "cv_base": Lineage("cv_base", has_manifest=True, trace=_TRACE, inputs={}),
+        "cv_plain": Lineage("cv_plain", has_manifest=True, trace={}, inputs={}),
+        "cv_bare": Lineage("cv_bare", has_manifest=True, trace=None, inputs={"z": "cv_base"}),
+        "cv_derived": Lineage(
+            "cv_derived",
+            has_manifest=False,
+            trace=None,
+            inputs={"x": "cv_plain", "y": "cv_base", "w": "cv_bare"},
+        ),
     }
 
     reads: list[list[str]] = []
@@ -124,7 +130,7 @@ def test_the_continuations_come_from_every_base_version_under_the_inputs():
 
     assert found == (_ESTIMATED,)
     # One read per depth, each ancestor once.
-    assert reads == [["cv_base", "cv_derived", "cv_gone"], ["cv_plain"]]
+    assert reads == [["cv_base", "cv_derived", "cv_gone"], ["cv_bare", "cv_plain"]]
 
 
 _RECORDED = {

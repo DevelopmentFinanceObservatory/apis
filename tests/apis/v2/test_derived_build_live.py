@@ -131,6 +131,16 @@ def test_a_derived_build_builds_its_input_first_and_publishes_with_its_inputs(ri
         "SELECT inputs, resolved_periods FROM datasets.v2_version WHERE id = %s", facts["id"]
     )
     assert inputs == {"aid": input_cv}
+    # A derived row names its inputs and stores no manifest; a base row names none and stores
+    # one, which prices a sum of it by its recorded groups (`StoredVersions.fold_groups`).
+    assert sorted(
+        _sql(
+            "SELECT inputs = '{}'::jsonb, manifest IS NULL FROM datasets.v2_version "
+            "WHERE id IN (%s, %s)",
+            facts["id"],
+            input_cv,
+        )
+    ) == [(False, True), (True, False)]
     assert facts["id"] == derived_version_id(
         dataset_id=derived,
         rows_sha256=facts["rows_sha256"],

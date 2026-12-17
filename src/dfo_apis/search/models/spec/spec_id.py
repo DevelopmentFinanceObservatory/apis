@@ -55,7 +55,7 @@ version 1 they are the identity package's canonical JSON.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Collection, Generator, Iterable, Mapping
+from collections.abc import Callable, Collection, Generator, Iterable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Literal
@@ -381,6 +381,18 @@ def note_offers(spec_ids: Iterable[str]) -> None:
     open."""
     if (listed := _LISTED.get()) is not None:
         listed.update(spec_ids)
+
+
+def held_offers[**P, R](
+    listing: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs
+) -> tuple[R, set[str]]:
+    """`listing`'s result and the ids it noted (`note_offers`), collected in a block of their
+    own, so they reach no open `collecting_offers` block. The caller notes them once it
+    accepts the result: a listing that raises, or one whose result is discarded at a
+    deadline, names no id."""
+    with collecting_offers() as offered:
+        result = listing(*args, **kwargs)
+    return result, offered
 
 
 def identity_spec_id(definition: BaseIdentity) -> str:
