@@ -1,19 +1,21 @@
-"""`python -m dfo_apis.stores.specs.held_digests`: refuse a deploy while `datasets.held_id`
-has records made under another import digest than the image's (`IdentityRules.import_digest`).
+"""`python -m dfo_apis.stores.specs.held_digests`: report `datasets.held_id` records made under
+another import digest than the image's (`IdentityRules.import_digest`).
 
-A `held_id` record is authoritative whatever its digest: route 5's import form answers its reason,
-and only the id-map load (`admin load-id-map`) writes or replaces one. A record made under
-another cutover taxonomy or other aliases may name an id the image would place differently, so
-the deploy refuses until a rehearsal under the image's taxonomy is loaded, or an operator
-deploys anyway with `--allow-stale`. The service logs the same records at startup with
-identity version 2 on (`report_stale_holds`).
+A `held_id` record is safe to serve whatever its digest: route 5's import form answers its
+reason, and only the id-map load (`admin load-id-map`) writes or replaces one. A record made
+under another cutover taxonomy or other aliases may name an id the image would place
+differently, so a stale record means the registry rehearsal must run again under the image's
+taxonomy and be loaded; the load refuses a rehearsal made under another one
+(`rehearsal_taxonomy_differs`). The service logs the same records at startup with identity
+version 2 on (`report_stale_holds`).
 
-It runs as an execution of the datasets migration job, pointed at the new image, and reads in
-one read-only transaction. It writes one `datasets_held_digest_stale` `ERROR` line per stale
-digest, naming it, the image's digest and the count of records under it, then one
-`datasets_held_digests_checked` line, or, when the store cannot be read, that line with the
-`error`. It exits 0 when no record is stale or `--allow-stale` is given, `REFUSED_EXIT` on a
-stale record and `UNCHECKED_EXIT` when the store cannot be read.
+Each deploy runs it as an execution of the datasets migration job, pointed at the new image,
+and tells the outcomes apart by the task's exit status. It reads in one read-only transaction
+and writes one `datasets_held_digest_stale` `WARNING` line per stale digest, naming it, the
+image's digest and the count of records under it, then one `datasets_held_digests_checked`
+line with the stale digests and `stale_ids`, the count of stale records, or, when the store
+cannot be read, that line with the `error`. It exits 0 when no record is stale, `STALE_EXIT`
+when one is and `UNCHECKED_EXIT` when the store cannot be read.
 """
 
 from __future__ import annotations
@@ -30,8 +32,8 @@ from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Trans
 from dfo_apis.stores.specs.runtime import runtime_rules
 from dfo_data_tools.platform.publication.jobs import emit
 
-REFUSED_EXIT = 3
-"""The exit status when a held record is stale and no override is given."""
+STALE_EXIT = 3
+"""The exit status when a held record is stale, which the deploy reports and goes on."""
 
 UNCHECKED_EXIT = 4
 """The exit status when the store could not be read."""
@@ -58,7 +60,7 @@ def report_stale_holds(store: DatasetStore) -> dict[str, int]:
     for held, count in stale.items():
         emit(
             "datasets_held_digest_stale",
-            severity="ERROR",
+            severity="WARNING",
             held_digest=held,
             serving_digest=digest,
             held_ids=count,
@@ -67,16 +69,9 @@ def report_stale_holds(store: DatasetStore) -> dict[str, int]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the check as the migrator. Exits 0 when no `held_id` record is stale or `--allow-stale`
-    is given, `REFUSED_EXIT` on a stale one and `UNCHECKED_EXIT` when the store cannot be read.
-    """
-    parser = argparse.ArgumentParser(prog="held_digests")
-    parser.add_argument(
-        "--allow-stale",
-        action="store_true",
-        help="log stale held records and exit 0, to deploy before a rehearsal is loaded again",
-    )
-    args = parser.parse_args(argv)
+    """Run the check as the migrator. Exits 0 when no `held_id` record is stale, `STALE_EXIT`
+    when one is and `UNCHECKED_EXIT` when the store cannot be read."""
+    argparse.ArgumentParser(prog="held_digests").parse_args(argv)
     try:
         settings = connection.ConnectionSettings.from_env(
             user_var="DATASET_STORE_MIGRATOR_DB_USER",
@@ -93,15 +88,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _error(f"{type(exc).__name__}: {exc}")
     finally:
         pool.close_all()
-    refused = bool(stale) and not args.allow_stale
     emit(
         "datasets_held_digests_checked",
-        severity="ERROR" if stale else "INFO",
+        severity="WARNING" if stale else "INFO",
         serving_digest=runtime_rules().import_digest,
         stale_digests=sorted(stale),
-        allow_stale=args.allow_stale,
+        stale_ids=sum(stale.values()),
     )
-    return REFUSED_EXIT if refused else 0
+    return STALE_EXIT if stale else 0
 
 
 def _error(message: str) -> int:
