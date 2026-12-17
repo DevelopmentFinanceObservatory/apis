@@ -28,10 +28,12 @@ from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.resolve.facets.convertibility import survivor_declared_roles
 from dfo_apis.search.resolve.places.decisions import place_scope_defaulted_warning
-from dfo_apis.search.resolve.places.place_roles import (
+from dfo_apis.search.resolve.places.place_assignment import (
     PlaceAssignment,
-    PlaceLists,
     PlaceRoles,
+)
+from dfo_apis.search.resolve.places.place_roles import (
+    PlaceLists,
     place_order,
     settle_place_sets,
     settled_roles,
@@ -359,7 +361,7 @@ class UnsettledPlace:
     shape: ShapeDraft
     assignment: PlaceAssignment
     # The code index whose parties say which kinds each flow role takes
-    # (`place_roles.set_choices`).
+    # (`place_assignment.set_choices`).
     index: CodeIndex
     # The role name and graph type pairs role admission admits, among
     # `admission_questions`.
@@ -377,7 +379,7 @@ class UnsettledPlace:
     def admission_questions(self) -> set[tuple[str, str]]:
         """The role name and graph type pairs settling asks role admission about: each role
         a set containing members fills, with each of the node's types and the members' type
-        (`place_roles.set_choices`)."""
+        (`place_assignment.set_choices`)."""
         return {
             (role, graph_type)
             for place_set in self.assignment.distinct_sets

@@ -44,8 +44,8 @@ from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.resolve.grounding.ground import carrier_flag_warnings
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions, served_stat_vars
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
+from dfo_apis.search.resolve.places.place_assignment import PlaceRoles
 from dfo_apis.search.resolve.places.place_context import PlaceContext
-from dfo_apis.search.resolve.places.place_roles import PlaceRoles
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.resolve.resubmit.steps import reread as promote_reread
 from dfo_apis.search.resolve.resubmit.steps.state import _PromoteState

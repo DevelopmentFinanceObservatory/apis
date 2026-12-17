@@ -2,7 +2,7 @@
 menu seats (`settle_undirected_axis`, `ResolveState.undirected_axis`).
 
 Every reader of that place reads the settled axis: the shapes' role assignment
-(`place_roles._undirected_place_axis`), the unasked-axes and merge rules
+(`place_assignment._undirected_place_axis`), the unasked-axes and merge rules
 (`place_roles.without_unasked_axes`, `place_roles.on_undirected_axis`), the house policies
 (`house_policy.context_of`) and the measure basis (`scope.basis.part_shape`), the last two
 through `Frame.directions`. While no rule settles it the direction stays open, and the part
@@ -18,7 +18,8 @@ from dfo_apis.search.families.values.measure_election import shape_part_datasets
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading, UndirectedRule
 from dfo_apis.search.resolve.grounding.availability import undirected_series
 from dfo_apis.search.resolve.grounding.state import ResolveState
-from dfo_apis.search.resolve.places.place_roles import directed_axes, operation_axes, undirected_set
+from dfo_apis.search.resolve.places.place_assignment import directed_axes
+from dfo_apis.search.resolve.places.place_roles import operation_axes, undirected_set
 from dfo_apis.search.resolve.places.place_set import PlaceSet
 from dfo_apis.search.scope.axes.region import policy_members
 from dfo_data_tools.indexes.code_index.model.declarations import TOTAL_GROUPS

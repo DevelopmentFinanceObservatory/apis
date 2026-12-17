@@ -351,7 +351,7 @@ def role_scope_defaulted_warnings(
     adds an unqualified warning. A bound
     destination with an open origin also warns, even when `open_origin_dcids` is empty.
     An axis in `unnamed_wholes` is one a whole population the request names reads as left
-    unnamed or lists (`place_roles.PlaceRoles.unnamed_wholes`), so the request named
+    unnamed or lists (`place_assignment.PlaceRoles.unnamed_wholes`), so the request named
     something there and it warns nothing. Return an empty list when no axis warns. `label_of` runs only for
     a discovered scope that warns.
     """
@@ -922,7 +922,7 @@ def _ground_answer(
     changes labels only. `member_facts` are the materialised members' facts
     (`Materialised.member_facts`). Those of `sv_dcids`, the served members, evidence the
     bound constraint values they assert. None before materialise. `open_axes` are the
-    flow axes the answer's places leave open (`place_roles.PlaceRoles.open_axes`).
+    flow axes the answer's places leave open (`place_assignment.PlaceRoles.open_axes`).
     """
     query_entity_text_by_dcid = query_entity_text_by_dcid or {}
     lookup = _ground_answer_lookup(

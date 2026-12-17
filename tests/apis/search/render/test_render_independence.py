@@ -71,6 +71,7 @@ _ENGINE_MODULES = frozenset(
         "dfo_apis.search.render.parts.role_scope_warning",
         "dfo_apis.search.resolve",
         "dfo_apis.search.resolve.places.decisions",
+        "dfo_apis.search.resolve.places.place_assignment",
         "dfo_apis.search.resolve.places.place_context",
         "dfo_apis.search.resolve.places.place_roles",
         "dfo_apis.search.resolve.places.place_set",

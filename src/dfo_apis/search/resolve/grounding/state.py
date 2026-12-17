@@ -151,14 +151,16 @@ from dfo_apis.search.resolve.grounding.state_records import (
     whole_totals_as_read,
     with_requirement,
 )
+from dfo_apis.search.resolve.places.place_assignment import (
+    PlaceAssignment,
+    PlaceRoleRefusal,
+)
 from dfo_apis.search.resolve.places.place_context import (
     PlaceContext,
     UnsettledPlace,
     empty_place_context,
 )
 from dfo_apis.search.resolve.places.place_roles import (
-    PlaceAssignment,
-    PlaceRoleRefusal,
     place_order,
     place_texts,
 )
@@ -470,12 +472,12 @@ class ResolveState:
     # with no entry did not resolve.
     place_sets: dict[str, PlaceSet] = field(default_factory=dict)
     # The place set of the party each word of the part names on an axis the request leaves
-    # unnamed (`place_roles.stated_party_words`), by the party's dcid. Set by
+    # unnamed (`place_assignment.stated_party_words`), by the party's dcid. Set by
     # `_phase_resolve_places`. `place_roles.bind_place_roles` binds one on a shape whose
     # datasets declare the word.
     party_sets: dict[str, PlaceSet] = field(default_factory=dict)
     # Whether the part is read without any word naming a party
-    # (`place_roles.stated_party_words` then returns none): the reading
+    # (`place_assignment.stated_party_words` then returns none): the reading
     # `pipeline.resolve_variable` falls back to when the party reading binds no party, and
     # the reading of every UN pass.
     party_words_off: bool = False
@@ -490,7 +492,7 @@ class ResolveState:
     # names, in query order. Such a text has no place set: its parties bind as named
     # parties on its side, read whole where the shape's datasets mark them, and its side
     # stays unnamed only on a shape that publishes no total of a population covering it
-    # (`place_roles._named_wholes`).
+    # (`place_assignment._named_wholes`).
     whole_named: dict[str, tuple[str, ...]] = field(default_factory=dict)
     # Each text of the part naming a whole population that the part asks for member by
     # member (`member_entities`), with the side it names: it has no place set and names
@@ -848,7 +850,7 @@ class ResolveState:
     query_place_roles: PlaceAssignment | PlaceRoleRefusal | None = None
     # The elected shape's assignment of the query's place sets as admitted, before the
     # role-class election narrows it. An alternate puts a place named with no direction on
-    # the axis this assignment gives it (`place_roles._undirected_place_axis`).
+    # the axis this assignment gives it (`place_assignment._undirected_place_axis`).
     elected_place_roles: PlaceAssignment | None = None
     # Each alternate's assignment of the query's place sets, by capped-shape index, and why
     # each alternate that takes none is left out. `_phase_place_bindings` assigns them once.

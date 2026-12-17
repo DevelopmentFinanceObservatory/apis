@@ -68,10 +68,12 @@ from dfo_apis.search.resolve.election.sampled_claims import (
 )
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.grounding.state_records import SlotDefaultDisclosure, for_shape
-from dfo_apis.search.resolve.places.place_roles import (
+from dfo_apis.search.resolve.places.place_assignment import (
     PlaceAssignment,
     PlacedRoles,
     PlaceRoleRefusal,
+)
+from dfo_apis.search.resolve.places.place_roles import (
     placed_roles,
 )
 from dfo_apis.search.resolve.places.wholes.coverage_series import holds_series
@@ -173,7 +175,7 @@ class SettledShape:
     # repair does not run.
     unheld: tuple[ResolvedQualifier, ...] = ()
     # The part's region record the places settled while the served dataset was named
-    # (`place_roles.PlacedRoles.region_record`), None where none was read or none settles.
+    # (`place_assignment.PlacedRoles.region_record`), None where none was read or none settles.
     region_record: AxisRecord | None = None
     # Binding repair (`_settle_repair`). None where `unheld` refuses.
     repair: _RepairedBindings | None = None
@@ -1127,7 +1129,7 @@ class _RepairedBindings:
     place_roles: PlaceAssignment | PlaceRoleRefusal | None = None
     settled: _SettledBindings | None = None
     # The part's region record the assignment of its places settled
-    # (`place_roles.PlacedRoles.region_record`).
+    # (`place_assignment.PlacedRoles.region_record`).
     region_record: AxisRecord | None = None
 
 

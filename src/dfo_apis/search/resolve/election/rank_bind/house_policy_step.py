@@ -300,7 +300,7 @@ def _saved(state: ResolveState) -> dict[str, object]:
     """Each field of `state` but its timings (`ResolveState.timing`), for `_rewind`, so the
     state it is rewound to contains the snapshot values, however a run
     changed it in place, as a region record written on the part's scope selection
-    (`place_roles._with_region_residuals`) changes it. The fields in `_COPIED_FIELDS` are
+    (`place_assignment._with_region_residuals`) changes it. The fields in `_COPIED_FIELDS` are
     deep copies in which the objects of every other field stay shared, and every other field
     is shared, a list or dict among them a copy. An unset field is `_UNSET`."""
     values = {f.name: getattr(state, f.name, _UNSET) for f in fields(state) if f.name != "timing"}

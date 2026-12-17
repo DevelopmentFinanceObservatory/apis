@@ -54,10 +54,12 @@ from dfo_apis.search.resolve.facets.arcs import standard_bindings_from_arcs
 from dfo_apis.search.resolve.grounding import related_read as related_read_module
 from dfo_apis.search.resolve.grounding.ground import requested_window_from_date_request
 from dfo_apis.search.resolve.grounding.related_read import RelatedRead
-from dfo_apis.search.resolve.places.place_context import PlaceContext
-from dfo_apis.search.resolve.places.place_roles import (
+from dfo_apis.search.resolve.places.place_assignment import (
     PlaceAssignment,
     PlaceRoles,
+)
+from dfo_apis.search.resolve.places.place_context import PlaceContext
+from dfo_apis.search.resolve.places.place_roles import (
     settle_place_sets,
     settled_roles,
 )

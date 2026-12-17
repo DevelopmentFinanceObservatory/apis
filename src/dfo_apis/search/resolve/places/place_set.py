@@ -78,7 +78,7 @@ class PlaceSet:
     reading: PlaceReading = "default"
     # The party a flow dataset publishes as the set's total ("Africa (DAC)" for Africa), as
     # the code index declares it (`CodeIndex.totals_by_group`). `None` when the set has
-    # no published total. A flow role can bind it in place of the members (`place_roles.set_choices`).
+    # no published total. A flow role can bind it in place of the members (`place_assignment.set_choices`).
     total: str | None = None
     # A group's id in the membership registry (`dfo_data_tools.indexes.entity_resolution.types.Group.dcid`), such as
     # `groups/OECD.DAC.Region.Asia`. `None` for a place and a region.
@@ -87,7 +87,7 @@ class PlaceSet:
     # (`scope_conventions.REGION_READINGS`): the DAC group's members, its regional total and
     # the group's registry id, under this set's node, name and label. A shape answering from
     # a dataset that publishes the total binds it in place of this set where the part sums
-    # the region (`place_roles._with_region_residuals`). `None` for any other set.
+    # the region (`place_assignment._with_region_residuals`). `None` for any other set.
     oecd: PlaceSet | None = None
     # Whether this set is such an OECD reading, which a request names by its registry group
     # rather than by the graph node it shares with the request's set
@@ -100,7 +100,7 @@ class PlaceSet:
     # Whether the set is a party read with its `parentEntity` descendants on the origin axis
     # (`dfo_data_tools.indexes.code_index.model.query.CodeIndex.party_closure`): `members` are the parties the shape's
     # datasets publish there, the node among them where they publish it, and the set binds
-    # them all as one reading (`place_roles.set_choices`), never its node alone.
+    # them all as one reading (`place_assignment.set_choices`), never its node alone.
     party_closure: bool = False
 
     @property

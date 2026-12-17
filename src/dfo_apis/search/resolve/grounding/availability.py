@@ -52,8 +52,10 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.resolve.grounding.state import ResolveState
-from dfo_apis.search.resolve.places.place_roles import (
+from dfo_apis.search.resolve.places.place_assignment import (
     PlaceAssignment,
+)
+from dfo_apis.search.resolve.places.place_roles import (
     bind_place_roles,
     names_a_place,
     undirected_readings,

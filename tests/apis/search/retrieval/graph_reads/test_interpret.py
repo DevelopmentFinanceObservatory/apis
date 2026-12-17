@@ -660,7 +660,7 @@ class TestStatedWordSearch:
         self, party_words, searched
     ):
         """Intake passes the words that name a party on an axis the request leaves unnamed
-        (`place_roles.stated_party_words`); recall searches without those alone."""
+        (`place_assignment.stated_party_words`); recall searches without those alone."""
         dac2a = _dcid_of(_DAC2A, "amount")
         crs = _dcid_of(_CRS, "amount")
         text = "multilateral ODA to Kenya"

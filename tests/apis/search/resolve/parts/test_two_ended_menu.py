@@ -2880,7 +2880,7 @@ def test_a_part_run_again_starts_from_the_state_the_first_run_started_from(
     first started from (`_saved`): every field the snapshot copies reads as it did, but the
     recalled shapes, which gain the derived ones, and the usage, which counts both runs. A
     region record the first run writes on the part's scope selection in place, as a
-    shape binding a recipient region does (`place_roles._with_region_residuals`), is gone
+    shape binding a recipient region does (`place_assignment._with_region_residuals`), is gone
     from the second."""
     # Each run's starting value of each field, and its repr for a value compared by
     # identity, which a copy changes. A set's repr follows its order, which a copy changes.

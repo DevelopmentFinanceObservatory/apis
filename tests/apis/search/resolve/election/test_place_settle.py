@@ -36,17 +36,19 @@ from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.resolve.election.phase_intake import oecd_reading
 from dfo_apis.search.resolve.grounding.state import ResolveState
-from dfo_apis.search.resolve.places import place_roles
+from dfo_apis.search.resolve.places import place_assignment, place_roles
 from dfo_apis.search.resolve.places.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
+from dfo_apis.search.resolve.places.place_assignment import (
+    PlaceAssignment,
+    part_sets,
+    place_key,
+)
 from dfo_apis.search.resolve.places.place_context import PlaceContext, UnsettledPlace
 from dfo_apis.search.resolve.places.place_roles import (
-    PlaceAssignment,
     PlaceLists,
     bind_place_roles,
     bound_entity_refs,
     group_request_names,
-    part_sets,
-    place_key,
     request_named_groups,
     settle_place_sets,
     settled_roles,
@@ -1455,6 +1457,7 @@ def _closure_shape(dataset: str) -> ShapeDraft:
 def closure_index(monkeypatch: pytest.MonkeyPatch):
     index = _closure_index()
     monkeypatch.setattr(place_roles, "get_index", lambda: index)
+    monkeypatch.setattr(place_assignment, "get_index", lambda: index)
     return index
 
 

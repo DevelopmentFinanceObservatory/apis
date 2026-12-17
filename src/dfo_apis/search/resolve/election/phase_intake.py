@@ -18,16 +18,18 @@ from dfo_apis.search.render.parts.no_data import UnlistedPopulation
 from dfo_apis.search.resolve.election.source_choice import allows_un_system
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.grounding.state_records import UnLeg, UnPool
-from dfo_apis.search.resolve.places.place_roles import (
+from dfo_apis.search.resolve.places.place_assignment import (
     PlaceAssignment,
-    bind_place_roles,
-    held_party_words,
     named_place,
     part_sets,
     place_key,
     set_choices,
-    single_node_dcids,
     stated_party_words,
+)
+from dfo_apis.search.resolve.places.place_roles import (
+    bind_place_roles,
+    held_party_words,
+    single_node_dcids,
     totalled_axes,
 )
 from dfo_apis.search.resolve.places.place_set import PlaceNode, PlaceReading, PlaceSet
@@ -118,7 +120,7 @@ _UN_READS_FAILED: Final = (
 async def _phase_recall(state: ResolveState) -> None:
     """Run recall and record its candidates for place-set resolution. Recall searches the
     part's text without each word that names a party on an axis the request leaves unnamed
-    (`place_roles.stated_party_words`). A detection the door made of the part's text under
+    (`place_assignment.stated_party_words`). A detection the door made of the part's text under
     its scope (`ResolveState.detected`) stands in for recall (`interpret.recall`)."""
     t0 = now_ms()
     rcl: Recall = await recall(
@@ -356,7 +358,7 @@ def _whole_total_sets(state: ResolveState) -> dict[str, PlaceSet]:
     dataset publishes (`place_roles.whole_total_candidates`), and a named one binds as a
     party on its side (`place_roles.bind_place_roles`). Its set asks role admission nothing
     (`_prune_shapes_by_admission`): it has no members, so it reads its node on the flow
-    roles that take it (`place_roles.set_choices`), as the code index lists it on its side,
+    roles that take it (`place_assignment.set_choices`), as the code index lists it on its side,
     and is otherwise unread, and its node has no graph type, so no graph read runs for
     it."""
     named = [dcid for dcids in state.whole_named.values() for dcid in dcids]
@@ -371,7 +373,7 @@ def _whole_total_sets(state: ResolveState) -> dict[str, PlaceSet]:
 
 async def _party_word_sets(state: ResolveState) -> dict[str, PlaceSet]:
     """The place set of the party of each word the part states on an axis the request leaves
-    unnamed (`place_roles.stated_party_words`), by the party's dcid: its node, including every
+    unnamed (`place_assignment.stated_party_words`), by the party's dcid: its node, including every
     type one batched graph read gives it (`node_types_batch`), and named by the code
     index's label for the party (`whole_reading.total_label`). No read runs when the
     part states no such word.
@@ -508,7 +510,7 @@ async def _prune_shapes_by_admission(
     state: ResolveState, shapes: list[ShapeDraft]
 ) -> tuple[list[ShapeDraft], list[RoleNotAdmittedEntity]]:
     """Keep shapes that can serve every place set the part names, each once however many
-    texts name it (`place_roles.part_sets`), and the set of each party a word of the part
+    texts name it (`place_assignment.part_sets`), and the set of each party a word of the part
     names on the shape (`place_roles.held_party_words`).
 
     A shape serves a set when a declared role admits the type of a reading the set can
@@ -517,20 +519,20 @@ async def _prune_shapes_by_admission(
     (`_admission_types`).
     Where the shape assigns the query's sets to its roles (`place_roles.bind_place_roles`),
     it must also give each set a reading every role it fills admits, by the rule settling
-    applies (`place_roles.set_choices`), members asks from a rank included. A shape kept
+    applies (`place_assignment.set_choices`), members asks from a rank included. A shape kept
     here then settles every set. A shape whose places cannot be assigned yet, as when an
     undirected place waits on the elected shape's axis, is judged by its declared roles
     alone.
 
     Every question settling can need is asked here first, in one gathered batch: each
     declared role of each shape, with each node type and the member type of each set that
-    lists members (`place_roles.set_choices`) and the types of each party a word of the part
+    lists members (`place_assignment.set_choices`) and the types of each party a word of the part
     can name (`ResolveState.party_sets`). The answers are recorded by role and type
     (`state.node_admissions`), so settling reads them in hand and a member type's class
     walk runs beside a node type's. A set with no member does not need any question of settling: it
     is judged a role at a time, with all its types asked together, until one admits it, and
     it reads its node only on the flow roles that take the node's kind
-    (`place_roles.set_choices`), so a shape that leaves it unread is pruned.
+    (`place_assignment.set_choices`), so a shape that leaves it unread is pruned.
 
     Return rejected-entity details only when all shapes fail, in query order. The fallback
     names all entities when each is admitted somewhere but no single shape admits all.
@@ -579,8 +581,8 @@ async def _prune_shapes_by_admission(
         return False
 
     def _unread(shape: ShapeDraft) -> frozenset[str]:
-        """The places (`place_roles.named_place`) of the sets `shape` assigns and does not give any
-        reading (`place_roles.set_choices`), from the answers in hand; empty when the shape
+        """The places (`place_assignment.named_place`) of the sets `shape` assigns and does not give any
+        reading (`place_assignment.set_choices`), from the answers in hand; empty when the shape
         cannot assign the query's places. A place read on each end apart is unread when
         either end is."""
         assignment = bind_place_roles(state, shape)

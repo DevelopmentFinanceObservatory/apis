@@ -63,7 +63,7 @@ from dfo_apis.search.resolve.options.population import _widen_hierarchical_slots
 from dfo_apis.search.resolve.parts import pipeline as pipeline_module
 from dfo_apis.search.resolve.parts.conjoin import assemble_region
 from dfo_apis.search.resolve.parts.enrichment import late_departures, part_sources
-from dfo_apis.search.resolve.places import place_roles
+from dfo_apis.search.resolve.places import place_assignment
 from dfo_apis.search.resolve.records.events import ObservationsEvent, ResponseEvent
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.clients.graph import (
@@ -1637,7 +1637,7 @@ def test_a_withdrawn_party_reading_leaves_the_crs_no_data_standing(
     party words then runs no second pass, whose answer for every IATI publisher would drop
     the party, and the CRS's no data stands."""
     fcdo = PartyWord(word="fcdo", measured_property="amount", axis="origin", party=FCDO_PARTY)
-    for module in (pipeline_module, phase_intake, place_roles):
+    for module in (pipeline_module, phase_intake, place_assignment):
         monkeypatch.setattr(
             module, "stated_party_words", lambda state: () if state.party_words_off else (fcdo,)
         )

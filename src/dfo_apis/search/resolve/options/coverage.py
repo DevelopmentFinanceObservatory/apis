@@ -341,7 +341,7 @@ class RoleServedFilter:
     """
 
     probe_entities: Mapping[str, Sequence[str]]
-    # The flow axes the answer leaves open (`place_roles.PlaceRoles.open_axes`), which its
+    # The flow axes the answer leaves open (`place_assignment.PlaceRoles.open_axes`), which its
     # picks elect under beside the roles `probe_entities` binds.
     open_axes: frozenset[RoleAxis]
     years: PlanYears

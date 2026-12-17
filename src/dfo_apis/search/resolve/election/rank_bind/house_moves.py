@@ -79,8 +79,10 @@ from dfo_apis.search.resolve.grounding.state_records import (
     with_requirement,
 )
 from dfo_apis.search.resolve.places.decisions import PartyReadingWithdrawn
-from dfo_apis.search.resolve.places.place_roles import (
+from dfo_apis.search.resolve.places.place_assignment import (
     PlaceAssignment,
+)
+from dfo_apis.search.resolve.places.place_roles import (
     on_undirected_axis,
     without_open_axis_gaps,
 )

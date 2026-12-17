@@ -62,9 +62,11 @@ from dfo_apis.search.resolve.grounding.state_records import (
     merge_lists,
 )
 from dfo_apis.search.resolve.places.decisions import PartyReadingWithdrawn
+from dfo_apis.search.resolve.places.place_assignment import (
+    part_states,
+)
 from dfo_apis.search.resolve.places.place_roles import (
     held_party_words,
-    part_states,
     parties_of_kind,
     without_unasked_axes,
 )
@@ -924,7 +926,7 @@ def _dataset_stated_words(
     contributions. No DAC2a shape has that property when the part leaves the recipient open.
 
     The part states a word where its variable or a typed qualifier phrase contains it as a
-    modifier of the measure (`place_roles.part_states`): "bilateral ODA", "net bilateral
+    modifier of the measure (`place_assignment.part_states`): "bilateral ODA", "net bilateral
     ODA". A word inside another ("non-bilateral"), one an occurrence negates or excludes
     in those texts, and one standing past a function word or a connective ("ODA net of
     bilateral flows") names something else and is not stated. A part with none
@@ -964,7 +966,7 @@ def dataset_noted_words(
     """The noted words of the part that every dataset `shape` answers from declares
     (`DatasetDeclaration.noted_words`, `measure_election.declared_datasets`), each dataset's
     declaration in turn. The part states a word as it states a dataset's stated word
-    (`place_roles.part_states`), such as "aid" in "adaptation aid from Germany" on ONE Data
+    (`place_assignment.part_states`), such as "aid" in "adaptation aid from Germany" on ONE Data
     Climate Finance.
 
     The family election reads one beside a rival only on a family that reads a phrase of codes in its vocabulary that the rival does not read (`bound_values.elect_five_tuple_family`), so `"aid attributed to donors"` keeps DAC2a's imputed line beside the climate table, which reads

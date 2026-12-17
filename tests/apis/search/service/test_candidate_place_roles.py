@@ -87,13 +87,15 @@ from dfo_apis.search.resolve.places import (
     place_roles,
 )
 from dfo_apis.search.resolve.places.decisions import PartyReadingWithdrawn
+from dfo_apis.search.resolve.places.place_assignment import (
+    stated_party_words,
+    subject_shapes_refused,
+)
 from dfo_apis.search.resolve.places.place_roles import (
     bind_place_roles,
     direction_assignments,
     held_party_words,
     lacks_query_axis,
-    stated_party_words,
-    subject_shapes_refused,
     where_binding,
 )
 from dfo_apis.search.resolve.places.place_set import PlaceNode, PlaceSet
@@ -1620,7 +1622,7 @@ def test_an_index_shape_binds_the_party_its_family_datasets_declare(
     index answers from the datasets publishing its family: DAC2a's binds the multilaterals
     total as the provider of "multilateral ODA to Kenya", DAC2b's of "multilateral OOF to
     Kenya", and the CRS's none. The word names the party only beside words the shape reads
-    (`place_roles._beside_words_read`): a DAC2b shape reads no "ODA", and no DAC2a shape
+    (`place_assignment._beside_words_read`): a DAC2b shape reads no "ODA", and no DAC2a shape
     reads "development" or "education"."""
     state = _with_multilaterals(_state_naming(variable, "country"))
 

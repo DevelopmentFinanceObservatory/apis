@@ -87,7 +87,7 @@ def run_materialise(
 ) -> Materialised | NoDataDraft | MaterialisedCandidates | UnsupportedDraft:
     """Materialise the chosen shape with scope discovery enabled. `default_presence` derives
     a default place scope in place of `place_dcids` (`standard_resolve`), `open_axes`
-    are the flow axes its places leave open (`place_roles.PlaceRoles.open_axes`),
+    are the flow axes its places leave open (`place_assignment.PlaceRoles.open_axes`),
     `facet_batch` shares the facet reads of a shape whose place sets are settling, and
     `within` has the members an open axis is discovered within (`graph_confirm_resolve`)."""
     return materialise(

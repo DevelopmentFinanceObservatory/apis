@@ -91,6 +91,7 @@ from dfo_apis.search.resolve.grounding.resubmit_request import resubmit_named_gr
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts import pipeline as pipeline_module
 from dfo_apis.search.resolve.places import (
+    place_assignment,
     place_roles,
 )
 from dfo_apis.search.resolve.places.place_roles import group_request_names, query_role_axes
@@ -1400,7 +1401,7 @@ def test_settling_the_elected_shape_writes_nothing_to_the_state(
         after = field_copies(state)
         changed.append({name for name in before if before[name] != after[name]})
         assert settled.repair is not None
-        assert isinstance(settled.repair.place_roles, place_roles.PlaceAssignment)
+        assert isinstance(settled.repair.place_roles, place_assignment.PlaceAssignment)
         assert settled.repair.place_roles.whole is not None
         return phase_election._install(state, settled)
 
@@ -1865,8 +1866,8 @@ _SAMPLED_CLAIM = SlotBindingDraft(
     evidence="sole_option",
     sampled=True,
 )
-_NAMED = place_roles.PlaceAssignment()
-_WHOLE = place_roles.PlaceAssignment(open_axes=frozenset({"origin"}))
+_NAMED = place_assignment.PlaceAssignment()
+_WHOLE = place_assignment.PlaceAssignment(open_axes=frozenset({"origin"}))
 
 
 def _holds_only_open(_state: Any, _shape: Any, whole: Any, bindings: Any) -> bool:
@@ -4476,7 +4477,7 @@ def test_developing_countries_bind_dac2a_s_own_total_and_leave_the_crs_unnamed(
     request.getfixturevalue(source_catalogue.__name__)
     _developing_coverage(monkeypatch)
     destinations: dict[tuple[str, ...], list[str] | None] = {}
-    named = place_roles._named_wholes
+    named = place_assignment._named_wholes
 
     def recording(state: Any, shape: Any, assignment: Any) -> Any:
         result = named(state, shape, assignment)

@@ -101,8 +101,8 @@ from dfo_apis.search.resolve.grounding.state_records import (
 )
 from dfo_apis.search.resolve.options.coverage import RoleServedFilter, _pick_population
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
+from dfo_apis.search.resolve.places.place_assignment import PlaceAssignment
 from dfo_apis.search.resolve.places.place_context import PlaceContext, place_context
-from dfo_apis.search.resolve.places.place_roles import PlaceAssignment
 from dfo_apis.search.resolve.records.sentence_events import _member_count
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient

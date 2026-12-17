@@ -14,7 +14,7 @@ from dfo_apis.search.resolve.election import phase_election
 from dfo_apis.search.resolve.election.vetted_reply import SettledShape
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts import pipeline as pipeline_module
-from dfo_apis.search.resolve.places.place_roles import PlacedRoles
+from dfo_apis.search.resolve.places.place_assignment import PlacedRoles
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from tests.apis.search.service.entry import test_region_residuals_e2e as residuals
 from tests.apis.search.service.entry.test_aid_dataset_bind_e2e import (

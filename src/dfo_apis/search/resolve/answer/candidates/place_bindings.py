@@ -89,6 +89,9 @@ from dfo_apis.search.resolve.grounding.state_records import (
     TakerStatVars,
 )
 from dfo_apis.search.resolve.places.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
+from dfo_apis.search.resolve.places.place_assignment import (
+    PlaceAssignment,
+)
 from dfo_apis.search.resolve.places.place_context import (
     PlaceContext,
     UnsettledPlace,
@@ -98,7 +101,6 @@ from dfo_apis.search.resolve.places.place_context import (
     with_where,
 )
 from dfo_apis.search.resolve.places.place_roles import (
-    PlaceAssignment,
     bound_after_election,
     names_a_place,
 )
@@ -360,7 +362,7 @@ def _too_many_places(state: ResolveState, exc: PlaceSetTooLargeError) -> RegionR
 
 def _not_admitted_places(state: ResolveState, exc: PlaceSetNotAdmittedError) -> RegionResult:
     """The answer of an elected shape a set of which has no reading its roles admit
-    (`place_roles.set_choices`): `entity_role_not_admitted` naming those sets. No other
+    (`place_assignment.set_choices`): `entity_role_not_admitted` naming those sets. No other
     shape is elected in its place."""
     logger.info(
         "shape %r admits no reading of %s",

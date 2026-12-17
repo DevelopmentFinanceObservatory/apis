@@ -87,7 +87,7 @@ from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts import pipeline
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
-from dfo_apis.search.resolve.places.place_roles import PlaceAssignment
+from dfo_apis.search.resolve.places.place_assignment import PlaceAssignment
 from dfo_apis.search.resolve.records.spec.spec_build import build_shape_model
 from dfo_apis.search.retrieval.graph_reads import interpret
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes

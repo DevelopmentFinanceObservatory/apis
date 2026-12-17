@@ -78,7 +78,7 @@ class PlaceSetTooLargeError(PlaceSetRefusedError):
 
 
 class PartyReadingWithdrawn(Exception):
-    """A part read with a word naming a party (`place_roles.stated_party_words`) cannot
+    """A part read with a word naming a party (`place_assignment.stated_party_words`) cannot
     answer from that party: no pooled shape binds it, or another shape reads a phrase the
     shapes binding it do not (`quantity_reads.with_party_reading`), or a read failed. The
     part is resolved again without the party reading (`pipeline.resolve_variable`), which

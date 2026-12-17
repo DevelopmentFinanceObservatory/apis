@@ -453,7 +453,7 @@ def spec_departure_facts(
 @dataclasses.dataclass(frozen=True, slots=True)
 class _Closure:
     """The parties a group read through its `parentEntity` closure binds
-    (`place_roles._with_party_closures`): their names in the answer's entity order, the
+    (`place_assignment._with_party_closures`): their names in the answer's entity order, the
     labels of the datasets that publish them on the role's axis, and the noun of the role
     those datasets declare there (`dfo_data_tools.platform.vocabulary.columns.role_noun`)."""
 

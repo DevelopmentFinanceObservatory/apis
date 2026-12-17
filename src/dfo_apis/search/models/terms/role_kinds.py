@@ -16,7 +16,7 @@ Datasets mint both run `check_role_kinds` on the entities a role-bearing request
 anything is built, and both refuse a `RoleKindRefused` as `invalid_role_ref`. An entity unlisted
 by both the graph and membership policy is refused too. A first answer binds a place's node
 on a flow role only where `role_takes` says the role takes it, the same rule, so it never binds
-a node its resubmit refuses (`place_roles.set_choices`).
+a node its resubmit refuses (`place_assignment.set_choices`).
 
 The membership policy is built from resolvekit's stores, so the `datasets` extra installs
 dfo-data-tools's `resolve` extra (`tests/apis/datasets/test_independence.py`). `dfo_data_tools.indexes.entity_resolution`
@@ -210,7 +210,7 @@ def role_takes(dcid: str, kind: Kind | None, axis: RoleAxis, *, code_index: Code
     """Whether the flow role on `axis` takes the entity `dcid` of kind `kind`
     (`entity_kind_of`, `None` for an entity unlisted by both the graph and the membership policy): the index lists it as a party on `axis`, the axis has no kinds to judge by, or
     `kind` is one the axis takes. `check_role_kinds` refuses by it, and a first answer binds
-    a place's node by it (`place_roles.set_choices`)."""
+    a place's node by it (`place_assignment.set_choices`)."""
     allowed = role_kinds(code_index)[axis]
     return not allowed or _listed_on(code_index, dcid, axis) or kind in allowed
 

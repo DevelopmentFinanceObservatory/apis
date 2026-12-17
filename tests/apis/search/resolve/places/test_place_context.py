@@ -32,6 +32,7 @@ from dfo_apis.search.resolve.answer.candidates.place_bindings import (
 )
 from dfo_apis.search.resolve.grounding.observations.bulk_scope import bulk_scope_for
 from dfo_apis.search.resolve.places import place_context as place_context_module
+from dfo_apis.search.resolve.places.place_assignment import PlaceAssignment, PlaceRoles
 from dfo_apis.search.resolve.places.place_context import (
     PlaceContext,
     UnsettledPlace,
@@ -40,7 +41,6 @@ from dfo_apis.search.resolve.places.place_context import (
     settle_place,
     stamp_offered_place_warnings,
 )
-from dfo_apis.search.resolve.places.place_roles import PlaceAssignment, PlaceRoles
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.units.departures import warning_key

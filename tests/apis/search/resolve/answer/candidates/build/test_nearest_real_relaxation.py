@@ -27,8 +27,9 @@ from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.resolve.answer.candidates.build import nearest_real
 from dfo_apis.search.resolve.answer.candidates.build.nearest_real import _suggest_nearest_real
+from dfo_apis.search.resolve.places.place_assignment import PlaceAssignment
 from dfo_apis.search.resolve.places.place_context import PlaceContext, PlaceMode, UnsettledPlace
-from dfo_apis.search.resolve.places.place_roles import PlaceAssignment, where_binding
+from dfo_apis.search.resolve.places.place_roles import where_binding
 from dfo_apis.search.resolve.places.place_set import PlaceNode, PlaceSet
 from dfo_apis.search.resolve.records.spec.spec_build import NamedGroup
 from dfo_apis.search.retrieval.materialise import role_resolve as role_resolve_module

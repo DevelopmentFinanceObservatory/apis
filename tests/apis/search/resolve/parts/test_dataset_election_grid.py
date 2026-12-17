@@ -200,9 +200,11 @@ from dfo_apis.search.resolve.options.coverage import (
 )
 from dfo_apis.search.resolve.options.population import options_population
 from dfo_apis.search.resolve.parts.conjoin import _unbound_terms
+from dfo_apis.search.resolve.places.place_assignment import (
+    PlaceAssignment,
+)
 from dfo_apis.search.resolve.places.place_context import empty_place_context
 from dfo_apis.search.resolve.places.place_roles import (
-    PlaceAssignment,
     bind_place_roles,
     bound_after_election,
     lacks_query_axis,

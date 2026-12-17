@@ -131,10 +131,12 @@ from dfo_apis.search.resolve.grounding.related_read import (
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions, PartExclusions
 from dfo_apis.search.resolve.places.decisions import PartyReadingWithdrawn
+from dfo_apis.search.resolve.places.place_assignment import (
+    stated_party_words,
+)
 from dfo_apis.search.resolve.places.place_roles import (
     bound_entity_refs,
     group_request_names,
-    stated_party_words,
     undirected_set,
 )
 from dfo_apis.search.resolve.places.wholes.coverage_series import (
@@ -651,7 +653,7 @@ async def resolve_variable(
         result = dataclasses.replace(result, degraded=True) if lost.degraded else result
         return result, lost
 
-    # A part stating a word that names a party (`place_roles.stated_party_words`) is read
+    # A part stating a word that names a party (`place_assignment.stated_party_words`) is read
     # with it first. The answer stands only when every Spec binds the party on the word's
     # axis. Otherwise the part is resolved again without party words, which is the reading
     # of a request that states none, so nothing of the first reading reaches the reply: its

@@ -80,7 +80,8 @@ from dfo_apis.search.reading.matches.quantity import DenominatorRead, serves_eve
 from dfo_apis.search.resolve.election.alternate_guard import measure_class, shape_measure_class
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.grounding.state_records import for_shape
-from dfo_apis.search.resolve.places.place_roles import lacks_query_axis, subject_shapes_refused
+from dfo_apis.search.resolve.places.place_assignment import subject_shapes_refused
+from dfo_apis.search.resolve.places.place_roles import lacks_query_axis
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 
 

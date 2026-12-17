@@ -1211,7 +1211,7 @@ DAC_RECIPIENT_LIST_DATASETS: tuple[str, ...] = (
 # and are published together in one dataset (`dfo_data_tools.indexes.code_index.exchange.loader._check_whole_totals`). `All
 # donors` and `every donor` name the same population as `all donors including private`. The
 # first phrase labels it. On an official-finance measure the population reads its official
-# members alone (`dfo_apis.search.resolve.places.place_roles.official_members`): DAC2a's ODA reads
+# members alone (`dfo_apis.search.resolve.places.place_assignment.official_members`): DAC2a's ODA reads
 # `DACOfficialDonors`.
 WHOLE_TOTAL_SETS: tuple[WholeTotalSet, ...] = (
     WholeTotalSet(

@@ -75,7 +75,7 @@ from dfo_apis.search.resolve.grounding.state_records import (
     for_shape,
     merge_lists,
 )
-from dfo_apis.search.resolve.places.place_roles import part_states
+from dfo_apis.search.resolve.places.place_assignment import part_states
 from dfo_apis.search.resolve.readings.qualifier_readings import reading_for_shape
 from dfo_apis.search.retrieval.clients.graph import family_reads
 from dfo_apis.search.runtime.config import settings
@@ -962,7 +962,7 @@ def _answering_datasets(shape: ShapeDraft, index: CodeIndex) -> list[DatasetDecl
 
 def question_noted_words(state: ResolveState) -> tuple[str, ...]:
     """Each word some declared dataset notes (`DatasetDeclaration.noted_words`) that the part
-    states (`place_roles.part_states`), once, in the code index's dataset order. The answer
+    states (`place_assignment.part_states`), once, in the code index's dataset order. The answer
     states the note each dataset it is served from declares on them (`asked.noted_warnings`),
     and its `asked.question` records them, so a rebuilt part states the notes of the
     datasets it then reads: a switch from a dataset noting none of the words to one noting
@@ -979,7 +979,7 @@ def question_noted_words(state: ResolveState) -> tuple[str, ...]:
 
 def _noted_words_read(shape: ShapeDraft, index: CodeIndex, state: ResolveState) -> frozenset[str]:
     """The casefolded words of each entry some dataset `shape` answers from notes that the
-    part states (`measure_election.declared_datasets`, `place_roles.part_states`), such as
+    part states (`measure_election.declared_datasets`, `place_assignment.part_states`), such as
     "aid", and "official", "development" and "assistance" where the part states "official
     development assistance".
 

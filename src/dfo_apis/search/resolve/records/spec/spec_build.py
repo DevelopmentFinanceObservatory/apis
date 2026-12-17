@@ -1367,7 +1367,7 @@ def _restate_whole_groups(
     (`whole_reading.unread_whole_group`): dropped where it stands for one whole total, and
     kept as the plain named set where the role binds a whole total set's members. The roles
     read are those the
-    request named as one whole population alone (`place_roles._named_wholes`) or was offered
+    request named as one whole population alone (`place_assignment._named_wholes`) or was offered
     one on (`place_roles.whole_total_candidates`), whatever the years the binding judged, so
     the label depends only on the identity and its roles, as a resubmit's does. A request
     whose years depend on the observations ("the last five years") so states the

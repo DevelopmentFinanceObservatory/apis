@@ -822,7 +822,7 @@ def with_dropped_open_roles(region: RegionResult, open_axes: Collection[RoleAxis
     (`RegionResult.listed_axes`), that its answer drops.
 
     A place the part names without `role_text` takes the axis place binding gives it, and a
-    bound axis wins over an open one (`place_roles.PlaceRoles.open_axes`), so the answer
+    bound axis wins over an open one (`place_assignment.PlaceRoles.open_axes`), so the answer
     has data for that place in place of the requested breakdown. A role-bearing answer that
     declares no role on an open axis (`RegionResult.answered_roles`) is the total over it,
     as for an operation over that axis (`with_runnable_operations`): the part warns and

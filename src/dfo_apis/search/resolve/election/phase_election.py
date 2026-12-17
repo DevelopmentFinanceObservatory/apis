@@ -120,10 +120,12 @@ from dfo_apis.search.resolve.grounding.state_records import (
     unjudged_requirement,
     with_requirement,
 )
-from dfo_apis.search.resolve.places.place_roles import (
+from dfo_apis.search.resolve.places.place_assignment import (
     PlaceAssignment,
     PlacedRoles,
     PlaceRoleRefusal,
+)
+from dfo_apis.search.resolve.places.place_roles import (
     whole_total_candidates,
 )
 from dfo_apis.search.resolve.places.wholes.coverage_series import (
@@ -420,7 +422,7 @@ def require_narrowed_out(
 
 def _install_region_record(state: ResolveState, record: AxisRecord | None) -> None:
     """Write `record`, the part's region record an assignment of its places settled
-    (`place_roles.PlacedRoles.region_record`), where its scope selection contains none. The
+    (`place_assignment.PlacedRoles.region_record`), where its scope selection contains none. The
     first one written stands."""
     if record is not None and "region" not in state.scope_selection.records:
         state.scope_selection.write(record)

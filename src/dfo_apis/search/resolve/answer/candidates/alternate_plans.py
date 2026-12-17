@@ -60,11 +60,13 @@ from dfo_apis.search.resolve.grounding.availability import (
 )
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.grounding.state_records import for_shape
-from dfo_apis.search.resolve.places.place_context import cannot_take_default_scope
-from dfo_apis.search.resolve.places.place_roles import (
+from dfo_apis.search.resolve.places.place_assignment import (
     PlaceAssignment,
     PlacedRoles,
     PlaceRoleRefusal,
+)
+from dfo_apis.search.resolve.places.place_context import cannot_take_default_scope
+from dfo_apis.search.resolve.places.place_roles import (
     bind_alternate_place_roles,
     direction_assignments,
     first_spellings,
