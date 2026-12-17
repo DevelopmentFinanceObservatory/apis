@@ -489,7 +489,7 @@ def test_the_family_tables_summarise_each_family_as_derive_reads_its_members() -
     for dcid in sorted(tables.base):
         arcs = served_arcs(tables.base[dcid])
         role_bearing, _ = member_group_class(dcid, read_five_tuple(arcs), arcs)
-        key = FamilyKey(*read_five_tuple(arcs), role_bearing)
+        key = FamilyKey.from_shape(read_five_tuple(arcs), role_bearing)
         by_family.setdefault(key, []).append({"dcid": dcid, "arcs": arcs})
     expected = {}
     for key, members in by_family.items():

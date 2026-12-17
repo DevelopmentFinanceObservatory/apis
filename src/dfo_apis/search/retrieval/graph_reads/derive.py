@@ -321,7 +321,7 @@ def held_family(five_tuple: FiveTuple, *, role_bearing: bool) -> FamilySummary |
     The catalogue job summarised the family when it built the tables, so this reads one
     row. The caller asks only for a five-tuple the code index does not include, whose members
     belong to no index family (`member_group_class`)."""
-    return current_catalogue().held_family(FamilyKey(*five_tuple, role_bearing))
+    return current_catalogue().held_family(FamilyKey.from_shape(five_tuple, role_bearing))
 
 
 def _build_sv_facts(candidates: list[str], arcs_by_dcid: dict[str, dict | None]) -> dict[str, dict]:
@@ -539,9 +539,9 @@ def _fetch_constraint_labels(
     )
     population_types = list(
         {
-            facts["five_tuple"].pop_type_dcid
+            facts["five_tuple"].population_type
             for facts in sv_facts.values()
-            if facts["five_tuple"].pop_type_dcid
+            if facts["five_tuple"].population_type
         }
     )
     labels_raw = graph.node_labels_batch(
@@ -590,13 +590,13 @@ def _shape_draft_for_group(
     return shape_draft_from(
         shape_id=shape_id,
         label=shape_label,
-        pop_type_dcid=five_tuple.pop_type_dcid,
+        pop_type_dcid=(five_tuple.population_type or ""),
         pop_type_name=pop_type_name,
-        meas_prop_dcid=five_tuple.meas_prop_dcid,
-        stat_type_dcid=five_tuple.stat_type_dcid,
-        meas_qual_dcid=five_tuple.meas_qual_dcid,
-        meas_denom_dcid=five_tuple.meas_denom_dcid,
-        meas_denom_unresolved=five_tuple.meas_denom_unresolved,
+        meas_prop_dcid=(five_tuple.measured_property or ""),
+        stat_type_dcid=(five_tuple.stat_type or ""),
+        meas_qual_dcid=five_tuple.measurement_qualifier,
+        meas_denom_dcid=five_tuple.measurement_denominator,
+        meas_denom_unresolved=five_tuple.denominator_unresolved,
         constraint_props=constraint_props,
         prop_labels=prop_labels,
         prop_observed_values=dict(prop_observed_values),
@@ -703,12 +703,12 @@ def _build_group_shape(
     # Without a schema field, `identity_shape_for` yields `{"kind": "statvar_schema"}`,
     # which identity validation rejects.
     identity_member = identity_shape_for(
-        pop_type_dcid=five_tuple.pop_type_dcid,
-        meas_prop_dcid=five_tuple.meas_prop_dcid,
-        stat_type_dcid=five_tuple.stat_type_dcid,
-        meas_qual_dcid=five_tuple.meas_qual_dcid,
-        meas_denom_dcid=five_tuple.meas_denom_dcid,
-        meas_denom_unresolved=five_tuple.meas_denom_unresolved,
+        pop_type_dcid=(five_tuple.population_type or ""),
+        meas_prop_dcid=(five_tuple.measured_property or ""),
+        stat_type_dcid=(five_tuple.stat_type or ""),
+        meas_qual_dcid=five_tuple.measurement_qualifier,
+        meas_denom_dcid=five_tuple.measurement_denominator,
+        meas_denom_unresolved=five_tuple.denominator_unresolved,
     )
     if identity_member.keys() == {"kind"}:
         logger.debug(
@@ -796,7 +796,9 @@ def _build_group_shape(
     if roles.optional and family is None:
         named.sort(key=lambda sv: len(sv_facts[sv]["constraints"]))
     label_sv_dcid = next(iter(named), rep_sv_dcid)
-    pop_type_name = prop_labels_raw.get(five_tuple.pop_type_dcid, five_tuple.pop_type_dcid)
+    pop_type_name = prop_labels_raw.get(
+        (five_tuple.population_type or ""), (five_tuple.population_type or "")
+    )
     # An index family reads as what all its rows share. Any other group reads as its family
     # does (`walked_family_label`), with preference for the recalled member's name.
     if family is not None:
@@ -809,7 +811,7 @@ def _build_group_shape(
                     for sv in (label_sv_dcid, *(s for s in group_svs if s != label_sv_dcid))
                 },
                 held=held,
-                population_type_label=prop_labels_raw.get(five_tuple.pop_type_dcid),
+                population_type_label=prop_labels_raw.get(five_tuple.population_type or ""),
                 prop_labels=prop_labels,
                 value_labels=value_labels,
             )
@@ -944,21 +946,23 @@ def _held_role_arcs(five_tuple: FiveTuple, role_bearing: bool) -> dict[str, dict
     for a subject-only family, where every member declares `observationAbout`."""
     if not role_bearing:
         return None
-    held = held_members(FamilyKey(*five_tuple, role_bearing))
+    held = held_members(FamilyKey.from_shape(five_tuple, role_bearing))
     return {sv: arcs for sv, arcs in held.arcs.items() if held.roles[sv] is not None}
 
 
 def _ratio_key(five_tuple: FiveTuple, ratio: RatioTwins) -> FiveTuple:
     """`five_tuple`, a class of `ratio`, over the base class's denominator: the key every
     class of the family groups on."""
-    return five_tuple._replace(meas_denom_dcid=ratio.base.denominator)
+    return dataclasses.replace(five_tuple, measurement_denominator=ratio.base.denominator)
 
 
 def _twin_families(five_tuple: FiveTuple, ratio: RatioTwins) -> tuple[FamilyKey, ...]:
     """The family keys of `ratio`'s classes other than its base, `five_tuple` being the
     base's."""
     return tuple(
-        FamilyKey(*five_tuple._replace(meas_denom_dcid=c.denominator), True)
+        FamilyKey.from_shape(
+            dataclasses.replace(five_tuple, measurement_denominator=c.denominator), True
+        )
         for c in ratio.classes[1:]
     )
 
@@ -1171,7 +1175,9 @@ def derive_shapes(
                 continue
             assert shape is not None
             if key in held_families:
-                shape = dataclasses.replace(shape, held_family=FamilyKey(*five_tuple, role_bearing))
+                shape = dataclasses.replace(
+                    shape, held_family=FamilyKey.from_shape(five_tuple, role_bearing)
+                )
             if ratio is not None:
                 shape = dataclasses.replace(shape, twin_families=_twin_families(five_tuple, ratio))
             if rival_svs.issuperset(group_svs):

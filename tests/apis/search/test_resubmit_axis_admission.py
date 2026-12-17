@@ -91,7 +91,7 @@ def test_provisional_qualifier_keeps_its_family_match_value():
         measurement_qualifiers=frozenset({_family_measurement_qualifier(raw_arcs)}),
     )
 
-    assert ft.meas_qual_dcid is None
+    assert ft.measurement_qualifier is None
     assert confirmed == {"gender": ["Female"]}
 
 
@@ -232,14 +232,14 @@ class TestUnanchoredFiveTupleSkipsConfirmation:
     def test_no_graph_read_for_an_unconfirmable_axis(self):
         graph = FakeGraph()
         ft = read_five_tuple(graph.node_arcs(_UNANCHORED_SV_DCID))
-        assert ft.meas_prop_dcid == ""
+        assert ft.measured_property == ""
         shape = identity_shape_for(
-            pop_type_dcid=ft.pop_type_dcid,
-            meas_prop_dcid=ft.meas_prop_dcid,
-            stat_type_dcid=ft.stat_type_dcid,
-            meas_qual_dcid=ft.meas_qual_dcid,
-            meas_denom_dcid=ft.meas_denom_dcid,
-            meas_denom_unresolved=ft.meas_denom_unresolved,
+            pop_type_dcid=ft.population_type,
+            meas_prop_dcid=ft.measured_property,
+            stat_type_dcid=ft.stat_type,
+            meas_qual_dcid=ft.measurement_qualifier,
+            meas_denom_dcid=ft.measurement_denominator,
+            meas_denom_unresolved=ft.denominator_unresolved,
         )
         entities = [subject_entity(_ENTITY_DCID)]
         age_unbound = _unbound_slot("how", "age", "age")

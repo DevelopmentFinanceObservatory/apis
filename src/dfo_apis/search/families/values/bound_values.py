@@ -945,16 +945,16 @@ def on_ratio_class(shape: ShapeDraft, ratio_class: RatioClass) -> ShapeDraft:
     (`elected_role_class_shape`)."""
 
     denominator = ratio_class.denominator
-    five_tuple = shape_five_tuple(shape)._replace(meas_denom_dcid=denominator)
+    five_tuple = replace(shape_five_tuple(shape), measurement_denominator=denominator)
     assert as_member_five_tuple(five_tuple) == ratio_class.five_tuple, (
         "a ratio family's classes differ in their denominator alone"
     )
-    key = FamilyKey(*five_tuple, True)
+    key = FamilyKey.from_shape(five_tuple, True)
     held = current_catalogue().held_family(key)
     members = {
         sv: arcs
         for sv, arcs in (shape.sv_arc_facts or {}).items()
-        if read_five_tuple(arcs).meas_denom_dcid == denominator
+        if read_five_tuple(arcs).measurement_denominator == denominator
     }
     label = shape.label
     if denominator != shape.meas_denom_dcid:

@@ -1865,12 +1865,13 @@ def test_a_ratio_and_its_denominator_twin_derive_one_shape_as_a_stock_does(
     (shape,) = derive_shapes(confirmed_svs=list(recalled), graph=_graph())
 
     five_tuple = shape_five_tuple(shape)
-    assert five_tuple.meas_denom_dcid == (_PPG_STOCK if twin_denominators else None)
+    assert five_tuple.measurement_denominator == (_PPG_STOCK if twin_denominators else None)
     assert role_class(shape) == frozenset(_PROVIDER_RECIPIENT)
     assert shape.optional_roles == frozenset({"financingProvider"})
-    assert shape.held_family == FamilyKey(*five_tuple, True)
+    assert shape.held_family == FamilyKey.from_shape(five_tuple, True)
     assert shape.twin_families == tuple(
-        FamilyKey(*five_tuple._replace(meas_denom_dcid=twin), True) for twin in twin_denominators
+        FamilyKey.from_shape(replace(five_tuple, measurement_denominator=twin), True)
+        for twin in twin_denominators
     )
     assert set(shape_population_arcs(shape)) == population
 
@@ -1956,7 +1957,8 @@ def test_ratios_of_no_family_derive_a_shape_per_denominator_whatever_recall_retu
     for shape in shapes:
         assert shape.twin_families == ()
         assert {
-            read_five_tuple(arcs).meas_denom_dcid for arcs in shape_population_arcs(shape).values()
+            read_five_tuple(arcs).measurement_denominator
+            for arcs in shape_population_arcs(shape).values()
         } == {shape.meas_denom_dcid}
 
 

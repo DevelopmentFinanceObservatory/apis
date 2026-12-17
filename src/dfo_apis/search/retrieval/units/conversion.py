@@ -454,14 +454,14 @@ def unit_conversion(
     if catalogue is None or not members or not _states_currency(spec):
         return None
     five_tuples = [member.read_five_tuple() for member in members]
-    if any(five.meas_qual_dcid != _NOMINAL for five in five_tuples):
+    if any(five.measurement_qualifier != _NOMINAL for five in five_tuples):
         return None
     recipe = _served_recipe(spec, catalogue)
     natives = _natives(spec, plans)
     if (
         recipe is None
         or natives is None
-        or any(five.pop_type_dcid not in recipe.flow_population_types for five in five_tuples)
+        or any(five.population_type not in recipe.flow_population_types for five in five_tuples)
     ):
         return None
     tables = catalogue.tables[recipe.recipe_id]

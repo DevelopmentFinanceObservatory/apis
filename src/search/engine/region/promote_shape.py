@@ -73,12 +73,12 @@ def _confirm_axes_against_family(
         if not any(
             five_tuple_arcs_match(
                 arcs,
-                population_type=ft.pop_type_dcid or None,
+                population_type=ft.population_type or None,
                 measured_property=None,
-                stat_type=ft.stat_type_dcid or None,
+                stat_type=ft.stat_type or None,
                 measurement_qualifier=measurement_qualifier,
-                measurement_denominator=ft.meas_denom_dcid,
-                denominator_unresolved=ft.meas_denom_unresolved,
+                measurement_denominator=ft.measurement_denominator,
+                denominator_unresolved=ft.denominator_unresolved,
             )
             for measurement_qualifier in measurement_qualifiers
         ):
@@ -116,18 +116,18 @@ def _family_axis_sample(state: _PromoteState, axes: Sequence[str]) -> dict[str, 
     logger.info(
         "promote family axis sample %s",
         json.dumps(
-            {"family_lead": state.ft.meas_prop_dcid, "unconfirmed_axes": list(axes)},
+            {"family_lead": (state.ft.measured_property or ""), "unconfirmed_axes": list(axes)},
             separators=(",", ":"),
         ),
     )
     family_page = state.materialise_graph.node_subjects(
-        state.ft.meas_prop_dcid,
+        (state.ft.measured_property or ""),
         property="measuredProperty",
         filters=five_tuple_reverse_filters(
-            population_type=state.ft.pop_type_dcid,
-            stat_type=state.ft.stat_type_dcid,
-            measurement_qualifier=state.ft.meas_qual_dcid,
-            measurement_denominator=state.ft.meas_denom_dcid,
+            population_type=(state.ft.population_type or ""),
+            stat_type=(state.ft.stat_type or ""),
+            measurement_qualifier=state.ft.measurement_qualifier,
+            measurement_denominator=state.ft.measurement_denominator,
         ),
         max_results=settings().resubmit_axis_sample,
         deadline=state.deadline,
@@ -215,18 +215,18 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
             rep_arcs = state.resolved_arcs[state.rep_sv]
             five_tuple = read_five_tuple(rep_arcs)
             role_bearing, _family = member_group_class(state.rep_sv, five_tuple, rep_arcs)
-            held = current_catalogue().held_family(FamilyKey(*five_tuple, role_bearing))
+            held = current_catalogue().held_family(FamilyKey.from_shape(five_tuple, role_bearing))
 
         # Read slot-property labels from the graph, with the population type's when the
         # index family labels the shape, and with the population type's and the shared
         # values' when a family without a total may read as them.
         label_dcids = constraint_props.copy()
         if state.index_family is not None:
-            label_dcids.append(state.ft.pop_type_dcid)
+            label_dcids.append(state.ft.population_type or "")
         elif held is not None and held.total_name is None:
             label_dcids.extend(
                 dcid
-                for dcid in (state.ft.pop_type_dcid, *held.shared, *held.shared.values())
+                for dcid in ((state.ft.population_type or ""), *held.shared, *held.shared.values())
                 if dcid not in label_dcids
             )
         # The same read labels the resolved members' constraint values, which open axes and
@@ -261,7 +261,7 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
         # its family (`walked_family_label`), the representative's name first among the
         # resolved members', with the standard label as fallback. The shape id includes
         # identity. `_shape_with_taxonomy` supplies slot options.
-        pop_type = state.ft.pop_type_dcid
+        pop_type = state.ft.population_type or ""
         if state.index_family is not None:
             shape_label = index_shape_label(
                 state.index_family, population_type_label=prop_label_map.get(pop_type, pop_type)
@@ -282,12 +282,12 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
             shape_draft_from(
                 shape_id=state.regenerated_shape_id,
                 label=shape_label,
-                pop_type_dcid=state.ft.pop_type_dcid,
-                meas_prop_dcid=state.ft.meas_prop_dcid,
-                stat_type_dcid=state.ft.stat_type_dcid,
-                meas_qual_dcid=state.ft.meas_qual_dcid,
-                meas_denom_dcid=state.ft.meas_denom_dcid,
-                meas_denom_unresolved=state.ft.meas_denom_unresolved,
+                pop_type_dcid=(state.ft.population_type or ""),
+                meas_prop_dcid=(state.ft.measured_property or ""),
+                stat_type_dcid=(state.ft.stat_type or ""),
+                meas_qual_dcid=state.ft.measurement_qualifier,
+                meas_denom_dcid=state.ft.measurement_denominator,
+                meas_denom_unresolved=state.ft.denominator_unresolved,
                 constraint_props=constraint_props,
                 prop_labels=prop_labels,
                 prop_observed_values=prop_observed_values,
@@ -307,7 +307,11 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
         # Grounding reads slot taxonomy only for a shape the code index does not include, so
         # only such a shape pays for the family sample of its unconfirmed axes.
         axis_taxonomy_additions: dict[str, list[str]] = {}
-        if unconfirmed_axes and state.ft.meas_prop_dcid and _reads_slot_taxonomy(state.shape_draft):
+        if (
+            unconfirmed_axes
+            and state.ft.measured_property
+            and _reads_slot_taxonomy(state.shape_draft)
+        ):
             axis_taxonomy_additions = _family_axis_sample(state, unconfirmed_axes)
 
         # The mint serves the antichain-minimal members of the family its walk resolves, so

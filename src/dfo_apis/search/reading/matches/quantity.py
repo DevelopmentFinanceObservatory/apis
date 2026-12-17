@@ -177,11 +177,11 @@ def _measure_pairs(arcs: dict) -> tuple[tuple[str, str], ...]:
     five_tuple = read_five_tuple(arcs)
     return (
         *shape_pairs(
-            five_tuple.pop_type_dcid,
-            five_tuple.meas_prop_dcid,
-            five_tuple.stat_type_dcid,
-            measurement_qualifier=five_tuple.meas_qual_dcid,
-            measurement_denominator=five_tuple.meas_denom_dcid,
+            five_tuple.population_type,
+            five_tuple.measured_property,
+            five_tuple.stat_type,
+            measurement_qualifier=five_tuple.measurement_qualifier,
+            measurement_denominator=five_tuple.measurement_denominator,
         ),
         *read_constraints(arcs).items(),
     )

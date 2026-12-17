@@ -32,13 +32,13 @@ from typing import Final, NamedTuple
 
 from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc, UnMirror, import_added
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 
 _PROVISIONAL_TYPES: Final[tuple[str, ...]] = ("ProvisionalNode",)
 
 
 class FamilyKey(NamedTuple):
-    """A five-tuple family and role class, in the field order of search's `FiveTuple`
-    followed by the role class, so `FamilyKey(*five_tuple, role_bearing)` builds one."""
+    """A five-tuple family and its role class."""
 
     population_type: str
     measured_property: str
@@ -47,6 +47,19 @@ class FamilyKey(NamedTuple):
     measurement_denominator: str | None
     denominator_unresolved: bool
     role_bearing: bool
+
+    @classmethod
+    def from_shape(cls, shape: FiveTuple, role_bearing: bool) -> FamilyKey:
+        """Catalogue keys use empty strings where a required arc was absent."""
+        return cls(
+            shape.population_type or "",
+            shape.measured_property or "",
+            shape.stat_type or "",
+            shape.measurement_qualifier,
+            shape.measurement_denominator,
+            shape.denominator_unresolved,
+            role_bearing,
+        )
 
 
 @dataclass(frozen=True, slots=True)

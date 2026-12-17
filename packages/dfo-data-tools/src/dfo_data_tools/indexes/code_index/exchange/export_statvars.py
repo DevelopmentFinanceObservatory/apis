@@ -35,6 +35,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     unit_pin_to_json,
 )
 from dfo_data_tools.indexes.code_index.views.members import key_sets_cover
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 
 
 def _reject_shared_declared_children(config: CodeSystemConfig) -> None:
@@ -466,30 +467,23 @@ def verify_axis_coverage(
                 )
 
 
-# Row fields in the order of `STATVAR_SHAPE_PROPERTIES`.
-_ROW_SHAPE_FIELDS = (
-    "population_type",
-    "measured_property",
-    "stat_type",
-    "measurement_qualifier",
-    "measurement_denominator",
-)
-
-
 # A refusal names at most this many missing statistical variables, then the total.
 MISSING_STATVAR_NAME_CAP = 20
 
 
-type _FiveTuple = tuple[str | None, ...]
-
-
-def row_five_tuple(row: Mapping) -> _FiveTuple:
-    return tuple(row[field] for field in _ROW_SHAPE_FIELDS)
+def row_five_tuple(row: Mapping) -> FiveTuple:
+    return FiveTuple(
+        population_type=row["population_type"],
+        measured_property=row["measured_property"],
+        stat_type=row["stat_type"],
+        measurement_qualifier=row["measurement_qualifier"],
+        measurement_denominator=row["measurement_denominator"],
+    )
 
 
 def read_five_tuple_subjects(
     reader: ExportReader,
-    five_tuple: _FiveTuple,
+    five_tuple: FiveTuple,
     axes: tuple[PartitionAxis, ...],
     *,
     max_results: int,
@@ -501,7 +495,13 @@ def read_five_tuple_subjects(
     since an unsplit read of a CRS five-tuple does not finish inside a request. A read still
     truncated after the last axis raises `ExportRefused` through `read_partitioned`.
     """
-    shape = dict(zip(STATVAR_SHAPE_PROPERTIES, five_tuple, strict=True))
+    shape = {
+        "populationType": five_tuple.population_type,
+        "measuredProperty": five_tuple.measured_property,
+        "statType": five_tuple.stat_type,
+        "measurementQualifier": five_tuple.measurement_qualifier,
+        "measurementDenominator": five_tuple.measurement_denominator,
+    }
     measured_property = shape.pop("measuredProperty")
     if measured_property is None:
         raise ExportRefused(f"five-tuple {five_tuple!r} has no measuredProperty to read from")
@@ -581,7 +581,7 @@ def verify_five_tuple_completeness(
     A decided `StatVar` whose codes lie outside the typed enums escapes both the spine and this
     check, and nothing else catches it. The check proves completeness at export time.
     """
-    key_sets: dict[_FiveTuple, set[frozenset[str]]] = {}
+    key_sets: dict[FiveTuple, set[frozenset[str]]] = {}
     for row in statvars:
         key_sets.setdefault(row_five_tuple(row), set()).add(frozenset(row["constraint_properties"]))
     exported = {row["dcid"] for row in statvars}
@@ -623,7 +623,13 @@ def verify_five_tuple_completeness(
                 f"{dcid} is a <-measuredProperty subject of an exported five-tuple but the "
                 "graph holds no node for it"
             )
-        five_tuple = tuple(first_or_none(arcs.get(prop, ())) for prop in STATVAR_SHAPE_PROPERTIES)
+        five_tuple = FiveTuple(
+            population_type=first_or_none(arcs.get("populationType", ())),
+            measured_property=first_or_none(arcs.get("measuredProperty", ())),
+            stat_type=first_or_none(arcs.get("statType", ())),
+            measurement_qualifier=first_or_none(arcs.get("measurementQualifier", ())),
+            measurement_denominator=first_or_none(arcs.get("measurementDenominator", ())),
+        )
         declared = frozenset(arcs.get("constraintProperties", ()))
         if key_sets_cover(key_sets, five_tuple, declared):
             missing.append(dcid)

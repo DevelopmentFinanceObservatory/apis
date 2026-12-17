@@ -26,15 +26,7 @@ _RULES = (
         "absent readings", "dfo_data_tools.indexes.code_index.views.members:absent_readings", 0, ()
     ),
     Rule("year window", "dfo_data_tools.platform.vocabulary.window:in_window", 0, ()),
-    Rule(
-        "five-tuple type",
-        "dfo_data_tools.indexes.statvar_members.types:FiveTuple",
-        2,
-        (
-            "dfo_apis.search.families.series.facts:FiveTuple",
-            "dfo_data_tools.indexes.code_index.exchange.export_statvars:_FiveTuple",
-        ),
-    ),
+    Rule("five-tuple type", "dfo_data_tools.indexes.statvar_members.types:FiveTuple", 0, ()),
     Rule(
         "facet election",
         "dfo_data_tools.materialise.facets.group_facets:elect_group",

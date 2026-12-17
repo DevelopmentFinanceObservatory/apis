@@ -1167,7 +1167,7 @@ def _stated_unit(
     states it (`dfo_data_tools.materialise.frames.stated_unit.stated_unit_of`): from the `statType` its graph facts
     read."""
     facts = (member_facts or {}).get(stat_var)
-    return stated_unit_of(None if facts is None else facts.read_five_tuple().stat_type_dcid)
+    return stated_unit_of(None if facts is None else facts.read_five_tuple().stat_type)
 
 
 def _stated_units(
