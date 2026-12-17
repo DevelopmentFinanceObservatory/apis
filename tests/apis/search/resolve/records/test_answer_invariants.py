@@ -1535,7 +1535,7 @@ def i9_latency(run: Doors) -> list[str]:
 
     A door whose alternates or re-election siblings walk their members may exceed its bound
     by those walks' reads, and by no serial step: the walks start beside the elected
-    shape's (`phase_place_materialise._start_alternate_walks`).
+    shape's (`alternate_plans._start_alternate_walks`).
 
     A door may exceed its bound by the reads its Specs' facet options make
     (`option_coverage._maybe_build_facet_options`), built for every Spec whose coverage is

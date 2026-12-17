@@ -75,7 +75,7 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
 )
 from dfo_apis.search.render.facts.departure_fact import PartyReason
-from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import _election_refusal
+from dfo_apis.search.resolve.answer.candidates.alternate_plans import _election_refusal
 from dfo_apis.search.resolve.election import phase_election, source_choice, vetted_reply
 from dfo_apis.search.resolve.election.phase_election import _phase_settle
 from dfo_apis.search.resolve.election.rank_bind.house_shapes import (

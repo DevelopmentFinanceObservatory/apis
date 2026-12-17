@@ -6,7 +6,7 @@ Every reader of that place reads the settled axis: the shapes' role assignment
 (`place_roles.without_unasked_axes`, `place_roles.on_undirected_axis`), the house policies
 (`house_policy.context_of`) and the measure basis (`scope.basis.part_shape`), the last two
 through `Frame.directions`. While no rule settles it the direction stays open, and the part
-offers each reading that contains data (`phase_place_materialise._settle_direction`).
+offers each reading that contains data (`alternate_plans._settle_direction`).
 """
 
 from __future__ import annotations

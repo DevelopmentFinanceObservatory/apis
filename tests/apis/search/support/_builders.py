@@ -338,7 +338,7 @@ def materialise_alternates(
 ) -> tuple[list[_Candidate], UnsupportedDraft | None]:
     """Walk each alternate under its place context's roles and the bindings of the StatVar
     it is offered as (`alternate_representative`), as a registry twin is walked
-    (`phase_place_materialise._walk_plan`), through `role_class_walks` when given, and
+    (`alternate_plans._walk_plan`), through `role_class_walks` when given, and
     materialise the ones the walk keeps, as candidate admission does."""
 
     def walked(shape: ShapeDraft, place: PlaceContext) -> _Alternate | None:

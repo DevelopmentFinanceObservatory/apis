@@ -229,7 +229,7 @@ def settle_shape(
     (`SettledShape.region_record`, `_RepairedBindings.region_record`). A refusal ends the
     settling where it arises (`SettledShape.refusal`). `_install` puts the result on the
     state as the elected reading's, and an alternate keeps it and installs nothing
-    (`phase_place_materialise._alternate_settled`).
+    (`alternate_plans._alternate_settled`).
 
     `engine_authored_properties` are the properties an engine rule bound, which trigger no
     declared default (`QueryRuleFacts.engine_authored_properties`): the part's measure
@@ -397,7 +397,7 @@ def require_narrowed_out(
     code index), or its dcid. "male and female literacy rate" on a reading whose members
     include only Female binds Female and departs "Male". Grounding removes such a value on a
     whole family (`_require_narrowed_out`), and the walk on a recall sample
-    (`phase_place_materialise._narrow_to_walked`)."""
+    (`place_bindings._narrow_to_walked`)."""
     values = tuple(values)
     labels = {**held_value_labels(state, values), **(shape.value_labels or {})}
     for value in values:

@@ -76,7 +76,9 @@ from dfo_apis.search.resolve.answer import (
     phase_answer,
 )
 from dfo_apis.search.resolve.answer.candidates import (
+    alternate_plans,
     phase_place_materialise,
+    place_bindings,
 )
 from dfo_apis.search.resolve.answer.candidates.build import (
     grounding as candidate_grounding,
@@ -148,8 +150,8 @@ _RECORDED_CLASSES: tuple[type, ...] = (
 POOL_MODULES = (observation_fetch, materialise_bridge, candidate_grounding, resubmit_request)
 # The pools a module builds at import, on which requests run beside the resolve.
 EXECUTORS = (
-    (phase_place_materialise, "_ALTERNATES_POOL"),
-    (phase_place_materialise, "_WALK_POOL"),
+    (place_bindings, "_ALTERNATES_POOL"),
+    (alternate_plans, "_WALK_POOL"),
     (grounding, "_LABEL_POOL"),
 )
 # The doubles' methods the live graph client answers without a request
@@ -1695,7 +1697,7 @@ def test_an_index_sourced_shape_the_answer_does_not_rest_on_leaves_the_answer_st
     patch_settings(scenario, search_settings)
 
     with caplog.at_level(
-        logging.INFO, logger="dfo_apis.search.resolve.answer.candidates.phase_place_materialise"
+        logging.INFO, logger="dfo_apis.search.resolve.answer.candidates.alternate_plans"
     ):
         answer = answer_record(resolve(scenario))
 

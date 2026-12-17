@@ -23,8 +23,8 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.answer.candidates import alternate_plans
 from dfo_apis.search.resolve.answer.candidates import collapse as candidate_collapse
-from dfo_apis.search.resolve.answer.candidates import phase_place_materialise
 from dfo_apis.search.resolve.answer.candidates.build.grounding import _GroundedCandidates
 from dfo_apis.search.resolve.grounding import availability
 from dfo_apis.search.resolve.grounding.state import EngineOptions, ResolveState
@@ -529,7 +529,7 @@ def test_the_breakdown_read_runs_only_where_the_cap_cuts_and_fails_open(
             stat_vars, graph=_FailingFacets() if fails else graph, **kwargs
         )
 
-    monkeypatch.setattr(phase_place_materialise, "read_coverage", read_coverage)
+    monkeypatch.setattr(alternate_plans, "read_coverage", read_coverage)
 
     with recording_degraded_reads() as lost:
         result = _resolve_urban_in_2020(
@@ -578,7 +578,7 @@ def test_the_breakdown_read_is_chunked_and_bounded(monkeypatch: pytest.MonkeyPat
     graph = _RecordingFacets()
     state = cast(ResolveState, SimpleNamespace(shape_draft=shape, graph=graph, deadline=None))
 
-    phase_place_materialise._breakdown_coverage(state, shape, Candidates(members=members))
+    alternate_plans._breakdown_coverage(state, shape, Candidates(members=members))
 
     asked = [sv for stat_vars, _places in graph.requests for sv in stat_vars]
     assert len(graph.requests) > 1
@@ -932,7 +932,7 @@ def test_an_alternate_plans_breakdown_read_runs_off_the_event_loop(
         reads.append((list(stat_vars), on_loop))
         return availability.read_coverage(stat_vars, **kwargs)
 
-    monkeypatch.setattr(phase_place_materialise, "read_coverage", read_coverage)
+    monkeypatch.setattr(alternate_plans, "read_coverage", read_coverage)
 
     _read_two_ways(
         bind_catalogue,

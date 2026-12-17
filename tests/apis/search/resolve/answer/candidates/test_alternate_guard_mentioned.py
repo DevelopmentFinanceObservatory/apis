@@ -19,7 +19,7 @@ from dfo_apis.search.families.values.measure_election import RoleKeys
 from dfo_apis.search.families.values.slot_drafts import DraftBindingEvidence, SlotBindingDraft
 from dfo_apis.search.reading.matches.quantity import quantity_requirement
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import _named_properties
+from dfo_apis.search.resolve.answer.candidates.alternate_plans import _named_properties
 from dfo_apis.search.resolve.election.alternate_guard import (
     AlternateJudge,
     DerivedReading,
@@ -297,7 +297,7 @@ def _judged_on_its_own_reading(
 ) -> AlternateJudge:
     """A judge of `alternate` beside `_ELECTED` under `elected_bindings`, deriving
     `alternate`'s reading from `bindings` with each property named as `provenance` gives it
-    under `scope` (`phase_place_materialise._named_properties`)."""
+    under `scope` (`alternate_plans._named_properties`)."""
     reading = DerivedReading(
         shape=alternate,
         bindings=tuple(bindings),

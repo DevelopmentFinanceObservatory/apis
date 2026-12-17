@@ -1142,7 +1142,7 @@ def population_kind(shape: ShapeDraft) -> PopulationKind:
 def narrows_at(shape: ShapeDraft) -> Literal["grounding", "walk"]:
     """Narrow a drafted set at grounding (`narrowed_to_held`) if its taxonomy covers the
     whole family, from the index's rows or an exact catalogue family. Otherwise defer to
-    the family the walk settles (`phase_place_materialise._narrow_to_walked`) because a
+    the family the walk settles (`place_bindings._narrow_to_walked`) because a
     member absent from the taxonomy may supply another value."""
     if population_kind(shape) in (PopulationKind.INDEX_ROWS, PopulationKind.HELD_FAMILY_EXACT):
         return "grounding"
@@ -1184,7 +1184,7 @@ def narrowed_to_held(bindings: list[SlotBindingDraft], shape: ShapeDraft) -> lis
     binds Female. A single value, a set with no applicable taxonomy value, and a slot with
     no taxonomy entry stay as written for `region.unrealisable` to judge. On a recall sample
     a set stays as written too, since a member the sample lacks may have the value, and the walk of
-    the family narrows it (`phase_place_materialise._narrow_to_walked`)."""
+    the family narrows it (`place_bindings._narrow_to_walked`)."""
     taxonomy = shape.slot_taxonomy or {}
     narrowed: list[SlotBindingDraft] = []
     complete: bool | None = None

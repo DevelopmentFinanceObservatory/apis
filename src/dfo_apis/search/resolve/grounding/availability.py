@@ -22,7 +22,7 @@ which is no evidence either way, and so does a read of fewer places than the par
 One more read settles no D. Where `max_candidates` cuts the breakdowns of a family with no
 total, the family's members recall did not return are read at the shape's
 `availability_places`, countries alone included, so the cut ranks each breakdown by its
-data in the years asked for (`phase_place_materialise._breakdown_coverage`). That read
+data in the years asked for (`alternate_plans._breakdown_coverage`). That read
 stamps nothing on the shape, and a part naming no place makes none.
 """
 

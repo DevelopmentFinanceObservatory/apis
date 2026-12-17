@@ -282,7 +282,7 @@ def test_a_set_whose_elected_reading_s_read_holds_no_row_answers_no_data(
     the plain table, it reads a table holding no row India gives. Either way the part
     answers no_data `no_observations` from that one read and reads no other reading. The
     recipient reading is not offered in its place, since a reading without data offers only
-    rule 1's stand-ins and the riders (`phase_place_materialise._offered`). The coverage
+    rule 1's stand-ins and the riders (`alternate_plans._offered`). The coverage
     the election reads offers the composite only where it serves a year, and holds the
     agency row the plain read finds, so the election is made to offer the composite and
     the read to read no row India gives, as a table the snapshot disagrees with would.

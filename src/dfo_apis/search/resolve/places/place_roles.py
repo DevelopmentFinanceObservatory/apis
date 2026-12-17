@@ -289,7 +289,7 @@ def _undirected_place_axis(
     to, when it declares a role on that axis: an alternate reads the variable another way,
     not the place, so a debt total's recipient stays the recipient of a by-creditor
     alternate, and a place the elected shape reads on the one direction with data
-    (`phase_place_materialise._settle_direction`) keeps that direction on every alternate
+    (`alternate_plans._settle_direction`) keeps that direction on every alternate
     the status rule weighs. That axis is read from the elected shape's assignment as
     admitted (`state.elected_place_roles`), taken before the role-class election narrowed
     it, since the narrowed shape can require two roles.

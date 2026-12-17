@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from dfo_apis.search.resolve.answer.candidates import phase_place_materialise
+from dfo_apis.search.resolve.answer.candidates import alternate_plans, place_bindings
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.read_tally import set_read_phase, tallying_reads
 
@@ -57,7 +57,8 @@ def test_a_walk_on_the_walk_pool_tallies_every_request_its_transport_sees(monkey
     def walk(*, graph: GraphClient, **_: object) -> object:
         return graph.node_arcs_many(_DCIDS, properties=["p"])
 
-    monkeypatch.setattr(phase_place_materialise, "walk_alternate", walk)
+    monkeypatch.setattr(alternate_plans, "walk_alternate", walk)
+    monkeypatch.setattr(place_bindings, "walk_alternate", walk)
     state = SimpleNamespace(graph=graph, deadline=None, role_class_walks=None, scope=None)
     plan = SimpleNamespace(
         shape=None,
@@ -72,7 +73,7 @@ def test_a_walk_on_the_walk_pool_tallies_every_request_its_transport_sees(monkey
     def resolve() -> dict[str, int]:
         with tallying_reads() as tally:
             set_read_phase("place_bindings")
-            walked = phase_place_materialise._submit_walk(state, plan).result()  # ty: ignore[invalid-argument-type]  # stand-in state and plan
+            walked = alternate_plans._submit_walk(state, plan).result()  # ty: ignore[invalid-argument-type]  # stand-in state and plan
         assert {dcid for dcid, arcs in walked.items() if arcs is None} == _EMPTY
         return {phase: reads.requests for phase, reads in tally.by_phase().items()}
 

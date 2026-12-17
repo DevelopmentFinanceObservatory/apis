@@ -996,7 +996,7 @@ def _elected_index(state: ResolveState) -> int:
     (`BindResult.policy_choice`), so it breaks a tie among the survivors and leaves
     a policy's move in place. The model's bindings and nominations stand as drafted: the
     bindings read the elected shape unchanged, and a nominated shape that is elected here
-    is no alternative to itself (`phase_place_materialise._plan_status`). A reading the
+    is no alternative to itself (`alternate_plans._plan_status`). A reading the
     model declined every menu shape for stands in as it is (`_stand_in_declined`).
 
     A stand-in's replayed election (`ResolveState.replayed_index`) elects the stand-in

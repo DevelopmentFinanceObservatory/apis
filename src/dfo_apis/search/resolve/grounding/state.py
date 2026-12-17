@@ -214,11 +214,11 @@ if TYPE_CHECKING:
     # Deferred to break the runtime cycle through `resubmit_promote` and this module.
     from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
 
+    # `phase_place_materialise` imports this module.
+    from dfo_apis.search.resolve.answer.candidates.alternate_plans import AlternatePlan
+
     # `candidates` imports this module.
     from dfo_apis.search.resolve.answer.candidates.build.alternates import _Alternate, _Candidate
-
-    # `phase_place_materialise` imports this module.
-    from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import AlternatePlan
     from dfo_apis.search.resolve.answer.reading import ReadingDecision
     from dfo_apis.search.resolve.election.alternate_guard import AlternateJudge
 
@@ -441,7 +441,7 @@ def presence_stat_vars(
 ) -> list[str]:
     """The statistical variables a default-scope presence read covers for `shape` answered under
     `bindings` with its places bound under `role_keys`. Every reader of that presence for
-    the shape reads within them: the read itself (`phase_place_materialise._group_stat_vars`),
+    the shape reads within them: the read itself (`place_bindings._group_stat_vars`),
     the facet prewarm (`candidates._prewarm_places`), the place context and the resolve.
 
     For a shape that stands for members past its recall they are first the members a mint
@@ -899,7 +899,7 @@ class UnLeg:
 @dataclass(slots=True)
 class CountriesListings:
     """The listings of Earth's countries a pass started
-    (`phase_place_materialise._start_countries_listing`), shared across forks of the pass (`_SHARED_ON_FORK`), so a stand-in's replayed election takes the listing the
+    (`place_bindings._start_countries_listing`), shared across forks of the pass (`_SHARED_ON_FORK`), so a stand-in's replayed election takes the listing the
     elected shape's election started and Earth is listed once a pass. `on_loop` is the
     listing a default-scope presence read awaits. `on_alternates_pool` is the one a
     role-bearing elected shape's alternates' presence read waits for, which `on_loop`
@@ -956,7 +956,7 @@ _SHARED_ON_FORK = frozenset(
 
 # The fields of `ResolveState` a fork starts empty: memos whose entries close over the state
 # that built them, as each alternate judge reads its state's settlings
-# (`phase_place_materialise._guard_judge`). The fork builds this memo on first use.
+# (`alternate_plans._guard_judge`). The fork builds this memo on first use.
 _EMPTIED_ON_FORK = frozenset({"alternate_judges"})
 
 # The fields of `ResolveState` a part keeps when it adopts a fork's reading
@@ -1219,7 +1219,7 @@ class ResolveState:
     unit_request: IdentityUnitRequest | None = None
     # The unit binding the part's publisher code pins (`source_code.pin_binding`), which the
     # answer's identity includes and every read of the part preserves (`pipeline._unit_hold`),
-    # served unconverted (`phase_place_materialise._bind_code_unit`). None when the code
+    # served unconverted (`place_bindings._bind_code_unit`). None when the code
     # pins none.
     code_unit: IdentityFacetBinding | None = None
     # The twin cluster currency against which the elected read aligned its facets
@@ -1506,7 +1506,7 @@ class ResolveState:
     # The capped-shape index of the shape in play: at election, the first shape the menu
     # states as the reading the model chose (`bind.rank_elected`,
     # `vetted_reply._elect`), and the winner's once re-election installs a
-    # stand-in (`phase_place_materialise._install_shape`). Every reader of which menu
+    # stand-in (`place_bindings._install_shape`). Every reader of which menu
     # reading is P reads it. `bind_result.chosen_shape_index` stays the model's answer.
     # -1 before election.
     elected_index: int = -1
@@ -1606,7 +1606,7 @@ class ResolveState:
     # Whether a role admits a graph type, by role name and type, as role admission
     # answered for the nodes and members of the query's place sets
     # (`phase_intake._prune_shapes_by_admission`,
-    # `phase_place_materialise._unsettled_places`).
+    # `place_bindings._unsettled_places`).
     node_admissions: dict[tuple[str, str], bool] = field(default_factory=dict)
     # Where the statistical variables of the last default-scope read have data. The default scope of the
     # shape in play, when it has one, is taken from it. `None` until a shape needs one.
@@ -1614,7 +1614,7 @@ class ResolveState:
     # The elected shape's assignment of the query's place sets, or its refusal, taken once
     # by binding repair (`phase_election._settle_query_places`): with a whole total only where
     # the bindings settled under its role keys have data for the total, and those are the
-    # bindings installed. Place binding (`phase_place_materialise._phase_place_bindings`)
+    # bindings installed. Place binding (`place_bindings._phase_place_bindings`)
     # reads it. `None` before repair.
     query_place_roles: PlaceAssignment | PlaceRoleRefusal | None = None
     # The elected shape's assignment of the query's place sets as admitted, before the
@@ -1627,10 +1627,10 @@ class ResolveState:
     unbindable_alternates: dict[int, str] = field(default_factory=dict)
     # What the status rule makes of the elected shape's menu (`status_rule.plan_status`),
     # planned once its alternates' places are bound and again once the elected shape's
-    # read settles its data (`phase_place_materialise._plan_status`).
+    # read settles its data (`alternate_plans._plan_status`).
     status_plan: StatusPlan = field(default_factory=StatusPlan)
     # The measure axes the question leaves open for the shape in play
-    # (`phase_place_materialise._open_axes`), set each time the status rule plans its menu.
+    # (`alternate_plans._open_axes`), set each time the status rule plans its menu.
     # The status rule and the alternate guard both read it (`QueryPins.open_axes`). Every
     # axis is closed until the first plan.
     open_measure_axes: OpenAxes = field(default=CLOSED_AXES)
@@ -1639,7 +1639,7 @@ class ResolveState:
     offer_bases: dict[int, CandidateBasis] = field(default_factory=dict)
     # The elected shape read with the other direction of a place the question names without
     # one, by capped-shape index of its copy, when both directions contain data: offered beside
-    # it as a `direction` candidate (`phase_place_materialise._settle_direction`).
+    # it as a `direction` candidate (`alternate_plans._settle_direction`).
     direction_rivals: dict[int, PlaceAssignment] = field(default_factory=dict)
     # The axis a place the question names without a direction is read on, settled before
     # the menu seats (`undirected.settle_undirected_axis`), so every shape, the house
@@ -1648,7 +1648,7 @@ class ResolveState:
     undirected: UndirectedReading | None = None
     # The elected shape narrowed to another breakdown of a family with no total, by
     # capped-shape index of its copy, with its bindings: offered beside the elected
-    # breakdown as a `breakdown` candidate (`phase_place_materialise._settle_breakdown`).
+    # breakdown as a `breakdown` candidate (`alternate_plans._settle_breakdown`).
     breakdown_rivals: dict[int, list[SlotBindingDraft]] = field(default_factory=dict)
     # Whether `max_candidates` cut breakdown signatures before their copies were made, so
     # the candidate set states the cut (`CandidateSet.truncated`).
@@ -1665,7 +1665,7 @@ class ResolveState:
     # observations, on the fork that elects a stand-in
     # (`phase_place_materialise._replayed_election`): the elected shape the stand-in
     # replaces, and each stand-in whose probe read completed empty. The status rule takes
-    # each as a confirmed absence (`phase_place_materialise._plan_status`), so the fork
+    # each as a confirmed absence (`alternate_plans._plan_status`), so the fork
     # neither judges nor reads it again.
     read_empty: frozenset[int] = frozenset()
     # The capped-shape index a stand-in's replayed election elects outright, with no menu
@@ -1674,7 +1674,7 @@ class ResolveState:
     replayed_index: int | None = None
     # The capped-shape indices of the readings status rule 1 tries in the elected shape's
     # place when it has no observations at its places: its equivalent readings, then its
-    # measurement-qualifier siblings (`phase_place_materialise._stand_in_indices`).
+    # measurement-qualifier siblings (`place_bindings._stand_in_indices`).
     reelection_siblings: list[int] = field(default_factory=list)
     # The `elected_shape_no_data` warning of a stand-in that re-election installed in the
     # elected shape's place, listed in `warnings`. Its `elected` lists the stand-in's draft
@@ -1686,7 +1686,7 @@ class ResolveState:
     # `None` when none was started or once it is taken.
     alternates_presence: Future[ConsultedPresence] | None = None
     # The listing of Earth's countries started beside the elected shape's walk on a query
-    # naming no place (`phase_place_materialise._start_countries_listing`). The first
+    # naming no place (`place_bindings._start_countries_listing`). The first
     # default-scope presence read takes it. `None` when none was started or once it is taken.
     # One untaken when the pass ends is cancelled (`pipeline._cancel_queued_reads`).
     countries_listing: asyncio.Future[ConsultedPresence] | None = None
@@ -1694,13 +1694,13 @@ class ResolveState:
     # started once a pass (`CountriesListings`).
     countries_listings: CountriesListings = field(default_factory=CountriesListings)
     # The same listing when it runs on the alternates' pool for a role-bearing elected
-    # shape's alternates (`phase_place_materialise._start_countries_listing`). Their
+    # shape's alternates (`place_bindings._start_countries_listing`). Their
     # presence read, on that pool, waits for it. `None` otherwise. It never queues, since
     # it is not started while that pool is busy (`_submit_alternates_read`).
     alternates_listing: Future[ConsultedPresence] | None = None
     # The walks of the alternates and re-election siblings, started beside the elected
     # shape's walk and materialisation and keyed by alternate, members, place role keys and
-    # derived bindings (`phase_place_materialise._start_alternate_walks`, `_walk_key`). A
+    # derived bindings (`alternate_plans._start_alternate_walks`, `_walk_key`). A
     # walk from a superseded plan stays here until the pass ends. A walk still queued when
     # its pass ends is cancelled, and a running one finishes with its result dropped
     # (`pipeline._cancel_queued_reads`).
@@ -1709,7 +1709,7 @@ class ResolveState:
     )
     # Each alternate's bindings as the election's pipeline settles the reply on its shape
     # (`phase_election.settle_shape`), by capped-shape index, settled once per election
-    # (`phase_place_materialise._alternate_settled`). A settling reads the part as it
+    # (`alternate_plans._alternate_settled`). A settling reads the part as it
     # stood on entry to the election (`pre_election`) and the alternate's places, and
     # nothing of the elected shape, so the memo contains settlings made on one entry,
     # `alternate_settles_entry`, and empties when another election takes its place, as a
@@ -1721,12 +1721,12 @@ class ResolveState:
     )
     alternate_settles_entry: ResolveState | None = field(default=None, repr=False)
     # Each alternate's plan, by capped-shape index: what its walk reads, or why it drops
-    # (`phase_place_materialise.alternate_plan`). Built from its settling and the part's
+    # (`alternate_plans.alternate_plan`). Built from its settling and the part's
     # election entry alone, reading nothing of the elected shape, so it is stored with and cleared alongside
     # `alternate_settles`.
     alternate_plans: dict[int, AlternatePlan] = field(default_factory=dict)
     # The alternate guard's judges of the elected shape this pass, one per set of pins
-    # (`phase_place_materialise._guard_judge`), so admission, re-election and the walks read
+    # (`alternate_plans._guard_judge`), so admission, re-election and the walks read
     # each alternate's members once.
     alternate_judges: list[AlternateJudge] = field(default_factory=list)
     # Why the alternates' presence read did not complete, once one has not in this pass
@@ -1739,7 +1739,7 @@ class ResolveState:
     unevaluated_alternates: dict[int, AlternateUnevaluatedReason] = field(default_factory=dict)
     # Each default-scope taker's served and covered statistical variables (`taker_stat_vars`), elected off
     # the event loop once per shape, bindings and role keys
-    # (`phase_place_materialise._read_taker_stat_vars`). Each entry has its shape, so no
+    # (`place_bindings._read_taker_stat_vars`). Each entry has its shape, so no
     # other shape takes its id while the state lives.
     taker_stat_vars: dict[
         tuple[int, tuple[str, ...], RoleKeys], tuple[ShapeDraft, TakerStatVars]

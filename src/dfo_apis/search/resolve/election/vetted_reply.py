@@ -415,7 +415,7 @@ def _settle_reply(
     without leaves the slot unbound (`_validate_sole_option_bindings`), as does a value the
     headline measure already implies (`_unbind_implied_values`). A claim a recall
     sample alone backs stays bound, marked `SlotBindingDraft.sampled`, until the walk of the
-    family confirms or refutes it (`phase_place_materialise._judge_sampled_claims`). Every
+    family confirms or refutes it (`place_bindings._judge_sampled_claims`). Every
     step after the implied values reads it open (`without_sampled_claims`). One value drafted
     on two properties that never appear together on a member keeps the property a measure noun pins
     (`_keep_the_noun_pinned_property`). An operation
@@ -673,7 +673,7 @@ def _claim_single_member_slots(
     absent from the family's total (a population shape whose sample has one gender).
     `_validate_sole_option_bindings` refutes the claim where the sample shows it, and
     otherwise marks it `SlotBindingDraft.sampled`, so the walk of the family reads the slot
-    open and refutes it on the total (`phase_place_materialise._judge_sampled_claims`). A
+    open and refutes it on the total (`place_bindings._judge_sampled_claims`). A
     ``requested_all`` draft asks for the slot in full and stays."""
     taxonomy = shape_draft.slot_taxonomy or {}
     claimed: list[SlotBindingDraft] = []
@@ -735,7 +735,7 @@ def _validate_sole_option_bindings(
     beside members that state an age group classification instead. A claim the sample
     does not refute is kept as `SlotBindingDraft.sampled`: a member outside the sample may
     still lack the value, and the walk of the family, which reads the slot open
-    (`without_sampled_claims`), settles it (`phase_place_materialise._judge_sampled_claims`).
+    (`without_sampled_claims`), settles it (`place_bindings._judge_sampled_claims`).
     A shape with no members passes every claim through.
     """
     population, _ = identity_member_facts(shape_draft)
@@ -915,7 +915,7 @@ def _sample_forces(
 
     The rule governs only answers the walk of the family cannot judge: where the walk
     reads the slot open, it confirms or refutes the claim on the whole family
-    (`phase_place_materialise._judge_sampled_claims`)."""
+    (`place_bindings._judge_sampled_claims`)."""
     if any(member.get(prop) not in (None, value) for member in constraints):
         return False
     if holds_broader_reading(population, stated_values, prop, value):

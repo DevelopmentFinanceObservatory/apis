@@ -75,11 +75,13 @@ from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity, Extra
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.resolve.answer import definite_answer
 from dfo_apis.search.resolve.answer.candidates import (
-    collapse as candidate_collapse,
+    alternate_plans,
+    place_bindings,
 )
 from dfo_apis.search.resolve.answer.candidates import (
-    phase_place_materialise,
+    collapse as candidate_collapse,
 )
+from dfo_apis.search.resolve.answer.candidates.build import alternates
 from dfo_apis.search.resolve.election import (
     phase_election,
     vetted_reply,
@@ -1908,17 +1910,15 @@ def test_a_direction_settled_after_repair_judges_its_whole_total_without_sampled
 ):
     """Ethiopia named with no direction holds data as a recipient alone, and the donor side
     that leaves binds the total the bindings hold read without their claim."""
+    monkeypatch.setattr(alternate_plans, "series_at_places", lambda _state: lambda *_args: True)
     monkeypatch.setattr(
-        phase_place_materialise, "series_at_places", lambda _state: lambda *_args: True
-    )
-    monkeypatch.setattr(
-        phase_place_materialise,
+        alternate_plans,
         "direction_assignments",
         lambda *_args: [("destination", _NAMED)],
     )
-    monkeypatch.setattr(phase_place_materialise, "undirected_place_name", lambda _state: "Ethiopia")
-    monkeypatch.setattr(phase_place_materialise, "whole_total_candidates", lambda *_args: [_WHOLE])
-    monkeypatch.setattr(phase_place_materialise, "holds_whole_total", _holds_only_open)
+    monkeypatch.setattr(alternate_plans, "undirected_place_name", lambda _state: "Ethiopia")
+    monkeypatch.setattr(alternate_plans, "whole_total_candidates", lambda *_args: [_WHOLE])
+    monkeypatch.setattr(alternate_plans, "holds_whole_total", _holds_only_open)
     state = SimpleNamespace(
         shape_draft=None,
         bindings=[_SAMPLED_CLAIM],
@@ -1927,7 +1927,7 @@ def test_a_direction_settled_after_repair_judges_its_whole_total_without_sampled
         capped_shapes=[],
     )
 
-    assert phase_place_materialise._settle_direction(cast(ResolveState, state)) is _WHOLE
+    assert alternate_plans._settle_direction(cast(ResolveState, state)) is _WHOLE
 
 
 def test_an_alternate_judges_its_whole_total_without_the_sampled_claims_its_bindings_keep(
@@ -1935,16 +1935,16 @@ def test_an_alternate_judges_its_whole_total_without_the_sampled_claims_its_bind
 ):
     """A breakdown copy of the elected shape keeps its sampled claim, and the alternate
     binds the total its bindings hold read without it."""
-    monkeypatch.setattr(phase_place_materialise, "whole_total_candidates", lambda *_args: [_WHOLE])
+    monkeypatch.setattr(alternate_plans, "whole_total_candidates", lambda *_args: [_WHOLE])
     monkeypatch.setattr(
-        phase_place_materialise,
+        alternate_plans,
         "_served_alternate",
         lambda shape, _keys, bindings, **_k: (shape, list(bindings)),
     )
     monkeypatch.setattr(
-        phase_place_materialise, "canonical_pin_bindings", lambda _shape, bindings, _keys: bindings
+        alternate_plans, "canonical_pin_bindings", lambda _shape, bindings, _keys: bindings
     )
-    monkeypatch.setattr(phase_place_materialise, "holds_whole_total", _holds_only_open)
+    monkeypatch.setattr(alternate_plans, "holds_whole_total", _holds_only_open)
     state = SimpleNamespace(
         alternate_place_roles={1: _NAMED},
         capped_shapes=[None, None],
@@ -1952,7 +1952,7 @@ def test_an_alternate_judges_its_whole_total_without_the_sampled_claims_its_bind
         breakdown_rivals={1: [_SAMPLED_CLAIM]},
     )
 
-    walked = phase_place_materialise._judged_assignment(
+    walked = alternate_plans._judged_assignment(
         cast(ResolveState, state), 1, cast(Any, None), [_SAMPLED_CLAIM]
     )
 
@@ -2175,7 +2175,7 @@ def test_an_alternate_no_member_of_which_holds_the_drafted_aid_type_leaves_it_op
     (`phase_election.settle_shape`). No member of its family holds official development
     assistance and no word of the question names it, so the drafted value is the reply's
     claim for the elected shape, and the alternate leaves the aid type open
-    (`phase_place_materialise._alternate_drafts`), where its one member binds 106. It is
+    (`alternate_plans._alternate_drafts`), where its one member binds 106. It is
     offered beside the elected reading wherever coverage holds a total for it. The same
     reply with its election switched to the imputed shape is moved back to a shape holding
     the drafted value (`binders.election`), so no switched replay compares the two."""
@@ -3898,8 +3898,8 @@ def test_an_alternate_is_walked_once_under_the_assignment_judged_before_its_walk
     )
     judged: list[int] = []
     walked: list[frozenset[str]] = []
-    judge = phase_place_materialise.settle_shape
-    walk = phase_place_materialise.walk_alternate
+    judge = phase_election.settle_shape
+    walk = alternates.walk_alternate
 
     def recording_judge(state: Any, shape: Any, *args: Any, **kwargs: Any) -> Any:
         if shape.meas_prop_dcid == "attributedAmount":
@@ -3911,8 +3911,9 @@ def test_an_alternate_is_walked_once_under_the_assignment_judged_before_its_walk
             walked.append(frozenset(kwargs["role_keys"].bound))
         return walk(**kwargs)
 
-    monkeypatch.setattr(phase_place_materialise, "settle_shape", recording_judge)
-    monkeypatch.setattr(phase_place_materialise, "walk_alternate", recording_walk)
+    monkeypatch.setattr(alternate_plans, "settle_shape", recording_judge)
+    monkeypatch.setattr(alternate_plans, "walk_alternate", recording_walk)
+    monkeypatch.setattr(place_bindings, "walk_alternate", recording_walk)
     graph = whole_total_graph(members=(DAC2A_MEMBER, DAC2A_ATTRIBUTED), variable="aid")
 
     offline_resolve(

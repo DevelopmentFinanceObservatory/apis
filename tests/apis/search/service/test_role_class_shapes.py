@@ -85,8 +85,9 @@ from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.resolve.answer.candidates import (
     collapse as candidate_collapse,
 )
-from dfo_apis.search.resolve.answer.candidates import (
-    phase_place_materialise,
+from dfo_apis.search.resolve.answer.candidates import place_bindings
+from dfo_apis.search.resolve.answer.candidates.alternate_plans import (
+    _members_holding_bound_values,
 )
 from dfo_apis.search.resolve.answer.candidates.build.alternates import (
     _Alternate,
@@ -94,7 +95,6 @@ from dfo_apis.search.resolve.answer.candidates.build.alternates import (
 )
 from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import (
     _declined_open_roles,
-    _members_holding_bound_values,
 )
 from dfo_apis.search.resolve.election import (
     phase_election,
@@ -3339,7 +3339,7 @@ def test_a_part_no_table_serves_after_an_unbinding_names_the_word_it_leaves_unre
             raise PartNotServed
         return served(state, shape, bindings, role_keys)
 
-    monkeypatch.setattr(phase_place_materialise, "unbind_unrealisable", unbind)
+    monkeypatch.setattr(place_bindings, "unbind_unrealisable", unbind)
     monkeypatch.setattr(phase_election, "_served", not_served)
     binder = RatingBinder(GeminiBinder(), {"female": 0.0})
 
@@ -3384,7 +3384,7 @@ def test_a_family_with_no_total_refuses_once_its_sole_option_drafts_go(monkeypat
         unbind_unrealisable(state, unrealisable)
         states.append(state)
 
-    monkeypatch.setattr(phase_place_materialise, "unbind_unrealisable", unbind)
+    monkeypatch.setattr(place_bindings, "unbind_unrealisable", unbind)
 
     result = _run(
         entities=["Kenya"],
@@ -3427,7 +3427,7 @@ def test_the_served_dataset_is_settled_again_under_the_bindings_an_unbinding_lea
         )
         return state.no_data("variable_not_resolved")
 
-    monkeypatch.setattr(phase_place_materialise, "_settle_served_dataset", settle)
+    monkeypatch.setattr(place_bindings, "_settle_served_dataset", settle)
     nodes = {dcid: node for dcid, node in _RELAX_NODES.items() if dcid != _RELAX_TOTAL}
 
     result = _run(

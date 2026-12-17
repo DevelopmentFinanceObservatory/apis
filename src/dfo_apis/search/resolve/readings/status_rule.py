@@ -33,7 +33,7 @@ open (`OpenAxes`).
    asks for or a code it names is inadmissible before bind, so it is never on the menu. A
    reading on another denominator than the one bind reads in the question stays on the
    menu, since the denominator is judged on the bind output, and the alternate guard drops
-   it from the menu before this rule reads it (`phase_place_materialise._plan_status`). The
+   it from the menu before this rule reads it (`alternate_plans._plan_status`). The
    guard reads the same open axes as this rule (`alternate_guard.QueryPins.open_axes`): it
    refuses a reading for a difference on an axis only when that axis is closed.
 5. Scores do not set any status. A retrieval score orders the menu and reaches confidence only
@@ -241,7 +241,7 @@ def plan_status(
 
     A reading with a confirmed absence (`MenuReading.has_data` false) does not take any part. R
     has every rival. The candidate budget applies to what the part offers
-    (`phase_place_materialise._plan_admission`). `base_unmatched` applies when the question
+    (`alternate_plans._plan_admission`). `base_unmatched` applies when the question
     states a base the quantity read matched to no listed denominator (rule 2)."""
     present = [reading for reading in menu if reading.has_data is not False]
     rivals: list[Alternative] = []

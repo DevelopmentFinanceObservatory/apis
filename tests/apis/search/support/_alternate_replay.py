@@ -2,7 +2,7 @@
 electing it mints.
 
 `assert_alternates_replay` runs a question once and, for each alternate it offers that
-settles the reply on its own shape (`phase_place_materialise._walk_plan`: neither a
+settles the reply on its own shape (`alternate_plans._walk_plan`: neither a
 registry twin, a breakdown of the elected shape nor a direction rival), runs it again with
 the same reply, its election switched to the alternate's capped-shape index
 (`bind.ground_bind_output`) and the part kept to the one shape it elects
@@ -13,7 +13,7 @@ does the same for a stand-in that answers in place of an elected shape with no d
 the switched run offering what a question electing the stand-in offers, and asserts that
 both runs read the same members. Neither run drafts anything the other
 lacks: both read one reply. In both, no alternate the status plan names or the candidate
-budget admits has a plan that drops it (`phase_place_materialise.alternate_plan`). A stand-in's answer also states the whole part the switched
+budget admits has a plan that drops it (`alternate_plans.alternate_plan`). A stand-in's answer also states the whole part the switched
 run's states, save its timings and the warning that the elected shape had no data
 (`whole_part`).
 """
@@ -34,10 +34,12 @@ from dfo_apis.search.resolve.answer.candidates import (
     admission as candidate_admission,
 )
 from dfo_apis.search.resolve.answer.candidates import (
-    collapse as candidate_collapse,
+    alternate_plans,
+    phase_place_materialise,
+    place_bindings,
 )
 from dfo_apis.search.resolve.answer.candidates import (
-    phase_place_materialise,
+    collapse as candidate_collapse,
 )
 from dfo_apis.search.resolve.election import phase_election, vetted_reply
 from dfo_apis.search.resolve.grounding.state import ResolveState
@@ -136,7 +138,7 @@ class _Run:
     elected: int | None = None
     specs: dict[int, Spec] = field(default_factory=dict)
     # Each alternate the status plan names or the candidate budget admits that settles on
-    # its own reading and whose plan drops it (`phase_place_materialise.alternate_plan`),
+    # its own reading and whose plan drops it (`alternate_plans.alternate_plan`),
     # with the reason, over every admission plan the run made.
     dropped: dict[int, str] = field(default_factory=dict)
 
@@ -191,17 +193,18 @@ def observed(
 
         patch.setattr(phase_election, "_elect", recording_elect)
 
-        admission = phase_place_materialise._plan_admission
+        admission = alternate_plans._plan_admission
 
         def recording_admission(state: ResolveState) -> Any:
             plan = admission(state)
             for index in _planned_alternates(state, plan.alt_indices):
-                planned = phase_place_materialise.alternate_plan(state, index)
-                if isinstance(planned, phase_place_materialise.Drop):
+                planned = alternate_plans.alternate_plan(state, index)
+                if isinstance(planned, alternate_plans.Drop):
                     run.dropped[index] = planned.reason
             return plan
 
         patch.setattr(phase_place_materialise, "_plan_admission", recording_admission)
+        patch.setattr(place_bindings, "_plan_admission", recording_admission)
 
         materialise = candidate_admission._materialise_candidates
 

@@ -14,7 +14,7 @@ from typing import Any, cast, override
 
 import pytest
 
-from dfo_apis.search.resolve.answer.candidates import phase_place_materialise
+from dfo_apis.search.resolve.answer.candidates import alternate_plans
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts import pipeline
 from dfo_apis.search.resolve.records.result import RegionResult
@@ -85,7 +85,7 @@ class _Pool:
 @pytest.fixture
 def pool(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Pool]:
     held = _Pool()
-    monkeypatch.setattr(phase_place_materialise, "_WALK_POOL", held.executor)
+    monkeypatch.setattr(alternate_plans, "_WALK_POOL", held.executor)
     try:
         yield held
     finally:
@@ -129,7 +129,7 @@ def _start_walk(pool: _Pool) -> _Phase:
 
     async def phase(state: ResolveState) -> None:
         state.alternate_walks[("walk",)] = submit_with_context(
-            phase_place_materialise._WALK_POOL, pool.walk
+            alternate_plans._WALK_POOL, pool.walk
         )
 
     return phase

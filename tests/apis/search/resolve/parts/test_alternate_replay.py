@@ -22,9 +22,13 @@ from dfo_apis.search.families.values.measure_election import RoleKeys
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.answer.candidates import phase_place_materialise
+from dfo_apis.search.resolve.answer.candidates import (
+    alternate_plans,
+    phase_place_materialise,
+    place_bindings,
+)
+from dfo_apis.search.resolve.answer.candidates.alternate_plans import Drop
 from dfo_apis.search.resolve.answer.candidates.build import alternates as candidates_module
-from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import Drop
 from dfo_apis.search.resolve.election import alternate_guard, vetted_reply
 from dfo_apis.search.resolve.election import phase_election as phase_election_module
 from dfo_apis.search.resolve.election.vetted_reply import SettledShape
@@ -296,9 +300,9 @@ def test_a_drafted_value_the_alternates_shape_lacks_opens_or_drops_by_the_questi
 
     assert [
         (draft.property_dcid, draft.kind, draft.value_dcids)
-        for draft in phase_place_materialise._alternate_drafts(state, shape)
+        for draft in alternate_plans._alternate_drafts(state, shape)
     ] == [("undataAge", "unbound", [])]
-    assert phase_place_materialise._named_unheld(state, shape, settled) == dropped
+    assert alternate_plans._named_unheld(state, shape, settled) == dropped
 
 
 def test_an_alternate_settles_again_beside_another_elected_shape(
@@ -306,7 +310,7 @@ def test_an_alternate_settles_again_beside_another_elected_shape(
 ):
     """An alternate's settling reads the part as it stood on entry to the election and its
     own places, so the memo serves it once per election entry and assignment of its places
-    (`phase_place_materialise._alternate_settled`): kept when a copy of the elected shape
+    (`alternate_plans._alternate_settled`): kept when a copy of the elected shape
     takes its place, settled again after a stand-in's adopted replay brings an entry of its
     own, and after the part binds the alternate's places again within one election, never
     reused from before."""
@@ -316,9 +320,9 @@ def test_an_alternate_settles_again_beside_another_elected_shape(
         settled_beside.append(state.shape_draft)
         return object()
 
-    monkeypatch.setattr(phase_place_materialise, "settle_shape", settle)
-    monkeypatch.setattr(phase_place_materialise, "_alternate_drafts", lambda _state, _shape: [])
-    monkeypatch.setattr(phase_place_materialise, "_alternate_binder", lambda _state, _index: None)
+    monkeypatch.setattr(alternate_plans, "settle_shape", settle)
+    monkeypatch.setattr(alternate_plans, "_alternate_drafts", lambda _state, _shape: [])
+    monkeypatch.setattr(alternate_plans, "_alternate_binder", lambda _state, _index: None)
     elected, stand_in, alternate = object(), object(), object()
     state = SimpleNamespace(
         capped_shapes=[elected, stand_in, alternate],
@@ -331,15 +335,15 @@ def test_an_alternate_settles_again_beside_another_elected_shape(
     )
     settled = cast(ResolveState, state)
 
-    first = phase_place_materialise._alternate_settled(settled, 2)
-    again = phase_place_materialise._alternate_settled(settled, 2)
+    first = alternate_plans._alternate_settled(settled, 2)
+    again = alternate_plans._alternate_settled(settled, 2)
     state.shape_draft = dataclasses.replace(_age_shape(), shape_id="breakdown copy")
-    copied = phase_place_materialise._alternate_settled(settled, 2)
+    copied = alternate_plans._alternate_settled(settled, 2)
     state.shape_draft, state.pre_election = stand_in, SimpleNamespace()
-    after = phase_place_materialise._alternate_settled(settled, 2)
+    after = alternate_plans._alternate_settled(settled, 2)
     state.alternate_plans[2] = object()
     state.alternate_place_roles = {2: "donor"}
-    rebound = phase_place_materialise._alternate_settled(settled, 2)
+    rebound = alternate_plans._alternate_settled(settled, 2)
 
     assert again is first and copied is first
     assert after is not first and rebound is not after
@@ -361,9 +365,9 @@ def test_an_alternate_whose_settling_raises_drops_and_the_others_plan(
             raise ValueError("a fault in the settling")
         return SimpleNamespace(refusal="no_member", repair=None)
 
-    monkeypatch.setattr(phase_place_materialise, "settle_shape", settle)
-    monkeypatch.setattr(phase_place_materialise, "_alternate_drafts", lambda _state, _shape: [])
-    monkeypatch.setattr(phase_place_materialise, "_alternate_binder", lambda _state, _index: None)
+    monkeypatch.setattr(alternate_plans, "settle_shape", settle)
+    monkeypatch.setattr(alternate_plans, "_alternate_drafts", lambda _state, _shape: [])
+    monkeypatch.setattr(alternate_plans, "_alternate_binder", lambda _state, _index: None)
     elected = object()
     state = SimpleNamespace(
         capped_shapes=[elected, "faulty", "refusing"],
@@ -378,8 +382,8 @@ def test_an_alternate_whose_settling_raises_drops_and_the_others_plan(
         pre_election=SimpleNamespace(),
     )
 
-    with caplog.at_level(logging.WARNING, logger=phase_place_materialise.logger.name):
-        asyncio.run(phase_place_materialise.ready_alternate_plans(cast(ResolveState, state)))
+    with caplog.at_level(logging.WARNING, logger=alternate_plans.logger.name):
+        asyncio.run(alternate_plans.ready_alternate_plans(cast(ResolveState, state)))
 
     assert state.alternate_plans == {
         1: Drop("its settling or plan raised ValueError"),
@@ -469,9 +473,7 @@ def test_a_stray_value_the_question_names_drops_an_alternate_whose_taxonomy_lack
     assert all(state.capped_shapes[index].held_family is not None for index in (1, 2))
     assert not any(match.code_system == "gender" for match in state.admitted_qualifiers)
     assert [
-        phase_place_materialise._walk_plan(
-            state, index, state.capped_shapes[index], elected_has_data=True
-        )
+        alternate_plans._walk_plan(state, index, state.capped_shapes[index], elected_has_data=True)
         for index in (1, 2)
     ] == [None, None]
     assert (result.status, result.no_data_reason) == ("no_data", "qualifier_not_bound")
@@ -484,7 +486,7 @@ def test_an_alternate_narrows_a_drafted_set_on_its_walked_family_as_electing_it_
     elected reading and nominates adult literacy, of a female and a male member, and youth
     literacy, of a female member alone. Each nominee's taxonomy is a recall sample, so
     grounding leaves the set as written (`bind.narrows_at`), and the walk of the
-    youth family narrows it to Female (`phase_place_materialise._alternate_on_walked`), as
+    youth family narrows it to Female (`place_bindings._alternate_on_walked`), as
     the same question electing youth literacy narrows it (`_narrow_to_walked`). The served
     alternate records "Male" as a requirement that departs and refuses nothing
     (`candidate_collapse._record_narrowed_out`), the one the question electing youth
@@ -552,7 +554,7 @@ def test_the_walk_narrows_exactly_the_sets_grounding_leaves_as_written(
         walked.append(recalled)
         return list(bindings), members, {}
 
-    monkeypatch.setattr(phase_place_materialise, "_narrowed_on_walked", narrowed_on_walked)
+    monkeypatch.setattr(place_bindings, "_narrowed_on_walked", narrowed_on_walked)
     state = cast(
         "ResolveState",
         SimpleNamespace(
@@ -568,10 +570,8 @@ def test_the_walk_narrows_exactly_the_sets_grounding_leaves_as_written(
     plan = SimpleNamespace(roles=SimpleNamespace(role_keys=None))
 
     grounded = bind_module.narrowed_to_held([drafted], shape)
-    phase_place_materialise._narrow_to_walked(state, cast("RoleKeys", None))
-    phase_place_materialise._alternate_on_walked(
-        state, 1, cast("Any", alternate), cast("Any", plan)
-    )
+    place_bindings._narrow_to_walked(state, cast("RoleKeys", None))
+    place_bindings._alternate_on_walked(state, 1, cast("Any", alternate), cast("Any", plan))
 
     assert (grounded[0].value_dcids == ["undata/AGE-Y5T9"]) is grounding_narrows
     assert len(walked) == (0 if grounding_narrows else 2)
@@ -628,16 +628,16 @@ def _failing_replay(monkeypatch: pytest.MonkeyPatch, failure: BaseException | No
     and presence reads the fork queued, and the part's result or the exception it raised."""
     fork_walks: list[concurrent.futures.Future] = []
     fork_presence: list[concurrent.futures.Future] = []
-    start_presence = phase_place_materialise._start_alternates_presence_read
-    facet_requests = phase_place_materialise._phase_facet_requests
+    start_presence = place_bindings._start_alternates_presence_read
+    facet_requests = place_bindings._phase_facet_requests
 
     def queued_presence(state, plan):
         if not state.read_empty:
             return start_presence(state, plan)
         # As `_submit_alternates_read` queues it: a slot held until the read ends.
-        assert phase_place_materialise._ALTERNATES_SLOTS.acquire(blocking=False)
+        assert alternate_plans._ALTERNATES_SLOTS.acquire(blocking=False)
         future: concurrent.futures.Future = concurrent.futures.Future()
-        future.add_done_callback(lambda _: phase_place_materialise._ALTERNATES_SLOTS.release())
+        future.add_done_callback(lambda _: alternate_plans._ALTERNATES_SLOTS.release())
         fork_presence.append(future)
         return future
 
@@ -653,7 +653,7 @@ def _failing_replay(monkeypatch: pytest.MonkeyPatch, failure: BaseException | No
             raise failure
         return state.no_data("unit_not_resolved")
 
-    monkeypatch.setattr(phase_place_materialise, "_start_alternates_presence_read", queued_presence)
+    monkeypatch.setattr(place_bindings, "_start_alternates_presence_read", queued_presence)
     monkeypatch.setattr(phase_place_materialise, "_phase_facet_requests", failing_facet_requests)
     try:
         result: Any = zero_observation.run(
@@ -684,11 +684,11 @@ def _failing_alternate(
         assert failure is not None
         raise failure
 
-    monkeypatch.setattr(phase_place_materialise, "settle_shape", settle)
-    monkeypatch.setattr(phase_place_materialise, "_alternate_drafts", lambda _state, _shape: [])
-    monkeypatch.setattr(phase_place_materialise, "_alternate_binder", lambda _state, _index: None)
+    monkeypatch.setattr(alternate_plans, "settle_shape", settle)
+    monkeypatch.setattr(alternate_plans, "_alternate_drafts", lambda _state, _shape: [])
+    monkeypatch.setattr(alternate_plans, "_alternate_binder", lambda _state, _index: None)
     if site == "plan" and failure is not None:
-        monkeypatch.setattr(phase_place_materialise, "_alternate_plan", alternate_plan)
+        monkeypatch.setattr(alternate_plans, "_alternate_plan", alternate_plan)
     elected = object()
     state = SimpleNamespace(
         capped_shapes=[elected, "alternate"],
@@ -707,7 +707,7 @@ def _failing_alternate(
     raised: BaseException | None = None
     with recording_degraded_reads(into=record):
         try:
-            asyncio.run(phase_place_materialise.ready_alternate_plans(cast(ResolveState, state)))
+            asyncio.run(alternate_plans.ready_alternate_plans(cast(ResolveState, state)))
         except BaseException as exc:
             raised = exc
     return SimpleNamespace(state=state, degraded=record.degraded, raised=raised)
@@ -727,17 +727,14 @@ def test_a_failed_optional_reading_drops_by_one_rule(
     queued is left queued."""
     failure = _EXITS[exit_]
     lost = exit_ in _LOST_EXITS
-    with caplog.at_level(logging.WARNING, logger=phase_place_materialise.logger.name):
+    with caplog.at_level(logging.WARNING, logger=alternate_plans.logger.name):
         if site == "replay":
             replay = _failing_replay(monkeypatch, failure)
             [walk] = replay.walks
             [presence] = replay.presence
             assert walk.cancelled()
             assert presence.cancelled()
-            assert (
-                phase_place_materialise._ALTERNATES_SLOTS._value
-                == phase_place_materialise._ALTERNATES_WORKERS
-            )
+            assert alternate_plans._ALTERNATES_SLOTS._value == alternate_plans._ALTERNATES_WORKERS
             if exit_ == "cancelled":
                 assert isinstance(replay.result, asyncio.CancelledError)
                 return
@@ -824,10 +821,10 @@ def test_two_plans_share_a_walk_only_where_its_result_carries_the_same(field: st
     (`candidates._Alternate`), so two plans that differ in one share no walk
     (`_walk_key`)."""
     roles = cast(Any, SimpleNamespace(role_keys=SimpleNamespace(bound=(), open=())))
-    plan = phase_place_materialise._WalkPlan(_age_shape(), [], roles)
+    plan = alternate_plans._WalkPlan(_age_shape(), [], roles)
     other = dataclasses.replace(plan, **{field: frozenset({"undataAge"})})
 
-    assert phase_place_materialise._walk_key(1, plan) != phase_place_materialise._walk_key(1, other)
+    assert alternate_plans._walk_key(1, plan) != alternate_plans._walk_key(1, other)
 
 
 # The population kinds the engine tells apart, as the facts each reads: whether the index
@@ -902,7 +899,7 @@ def test_each_population_kind_answers_each_question_by_one_table(
         walked.append(recalled)
         return list(bindings), members, {}
 
-    monkeypatch.setattr(phase_place_materialise, "_narrowed_on_walked", narrowed_on_walked)
+    monkeypatch.setattr(place_bindings, "_narrowed_on_walked", narrowed_on_walked)
     state = cast(
         "ResolveState",
         SimpleNamespace(
@@ -917,10 +914,8 @@ def test_each_population_kind_answers_each_question_by_one_table(
     alternate = SimpleNamespace(walked=object(), shape=shape, bindings=[drafted])
     plan = SimpleNamespace(roles=SimpleNamespace(role_keys=None))
     grounded = bind_module.narrowed_to_held([drafted], shape)
-    phase_place_materialise._narrow_to_walked(state, cast("RoleKeys", None))
-    phase_place_materialise._alternate_on_walked(
-        state, 1, cast("Any", alternate), cast("Any", plan)
-    )
+    place_bindings._narrow_to_walked(state, cast("RoleKeys", None))
+    place_bindings._alternate_on_walked(state, 1, cast("Any", alternate), cast("Any", plan))
     at_grounding = grounded[0].value_dcids == ["undata/AGE-Y5T9"]
     assert ("grounding" if at_grounding else "walk") == narrows_at
     assert len(walked) == (0 if at_grounding else 2)

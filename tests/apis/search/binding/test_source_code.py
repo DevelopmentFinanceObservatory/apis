@@ -81,7 +81,7 @@ from dfo_apis.search.reading.matches.quantity import NamedDenominator, check_den
 from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.answer.candidates import phase_place_materialise
+from dfo_apis.search.resolve.answer.candidates import phase_place_materialise, place_bindings
 from dfo_apis.search.resolve.election.rank_bind import house_moves, house_shapes
 from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
 from dfo_apis.search.resolve.grounding.state import ResolveState
@@ -1824,7 +1824,7 @@ def test_a_re_election_sibling_spanning_a_ratio_family_stands_on_its_elected_cla
 ):
     """A re-election sibling deriving from both of DT.CUR.USDL.ZS's shares is put on the
     class its own place assignment elects before its members are narrowed
-    (`phase_place_materialise._sibling_shapes_of`), so it divides by that class's stock and
+    (`place_bindings._sibling_shapes_of`), so it divides by that class's stock and
     stands for that class's share alone, and its walk reads one five-tuple."""
     bind_catalogue(_holding(*_STOCKS_AND_SHARES))
     (shape,) = derive_shapes(confirmed_svs=[_USD_SHARE, _USD_SHARE_BY_CREDITOR], graph=_graph())
@@ -1835,7 +1835,7 @@ def test_a_re_election_sibling_spanning_a_ratio_family_stands_on_its_elected_cla
         alternate_place_roles={0: PlaceAssignment(open_axes=open_axes)},
     )
 
-    (sibling,) = phase_place_materialise._sibling_shapes_of(cast("ResolveState", state)).values()
+    (sibling,) = place_bindings._sibling_shapes_of(cast("ResolveState", state)).values()
 
     assert sibling.meas_denom_dcid == denominator
     assert sibling.twin_families == ()
@@ -2767,12 +2767,11 @@ def test_a_code_pinning_a_unit_refuses_another_unit_or_no_place_in_it(
     """A stated unit naming another currency than the code's pin refuses, naming the
     code's unit, and never converts. A code whose places hold no facet in its pinned unit
     refuses as no data in that unit. A pinned part never reads the default base year."""
-    import dfo_apis.search.resolve.answer.candidates.phase_place_materialise as phase
 
     def _unread(*args, **kwargs):
         raise AssertionError("a pinned part read the default base year")
 
-    monkeypatch.setattr(phase, "declared_base_year", _unread)
+    monkeypatch.setattr(place_bindings, "declared_base_year", _unread)
     answer = _weo_answer(code, places, monkeypatch, unit_text)
 
     assert answer.status == "no_data", answer

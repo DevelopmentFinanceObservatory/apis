@@ -109,7 +109,7 @@ def named_values(
     (`_worded_values`). A menu choice names its code although no label of the code is a run
     of the words, since the phrase it reads chose it.
 
-    This is the one test of a named value, used for an alternate's drafted value absent from its shape (`phase_place_materialise._named_unheld`), a stray value
+    This is the one test of a named value, used for an alternate's drafted value absent from its shape (`alternate_plans._named_unheld`), a stray value
     (`house_moves._stray_requirements`), a value an unbinding drops
     (`unrealisable.unbind_unrealisable`) and a drafted value a candidate leaves unmet
     (`candidate_collapse._record_unheld_values`). A named value refuses or drops. Any other

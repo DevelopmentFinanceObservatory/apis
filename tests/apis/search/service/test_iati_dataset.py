@@ -2237,7 +2237,7 @@ def test_iati_answering_beside_the_crs_binds_what_electing_iati_binds(
     default, the disbursements parent, also over a drafted expenditure beside it, which the measure word
     replaces (`bind_repair._beside_default_unnamed`). "funding" names no transaction type,
     so the `when_open` default binds the same parent, and the scope naming IATI names the
-    property (`phase_place_materialise._named_properties`)."""
+    property (`alternate_plans._named_properties`)."""
     _scoped_to_the_crs_and_iati(monkeypatch)
 
     spec = assert_stand_in_replays(monkeypatch, _beside_the_crs(variable, drafted))

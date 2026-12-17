@@ -221,7 +221,7 @@ def alternate_representative(
     shape: ShapeDraft, *, elected_bindings: list[SlotBindingDraft], elected_has_data: bool
 ) -> str | None:
     """The `StatVar` a registry twin of the elected reading is offered as, whose constraint
-    bindings are the twin's (`phase_place_materialise._walk_plan`), or `None` when it has
+    bindings are the twin's (`alternate_plans._walk_plan`), or `None` when it has
     none.
 
     The shape arrives narrowed to the members the alternate guard offers it through, those
@@ -335,7 +335,7 @@ def _judged_claims(
 ) -> tuple[list[SlotBindingDraft], WalkedMembers | None]:
     """`bindings` with each claim a recall sample alone backs (`sampled_claims.sampled_claims`)
     judged on the family the walk settled (`shape`'s members), as the elected shape's are
-    (`phase_place_materialise._judge_sampled_claims`). A claim every member asserts is
+    (`place_bindings._judge_sampled_claims`). A claim every member asserts is
     confirmed. It binds with `sampled` false (`SlotBindingDraft.sampled`) and keys the walk
     to the query binding it (`WalkedMembers.binding`). Any other leaves its slot open. With
     no family settled (`walked` is None) every claim stands on its sample."""

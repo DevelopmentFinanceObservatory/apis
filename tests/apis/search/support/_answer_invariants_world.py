@@ -45,9 +45,10 @@ from dfo_apis.search.resolve.answer import (
     phase_answer,
 )
 from dfo_apis.search.resolve.answer.candidates import (
-    phase_place_materialise,
+    alternate_plans,
+    place_bindings,
 )
-from dfo_apis.search.resolve.answer.candidates.build import nearest_real
+from dfo_apis.search.resolve.answer.candidates.build import alternates, nearest_real
 from dfo_apis.search.resolve.grounding.state import EngineOptions
 from dfo_apis.search.resolve.parts import (
     pipeline,
@@ -568,7 +569,7 @@ def log_relaxation_walks(monkeypatch: pytest.MonkeyPatch) -> None:
 def log_alternate_walks(monkeypatch: pytest.MonkeyPatch) -> None:
     """Log the requests the member walk of each alternate and re-election sibling makes
     (`phase_place_materialise.walk_alternate`)."""
-    walk = getattr(phase_place_materialise, "walk_alternate", None)
+    walk = getattr(alternates, "walk_alternate", None)
     if walk is None:
         # A base tree for the I9 fixture, whose alternates walk no members ahead.
         return
@@ -580,7 +581,8 @@ def log_alternate_walks(monkeypatch: pytest.MonkeyPatch) -> None:
         finally:
             _ALTERNATE_WALK.reset(token)
 
-    monkeypatch.setattr(phase_place_materialise, "walk_alternate", logged)
+    monkeypatch.setattr(alternate_plans, "walk_alternate", logged)
+    monkeypatch.setattr(place_bindings, "walk_alternate", logged)
 
 
 def log_facet_options(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -335,7 +335,7 @@ def _one_reading_per_series(specs: list[Spec], grounded: _GroundedCandidates) ->
     same years, or a subset of them.
 
     The copies are those of one shape a family with no total offers per breakdown
-    signature (`phase_place_materialise._settle_breakdown`). They are the elected reading
+    signature (`alternate_plans._settle_breakdown`). They are the elected reading
     and its `breakdown` rivals, which differ only by the signature they leave open. A family
     whose breakdowns share a narrower group of members, by age and sex and by age and
     wealth over by-age members, has a copy per wider breakdown, and each copy with its
@@ -812,7 +812,7 @@ def _record_narrowed_out(
     bindings, narrowed out of a set the reply drafted (`SlotBindingDraft.narrowed_out`) as
     a requirement that does not refuse (`phase_election.require_narrowed_out`), as the
     elected shape records the values grounding or its walk narrowed out. An alternate whose
-    walk narrowed its set (`phase_place_materialise._alternate_on_walked`) so states the
+    walk narrowed its set (`place_bindings._alternate_on_walked`) so states the
     value it leaves out, as the same question electing it states it."""
     for shape, bindings in answers:
         for binding in bindings:

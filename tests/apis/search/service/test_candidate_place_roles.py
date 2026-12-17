@@ -54,10 +54,12 @@ from dfo_apis.search.resolve.answer.candidates import (
     admission as candidate_admission,
 )
 from dfo_apis.search.resolve.answer.candidates import (
-    collapse as candidate_collapse,
+    alternate_plans,
+    phase_place_materialise,
+    place_bindings,
 )
 from dfo_apis.search.resolve.answer.candidates import (
-    phase_place_materialise,
+    collapse as candidate_collapse,
 )
 from dfo_apis.search.resolve.answer.candidates.build import (
     alternates as candidates,
@@ -65,7 +67,7 @@ from dfo_apis.search.resolve.answer.candidates.build import (
 from dfo_apis.search.resolve.answer.candidates.build import (
     options as candidate_options,
 )
-from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import _phase_place_bindings
+from dfo_apis.search.resolve.answer.candidates.place_bindings import _phase_place_bindings
 from dfo_apis.search.resolve.election.phase_intake import _party_word_sets
 from dfo_apis.search.resolve.election.rank_bind import quantity_reads
 from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
@@ -2297,14 +2299,14 @@ def test_a_declaration_reading_names_its_dataset_off_the_event_loop(
 ) -> None:
     """The dataset a declaration reading cites is named by a graph read that runs off the
     event loop. A failed read names the dataset by its dcid and bars caching the answer."""
-    monkeypatch.setattr(phase_place_materialise, "shape_part_datasets", lambda shape, index: ())
+    monkeypatch.setattr(alternate_plans, "shape_part_datasets", lambda shape, index: ())
     graph = _ProvenanceNameGraph(fail)
     state = _state(names_and_roles={}, places={})
     state.graph = cast(Any, graph)
     reading = UndirectedReading("origin", "declaration", listed_by=("provenance/Listing",))
 
     with recording_degraded_reads() as degraded:
-        named = asyncio.run(phase_place_materialise._listing_source(state, reading))
+        named = asyncio.run(alternate_plans._listing_source(state, reading))
 
     assert (named, graph.on_loop, degraded.reads) == (listed_by, [False], lost)
 
@@ -2992,8 +2994,8 @@ def test_more_requests_than_walk_workers_keep_every_alternate_evaluated(monkeypa
     scenario = scenarios.SCENARIOS["placeless-role-bearing-elected-subject-alternate"]
     alone = scenarios.resolve(scenario)
     threads: dict[str, list[str]] = {"walk": [], "presence": []}
-    walk = phase_place_materialise.walk_alternate
-    presence = phase_place_materialise._presence_after_listing
+    walk = candidates.walk_alternate
+    presence = place_bindings._presence_after_listing
 
     def _slow_walk(**kwargs):
         threads["walk"].append(threading.current_thread().name)
@@ -3005,12 +3007,13 @@ def test_more_requests_than_walk_workers_keep_every_alternate_evaluated(monkeypa
         return presence(**kwargs)
 
     monkeypatch.setattr(
-        phase_place_materialise,
+        alternate_plans,
         "_WALK_POOL",
         concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="alternate-walks"),
     )
-    monkeypatch.setattr(phase_place_materialise, "walk_alternate", _slow_walk)
-    monkeypatch.setattr(phase_place_materialise, "_presence_after_listing", _presence)
+    monkeypatch.setattr(alternate_plans, "walk_alternate", _slow_walk)
+    monkeypatch.setattr(place_bindings, "walk_alternate", _slow_walk)
+    monkeypatch.setattr(place_bindings, "_presence_after_listing", _presence)
 
     async def _four_requests() -> list[Any]:
         def _resolve(resolve: Coroutine[Any, Any, Any]) -> Any:
@@ -3047,8 +3050,8 @@ def _stalling_presence_reads(monkeypatch, stat_var: str) -> tuple[threading.Even
 def _await_a_free_alternates_presence_pool() -> None:
     """Wait until every worker of the alternates' presence pool is free, as a read an
     earlier test released finishes."""
-    slots = phase_place_materialise._ALTERNATES_SLOTS
-    workers = phase_place_materialise._ALTERNATES_WORKERS
+    slots = alternate_plans._ALTERNATES_SLOTS
+    workers = alternate_plans._ALTERNATES_WORKERS
     for _ in range(workers):
         assert slots.acquire(timeout=5), "an alternates presence read is still running"
     for _ in range(workers):
@@ -3068,7 +3071,7 @@ def test_a_stalled_alternates_presence_read_holds_no_worker_required_work_runs_o
     the pool is free again."""
     _await_a_free_alternates_presence_pool()
     release, threads = _stalling_presence_reads(monkeypatch, scenarios.PPP)
-    workers = phase_place_materialise._ALTERNATES_WORKERS
+    workers = alternate_plans._ALTERNATES_WORKERS
     role_elected = scenarios.SCENARIOS["placeless-role-bearing-elected-subject-alternate"]
     named = scenarios.SCENARIOS["named-definite"]
 
@@ -3095,7 +3098,7 @@ def test_a_stalled_alternates_presence_read_holds_no_worker_required_work_runs_o
             release.set()
         return answered, await asyncio.wait_for(asyncio.gather(*waiting), timeout=5)
 
-    with caplog.at_level(logging.WARNING, logger=phase_place_materialise.__name__):
+    with caplog.at_level(logging.WARNING, logger=alternate_plans.__name__):
         answered, role_answers = asyncio.run(_requests())
 
     without_alternate = scenarios.answer_record(
@@ -3151,11 +3154,11 @@ def test_an_alternates_presence_read_the_answer_does_not_reach_is_not_waited_for
 def _alternates_presence_workers_busy(monkeypatch, *, refusals: int | None) -> None:
     """Find no worker of the alternates' pool free for the first `refusals` presence reads,
     or for every presence read when `refusals` is `None`."""
-    real = phase_place_materialise._submit_alternates_read
+    real = place_bindings._submit_alternates_read
     left = [refusals]
 
     def submit(read, /, **kwargs):
-        if read is phase_place_materialise._presence_after_listing:
+        if read is place_bindings._presence_after_listing:
             if left[0] is None:
                 return None
             if left[0]:
@@ -3163,7 +3166,7 @@ def _alternates_presence_workers_busy(monkeypatch, *, refusals: int | None) -> N
                 return None
         return real(read, **kwargs)
 
-    monkeypatch.setattr(phase_place_materialise, "_submit_alternates_read", submit)
+    monkeypatch.setattr(place_bindings, "_submit_alternates_read", submit)
 
 
 _REASONS = ("no_capacity", "upstream_error", "timed_out")
@@ -3404,7 +3407,7 @@ def test_an_answer_that_left_an_alternate_unevaluated_is_not_cached(
     trace_id = "1" * 32
     with monkeypatch.context() as incomplete:
         _alternates_presence_read_incomplete(incomplete, reason, scenarios.PPP)
-        with caplog.at_level(logging.WARNING, logger=phase_place_materialise.__name__):
+        with caplog.at_level(logging.WARNING, logger=alternate_plans.__name__):
             left_out = _resolve_gni_request(monkeypatch, cache, trace_id=trace_id)
 
     answered = _resolve_gni_request(monkeypatch, cache)

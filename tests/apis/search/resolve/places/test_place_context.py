@@ -27,7 +27,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     PLACE_SCOPE_DEFAULTED,
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
-from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import (
+from dfo_apis.search.resolve.answer.candidates.place_bindings import (
     _await_alternates_presence,
 )
 from dfo_apis.search.resolve.grounding.observations.bulk_scope import bulk_scope_for

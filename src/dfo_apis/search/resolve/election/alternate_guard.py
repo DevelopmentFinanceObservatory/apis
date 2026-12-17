@@ -1031,7 +1031,7 @@ class AlternateJudge:
         """Whether `alternate` passes as a registry twin of the elected reading
         (`_shape_verdict`): offered through its twin members (`offered`) and walked under
         the bindings of the `StatVar` it is offered as
-        (`phase_place_materialise._walk_plan`)."""
+        (`alternate_plans._walk_plan`)."""
         verdict = self._shape_verdict(alternate)
         return verdict is not None and verdict.twin
 

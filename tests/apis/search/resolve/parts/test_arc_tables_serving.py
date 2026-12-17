@@ -55,7 +55,10 @@ from dfo_apis.search.models.parts.warning_codes import REDUNDANT_BINDING_DROPPED
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.quantity import QuantityRequirement
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.answer.candidates import phase_place_materialise
+from dfo_apis.search.resolve.answer.candidates import place_bindings
+from dfo_apis.search.resolve.answer.candidates.alternate_plans import (
+    _stand_in_members,
+)
 from dfo_apis.search.resolve.answer.candidates.build.alternates import (
     _Alternate,
     _materialise_alt_shapes,
@@ -64,11 +67,12 @@ from dfo_apis.search.resolve.answer.candidates.build.alternates import (
 )
 from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import (
     _cover_unbound,
+)
+from dfo_apis.search.resolve.answer.candidates.place_bindings import (
     _group_stat_vars,
     _lacks_presence,
     _place_contexts,
     _read_taker_stat_vars,
-    _stand_in_members,
 )
 from dfo_apis.search.resolve.answer.phase_shared import _elected_flagged_match
 from dfo_apis.search.resolve.election.alternate_guard import AlternateJudge, query_pins
@@ -1598,8 +1602,8 @@ def test_the_election_read_consults_every_stat_var_a_decision_can_read(
     async def no_places(*_args: object) -> list[object]:
         return []
 
-    monkeypatch.setattr(phase_place_materialise, "read_default_presence", read_default_presence)
-    monkeypatch.setattr(phase_place_materialise, "_unsettled_places", no_places)
+    monkeypatch.setattr(place_bindings, "read_default_presence", read_default_presence)
+    monkeypatch.setattr(place_bindings, "_unsettled_places", no_places)
     state = SimpleNamespace(
         capped_shapes=[shape],
         taker_stat_vars={},
@@ -1631,13 +1635,13 @@ def test_each_default_scope_taker_is_elected_once_off_the_event_loop(
     sibling = _unbound_sibling(_held_debt_shape(client, bind_catalogue))
     taker = (sibling, [], cast("PlaceAssignment", SimpleNamespace(sets={}, role_keys=RoleKeys())))
     elections: list[bool] = []
-    elect = phase_place_materialise.taker_stat_vars
+    elect = region_state.taker_stat_vars
 
     def spy(*args: Any) -> object:
         elections.append(threading.current_thread() is threading.main_thread())
         return elect(*args)
 
-    monkeypatch.setattr(phase_place_materialise, "taker_stat_vars", spy)
+    monkeypatch.setattr(place_bindings, "taker_stat_vars", spy)
     state = cast(
         "ResolveState",
         SimpleNamespace(capped_shapes=[], taker_stat_vars={}, default_presence=None),

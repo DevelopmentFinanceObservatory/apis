@@ -1,6 +1,6 @@
 """An alternate settles on the part as it stood on entry to the election
 (`ResolveState.pre_election`), so its settling is the same before the elected reading is
-installed and after the part is read (`phase_place_materialise._alternate_settled`)."""
+installed and after the part is read (`alternate_plans._alternate_settled`)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.search.resolve.answer.candidates import phase_place_materialise
+from dfo_apis.search.resolve.answer.candidates import alternate_plans
 from dfo_apis.search.resolve.election import phase_election
 from dfo_apis.search.resolve.election.vetted_reply import SettledShape
 from dfo_apis.search.resolve.grounding.state import ResolveState
@@ -48,7 +48,7 @@ def _fresh_settles(state: ResolveState) -> dict[int, SettledShape]:
     state.alternate_settles, state.alternate_settles_entry = {}, None
     try:
         return {
-            index: phase_place_materialise._alternate_settled(state, index)
+            index: alternate_plans._alternate_settled(state, index)
             for index in range(len(state.capped_shapes))
             if index != state.elected_index and index not in state.direction_rivals
         }
@@ -151,7 +151,7 @@ def test_an_alternate_settles_on_the_places_the_status_rule_reads(
     by-creditor alternate. The region record is still the entry part's."""
     status_roles, entry_roles, record = object(), object(), object()
     monkeypatch.setattr(
-        phase_place_materialise,
+        alternate_plans,
         "placed_roles",
         lambda _snapshot, _shape: PlacedRoles(entry_roles, record),  # ty: ignore[invalid-argument-type]
     )
@@ -159,7 +159,7 @@ def test_an_alternate_settles_on_the_places_the_status_rule_reads(
         direction_rivals={}, pre_election=object(), alternate_place_roles={1: status_roles}
     )
 
-    placed = phase_place_materialise._alternate_binder(cast(ResolveState, state), 1)(object())
+    placed = alternate_plans._alternate_binder(cast(ResolveState, state), 1)(object())
 
     assert placed.assignment is status_roles
     assert placed.region_record is record

@@ -57,10 +57,12 @@ from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.resolve.answer.asked import named_measure_values, noted_warnings
 from dfo_apis.search.resolve.answer.candidates.admission import alternates_unevaluated_warning
 from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import (
-    _phase_facet_requests,
     _phase_materialise,
-    _phase_place_bindings,
     refuse_unread_answer,
+)
+from dfo_apis.search.resolve.answer.candidates.place_bindings import (
+    _phase_facet_requests,
+    _phase_place_bindings,
 )
 from dfo_apis.search.resolve.answer.composite_answer import CompositeRelaunch, settled_composite
 from dfo_apis.search.resolve.answer.phase_answer import _phase_outcome

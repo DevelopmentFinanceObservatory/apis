@@ -1,5 +1,5 @@
 """Materialise the alternates the status rule offers beside the elected shape
-(`phase_place_materialise._plan_admission`). Each alternate that passes the admission guards
+(`alternate_plans._plan_admission`). Each alternate that passes the admission guards
 ends admitted, rejected or unevaluated (`_AlternatesAdmission`).
 """
 
@@ -12,18 +12,20 @@ from dataclasses import dataclass, field
 
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import ALTERNATES_UNEVALUATED
+from dfo_apis.search.resolve.answer.candidates.alternate_plans import (
+    _plan_admission,
+    _plan_status,
+    ready_alternate_plans,
+)
 from dfo_apis.search.resolve.answer.candidates.build.alternates import (
     _Alternate,
     _Candidate,
     _materialise_alt_shapes,
 )
-from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import (
-    _plan_admission,
-    _plan_status,
+from dfo_apis.search.resolve.answer.candidates.place_bindings import (
     _read_alternates_presence,
     _unsettled_places,
     _walked_alternates,
-    ready_alternate_plans,
 )
 from dfo_apis.search.resolve.grounding.availability import _shape_group_key
 from dfo_apis.search.resolve.grounding.state import AlternateUnevaluatedReason, ResolveState

@@ -22,7 +22,7 @@ and each constraint slot takes its declared default (`FrameMeasure.slot_defaults
 The frame is built from the `ResolveState` fields the stages read, and it is complete before
 bind. The bind prompt shows it to the model as fixed context (`bind._frame_lines`). The status
 rule reads its stat type and price basis to decide which axes the question closes
-(`phase_place_materialise._open_axes`), and a refusal that flags the reading bind named as
+(`alternate_plans._open_axes`), and a refusal that flags the reading bind named as
 nearest states its open roles (`phase_place_materialise._declined_open_roles`). The form and
 the denominator the quantity read's model states before bind (`ResolveState.stated_form`,
 `ResolveState.named_denominator`) enter the normalisation stated by `model`.
