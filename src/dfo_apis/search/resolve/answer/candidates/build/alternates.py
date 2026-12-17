@@ -67,7 +67,6 @@ from dfo_apis.search.resolve.answer.reading import (
 from dfo_apis.search.resolve.election.phase_election import sampled_claims, without_sampled_claims
 from dfo_apis.search.resolve.grounding.materialise_step import Departed
 from dfo_apis.search.resolve.grounding.state import (
-    ResolveState,
     presence_stat_vars,
 )
 from dfo_apis.search.resolve.places.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
@@ -80,7 +79,6 @@ from dfo_apis.search.resolve.places.place_context import (
     with_where,
 )
 from dfo_apis.search.resolve.readings.named_source import with_named_source
-from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.materialise.dispatch import (
@@ -101,7 +99,6 @@ from dfo_apis.search.runtime.errors import FamilyNotResolvableError, RoleSignatu
 from dfo_apis.search.scope.sources import SourceScope
 from dfo_apis.search.scope.state import ScopeState
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
 
 logger = logging.getLogger(__name__)
@@ -608,23 +605,3 @@ def _drop_over_bound(
     )
     if over_bound is not None:
         over_bound.append(alternate)
-
-
-async def resolve_candidates(
-    state: ResolveState, *, rate_cache: RateTableCache | None = None
-) -> RegionResult | None:
-    """Return a definite or candidates result when ambiguity yields data.
-
-    Return ``None`` when a capped alternate blocks the path, when no alternate was
-    evaluated, or when none survives beside an elected shape with data only outside the
-    years read.
-    ``rate_cache`` is passed to bound-unit probes and single-survivor
-    observations. Its default is a no-op.
-    """
-    from dfo_apis.search.resolve.answer.candidates.admission import admit_alternates
-    from dfo_apis.search.resolve.answer.candidates.collapse import assemble_candidates
-
-    admission = await admit_alternates(state)
-    if admission.blocked or not admission.evaluated:
-        return None
-    return await assemble_candidates(state, admission, rate_cache=rate_cache)

@@ -2,7 +2,7 @@
 (`_phase_outcome`).
 
 Candidates come first, where the status rule offers readings beside the elected shape
-(`candidates.resolve_candidates`). Else the elected shape's read answers: no data or
+(`resolution.resolve_candidates`). Else the elected shape's read answers: no data or
 unsupported (`_no_data_answer`), or grounding (`_ground_elected_answer`) and the definite
 Spec (`_assemble_definite_answer`). A bound unit is checked before grounding. Assembly
 builds the Spec, applies no-data carve-outs, and attaches buffered or streamed options
@@ -40,12 +40,12 @@ from dfo_apis.search.models.terms.grammar import (
     Slot,
 )
 from dfo_apis.search.reading.words.unit_text import with_unit_lexicon_version
-from dfo_apis.search.resolve.answer.candidates.build.alternates import resolve_candidates
 from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import (
     _nearest_real_for,
     note_denominator_unverified,
     refuse_unserved_quantity,
 )
+from dfo_apis.search.resolve.answer.candidates.resolution import resolve_candidates
 from dfo_apis.search.resolve.answer.closing import (
     _drop_related_read,
     component_reads,
@@ -875,7 +875,7 @@ async def _phase_outcome(state: ResolveState) -> RegionResult:
     """The part's terminal result over the evidence materialisation read.
 
     The status rule offers candidates when ambiguity yields data
-    (`candidates.resolve_candidates`). Otherwise the elected shape answers alone: its
+    (`resolution.resolve_candidates`). Otherwise the elected shape answers alone: its
     no-data or unsupported read refuses (`_no_data_answer`), a bound unit it cannot convert
     to or a window containing no point refuses at grounding (`_ground_elected_answer`), and
     else the definite Spec is minted (`_assemble_definite_answer`).

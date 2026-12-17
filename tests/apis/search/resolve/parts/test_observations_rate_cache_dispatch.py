@@ -11,7 +11,7 @@ import dfo_apis.search.resolve.grounding.observations.dispatch as region_dispatc
 import dfo_apis.search.resolve.parts.pipeline as region_pipeline
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NOTHING_TO_PROBE
 from dfo_apis.search.models.spec.observations import omitted_observations
-from dfo_apis.search.resolve.answer.candidates.build.alternates import resolve_candidates
+from dfo_apis.search.resolve.answer.candidates.resolution import resolve_candidates
 from dfo_apis.search.resolve.answer.phase_answer import _phase_outcome
 from dfo_apis.search.resolve.facets.un_system import NO_LABELS
 from dfo_apis.search.resolve.grounding.observations.dispatch import (

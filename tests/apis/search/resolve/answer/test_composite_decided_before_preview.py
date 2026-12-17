@@ -42,7 +42,7 @@ from dfo_apis.search.resolve.answer.candidates import (
 from dfo_apis.search.resolve.answer.candidates.build import (
     options as candidate_options,
 )
-from dfo_apis.search.resolve.answer.candidates.build.alternates import resolve_candidates
+from dfo_apis.search.resolve.answer.candidates.resolution import resolve_candidates
 from dfo_apis.search.resolve.answer.composite_answer import CompositeRelaunch
 from dfo_apis.search.resolve.answer.reading import ReadScope
 from dfo_apis.search.resolve.facets import (
