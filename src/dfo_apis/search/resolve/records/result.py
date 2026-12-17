@@ -80,7 +80,7 @@ from dfo_apis.search.resolve.records.probe_results import (
     _ObsProbeResult,
     _OptionProbeResult,
 )
-from dfo_apis.search.resolve.records.spec.spec_build import RoleAxisFactInput
+from dfo_apis.search.resolve.records.spec.spec_parts import RoleAxisFactInput
 from dfo_apis.search.retrieval.materialise.results import MemberPopulation
 from dfo_apis.search.retrieval.units.departures import (
     NO_ENTITY_WORDS,

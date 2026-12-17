@@ -66,7 +66,7 @@ from dfo_apis.search.resolve.grounding.resubmit_request import (
     posted_facet_filter,
     served_posted_identity,
 )
-from dfo_apis.search.resolve.records.spec.spec_build import measure_label_for_partition
+from dfo_apis.search.resolve.records.spec.spec_parts import measure_label_for_partition
 from dfo_apis.search.resolve.resubmit.flow import composite_mint
 from dfo_apis.search.retrieval.plans.coverage import ServedRow
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -900,7 +900,7 @@ def _offer(
     """The row for `entry`, read as the door reads it: the window the latest-year election
     serves (`provider.elect_latest_window`), the table identity a composite reads
     (`composite_table_identity`), its served members (`bound_values.served_members`), the
-    partition's measure label (`spec_build.measure_label_for_partition`, a composite's
+    partition's measure label (`spec_parts.measure_label_for_partition`, a composite's
     through `CompositeMint.measure_label`), and the years and observation-group count
     from the coverage snapshot. Count observation groups across a composite's served
     components (`_composite_coverage`) or under a table's admitted facets (`_coverage`). Grey a row

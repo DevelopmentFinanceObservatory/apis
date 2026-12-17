@@ -224,7 +224,7 @@ def apply_slot_expansions(slots: list[Slot], expansions: dict[str, Expansion]) -
     """Patch each slot whose property_dcid is a key in `expansions` (see
     slot_expansions) with its Expansion. Order-preserving and a no-op,
     slot by slot, wherever expansions has no entry for that property --
-    mirrors spec_build.bind_when_slot's model_copy-per-match shape for a
+    mirrors spec_parts.bind_when_slot's model_copy-per-match shape for a
     slots list.
 
     The one shared home for this patch: every region/*.py module that calls

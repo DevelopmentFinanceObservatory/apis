@@ -23,7 +23,7 @@ from dfo_apis.search.models.terms.grammar import (
     BindingValue,
     Slot,
 )
-from dfo_apis.search.resolve.records.spec.spec_build import entity_from_resolved
+from dfo_apis.search.resolve.records.spec.spec_parts import entity_from_resolved
 from tests.apis.search.support._harness import offline_resolve
 
 pytestmark = pytest.mark.usefixtures(

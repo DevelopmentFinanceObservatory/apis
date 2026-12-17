@@ -34,7 +34,8 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.render import heading
 from dfo_apis.search.render.heading import open_role_reading
 from dfo_apis.search.resolve.grounding import ground as grounding
-from dfo_apis.search.resolve.records.spec.spec_build import RoleAxisFactInput, _role_axis_facts
+from dfo_apis.search.resolve.records.spec.spec_build import _role_axis_facts
+from dfo_apis.search.resolve.records.spec.spec_parts import RoleAxisFactInput
 from dfo_apis.search.retrieval.plans import coverage
 from dfo_apis.search.scope.composite import CompositeMint
 from dfo_data_tools.indexes.code_index.model.types import PartyRow

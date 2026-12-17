@@ -13,9 +13,9 @@ DraftBindingKind = Literal["value", "set", "unbound", "absent"]
 """The LLM's own four-valued binding vocabulary -- an INPUT signal, distinct
 from the wire's three-valued `models.BindingKind` (value/set/unbound).
 "absent" (the property does not decompose the resolved series at all) never
-reaches the wire as a Binding arm: spec_build.build_slot's "absent" arm
+reaches the wire as a Binding arm: spec_parts.build_slot's "absent" arm
 collapses it to BindingUnbound, and the fact itself is reported separately via
-ResolvedSpec.inapplicable_slots (spec_build.inapplicable_property_dcid). Keeping
+ResolvedSpec.inapplicable_slots (spec_parts.inapplicable_property_dcid). Keeping
 this a distinct type (not a re-export of BindingKind) means a future change to
 either vocabulary can never silently widen or narrow the other."""
 

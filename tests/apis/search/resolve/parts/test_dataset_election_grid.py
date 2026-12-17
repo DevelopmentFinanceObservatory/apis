@@ -212,7 +212,7 @@ from dfo_apis.search.resolve.places.place_roles import (
 )
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.records.sentence_events import _build_shape_event
-from dfo_apis.search.resolve.records.spec.spec_build import (
+from dfo_apis.search.resolve.records.spec.spec_parts import (
     build_slot,
     pair_slot_drafts,
     with_served_provenance,

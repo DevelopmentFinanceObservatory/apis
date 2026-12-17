@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import pytest
 
-import dfo_apis.search.resolve.records.spec.spec_build as spec_build_module
 from dfo_apis.search.families.values.measure_election import mint_sibling_identity
 from dfo_apis.search.families.values.measure_families import MeasurePartition
 from dfo_apis.search.models.spec.coverage import (
@@ -29,6 +28,7 @@ from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_apis.search.resolve.parts.same_shape import collapse_same_shape
+from dfo_apis.search.resolve.records.spec import spec_parts
 from dfo_apis.search.resolve.records.spec.spec_build import build_spec
 from dfo_data_tools.indexes.code_index.model.types import (
     MeasureAxis,
@@ -136,7 +136,7 @@ def where_bound_spec(
 
 
 def test_a_group_that_agrees_on_the_observed_partition_re_mints_its_siblings(monkeypatch):
-    monkeypatch.setattr(spec_build_module, "get_measure_index", _measure_index)
+    monkeypatch.setattr(spec_parts, "get_measure_index", _measure_index)
     shape = recipient_only_shape()
     spec_kenya = where_bound_spec(
         shape, "country/KEN", "sv_kenya", measure_partition=_GROSS, sources=[_CRS]
@@ -193,7 +193,7 @@ def test_a_group_that_agrees_on_the_observed_partition_re_mints_its_siblings(mon
 
 
 def test_a_group_that_disagrees_on_the_observed_partition_publishes_null(monkeypatch):
-    monkeypatch.setattr(spec_build_module, "get_measure_index", _measure_index)
+    monkeypatch.setattr(spec_parts, "get_measure_index", _measure_index)
     shape = recipient_only_shape()
     spec_kenya = where_bound_spec(shape, "country/KEN", "sv_kenya", measure_partition=_GROSS)
     spec_ethiopia = where_bound_spec(shape, "country/ETH", "sv_ethiopia", measure_partition=_NET)
@@ -212,7 +212,7 @@ def test_a_group_that_disagrees_on_the_observed_partition_publishes_null(monkeyp
 
 
 def test_a_member_with_no_observed_partition_at_all_also_publishes_null(monkeypatch):
-    monkeypatch.setattr(spec_build_module, "get_measure_index", _measure_index)
+    monkeypatch.setattr(spec_parts, "get_measure_index", _measure_index)
     shape = recipient_only_shape()
     spec_kenya = where_bound_spec(shape, "country/KEN", "sv_kenya", measure_partition=_GROSS)
     spec_ethiopia = where_bound_spec(shape, "country/ETH", "sv_ethiopia", measure_partition=None)

@@ -49,7 +49,7 @@ from dfo_apis.search.render.heading import heading_from_parts
 from dfo_apis.search.render.phrases.labels import humanize_ref
 from dfo_apis.search.render.tokens import plan_tokens
 from dfo_apis.search.resolve.records.events import ResponseEvent, SentenceEvent, ShapeEvent
-from dfo_apis.search.resolve.records.spec.spec_build import build_shape_model
+from dfo_apis.search.resolve.records.spec.spec_parts import build_shape_model
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import LevelOption

@@ -443,7 +443,7 @@ def _partition_members(
     """The `StatVar` dcids of the identity's measure partition, being the rows on its five-tuple
     (`five_tuple_rows`) that have each measure-axis value `pairs` gives a slot axis, whatever
     their other slots. Search passes the same partition's members
-    (`spec_build.partition_bound_code_label`), so `bound_code_label` names a measure by a
+    (`spec_parts.partition_bound_code_label`), so `bound_code_label` names a measure by a
     code only where the partition has it, as Search does."""
     shape_fields = frozenset(_SHAPE_AXIS_FIELDS)
     axis_values = {

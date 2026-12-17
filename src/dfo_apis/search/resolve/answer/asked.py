@@ -652,7 +652,7 @@ def refuse_unworded_readings(question: AskedQuestion, *, pointer: str) -> None:
 def _with_named_sets(spec: Spec, recorded: Sequence[AskedSet]) -> Spec:
     """`spec` naming each set of `recorded` whose every member the recorded role of its
     identity binds, and none at its node, as the first answer's Spec named it
-    (`spec_build.role_named_sets`, `ResolvedSpec.named_sets`), with the members the
+    (`spec_parts.role_named_sets`, `ResolvedSpec.named_sets`), with the members the
     question also named individually. Reattaching the set records its named members even if the rebuilt Spec serves
     some of them without values. A Spec that names
     sets already, or one whose identity binds no recorded set whole, is returned as it is."""

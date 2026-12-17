@@ -884,7 +884,7 @@ def _component_sources(index: CodeIndex, declaration: CompositeDeclaration) -> l
     """The tables a composite is served from, in component order, once each, as the
     provenance refs a sentence's byline and a citation name (`observations.provenance_refs`),
     each under its declared label, as a plain answer names its table
-    (`spec_build.elected_sources`)."""
+    (`spec_parts.elected_sources`)."""
     datasets = [recipe.dataset for recipe in declaration.components]
     labels = {dataset: index.datasets[dataset].label for dataset in datasets}
     return [
@@ -894,7 +894,7 @@ def _component_sources(index: CodeIndex, declaration: CompositeDeclaration) -> l
 
 
 def _window_binding(window: TimeWindow) -> BindingValue:
-    """The when slot's binding to `window`, as `spec_build.bind_when_slot` binds it."""
+    """The when slot's binding to `window`, as `spec_parts.bind_when_slot` binds it."""
     return BindingValue(value=SlotValue(ref=None, value_kind="time_window", time_window=window))
 
 

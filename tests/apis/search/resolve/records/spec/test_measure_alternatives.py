@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import pytest
 
-import dfo_apis.search.resolve.records.spec.spec_build as spec_build_module
 from dfo_apis.search.families.series.member_facts import IndexMemberFacts
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.families.values.measure_families import (
@@ -28,7 +27,8 @@ from dfo_apis.search.models.terms.grammar import (
     SlotKey,
     SlotValue,
 )
-from dfo_apis.search.resolve.records.spec.spec_build import (
+from dfo_apis.search.resolve.records.spec import spec_parts
+from dfo_apis.search.resolve.records.spec.spec_parts import (
     _measure_alternatives,
     measure_axis_values,
     measure_label_for_partition,
@@ -175,7 +175,7 @@ def test_no_measure_family_publishes_none_not_an_empty_list():
 
 
 def test_siblings_reach_the_output_in_stable_order_with_distinct_labels(monkeypatch):
-    monkeypatch.setattr(spec_build_module, "get_measure_index", _synthetic_measure_index)
+    monkeypatch.setattr(spec_parts, "get_measure_index", _synthetic_measure_index)
     identity = _elected_identity("count", "Widget")
     elected_partition = _partition("count", "Widget")
     # Deliberately not alphabetical/canonical order, to prove the output
@@ -207,7 +207,7 @@ def test_siblings_reach_the_output_in_stable_order_with_distinct_labels(monkeypa
 
 
 def test_every_alternative_spec_id_differs_from_the_elected_and_from_each_other(monkeypatch):
-    monkeypatch.setattr(spec_build_module, "get_measure_index", _synthetic_measure_index)
+    monkeypatch.setattr(spec_parts, "get_measure_index", _synthetic_measure_index)
     elected_spec_id, identity = make_base(_elected_shape("count", "Widget"), [])
     elected_partition = _partition("count", "Widget")
     siblings = (_partition("count", "Gizmo"), _partition("count", "Gadget"))
@@ -221,7 +221,7 @@ def test_every_alternative_spec_id_differs_from_the_elected_and_from_each_other(
 
 
 def test_a_sibling_matching_no_authored_label_is_absent_with_no_exception(monkeypatch):
-    monkeypatch.setattr(spec_build_module, "get_measure_index", _synthetic_measure_index)
+    monkeypatch.setattr(spec_parts, "get_measure_index", _synthetic_measure_index)
     identity = _elected_identity("count", "Widget")
     elected_partition = _partition("count", "Widget")
     # "grams" carries no authored label at all: an unlabelled sibling is
@@ -236,7 +236,7 @@ def test_a_sibling_matching_no_authored_label_is_absent_with_no_exception(monkey
 
 
 def test_the_elected_label_is_composed_the_same_way_as_alternatives(monkeypatch):
-    monkeypatch.setattr(spec_build_module, "get_measure_index", _synthetic_measure_index)
+    monkeypatch.setattr(spec_parts, "get_measure_index", _synthetic_measure_index)
     identity = _elected_identity("count", "Gizmo")
     elected_partition = _partition("count", "Gizmo")
 
@@ -249,7 +249,7 @@ def test_the_elected_label_is_composed_the_same_way_as_alternatives(monkeypatch)
 
 def test_measure_label_for_partition_agrees_with_measure_alternatives(monkeypatch):
     """`_measure_alternatives` and `measure_label_for_partition` return the same label."""
-    monkeypatch.setattr(spec_build_module, "get_measure_index", _synthetic_measure_index)
+    monkeypatch.setattr(spec_parts, "get_measure_index", _synthetic_measure_index)
     identity = _elected_identity("count", "Widget")
     elected_partition = _partition("count", "Widget")
     siblings = (_partition("count", "Gadget"), _partition("count", "Gizmo"))
@@ -262,7 +262,7 @@ def test_measure_label_for_partition_agrees_with_measure_alternatives(monkeypatc
 def test_an_elected_partition_with_no_authored_label_publishes_none_alongside_alternatives(
     monkeypatch,
 ):
-    monkeypatch.setattr(spec_build_module, "get_measure_index", _synthetic_measure_index)
+    monkeypatch.setattr(spec_parts, "get_measure_index", _synthetic_measure_index)
     identity = _elected_identity("grams", "Widget")
     elected_partition = _partition("grams", "Widget")
     siblings = (_partition("count", "Widget"),)
@@ -405,7 +405,7 @@ def _priced_identity(meas_prop: str, qualifier: str):
 
 
 def test_a_price_basis_sibling_is_a_unit_option_that_switches_the_qualifier(monkeypatch):
-    monkeypatch.setattr(spec_build_module, "get_measure_index", _priced_index)
+    monkeypatch.setattr(spec_parts, "get_measure_index", _priced_index)
 
     alternatives, (elected_label, _, _) = _measure_alternatives(
         _priced_identity("count", "RealValue"),
@@ -422,7 +422,7 @@ def test_a_price_basis_sibling_is_a_unit_option_that_switches_the_qualifier(monk
 
 def test_the_measure_menu_offers_each_measure_once_at_the_elected_price_basis(monkeypatch):
     """Two siblings that differ only in price basis are one measure option."""
-    monkeypatch.setattr(spec_build_module, "get_measure_index", _priced_index)
+    monkeypatch.setattr(spec_parts, "get_measure_index", _priced_index)
     siblings = (_priced_partition("mass", "RealValue"), _priced_partition("mass", "Nominal"))
 
     alternatives, _ = _measure_alternatives(
@@ -436,7 +436,7 @@ def test_the_measure_menu_offers_each_measure_once_at_the_elected_price_basis(mo
 
 
 def test_a_measure_held_only_at_another_price_basis_stays_on_the_measure_menu(monkeypatch):
-    monkeypatch.setattr(spec_build_module, "get_measure_index", _priced_index)
+    monkeypatch.setattr(spec_parts, "get_measure_index", _priced_index)
 
     alternatives, _ = _measure_alternatives(
         _priced_identity("count", "Nominal"),
@@ -451,7 +451,7 @@ def test_a_measure_held_only_at_another_price_basis_stays_on_the_measure_menu(mo
 
 
 def test_a_non_price_basis_qualifier_stays_in_the_label(monkeypatch):
-    monkeypatch.setattr(spec_build_module, "get_measure_index", _priced_index)
+    monkeypatch.setattr(spec_parts, "get_measure_index", _priced_index)
     label, axes, _ = measure_label_for_partition(_priced_partition("count", "Adjusted"))
     assert label == "count (adjusted)"
     assert set(axes) == {"measuredProperty", "measurementQualifier"}

@@ -34,7 +34,8 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.resolve.records.spec.spec_build import build_spec, identity_shape_from_wire
+from dfo_apis.search.resolve.records.spec.spec_build import build_spec
+from dfo_apis.search.resolve.records.spec.spec_parts import identity_shape_from_wire
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow

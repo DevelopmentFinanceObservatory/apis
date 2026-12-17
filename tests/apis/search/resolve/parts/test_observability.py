@@ -43,9 +43,11 @@ from dfo_apis.search.resolve.parts.conjoin import assemble_region
 from dfo_apis.search.resolve.records.envelope import make_diagnostics, now_ms
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.records.spec.spec_build import (
+    build_spec,
+)
+from dfo_apis.search.resolve.records.spec.spec_parts import (
     build_shape_model,
     build_slot,
-    build_spec,
     build_stat_vars,
 )
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES

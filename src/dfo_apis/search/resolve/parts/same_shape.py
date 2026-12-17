@@ -85,9 +85,11 @@ from dfo_apis.search.resolve.places.wholes.whole_totals import (
 from dfo_apis.search.resolve.records.envelope import now_ms
 from dfo_apis.search.resolve.records.facet_probe import FacetProbe
 from dfo_apis.search.resolve.records.spec.spec_build import (
-    RoleAxisFactInput,
     answer_identity,
     build_spec,
+)
+from dfo_apis.search.resolve.records.spec.spec_parts import (
+    RoleAxisFactInput,
     spec_named_groups,
 )
 from dfo_apis.search.retrieval.materialise.merged_plan import merged_read_plan

@@ -84,7 +84,7 @@ from dfo_apis.search.resolve.records.refs import (
     _where_slot_refs,
     provenance_labels,
 )
-from dfo_apis.search.resolve.records.spec.spec_build import (
+from dfo_apis.search.resolve.records.spec.spec_parts import (
     build_slot,
     inapplicable_property_dcid,
     pair_slot_drafts,

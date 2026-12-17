@@ -15,8 +15,10 @@ from dfo_apis.search.resolve.grounding.ground import (
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.records.spec.spec_build import (
-    build_slot,
     build_unsupported_definition,
+)
+from dfo_apis.search.resolve.records.spec.spec_parts import (
+    build_slot,
     pair_slot_drafts,
 )
 from dfo_data_tools.materialise.vocabulary.errors import (

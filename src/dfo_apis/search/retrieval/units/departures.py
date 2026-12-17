@@ -503,7 +503,7 @@ def _whole_total_fact(
     only for a side absent from it, since the population's label can differ on the dataset
     the part now reads. A union of totals (`EntityGroup.total` `None`) names each by its
     code index label, as the group names a single total. `side_classes` is the group's
-    (`spec_build.with_side_classes`). `members_in_words` is whether the door asks for the
+    (`spec_parts.with_side_classes`). `members_in_words` is whether the door asks for the
     side's members in the question's words."""
     asked = words.get(group.label)
     parties = get_index().parties

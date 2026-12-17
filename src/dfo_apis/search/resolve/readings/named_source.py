@@ -4,7 +4,7 @@ Shape candidacy stamps each shape with the dataset it names (`ShapeDraft.named_d
 `retrieval.bound_values.shape_for_part`): the one dataset the part's source scope
 (`ResolveState.scope`) leaves it, else the one opt-in dataset that alone may answer it. The
 dataset becomes one source-axis value binding (`retrieval.bound_values.source_binding`),
-which `shape_query` reads into the family election and `spec_build.build_slot` binds into
+which `shape_query` reads into the family election and `spec_parts.build_slot` binds into
 the source slot. The engine writes that binding here and nowhere else on a first resolve,
 for the elected shape and for each alternate alike, so an alternate's identity is the one a
 question electing its shape mints.

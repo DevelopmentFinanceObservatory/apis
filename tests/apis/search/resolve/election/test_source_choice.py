@@ -73,7 +73,7 @@ from dfo_apis.search.resolve.parts.conjoin import _build_part, _unbound_terms
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.readings.named_source import with_named_source
 from dfo_apis.search.resolve.records.result import RegionResult, source_refusal_result
-from dfo_apis.search.resolve.records.spec.spec_build import (
+from dfo_apis.search.resolve.records.spec.spec_parts import (
     build_slot,
     pair_slot_drafts,
     with_served_provenance,

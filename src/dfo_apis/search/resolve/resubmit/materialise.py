@@ -30,8 +30,10 @@ from dfo_apis.search.resolve.places.place_context import settle_place, settled_s
 from dfo_apis.search.resolve.records.envelope import now_ms
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.records.spec.spec_build import (
-    build_slot,
     build_unsupported_definition,
+)
+from dfo_apis.search.resolve.records.spec.spec_parts import (
+    build_slot,
     pair_slot_drafts,
 )
 from dfo_apis.search.resolve.resubmit.steps.results import _no_data_region

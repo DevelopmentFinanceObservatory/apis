@@ -319,7 +319,7 @@ def idle_inclusion_warnings(scope: SourceScope | None) -> list[Warning]:
 
 def answer_provenances(specs: Sequence[Spec]) -> frozenset[str] | None:
     """The provenances that serve `specs`: each provenance their identities bind as their
-    source (`facets.provenance`, `spec_build.with_served_provenance`) and its dataset
+    source (`facets.provenance`, `spec_parts.with_served_provenance`) and its dataset
     (`CodeIndex.dataset_of`), so a member's pin serves the dataset a mention expands to, and
     for a declared composite its component datasets too
     (`dfo_data_tools.indexes.code_index.model.composites.provenance_datasets`), so the OECD headline serves DAC1. `None`

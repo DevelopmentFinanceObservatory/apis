@@ -117,7 +117,7 @@ class TestMechanismDirect:
 
     def test_where_when_source_axes_never_candidates(self):
         """Only what/how slots are ever candidates -- mirrors
-        spec_build.inapplicable_property_dcid's own scope."""
+        spec_parts.inapplicable_property_dcid's own scope."""
         slots = [
             _value_slot("where", "someProp", "place", "country/IND"),
             Slot(

@@ -566,7 +566,7 @@ def served_dates(plan: ReadPlan) -> dict[str, ServedDates]:
     no dated point in the plan.
 
     Coverage states its window from these dates and every answer dates its statistical variables from
-    them (`spec_build.build_stat_vars`), so the years a sentence names are years the
+    them (`spec_parts.build_stat_vars`), so the years a sentence names are years the
     preview reads, on a first answer and on a resubmit alike."""
     if isinstance(plan, PairPlan):
         by_sv: dict[str, list[ServedDates]] = {}

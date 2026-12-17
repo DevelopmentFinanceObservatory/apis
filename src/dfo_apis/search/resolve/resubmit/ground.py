@@ -116,9 +116,11 @@ from dfo_apis.search.resolve.records.envelope import now_ms
 from dfo_apis.search.resolve.records.phase_timing import timed_step
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.records.spec.spec_build import (
+    build_spec,
+)
+from dfo_apis.search.resolve.records.spec.spec_parts import (
     bind_when_slot,
     build_shape_model,
-    build_spec,
     build_stat_vars,
 )
 from dfo_apis.search.resolve.resubmit.materialise import _graph_labels

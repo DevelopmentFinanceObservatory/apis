@@ -80,8 +80,10 @@ from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.records.spec.spec_build import (
     AnswerIdentity,
     answer_identity,
-    build_shape_model,
     build_spec,
+)
+from dfo_apis.search.resolve.records.spec.spec_parts import (
+    build_shape_model,
     build_stat_vars,
 )
 from dfo_apis.search.retrieval.materialise.results import Materialised

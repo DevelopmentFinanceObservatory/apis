@@ -15,7 +15,7 @@ from dfo_apis.search.models.spec.spec_id import build_spec_identity
 from dfo_apis.search.models.terms.entity import EntityGroup, ResolvedEntity
 from dfo_apis.search.resolve.grounding import resubmit_request
 from dfo_apis.search.resolve.grounding.resubmit_request import resubmit_named_groups
-from dfo_apis.search.resolve.records.spec import spec_build
+from dfo_apis.search.resolve.records.spec import spec_build, spec_parts
 from dfo_apis.search.resolve.records.spec.spec_build import NamedGroup
 from dfo_apis.search.retrieval.units import departures
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
@@ -58,7 +58,7 @@ class _WithResidual:
 @pytest.fixture
 def _residual_indexed(monkeypatch: pytest.MonkeyPatch) -> None:
     index = _WithResidual(departures.get_index())
-    for module in (departures, spec_build, resubmit_request):
+    for module in (departures, spec_build, spec_parts, resubmit_request):
         monkeypatch.setattr(module, "get_index", lambda: index)
 
 
@@ -78,7 +78,7 @@ def test_the_departures_count_a_donor_role_s_members_and_name_its_residual_apart
 def test_a_donor_role_binding_a_group_s_members_and_a_residual_is_that_group() -> None:
     group = NamedGroup(label="Paris Club", dcid=None, member_dcids=frozenset(_MEMBERS))
 
-    assert spec_build._role_group([group], "origin", set(_BOUND)) is group
+    assert spec_parts._role_group([group], "origin", set(_BOUND)) is group
 
 
 def test_a_resubmit_keeps_a_donor_group_whose_role_binds_a_residual_beside_its_members(

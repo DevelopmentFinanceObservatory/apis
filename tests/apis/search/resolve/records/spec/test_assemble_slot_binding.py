@@ -19,7 +19,7 @@ from dfo_apis.search.models.terms.vocab import (
     Axis,
     BindingKind,
 )
-from dfo_apis.search.resolve.records.spec.spec_build import bind_when_slot, build_slot
+from dfo_apis.search.resolve.records.spec.spec_parts import bind_when_slot, build_slot
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

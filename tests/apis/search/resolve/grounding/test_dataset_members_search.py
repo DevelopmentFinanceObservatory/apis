@@ -36,7 +36,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.resolve.facets.facet_refusals import candidate_facet_refusal
 from dfo_apis.search.resolve.grounding.resubmit_request import pinned_provenance_scope
-from dfo_apis.search.resolve.records.spec import spec_build
+from dfo_apis.search.resolve.records.spec import spec_build, spec_parts
 from dfo_apis.search.retrieval.materialise.role_resolve import role_plan
 from dfo_apis.search.retrieval.plans import plan_kinds, read_plan
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
@@ -447,13 +447,14 @@ def test_elected_sources_labels_the_elected_dataset(
     """The answer names the elected dataset under its declared label, the label a bound
     source slot carries."""
     monkeypatch.setattr(spec_build, "identity_dataset", lambda _identity: elected)
+    monkeypatch.setattr(spec_parts, "identity_dataset", lambda _identity: elected)
     sources = [
         ProvenanceRef(ref=elected, label="graph name"),
         ProvenanceRef(ref=_NORTH, label="Ledger North"),
     ]
 
     with bound_catalogue(_CATALOGUE):
-        named = spec_build.elected_sources(sources, cast(BaseIdentity, None))
+        named = spec_parts.elected_sources(sources, cast(BaseIdentity, None))
 
     assert [(source.ref, source.label) for source in named] == [(elected, label)]
 

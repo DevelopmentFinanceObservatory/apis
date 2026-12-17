@@ -16,7 +16,7 @@ from dfo_apis.search.render.plan import render_sentence, render_sentence_plan
 from dfo_apis.search.render.tokens import plan_tokens, sentence_from_plan
 from dfo_apis.search.resolve.grounding.ground import _build_entity, _ground_answer
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
-from dfo_apis.search.resolve.records.spec.spec_build import build_shape_model
+from dfo_apis.search.resolve.records.spec.spec_parts import build_shape_model
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.read_plan import plan_standard
 from dfo_data_tools.datacommons.graph.wire.facets import Facet

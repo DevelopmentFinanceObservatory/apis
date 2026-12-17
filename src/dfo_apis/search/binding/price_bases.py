@@ -6,7 +6,7 @@ already states:
 - `served`: the bases from the Spec's unit facet
   (`ResolvedFacet.prices`), which under a bound unit request are the request's prices;
 - `alternative`: a unit option publishing the same measure at another basis, an
-  `alternative_measures` entry on the unit axis (`spec_build._menu_siblings`);
+  `alternative_measures` entry on the unit axis (`spec_parts._menu_siblings`);
 - `unit_request`: a basis a currency of the conversion offer converts at least one served
   year to (`ResolvedSpec.unit_conversion`).
 

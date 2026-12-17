@@ -12,7 +12,7 @@ from dfo_apis.search.resolve.facets.arcs import (
     unresolved_slots_from_arcs,
     unresolved_slots_from_member_facts,
 )
-from dfo_apis.search.resolve.records.spec.spec_build import build_stat_vars
+from dfo_apis.search.resolve.records.spec.spec_parts import build_stat_vars
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",

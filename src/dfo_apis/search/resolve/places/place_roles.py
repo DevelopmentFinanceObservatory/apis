@@ -1031,7 +1031,7 @@ def request_named_groups(state: ResolveState, roles: PlaceRoles) -> tuple[NamedG
 
     `build_spec` names a role by one of these when the role binds exactly its members or its
     total (`PlaceSet.total`), and by the total's label where it binds the total
-    (`spec_build.role_entity_groups`). A set the binding read as the OECD's region
+    (`spec_parts.role_entity_groups`). A set the binding read as the OECD's region
     (`PlaceRoles.readings`) is that reading, named by its registry group (`PlaceSet.group_id`)
     and the registry's label, with no node, so a resubmit restores it from the registry. A
     group with its graph node takes that node's type and the graph's label for it. A

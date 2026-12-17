@@ -127,7 +127,7 @@ def upstream_source(variables: Iterable[str]) -> UpstreamSource | None:
     catalogue admits exactly one (source, Data Commons) pair across all variables,
     with provenance for every variable and coverage in DFO for none. Otherwise `None`.
 
-    `spec_build.build_shape_model` reads it over the members an answer serves.
+    `spec_parts.build_shape_model` reads it over the members an answer serves.
     Search serves a variable from DFO's facet wherever DFO has data, so
     its base rows name no source the answer comes from.
     """

@@ -45,9 +45,11 @@ from dfo_apis.search.resolve.grounding.ground import (
 from dfo_apis.search.resolve.records.spec.spec_build import (
     NamedGroup,
     answer_identity,
+    build_spec,
+)
+from dfo_apis.search.resolve.records.spec.spec_parts import (
     bind_when_slot,
     build_shape_model,
-    build_spec,
     build_stat_vars,
 )
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient

@@ -10,7 +10,7 @@ from dfo_apis.search.families.values.measure_families import OpenAxisFact, open_
 from dfo_apis.search.models.spec.resolved_facts import OpenConstraintAxisFact
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.render.plan import render_sentence
-from dfo_apis.search.resolve.records.spec.spec_build import _open_axis_facts
+from dfo_apis.search.resolve.records.spec.spec_parts import _open_axis_facts
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests.apis.search.render._helpers import _spec, _what_slot
 from tests.apis.search.support._builders import conjoin_spec, shape_five_tuple

@@ -78,8 +78,10 @@ from dfo_apis.search.resolve.records.facet_probe import FacetProbe, facet_probe
 from dfo_apis.search.resolve.records.result import FacetAxisFilter, RegionResult
 from dfo_apis.search.resolve.records.spec.spec_build import (
     AnswerIdentity,
-    RoleAxisFactInput,
     answer_identity,
+)
+from dfo_apis.search.resolve.records.spec.spec_parts import (
+    RoleAxisFactInput,
 )
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.plans.elected_dataset import elected_datasets

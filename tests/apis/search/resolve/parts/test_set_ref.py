@@ -29,7 +29,8 @@ from dfo_apis.search.models.terms.vocab import (
 from dfo_apis.search.resolve.parts.same_shape import collapse_same_shape
 from dfo_apis.search.resolve.places.decisions import detect_set_ref
 from dfo_apis.search.resolve.records.result import RegionResult
-from dfo_apis.search.resolve.records.spec.spec_build import build_slot, build_spec
+from dfo_apis.search.resolve.records.spec.spec_build import build_spec
+from dfo_apis.search.resolve.records.spec.spec_parts import build_slot
 from dfo_apis.search.runtime.errors import GraphInfraError
 from tests.apis.search.support._builders import gref as _gr
 from tests.fixtures import FakeGraph

@@ -49,8 +49,10 @@ from dfo_apis.search.resolve.parts.same_shape import collapse_same_shape
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.records.spec.spec_build import (
     NamedGroup,
-    RoleAxisFactInput,
     build_spec,
+)
+from dfo_apis.search.resolve.records.spec.spec_parts import (
+    RoleAxisFactInput,
 )
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,

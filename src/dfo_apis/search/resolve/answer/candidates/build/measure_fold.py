@@ -10,7 +10,7 @@ from dfo_apis.search.families.values.measure_families import MeasurePartition
 from dfo_apis.search.models.spec.resolved_facts import SpecAlternativeMeasure
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.definition import SpecDefinition
-from dfo_apis.search.resolve.records.spec.spec_build import (
+from dfo_apis.search.resolve.records.spec.spec_parts import (
     measure_axis_values,
     partition_bound_code_label,
 )

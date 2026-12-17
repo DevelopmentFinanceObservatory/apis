@@ -71,7 +71,7 @@ from dfo_apis.search.resolve.election.rank_bind.house_shapes import (
 )
 from dfo_apis.search.resolve.places.place_context import empty_place_context
 from dfo_apis.search.resolve.readings.named_source import with_named_source, without_dataset_drafts
-from dfo_apis.search.resolve.records.spec.spec_build import (
+from dfo_apis.search.resolve.records.spec.spec_parts import (
     build_slot,
     elected_sources,
     pair_slot_drafts,

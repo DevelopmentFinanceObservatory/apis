@@ -26,9 +26,11 @@ from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_apis.search.resolve.records.spec.spec_build import (
+    build_spec,
+)
+from dfo_apis.search.resolve.records.spec.spec_parts import (
     build_shape_model,
     build_slot,
-    build_spec,
 )
 
 

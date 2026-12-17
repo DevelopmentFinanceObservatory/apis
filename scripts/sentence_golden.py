@@ -23,7 +23,7 @@ facts of its served members (`dfo_apis.search.models.terms.statvar.SentenceFacts
 which the in-process panel run records from each answer, and, for a Spec whose measure label
 names code pairs, those pairs (`measure_label_named_values`), which the script derives from
 the Spec's `measure_axis_values` and the measure index of the release `GRAPH_RELEASE_URI` names,
-as `spec_build.measure_label_for_partition` does. A replay states both on the Spec it rebuilds
+as `spec_parts.measure_label_for_partition` does. A replay states both on the Spec it rebuilds
 (`golden_parts`). Observations, timing, diagnostics, skills, entity and facet options and the
 rest of the trace go; the trace's entity list, required but unread, is written empty, and a
 role-axis fact's `member_count`, which the wire omits when it is null, is restored as null.

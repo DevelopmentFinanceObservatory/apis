@@ -227,7 +227,7 @@ def reading_inputs(
 
     Its member names are the served members' labels (`ResolvedSpec.sentence_facts`). Its bound
     codes are the values bound on its what and how slots, in slot order: every constraint value
-    a member asserts on a bound slot is one of them (`spec_build.build_stat_vars`). Its evidence
+    a member asserts on a bound slot is one of them (`spec_parts.build_stat_vars`). Its evidence
     (`measure_verdict.reading_evidence`, as `admissibility.draft_evidence` builds a shape's) is
     its shape's five-tuple and, on each constraint property, the values its served members
     declare and whether every one declares one (`measure_verdict.PropertyEvidence`): on a

@@ -54,7 +54,7 @@ from dfo_apis.search.resolve.options.coverage import (
     count_slot_options,
 )
 from dfo_apis.search.resolve.parts.same_shape import collapse_same_shape
-from dfo_apis.search.resolve.records.spec.spec_build import RoleAxisFactInput
+from dfo_apis.search.resolve.records.spec.spec_parts import RoleAxisFactInput
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.retrieval.units.conversion_catalogue import (
     ConversionCatalogue,

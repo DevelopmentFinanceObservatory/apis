@@ -40,7 +40,8 @@ from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
-from dfo_apis.search.resolve.records.spec.spec_build import _resolved_entities, build_spec
+from dfo_apis.search.resolve.records.spec.spec_build import build_spec
+from dfo_apis.search.resolve.records.spec.spec_parts import _resolved_entities
 from tests.conftest import base_response, minimal_spec
 
 

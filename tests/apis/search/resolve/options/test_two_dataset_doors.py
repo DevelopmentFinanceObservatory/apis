@@ -17,7 +17,7 @@ from dfo_apis.search.families.values import measure_election, measure_families, 
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.identity import IdentityBindingValue
 from dfo_apis.search.resolve.options.coverage import _maybe_build_facet_options
-from dfo_apis.search.resolve.records.spec import spec_build
+from dfo_apis.search.resolve.records.spec import spec_build, spec_parts
 from dfo_apis.search.scope import sources as source_scope
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, StatVarRow
@@ -117,6 +117,7 @@ def _electing(
 
     declaring = _DeclaringBoth()
     monkeypatch.setattr(spec_build, "get_index", lambda: declaring)
+    monkeypatch.setattr(spec_parts, "get_index", lambda: declaring)
     # The answer's source and its bound source slot take the declared label from here.
     monkeypatch.setattr(source_scope, "get_index", lambda: declaring)
     return world

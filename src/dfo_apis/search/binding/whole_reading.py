@@ -60,7 +60,7 @@ class WholeReading:
     group_id: str | None = None
 
     def named_group(self) -> NamedGroup:
-        """The group a Spec includes for the side (`spec_build.role_entity_groups`): a single
+        """The group a Spec includes for the side (`spec_parts.role_entity_groups`): a single
         total names itself as the role's total and has no members, so a role
         binding it is no named set of members. A set's members are the role's entities."""
         return NamedGroup(

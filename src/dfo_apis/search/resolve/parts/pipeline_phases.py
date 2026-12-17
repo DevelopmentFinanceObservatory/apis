@@ -92,7 +92,7 @@ from dfo_apis.search.resolve.records.result import (
     every_member_phrases,
     unserved_scope_refusal,
 )
-from dfo_apis.search.resolve.records.spec.spec_build import measure_label_for_partition
+from dfo_apis.search.resolve.records.spec.spec_parts import measure_label_for_partition
 from dfo_apis.search.retrieval.clients.graph import late_families_of
 from dfo_apis.search.retrieval.units.departures import (
     dataset_defaulted,

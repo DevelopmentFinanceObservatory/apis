@@ -50,13 +50,15 @@ from dfo_apis.search.models.terms.statvar import (
     StatVar,
 )
 from dfo_apis.search.resolve.records.spec.spec_build import (
+    NamedGroup,
+    _shared_qualifiers,
+    build_spec,
+)
+from dfo_apis.search.resolve.records.spec.spec_parts import (
     NO_MEASURE_LABEL,
     MeasureLabel,
-    NamedGroup,
     RoleAxisFactInput,
-    _shared_qualifiers,
     build_shape_model,
-    build_spec,
     build_stat_vars,
     pair_slot_drafts,
     spec_named_groups,

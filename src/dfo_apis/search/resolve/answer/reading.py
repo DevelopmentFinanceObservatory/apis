@@ -823,7 +823,7 @@ def _pre_read_identity(
     """The identity the read will mint for a part, as far as its pre-read state names it:
     the shape's five-tuple, a slot for each what and how slot key of `shape` bound as its
     draft in `bindings` binds a value or a set of two or more and unbound otherwise, as the
-    answer's identity states its slots (`spec_build.build_slot`), the entities `place` binds
+    answer's identity states its slots (`spec_parts.build_slot`), the entities `place` binds
     by role key and the axes it leaves open, the read window (`_read_window`), and a
     provenance pin to the dataset the bindings or the shape name. It is in canonical form
     (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`), so each slot an invariant of that dataset

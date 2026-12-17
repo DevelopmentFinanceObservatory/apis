@@ -60,7 +60,7 @@ from dfo_apis.search.resolve.grounding.resubmit_request import _rebind_source_sl
 from dfo_apis.search.resolve.options import coverage as option_coverage
 from dfo_apis.search.resolve.records.events import ResponseEvent
 from dfo_apis.search.resolve.records.result import RegionResult
-from dfo_apis.search.resolve.records.spec.spec_build import build_shape_model
+from dfo_apis.search.resolve.records.spec.spec_parts import build_shape_model
 from dfo_apis.search.resolve.resubmit import flow as resubmit
 from dfo_apis.search.retrieval.clients.sdmx import (
     LiveSdmxClient,

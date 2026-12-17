@@ -88,7 +88,7 @@ from dfo_apis.search.resolve.records.probe_results import (
     _OptionProbeResult,
 )
 from dfo_apis.search.resolve.records.refs import provenance_labels
-from dfo_apis.search.resolve.records.spec.spec_build import RoleAxisFactInput
+from dfo_apis.search.resolve.records.spec.spec_parts import RoleAxisFactInput
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.download import coverage_kept_years, series_rows

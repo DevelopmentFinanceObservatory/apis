@@ -12,7 +12,6 @@ from typing import Literal
 
 import pytest
 
-import dfo_apis.search.resolve.records.spec.spec_build as spec_build_module
 import tests.apis.search.resolve.resubmit.test_resubmit_promote_elected_unit_narrowing as narrowing
 from dfo_apis.search.binding.price_bases import served_prices
 from dfo_apis.search.families.values.measure_families import MeasurePartition
@@ -27,7 +26,8 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.resolve.records.result import RegionResult
-from dfo_apis.search.resolve.records.spec.spec_build import _measure_alternatives
+from dfo_apis.search.resolve.records.spec import spec_parts
+from dfo_apis.search.resolve.records.spec.spec_parts import _measure_alternatives
 from dfo_apis.search.retrieval.units.conversion_catalogue import bound_conversion_catalogue
 from dfo_data_tools.indexes.code_index.model.types import (
     MeasureAxis,
@@ -164,7 +164,7 @@ def test_the_unit_option_beside_a_unit_request_serves_the_basis_it_names(
     """A Spec serving current prices by unit request lists constant prices by its unit
     option. Resubmitting the option's definition, as Search emits it, serves constant
     prices from the fixture's members published in real terms."""
-    monkeypatch.setattr(spec_build_module, "get_measure_index", lambda: _PRICED_INDEX)
+    monkeypatch.setattr(spec_parts, "get_measure_index", lambda: _PRICED_INDEX)
     elected = conversion_resubmit(currency="USD").inp.identity
     alternatives, _ = _measure_alternatives(
         elected, _partition("Nominal"), (_partition("RealValue"),)

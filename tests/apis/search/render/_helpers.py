@@ -66,7 +66,7 @@ from dfo_apis.search.models.terms.vocab import (
     Axis,
 )
 from dfo_apis.search.render.plan import render_sentence, render_sentence_plan
-from dfo_apis.search.resolve.records.spec.spec_build import _resolved_entities, _resolved_stat_vars
+from dfo_apis.search.resolve.records.spec.spec_parts import _resolved_entities, _resolved_stat_vars
 from scripts.sentence_golden import spec_stating_facts
 
 

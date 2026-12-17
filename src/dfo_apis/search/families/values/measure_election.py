@@ -822,7 +822,7 @@ def shape_query(
     after election elects the same family and members as the minted identity's
     `identity_query`, and equals it when the part has no source mention. A part with one
     binds the identity's source to the provenances that served
-    (`spec_build.with_served_provenance`), so under an exclusion the plain election already
+    (`spec_parts.with_served_provenance`), so under an exclusion the plain election already
     honours, the shape names no dataset and this query names none, while the identity's
     query identifies the dataset that served.
     """

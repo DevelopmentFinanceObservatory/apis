@@ -65,7 +65,7 @@ from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.resolve.facets.convertibility import UnitCoverage
 from dfo_apis.search.resolve.places.place_context import PlaceContext
 from dfo_apis.search.resolve.records.result import FacetAxisFilter
-from dfo_apis.search.resolve.records.spec.spec_build import RoleAxisFactInput
+from dfo_apis.search.resolve.records.spec.spec_parts import RoleAxisFactInput
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.materialise.results import (
