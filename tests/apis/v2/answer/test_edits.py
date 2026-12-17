@@ -18,6 +18,7 @@ from search.engine.entry import dataset_resubmit
 from tests.apis.search import test_dataset_resubmit as resubmit
 from tests.apis.search.scope import test_whole_option as option_fixture
 from tests.apis.search.support._harness import offline_resolve
+from tests.apis.v2.answer import test_projection as projection
 
 _BASE_ID = "spec_" + "a" * 32
 
@@ -185,3 +186,73 @@ def test_a_scope_switch_on_a_stored_base_carries_the_edit_route_5_stores(
         if expected == "edit"
         else expected
     )
+
+
+_GBR, _DEU = "country/GBR", "country/DEU"
+_CAPPED = [f"country/X{i:04d}" for i in range(1024)]
+"""A role at its member cap (`_MAX_VALUES_PER_ROLE`)."""
+
+
+@pytest.mark.parametrize(
+    ("providers", "opened", "ref", "expected"),
+    [
+        pytest.param(
+            [_DEU],
+            None,
+            _GBR,
+            {"add": {"base": _BASE_ID, "set": {"roles": {"provider": [_DEU, _GBR]}}}},
+            id="unbound-adds",
+        ),
+        pytest.param([_DEU], None, _DEU, {}, id="sole-member-offers-neither"),
+        pytest.param(
+            [_DEU, _GBR],
+            None,
+            _DEU,
+            {"remove": {"base": _BASE_ID, "set": {"roles": {"provider": [_GBR]}}}},
+            id="bound-removes",
+        ),
+        pytest.param(
+            None,
+            ["provider"],
+            _GBR,
+            {
+                "add": {
+                    "base": _BASE_ID,
+                    "set": {"roles": {"provider": [_GBR]}},
+                    "clear": ["open_roles.provider"],
+                }
+            },
+            id="open-role-adds-and-reopens",
+        ),
+        pytest.param(_CAPPED, None, _GBR, {}, id="capped-role-offers-no-add"),
+    ],
+)
+def test_member_toggle_edits_offer_what_route_5_stores(
+    monkeypatch: pytest.MonkeyPatch,
+    providers: list[str] | None,
+    opened: list[str] | None,
+    ref: str,
+    expected: dict,
+):
+    projection._use_fixture_rules(monkeypatch)
+    base = {k: v for k, v in projection._FLOW_BASE.items() if k != "roles"}
+    base["roles"] = {"recipient": ["country/KEN"]} | ({"provider": providers} if providers else {})
+    if opened:
+        base["open_roles"] = opened
+    assert edits.member_toggle_edits(_BASE_ID, base, "provider", ref) == expected
+
+
+@pytest.mark.parametrize(
+    ("role", "expected"),
+    [
+        pytest.param(
+            "provider", {"base": _BASE_ID, "clear": ["roles.provider"]}, id="bound-clears"
+        ),
+        pytest.param("place", None, id="unstated-offers-none"),
+    ],
+)
+def test_role_clearing_edit_leaves_a_stated_role_unstated(
+    monkeypatch: pytest.MonkeyPatch, role: str, expected: dict | None
+):
+    projection._use_fixture_rules(monkeypatch)
+    assert edits.role_clearing_edit(_BASE_ID, projection._FLOW_BASE, role) == expected

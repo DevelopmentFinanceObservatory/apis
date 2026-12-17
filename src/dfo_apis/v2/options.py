@@ -8,7 +8,10 @@ The route serves one list, picked by `role`:
   for the dataset's identity (`search.engine.app.role_options`): for a bound role the bound
   entity's peers, and for an open role every entity on the axis, each with its coverage over
   the dataset's window and no parent. A flow-axis option counts only the facets the
-  dataset's unit and method bindings admit, the facets its edit reads. These roles read the
+  dataset's unit and method bindings admit, the facets its edit reads. Each item has the
+  edit that binds the role to it alone, `add` on an entity the role does not bind and
+  `remove` on one it binds, and the page has `clear`, the edit that leaves the role
+  unstated, each a route 5 edit and absent where route 5 refuses it. These roles read the
   stored identity (`described.described_identity`) and run the options door's coverage
   once, with no describe.
 - `source`, `unit` and `method` list the facet options on provenance, unit and measurement
@@ -138,14 +141,14 @@ def options_router(
         offset = 0 if page_token is None else _offset(page_token, dataset_id, role, currency)
         try:
             async with bound_search_deps(search) as deps, _within_deadline():
-                items, cut = await _role_page_items(
+                items, cut, clear = await _role_page_items(
                     dataset_id, role, currency=currency, deps=deps, store=store(), parts=parts
                 )
         except TimeoutError:
             raise ProblemError(
                 "service_unavailable", detail="The options read did not finish in time."
             ) from None
-        page: dict[str, Any] = {"items": items[offset : offset + page_size]}
+        page: dict[str, Any] = {"items": items[offset : offset + page_size]} | clear
         headers: dict[str, str] = {}
         if offset + page_size < len(items):
             token = encode_page_token(
@@ -183,11 +186,12 @@ async def _role_page_items(
     deps: SearchDeps,
     store: DatasetStore,
     parts: DescribedParts,
-) -> tuple[list[dict[str, Any]], bool]:
-    """The items `role` lists on the dataset `dataset_id`, and whether a read behind them was
-    cut. An entity role reads the dataset's stored identity (`described_identity`) and runs
-    the options door's coverage once; any other role reads the described part with option
-    coverage, which every such role of the dataset shares.
+) -> tuple[list[dict[str, Any]], bool, dict[str, Any]]:
+    """The items `role` lists on the dataset `dataset_id`, whether a read behind them was
+    cut, and the page's `clear` member (`_role_clear`). An entity role reads the dataset's
+    stored identity (`described_identity`) and runs the options door's coverage once; any
+    other role reads the described part with option coverage, which every such role of the
+    dataset shares, and has no `clear`.
 
     Raises:
         ProblemError: `not_found` for a dataset the engine cannot describe, and as
@@ -203,7 +207,8 @@ async def _role_page_items(
                 )
                 return _slot_properties(described.part)
 
-            return await entity_items(found, role, deps=deps, slots=slots)
+            items, cut = await entity_items(found, role, deps=deps, slots=slots)
+            return items, cut, _role_clear(found, role)
         described = await described_part(
             dataset_id, coverage=True, deps=deps, store=store, parts=parts
         )
@@ -223,7 +228,16 @@ async def _role_page_items(
         base=described.definition,
         currency=currency,
     )
-    return items, described.cut
+    return items, described.cut, {}
+
+
+def _role_clear(described: DescribedIdentity, role: str) -> dict[str, Any]:
+    """`{"clear": ...}` for the edit of the dataset `described` that returns the entity role
+    `role` to unstated (`edits.role_clearing_edit`), or `{}` where its definition states no
+    `role` or route 5 refuses the edit."""
+    base = described.definition
+    edit = None if base is None else edits.role_clearing_edit(described.dataset_id, base, role)
+    return {} if edit is None else {"clear": edit}
 
 
 def _check_currency(role: str, currency: str | None) -> None:
@@ -275,11 +289,12 @@ async def entity_items(
     read behind them was cut.
 
     The items are the options the version 1 options door lists for the dataset's identity
-    (`role_options`) with coverage, less those whose coverage does not find data in the dataset's
-    window, each with the edit of the dataset that picks it (`_entity_edit`). A place the
-    door's peers scope cannot anchor on (`UNANCHORED_PEERS`) lists none, as a cut page, since
-    the role is one the dataset takes. `slots` gives the property ids of the dataset's
-    constraint slots, read only for the refusal that lists the roles the dataset takes.
+    (`role_options`) with coverage, less those whose coverage does not find data in the
+    dataset's window, each with the edit of the dataset that picks it and the edit that adds
+    it to the role's members or removes it (`_entity_edit`). A place the door's peers scope
+    cannot anchor on (`UNANCHORED_PEERS`) lists none, as a cut page, since the role is one
+    the dataset takes. `slots` gives the property ids of the dataset's constraint slots, read
+    only for the refusal that lists the roles the dataset takes.
 
     Raises:
         ProblemError: `request_invalid` at `/role` when the dataset's variables do not take a
@@ -555,15 +570,20 @@ def _slot_edit(
 def _entity_edit(
     base_id: str, base: Mapping[str, Any] | None, role: str, option: SlotOption
 ) -> dict[str, Any]:
-    """`{"edit": ...}` for the edit of `base_id` that picks the entity `option` on `role`
-    (`edits.option_edit`, which the answer's scope alternatives use), clearing the role from
-    `open_roles` when `base` leaves it open, or `{}`. The edit reads `base`, the identity
-    version 2 definition route 5 edits."""
+    """`{"edit": ...}` for the edit of `base_id` that binds `role` to the entity `option`
+    alone (`edits.option_edit`, which the answer's scope alternatives use), clearing the role
+    from `open_roles` when `base` leaves it open, with `add` or `remove`, the edit that adds
+    the entity to the role's members or removes it (`edits.member_toggle_edits`). Each is
+    absent where route 5 refuses it, and all are with no `base`. The edits read `base`, the
+    identity version 2 definition route 5 edits."""
     ref = option.value.ref
     assert ref is not None  # `_named` keeps only options with a node
+    if base is None:
+        return {}
     binding = {"kind": "side", "role": role, "refs": [ref.ref]}
     edit = edits.option_edit(base_id, base, binding)
-    return {} if edit is None else {"edit": edit}
+    toggles = edits.member_toggle_edits(base_id, base, role, ref.ref)
+    return ({} if edit is None else {"edit": edit}) | toggles
 
 
 def _slot_properties(part: Part) -> set[str]:

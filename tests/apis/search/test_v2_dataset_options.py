@@ -362,11 +362,11 @@ def test_each_role_class_lists_its_options(rig: Rig):
         empty = {
             role: _page(_options(v2, ANY_DONOR_TO_GUATEMALA, role)) for role in ("method", "unit")
         }
-    # Entity options carry coverage over the dataset's window and an edit, and never rows or
-    # a parent.
+    # Entity options carry coverage over the dataset's window, an edit and, on a provider
+    # role that binds no member, the edit that adds each, and never rows or a parent.
     assert [(d["id"], d["coverage"], d.keys() - {"label"}) for d in donors] == [
-        (_DEU, {"from": 2019, "to": 2021}, {"id", "coverage", "edit"}),
-        (_FRA, {"from": 2021, "to": 2021}, {"id", "coverage", "edit"}),
+        (_DEU, {"from": 2019, "to": 2021}, {"id", "coverage", "edit", "add"}),
+        (_FRA, {"from": 2021, "to": 2021}, {"id", "coverage", "edit", "add"}),
     ]
     assert [(r["id"], r["coverage"]) for r in recipients] == [(_GTM, {"from": 2019, "to": 2021})]
     assert sources == [

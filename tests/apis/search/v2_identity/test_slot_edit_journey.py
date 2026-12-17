@@ -37,6 +37,7 @@ from search.engine.deps import SearchDepsCell, search_deps
 from tests.apis.search.scope import test_basis as basis
 from tests.apis.search.scope import test_provider as provider
 from tests.apis.search.scope.test_described_scope import _stored
+from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader
 from tests.apis.search.v2_identity.test_scope_option_journey import (
@@ -219,3 +220,82 @@ def test_a_slot_code_route_7_does_not_list_refuses_by_code(first: Spec):
         "requested_option_unavailable",
         f"/set/slots/{_PURPOSE}",
     )
+
+
+@pytest.fixture
+def two_donors(monkeypatch: pytest.MonkeyPatch) -> Spec:
+    """The health aid answer over coverage that holds CRS rows to Kenya from the United
+    States and from the United Kingdom, read by the edit arms of route 5 too."""
+    rows, extra = provider._coverage_rows(provider._ALL_YEARS)
+    patch_coverage(monkeypatch, [*rows, *provider._rows_for((provider._GBR,), imputed=())], **extra)
+    for module in (definitions_module, answer_edits):
+        monkeypatch.setattr(
+            module, "get_coverage_service", lambda: search_core.get_coverage_service()
+        )
+    return provider._ask("health aid from the United States to Kenya", time="2015-2020")
+
+
+def _page(client: TestClient, dataset_id: str, role: str) -> dict[str, Any]:
+    """Route 7's page of `role` on `dataset_id`, checked against the contract."""
+    response = client.get(f"/v2/datasets/{dataset_id}/options", params={"role": role})
+    assert response.status_code == 200, response.text
+    page = response.json()
+    assert list(_OPTION_PAGE.iter_errors(page)) == []
+    return page
+
+
+def test_entity_items_add_remove_and_clear_post_on_route_5(two_donors: Spec):
+    stored = _stored(two_donors)
+    store = StoredDatasets({stored.spec_id: stored})
+    # The registry row of the stored base, which route 5 promotes again when an edit names it.
+    store.registered[stored.spec_id] = {
+        "identity_version": stored.identity_version,
+        "identity_bytes": stored.identity_bytes,
+        "identity_digest": stored.identity_digest,
+    }
+    graph = FakeGraph(
+        nodes={
+            provider._USA: {"label": "United States", "type": "Country"},
+            provider._GBR: {"label": "United Kingdom", "type": "Country"},
+            provider._KEN: {"label": "Kenya", "type": "Country"},
+            **{dcid: basis._member_node(dcid) for dcid in provider._CRS_MEMBERS},
+        },
+        detect={"health aid": {"svs": list(provider._CRS_MEMBERS), "cosine_scores": [0.9] * 2}},
+        resolve={"United States": provider._USA, "Kenya": provider._KEN},
+    )
+    client = TestClient(_app(store, graph, FailingLLM()))
+    usa, gbr = provider._USA, provider._GBR
+
+    # On the dataset bound to the United States, the United Kingdom's item adds it, and the
+    # United States' item, the role's one member, offers no remove, which would leave the
+    # role empty.
+    page = _page(client, stored.spec_id, "provider")
+    items = {item["id"]: item for item in page["items"]}
+    assert set(items) == {usa, gbr}
+    assert ("add" in items[usa], "remove" in items[usa]) == (False, False)
+    assert "remove" not in items[gbr]
+    assert items[gbr]["add"] == {
+        "base": stored.spec_id,
+        "set": {"roles": {"provider": [gbr, usa]}},
+    }
+
+    both = _posted(client, items[gbr]["add"], 201)
+    assert both["definition"]["roles"]["provider"] == [gbr, usa]
+
+    # On the two-member dataset both items are bound, each with the remove that keeps the
+    # other.
+    again = {item["id"]: item for item in _page(client, both["id"], "provider")["items"]}
+    assert {i: ("add" in item, "remove" in item) for i, item in again.items()} == {
+        usa: (False, True),
+        gbr: (False, True),
+    }
+    alone = _posted(client, again[gbr]["remove"], 200)
+    assert alone["id"] == stored.spec_id
+    assert alone["definition"]["roles"]["provider"] == [usa]
+
+    # The page's clear leaves the provider unstated.
+    clear = _page(client, both["id"], "provider")["clear"]
+    assert clear == {"base": both["id"], "clear": ["roles.provider"]}
+    unstated = _posted(client, clear, 201)
+    assert "provider" not in unstated["definition"].get("roles", {})
+    assert "provider" not in unstated["definition"].get("open_roles", [])

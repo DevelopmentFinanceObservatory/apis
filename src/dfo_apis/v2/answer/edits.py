@@ -14,6 +14,8 @@ translation here:
 - A binding ref (`origin:`, `where:`, `source:`, `method:`, `when:`), as an assumption or a
   departure names it: `clearing_edit` returns the bound value to unstated.
 - A scope option's binding: `option_edit` sets the roles it names.
+- An entity role, as route 7 lists it: `member_toggle_edits` adds an entity to its members or
+  removes one, and `role_clearing_edit` returns it to unstated.
 - A constraint slot's code, as route 7 lists it: `slot_edit` binds the slot to it.
 - A scope option no binding edit states: `options_edit` switches it on by its id, as route 5's
   `options` compile it (`scope_edit.options_definition`), or gives the reason route 5
@@ -215,11 +217,41 @@ def clearing_edit(
         )
     if (role := _ref_role(base, binding_ref)) is None:
         return None
+    return role_clearing_edit(base_id, base, role)
+
+
+def role_clearing_edit(base_id: str, base: Mapping[str, Any], role: str) -> dict[str, Any] | None:
+    """The edit of `base_id` that returns the public role `role` to unstated on its public
+    definition `base`: `clear` of `open_roles.<role>` where `base` leaves it open, of
+    `roles.<role>` where `base` binds it, and `None` where `base` states neither or route 5
+    refuses the edit."""
     if role in base.get("open_roles", []):
         return _edit(base_id, base, {}, [f"open_roles.{role}"])
     if role in base.get("roles", {}):
         return _edit(base_id, base, {}, [f"roles.{role}"])
     return None
+
+
+def member_toggle_edits(
+    base_id: str, base: Mapping[str, Any], role: str, ref: str
+) -> dict[str, dict[str, Any]]:
+    """`{"remove": ...}` where the public definition `base` binds the entity `ref` on the
+    public role `role`, the edit of `base_id` that binds the role to its members less `ref`,
+    and `{"add": ...}` otherwise, the edit that binds it to its members and `ref`, clearing
+    the role from `open_roles` where `base` leaves it open. `{}` where route 5 refuses the
+    edit, as it refuses a role of no members or of more than its member cap. `ref` is read
+    under its node alias, as the canonicaliser stores members."""
+    members = list(base.get("roles", {}).get(role, []))
+    canonical = runtime.runtime_rules().aliases.get(ref, ref)
+    if canonical in members:
+        kept = sorted(m for m in members if m != canonical)
+        edit = _edit(base_id, base, {"roles": {role: kept}}, [])
+        return {} if edit is None else {"remove": edit}
+    added = sorted({*members, canonical})
+    edit = _edit(
+        base_id, base, {"roles": {role: added}}, _reopened(role, base.get("open_roles", []))
+    )
+    return {} if edit is None else {"add": edit}
 
 
 def option_edit(
