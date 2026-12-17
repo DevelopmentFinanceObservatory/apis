@@ -105,17 +105,12 @@ def contract_route(spec: dict[str, Any], method: str, href: str) -> tuple[str, d
 
 
 def mounted(app: Any) -> set[tuple[str, str]]:
-    """Each method and path template the `/v2` app serves."""
-
-    def walk(routes: Any, prefix: str) -> Iterator[tuple[str, str]]:
-        for route in routes:
-            # A router included in a router stays one entry holding the router it includes.
-            if included := getattr(route, "original_router", None):
-                yield from walk(included.routes, prefix + route.include_context.prefix)
-            for method in getattr(route, "methods", None) or ():
-                yield method, _template(prefix + route.path)
-
-    return set(walk(app.state.offered_routes, ""))
+    """Each method and path template the `/v2` app serves (`problems.include_routes`)."""
+    return {
+        (method, _template(route.path))
+        for route in app.state.offered_routes
+        for method in getattr(route, "methods", None) or ()
+    }
 
 
 def actions(body: object) -> Iterator[tuple[str, dict[str, Any]]]:

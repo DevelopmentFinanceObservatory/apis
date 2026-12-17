@@ -1526,3 +1526,21 @@ def test_an_ordinary_question_sends_the_engines_interpretation_before_the_run_en
     assert [p["question"] for p in interpretation["parts"]] == [
         p.get("question", result["question"]) for p in result["parts"]
     ]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "allow"),
+    [
+        ("GET", route.PATH, "POST"),
+        ("POST", f"/v2/datasets/spec_{'0' * 32}/options", "GET"),
+    ],
+)
+def test_a_method_route_4_or_7_does_not_offer_answers_405_with_its_allow(method, path, allow):
+    """Routes 4 and 7 sit in routers the search group's router includes, and the 405 lists
+    their methods all the same."""
+    from fastapi.testclient import TestClient
+
+    response = TestClient(_app(_services(Definitions(), Ledger()))).request(method, path)
+    assert response.status_code == 405
+    assert response.json()["code"] == "method_not_allowed"
+    assert response.headers["allow"] == allow
