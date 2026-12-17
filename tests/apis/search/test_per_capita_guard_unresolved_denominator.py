@@ -21,10 +21,11 @@ from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
+from dfo_apis.search.models.doors.request import ParsedQuantity
 from dfo_apis.search.models.doors.response import NoDataPart
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import GraphRef
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput, posted_quantity_answer
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -33,7 +34,7 @@ from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import RatingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.fixtures import FakeGraph, _load_json, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -68,14 +69,11 @@ def _gdp_arcs(*, denominator: dict | None) -> dict:
 class _ElectSingleShapeLLM:
     """Elects the sole candidate shape (index 0) with no constraint bindings
     and no also_plausible alternates -- the shape has no constraint slots, so
-    an empty bindings list is a complete, valid bind() output for it. The quantity
-    read finds no form and no denominator."""
+    an empty bindings list is a complete, valid bind() output for it."""
 
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
-        if schema is QuantityOutput:
-            return QuantityOutput(), None
         assert schema.__name__ == "_UniversalBindOutput"
         return (
             elected_reply(0, also_plausible=[]),
@@ -214,17 +212,18 @@ class _ArcsSpyGraph(FakeGraph):
 
 
 class _MenuLLM(_ElectSingleShapeLLM):
-    """Elects index 0 and keeps each bind prompt in `prompts`. It stands in for the part's
-    posted quantity too (`quantity`): `_resolve` reads the part's quantity from it over the
-    denominators the admissible shapes divide by, and keeps each list in `quantity_reads`.
-    It states none, so the part reads as a plain amount."""
+    """Elects index 0 and keeps each bind prompt in `prompts`. It carries the quantity the
+    part posts too (`posted`), which `_resolve` posts to the engine; `quantity_reads` keeps
+    each list of denominators the engine reads that quantity over. It posts none, so the
+    part reads as a plain amount."""
 
     def __init__(self) -> None:
         self.prompts: list[str] = []
         self.quantity_reads: list[list[GraphRef]] = []
 
-    def quantity(self, denominators: Sequence[GraphRef]) -> QuantityOutput:
-        return QuantityOutput()
+    @property
+    def posted(self) -> ParsedQuantity | None:
+        return None
 
     async def generate_structured(self, *, prompt, system, schema):
         self.prompts.append(prompt)
@@ -271,14 +270,16 @@ def _resolve(
     monkeypatch.setattr("search.engine.region.materialise_step.materialise", _materialise)
     llm = llm or _MenuLLM()
 
-    def _posted(posted, denominators, *, aliases) -> QuantityOutput:
+    def _listed(posted, denominators, *, aliases) -> QuantityOutput:
+        """The engine's own read of the posted quantity, keeping the denominators it read."""
         llm.quantity_reads.append(list(denominators))
-        return llm.quantity(denominators)
+        return posted_quantity_answer(posted, denominators, aliases=aliases)
 
-    monkeypatch.setattr("search.engine.region.phase_rank_bind.posted_quantity_answer", _posted)
+    monkeypatch.setattr("search.engine.region.phase_rank_bind.posted_quantity_answer", _listed)
     result = asyncio.run(
         resolve_variable(
             query,
+            posted_quantity=llm.posted,
             entities=[name],
             date_request=None,
             detect_query=query,
@@ -543,12 +544,15 @@ class _ReadingLLM(_MenuLLM):
         self.unplaced = unplaced
         self.nearest = nearest
 
-    def quantity(self, denominators: Sequence[GraphRef]) -> QuantityOutput:
-        return QuantityOutput(
-            base_words=self.base_words,
-            denominator_index=self._denominator_index(denominators),
-            stated_form=self.stated_form,
-        )
+    @property
+    def posted(self) -> ParsedQuantity | None:
+        """The quantity the part posts: its stated form, with the base on a rate or share.
+        A base with no stated form posts as a rate, the form "X to Y" reads as."""
+        form = self.stated_form or ("rate" if self.base_words is not None else None)
+        if form is None:
+            return None
+        base = self.base_words if form in ("rate", "share") else None
+        return ParsedQuantity(form=form, base=base)
 
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
