@@ -934,7 +934,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
 
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
-    assert len(later) == 39
+    assert len(later) == 40
     floor = " && steps.kind.outputs.kind == 'floor'"
     rollback = " && github.event_name == 'workflow_dispatch' && inputs.rollback"
     for step in later:
@@ -951,6 +951,9 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
                 "Verify the datasets rollback again after the switch": rollback,
                 "Report held ids recorded under another taxonomy": (
                     " && !(github.event_name == 'workflow_dispatch' && inputs.rollback)"
+                ),
+                "Check the serving image can roll back across the new migrations": (
+                    " && (github.event_name != 'workflow_dispatch' || !inputs.rollback)"
                 ),
                 "Refuse a floor rollback the store cannot take": floor,
                 "Refuse a floor rollback the store can no longer take": floor,
@@ -1209,3 +1212,23 @@ def test_deploy_auth_files_stay_out_of_the_docker_context(tmp_path: Path):
         check=True,
     )
     assert {str(p.relative_to(output)) for p in output.rglob("*") if p.is_file()} == required
+
+
+def test_the_serving_image_checks_the_new_migrations_before_either_migration_job_moves():
+    """The serving image is the rollback target, so it must approve every migration the pushed
+    image brings before the first migration job runs it."""
+    steps = _steps()
+    preflight = _named("Check the serving image can roll back across the new migrations")
+    first_move = _named("Point the datasets migration job at the new image")
+
+    assert steps.index(_step("pushed")) < steps.index(preflight) < steps.index(first_move)
+    assert preflight["if"] == (
+        "steps.decide.outputs.deploy == 'true'"
+        " && (github.event_name != 'workflow_dispatch' || !inputs.rollback)"
+    )
+    assert preflight["run"].strip() == '"$DEPLOY_SCRIPTS/deploy_migration_preflight.sh"'
+    assert preflight["env"]["INCOMING"] == "${{ steps.image.outputs.image }}"
+    assert "continue-on-error" not in preflight
+    for caller in ("deploy-dev.yml", "deploy-prod.yml"):
+        inputs = _triggers(_workflow(caller))["workflow_dispatch"]["inputs"]
+        assert inputs["skip_migration_preflight"]["default"] is False
