@@ -1,0 +1,521 @@
+"""Crash, handoff and conditional write cases over both PostgreSQL stores."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, Event
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+import pg8000.legacy
+import pytest
+
+from dfo_apis.datasets.serving.builds import component_retention, keeping
+from dfo_apis.presentation.components import withdraw, write
+from dfo_apis.presentation.components.write import Edit, PageItem
+from dfo_apis.presentation.store import v2_components
+from dfo_apis.presentation.store.migrate import MIGRATIONS_DIR
+from dfo_apis.presentation.store.v2_components import Owner
+from dfo_apis.stores.database.migrate import apply_pending
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore
+from tests.apis.datasets import test_component_retention_live as dataset_fixtures
+from tests.apis.datasets.test_component_retention_live import (
+    _DATASET,
+    _DERIVED,
+    _INPUT,
+    _OTHER,
+    _counts,
+    _holders,
+)
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    live_database,  # noqa: F401 (fixture)
+)
+
+copies = dataset_fixtures.copies
+store = dataset_fixtures.store
+
+_PRESENTATION_DSN = os.environ.get("DFO_PRESENTATION_STORE_LIVE_DSN")
+_RUNTIME = os.environ.get(
+    "PRESENTATION_STORE_RUNTIME_DB_USER", "presentation-runtime-placeholder@ci.dev"
+)
+
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.usefixtures("live_database"),
+    pytest.mark.skipif(not SERVER_DSN or not _PRESENTATION_DSN, reason="set both live store DSNs"),
+]
+
+_OWNER = Owner(kind="user", subject="account")
+_NOTE = Edit(
+    actor_key="user:account", dedup_key="note", owner=_OWNER, editing_state={"kind": "note"}
+)
+_SOURCE = Edit(
+    actor_key="user:account",
+    dedup_key="source",
+    owner=_OWNER,
+    editing_state={"kind": "source", "published": True},
+    source_dataset=_DATASET,
+    source_version=_DERIVED,
+    cite=_DERIVED,
+    counts=(("account", "cite", 50),),
+)
+
+
+class WriterStopped(BaseException):
+    """Stop after the transaction at the selected crash point."""
+
+
+@pytest.fixture
+def presentation() -> Iterator[LiveDatasetStore]:
+    assert _PRESENTATION_DSN
+    parts = urlsplit(_PRESENTATION_DSN)
+    name = f"component_write_t{uuid4().hex[:12]}"
+
+    def connect(database: str):
+        return pg8000.legacy.connect(
+            database=database,
+            host=parts.hostname,
+            port=parts.port or 5432,
+            user=parts.username,
+            password=parts.password,
+            timeout=5,
+        )
+
+    admin = connect("postgres")
+    admin.autocommit = True
+    admin.run(f'CREATE DATABASE "{name}"')
+
+    def runtime():
+        conn = connect(name)
+        conn.autocommit = True
+        conn.run(f'SET ROLE "{_RUNTIME}"')
+        conn.autocommit = False
+        return conn
+
+    pool = ConnectionPool(connect=runtime, size=4)
+    try:
+        apply_pending(
+            connect=lambda: connect(name),
+            migrations_dir=MIGRATIONS_DIR,
+            substitutions={"RUNTIME_DB_USER": _RUNTIME},
+            bookkeeping_schema="presentation",
+            bookkeeping_table="presentation.presentation_store_schema_migrations",
+        )
+        yield LiveDatasetStore(connections=pool)
+    finally:
+        pool.close_all()
+        admin.run(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        admin.close()
+
+
+def _write(presentation, store, copies, edit=_NOTE):
+    return write.write_component(
+        presentation=presentation, datasets=store, copies=copies, edit=edit
+    )
+
+
+def _patch(first, **updates):
+    return _NOTE.model_copy(
+        update={
+            "component_id": first.component_id,
+            "base_seq": first.state_seq,
+            "expected_owner": _OWNER,
+            "dedup_key": f"edit-{first.component_id}-{first.state_seq}",
+            **updates,
+        }
+    )
+
+
+def _expire(presentation):
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.component_write SET lease_until = now() - interval '1 minute' "
+            "WHERE state = 'pending'"
+        )
+
+
+def _states(presentation):
+    with presentation.transaction() as tx:
+        return [
+            row["state"]
+            for row in tx.fetch_all(
+                "SELECT state FROM presentation.component_write ORDER BY created_at, ordinal"
+            )
+        ]
+
+
+def _component(presentation, component_id):
+    with presentation.transaction() as tx:
+        return tx.fetch_one(
+            "SELECT * FROM presentation.v2_component WHERE id = %s", (component_id,)
+        )
+
+
+def test_concurrent_replays_share_the_original_commit_but_are_scoped_to_the_actor(
+    presentation, store, copies, monkeypatch
+):
+    rendezvous = Barrier(2)
+    reserve = component_retention.reserve
+
+    def wait_for_peer(*args, **kwargs):
+        rendezvous.wait(5)
+        return reserve(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(component_retention, "reserve", wait_for_peer)
+        with ThreadPoolExecutor(max_workers=2) as threads:
+            results = [threads.submit(_write, presentation, store, copies) for _ in range(2)]
+            first, replay = [future.result(10) for future in results]
+    assert first.component_id == replay.component_id
+    assert first.revision == replay.revision == 1
+    assert sorted([first.replayed, replay.replayed]) == [False, True]
+    other = _write(
+        presentation,
+        store,
+        copies,
+        _NOTE.model_copy(
+            update={
+                "actor_key": "user:other",
+                "owner": Owner(kind="user", subject="other"),
+            }
+        ),
+    )
+    assert other.component_id != first.component_id
+
+
+@pytest.mark.parametrize("crash", ["between_keeps", "before_commit", "after_commit"])
+def test_crash_recovery_finishes_the_recorded_outcome(
+    presentation, store, copies, monkeypatch, crash
+):
+    commit = write._commit_batch
+    keep = keeping.keep
+
+    def interrupted_commit(*args, **kwargs):
+        if crash == "after_commit":
+            commit(*args, **kwargs)
+        raise WriterStopped
+
+    def interrupted_keep(*args, **kwargs):
+        if kwargs["version_id"] == _DERIVED:
+            raise WriterStopped
+        return keep(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        if crash == "between_keeps":
+            patch.setattr(keeping, "keep", interrupted_keep)
+        else:
+            patch.setattr(write, "_commit_batch", interrupted_commit)
+        with pytest.raises(WriterStopped):
+            _write(presentation, store, copies, _SOURCE)
+
+    _expire(presentation)
+    assert write.recover_component_writes(presentation=presentation, datasets=store).settled == 1
+    committed = crash == "after_commit"
+    assert _states(presentation) == ["settled" if committed else "refunded"]
+    assert _counts(store)[("account", "cite")] == int(committed)
+    if not committed:
+        assert _holders(store, _INPUT) == _holders(store, _DERIVED) == set()
+    retry = _write(presentation, store, copies, _SOURCE)
+    assert retry.replayed is committed
+    assert _counts(store)[("account", "cite")] == 1
+    assert _holders(store, _DERIVED) == {("component", retry.component_id)}
+    assert write.recover_component_writes(presentation=presentation, datasets=store).settled == 0
+
+
+def test_repair_abandons_a_parked_writer_before_it_reserves(
+    presentation, store, copies, monkeypatch
+):
+    entered = Event()
+    resume = Event()
+    reserve = component_retention.reserve
+
+    def park(*args, **kwargs):
+        entered.set()
+        assert resume.wait(5)
+        return reserve(*args, **kwargs)
+
+    monkeypatch.setattr(component_retention, "reserve", park)
+    with ThreadPoolExecutor(max_workers=1) as threads:
+        future = threads.submit(_write, presentation, store, copies, _SOURCE)
+        try:
+            assert entered.wait(5)
+            _expire(presentation)
+            assert (
+                write.recover_component_writes(presentation=presentation, datasets=store).settled
+                == 1
+            )
+        finally:
+            resume.set()
+        with pytest.raises(component_retention.ReservationCancelled):
+            future.result(10)
+    assert _states(presentation) == ["refunded"]
+    assert _counts(store) == {}
+    assert _holders(store, _DERIVED) == set()
+
+
+def test_account_fence_wins_against_a_create_parked_before_commit(
+    presentation, store, copies, monkeypatch
+):
+    entered = Event()
+    resume = Event()
+    commit = write._commit_batch
+
+    def park(*args):
+        entered.set()
+        assert resume.wait(5)
+        return commit(*args)
+
+    monkeypatch.setattr(write, "_commit_batch", park)
+    with ThreadPoolExecutor(max_workers=1) as threads:
+        future = threads.submit(_write, presentation, store, copies, _SOURCE)
+        try:
+            assert entered.wait(5)
+            with presentation.transaction() as tx:
+                v2_components.fence_subject(tx, _OWNER)
+                assert tx.fetch_all("SELECT id FROM presentation.v2_component") == []
+        finally:
+            resume.set()
+        with pytest.raises(v2_components.SubjectInactive):
+            future.result(10)
+    assert _states(presentation) == ["refunded"]
+    assert not any(_counts(store).values())
+    assert _holders(store, _INPUT) == _holders(store, _DERIVED) == set()
+
+
+def test_owner_delete_releases_pending_draws_and_leaves_a_durable_marker(
+    presentation, store, copies, monkeypatch
+):
+    first = _write(
+        presentation,
+        store,
+        copies,
+        _SOURCE.model_copy(
+            update={
+                "cite": None,
+                "counts": (),
+            }
+        ),
+    )
+    second = _patch(
+        first,
+        editing_state={"kind": "source"},
+        source_dataset=_DATASET,
+        source_version=_OTHER,
+        counts=(("account", "component", 1),),
+    )
+    with monkeypatch.context() as patch:
+
+        def stop(*args, **kwargs):
+            raise WriterStopped
+
+        patch.setattr(write, "_commit_batch", stop)
+        with pytest.raises(WriterStopped):
+            _write(presentation, store, copies, second)
+
+    delete = _patch(first, dedup_key="delete", operation="withdraw")
+    removed = _write(presentation, store, copies, delete)
+    assert removed.state_seq == first.state_seq + 1
+    assert _component(presentation, first.component_id)["withdrawn_at"] is not None
+    with presentation.transaction() as tx:
+        row = tx.fetch_one("SELECT released_at FROM presentation.component_withdrawal")
+        assert row["released_at"] is not None
+    with pytest.raises(component_retention.ComponentWithdrawn):
+        _write(presentation, store, copies, second)
+    assert _holders(store, _OTHER) == _holders(store, _DERIVED) == set()
+    assert not any(_counts(store).values())
+
+
+def test_snapshot_items_keep_their_own_revision_and_frame(presentation, store, copies):
+    first = _write(
+        presentation, store, copies, _SOURCE.model_copy(update={"cite": None, "counts": ()})
+    )
+    snapshots = []
+    for index, version in enumerate((_DERIVED, _OTHER)):
+        if index:
+            first = _write(
+                presentation,
+                store,
+                copies,
+                _patch(
+                    first,
+                    editing_state={"kind": "source"},
+                    source_dataset=_DATASET,
+                    source_version=version,
+                ),
+            )
+        snapshots.append(
+            _write(
+                presentation,
+                store,
+                copies,
+                _NOTE.model_copy(
+                    update={
+                        "dedup_key": f"snapshot-{index}",
+                        "editing_state": {"kind": "page", "items": [first.component_id]},
+                        "items": (
+                            PageItem(
+                                id=first.component_id,
+                                revision=first.revision,
+                                frame_spec_id=_DATASET,
+                                frame_content_version=version,
+                            ),
+                        ),
+                        "versions": (version,),
+                    }
+                ),
+            )
+        )
+
+    withdraw.withdraw_component(
+        presentation=presentation,
+        datasets=store,
+        component_id=first.component_id,
+        cause="test",
+        by="operator",
+    )
+    with presentation.transaction() as tx:
+        items = tx.fetch_all(
+            "SELECT page_id, item_revision, frame_content_version FROM presentation.v2_page_item "
+            "ORDER BY item_revision"
+        )
+    assert items == [
+        {
+            "page_id": snapshot.component_id,
+            "item_revision": revision,
+            "frame_content_version": version,
+        }
+        for revision, (snapshot, version) in enumerate(
+            zip(snapshots, (_DERIVED, _OTHER), strict=True), 1
+        )
+    ]
+    assert _holders(store, _DERIVED) == {("component", snapshots[0].component_id)}
+    assert _holders(store, _OTHER) == {("component", snapshots[1].component_id)}
+
+
+def test_the_first_v2_edit_requires_the_legacy_revision_current_at_handoff(
+    presentation, store, copies
+):
+    current = _write(presentation, store, copies)
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share (id, kind, mode, owner) "
+            "VALUES ('oldShare', 'canvas', 'snapshot', 'account')"
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_revision (share_id, revision) VALUES ('oldShare', 1), ('oldShare', 2)"
+        )
+        tx.execute(
+            "INSERT INTO presentation.v2_component_map (old_id, comp_id, kind, legacy_revision, legacy_owner) "
+            "VALUES ('oldShare', %s, 'share', 1, 'account')",
+            (current.component_id,),
+        )
+    with pytest.raises(v2_components.LegacyOutOfDate):
+        _write(presentation, store, copies, _patch(current))
+    with presentation.transaction() as tx:
+        v2_components.lock_legacy(tx, ["oldShare"])
+        tx.execute("UPDATE presentation.v2_component_map SET legacy_revision = 2")
+    _write(presentation, store, copies, _patch(current))
+    with presentation.transaction() as tx:
+        assert tx.fetch_one("SELECT authority FROM presentation.v2_component_map") == {
+            "authority": "v2"
+        }
+
+
+def test_page_fix_rolls_back_every_edit_when_one_item_has_moved(presentation, store, copies):
+    first = _write(presentation, store, copies)
+    second = _write(presentation, store, copies, _NOTE.model_copy(update={"dedup_key": "second"}))
+    _write(presentation, store, copies, _patch(second))
+    edits = [
+        _patch(first, counts=(("account", "component", 500),)),
+        _patch(second, dedup_key="page-second", counts=(("account", "component", 500),)),
+    ]
+    with pytest.raises(write.EditConflict) as conflict:
+        write.write_components(
+            presentation=presentation, datasets=store, copies=copies, edits=edits
+        )
+    assert conflict.value.component_id == second.component_id
+    assert _component(presentation, first.component_id)["current_revision"] == 1
+    assert _states(presentation)[-2:] == ["refunded", "refunded"]
+    assert not any(_counts(store).values())
+
+
+@pytest.mark.parametrize(
+    ("caller", "metered_class", "limit"),
+    [("account", "component", 500), ("account", "cite", 50), ("mcp:ip", "component-tokenless", 50)],
+)
+def test_daily_bound_refuses_the_next_distinct_write_without_a_component(
+    presentation, store, copies, caller, metered_class, limit
+):
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.daily_count (caller_key, class, count, day) "
+            "VALUES (%s, %s, %s, (now() AT TIME ZONE 'UTC')::date)",
+            (caller, metered_class, limit - 1),
+        )
+    base = _SOURCE if metered_class == "cite" else _NOTE
+    admitted = base.model_copy(update={"counts": ((caller, metered_class, limit),)})
+    if metered_class == "component-tokenless":
+        admitted = admitted.model_copy(
+            update={"owner": None, "actor_key": "mcp:ip", "address_key": "ip"}
+        )
+    _write(presentation, store, copies, admitted)
+    with pytest.raises(component_retention.CountRefused):
+        _write(presentation, store, copies, admitted.model_copy(update={"dedup_key": "refused"}))
+    assert _counts(store) == {(caller, metered_class): limit}
+    with presentation.transaction() as tx:
+        assert len(tx.fetch_all("SELECT id FROM presentation.v2_component")) == 1
+
+
+def test_first_party_citation_succeeds_after_its_legacy_daily_row_reaches_fifty(
+    presentation, store, copies
+):
+    with store.transaction() as tx:
+        tx.execute(
+            "INSERT INTO datasets.daily_count (caller_key, class, count, day) "
+            "VALUES ('website', 'cite', 50, (now() AT TIME ZONE 'UTC')::date)"
+        )
+    _write(
+        presentation,
+        store,
+        copies,
+        _SOURCE.model_copy(
+            update={
+                "actor_key": "first_party:website",
+                "owner": Owner(kind="first_party", subject="website"),
+                "counts": (),
+            }
+        ),
+    )
+    assert _counts(store) == {("website", "cite"): 50}
+
+
+def test_a_previous_edit_replays_before_comparing_a_now_stale_validator(
+    presentation, store, copies
+):
+    component = _write(presentation, store, copies)
+    edit = _patch(component)
+    previous = _write(presentation, store, copies, edit)
+    _write(presentation, store, copies, _patch(previous))
+    assert write.replay_component_write(
+        presentation=presentation,
+        datasets=store,
+        copies=copies,
+        actor_key=edit.actor_key,
+        dedup_key=edit.dedup_key,
+        component_id=component.component_id,
+    ) == (write.WriteResult(component.component_id, previous.state_seq, previous.revision, True),)
+    assert (
+        write.replay_component_write(
+            presentation=presentation,
+            datasets=store,
+            copies=copies,
+            actor_key="user:other",
+            dedup_key=edit.dedup_key,
+            component_id=component.component_id,
+        )
+        is None
+    )

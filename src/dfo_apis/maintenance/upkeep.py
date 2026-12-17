@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
 import traceback
 from collections.abc import Callable
 from datetime import UTC, timedelta
@@ -62,6 +63,11 @@ from dfo_apis.datasets.versions.storage.head_store import (
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance.reconciliation import sweep
+from dfo_apis.presentation.components.write import (
+    Recovery,
+    age_component_writes,
+    recover_component_writes,
+)
 from dfo_apis.presentation.shares.slot_pass import SlotDeps, repair_slot
 from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
 from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
@@ -229,6 +235,7 @@ def run_recover(
         if live_slot_pass_enabled()
         else SlotRepairs(repaired=0, ended=0, failed=0)
     )
+    component_writes = _repair_component_writes(store)
     emit(
         "datasets_recovered",
         finished_keeps=recovered.finished,
@@ -243,6 +250,9 @@ def run_recover(
         repaired_slots=slots.repaired,
         ended_slot_holds=slots.ended,
         failed_slot_repairs=slots.failed,
+        settled_component_writes=component_writes.settled,
+        released_component_withdrawals=component_writes.released,
+        failed_component_repair=component_writes.failed,
         task_lookups=jobs.lookups,
         failed_task_lookups=jobs.failed_lookups,
         denied_task_lookups=jobs.denied_lookups,
@@ -336,6 +346,7 @@ def run_recover(
         + int(jobs.lookups_unavailable)
         + len(jobs.failed_listings)
         + slots.failed
+        + component_writes.failed
         + len(checked.late)
         + len(checked.failed)
         + len(overdue)
@@ -386,6 +397,21 @@ def repair_slots(store: DatasetStore, copies: NamedCopies) -> SlotRepairs:
     finally:
         close_presentation_pool()
     return SlotRepairs(repaired=len(holders) - failed, ended=ended, failed=failed)
+
+
+def _repair_component_writes(store: DatasetStore) -> Recovery:
+    # Repair also runs when the component routes are unmounted after a rollback.
+    if not os.environ.get("PRESENTATION_STORE_RUNTIME_DB_USER"):
+        return Recovery()
+    try:
+        presentation = LiveDatasetStore(connections=presentation_shared_pool())
+        try:
+            return recover_component_writes(presentation=presentation, datasets=store)
+        finally:
+            close_presentation_pool()
+    except Exception as exc:
+        emit("datasets_component_repair_failed", severity="ERROR", error=type(exc).__name__)
+        return Recovery(failed=1)
 
 
 def recover_command() -> int:
@@ -531,6 +557,21 @@ def age_operations() -> int:
             emit("datasets_daily_count_cleanup_failed", severity="ERROR", error=type(exc).__name__)
         else:
             emit("datasets_daily_counts_aged", deleted_daily_counts=counts)
+        if os.environ.get("PRESENTATION_STORE_RUNTIME_DB_USER"):
+            try:
+                presentation = LiveDatasetStore(connections=presentation_shared_pool())
+                try:
+                    removed = age_component_writes(presentation)
+                finally:
+                    close_presentation_pool()
+            except Exception as exc:
+                emit(
+                    "datasets_component_write_cleanup_failed",
+                    severity="ERROR",
+                    error=type(exc).__name__,
+                )
+            else:
+                emit("datasets_component_writes_aged", deleted_component_writes=removed)
         # The v2 retention is independent of the operation ledger too, and acts only on v2
         # rows: its failure is logged at ERROR and leaves the task's result as it was.
         run_v2_retention(store=store)
