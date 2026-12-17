@@ -91,3 +91,89 @@ def test_owner_delete_validates_then_commits_a_durable_withdrawal(
         row = tx.fetch_one("SELECT cause, released_at FROM presentation.component_withdrawal")
     assert row and row["released_at"] is not None
     assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'component'") == [(1,)]
+
+
+def _patch(client, url, patch, headers, *, etag=None):
+    wire = {**headers, "Content-Type": "application/merge-patch+json"}
+    if etag is not None:
+        wire["If-Match"] = etag
+    return client.patch(url, json=patch, headers=wire)
+
+
+def test_a_revision_checks_the_validator_and_can_replay_the_same_edit(
+    store, presentation, tmp_path, monkeypatch
+):
+    mint = install_signer(tmp_path, monkeypatch)
+    headers = mint()
+    client, _ = _writer_client(store, presentation, tmp_path)
+    created = client.post(_PATH, json={"kind": "note", "text": "First"}, headers=headers)
+    path, etag = created.headers["location"], created.headers["etag"]
+    assert _patch(client, path, {"text": "Second"}, headers).status_code == 428
+    updated = _patch(client, path, {"text": "Second"}, headers, etag=etag)
+    assert updated.status_code == 200 and updated.json()["revision"] == 2
+    assert updated.headers["etag"] == client.get(path).headers["etag"]
+    assert _patch(client, path, {"text": "Second"}, headers, etag=etag).json()["revision"] == 2
+    stale = _patch(client, path, {"text": "Other edit"}, headers, etag=etag)
+    assert stale.status_code == 412 and stale.json()["current"] == updated.headers["etag"]
+    assert client.get(path + "?revision=1").json()["text"] == "First"
+    assert (
+        _patch(
+            client, path, {"title": "«fence»"}, headers, etag=updated.headers["etag"]
+        ).status_code
+        == 400
+    )
+    assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'component'") == [(2,)]
+
+
+def test_an_admin_changes_only_listed_and_unpublishing_hides_all_revisions(
+    store, presentation, tmp_path, monkeypatch
+):
+    mint = install_signer(tmp_path, monkeypatch)
+    owner = mint()
+    admin = mint(tier="first-party", sub="curator", scope="components listed")
+    client, _ = _writer_client(store, presentation, tmp_path)
+    created = client.post(_PATH, json={"kind": "note", "title": "Published"}, headers=owner)
+    path, etag = created.headers["location"], created.headers["etag"]
+    assert _patch(client, path, {"listed": True}, owner, etag=etag).status_code == 403
+    assert (
+        _patch(client, path, {"listed": True, "title": "bad"}, admin, etag=etag).status_code == 404
+    )
+    listed = _patch(client, path, {"listed": True}, admin, etag=etag)
+    assert listed.status_code == 200 and listed.json()["listed"] is True
+    assert listed.json()["title"] == "Published"
+    hidden = _patch(client, path, {"published": False}, owner, etag=listed.headers["etag"])
+    assert hidden.status_code == 200 and hidden.json()["listed"] is False
+    assert client.get(path + "?revision=1").status_code == 404
+    assert client.get(path + "?revision=1", headers=owner).json()["title"] == "Published"
+
+
+def test_page_fix_pins_owned_live_items_in_one_batch_and_expands_the_frozen_revision(
+    store, presentation, tmp_path, monkeypatch
+):
+    mint = install_signer(tmp_path, monkeypatch)
+    owner = mint()
+    other = mint(sub="other")
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = rig.post().json()["id"]
+    source = {"kind": "table", "source": {"dataset": rig.dataset}, "select": {"limit": 1}}
+    owned = client.post(_PATH, json=source, headers=owner)
+    outside = client.post(_PATH, json=source, headers=other)
+    assert owned.status_code == outside.status_code == 201
+    page = client.post(
+        _PATH,
+        json={"kind": "page", "items": [owned.json()["id"], outside.json()["id"]]},
+        headers=owner,
+    )
+    path, etag = page.headers["location"], page.headers["etag"]
+    fixed = _patch(client, path, {"fix": True}, owner, etag=etag)
+    assert fixed.status_code == 200, fixed.text
+    expanded = client.get(path + "?expand=items").json()["items"]
+    assert (expanded[0]["revision"], expanded[0]["source"]["version"]) == (2, version)
+    assert expanded[0]["payload"]["rows"] == owned.json()["payload"]["rows"]
+    assert expanded[1]["revision"] == 1 and "version" not in expanded[1]["source"]
+    assert _patch(client, path, {"fix": True}, owner, etag=etag).json()["revision"] == 2
+    owner_rows = _sql(
+        "SELECT count FROM datasets.daily_count WHERE class = 'component' AND caller_key = %s",
+        "website-user",
+    )
+    assert owner_rows == [(4,)]

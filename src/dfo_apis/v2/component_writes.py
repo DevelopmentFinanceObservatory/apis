@@ -27,11 +27,13 @@ from dfo_apis.presentation.components.write import (
     PageItem,
     replay_component_write,
     write_component,
+    write_components,
 )
 from dfo_apis.presentation.store.v2_component_reads import (
     ComponentRevision,
     OwnerKind,
     component_revision,
+    page_items,
 )
 from dfo_apis.presentation.store.v2_components import LegacyOutOfDate, Owner, SubjectInactive
 from dfo_apis.stores.artifacts.named import NamedCopies
@@ -219,7 +221,33 @@ def _candidate(
         raise ProblemError(
             "request_invalid", detail="A component without an owner must be published."
         )
-    dataset, fixed, drawn = _source(runtime, body)
+    fallback = None
+    source = body.get("source") or {}
+    prior = (current.editing_state.get("source") or {}) if current is not None else {}
+    if current is not None and (
+        source == prior
+        or (
+            source.get("dataset") == prior.get("dataset")
+            and source.get("version") == current.drawn_on
+        )
+    ):
+        dataset, fixed, drawn = source.get("dataset"), source.get("version"), current.drawn_on
+        fallback = current.fallback if fixed is None else None
+        if (
+            drawn is not None
+            and dataset is not None
+            and body.get("select") != current.editing_state.get("select")
+        ):
+            with runtime.store.transaction() as tx:
+                version = available_version(tx, dataset_id=dataset, version_id=drawn)
+            if not version_rows(runtime, version, kind=kind, select=body.get("select", {})):
+                raise ProblemError(
+                    "binding_invalid",
+                    detail="The component selection draws no values.",
+                    pointer="/select",
+                )
+    else:
+        dataset, fixed, drawn = _source(runtime, body)
     with presentation.transaction() as tx:
         items = (
             previous_items
@@ -242,6 +270,7 @@ def _candidate(
         source_dataset=dataset,
         source_version=fixed,
         drawn_on=drawn,
+        fallback=fallback,
         versions=(drawn,) if kept and drawn is not None else (),
         counts=component_count_keys(caller, cite=False),
         items=items,
@@ -492,6 +521,245 @@ def _withdraw(
     )
 
 
+def _merged(current: ComponentRevision, patch: dict[str, Any]) -> dict[str, Any]:
+    if patch.get("kind", current.kind) != current.kind:
+        raise ProblemError(
+            "request_invalid", detail="A revision cannot change kind.", pointer="/kind"
+        )
+    state = {**current.editing_state, "kind": current.kind, "listed": current.listed}
+    for key, value in patch.items():
+        if key == "fix":
+            continue
+        if value is None:
+            state.pop(key, None)
+        elif key == "select":
+            state[key] = {**state.get(key, {}), **value}
+        else:
+            state[key] = value
+    if not state.get("published", True) and "listed" not in patch:
+        state["listed"] = False
+    if any(state.get(key) != current.editing_state.get(key) for key in ("source", "select")):
+        state = {key: value for key, value in state.items() if not key.startswith("legacy_")}
+    return state
+
+
+def _fixed_source(state: dict[str, Any], current: ComponentRevision) -> bool:
+    source = state.get("source")
+    if source is None or "version" in source:
+        return False
+    if current.drawn_on is None or source != current.editing_state.get("source"):
+        raise ProblemError(
+            "request_invalid",
+            detail="Fix the component on the version it already draws.",
+            pointer="/fix",
+        )
+    state["source"] = {**source, "version": current.drawn_on}
+    return True
+
+
+def _saved_items(tx: Transaction, page: ComponentRevision) -> tuple[PageItem, ...]:
+    return tuple(
+        PageItem(
+            id=item.item_id,
+            revision=item.item_revision,
+            frame_spec_id=item.frame_spec_id,
+            frame_content_version=item.frame_content_version,
+        )
+        for item in page_items(tx, page.id, page.revision)
+    )
+
+
+def _fix_items(
+    *,
+    runtime: DatasetsRuntime,
+    presentation: DatasetStore,
+    caller: V2Caller,
+    refs: tuple[PageItem, ...],
+    key: str,
+) -> tuple[tuple[PageItem, ...], list[Edit], tuple[str, ...]]:
+    with presentation.transaction() as tx:
+        originals = {
+            item.id: component_revision(tx, item.id) for item in refs if item.revision is None
+        }
+    edits: list[Edit] = []
+    frozen: dict[str, PageItem] = {}
+    kept: set[str] = set()
+    for item in refs:
+        existing = originals.get(item.id)
+        if (
+            item.revision is not None
+            or existing is None
+            or existing.withdrawn_at
+            or not _owns(caller, existing)
+        ):
+            if item.frame_content_version and item.frame_content_version.startswith("cv_"):
+                kept.add(item.frame_content_version)
+            continue
+        if item.id in frozen:
+            continue
+        state: dict[str, Any] = {
+            **existing.editing_state,
+            "kind": existing.kind,
+            "listed": existing.listed,
+        }
+        revision = existing.revision
+        if _fixed_source(state, existing):
+            edits.append(
+                _candidate(
+                    runtime=runtime,
+                    presentation=presentation,
+                    caller=caller,
+                    body=state,
+                    key=_request_key([key, item.id]),
+                    current=existing,
+                )
+            )
+            revision += 1
+        source = state.get("source") or {}
+        dataset = existing.editing_state.get("legacy_frame_spec_id") or source.get("dataset")
+        version = existing.editing_state.get("legacy_frame_content_version") or existing.drawn_on
+        if existing.drawn_on is not None:
+            kept.add(existing.drawn_on)
+        frozen[item.id] = PageItem(
+            id=item.id,
+            revision=revision,
+            frame_spec_id=dataset if dataset is not None and version is not None else None,
+            frame_content_version=version if dataset is not None and version is not None else None,
+        )
+    return (
+        tuple(frozen.get(item.id, item) if item.revision is None else item for item in refs),
+        edits,
+        tuple(sorted(kept)),
+    )
+
+
+def _edit_batch(
+    *,
+    runtime: DatasetsRuntime,
+    presentation: DatasetStore,
+    caller: V2Caller,
+    component: ComponentRevision,
+    patch: dict[str, Any],
+    key: str,
+) -> list[Edit]:
+    body = _merged(component, patch)
+    fix = patch.get("fix") is True
+    refs: tuple[PageItem, ...] | None = None
+    if component.kind == "page":
+        with presentation.transaction() as tx:
+            refs = (
+                _items(tx, caller, patch["items"], component_id=component.id)
+                if "items" in patch
+                else _saved_items(tx, component)
+            )
+    edits: list[Edit] = []
+    versions: tuple[str, ...] = ()
+    if fix and refs is not None:
+        refs, edits, versions = _fix_items(
+            runtime=runtime,
+            presentation=presentation,
+            caller=caller,
+            refs=refs,
+            key=key,
+        )
+    elif fix:
+        if component.kind == "note":
+            raise ProblemError(
+                "request_invalid", detail="A note has no frame to fix.", pointer="/fix"
+            )
+        _fixed_source(body, component)
+    root = _candidate(
+        runtime=runtime,
+        presentation=presentation,
+        caller=caller,
+        body=body,
+        key=key,
+        current=component,
+        previous_items=refs,
+    )
+    if refs is not None and root.owner is not None and root.owner.kind != "guest":
+        # Preserve any already frozen frame on an ordinary text revision as well.
+        frozen_versions = {
+            item.frame_content_version
+            for item in refs
+            if item.frame_content_version and item.frame_content_version.startswith("cv_")
+        }
+        root = root.model_copy(update={"versions": tuple(sorted({*versions, *frozen_versions}))})
+    # The page's foreign keys can refer to an item revision just inserted by this batch.
+    return [*edits, root]
+
+
+def _revise(
+    *,
+    request: Request,
+    runtime: DatasetsRuntime,
+    presentation: DatasetStore,
+    caller: V2Caller,
+    component_id: str,
+    patch: dict[str, Any],
+    window: Window,
+    legacy_frames: Callable[[], LegacyFrames | None],
+) -> Response:
+    _required_owner(caller)
+    _listed(caller, patch)
+    if patch.get("cite"):
+        raise ProblemError("request_invalid", detail="Citations are unavailable.", pointer="/cite")
+    component = _existing(presentation, component_id)
+    curator = patch.keys() == {"listed"} and caller.may("listed") and component.public
+    if not curator:
+        _authorized_edit(component, caller)
+    elif component.withdrawn_at is not None:
+        raise ProblemError("component_withdrawn", headers={"Cache-Tag": component.id})
+    match = _if_match(request)
+    key = _request_key([component_id, match, patch])
+    batch = component.kind == "page" and patch.get("fix") is True
+
+    def plain() -> Response:
+        return _plain(
+            request,
+            store=presentation,
+            runtime=runtime,
+            caller=caller,
+            component_id=component_id,
+            window=window,
+            legacy_frames=legacy_frames,
+        )
+
+    try:
+        with _write_errors(runtime):
+            previous = replay_component_write(
+                presentation=presentation,
+                datasets=runtime.store,
+                copies=_copies(runtime),
+                actor_key=_actor(caller),
+                dedup_key=key,
+                component_id=component_id,
+                batch=batch,
+            )
+            if previous is None:
+                current = plain().headers.get("etag")
+                if match != current:
+                    raise _conflict(component_id, current)
+                edits = _edit_batch(
+                    runtime=runtime,
+                    presentation=presentation,
+                    caller=caller,
+                    component=component,
+                    patch=patch,
+                    key=key,
+                )
+                write_components(
+                    presentation=presentation,
+                    datasets=runtime.store,
+                    copies=_copies(runtime),
+                    edits=edits,
+                    replay_key=key if batch else None,
+                )
+    except (EditConflict, LegacyOutOfDate):
+        raise _conflict(component_id, plain().headers.get("etag")) from None
+    return _success(plain(), window=window, status=200)
+
+
 def component_writes_router(
     *,
     presentation: Callable[[], DatasetStore],
@@ -503,6 +771,7 @@ def component_writes_router(
     router = APIRouter()
     origins = frozenset(allowed_origins)
     checked = json_body(allowed_origins=origins)
+    checked_patch = json_body(cross_site=False)
 
     @router.post("/v2/components")
     async def create_component(request: Request) -> Response:
@@ -516,6 +785,29 @@ def component_writes_router(
             presentation=presentation(),
             caller=admitted.caller,
             payload=payload,
+            window=admitted.window,
+            legacy_frames=legacy_frames,
+        )
+
+    @router.patch("/v2/components/{component_id}")
+    async def revise_component(request: Request, component_id: str) -> Response:
+        _check_origin(request, origins)
+        runtime = datasets()
+        admitted = await _admission(runtime).admit(request, WRITE_CLASS, count_daily=False)
+        media = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if media != "application/merge-patch+json":
+            raise ProblemError(
+                "request_invalid", detail="Send Content-Type: application/merge-patch+json."
+            )
+        patch = _validate(await checked_patch(request), "ComponentPatch")
+        return await _run_read(
+            _revise,
+            request=request,
+            runtime=runtime,
+            presentation=presentation(),
+            caller=admitted.caller,
+            component_id=component_id,
+            patch=patch,
             window=admitted.window,
             legacy_frames=legacy_frames,
         )
