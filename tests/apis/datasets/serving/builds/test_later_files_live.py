@@ -16,6 +16,7 @@ import sys
 import threading
 import zipfile
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -29,7 +30,7 @@ import pytest
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
 from dfo_apis.datasets.doors.worker import v2_jobs
 from dfo_apis.datasets.doors.worker.v2_jobs import run_build_job, run_file_job
-from dfo_apis.datasets.serving.builds import later_files
+from dfo_apis.datasets.serving.builds import expiry, keeping, later_files
 from dfo_apis.datasets.serving.builds.build import BuildServices
 from dfo_apis.datasets.serving.builds.files import attempt_prefix
 from dfo_apis.datasets.serving.builds.keeping import Holder, keep
@@ -328,6 +329,51 @@ def test_a_file_written_after_the_keep_goes_to_the_pinned_bucket(
     assert copies.target.sha256(recorded.object_name) == recorded.sha256
 
 
+@pytest.mark.parametrize("delete_first", [True, False], ids=["delete-first", "copy-first"])
+def test_a_late_xlsx_cannot_outlive_the_pinned_delete(
+    store, jobs, copies, services, monkeypatch, delete_first
+):
+    dataset, version_id = _published(store, jobs, services)
+    holder = Holder(kind="component", id="cmp_a")
+    keep(store, copies, version_id=version_id, holder=holder)
+    keeping.release(store, version_id=version_id, holder=holder)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 minute' WHERE id = %s",
+        version_id,
+    )
+    assert expiry.mark_expired(store) == 1
+    _sql(
+        "UPDATE datasets.v2_version SET delete_marked_at = now() - interval '25 hours' "
+        "WHERE id = %s",
+        version_id,
+    )
+    # Stop just after the worker sees the keep, or inside the server-side copy.
+    target, name = (later_files, "_copy_pinned") if delete_first else (copies, "copy")
+    original = getattr(target, name)
+    passes = []
+
+    def competing_delete(*args, **kwargs):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            result = pool.submit(expiry.delete_marked, store, copies.target).result()
+        passes.append(result.versions)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(target, name, competing_delete)
+    final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0])
+
+    assert final.status == "succeeded"
+    if delete_first:
+        assert passes == [[version_id]]
+    else:
+        assert passes == [[]]
+        recorded = _version(store, version_id).files["xlsx"]
+        assert copies.target.sha256(recorded.object_name) == recorded.sha256
+        assert expiry.delete_marked(store, copies.target).versions == [version_id]
+    assert copies.target.names() == []
+    version = _version(store, version_id)
+    assert (version.kept_at, version.delete_marked_at) == (None, None)
+
+
 def _take_down(store, objects: DirectoryObjects, copies: DirectoryCopies, version_id: str):
     return take_down(
         store,
@@ -345,6 +391,7 @@ def _take_down(store, objects: DirectoryObjects, copies: DirectoryCopies, versio
         pytest.param("write_later_file", id="before-the-upload"),
         # The object is in the working bucket; the takedown commits before the record.
         pytest.param("record_later_file", id="between-upload-and-record"),
+        pytest.param("copy", id="during-pinned-copy"),
     ],
 )
 def test_a_takedown_during_a_kept_version_s_xlsx_leaves_both_buckets_empty(
@@ -352,14 +399,16 @@ def test_a_takedown_during_a_kept_version_s_xlsx_leaves_both_buckets_empty(
 ):
     dataset, version_id = _published(store, jobs, services)
     keep(store, copies, version_id=version_id, holder=Holder(kind="component", id="cmp_a"))
-    original = getattr(v2_jobs, patched)
+    target = copies if patched == "copy" else v2_jobs
+    original = getattr(target, patched)
 
     def taken_down_first(*args, **kwargs):
-        _take_down(store, objects, copies, version_id)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(_take_down, store, objects, copies, version_id).result()
         assert objects.live_names() == [] and copies.target.live_names() == []
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(v2_jobs, patched, taken_down_first)
+    monkeypatch.setattr(target, patched, taken_down_first)
 
     final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0])
 

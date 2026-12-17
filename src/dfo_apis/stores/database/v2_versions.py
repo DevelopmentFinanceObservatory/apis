@@ -1252,9 +1252,32 @@ def deletable_marked(tx: Transaction, *, marked_before: timedelta, limit: int) -
     return [cast(str, row["id"]) for row in rows]
 
 
+def lock_pinned_copy(tx: Transaction, version_id: str) -> bool:
+    """Hold the same KEY SHARE lock as a new hold while copying to a kept version.
+    A delete that got there first may clear the keep. In that case the caller must
+    check the version again. Takedown takes NO KEY UPDATE, compatible with this lock,
+    and can still tombstone the registered name during the copy."""
+    row = tx.fetch_one(
+        "SELECT id FROM datasets.v2_version WHERE id = %s AND kept_at IS NOT NULL "
+        "FOR KEY SHARE SKIP LOCKED",
+        (version_id,),
+    )
+    return row is not None
+
+
+def lock_pinned_delete(tx: Transaction, version_id: str) -> bool:
+    """Take the same UPDATE lock as the marking pass. Leave a busy version marked
+    for the next run, including one whose late file still has a KEY SHARE lock."""
+    row = tx.fetch_one(
+        "SELECT id FROM datasets.v2_version WHERE id = %s FOR UPDATE SKIP LOCKED",
+        (version_id,),
+    )
+    return row is not None
+
+
 def still_deletable(tx: Transaction, version_id: str, *, marked_before: timedelta) -> bool:
     """Whether the version's pinned objects may still be deleted (`_DELETABLE`). The caller
-    locks the version row first (`lock_version`), so a keep that committed before the lock has
+    locks the version row first (`lock_pinned_delete`), so a keep that committed before the lock has
     cleared the mark or placed a live `hold`, and one that comes later waits."""
     row = tx.fetch_one(
         f"SELECT 1 FROM datasets.v2_version v WHERE v.id = %s AND {_DELETABLE}",
