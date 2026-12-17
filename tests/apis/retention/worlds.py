@@ -43,6 +43,7 @@ STATES = (
     "derived",
     "mapped_expired",
     "cited_kept_expired",
+    "pin_kept_expired_marked",
 )
 
 
@@ -86,6 +87,15 @@ def build_world(state: str, tmp_path: Path) -> World:
         if state == "mapped_expired":
             old, target = _pin(store, rig, target=rig.dataset)
             _expire(target)
+            export = _export((_OLD, old))
+        elif state == "pin_kept_expired_marked":
+            # A built version a live v1 pin's rows mint, kept once, released, past its expiry
+            # and marked, with no map row yet.
+            old, target = _pin(store, rig, target=rig.dataset)
+            keeping.keep(store, copies, version_id=target, holder=FIXTURE_HOLDER)
+            keeping.release(store, version_id=target, holder=FIXTURE_HOLDER)
+            _expire(target)
+            _mark(target)
         elif state == "cited_kept_expired":
             old, target = _pin(store, rig, target=other, principals=(), pinned=True)
             action, _, _ = cited_frames._import(
@@ -103,11 +113,7 @@ def build_world(state: str, tmp_path: Path) -> World:
             keeping.release(store, version_id=target, holder=FIXTURE_HOLDER)
             _expire(target)
             _mark(target)
-            export = ConversationExport(
-                object_name="exports/conversation-frames/v1/20261215T090000Z.jsonl",
-                generated_at=_sql("SELECT now()")[0][0],
-                pairs=(ExportedPair(_OLD, old, frozenset({Role.SERVED, Role.MEMBER})),),
-            )
+            export = _export((_OLD, old))
             other = _other_dataset(rig)
         else:
             old, target = _pin(store, rig, target=rig.dataset, principals=())
@@ -137,7 +143,16 @@ def build_world(state: str, tmp_path: Path) -> World:
         derived=derived,
         derived_dataset=derived_dataset,
         export=export,
-        pinned_by_v1=state == "mapped_expired",
+        pinned_by_v1=state in ("mapped_expired", "pin_kept_expired_marked"),
+    )
+
+
+def _export(pair: tuple[str, str]) -> ConversationExport:
+    """A conversation export that cites `pair` as served and as a member."""
+    return ConversationExport(
+        object_name="exports/conversation-frames/v1/20261215T090000Z.jsonl",
+        generated_at=_sql("SELECT now()")[0][0],
+        pairs=(ExportedPair(*pair, frozenset({Role.SERVED, Role.MEMBER})),),
     )
 
 

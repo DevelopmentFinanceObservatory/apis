@@ -194,9 +194,9 @@ def test_a_pinned_version_whose_keep_is_unfinished_answers_its_own_route_refusal
     store, tmp_path: Path
 ):
     """The map row precedes the keep (`pin_migration.map_pair`), so a keep that failed or is
-    still running leaves a row naming a version its own route does not serve: an in-place
-    claim's unkept, expired row, or no row yet. The old path answers that route's refusal, not
-    a `308` to it, and the `308` comes back once the keep finishes."""
+    still running leaves a row naming a version its own route does not serve: a stored row
+    that expired unkept, or no row yet. The old path answers that route's refusal, not a `308`
+    to it, and the `308` comes back once the keep finishes."""
     rig = _rig(store, tmp_path)
     kept = _built(rig)["id"]
     old, unwritten = "cv_" + "a" * 32, "cv_" + "b" * 32
@@ -208,14 +208,17 @@ def test_a_pinned_version_whose_keep_is_unfinished_answers_its_own_route_refusal
                     _MOVED_TO, old_version, rig.dataset, new_version, "rows_equal"
                 ),
             )
-        v2.claim_unkept(tx, kept)
+        tx.execute(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 minute' WHERE id = %s",
+            (kept,),
+        )
 
-    claimed = rig.client.get(f"/v2/datasets/{_MOVED_TO}/versions/{old}")
+    expired = rig.client.get(f"/v2/datasets/{_MOVED_TO}/versions/{old}")
     target = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{kept}")
     missing = rig.client.get(f"/v2/datasets/{_MOVED_TO}/versions/{unwritten}")
 
-    assert (claimed.status_code, claimed.json()["code"]) == (410, "version_expired")
-    assert claimed.json()["next"] == target.json()["next"]
+    assert (expired.status_code, expired.json()["code"]) == (410, "version_expired")
+    assert expired.json()["next"] == target.json()["next"]
     assert (missing.status_code, missing.json()["code"]) == (404, "not_found")
     with store.transaction() as tx:
         v2.insert_hold(tx, version_id=kept, holder_kind="pin", holder_id="migrated")

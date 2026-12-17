@@ -27,8 +27,8 @@ A keep places its live `hold` row before it writes anything under the prefix, an
 mark in its last transaction (`v2_versions.mark_kept`). A keep whose `hold` row committed
 before the second pass therefore wins, and the second pass leaves the version alone. A keep
 that starts after the mark finds the version expired (`keeping.VersionExpired`), as a keep of
-any expired version does. An in-place keep claims the
-version the same way before it places a file (`keeping.claim_in_place`). A rebuild of an expired
+any expired version does. The pin migration and the cited frames backfill store a version
+unkept first (`keeping.store_in_place`), then keep it the same way. A rebuild of an expired
 version that was kept rewrites its row with new working files and marks it
 (`v2_versions.refresh_expired_version`). The old build's pinned copies, which no row names, then
 go in the second pass unless a keep comes first.
@@ -173,8 +173,8 @@ def _delete_pinned(
         if not v2_versions.still_deletable(tx, version_id, marked_before=marked_before):
             return
         v2_versions.unkeep_for_delete(tx, version_id)
-    # The second reads the rule again under the row lock, which a keep or an in-place claim
-    # takes to place its `hold` row, and deletes before the lock is released.
+    # The second reads the rule again under the row lock, which a keep takes to place its
+    # `hold` row, and deletes before the lock is released.
     with store.transaction() as tx:
         if v2_versions.lock_version(tx, version_id).row is None:
             return

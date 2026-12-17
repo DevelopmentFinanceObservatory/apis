@@ -243,6 +243,16 @@ _LAPSED = f"(state = 'running' AND {_LEASE_END} < {_NOW})"
 # priority included.
 _ON_BACKGROUND_QUEUE = "(kind = 'build' AND priority IS NOT DISTINCT FROM 'background')"
 
+
+def _on_queue(queue: Literal["default", "background"] | None) -> str:
+    """The rows whose task `dispatch.job_queue` sends to `queue`, or every row for `None`."""
+    return {
+        None: "TRUE",
+        "background": _ON_BACKGROUND_QUEUE,
+        "default": f"NOT {_ON_BACKGROUND_QUEUE}",
+    }[queue]
+
+
 # A dispatch more than `QUEUED_REDISPATCH_AFTER` ago that no delivery claimed, on a queued row.
 _UNCLAIMED = (
     f"(dispatched_at IS NOT NULL "
@@ -1374,14 +1384,21 @@ class LiveJobStore:
 
         return _guarded(f"listing the jobs waiting on job {id!r}", _run)
 
-    def recoverable_jobs(self, *, retry_after: timedelta, limit: int) -> list[Job]:
+    def recoverable_jobs(
+        self,
+        *,
+        retry_after: timedelta,
+        limit: int,
+        queue: Literal["default", "background"] | None = None,
+    ) -> list[Job]:
         """Up to `limit` jobs of the store's kinds, oldest update first, that
         `dispatch.recover_jobs` recovers without asking a queue: a `running` job whose lease
         lapsed, and a queued job with no recorded dispatch whose `updated_at` is more than
-        `retry_after` old. v1 operations are never listed."""
+        `retry_after` old, whose task goes to `queue` (`dispatch.job_queue`) when one is named.
+        v1 operations are never listed."""
         lost = f"(dispatched_at IS NULL AND updated_at < {now_minus(retry_after.total_seconds())})"
         return self._list_jobs(
-            f"({_LAPSED} OR (state = 'pending' AND {lost}))",
+            f"({_LAPSED} OR (state = 'pending' AND {lost})) AND {_on_queue(queue)}",
             limit=limit,
             action="listing the v2 jobs to recover",
         )
@@ -1395,13 +1412,8 @@ class LiveJobStore:
         queue about. The least recently asked come first: each lookup moves the job's
         `updated_at` (`note_lookup`), so successive runs reach every waiting job however few
         lookups each run makes."""
-        on_queue = {
-            None: "TRUE",
-            "background": _ON_BACKGROUND_QUEUE,
-            "default": f"NOT {_ON_BACKGROUND_QUEUE}",
-        }[queue]
         return self._list_jobs(
-            f"state = 'pending' AND {_UNCLAIMED} AND {on_queue}",
+            f"state = 'pending' AND {_UNCLAIMED} AND {_on_queue(queue)}",
             limit=limit,
             action="listing the unclaimed v2 jobs",
         )

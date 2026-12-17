@@ -21,17 +21,18 @@ version row is read, as `requested_only` or `holder_gone`. Any other pair is jud
 version: the version its pinned map row names, else the pair itself when it is a
 `datasets.v2_version` row of its dataset. It must be a kept version that each live citer holds,
 the union of `Sources.required_holders`: a pin with a live holder needs a `hold` row of each of
-those holders. A live reference needs the `hold` row of its own holder (a `component` holder, a
-share slot's `share_holds.slot_holder`), which the component's release, the slot's next switch
-or the share's delete ends. A conversation role other than `requested`, and a reference that
-names no holder of its own, need the `hold` row of `CITED_FRAMES_HOLDER`, a `pin` holder no door
-releases: neither a conversation nor a slot the slot pass does not keep has a lifecycle that
-would end a hold, since a settle of such a slot ends every hold of its holder. A kept version
-needs every object its `files` record in the pinned bucket, the xlsx and the bundle included,
-and the gate fails it by naming each one gone. An unkept version needs the objects a read needs
-in the working bucket: the canonical Parquet, the CSV and the codebook (`READ_FORMATS`). A
-recorded xlsx or bundle of an unkept version whose object has gone is not one of them, since the
-keep drops it from `files` and writes its file job again (`keeping.keep`).
+those holders. A live reference needs the `hold` row of its own holder: a `component` holder's,
+which `pins.release_pin` ends, or a share slot's `share_holds.slot_holder`, which the slot's
+next switch or the share's delete ends. A conversation role other than `requested`, and a
+reference that names no holder of its own, need the `hold` row of `CITED_FRAMES_HOLDER`, a `pin`
+holder no door releases: neither a conversation nor a slot the slot pass does not keep has a
+lifecycle that would end a hold, since a settle of such a slot ends every hold of its holder. A
+kept version needs every object its `files` record in the pinned bucket, the xlsx and the bundle
+included, and the gate fails it by naming each one gone. An unkept version needs the objects a
+read needs in the working bucket: the canonical Parquet, the CSV and the codebook
+(`READ_FORMATS`). A recorded xlsx or bundle of an unkept version whose object has gone is not
+one of them, since the keep drops it from `files` and writes its file job again
+(`keeping.keep`).
 
 A pair passes only as:
 

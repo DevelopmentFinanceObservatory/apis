@@ -82,6 +82,8 @@ from dfo_data_tools.materialise.vocabulary.window import (
     ReadSeries,
     RequestedWindow,
     compute_applied_window,
+    recorded_period,
+    recorded_periods,
 )
 
 if TYPE_CHECKING:
@@ -150,8 +152,8 @@ def time_period_for_window(
     window: RequestedWindow, *, year: int | None = None, grains: Grains = YEAR_GRAIN
 ) -> Literal["LATEST"] | list[str] | None:
     """Uses server-side `LATEST` for latest windows and no time filter otherwise. A latest
-    window that pins a period (`RequestedWindow.pinned_period`) asks for that period alone,
-    whatever `year` is, so upstream never returns a later one. With
+    window that repeats a recorded read asks for its recorded periods alone
+    (`recorded_periods`), whatever `year` is, so upstream never returns another. With
     `year`, a year a latest read's member reads again, every period of that year at each of
     `grains`: its four digits, its twelve months, its days.
 
@@ -162,8 +164,8 @@ def time_period_for_window(
     alone. A partial cut reads a sub-annual observation group's year at its grain
     (`without_held_back`).
     """
-    if window.kind == "latest" and window.pinned_period is not None:
-        return [window.pinned_period]
+    if (recorded := recorded_periods(window)) is not None:
+        return recorded
     if year is not None:
         periods = [str(year)] if "year" in grains else []
         if "month" in grains:
@@ -248,13 +250,15 @@ def family_latest_year(
     (`_family_election`), a mint of one `StatVar` through `elected_latest_year`, and the
     staleness recheck (`dfo_data_tools.materialise.run.dependencies.refreshed_dependencies`) through both.
 
-    A `latest` member whose window pins a year (`RequestedWindow.pinned_year`) elects nothing:
+    A `latest` member whose window repeats a recorded year (`RecordedRead.year`) elects nothing:
     the read serves the newest pinned year of its members, whatever the index contains."""
     members = list(members)
     pinned = [
-        request.window.pinned_year
+        request.window.recorded.year
         for request, _, _ in members
-        if request.window.kind == "latest" and request.window.pinned_year is not None
+        if request.window.kind == "latest"
+        and request.window.recorded is not None
+        and request.window.recorded.year is not None
     ]
     if pinned:
         return max(pinned)
@@ -882,7 +886,7 @@ def apply_latest_reduction(
     if window.kind != "latest":
         return table
     table = table.filter(columnar.admission_mask(table, admission=admission))
-    table = columnar.latest_rows(table, year=year, pinned=window.pinned_period)
+    table = columnar.latest_rows(table, year=year, pinned=recorded_period(window))
     return table.filter(
         columnar.survivor_mask(table, selections=selections, window=window, admission=admission)
     )

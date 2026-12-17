@@ -80,7 +80,10 @@ def store() -> Iterator[LiveDatasetStore]:
 def _ai_copy(rig: _Rig, old: str, *, drop_rows: int = 0) -> DirectoryObjects:
     """`ai`'s frame bucket holding the pinned rows under `frames/v5/{_OLD}/{old}.parquet` as
     `ai` writes a frame, less the last `drop_rows` rows."""
-    (built,) = rig.files.objects.root.rglob("*.parquet")
+    # A migration's staged copy under `{cv}/kept/` has the same rows; the build's is read.
+    (built,) = [
+        path for path in rig.files.objects.root.rglob("*.parquet") if "kept" not in path.parts
+    ]
     table = read_canonical_frame(built.read_bytes()).table
     table = table.slice(0, table.num_rows - drop_rows)
     sink = io.BytesIO()
@@ -112,7 +115,6 @@ def _backfill(
         store,
         snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
         pinned=rig.files.pinned,
-        pinned_writes=rig.files.pinned,
         ai_frames=ai,
         copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root),
         missing_components=lambda ids: [i for i in ids if i in gone],
@@ -194,12 +196,25 @@ def test_a_cited_frame_apis_lost_becomes_a_kept_version_from_ais_copy(store, tmp
 
 
 def test_a_rerun_and_a_dry_run_write_nothing(store, tmp_path: Path):
+    """A dry run writes nothing and settles no slot, though a live share slot cites the
+    pair."""
     rig = _rig(store, tmp_path)
     old, _ = _pin(store, rig, target=_other_dataset(rig), pinned=False)
     ai = _ai_copy(rig, old)
     before = (_state(), _files(rig.files.pinned.root))
+    settled: list[Holder] = []
 
-    assert _done(_backfill(store, rig, ai, dry_run=True)) == [("backfilled", "unresolved")]
+    dry = _backfill(
+        store,
+        rig,
+        ai,
+        dry_run=True,
+        inventory=[CitingReference((_OLD, old), slot_holder("ShareAaa", 1))],
+        settle=settled.append,
+    )
+
+    assert _done(dry) == [("backfilled", "unresolved")]
+    assert settled == []
     assert (_state(), _files(rig.files.pinned.root)) == before
 
     _backfill(store, rig, ai)

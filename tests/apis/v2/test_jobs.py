@@ -1,21 +1,67 @@
 """`jobs.wait_for_job`: one monotonic deadline bounds the polls, which read the job's row and
-recover nothing."""
+recover it once when it falls due with a full enqueue timeout left before the deadline."""
 
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import threading
 import time
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 
+from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
+from dfo_apis.datasets.serving.operations.jobs import Job
+from dfo_apis.datasets.serving.operations.store import OperationState
+from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTaskClient
 from dfo_apis.v2 import jobs
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from tests.apis.v2.test_versions_live import inline_builds_left
 
+_STATE: dict[str, OperationState] = {
+    "queued": "pending",
+    "running": "running",
+    "succeeded": "done",
+}
+_AT = datetime(2026, 12, 16, 12, tzinfo=UTC)
 
-def _job(status: str) -> SimpleNamespace:
-    return SimpleNamespace(id="job_" + "0" * 26, status=status)
+
+def _job(status: str, *, read_at: datetime = _AT, **changes: object) -> Job:
+    """A build job of `status`, read at `read_at` and last updated then, with a recorded
+    dispatch and no lease, so not due a recovery unless `changes` make it so."""
+    job = Job(
+        id="job_" + "0" * 26,
+        kind="build",
+        dataset="spec_" + "d" * 32,
+        fingerprint="f" * 64,
+        mode="latest",
+        build_rule="r1",
+        state=_STATE[status],
+        estimate=Estimate(rows=500, requests=1),
+        rows_written=0,
+        memory_fraction=None,
+        attempt_count=1,
+        oom_attempts=0,
+        claimed_at=None,
+        lease_seconds=None,
+        final_delivery=None,
+        submission_count=1,
+        dispatched_at=read_at,
+        submitted_at=read_at,
+        priority="foreground",
+        caller=None,
+        inputs=None,
+        problem=None,
+        result_version=None,
+        created_at=read_at,
+        updated_at=read_at,
+        deferrals=0,
+        waiting_on=None,
+        read_at=read_at,
+    )
+    return dataclasses.replace(job, **changes)  # ty: ignore[invalid-argument-type]
 
 
 def _reads(
@@ -115,3 +161,220 @@ def test_the_inline_build_check_names_a_build_still_running():
 
     assert running == ["build-leak"]
     assert inline_builds_left(timeout=0.1) == []
+
+
+class _Clock:
+    """A `time.monotonic` the test moves: a poll's sleep advances it, and the job store reads
+    the wall time it stands for."""
+
+    def __init__(self) -> None:
+        self.seconds = 1000.0
+        self.start = self.seconds
+
+    def monotonic(self) -> float:
+        return self.seconds
+
+    async def sleep(self, seconds: float) -> None:
+        self.seconds += seconds
+        await asyncio.sleep(0)
+
+    def now(self) -> datetime:
+        return _AT + timedelta(seconds=self.seconds - self.start)
+
+    def elapsed(self) -> float:
+        return self.seconds - self.start
+
+
+class _JobStore:
+    """Holds one job, read at the clock's time, and records each write a recovery makes."""
+
+    def __init__(self, job: Job, clock: _Clock) -> None:
+        self.job = job
+        self.clock = clock
+        self.writes: list[tuple[str, float]] = []
+
+    def _write(self, name: str, **changes: object) -> Job:
+        self.writes.append((name, self.clock.elapsed()))
+        self.job = dataclasses.replace(self.job, updated_at=self.clock.now(), **changes)  # ty: ignore[invalid-argument-type]
+        return self.get(self.job.id)
+
+    def get(self, _id: str) -> Job:
+        return dataclasses.replace(self.job, read_at=self.clock.now())
+
+    def settle_lapsed(self, _id: str, *, attempt: int, new_submission: bool) -> Job:
+        assert (attempt, new_submission) == (self.job.attempt_count, True)
+        return self._write(
+            "settle_lapsed",
+            state="pending",
+            claimed_at=None,
+            lease_seconds=None,
+            dispatched_at=None,
+            submission_count=self.job.submission_count + 1,
+        )
+
+    def claim_dispatch_retry(self, _id: str, *, submission_count: int, retry_after) -> Job:
+        assert submission_count == self.job.submission_count
+        return self._write("claim_dispatch_retry")
+
+    def mark_dispatched(self, _id: str, *, submission_count: int) -> Job:
+        assert submission_count == self.job.submission_count
+        return self._write("mark_dispatched", dispatched_at=self.clock.now())
+
+    def waiters(self, _id: str) -> list[Job]:
+        return []
+
+
+def _wait(
+    monkeypatch: pytest.MonkeyPatch, job: Job, *, seconds: float
+) -> tuple[Job, _JobStore, FakeTaskClient, float]:
+    """Wait `seconds` on `job` under the test's clock, with the real recovery against a job
+    store holding `job` and a fake queue; return the job, the store, the queue and the seconds
+    the wait took."""
+    clock = _Clock()
+    store = _JobStore(job, clock)
+    tasks = FakeTaskClient()
+    monkeypatch.setattr(jobs, "time", SimpleNamespace(monotonic=clock.monotonic))
+    monkeypatch.setattr(
+        jobs,
+        "asyncio",
+        SimpleNamespace(sleep=clock.sleep, to_thread=asyncio.to_thread, wait_for=asyncio.wait_for),
+    )
+    runtime = SimpleNamespace(job_store=store, task_client=tasks)
+
+    async def wait() -> Job:
+        return await jobs.wait_for_job(
+            runtime,  # ty: ignore[invalid-argument-type]
+            store.get(job.id),
+            deadline=jobs.wait_deadline(seconds),
+        )
+
+    waited = asyncio.run(wait())
+    return waited, store, tasks, clock.elapsed()
+
+
+def test_a_create_lost_inside_the_wait_is_dispatched_inside_it(monkeypatch: pytest.MonkeyPatch):
+    """The job's first create failed as the wait started, so it falls due 30 s into a 60 s
+    wait, and the same wait dispatches it under the full enqueue timeout."""
+    lost = _job("queued", dispatched_at=None)
+
+    _, store, tasks, waited = _wait(monkeypatch, lost, seconds=60)
+
+    [(claimed, at), (marked, _)] = store.writes
+    assert (claimed, marked) == ("claim_dispatch_retry", "mark_dispatched")
+    assert ENQUEUE_RECOVERY_SECONDS < at < ENQUEUE_RECOVERY_SECONDS + 2 * jobs.POLL_SECONDS
+    assert tasks.enqueued == [(lost.id, 1)]
+    assert tasks.timeouts == [pytest.approx(ENQUEUE_TIMEOUT_SECONDS, abs=0.5)]
+    assert waited == pytest.approx(60)
+
+
+def test_a_lease_that_lapses_inside_the_wait_is_settled_inside_it(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    leased = _job("running", dispatched_at=_AT, claimed_at=_AT, lease_seconds=20)
+
+    job, store, tasks, _ = _wait(monkeypatch, leased, seconds=60)
+
+    [(settled, at), (marked, _)] = store.writes
+    assert (settled, marked) == ("settle_lapsed", "mark_dispatched")
+    assert 20 < at < 20 + 2 * jobs.POLL_SECONDS
+    assert tasks.enqueued == [(leased.id, 2)]
+    assert (job.status, job.submission_count) == ("queued", 2)
+
+
+def test_recovery_due_with_less_than_a_timeout_left_waits_for_the_next_read(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The lost create falls due 55 s into a 60 s wait, with less than one enqueue timeout
+    left: the wait writes nothing and answers at its deadline."""
+    lost = _job("queued", dispatched_at=None, updated_at=_AT + timedelta(seconds=25))
+
+    job, store, tasks, waited = _wait(monkeypatch, lost, seconds=60)
+
+    assert (store.writes, tasks.enqueued) == ([], [])
+    assert job.status == "queued"
+    assert waited <= 60
+
+
+def test_a_healthy_poll_writes_nothing(monkeypatch: pytest.MonkeyPatch):
+    running = _job("running", claimed_at=_AT, lease_seconds=600)
+
+    job, store, tasks, waited = _wait(monkeypatch, running, seconds=60)
+
+    assert (store.writes, tasks.enqueued, tasks.lookups) == ([], [], [])
+    assert job.status == "running"
+    assert waited == pytest.approx(60)
+
+
+class _StallingJobStore(_JobStore):
+    """A job store whose `mark_dispatched` stalls, as a statement that queues for a connection
+    does: it sets `stalled`, blocks until the test sets `release`, then moves the clock on by
+    `stall` seconds. The block gives up after `_GIVE_UP` real seconds, so a wait that blocks on
+    the recovery fails the test instead of hanging it."""
+
+    _GIVE_UP = 5.0
+
+    def __init__(self, job: Job, clock: _Clock, *, stall: float) -> None:
+        super().__init__(job, clock)
+        self._stall = stall
+        self.stalled = threading.Event()
+        self.release = threading.Event()
+
+    def mark_dispatched(self, _id: str, *, submission_count: int) -> Job:
+        self.stalled.set()
+        self.release.wait(self._GIVE_UP)
+        self.clock.seconds += self._stall
+        return super().mark_dispatched(_id, submission_count=submission_count)
+
+
+def test_a_recovery_whose_store_stalls_leaves_the_wait_its_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A lease lapses 47 s into a 60 s wait, with an enqueue timeout and the margin left, and
+    the record of the re-dispatch stalls for 20 s. The wait stops waiting for the recovery
+    once the time left less the margin has passed, and answers by its deadline with the row
+    as last read.
+
+    Time is the test's clock throughout. The fake `wait_for` returns an awaitable's result
+    once it finishes, and counts as a timeout only an awaitable whose store call has stalled,
+    advancing the clock by the timeout given; the stalled call is released after the wait
+    answers. No outcome depends on how fast a thread runs."""
+    clock = _Clock()
+    leased = _job("running", dispatched_at=_AT, claimed_at=_AT, lease_seconds=47)
+    store = _StallingJobStore(leased, clock, stall=20)
+    given: list[float] = []
+
+    async def wait_for(awaitable, *, timeout: float):
+        task = asyncio.ensure_future(awaitable)
+        while not task.done() and not store.stalled.is_set():
+            await asyncio.sleep(0.001)
+        if task.done():
+            return task.result()
+        store.stalled.clear()
+        given.append(timeout)
+        clock.seconds += timeout
+        raise TimeoutError
+
+    monkeypatch.setattr(jobs, "time", SimpleNamespace(monotonic=clock.monotonic))
+    monkeypatch.setattr(
+        jobs,
+        "asyncio",
+        SimpleNamespace(sleep=clock.sleep, to_thread=asyncio.to_thread, wait_for=wait_for),
+    )
+    runtime = SimpleNamespace(job_store=store, task_client=FakeTaskClient())
+
+    async def wait() -> tuple[Job, float]:
+        job = await jobs.wait_for_job(
+            runtime,  # ty: ignore[invalid-argument-type]
+            store.get(leased.id),
+            deadline=jobs.wait_deadline(60),
+        )
+        waited = clock.elapsed()
+        store.release.set()
+        return job, waited
+
+    job, waited = asyncio.run(wait())
+
+    assert waited <= 60
+    assert [name for name, _ in store.writes][:1] == ["settle_lapsed"]
+    assert given == [pytest.approx(60 - 47 - jobs.RECOVERY_MARGIN_SECONDS, abs=jobs.POLL_SECONDS)]
+    assert job.status == "queued"

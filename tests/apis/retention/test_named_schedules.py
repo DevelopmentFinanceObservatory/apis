@@ -1,5 +1,10 @@
 """The named regression schedules of the retention design, each by a stable id, over the
-dataset-side operations. Finding 7 is in `test_slot_schedules`."""
+dataset-side operations. Finding 7 is in `test_slot_schedules`.
+
+The schedules from `s1` to `s7` cover a pin migration that stages its files in the working
+bucket, stores the version unkept with its map row (`keeping.store_in_place`), then keeps it
+(`keeping.keep`): each pending state it can stop in has an owner, and the end state each
+names holds beside every invariant."""
 
 from __future__ import annotations
 
@@ -9,9 +14,16 @@ from pathlib import Path
 
 import pytest
 
-from tests.apis.retention.schedules import run_schedule, step_count
+from tests.apis.retention.invariants import Checker
+from tests.apis.retention.schedules import (
+    Outcome,
+    first_commit_where,
+    run_schedule,
+    run_sequence,
+    step_count,
+)
 from tests.apis.retention.stepping import Step
-from tests.apis.retention.worlds import build_world
+from tests.apis.retention.worlds import World, build_world
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     live_database,  # noqa: F401 (fixture)
@@ -40,17 +52,154 @@ def first_commit(steps: list[Step]) -> int:
     return min(s.index for s in steps if s.kind == "commit")
 
 
+def first_pinned_write(steps: list[Step]) -> int:
+    """A's first pinned write, a copy or a create: the copy of a keep under way."""
+    return min(s.index for s in steps if s.kind in ("create", "copy") and "pinned:" in s.detail)
+
+
+def after_staging(steps: list[Step]) -> int:
+    """The first parkable step after A's last working write: its files are staged, and the
+    version row is not yet stored."""
+    last = max(s.index for s in steps if s.kind == "create" and "working:" in s.detail)
+    return min(s.index for s in steps if s.index > last and s.parkable)
+
+
+@dataclass(frozen=True)
+class Probe:
+    """What a park or crash point is chosen from: A's steps when it runs alone, and a run of A
+    alone that stops at the first commit after which a query returns a row."""
+
+    world: World
+    tmp_path: Path
+    a: str
+    steps: list[Step]
+
+    def commit_where(self, query: str, *params: object) -> int:
+        return first_commit_where(self.world, self.tmp_path, self.a, query, *params)
+
+
+def stored_and_mapped(probe: Probe) -> int:
+    """A's commit that writes the pair's map row, which stores the version with it."""
+    return probe.commit_where(
+        "SELECT 1 FROM datasets.pinned_version_map WHERE old_dataset = %s AND old_version = %s",
+        *probe.world.pair,
+    )
+
+
+def first_hold(probe: Probe) -> int:
+    """A's first commit after which the target has a live `hold` row."""
+    return probe.commit_where(
+        "SELECT 1 FROM datasets.hold WHERE version_id = %s AND released_at IS NULL "
+        "AND holder_id <> 'cmp_fixture'",
+        probe.world.target,
+    )
+
+
+def _steps(point: Callable[[list[Step]], int]) -> Callable[[Probe], int]:
+    return lambda probe: point(probe.steps)
+
+
+def _live_holds(checker: Checker, version_id: str) -> int:
+    return checker.rows(
+        "SELECT count(*) FROM datasets.hold WHERE version_id = %s AND released_at IS NULL",
+        version_id,
+    )[0][0]
+
+
+def _kept(checker: Checker, version_id: str) -> bool:
+    return bool(
+        checker.rows(
+            "SELECT 1 FROM datasets.v2_version WHERE id = %s AND kept_at IS NOT NULL", version_id
+        )
+    )
+
+
+def no_hold_and_no_pinned_object(checker: Checker, outcome: Outcome) -> list[str]:
+    target = checker.world.target
+    found = []
+    if held := _live_holds(checker, target):
+        found.append(f"end: {target} keeps {held} live holds")
+    if names := checker.pinned.live_names(f"{target}/"):
+        found.append(f"end: {target} keeps pinned objects {names}")
+    return found
+
+
+def kept_or_released(checker: Checker, outcome: Outcome) -> list[str]:
+    target = checker.world.target
+    if _kept(checker, target) or not _live_holds(checker, target):
+        return []
+    return [f"end: {target} is unkept with {_live_holds(checker, target)} live holds"]
+
+
+def delete_skipped(checker: Checker, outcome: Outcome) -> list[str]:
+    deletes = [
+        s for s in outcome.steps if s.actor.startswith("pinned_expiry") and s.kind == "delete"
+    ]
+    return [f"end: the pinned delete ran during the keep: {deletes}"] if deletes else []
+
+
+def mapped_and_revoked(checker: Checker, outcome: Outcome) -> list[str]:
+    pair = checker.world.pair
+    found = []
+    if not checker.rows(
+        "SELECT 1 FROM datasets.pinned_version_map WHERE old_dataset = %s AND old_version = %s",
+        *pair,
+    ):
+        found.append(f"end: {pair} has no map row")
+    if not checker.rows(
+        "SELECT 1 FROM datasets.version_revocation WHERE subject_id = %s AND content_version = %s",
+        *pair,
+    ):
+        found.append(f"end: {pair} has no v1 revocation")
+    return found
+
+
+def no_hold_ended(checker: Checker, outcome: Outcome) -> list[str]:
+    """Neither command ended a `hold` row: every one on the target is live, and it is kept."""
+    target = checker.world.target
+    ended = checker.rows(
+        "SELECT holder_kind, holder_id FROM datasets.hold WHERE version_id = %s "
+        "AND released_at IS NOT NULL ORDER BY 1, 2",
+        target,
+    )
+    found = [f"end: {target} had holds ended {ended}"] if ended else []
+    if not _kept(checker, target):
+        found.append(f"end: {target} is not kept")
+    return found
+
+
+def kept_with_every_file(checker: Checker, outcome: Outcome) -> list[str]:
+    target = checker.world.target
+    if not _kept(checker, target):
+        return [f"end: {target} is not kept"]
+    (files,) = checker.rows("SELECT files FROM datasets.v2_version WHERE id = %s", target)[0]
+    return [
+        f"end: kept {target} lacks pinned {recorded['object']}"
+        for recorded in files.values()
+        if not checker.pinned.exists(recorded["object"])
+    ]
+
+
 @dataclass(frozen=True)
 class Named:
-    """A named schedule: the fixture state, A, B, and where A parks or crashes, as a
-    function of A's steps when it runs alone."""
+    """A named schedule: the fixture state, A, what runs while A is parked or after it
+    crashed, and where A parks or crashes, as a function of A's steps when it runs alone. A
+    crashed A runs again unless `rerun` is false; `after` runs once A is done, and `expect`
+    names the end state the schedule must reach."""
 
     id: str
     state: str
     a: str
-    b: str
-    park: Callable[[list[Step]], int] | None = None
-    crash: Callable[[list[Step]], int] | None = None
+    b: str | tuple[str, ...]
+    park: Callable[[Probe], int] | None = None
+    crash: Callable[[Probe], int] | None = None
+    rerun: bool = True
+    after: tuple[str, ...] = ()
+    expect: Callable[[Checker, Outcome], list[str]] | None = None
+
+
+def _named(named: Named) -> object:
+    return pytest.param(named, id=named.id)
 
 
 NAMED = [
@@ -60,7 +209,7 @@ NAMED = [
             "mapped_expired",
             "migrate",
             "takedown",
-            park=after_last_commit_before_first_pinned_write,
+            park=_steps(after_last_commit_before_first_pinned_write),
         ),
         id="f1-migrate-paused-after-registration-then-takedown",
     ),
@@ -70,7 +219,7 @@ NAMED = [
             "derived",
             "takedown",
             "definition_expiry",
-            crash=first_commit,
+            crash=_steps(first_commit),
         ),
         id="f2-takedown-crashed-after-first-commit-then-definition-expiry",
     ),
@@ -80,7 +229,7 @@ NAMED = [
             "cited_kept_expired",
             "backfill",
             "pinned_expiry",
-            park=first_parkable_after_last_pinned_write,
+            park=_steps(first_parkable_after_last_pinned_write),
         ),
         id="f4-backfill-paused-after-placement-then-pinned-expiry",
     ),
@@ -90,9 +239,72 @@ NAMED = [
             "unkept",
             "keep_release",
             "takedown",
-            park=after_last_commit_before_first_pinned_write,
+            park=_steps(after_last_commit_before_first_pinned_write),
         ),
         id="keep-paused-during-copy-then-takedown",
+    ),
+    _named(
+        Named(
+            "s1-migrate-crashed-after-store-then-references-removed",
+            "mapped_expired",
+            "migrate",
+            "remove_references",
+            crash=stored_and_mapped,
+            rerun=False,
+            after=("pinned_expiry", "definition_expiry"),
+            expect=no_hold_and_no_pinned_object,
+        )
+    ),
+    _named(
+        Named(
+            "s2-migrate-crashed-after-first-hold-then-references-removed",
+            "mapped_expired",
+            "migrate",
+            "remove_references",
+            crash=first_hold,
+            rerun=False,
+            expect=kept_or_released,
+        )
+    ),
+    _named(
+        Named(
+            "s3-migrate-paused-during-copy-then-pinned-delete",
+            "pin_kept_expired_marked",
+            "migrate",
+            "pinned_expiry",
+            park=_steps(first_pinned_write),
+            expect=delete_skipped,
+        )
+    ),
+    _named(
+        Named(
+            "s4-migrate-paused-after-staging-then-takedown",
+            "mapped_expired",
+            "migrate",
+            "takedown",
+            park=_steps(after_staging),
+            expect=mapped_and_revoked,
+        )
+    ),
+    _named(
+        Named(
+            "s5-migrate-paused-during-copy-then-backfill",
+            "mapped_expired",
+            "migrate",
+            "backfill",
+            park=_steps(first_pinned_write),
+            expect=no_hold_ended,
+        )
+    ),
+    _named(
+        Named(
+            "s7-kept-expired-marked-migrate-paused-after-store-then-pinned-delete",
+            "pin_kept_expired_marked",
+            "migrate",
+            "pinned_expiry",
+            park=stored_and_mapped,
+            expect=kept_with_every_file,
+        )
     ),
 ]
 
@@ -100,12 +312,47 @@ NAMED = [
 @pytest.mark.parametrize("named", NAMED)
 def test_named_schedule(named: Named, tmp_path: Path):
     world = build_world(named.state, tmp_path / "world")
-    steps = step_count(world, tmp_path, named.a)
-    park = named.park(steps) if named.park else None
-    crash = named.crash(steps) if named.crash else None
+    probe = Probe(world, tmp_path, named.a, step_count(world, tmp_path, named.a))
+    park = named.park(probe) if named.park else None
+    crash = named.crash(probe) if named.crash else None
 
     outcome = run_schedule(
-        world, tmp_path, named.a, named.b, park_at=park, crash_at=crash, schedule=named.id
+        world,
+        tmp_path,
+        named.a,
+        named.b,
+        park_at=park,
+        crash_at=crash,
+        schedule=named.id,
+        rerun=named.rerun,
+        after=named.after,
+        expect=named.expect,
+    )
+
+    assert outcome.violations == [], outcome.trace()
+
+
+def test_s6_a_keep_failed_for_differing_bytes_then_a_backfill_keep_failed_once_then_expiry(
+    tmp_path: Path,
+):
+    """A migration's keep fails for other bytes under a kept name in the pinned bucket. The
+    pin's references go, the backfill keeps the pair for the conversation that cites it, and
+    that keep's first copy fails, so its `hold` stays. The row expires, and `recover` either
+    finishes the keep or ends its `hold` with a refund: no command but `recover` owns it."""
+    world = build_world("mapped_expired", tmp_path / "world")
+
+    outcome = run_sequence(
+        world,
+        tmp_path,
+        (
+            "plant_differing_pinned",
+            "migrate",
+            "remove_references",
+            "backfill_keep_fails_once",
+            "expire_target",
+        ),
+        schedule="s6-keep-failed-differing-then-backfill-keep-failed-once-then-expired-recover",
+        expect=kept_or_released,
     )
 
     assert outcome.violations == [], outcome.trace()

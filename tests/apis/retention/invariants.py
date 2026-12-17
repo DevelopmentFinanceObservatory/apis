@@ -1,13 +1,19 @@
-"""The invariant checker: invariants 1 to 8, 11, 12 and 13 of the retention design, read by
-SQL, bucket listing, the v1 snapshot read and the `/v2` version routes, after every commit,
+"""The invariant checker: invariants 1 to 8, 11, 12, 13 and 14 of the retention design, read
+by SQL, bucket listing, the v1 snapshot read and the `/v2` version routes, after every commit,
 before every object call, and once the schedule and `recover` have run.
+
+Invariant 14 says every pending keep has an owner: after `recover` runs with its retry age
+elapsed, no unkept version without a withdrawal has a live `hold` row older than that age.
+`recover` finishes such a keep from its working objects, or ends its `hold` rows with a
+refund when they have gone.
 
 Each violation is a string that starts with its code, `inv<N>` and a qualifier where one
 invariant has two readings, so a schedule's expected failures name the invariant they break.
 Invariant 12 (gate soundness, `gate_sound`) ends every schedule: the cited-frames gate runs
-over the final rows and buckets, and each pair it passes must read through routes 9 and 10 with
-`ai`'s frame bucket gone. The slot schedules run it too, with their live references. Invariants 9 (charges) and 10 (slots) are not read here: 10 is read by the slot
-schedules, 9 by no schedule yet.
+over the final rows and buckets, and each pair it passes must read through routes 9 and 10
+with `ai`'s frame bucket gone. The slot schedules run it too, with their live references.
+Invariant 10 (slots) is read by `slot_violations` over the slot pass world, after each slot
+schedule. Invariant 9 (charges) is read by no schedule yet.
 """
 
 from __future__ import annotations
@@ -39,7 +45,8 @@ from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReade
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.runtime import DatasetsRuntime
 from tests.apis.datasets.serving.builds._support import DirectoryCopies, DirectoryObjects
-from tests.apis.retention.stepping import Actor
+from tests.apis.presentation.shares.test_slot_pass_live import World as SlotWorld
+from tests.apis.retention.stepping import Actor, Step
 from tests.apis.retention.worlds import World
 from tests.apis.stores.database import live_database as live
 from tests.apis.v2.test_versions_live import _Files
@@ -69,6 +76,10 @@ class Checker:
 
     def close(self) -> None:
         self._connection.close()
+
+    def rows(self, statement: str, *params: object) -> list[tuple]:
+        """The rows `statement` reads from the schedule's database."""
+        return self._sql(statement, *params)
 
     def _sql(self, statement: str, *params: object) -> list[tuple]:
         cursor = self._connection.cursor()
@@ -199,6 +210,15 @@ class Checker:
                     f"inv3-read: v1 serves {subject}@{content_version}, whose version is withdrawn",
                     "final",
                 )
+        # 14, owned pending keeps: the harness's `recover` retries every keep (`older_than`
+        # zero), and this runs after it, so no unkept, unwithdrawn version has a live hold.
+        for version_id, holds in self._sql(
+            "SELECT v.id, count(*) FROM datasets.v2_version v JOIN datasets.hold h "
+            "ON h.version_id = v.id AND h.released_at IS NULL WHERE v.kept_at IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id) "
+            "GROUP BY v.id"
+        ):
+            self._add(f"inv14: unkept {version_id} keeps {holds} live holds after recover", "final")
         # 11, purge: a purge row means every registered and listed name is a tombstone.
         for (version_id,) in self._sql("SELECT version_id FROM datasets.withdrawal_purge"):
             registered = self._sql(
@@ -346,3 +366,53 @@ def _v1_refuses(subject: str, content_version: str) -> bool:
     finally:
         pool.close_all()
     return state is None or state.revocation is not None
+
+
+def slot_violations(world: SlotWorld, holder: str, steps: list[Step]) -> list[str]:
+    """Invariant 10 for the live slot `holder` of the slot pass world: its stored check (else
+    its card's frame), its newest `served_frame` entry and its one live `hold` row name one
+    version, and that version was not withdrawn before the entry or the check that put the
+    slot on it. `steps` is the schedule's log, in commit order: a check written after the
+    takedown's withdrawal commit is read from its place there, on no clock."""
+    share_id, _, slot = holder.rpartition(":")
+    card = world.shares.read_share(share_id=share_id).slots[int(slot) - 1].card
+    assert card is not None and card.frame is not None
+    check = world.check(holder)
+    on = (check.frame if check is not None else card.frame).content_version
+    with world.presentation.transaction() as tx:
+        newest = tx.fetch_one(
+            "SELECT frame_content_version, first_served_at FROM presentation.served_frame "
+            "WHERE share_id = %s AND slot = %s ORDER BY first_served_at DESC, id DESC LIMIT 1",
+            (share_id, int(slot)),
+        )
+    with world.store.transaction() as tx:
+        withdrawal = tx.fetch_one(
+            "SELECT withdrawn_at FROM datasets.withdrawal WHERE version_id = %s", (on,)
+        )
+    held = world.holds()[holder]
+    violations = []
+    if newest is None or newest["frame_content_version"] != on:
+        shown = None if newest is None else newest["frame_content_version"]
+        violations.append(f"inv10-history: {holder} checks {on}, newest entry shows {shown}")
+    if held != [on]:
+        violations.append(f"inv10-hold: {holder} checks {on}, holds {held}")
+    if withdrawal is not None:
+        # The entry's time and the withdrawal's are both read on the one Postgres server.
+        if newest is not None and withdrawal["withdrawn_at"] < newest["first_served_at"]:
+            violations.append(f"inv10-withdrawn: {holder} moved onto {on} after its withdrawal")
+        # The takedown's first commit writes the withdrawal; without one in the log, the
+        # version was withdrawn before the schedule began.
+        withdrawn = next(
+            (
+                i
+                for i, step in enumerate(steps)
+                if step.actor.startswith("takedown")
+                and step.kind == "commit"
+                and "retention" in step.detail
+            ),
+            -1,
+        )
+        checked = [i for i, step in enumerate(steps) if step.kind == "check" and step.detail == on]
+        if checked and checked[-1] > withdrawn:
+            violations.append(f"inv10-withdrawn: {holder} checked {on} after its withdrawal")
+    return violations

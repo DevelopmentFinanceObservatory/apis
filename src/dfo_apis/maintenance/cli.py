@@ -88,13 +88,12 @@ import hashes to the target, registers the target and writes its dataset row
 dataset, and a second run writes nothing. It writes one `datasets_id_map_loaded` line with the
 `IdMapLoad` counts, and exits 1 for a report or snapshot it cannot read, a report naming
 another snapshot by SHA-256 (`snapshot_sha256`), two that name different releases, identity
-version 2 off, or any refused mapping. An `ops_` id has no version 1 definition to import: its
-mapping is written with kind `ops` and support `rows_equal` by one statement that selects it
-from the `datasets.ops_proof` rows tying every stored recipe of its frames to the target
-(`ops_proofs.insert_proven_mapping`), and is refused as `unproven` when there is none.
+version 2 off, or any refused mapping. The load writes no `ops_` mapping: `admin prove-ops
+--map` writes it in the run that proved it. An `ops_` id counts as `already_present` when the
+map has that redirect, `conflicting` when it has another, and `unproven` when it has none.
 
-`admin prove-ops SNAPSHOT [--dry-run]` runs by hand, before `admin load-id-map`, with identity
-version 2 on. For each `ops_` reference of the snapshot made with no rendering option, it
+`admin prove-ops SNAPSHOT [--dry-run | --map]` runs by hand, after `admin load-id-map` and the
+builds of the recipes' root heads, with identity version 2 on. For each `ops_` reference of the snapshot made with no rendering option, it
 proves every stored recipe of the id's frames (`analysis.builds.ops_proof`): the recipe must be
 `Replayable`, each root's dataset must map to a version 2 dataset (its `spec_v1` mapping, or
 itself) whose head is fresh under the release the process serves, the decompiled definition
@@ -102,7 +101,13 @@ must compile to the recipe's normal form (check 1), and the two trees, computed 
 head versions, must give one output digest (check 2). It registers each proven definition and
 writes one `datasets.ops_proof` row per normal form, building and publishing nothing, prints
 the outcomes as a rehearsal report for `scripts/identity_pilot.py --ops-outcomes`, and writes
-one `datasets_ops_proved` line with the count of each outcome. `--dry-run` reads recipes only,
+one `datasets_ops_proved` line with the count of each outcome. No proof is reused from an
+earlier run. `--map` also writes the `ops` mapping of each proven `ops_` id whose every reference
+has no option or a rendering, kind `ops` and support
+`rows_equal`, in a transaction that locks its recipes and confirms they are the ones the run
+proved (`ops_proof.write_redirects`). It names what each write did, or `held`, in the
+report's `redirects` and the line's counts, and exits 1 when a write is refused.
+`--dry-run` reads recipes only,
 writes nothing, and writes one `datasets_ops_counted` line: the referenced `ops_` ids, how many
 have a `Replayable` recipe, how many of those decompile, and the reasons of the rest. It reads
 the settings `sweep` reads and the graph release settings.
@@ -192,20 +197,27 @@ version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no
 its files copied to the pinned bucket and `kept_at` set, up to `keeping.RECOVER_BATCH` versions a
 run. A version whose working object has gone ends its `hold` rows. It then recovers v2 jobs
 (`dispatch.recover_jobs`) within one budget, `dispatch.RECOVER_JOBS_BUDGET` (two minutes), in
-this order. First, up to `dispatch.RECOVER_JOBS_BATCH` jobs whose lease lapsed or whose task
-create was lost: a lapsed job is settled and dispatched again, and a lost create is dispatched
-again under the same name. Second, up to as many queued jobs left unclaimed for
-`jobs.QUEUED_REDISPATCH_AFTER` (10 minutes), least recently asked first: it asks the queue
+this order. First, up to `dispatch.RECOVER_JOBS_BATCH` jobs per queue whose lease lapsed or
+whose task create was lost: a lapsed job is settled and dispatched again, and a lost create is dispatched
+again under the same name. Second, up to as many queued jobs per queue left unclaimed for
+`jobs.QUEUED_REDISPATCH_AFTER` (10 minutes), least recently asked first, and at most
+`dispatch.RECOVER_JOBS_BATCH` lookups across both queues: it asks the queue
 for each job's task, and only a task found gone moves its job to a new submission that is
 dispatched. A lookup moves only the job's `updated_at`, so the next run starts with the jobs
 this one did not reach, and the operation deadline keeps counting from the dispatch. A queue
 that denies a lookup is asked nothing more in the run, goes on one
 `datasets_task_lookups_denied` `ERROR` line, and fails the run, so a missing grant fails
 loudly whatever the other lookups answered. Other failed lookups fail it, on
-one `datasets_task_lookups_failed` `ERROR` line, only when every lookup of the run failed;
-otherwise each is a warning. Reads and joins never look a task up, so this run is what
-recovers a lost task. The first two steps leave a quarter of the budget
-(`dispatch.RECOVER_FILE_JOBS_SHARE`) to the third. Third, the file jobs of v2 versions: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed xlsx or bundle jobs, each
+one `datasets_task_lookups_failed` `ERROR` line, only when every lookup of the run failed
+and the run made more than one or one that did not time out;
+otherwise each is a warning. A listing of one queue's jobs that the store cannot answer
+leaves that queue's jobs of that step to the next run, goes on one
+`datasets_job_listings_failed` `ERROR` line, and fails the run; the other queue's jobs are
+still recovered. Reads and joins never look a task up, so this run is what
+recovers a lost task. Each step has its own share of the budget, `dispatch.RECOVER_LOOKUPS_SHARE`
+for the second and `dispatch.RECOVER_FILE_JOBS_SHARE` for the third, and time a step leaves
+unspent passes to the next. A queue whose create or lookup times out gets no further call in that
+step, and each Cloud Tasks call makes one attempt. Third, the file jobs of v2 versions: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed xlsx or bundle jobs, each
 the newest of its file, failed with action `retry` after fewer than `jobs.JOB_MAX_ATTEMPTS`
 attempts, and inserts a job for up to as many files of live versions that have no file job, or
 whose newest job failed with action `retry` at that cap at least `jobs.FILE_RESTART_BACKOFF` (a
@@ -1083,10 +1095,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     ).set_defaults(run=delete_expired_pinned_command)
     load_id_map = admin_tasks.add_parser(
         "load-id-map",
-        help="load an identity rehearsal's publishable bare-id mappings into the id map; "
-        "refuses a report proved on another graph release or under other proof checks, and "
-        "exits 1 for an ops_ id whose recipes changed after prove-ops, which a fresh "
-        "prove-ops run settles",
+        help="load an identity rehearsal's publishable spec_ mappings into the id map; an "
+        "ops_ id counts as already_present when prove-ops --map wrote its redirect, else "
+        "unproven, and the load writes no ops_ mapping",
     )
     load_id_map.add_argument("report", type=Path, metavar="pilot-report.json")
     load_id_map.add_argument("snapshot", type=Path, metavar="snapshot.json")
@@ -1094,10 +1105,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     prove_ops = admin_tasks.add_parser(
         "prove-ops",
         help="prove that the legacy ops_ recipes a rehearsal snapshot references compute "
-        "version 2 datasets, storing a proof per recipe; builds and publishes nothing",
+        "version 2 datasets, storing a proof per normal form; with --map, write each proven "
+        "ops_ id's redirect in the same run; builds and publishes nothing",
     )
     prove_ops.add_argument("snapshot", type=Path, metavar="snapshot.json")
-    prove_ops.add_argument("--dry-run", action="store_true")
+    prove_mode = prove_ops.add_mutually_exclusive_group()
+    prove_mode.add_argument("--dry-run", action="store_true")
+    prove_mode.add_argument("--map", dest="map_redirects", action="store_true")
     prove_ops.set_defaults(run=prove_ops_command)
     migrate_pins = admin_tasks.add_parser(
         "migrate-pins",
