@@ -252,6 +252,10 @@ class SearchSettings(BaseSettings):
     # query the service fails still has time to fall back to the Gemini extraction.
     parser_service_timeout_s: float = 8.0
 
+    # The id of the model pair the parser service serves, as its `/parse` and `/health`
+    # replies report it. The eval bank keys recorded parser replies on it.
+    parser_service_model: str = "exp8-D-all-Q8_0+exp8-D-all-65k-Q8_0"
+
     # The Gemini model that reads a query when the parser service cannot
     # (`clients.parser_fallback`), with the parser's prompt and target schema.
     parser_fallback_model: str = "gemini-3.5-flash-lite"

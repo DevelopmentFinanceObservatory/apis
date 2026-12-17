@@ -1853,6 +1853,7 @@
 
 - id: op-why-aid-ethiopia-fell-2023
   query: Why did aid to Ethiopia fall in 2023?
+  studio_routing: true
   why: Explaining the fall in aid to Ethiopia is analysis for Studio, so search declines it or returns the DAC2a net ODA amounts with an explain operation.
   tags: {theme: aid, entity: country, direction: destination_only, time: year, door: raw_text}
   expect:
@@ -1872,6 +1873,7 @@
 
 - id: op-overview-health-spending-kenya
   query: Give me a comprehensive overview of health spending in Kenya
+  studio_routing: true
   why: An overview of health spending in Kenya asks for a report over named data, so the part carries a report operation.
   tags: {theme: health, entity: country, direction: subject, door: raw_text}
   expect:
@@ -1916,6 +1918,7 @@
 
 - id: op-change-aid-kenya-since-2010
   query: change in aid to Kenya since 2010
+  studio_routing: true
   why: Change in aid to Kenya since 2010 is a boundary case that reads as growth rather than a date window.
   tags: {theme: aid, entity: country, direction: destination_only, time: range, operation: growth, door: raw_text}
   expect:
@@ -1925,22 +1928,16 @@
 
 - id: op-total-aid-africa
   query: total aid to Africa
-  why: Total aid to Africa is a boundary case that reads as an aggregate over destination, not as the regional recipient 'Africa, regional'.
+  why: Total aid to Africa is a boundary case that sums aid over the African recipients, not the regional recipient 'Africa, regional'.
   tags: {theme: aid, entity: region_group, direction: destination_only, operation: aggregate, door: raw_text}
   expect:
-    operations:
-    - verb: aggregate
-      over: destination
     definite: {}
 
 - id: op-total-aid-sahel
   query: total aid to the Sahel countries
-  why: Total aid to the Sahel countries sums aid over the Sahel recipients, so the part carries an aggregate over destination.
+  why: Total aid to the Sahel countries sums aid over the Sahel recipients.
   tags: {theme: aid, entity: region_group, direction: destination_only, operation: aggregate, door: raw_text}
   expect:
-    operations:
-    - verb: aggregate
-      over: destination
     definite: {}
     candidates: {}
     no_data: {}

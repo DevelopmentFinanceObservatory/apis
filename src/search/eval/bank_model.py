@@ -1,4 +1,17 @@
-"""Gemini recorder injected into the app's SearchDeps in the eval process."""
+"""Model recorders injected into the app in the eval process.
+
+`BankModel` records and replays every Gemini stage, the parser's Gemini fallback among
+them, and `parser_reads` the parser service's replies. Each recorded sample sits in the
+bank under a key that names its stage and reader:
+
+- ``parser-<model>-<digest>``: a `/parse` reply, keyed on the parser model id
+  (`Settings.parser_service_model`) and a digest of the query and the year.
+- ``fallback-<model>@<prompt digest>-<digest>``: the fallback's raw Gemini sample, keyed on
+  its reader id (`parser_fallback.fallback_reader`) and a digest of its user message, which
+  holds the query and the year, the `Target` schema and the sampling.
+- ``<stage>-<version>-<digest>`` for the other stages, whose version digests the system
+  prompt and schema.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +22,7 @@ from functools import cache
 from typing import Any, override
 from unittest.mock import patch
 
+import httpx
 from pydantic import BaseModel, TypeAdapter
 
 from dfo_apis.search.binding.bind import (
@@ -24,9 +38,14 @@ from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.model_reads.exclusion_read import EXCLUSION_READ_SYSTEM_PROMPT
 from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
 from dfo_apis.search.reading.model_reads.quantity_read import _QUANTITY_SYSTEM_PROMPT
+from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
 from dfo_apis.search.runtime.clients.llm import LLM, SecondSamples, schema_digest
-from dfo_apis.search.runtime.config import SearchSettings
+from dfo_apis.search.runtime.clients.parser_contract import PROMPT as FALLBACK_PROMPT
+from dfo_apis.search.runtime.clients.parser_contract import Target
+from dfo_apis.search.runtime.clients.parser_fallback import fallback_reader
+from dfo_apis.search.runtime.config import SearchSettings, settings
+from dfo_data_tools.platform.cloud_run_auth import id_token_minter
 from search.eval.bank import Bank, BankError, digest
 
 _STAGES = {
@@ -51,7 +70,24 @@ def stage_versions() -> dict[str, str]:
     versions["decision"] = digest(
         [decision_body({}, template, model="model"), TypeAdapter(DecisionAnswers).json_schema()]
     )
+    versions["parser"] = digest(
+        {"path": parser_service.PARSE_PATH, "model": settings().parser_service_model}
+    )
+    versions["fallback"] = digest({"system": FALLBACK_PROMPT, "schema": schema_digest(Target)})
     return versions
+
+
+def parser_key(*, model: str, query: str, year: int) -> str:
+    """The bank key of the parser service's reply to `query`, asked in `year`, from
+    `model`. Greedy decoding makes the reply a function of the three."""
+    return f"parser-{model}-" + digest([query, year])
+
+
+def fallback_key(*, message: str, sampling: Mapping[str, object]) -> str:
+    """The bank key of the fallback's Gemini sample for its user `message`
+    (`parser_contract.fallback_message`, the query and the year) under `sampling`."""
+    reader = fallback_reader(str(sampling["model"]))
+    return f"fallback-{reader}-" + digest([message, schema_digest(Target), dict(sampling)])
 
 
 @cache
@@ -69,6 +105,10 @@ def _stage(system: str) -> tuple[str, str]:
 def model_key(
     *, system: str, prompt: str, schema: type[BaseModel], sampling: dict[str, object]
 ) -> str:
+    if system == FALLBACK_PROMPT:
+        if schema is not Target:
+            raise BankError("the fallback prompt with another schema")
+        return fallback_key(message=prompt, sampling=sampling)
     name, version = _stage(system)
     return f"{name}-{version}-" + digest([prompt, schema_digest(schema), sampling])
 
@@ -98,6 +138,69 @@ class BankModel(LLM):
         live = super()._fetch_text
         saved = await self.bank.sample(key, lambda: live(prompt=prompt, config=config))
         return saved[0], saved[1]
+
+
+# Seconds a recording waits for one parser reply. A recording is not latency bound, and a
+# cold service loads its models first.
+_RECORD_PARSE_SECONDS = 120.0
+
+
+async def fetch_parser_reply(query: str, *, year: int, model: str) -> dict[str, Any]:
+    """The service at `Settings.parser_service_url` reading `query`, asked in `year`, as a
+    bank value: ``{"status": 200, "model", "route", "parsed"}``, or ``{"status": 422}``
+    for a query the service cannot parse, which the app answers through the fallback.
+
+    Raises:
+        BankError: No service is configured, the call failed, or the reply came from a
+            model other than `model`.
+    """
+    base = settings().parser_service_url.rstrip("/")
+    if not base:
+        raise BankError("SEARCH_PARSER_SERVICE_URL is not set")
+    url = httpx.URL(base + parser_service.PARSE_PATH)
+    try:
+        # The app's own Cloud Run auth, so a recording reaches a deployed service.
+        headers = await parser_service._auth_headers(url, minter=id_token_minter())  # noqa: SLF001
+        async with httpx.AsyncClient(timeout=_RECORD_PARSE_SECONDS) as client:
+            response = await client.post(url, json={"query": query, "year": year}, headers=headers)
+    except (parser_service.ParserUnavailable, httpx.HTTPError) as exc:
+        raise BankError(f"parser service unreachable ({type(exc).__name__})") from exc
+    if response.status_code == 422:
+        return {"status": 422}
+    if response.status_code != 200:
+        raise BankError(f"parser service HTTP {response.status_code}")
+    body = response.json()
+    if body.get("model") != model:
+        raise BankError(f"parser service serves {body.get('model')!r}, expected {model!r}")
+    return {"status": 200, "model": model, "route": body["route"], "parsed": body["parsed"]}
+
+
+def parser_reply(saved: Mapping[str, Any]) -> parser_service.ParserReply:
+    """The client's reading of a banked reply, as `parser_service.parse` returns it.
+
+    Raises:
+        ParserUnavailable: The service answered 422, as the live client raises.
+    """
+    if saved["status"] == 422:
+        raise parser_service.ParserUnavailable("unparsable", status=422)
+    return parser_service.ParserReply(parsed=saved["parsed"], route=saved["route"], service_ms=0.0)
+
+
+@contextmanager
+def parser_reads(bank: Bank) -> Generator[None]:
+    """Serve `parser_service.parse` from the bank, recording a miss from the live service
+    when the bank records."""
+
+    async def parse(query: str, *, year: int, **_: object) -> parser_service.ParserReply:
+        model = settings().parser_service_model
+        saved = await bank.sample(
+            parser_key(model=model, query=query, year=year),
+            lambda: fetch_parser_reply(query, year=year, model=model),
+        )
+        return parser_reply(saved)
+
+    with patch.object(parser_service, "parse", parse):
+        yield
 
 
 @contextmanager

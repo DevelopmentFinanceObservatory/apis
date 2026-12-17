@@ -14,7 +14,10 @@ name: Eval gate
 # app serves the code index its tree builds),
 # migrates one Postgres database per tree with that tree's dataset_store
 # migrations, serves both trees with the
-# eval profile and the Datasets surface on two ports, and runs
+# eval profile and the Datasets surface on two ports, each reading raw_text
+# through a parser replayed from the committed reader bank
+# (corpus/readers.jsonl, python -m search.eval.reader_bank serve; a head
+# query the bank lacks fails the shard), and runs
 # scripts/eval_paired.py --shard K/N over the
 # eligible cases in corpus/ whose id hashes to K, with at most
 # EVAL_CONCURRENCY posts in flight per app. Each in-flight request holds one of
@@ -134,6 +137,9 @@ env:
   DEPLOYED_CATALOGUE_URI: gs://dfo-dev-origin-catalogue-dev-fin-observatory/
   HEAD_PORT: "8100"
   BASE_PORT: "8101"
+  # The parser replays (search.eval.reader_bank serve) each app reads.
+  HEAD_PARSER_PORT: "8102"
+  BASE_PARSER_PORT: "8103"
   # The run job's shard count, and the posts each shard keeps in flight per app.
   EVAL_SHARDS: "4"
   EVAL_CONCURRENCY: "3"
@@ -473,18 +479,67 @@ jobs:
             exit 0
           fi
 
+          # Each app reads raw_text through the parser, replayed from head's
+          # reader bank (corpus/readers.jsonl) by search.eval.reader_bank, so no
+          # parser service runs and nothing reaches the network. Each replay
+          # answers for its own tree's parser model and appends every query the
+          # bank lacks to <side>-parser-misses.jsonl. A base tree without the
+          # replay reads raw_text as it always did.
+          store="$PWD/corpus/readers.jsonl"
+          replay() {
+            exec uv run python -m search.eval.reader_bank --store "$store" \
+              serve --port "$1" --misses "$out/$2-parser-misses.jsonl"
+          }
+          wait_for_replay() {
+            for _ in $(seq 1 60); do
+              if curl -fsS -o /dev/null "http://127.0.0.1:$1/health"; then
+                return 0
+              fi
+              if ! kill -0 "$2" 2>/dev/null; then
+                break
+              fi
+              sleep 1
+            done
+            tail -n 20 "$3"
+            return 1
+          }
+          (replay "$HEAD_PARSER_PORT" head) > "$out/head-parser.log" 2>&1 &
+          head_parser_pid=$!
+          base_parser_pid=""
+          base_parser_url=""
+          if [ -f "$BASE_DIR/src/search/eval/reader_bank.py" ]; then
+            (cd "$BASE_DIR" && replay "$BASE_PARSER_PORT" base) > "$out/base-parser.log" 2>&1 &
+            base_parser_pid=$!
+            base_parser_url="http://127.0.0.1:$BASE_PARSER_PORT"
+          fi
+          trap 'kill "$head_parser_pid" $base_parser_pid 2>/dev/null || true' EXIT
+          if ! wait_for_replay "$HEAD_PARSER_PORT" "$head_parser_pid" "$out/head-parser.log"; then
+            echo "::error::The head tree's parser replay did not serve /health."
+            echo head_crash > "$out/reason"
+            exit 1
+          fi
+          if [ -n "$base_parser_pid" ] &&
+            ! wait_for_replay "$BASE_PARSER_PORT" "$base_parser_pid" "$out/base-parser.log"; then
+            echo "::error::The base tree's parser replay did not serve /health."
+            echo 3 > "$out/code"
+            echo infra > "$out/reason"
+            exit 0
+          fi
+
           DATASET_STORE_DATABASE=datasets_head RESOLVEKIT_CACHE_DIR="$HEAD_RESOLVEKIT_DIR" \
+            SEARCH_PARSER_SERVICE_URL="http://127.0.0.1:$HEAD_PARSER_PORT" \
             uv run uvicorn --factory \
             dfo_apis.app:create_app --host 127.0.0.1 --port "$HEAD_PORT" \
             > "$out/head-app.log" 2>&1 &
           head_pid=$!
           (cd "$BASE_DIR" && DATASET_STORE_DATABASE=datasets_base \
             GRAPH_RELEASE_URI="$BASE_GRAPH_RELEASE_URI" \
+            SEARCH_PARSER_SERVICE_URL="$base_parser_url" \
             RESOLVEKIT_CACHE_DIR="$BASE_RESOLVEKIT_DIR" exec uv run uvicorn \
             --factory dfo_apis.app:create_app --host 127.0.0.1 --port "$BASE_PORT") \
             > "$out/base-app.log" 2>&1 &
           base_pid=$!
-          trap 'kill "$head_pid" "$base_pid" 2>/dev/null || true' EXIT
+          trap 'kill "$head_pid" "$base_pid" "$head_parser_pid" $base_parser_pid 2>/dev/null || true' EXIT
 
           # Both surfaces must serve: a Datasets surface that did not mount
           # would leave every members read a 404.
@@ -548,6 +603,21 @@ jobs:
           if ! kill -0 "$base_pid" 2>/dev/null; then
             tail -n 50 "$out/base-app.log"
             echo "::warning::The base app exited during the run; the exit code stands."
+          fi
+          # A query the reader bank lacks fell back to Gemini, so the answer
+          # is not the parser's. Head's misses are the PR's to record; base's
+          # leave the exit code standing.
+          for side in head base; do
+            misses="$out/$side-parser-misses.jsonl"
+            if [ -s "$misses" ]; then
+              count="$(sort -u "$misses" | wc -l | tr -d ' ')"
+              echo "The reader bank lacks $count parser replies the $side app asked for." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          if [ -s "$out/head-parser-misses.jsonl" ]; then
+            echo "::error::The reader bank lacks parser replies the head app asked for (head-parser-misses.jsonl). Run python -m search.eval.reader_bank record against a parser service and commit corpus/readers.jsonl."
+            echo head_crash > "$out/reason"
+            exit 1
           fi
           case "$rc" in
             0|1) echo "$rc" > "$out/code" ;;

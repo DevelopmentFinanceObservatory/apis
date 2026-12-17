@@ -346,7 +346,7 @@ def test_each_shard_runs_its_own_slice_and_uploads_its_code_under_its_index():
     assert upload["with"]["overwrite"] is True
     # No deployed build, base migrations that did not apply, a base app that did not
     # serve, and the driver's own code (0 or 1, and 3).
-    assert eval_step["run"].count('> "$out/code"') == 5
+    assert eval_step["run"].count('> "$out/code"') == 6
     assert "GITHUB_OUTPUT" not in eval_step["run"]
 
 
@@ -432,9 +432,12 @@ def test_each_shard_that_could_not_judge_names_its_reason():
         "crash",  # staging failed otherwise
         "head_crash",  # head migrations
         "infra",  # base migrations
+        "head_crash",  # head parser replay did not serve
+        "infra",  # base parser replay did not serve
         "head_crash",  # head app did not serve
         "infra",  # base app did not serve
         "head_crash",  # head app died during the run
+        "head_crash",  # the reader bank lacks a reply the head asked for
         "infra",  # driver exited 3
         "crash",  # driver crashed
     ]

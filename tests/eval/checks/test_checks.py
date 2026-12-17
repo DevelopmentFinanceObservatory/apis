@@ -60,6 +60,40 @@ def with_operations(row_id: str, operations: list[dict[str, Any]]) -> dict[str, 
     return response
 
 
+def with_listing(
+    row_id: str,
+    *,
+    open_roles: Sequence[str] = (),
+    groups: Sequence[str] = (),
+    bound_slots: bool = False,
+    operations: Sequence[dict[str, Any]] = (),
+) -> dict[str, Any]:
+    """A recorded definite response that echoes `operations` and whose spec opens
+    `open_roles` (dropping their entities), reads a group's members on each role of
+    `groups`, and, with `bound_slots`, binds every slot."""
+    response = panel(row_id)
+    part = response["parts"][0]
+    part["operations"] = list(operations)
+    identity = part["spec"]["definition"]["identity"]
+    if open_roles:
+        identity["open_roles"] = sorted(open_roles)
+        for role in open_roles:
+            identity["entities"].pop(role, None)
+    if groups:
+        group = {"label": "Africa", "ref": "africa"}
+        part["spec"]["resolved"]["entity_groups"] = dict.fromkeys(groups, group)
+    if bound_slots:
+        for slot in identity["slots"]:
+            slot["binding"] = {"state": "value", "ref": "X"}
+    return response
+
+
+def with_route(row_id: str, mode: str) -> dict[str, Any]:
+    response = panel(row_id)
+    response["route"] = {"target": "studio", "mode": mode, "probability": 0.9}
+    return response
+
+
 _EVERY_PROVIDER = {"kind": "open_role", "binding_ref": "origin:", "text": "every provider"}
 
 
@@ -837,6 +871,106 @@ ROWS = [
         "operations",
         {"definite": {"operations": []}},
         with_operations("crs-032", [{"verb": "growth", "phrase": "change"}]),
+        FAIL,
+    ),
+    # A reader that echoes none meets a rank by the axis the answer lists.
+    (
+        "operations",
+        {"definite": {"operations": [{"verb": "rank", "over": "origin"}]}},
+        with_listing("crs-032", open_roles=["origin"]),
+        PASS,
+    ),
+    (
+        "operations",
+        {"definite": {"operations": [{"verb": "rank", "over": "origin"}]}},
+        with_listing("crs-032", groups=["origin"]),
+        PASS,
+    ),
+    (
+        "operations",
+        {"definite": {"operations": [{"verb": "rank", "over": "destination"}]}},
+        with_listing("crs-032", open_roles=["origin"]),
+        FAIL,
+    ),
+    (
+        "operations",
+        {"definite": {"operations": [{"verb": "rank", "over": "place"}]}},
+        with_listing("crs-032", groups=["observationAbout"]),
+        PASS,
+    ),
+    (
+        "operations",
+        {"definite": {"operations": [{"verb": "rank", "over": "place"}]}},
+        with_listing("crs-032", groups=["destination"]),
+        FAIL,
+    ),
+    (
+        "operations",
+        {"definite": {"operations": [{"verb": "rank", "over": "category"}]}},
+        panel("crs-032"),
+        PASS,
+    ),
+    (
+        "operations",
+        {"definite": {"operations": [{"verb": "rank", "over": "category"}]}},
+        with_listing("crs-032", bound_slots=True),
+        FAIL,
+    ),
+    (
+        "operations",
+        {"definite": {"operations": [{"verb": "rank"}]}},
+        with_listing("crs-032", open_roles=["destination"], bound_slots=True),
+        PASS,
+    ),
+    (
+        "operations",
+        {"definite": {"operations": [{"verb": "rank"}]}},
+        with_listing("crs-032", bound_slots=True),
+        FAIL,
+    ),
+    (
+        "operations",
+        {"definite": {"operations": [{"verb": "rank", "over": "origin"}]}},
+        with_listing("crs-032", open_roles=["origin"], operations=[{"verb": "growth"}]),
+        FAIL,
+    ),
+    # [] fails on a listed side, and a listed place is no side.
+    (
+        "operations",
+        {"definite": {"operations": []}},
+        with_listing("crs-032", open_roles=["origin"]),
+        FAIL,
+    ),
+    (
+        "operations",
+        {"definite": {"operations": []}},
+        with_listing("crs-032", groups=["destination"]),
+        FAIL,
+    ),
+    (
+        "operations",
+        {"definite": {"operations": []}},
+        with_listing("crs-032", groups=["observationAbout"]),
+        PASS,
+    ),
+    # A Studio route meets growth, explain and report.
+    (
+        "operations",
+        {"definite": {"operations": [{"verb": "growth"}]}},
+        with_route("crs-032", "offer"),
+        PASS,
+    ),
+    (
+        "operations",
+        {"definite": {"operations": [{"verb": "explain"}]}},
+        with_route("crs-032", "auto"),
+        PASS,
+    ),
+    ("operations", {"definite": {"operations": [{"verb": "report"}]}}, panel("crs-032"), FAIL),
+    (
+        "operations",
+        {"definite": {"operations": [{"verb": "forecast"}]}},
+        with_route("crs-032", "auto"),
         FAIL,
     ),
     ("operations", {"definite": {}}, panel("crs-032"), NA),

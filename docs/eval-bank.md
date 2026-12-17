@@ -96,6 +96,36 @@ prompts and response schemas. Review a changed model contract and record a new
 bank before copying its `stages` object into that file. Keep the previous bank
 for rollback.
 
+## Parser and its fallback
+
+The bank records both raw_text readers. The `parser` stage keeps each `/parse`
+reply under `parser-<model>-<digest>`, where `<model>` is
+`SEARCH_PARSER_SERVICE_MODEL` and the digest covers the query and the year.
+The `fallback` stage keeps the Gemini fallback's raw sample under
+`fallback-<model>@<prompt digest>-<digest>`: the reader id from
+`parser_fallback.fallback_reader`, then a digest of the user message (query
+and year), the `Target` schema and the sampling. Set
+`SEARCH_PARSER_SERVICE_URL` while recording to read raw_text through a parser
+service. The manifest names its model, and replay serves the parser from the
+bank with no service. The recorder refuses a reply from another model. It
+records a 422, which replay raises as the client does, so the fallback reads
+that query.
+
+The eval gate reads the committed reader bank, `corpus/readers.jsonl`, one
+line per reading. Fill its misses for the current year from a parser service
+and Gemini, then commit the file:
+
+```sh
+SEARCH_PARSER_SERVICE_URL=https://parser.example .venv/bin/python -m search.eval.reader_bank record
+```
+
+`--stage parser` or `--stage fallback` records one stage, `--case-id` one
+case, and `--year` another year. The gate serves each app's `/parse` with
+`python -m search.eval.reader_bank serve`, and a head query the bank lacks
+fails the shard. A new parser model, fallback prompt, fallback model or year
+is a miss, so record before such a change reaches the gate, and again each
+January.
+
 ## Pull requests
 
 CI runs the full comparison in the first test shard once the repository
