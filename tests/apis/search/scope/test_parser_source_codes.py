@@ -24,15 +24,16 @@ from tests.apis.search.scope.test_source_scope import catalogue  # noqa: F401  #
 # The names search-ft's `SOURCE_NAMES` gives, its distinct values.
 _RESOLVED = (
     "BEA", "BIS", "BLS", "CRS", "CSO", "DAC", "DAC1", "DAC2a", "DAC2b",
-    "Department of Statistics Singapore", "FAO", "IDS", "ILO", "ITU",
-    "Imputed Multilateral Sectors", "National Statistical Institute of Poland",
-    "SDG Global Database", "Statistics Canada", "UN", "WDI", "WEO",
+    "Department of Statistics Singapore", "DTM", "FAO", "HDRO", "IDS", "ILO", "ITU",
+    "Imputed Multilateral Sectors", "KOSA", "MOSPI", "National Statistical Institute of Poland",
+    "OCHA", "RBI", "SDG Global Database", "Statistics Canada", "UN", "WDI", "WEO",
 )  # fmt: skip
-# Those the catalogue and the registry do not resolve today.
-_UNRESOLVED = (
-    "BTR", "Climate-related Development Finance", "DTM", "HDRO", "KOSA", "MOSPI", "OCHA",
-    "ONE Data Climate Finance", "RBI", "TOSSD",
-)  # fmt: skip
+# Names the registry aliases to a provenance the code index declares, which this fixture
+# catalogue does not list.
+_NOT_IN_FIXTURE = ("BTR", "Climate-related Development Finance", "ONE Data Climate Finance")
+# Names no source the engine serves stands for: TOSSD's series sit in the UN SDG database,
+# which publishes much else.
+_NO_SOURCE = ("TOSSD",)
 
 
 @pytest.mark.parametrize(
@@ -42,9 +43,15 @@ _UNRESOLVED = (
         *(
             pytest.param(
                 name,
-                marks=pytest.mark.xfail(strict=True, reason="no catalogue name or alias"),
+                marks=pytest.mark.xfail(strict=True, reason="not in the fixture catalogue"),
             )
-            for name in _UNRESOLVED
+            for name in _NOT_IN_FIXTURE
+        ),
+        *(
+            pytest.param(
+                name, marks=pytest.mark.xfail(strict=True, reason="no source stands for it")
+            )
+            for name in _NO_SOURCE
         ),
     ],
 )
