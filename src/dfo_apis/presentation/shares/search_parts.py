@@ -1,37 +1,49 @@
 """The datasets of a v2 answer's search share, read from the dataset store, and the share's
 payload.
 
-A create naming `answer` (`models.SearchAnswerBody`) names each part's identity version 2 dataset
-and question. `current_versions` reads, for each distinct dataset in one transaction, its stored
-definition (`datasets.spec_registry`) and its latest version (`datasets.v2_version`, through the
-dataset's head), as route 6 reads them. It builds nothing and calls no model. A dataset the
-registry does not record, or whose latest version is withdrawn, expired or without a CSV, refuses
-`frame_unavailable` (`FrameUnavailable`), whose detail names the version request
-(`POST /v2/datasets/{id}/versions`) that builds one, and a quarantined one refuses with cause
-`quarantined`.
+A create naming `answer` (`models.SearchAnswerBody`) names each part's identity version 2
+dataset, its question and, for a snapshot, the `cv_` the caller drew the part from as `version`.
+`read_answer` checks the answer before any read: a snapshot part without `version` refuses 409
+`version_required` (`VersionRequired`), naming the version request
+(`POST /v2/datasets/{id}/versions`). It then reads, in one transaction, each distinct dataset's
+stored definition (`datasets.spec_registry`) and:
+
+- for a snapshot, each named version's `datasets.v2_version` row. A version that is not a
+  version of its part's dataset refuses 400 `request_invalid` at the part's `version`, and one
+  withdrawn, past its expiry or without a CSV refuses `frame_unavailable` with cause `revoked`,
+  `expired` or `missing_rendering`. Whether its objects are still stored is the keep's check
+  (`keeping.keep`), which refuses `expired` when one has gone. A newer version published since
+  changes nothing.
+- for a live share, each dataset's latest version, through its head, as route 6 reads it, or
+  none when the dataset has no servable one.
+
+A dataset the registry does not record refuses `frame_unavailable` with cause `unknown`, and a
+quarantined one with cause `quarantined`. It reads the database alone: it builds nothing and
+calls no model.
 
 `answer_payload` writes the payload the website reads (`searchSharePayload.ts` and
 `versionShare.ts` in dfo-website), marked `identity_version: 2`:
 
 - `version_parts`, one per answer part in part order: the dataset id as `spec_id`, its stored
-  definition as `identity`, the question as `variable_text`, and for a snapshot the kept
-  version's `cv_` as `content_version` and `version` and its CSV digest as `artifact_digest`. A
-  live part has `content_version` and `artifact_digest` null and no `version`, and opens at the
+  definition as `identity`, the question as `variable_text`, and for a snapshot the part's
+  version as `content_version` and `version` and its CSV digest as `artifact_digest`. A live
+  part has `content_version` and `artifact_digest` null and no `version`, and opens at the
   dataset's latest version.
 - `parts`, the same parts in the v1 snapshot form a reader that knows only v1 shares opens: the
   dataset id as `spec_id`, the version as `content_version` and `version`, its CSV digest as
   `artifact_digest`, and the member query the legacy engine reads (`DefinitionPlan.query`) as
   `identity`. The v1 version, observations and files doors serve a v2 version by these
   (`dfo_apis.datasets.serving.builds.stored_v2`). A live share's `parts` name the version current
-  at creation, which the share does not keep, so they open until it expires. A definition with no
-  legacy query (a derived definition) has no v1 part.
+  at creation, which the share does not keep, so they open until it expires. A live part whose
+  dataset has no servable version, and a definition with no legacy query (a derived
+  definition), have no v1 part.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -43,8 +55,16 @@ from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.specs.definition_plan import definition_plan
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_data_tools.assembler.core.ports import FrameUnavailable
+from dfo_data_tools.assembler.core.write_token import CreateRequestInvalid
 
-__all__ = ["DatasetVersion", "answer_payload", "current_versions"]
+__all__ = [
+    "AnswerRead",
+    "PartVersion",
+    "VersionRequired",
+    "answer_payload",
+    "read_answer",
+    "version_request",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -52,21 +72,43 @@ logger = logging.getLogger(__name__)
 _VERSION_SHARE = 2
 
 
+def version_request(dataset_id: str) -> str:
+    """The request that builds a version of `dataset_id` (route 8)."""
+    return f"POST /v2/datasets/{dataset_id}/versions"
+
+
+class VersionRequired(Exception):
+    """A snapshot part names no `version`. Maps to 409 `version_required` at the part's
+    `version`."""
+
+    def __init__(self, *, index: int, dataset_id: str) -> None:
+        super().__init__(
+            f"a snapshot keeps the version each part was drawn from, and part {index} names "
+            f"none; send its cv_ as version, or request one with {version_request(dataset_id)}"
+        )
+        self.index = index
+        self.dataset_id = dataset_id
+
+
 @dataclass(frozen=True)
-class DatasetVersion:
-    """A dataset's stored definition and latest version. `definition` is route 6's
-    `definition`, `query` the legacy member query (`DefinitionPlan.query`), `None` when the
-    definition has none, and `artifact_digest` the version's CSV as `sha256:<hex>`."""
+class PartVersion:
+    """A version a part names: its dataset, `cv_` and CSV as `sha256:<hex>`."""
 
     dataset_id: str
-    definition: Mapping[str, Any]
-    query: Mapping[str, Any] | None
     version_id: str
     artifact_digest: str
 
 
-def _request_version(dataset_id: str) -> str:
-    return f"request one with POST /v2/datasets/{dataset_id}/versions, then share again"
+@dataclass(frozen=True)
+class AnswerRead:
+    """What a share of an answer stores. `definitions` is each dataset's route 6 `definition`,
+    `queries` its legacy member query (`DefinitionPlan.query`), `None` when it has none, and
+    `versions` the version of each part by part index: the version a snapshot part names, the
+    latest of a live part's dataset, absent for a live part whose dataset has none."""
+
+    definitions: Mapping[str, Mapping[str, Any]]
+    queries: Mapping[str, Mapping[str, Any] | None]
+    versions: Mapping[int, PartVersion]
 
 
 def _definition(stored: StoredDefinition) -> Mapping[str, Any]:
@@ -87,69 +129,99 @@ def _query(stored: StoredDefinition) -> Mapping[str, Any] | None:
         return None
 
 
-def _current(tx: Transaction, dataset_id: str, stored: StoredDefinition) -> DatasetVersion:
-    head = v2_versions.get_head(tx, dataset_id)
-    latest_id = None if head is None else head.dataset.latest_version
-    version = None if latest_id is None else v2_versions.get_version(tx, latest_id)
-    if version is None or v2_versions.get_withdrawal(tx, version.version_id) is not None:
-        raise FrameUnavailable(
-            reason="unknown",
-            detail=f"dataset {dataset_id!r} has no stored version; {_request_version(dataset_id)}",
-        )
+def _servable(
+    tx: Transaction, version: v2_versions.Version
+) -> tuple[PartVersion | None, FrameUnavailable | None]:
+    """The version as a part names it, or the refusal that keeps it from a share."""
+    ref = f"{version.dataset_id!r} at content_version {version.version_id!r}"
+    if v2_versions.get_withdrawal(tx, version.version_id) is not None:
+        return None, FrameUnavailable(reason="revoked", detail=f"{ref} was taken down")
     if version.expires_at is not None and version.expires_at <= v2_versions.database_now(tx):
-        raise FrameUnavailable(
+        return None, FrameUnavailable(
             reason="expired",
-            detail=f"the latest version of {dataset_id!r} expired; {_request_version(dataset_id)}",
+            detail=f"{ref} expired; request a new version with "
+            f"{version_request(version.dataset_id)}",
         )
     csv = version.files.get("csv")
     if csv is None:
-        raise FrameUnavailable(
-            reason="missing_rendering",
-            detail=f"the latest version of {dataset_id!r} lists no CSV",
-        )
-    return DatasetVersion(
-        dataset_id=dataset_id,
-        definition=_definition(stored),
-        query=_query(stored),
+        return None, FrameUnavailable(reason="missing_rendering", detail=f"{ref} has no CSV")
+    part = PartVersion(
+        dataset_id=version.dataset_id,
         version_id=version.version_id,
         artifact_digest=f"sha256:{csv.sha256}",
     )
+    return part, None
 
 
-def current_versions(store: DatasetStore, dataset_ids: Sequence[str]) -> dict[str, DatasetVersion]:
-    """The stored definition and latest version of each of `dataset_ids`, read in one
-    transaction.
+def _named(tx: Transaction, index: int, dataset_id: str, version_id: str) -> PartVersion:
+    version = v2_versions.get_version(tx, version_id)
+    if version is None or version.dataset_id != dataset_id:
+        raise CreateRequestInvalid(
+            pointer=f"/answer/parts/{index}/version",
+            detail=f"{version_id} is not a version of {dataset_id}",
+        )
+    part, refusal = _servable(tx, version)
+    if refusal is not None:
+        raise refusal
+    assert part is not None
+    return part
+
+
+def _latest(tx: Transaction, dataset_id: str) -> PartVersion | None:
+    head = v2_versions.get_head(tx, dataset_id)
+    latest_id = None if head is None else head.dataset.latest_version
+    version = None if latest_id is None else v2_versions.get_version(tx, latest_id)
+    if version is None:
+        return None
+    part, _ = _servable(tx, version)
+    return part
+
+
+def read_answer(store: DatasetStore, answer: SearchAnswerBody, *, live: bool) -> AnswerRead:
+    """What a share of `answer` stores, by the rules of the module docstring.
 
     Raises:
-        FrameUnavailable: A dataset is quarantined (`quarantined`), not registered
-            (`unknown`), or has no servable latest version (`unknown`, `expired` or
-            `missing_rendering`).
+        VersionRequired: A snapshot part names no version, checked before any read.
+        CreateRequestInvalid: A snapshot part names a version of another dataset, or one no
+            dataset has.
+        FrameUnavailable: A dataset is quarantined or not registered, or a snapshot part's
+            version is withdrawn, expired or has no CSV.
     """
+    if not live:
+        for index, part in enumerate(answer.parts):
+            if part.version is None:
+                raise VersionRequired(index=index, dataset_id=part.dataset)
+    datasets = list(dict.fromkeys(part.dataset for part in answer.parts))
     with store.transaction() as tx:
-        quarantined, found = read_stored_definitions(tx, list(dataset_ids))
+        quarantined, found = read_stored_definitions(tx, datasets)
         if quarantined:
             raise FrameUnavailable(
-                reason="quarantined",
-                detail=f"dataset {sorted(quarantined)[0]!r} is quarantined",
+                reason="quarantined", detail=f"dataset {sorted(quarantined)[0]!r} is quarantined"
             )
-        versions: dict[str, DatasetVersion] = {}
-        for dataset_id in dataset_ids:
-            stored = found.get(dataset_id)
-            if stored is None:
-                raise FrameUnavailable(
-                    reason="unknown",
-                    detail=f"dataset {dataset_id!r} is not registered; "
-                    f"{_request_version(dataset_id)}",
-                )
-            versions[dataset_id] = _current(tx, dataset_id, stored)
-    return versions
+        missing = [dataset_id for dataset_id in datasets if dataset_id not in found]
+        if missing:
+            raise FrameUnavailable(
+                reason="unknown", detail=f"dataset {missing[0]!r} is not registered"
+            )
+        versions: dict[int, PartVersion] = {}
+        if live:
+            latest = {dataset_id: _latest(tx, dataset_id) for dataset_id in datasets}
+            for part in answer.parts:
+                if (current := latest[part.dataset]) is not None:
+                    versions[part.part_index] = current
+        else:
+            for index, part in enumerate(answer.parts):
+                assert part.version is not None
+                versions[part.part_index] = _named(tx, index, part.dataset, part.version)
+    return AnswerRead(
+        definitions={dataset_id: _definition(found[dataset_id]) for dataset_id in datasets},
+        queries={dataset_id: _query(found[dataset_id]) for dataset_id in datasets},
+        versions=versions,
+    )
 
 
-def answer_payload(
-    answer: SearchAnswerBody, versions: Mapping[str, DatasetVersion], *, live: bool
-) -> dict[str, object]:
+def answer_payload(answer: SearchAnswerBody, read: AnswerRead, *, live: bool) -> dict[str, object]:
     """The payload of a search share of `answer`, by the rules of the module docstring."""
-    ordered = sorted(answer.parts, key=lambda part: part.part_index)
 
     def stored_part(part_index: int, spec_id: str, identity: object, question: str | None):
         return {
@@ -163,28 +235,29 @@ def answer_payload(
             "entry": None,
         }
 
+    def pointer(version: PartVersion) -> dict[str, object]:
+        return {
+            "content_version": version.version_id,
+            "artifact_digest": version.artifact_digest,
+            "version": version.version_id,
+        }
+
     version_parts = []
     parts = []
-    for part in ordered:
-        read = versions[part.dataset]
-        version_part = stored_part(part.part_index, part.dataset, read.definition, part.question)
-        if live:
+    for part in sorted(answer.parts, key=lambda part: part.part_index):
+        version = read.versions.get(part.part_index)
+        version_part = stored_part(
+            part.part_index, part.dataset, read.definitions[part.dataset], part.question
+        )
+        if live or version is None:
             version_part |= {"content_version": None, "artifact_digest": None}
         else:
-            version_part |= {
-                "content_version": read.version_id,
-                "artifact_digest": read.artifact_digest,
-                "version": read.version_id,
-            }
+            version_part |= pointer(version)
         version_parts.append(version_part)
-        if read.query is not None:
+        query = read.queries[part.dataset]
+        if version is not None and query is not None:
             parts.append(
-                stored_part(part.part_index, part.dataset, read.query, part.question)
-                | {
-                    "content_version": read.version_id,
-                    "artifact_digest": read.artifact_digest,
-                    "version": read.version_id,
-                }
+                stored_part(part.part_index, part.dataset, query, part.question) | pointer(version)
             )
     return {
         "identity_version": _VERSION_SHARE,

@@ -178,6 +178,7 @@ RETIRED_V1_CODES: frozenset[str] = frozenset(
         "unsupported_peers_anchor_type",
         "unsupported_schema_version",
         "verify_not_permitted",
+        "version_required",
     }
 )
 

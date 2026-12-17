@@ -9615,6 +9615,25 @@
       "lifecycle": "active"
     },
     {
+      "code": "version_required",
+      "classification": "refusal",
+      "definition": "A snapshot share of a v2 answer names a part without `version`, the version of its dataset the part was drawn from, which the snapshot keeps. The problem's pointer names the part, and its detail the version request, `POST /v2/datasets/{id}/versions`, that gives one.",
+      "owning_contract": "presentation",
+      "owner": "platform",
+      "introduced_in": "v1",
+      "mappings": [
+        {
+          "endpoint": "presentation.shares",
+          "operations": [
+            "POST /api/presentation/shares"
+          ],
+          "channel": "problem_details",
+          "http_status": 409
+        }
+      ],
+      "lifecycle": "active"
+    },
+    {
       "code": "whole_total_available",
       "classification": "warning",
       "definition": "The answer lists each member of a flow side whose dataset publishes the total of that side's whole population for the answer's years, so a sum of the listed members can differ from the published figure. The params name the total (total, total_label) and the party classes it covers (whole_of: official, private or residual, comma-joined).",

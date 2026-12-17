@@ -32,7 +32,7 @@ occurrence as `retry_mode` (`dfo_apis.presentation.wire.refusals.retry_mode`).
 
 The shares door (`dfo_apis.presentation.shares.door`) serves `SHARE_CODE_CATALOGUE` beside these:
 `write_token_required`, `write_token_invalid` and `share_import_not_permitted` at 403,
-`share_not_replaceable` and `share_id_taken` at 409, `payload_too_large` at 413, and on a slot read
+`share_not_replaceable`, `share_id_taken` and `version_required` at 409, `payload_too_large` at 413, and on a slot read
 naming a frame `frame_not_served` at 404, which also answers a read naming a card removed from the slot, and `frame_expired` at 410, none retryable. A card create or revise and a share create refuse
 the platform's `allowance_exhausted`, not retryable either, with `Retry-After` naming the reset, and
 the share sample refuses a caller without the verify principal the platform's `verify_not_permitted`
@@ -124,6 +124,10 @@ SHARE_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
         "Share Not Replaceable",
         "The share is a snapshot, whose cards are fixed for good. Only a live share takes new "
         "cards.",
+    ),
+    "version_required": (
+        "Version Required",
+        "A snapshot share of a v2 answer names a part without the version it was drawn from.",
     ),
     "payload_too_large": (
         "Payload Too Large",

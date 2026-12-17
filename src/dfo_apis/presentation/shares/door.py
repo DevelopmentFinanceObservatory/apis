@@ -25,16 +25,16 @@ so a retry spends one unit in all. The reply includes the share's page, embed an
 URLs under the public site, and the `shw_` write token. The store keeps its SHA-256 digest.
 
 A create of `kind: search` may name `answer`, a v2 answer's `{query, parts: [{part_index,
-dataset, question}]}`, in place of `payload`. The door spends the share unit first, then reads
-each distinct dataset's definition and latest version in one transaction
-(`search_parts.current_versions`) and writes the payload from them (`search_parts.answer_payload`);
-it builds nothing and calls no model. A snapshot (`latest` false) keeps each version, under
+dataset, question, version}]}`, in place of `payload`. After the caller and write token, the door
+checks the answer and reads its datasets from the database (`search_parts.read_answer`): a
+snapshot part without `version` refuses 409 `version_required`, and the rest of that module's
+refusals follow. Those spend no unit. It builds nothing and calls no model. It then spends the
+share unit and, for a snapshot (`latest` false), keeps the version each part names, under
 `DFO_V2_KEEPING` and through the frame store the slot pass pins with (`SharesDeps.slot_pins`), for
-the holder `answer_holder` names for the share's minted id, spending as a pinned copy does; a
-create that then fails releases those keeps. A live share keeps nothing. A dataset with no
-servable latest version refuses `frame_unavailable` before any keep, and a snapshot on a door
-that keeps no v2 version refuses `frame_unavailable` with cause `unknown`. Each refusal gives the
-unit back. `title` defaults to the query.
+the holder `answer_holder` names for the share's minted id, spending as a pinned copy does. A
+snapshot on a door that keeps no v2 version refuses `frame_unavailable` with cause `unknown`. A
+keep or write that fails gives the unit back and releases the keeps made. A live share keeps
+nothing. The payload is `search_parts.answer_payload`'s. `title` defaults to the query.
 
 A create may include its `shw_` token in `write_token`, in the form the server mints
 (`dfo_data_tools.assembler.core.write_token.require_client_write_token`). The token keys the create. A retry with
@@ -330,7 +330,12 @@ from dfo_apis.presentation.shares.responses import (
     slot_headers,
     slot_response,
 )
-from dfo_apis.presentation.shares.search_parts import answer_payload, current_versions
+from dfo_apis.presentation.shares.search_parts import (
+    AnswerRead,
+    VersionRequired,
+    answer_payload,
+    read_answer,
+)
 from dfo_apis.presentation.shares.slot_pass import SlotDeps, settle_slot, unservable
 from dfo_apis.presentation.shares.slots import (
     HISTORY_PAGE_DEFAULT,
@@ -860,28 +865,22 @@ def _release_answer_keeps(versions: Iterable[str], holder: Holder, *, deps: Shar
 
 def _answer_share(
     answer: SearchAnswerBody,
+    read: AnswerRead,
     *,
     live: bool,
     caller: Caller,
     deps: SharesDeps,
     create: Callable[[str | None, object], ShareRecord],
 ) -> ShareRecord:
-    """Read `answer`'s datasets, keep each version for a snapshot, and store the share through
+    """Keep the version each part of `answer` names for a snapshot, and store the share through
     `create`, given the share id the door minted or `None` and the payload, by the rules of the
-    module docstring.
+    module docstring. `read` is `search_parts.read_answer`'s.
 
     Raises:
-        SharesUnavailable: The door has no dataset store.
-        FrameUnavailable: A dataset has no servable latest version, or a snapshot cannot keep
-            one.
+        FrameUnavailable: A snapshot cannot keep a version.
         GeneratedIdCollision: Every id minted for a snapshot was taken.
     """
-    if deps.dataset_store is None:
-        raise SharesUnavailable
-    ordered = sorted(answer.parts, key=lambda part: part.part_index)
-    datasets = list(dict.fromkeys(part.dataset for part in ordered))
-    versions = current_versions(deps.dataset_store, datasets)
-    payload = answer_payload(answer, versions, live=live)
+    payload = answer_payload(answer, read, live=live)
     if live:
         return create(None, payload)
     pins = deps.slot_pins
@@ -890,12 +889,13 @@ def _answer_share(
             reason="unknown",
             detail="this deployment keeps no v2 version, so it stores no snapshot of a v2 answer",
         )
+    versions = list(dict.fromkeys(read.versions.values()))
     for _ in range(MINT_ATTEMPTS):
         share_id = deps.share_store.mint_share_id()
         holder = answer_holder(share_id)
         kept: list[str] = []
         try:
-            for version in versions.values():
+            for version in versions:
                 pins.pin(
                     frame_ref=FrameRef(
                         spec_id=version.dataset_id, content_version=version.version_id
@@ -1000,12 +1000,19 @@ async def create_share(
                 share_id=share_id,
             )
 
+        answer = body.answer
+        read: AnswerRead | None = None
+        if answer is not None:
+            if deps.dataset_store is None:
+                raise SharesUnavailable
+            read = read_answer(deps.dataset_store, answer, live=body.latest)
         try:
             with spending(deps.allowances, caller, AllowanceKind.share, deps.now()):
-                if (answer := body.answer) is not None:
+                if answer is not None and read is not None:
                     title = body.title if body.title is not None else answer.query
                     share = _answer_share(
                         answer,
+                        read,
                         live=body.latest,
                         caller=caller,
                         deps=deps,
@@ -1552,6 +1559,13 @@ def classify_shares_exception(exc: BaseException) -> ProblemSpec | None:
             detail=str(exc),
             retryable=False,
         )
+    if isinstance(exc, VersionRequired):
+        return refused(
+            "version_required",
+            detail=str(exc),
+            pointer=f"/answer/parts/{exc.index}/version",
+            retryable=False,
+        )
     if isinstance(exc, ShareIdTaken):
         return refused(
             "share_id_taken",
@@ -1914,6 +1928,7 @@ def build_shares_door(
             WriteTokenRequired,
             WriteTokenInvalid,
             ShareNotReplaceable,
+            VersionRequired,
             ShareIdTaken,
             ShareImportNotPermitted,
             VerifyNotPermitted,
@@ -1972,6 +1987,7 @@ def build_shares_door(
                 WriteTokenRequired("Ab3dEf7h"),
                 WriteTokenInvalid("Ab3dEf7h"),
                 ShareNotReplaceable("Ab3dEf7h"),
+                VersionRequired(index=0, dataset_id="spec_" + "0" * 32),
                 ShareIdTaken("Ab3dEf7h"),
                 ShareImportNotPermitted(presented=False),
                 VerifyNotPermitted(presented=False),

@@ -2191,7 +2191,8 @@ def test_a_snapshot_answer_share_s_v1_part_reopens_the_kept_version_through_the_
         caller_settings=CallerSettings(caller_hmac_key=SecretStr("share-test-key")),
         dataset_store=store,
     )
-    answer = {"query": "aid to Kenya", "parts": [{"part_index": 0, "dataset": version.dataset_id}]}
+    drawn = {"part_index": 0, "dataset": version.dataset_id, "version": version.version_id}
+    answer = {"query": "aid to Kenya", "parts": [drawn]}
     with TestClient(create_app([surface]), raise_server_exceptions=False) as client:
         getattr(client.app.state, SHARES_DEPS_SLOT.name).slot_pins = frames
         created = client.post(

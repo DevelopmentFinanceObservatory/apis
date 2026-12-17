@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import threading
 import time
 from collections.abc import Iterator
@@ -1517,29 +1518,33 @@ def test_a_pin_capacity_refusal_answers_the_pin_doors_detail(refusal: Refusal, d
 
 
 _ANSWER_DATASETS = ("spec_" + "1" * 32, "spec_" + "2" * 32)
-_ANSWER_VERSIONS = {_ANSWER_DATASETS[0]: "cv_" + "a" * 32, _ANSWER_DATASETS[1]: "cv_" + "b" * 32}
-_CSV_SHA = {_ANSWER_DATASETS[0]: "c" * 64, _ANSWER_DATASETS[1]: "d" * 64}
+# The version each part was drawn from, and a newer one published since.
+_DRAWN = {_ANSWER_DATASETS[0]: "cv_" + "a" * 32, _ANSWER_DATASETS[1]: "cv_" + "b" * 32}
+_NEWER = {_ANSWER_DATASETS[0]: "cv_" + "e" * 32, _ANSWER_DATASETS[1]: "cv_" + "f" * 32}
+_CSV_SHA = {version: version[3:4] * 64 for version in (*_DRAWN.values(), *_NEWER.values())}
 
 
-def _answer_body(*, latest: bool) -> dict[str, object]:
+def _answer_body(*, latest: bool, versions: dict[str, str] | None = None) -> dict[str, object]:
     # Parts 0 and 2 fold onto one dataset, sent out of order.
+    named = _DRAWN if versions is None else versions
+    parts = [
+        {"part_index": 2, "dataset": _ANSWER_DATASETS[0], "question": "health aid"},
+        {"part_index": 1, "dataset": _ANSWER_DATASETS[1], "question": None},
+        {"part_index": 0, "dataset": _ANSWER_DATASETS[0], "question": "aid"},
+    ]
+    for part in parts:
+        if part["dataset"] in named:
+            part["version"] = named[part["dataset"]]
     return {
         "kind": "search",
         "latest": latest,
-        "answer": {
-            "query": "aid to Kenya",
-            "parts": [
-                {"part_index": 2, "dataset": _ANSWER_DATASETS[0], "question": "health aid"},
-                {"part_index": 1, "dataset": _ANSWER_DATASETS[1], "question": None},
-                {"part_index": 0, "dataset": _ANSWER_DATASETS[0], "question": "aid"},
-            ],
-        },
+        "answer": {"query": "aid to Kenya", "parts": parts},
     }
 
 
 class _CountingDatasetStore:
     """A dataset store that counts its transactions. The v2 reads over it are the fakes
-    `_answer_door` installs."""
+    `_install_answer_reads` installs."""
 
     def __init__(self) -> None:
         self.transactions = 0
@@ -1562,9 +1567,10 @@ class _AnswerPins:
         return True
 
 
-def _install_answer_reads(monkeypatch: pytest.MonkeyPatch, *, versioned: set[str]) -> None:
+def _install_answer_reads(monkeypatch: pytest.MonkeyPatch, *, latest: dict[str, str]) -> None:
     """Fake the registry and v2 version reads `search_parts` makes: every answer dataset is
-    registered as a spec1 identity, and those in `versioned` have a latest version."""
+    registered as a spec1 identity, each has the versions in `_DRAWN` and `_NEWER`, and those
+    in `latest` have that version as their latest."""
     from types import SimpleNamespace
 
     from dfo_apis.presentation.shares import search_parts
@@ -1584,16 +1590,21 @@ def _install_answer_reads(monkeypatch: pytest.MonkeyPatch, *, versioned: set[str
         }
 
     def get_head(tx, dataset_id):
-        latest = _ANSWER_VERSIONS[dataset_id] if dataset_id in versioned else None
-        return SimpleNamespace(dataset=SimpleNamespace(latest_version=latest))
+        return SimpleNamespace(dataset=SimpleNamespace(latest_version=latest.get(dataset_id)))
 
     def get_version(tx, version_id):
-        dataset_id = next(d for d, v in _ANSWER_VERSIONS.items() if v == version_id)
-        sha = _CSV_SHA[dataset_id]
+        owners = {v: d for table in (_DRAWN, _NEWER) for d, v in table.items()}
+        if version_id not in owners:
+            return None
         return SimpleNamespace(
             version_id=version_id,
+            dataset_id=owners[version_id],
             expires_at=None,
-            files={"csv": v2_versions.RecordedFile(object_name="o", bytes=1, sha256=sha)},
+            files={
+                "csv": v2_versions.RecordedFile(
+                    object_name="o", bytes=1, sha256=_CSV_SHA[version_id]
+                )
+            },
         )
 
     monkeypatch.setattr(search_parts, "read_stored_definitions", read_stored_definitions)
@@ -1646,19 +1657,23 @@ def _no_outbound_http(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(httpx.AsyncClient, "send", refuse)
 
 
-def test_an_answer_share_past_the_allowance_refuses_before_any_dataset_read(
+def _post_answer(door: _Door, body: dict[str, object]):
+    return door.client.post("/api/presentation/shares", json=body, headers=_HEADERS)
+
+
+def test_an_answer_share_past_the_allowance_refuses_before_any_keep(
     release_registry: FakeReleaseRegistry,
     frame_store: FakeFrameStore,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    _install_answer_reads(monkeypatch, versioned=set(_ANSWER_DATASETS))
+    monkeypatch.setenv("DFO_V2_KEEPING", "1")
+    _install_answer_reads(monkeypatch, latest=_DRAWN)
     with _answer_door(release_registry, frame_store, limit=0) as (door, datasets, pins):
-        resp = door.client.post(
-            "/api/presentation/shares", json=_answer_body(latest=False), headers=_HEADERS
-        )
+        resp = _post_answer(door, _answer_body(latest=False))
 
     _assert_refused(resp, status=429, code="allowance_exhausted")
-    assert (datasets.transactions, pins.kept) == (0, [])
+    # The validation read ran first; nothing was kept.
+    assert (datasets.transactions, pins.kept) == (1, [])
 
 
 def test_a_live_answer_share_keeps_nothing_and_points_the_v1_parts_at_the_current_version(
@@ -1666,12 +1681,11 @@ def test_a_live_answer_share_keeps_nothing_and_points_the_v1_parts_at_the_curren
     frame_store: FakeFrameStore,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    _install_answer_reads(monkeypatch, versioned=set(_ANSWER_DATASETS))
+    # The second dataset has no version yet: its version parts stand, with no v1 part.
+    _install_answer_reads(monkeypatch, latest={_ANSWER_DATASETS[0]: _NEWER[_ANSWER_DATASETS[0]]})
     _no_outbound_http(monkeypatch)
     with _answer_door(release_registry, frame_store, limit=5) as (door, datasets, pins):
-        resp = door.client.post(
-            "/api/presentation/shares", json=_answer_body(latest=True), headers=_HEADERS
-        )
+        resp = _post_answer(door, _answer_body(latest=True, versions={}))
         assert resp.status_code == 201, resp.json()
         payload = door.read(resp.json()["id"]).json()["payload"]
 
@@ -1685,61 +1699,79 @@ def test_a_live_answer_share_keeps_nothing_and_points_the_v1_parts_at_the_curren
         (1, _ANSWER_DATASETS[1], None, None, False),
         (2, _ANSWER_DATASETS[0], None, None, False),
     ]
+    current = _NEWER[_ANSWER_DATASETS[0]]
     assert [
         (p["part_index"], p["spec_id"], p["content_version"], p["artifact_digest"])
         for p in payload["parts"]
-    ] == [
-        (i, d, _ANSWER_VERSIONS[d], f"sha256:{_CSV_SHA[d]}")
-        for i, d in ((0, _ANSWER_DATASETS[0]), (1, _ANSWER_DATASETS[1]), (2, _ANSWER_DATASETS[0]))
-    ]
+    ] == [(i, _ANSWER_DATASETS[0], current, f"sha256:{_CSV_SHA[current]}") for i in (0, 2)]
 
 
-def test_a_snapshot_answer_share_keeps_each_version_once_for_the_share(
+def test_a_snapshot_answer_share_keeps_the_versions_drawn_not_a_newer_one(
     release_registry: FakeReleaseRegistry,
     frame_store: FakeFrameStore,
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setenv("DFO_V2_KEEPING", "1")
-    _install_answer_reads(monkeypatch, versioned=set(_ANSWER_DATASETS))
+    _install_answer_reads(monkeypatch, latest=_NEWER)
     _no_outbound_http(monkeypatch)
     with _answer_door(release_registry, frame_store, limit=5) as (door, _, pins):
-        resp = door.client.post(
-            "/api/presentation/shares", json=_answer_body(latest=False), headers=_HEADERS
-        )
+        resp = _post_answer(door, _answer_body(latest=False))
         assert resp.status_code == 201, resp.json()
         share_id = resp.json()["id"]
         shared = door.read(share_id).json()
 
     holder = shares_door.answer_holder(share_id).id
-    assert pins.kept == [(d, _ANSWER_VERSIONS[d], holder) for d in _ANSWER_DATASETS]
+    assert pins.kept == [(d, _DRAWN[d], holder) for d in _ANSWER_DATASETS]
     assert (shared["mode"], shared["title"]) == ("snapshot", "aid to Kenya")
-    assert [
-        (p["spec_id"], p["content_version"], p["version"])
-        for p in shared["payload"]["version_parts"]
-    ] == [
-        (d, _ANSWER_VERSIONS[d], _ANSWER_VERSIONS[d])
-        for d in (*_ANSWER_DATASETS, _ANSWER_DATASETS[0])
-    ]
+    order = (_ANSWER_DATASETS[0], _ANSWER_DATASETS[1], _ANSWER_DATASETS[0])
+    for member in ("version_parts", "parts"):
+        assert [
+            (p["spec_id"], p["content_version"], p["version"], p["artifact_digest"])
+            for p in shared["payload"][member]
+        ] == [(d, _DRAWN[d], _DRAWN[d], f"sha256:{_CSV_SHA[_DRAWN[d]]}") for d in order]
 
 
-@pytest.mark.parametrize("latest", [True, False], ids=["live", "snapshot"])
-def test_an_answer_share_of_a_dataset_with_no_version_refuses_and_gives_the_unit_back(
+@pytest.mark.parametrize(
+    ("versions", "status", "code", "pointer", "reads"),
+    [
+        (
+            {_ANSWER_DATASETS[0]: _DRAWN[_ANSWER_DATASETS[0]]},
+            409,
+            "version_required",
+            "/answer/parts/1/version",
+            0,
+        ),
+        (
+            {**_DRAWN, _ANSWER_DATASETS[1]: _DRAWN[_ANSWER_DATASETS[0]]},
+            400,
+            "request_invalid",
+            "/answer/parts/1/version",
+            1,
+        ),
+    ],
+    ids=["no-version", "another-dataset-s-version"],
+)
+def test_a_snapshot_answer_share_refuses_a_part_without_its_own_version_spending_nothing(
     release_registry: FakeReleaseRegistry,
     frame_store: FakeFrameStore,
     monkeypatch: pytest.MonkeyPatch,
-    latest: bool,
+    versions: dict[str, str],
+    status: int,
+    code: str,
+    pointer: str,
+    reads: int,
 ):
     monkeypatch.setenv("DFO_V2_KEEPING", "1")
-    _install_answer_reads(monkeypatch, versioned={_ANSWER_DATASETS[0]})
-    with _answer_door(release_registry, frame_store, limit=5) as (door, _, pins):
-        resp = door.client.post(
-            "/api/presentation/shares", json=_answer_body(latest=latest), headers=_HEADERS
-        )
+    _install_answer_reads(monkeypatch, latest=_DRAWN)
+    with _answer_door(release_registry, frame_store, limit=5) as (door, datasets, pins):
+        resp = _post_answer(door, _answer_body(latest=False, versions=versions))
 
-    body = _assert_refused(resp, status=404, code="frame_unavailable")
-    assert body["cause"]["code"] == "unknown"
-    assert f"/v2/datasets/{_ANSWER_DATASETS[1]}/versions" in body["detail"]
-    assert (door.allowances.spent, pins.kept) == ([], [])
+    body = _assert_refused(resp, status=status, code=code)
+    assert body["retryable"] is False
+    assert pointer in (body.get("pointer") or json.dumps(body))
+    if code == "version_required":
+        assert f"POST /v2/datasets/{_ANSWER_DATASETS[1]}/versions" in body["detail"]
+    assert (datasets.transactions, door.allowances.held, pins.kept) == (reads, [], [])
 
 
 @pytest.mark.parametrize(

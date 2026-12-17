@@ -106,6 +106,13 @@ class SearchAnswerPart(BaseModel):
         max_length=_MAX_ANSWER_TEXT_LENGTH,
         description="the part's question, stored as its variable_text",
     )
+    version: str | None = Field(
+        default=None,
+        pattern=r"^cv_[0-9a-f]{32}$",
+        description="the version of the dataset the part was drawn from. A snapshot keeps it "
+        "and needs one per part; a live share opens each dataset at its latest version and "
+        "reads none",
+    )
 
 
 class SearchAnswerBody(BaseModel):
@@ -182,7 +189,7 @@ class CreateShareBody(BaseModel):
     answer: SearchAnswerBody | None = Field(
         default=None,
         description="a v2 answer to share, with kind search and no payload: the door reads "
-        "each part's dataset definition and latest version, keeps the version for a snapshot "
+        "each part's dataset definition, keeps the version each part names for a snapshot "
         "(latest=false), and writes the payload itself. A live share keeps nothing and opens "
         "each dataset at its latest version",
     )

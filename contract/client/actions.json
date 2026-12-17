@@ -628,6 +628,10 @@
       "action": "request_scope"
     },
     {
+      "code": "version_required",
+      "action": "fix_request"
+    },
+    {
       "code": "write_refused",
       "action": "request_scope"
     },
