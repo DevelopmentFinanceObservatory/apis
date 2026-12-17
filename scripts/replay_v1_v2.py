@@ -70,12 +70,13 @@ import asyncio
 import csv
 import json
 import math
+import os
 import re
 import shutil
 import sys
 from collections import Counter
 from collections.abc import Awaitable, Callable, Collection, Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -2255,7 +2256,7 @@ def run(
     given. Run in a fresh process, since Search reads its settings once."""
     import hashlib
 
-    from search.eval.bank_cli import configure, replay_inputs, staged_inputs
+    from search.eval.bank_cli import configure, reads_path, replay_inputs, staged_inputs
 
     metadata = json.loads((root / "manifest.json").read_text())
     if metadata["scope"] != "full":
@@ -2263,7 +2264,7 @@ def run(
     if metadata["files"] != staged_inputs(root):
         raise BankError("staged release or catalogue changed")
     configure(root, metadata)
-    reads = root / "reads.json.gz"
+    reads = reads_path(root, metadata)
     if hashlib.sha256(reads.read_bytes()).hexdigest() != metadata["reads_sha256"]:
         raise BankError("recorded reads changed")
     bank = CaseBank(reads)
@@ -2320,13 +2321,25 @@ def top_up(
     root: Path, *, case_ids: tuple[str, ...] = (), observations: bool = True
 ) -> dict[str, Any]:
     """Run the replay over the bank in `root`, fetching live only the reads and model
-    samples it lacks, and add them to its reads, every recorded key unchanged. The manifest
-    takes the new reads' digest. Returns the live attempts and the keys added, by kind. An
-    interrupted top-up resumes from its checkpoints in `root/.recording`, which a finished
-    one removes. Run in a fresh process with the graph and model credentials set."""
+    samples it lacks, and add them to its reads, every recorded key unchanged. Returns the
+    live attempts and the keys added, by kind. Run in a fresh process with the graph and
+    model credentials set, and `DATACOMMONS_SERVICE_NAME` naming the mixer's Cloud Run
+    service.
+
+    Refuses before any read when the mixer serves another revision than the one the staged
+    release was built from (`_serving_revision`), since live reads would then answer from
+    another graph than the bank's.
+
+    The new reads go to a file named by their digest (`reads-<sha256>.json.gz`), and the
+    manifest, which names the reads file and its digest, is replaced in one step: that swap
+    is the only commit point. A top-up stopped before it leaves the previous manifest and
+    reads in place, and resumes from its checkpoints in `root/.recording`. The previous reads
+    file and the checkpoints are removed after the swap; a top-up finding checkpoints of an
+    earlier bank generation, or a reads file the manifest does not name, removes them."""
     import hashlib
 
-    from search.eval.bank_cli import configure, replay_inputs, staged_inputs
+    from search.eval.bank import digest
+    from search.eval.bank_cli import configure, reads_path, replay_inputs, staged_inputs
 
     manifest = root / "manifest.json"
     metadata = json.loads(manifest.read_text())
@@ -2334,17 +2347,27 @@ def top_up(
         raise BankError("top up a full bank")
     if metadata["files"] != staged_inputs(root):
         raise BankError("staged release or catalogue changed")
-    reads = root / "reads.json.gz"
+    reads = reads_path(root, metadata)
     if hashlib.sha256(reads.read_bytes()).hexdigest() != metadata["reads_sha256"]:
         raise BankError("recorded reads changed")
+    _settle(root, reads, {"top_up": metadata["reads_sha256"]}, digest)
     configure(root, metadata)
     bank = CaseBank(reads, top_up=True)
     bank.resume_recording({"top_up": metadata["reads_sha256"]})
     with replay_inputs(bank, metadata, recording=True):
+        from dfo_data_tools.indexes.binding.release import bound_release_or_none
         from search.eval.bank_model import stage_versions
 
         if metadata["stages"] != stage_versions():
             raise BankError("model contract changed, re-record the bank")
+        release = bound_release_or_none()
+        if release is None:
+            raise BankError("no bound release")
+        live, staged_revision = _serving_revision(), release.manifest.dc_serving_revision
+        if live != staged_revision:
+            raise BankError(
+                f"the mixer serves revision {live}, the staged release {staged_revision}"
+            )
         requests = bound_requests(metadata, case_ids)
         asyncio.run(
             replay(
@@ -2355,16 +2378,49 @@ def top_up(
             )
         )
         bank.check()
-    bank.save()
-    shutil.rmtree(root / ".recording")
-    metadata["reads_sha256"] = hashlib.sha256(reads.read_bytes()).hexdigest()
+    written = root / "reads.next.json.gz"
+    bank.save(to=written)
+    sha256 = hashlib.sha256(written.read_bytes()).hexdigest()
+    topped_up = root / f"reads-{sha256}.json.gz"
+    written.replace(topped_up)
+    metadata["reads"] = topped_up.name
+    metadata["reads_sha256"] = sha256
     staged = manifest.with_suffix(".tmp")
     staged.write_text(canonical(metadata) + "\n")
     staged.replace(manifest)
+    if reads != topped_up:
+        reads.unlink()
+    shutil.rmtree(root / ".recording")
     return {
         "live": dict(bank.live),
         "added": dict(Counter(key.split("-", 1)[0] for key in bank.added)),
     }
+
+
+def _settle(
+    root: Path, reads: Path, inputs: Mapping[str, Any], digest: Callable[[object], str]
+) -> None:
+    """Remove what a top-up stopped after its commit point left behind: checkpoints bound to
+    other inputs than `inputs`, whose reads an earlier generation already holds, and every
+    reads file but `reads`, partial writes included."""
+    binding = root / ".recording" / "inputs"
+    if binding.exists() and binding.read_text() != digest(inputs):
+        shutil.rmtree(binding.parent)
+    for stale in root.glob("reads*"):
+        if stale != reads:
+            stale.unlink()
+
+
+def _serving_revision() -> str:
+    """The serving-revision token of the mixer's Cloud Run service, the one a release's
+    `dc_serving_revision` records, read from `DATACOMMONS_SERVICE_NAME`."""
+    from dfo_data_tools.platform.generation.serving_revision import CloudRunAdmin
+
+    service = os.environ.get("DATACOMMONS_SERVICE_NAME")
+    if not service:
+        raise BankError("set DATACOMMONS_SERVICE_NAME to the mixer's Cloud Run service")
+    with closing(CloudRunAdmin(service=service)) as admin:
+        return admin.serving().token
 
 
 def _v1_code(body: object) -> str | None:

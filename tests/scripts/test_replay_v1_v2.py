@@ -4,6 +4,7 @@ replayed through both routes from a bank recorded over the offline fakes."""
 from __future__ import annotations
 
 import asyncio
+import json
 from contextlib import nullcontext
 from datetime import date
 from pathlib import Path
@@ -1778,6 +1779,97 @@ def test_the_run_refuses_a_corpus_the_bank_did_not_record(monkeypatch, corpus):
     monkeypatch.setattr("search.eval.bank_cli.case_requests", lambda _ids: corpus)
     with pytest.raises(BankError):
         bound_requests(metadata, ())
+
+
+def _topped_bank(root: Path, monkeypatch: pytest.MonkeyPatch, *, live: str) -> dict:
+    """A full bank in `root` holding one read, with every input of `top_up` but the bank's
+    files stubbed: the staged release records `dc_serving_revision` "rev-a", the mixer
+    serves `live`, and the replay adds one read, `model-added`. Returns the replayed cases."""
+    import gzip
+    import hashlib
+    from types import SimpleNamespace
+
+    from search.eval.bank import canonical
+
+    reads = root / "reads.json.gz"
+    reads.write_bytes(gzip.compress(canonical({"http-kept": 1}).encode(), mtime=0))
+    metadata = {
+        "scope": "full",
+        "files": {"graph-release-head/x": "1"},
+        "stages": {"bind": "1"},
+        "reads_sha256": hashlib.sha256(reads.read_bytes()).hexdigest(),
+    }
+    (root / "manifest.json").write_text(canonical(metadata) + "\n")
+    replayed: dict = {}
+
+    async def replaying(bank, requests, **_):
+        replayed.update(requests)
+        bank.remember("model-added", 2)
+        return {}
+
+    release = SimpleNamespace(manifest=SimpleNamespace(dc_serving_revision="rev-a"))
+    monkeypatch.setattr("search.eval.bank_cli.staged_inputs", lambda _root: metadata["files"])
+    monkeypatch.setattr("search.eval.bank_cli.configure", lambda *_: None)
+    monkeypatch.setattr("search.eval.bank_cli.replay_inputs", lambda *_, **__: nullcontext())
+    monkeypatch.setattr("search.eval.bank_model.stage_versions", lambda: metadata["stages"])
+    monkeypatch.setattr(
+        "dfo_data_tools.indexes.binding.release.bound_release_or_none", lambda: release
+    )
+    monkeypatch.setattr("scripts.replay_v1_v2._serving_revision", lambda: live)
+    monkeypatch.setattr("scripts.replay_v1_v2.bound_requests", lambda *_: {"a": {}})
+    monkeypatch.setattr("scripts.replay_v1_v2.replay", replaying)
+    return replayed
+
+
+def _bank_reads(root: Path) -> dict:
+    """The reads of the bank in `root`, refusing a reads file its manifest's digest does not
+    name, as a replay does."""
+    import gzip
+    import hashlib
+
+    from search.eval.bank_cli import reads_path
+
+    metadata = json.loads((root / "manifest.json").read_text())
+    reads = reads_path(root, metadata)
+    assert hashlib.sha256(reads.read_bytes()).hexdigest() == metadata["reads_sha256"]
+    return json.loads(gzip.decompress(reads.read_bytes()))
+
+
+def test_a_top_up_stopped_after_writing_its_reads_leaves_a_usable_bank(tmp_path, monkeypatch):
+    """The manifest swap is the top-up's only commit point: a top-up stopped once its new
+    reads and manifest are written still leaves a bank whose manifest names reads with its
+    digest, and the next top-up runs over it."""
+    from scripts.replay_v1_v2 import top_up
+
+    _topped_bank(tmp_path, monkeypatch, live="rev-a")
+    with (
+        patch("scripts.replay_v1_v2.shutil.rmtree", side_effect=KeyboardInterrupt),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        top_up(tmp_path)
+
+    assert _bank_reads(tmp_path) == {"http-kept": 1, "model-added": 2}
+    assert top_up(tmp_path)["added"] == {}
+    assert _bank_reads(tmp_path) == {"http-kept": 1, "model-added": 2}
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "manifest.json",
+        json.loads((tmp_path / "manifest.json").read_text())["reads"],
+    ]
+
+
+def test_a_top_up_refuses_when_the_mixer_serves_another_revision_than_the_staged_release(
+    tmp_path, monkeypatch
+):
+    from scripts.replay_v1_v2 import top_up
+
+    replayed = _topped_bank(tmp_path, monkeypatch, live="rev-b")
+    manifest = (tmp_path / "manifest.json").read_bytes()
+    with pytest.raises(BankError):
+        top_up(tmp_path)
+
+    assert replayed == {}
+    assert (tmp_path / "manifest.json").read_bytes() == manifest
+    assert _bank_reads(tmp_path) == {"http-kept": 1}
 
 
 def test_a_full_run_fails_on_an_approval_no_pair_used():
