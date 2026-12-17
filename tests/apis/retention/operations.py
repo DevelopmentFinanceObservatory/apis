@@ -225,32 +225,34 @@ def _plant_differing_pinned(env: Env) -> object:
     return None
 
 
+# `v2_versions._DELETABLE` with its live-hold term removed: the target's pinned objects may be
+# deleted but for a live `hold` row. Its one parameter is the mark's age.
+_DELETABLE_BUT_FOR_HOLDS = v2_versions._DELETABLE.replace(f"AND NOT {v2_versions._LIVE_HOLD} ", "")
+assert v2_versions._LIVE_HOLD not in _DELETABLE_BUT_FOR_HOLDS
+
+
 @dataclass(frozen=True)
 class TargetRetention:
     """What keeps the target's pinned objects from the delete of marked versions, read in
-    one transaction: its mark, its live `hold` rows by holder, its withdrawal, a live v1
-    reference through the pinned map (`v2_versions._V1_REFERENCED`), and whether it is kept."""
+    one transaction: whether the delete rule (`v2_versions._DELETABLE`) holds of it once live
+    `hold` rows are left out, its live `hold` rows by holder, and whether it is kept."""
 
-    marked: bool
+    deletable_but_for_holds: bool
     holds: tuple[str, ...]
-    withdrawn: bool
-    v1_referenced: bool
     kept: bool
 
     @property
     def held_alone(self) -> bool:
-        """Whether a live `hold` row is all that keeps a marked target from the delete."""
-        return self.marked and bool(self.holds) and not self.withdrawn and not self.v1_referenced
+        """Whether a live `hold` row is all that keeps the target from the delete."""
+        return self.deletable_but_for_holds and bool(self.holds)
 
 
 def _target_retention(env: Env) -> object:
     with env.store.transaction() as tx:
         row = tx.fetch_one(
-            "SELECT v.delete_marked_at IS NOT NULL AS marked, "
-            f"{v2_versions._WITHDRAWN} AS withdrawn, "
-            f"{v2_versions._V1_REFERENCED} AS v1_referenced, v.kept_at IS NOT NULL AS kept "
+            f"SELECT {_DELETABLE_BUT_FOR_HOLDS} AS deletable, v.kept_at IS NOT NULL AS kept "
             "FROM datasets.v2_version v WHERE v.id = %s",
-            (env.world.target,),
+            (timedelta(0), env.world.target),
         )
         holds = tx.fetch_all(
             "SELECT holder_kind || ':' || holder_id AS holder FROM datasets.hold "
@@ -259,10 +261,8 @@ def _target_retention(env: Env) -> object:
         )
     assert row is not None, env.world.target
     return TargetRetention(
-        marked=row["marked"],
+        deletable_but_for_holds=bool(row["deletable"]),
         holds=tuple(hold["holder"] for hold in holds),
-        withdrawn=row["withdrawn"],
-        v1_referenced=row["v1_referenced"],
         kept=row["kept"],
     )
 

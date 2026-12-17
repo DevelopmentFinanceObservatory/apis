@@ -937,7 +937,7 @@ def test_a_rerun_that_finds_days_old_objects_caps_the_expiry_at_their_lifecycle(
     export = _export((_OLD, old, _SERVED))
     real = keeping.store_in_place
 
-    def unregistered(store, *, version, mapping):
+    def unregistered(store, *, version, mapping, lost=None):
         raise keeping.DatasetUnregistered(version.dataset_id)
 
     monkeypatch.setattr(keeping, "store_in_place", unregistered)
@@ -1017,16 +1017,29 @@ def test_an_imported_version_whose_working_object_is_gone_fails_the_gate(
     assert _gate_classes(store, rig, export) == {"objects_missing": 1}
 
 
-def test_a_rerun_places_again_the_working_object_an_unexpired_import_lost(store, tmp_path: Path):
+@pytest.mark.parametrize("reencoded", [False, True])
+def test_a_rerun_places_again_the_working_object_an_unexpired_import_lost(
+    store, tmp_path: Path, monkeypatch, reencoded
+):
     """The row is unexpired but one of its working objects has gone: the import writes it back
-    with the recorded bytes and keeps the row's expiry, which the names' first registration
-    already bounds. The backfill then keeps the version, and the gate passes the pair."""
+    and keeps the row's expiry, which the names' first registration already bounds. Written
+    with the recorded bytes, the files keep their names. Written with other bytes, as an
+    encoder upgrade does, they go under new names, which the row then records. The backfill
+    then keeps the version, and the gate passes the pair."""
     rig = _rig(store, tmp_path)
     ai, export, imported = _imported(store, rig, tmp_path)
     version, _ = _version(store, imported)
     lost = rig.files.objects.root / version.files["csv"].object_name
     lost.unlink()
     assert _gate_classes(store, rig, export) == {"objects_missing": 1}
+    if reencoded:
+        encode = cited_frames.kept_files
+
+        def other_bytes(frame):
+            # Nothing in the run reads the rows back from the kept files.
+            return {file_format: data + b"\n" for file_format, data in encode(frame).items()}
+
+        monkeypatch.setattr(cited_frames, "kept_files", other_bytes)
 
     action, _, _ = cited_frames._import(
         store,
@@ -1041,9 +1054,15 @@ def test_a_rerun_places_again_the_working_object_an_unexpired_import_lost(store,
 
     assert action is cited_frames.Action.PLACED_AGAIN
     again, _ = _version(store, imported)
-    assert hashlib.sha256(lost.read_bytes()).hexdigest() == version.files["csv"].sha256
-    assert again.files == version.files and again.kept_at is None
-    assert again.expires_at == version.expires_at
+    if reencoded:
+        assert again.files["csv"].object_name != version.files["csv"].object_name
+        assert again.build_token != version.build_token
+    else:
+        assert again.files == version.files
+    for recorded in again.files.values():
+        data = (rig.files.objects.root / recorded.object_name).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == recorded.sha256
+    assert again.kept_at is None and again.expires_at == version.expires_at
     assert_expiry_within_working_objects(store, imported)
     assert _done(_backfill(store, rig, ai, export=export)) == [("kept", "kept")]
     assert _gate_classes(store, rig, export) == {"kept": 1}

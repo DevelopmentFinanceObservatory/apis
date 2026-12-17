@@ -817,6 +817,9 @@ def map_pair(store: DatasetStore, mapping: PinnedMapping) -> None:
     the row, and a withdrawal that committed first is read here, and the row is written with
     the revocation (`pinned_map.revoke_pinned_pairs`).
 
+    An existing row naming the same version of the same dataset is the pair's mapping, whatever
+    its `support`, so it stays as it is and takes the revocation the same way.
+
     Raises:
         keeping.MappingConflict: the map has the pair under another version.
         keeping.VersionWithdrawn: the version is withdrawn, and the row and its revocation are
@@ -827,14 +830,19 @@ def map_pair(store: DatasetStore, mapping: PinnedMapping) -> None:
         v2_versions.lock_retention(tx)
         write_grants.lock_version_writes(tx, [version_id])
         withdrawal = v2_versions.lock_version(tx, version_id).withdrawal
-        if not pinned_map.insert_pinned_mapping(tx, mapping) and (
-            pinned_map.get_pinned_mapping(tx, mapping.old_dataset, mapping.old_version) != mapping
-        ):
-            raise keeping.MappingConflict(mapping)
+        if not pinned_map.insert_pinned_mapping(tx, mapping):
+            existing = pinned_map.get_pinned_mapping(tx, mapping.old_dataset, mapping.old_version)
+            if existing is None or _target(existing) != _target(mapping):
+                raise keeping.MappingConflict(mapping)
         if withdrawal is not None:
             pinned_map.revoke_pinned_pairs(tx, version_id, reason=withdrawal.reason)
     if withdrawal is not None:
         raise keeping.VersionWithdrawn(version_id, withdrawal.replaced_by, reason=withdrawal.reason)
+
+
+def _target(mapping: PinnedMapping) -> tuple[str, str]:
+    """The version a mapping names, with its dataset."""
+    return mapping.dataset_id, mapping.new_version
 
 
 def _stage_and_keep(

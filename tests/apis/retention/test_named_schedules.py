@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.maintenance.pin_migration import PinMigration
 from tests.apis.retention.invariants import Checker
 from tests.apis.retention.operations import TargetRetention
 from tests.apis.retention.schedules import (
@@ -155,10 +156,17 @@ def delete_skipped_for_the_hold(checker: Checker, outcome: Outcome) -> list[str]
 
 
 def held_by_the_backfill_then_kept_or_released(checker: Checker, outcome: Outcome) -> list[str]:
-    """The backfill's failed keep left its live `hold` row, and the end state is kept or holds
-    nothing (`kept_or_released`)."""
+    """The migration's keep failed, the backfill's failed keep left its live `hold` row, and
+    the end state is kept or holds nothing (`kept_or_released`)."""
+    found = []
+    migration = outcome.results.get("migrate#1")
+    if not isinstance(migration, PinMigration) or {
+        o.value: n for o, n in migration.outcomes.items() if n
+    } != {"keep_failed": 1}:
+        found.append(f"control: the migration did not fail one keep: {migration!r}"[:300])
     retention = _retention(outcome, "target_retention#4")
-    found = [] if "pin:cited-frames" in retention.holds else [f"control: {retention}"]
+    if "pin:cited-frames" not in retention.holds:
+        found.append(f"control: {retention}")
     return found + kept_or_released(checker, outcome)
 
 
