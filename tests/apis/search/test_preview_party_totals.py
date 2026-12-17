@@ -16,7 +16,9 @@ from dfo_frame_grammar import Frame
 
 from dfo_apis.datasets.frames.party_totals import cut_frame, cut_party_totals
 from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_SERIES_TRUNCATED
+from dfo_apis.search.models.spec.resolved_facts import DownloadFacts
 from dfo_apis.search.render.observations import SeriesRead
+from dfo_apis.search.retrieval.download import download_facts
 from dfo_apis.search.retrieval.materialise.role_scope import _role_index_from_coverage
 from dfo_apis.search.retrieval.plans.facet_election import merge_role_candidates
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
@@ -582,11 +584,50 @@ def _counted(rows: list[_PinRow], bound: list[str], variables) -> dict[tuple, tu
     }
 
 
+def _download(rows: list[_PinRow], bound: list[str], variables) -> DownloadFacts:
+    """The download facts of a read of every facet of `variables` over the coverage of
+    `rows`, for a definition leaving party totals out (`party_totals.retained_rows`)."""
+    left_out = LeftOutTotals.of_identity({"entities": {"destination": bound}})
+    plan = cast(
+        "Any",
+        SimpleNamespace(
+            roles=PlanRoles(
+                bound={"recipient": frozenset(bound)} if bound else {},
+                role_names={"donor": "provider", "recipient": "recipient"},
+            ),
+            members=tuple(variables),
+            served=[
+                SimpleNamespace(
+                    stat_var=sv,
+                    group_ids=frozenset(f for f in _PIN_FACETS if _PIN_VARIABLES.get(f, _SV) == sv),
+                    rows=None,
+                )
+                for sv in variables
+            ],
+            omitted=(),
+            years=None,
+            elected_years=None,
+        ),
+    )
+    coverage = _pin_coverage(rows)
+    return download_facts(
+        plan,
+        coverage,
+        requested_window=None,
+        conversion=None,
+        provenance=None,
+        retained=party_totals.retained_rows(
+            plan, coverage, totals=left_out, years=None, conversion=None
+        ),
+    )
+
+
 def _assert_counts_match(rows: list[_PinRow], bound: list[str], *, exact: bool | None) -> None:
     """Each count equals the years the build keeps of its (variable, recipient, provider)
     key where it is exact and is at least those years where not, and each key the build keeps
     rows of counts above zero. `exact` states whether every count is exact, None leaving it
-    open."""
+    open. The download states the rows the build keeps, counted per key and year as a
+    download counts them, where its count is exact, and at least those where not."""
     roles = ("provider",) if bound else ("provider", "recipient")
     built: dict[tuple, set[int]] = {}
     for (sv, _facet, provider, recipient), years in _built_years(rows, roles=roles).items():
@@ -600,6 +641,13 @@ def _assert_counts_match(rows: list[_PinRow], bound: list[str], *, exact: bool |
         assert count == held if is_exact else count >= held, (key, count, held)
     if exact is not None:
         assert all(is_exact for _count, is_exact in counted.values()) is exact
+    download = _download(rows, bound, variables)
+    built_rows = sum(len(years) for years in built.values())
+    assert download.rows is not None
+    if download.rows_exact:
+        assert download.rows == built_rows
+    else:
+        assert download.rows >= built_rows
 
 
 @pytest.mark.parametrize(
@@ -747,6 +795,18 @@ def test_a_monthly_facet_of_a_counted_variable_counts_an_upper_bound(monkeypatch
         party_totals.__name__
     ]
     _assert_counts_match(rows, [_KENYA], exact=None)
+
+
+def test_a_count_past_the_coverage_row_cap_counts_an_upper_bound(monkeypatch):
+    """A count lists no coverage rows past `party_totals.SAMPLED_CUT_ROWS`, so it does not cut:
+    it states the uncut years, an upper bound where the group holds a declared total."""
+    _bind(monkeypatch, _PIN_PARTIES, _MEMBERS)
+    monkeypatch.setattr(party_totals, "SAMPLED_CUT_ROWS", 1)
+    rows = [(_DAC_TOTAL, _KENYA, "p", [2021, 2022]), (_FRANCE, _KENYA, "p", [2022])]
+    assert _counted(rows, [_KENYA], [_SV]) == {
+        (_SV, _KENYA, _DAC_TOTAL): (2, False),
+        (_SV, _KENYA, _FRANCE): (1, True),
+    }
 
 
 _RANDOM_PARTIES = (_DAC_TOTAL, _G7, _OFFICIAL, _EU, _MIXED, _FRANCE, _GHANA)

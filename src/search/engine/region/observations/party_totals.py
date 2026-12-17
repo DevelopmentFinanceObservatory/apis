@@ -28,7 +28,7 @@ bounds.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -43,9 +43,18 @@ from dfo_frame_grammar import (
     FrameError,
 )
 
+from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.retrieval.plans.coverage import (
+    counted_rows,
+    coverage_exclusions,
+    latest_election,
+)
+from dfo_apis.search.retrieval.plans.plan_series import opt_in
+from dfo_apis.search.retrieval.units.conversion import CountedConversion
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan, definition_plan
 from dfo_data_tools.datacommons.sdmx.results import VARIABLE_COLUMN as SDMX_VARIABLE_COLUMN
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.kernels.year_masks import year_bounds
 from dfo_data_tools.indexes.series_coverage.reads.series_years import (
     FacetYears,
     SeriesYears,
@@ -70,6 +79,9 @@ if TYPE_CHECKING:
 
     from dfo_apis.search.models.terms.identity import BaseIdentity
     from dfo_apis.search.render.observations import SeriesRead
+    from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
+    from dfo_apis.search.retrieval.plans.plan_series import PlanYears
+    from dfo_apis.search.retrieval.units.conversion import CountConversion
     from dfo_data_tools.indexes.code_index.model.types import PartyRow
     from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -120,6 +132,15 @@ def suggestion_party_totals(open_axes: Collection[RoleAxis]) -> LeftOutTotals | 
     preview is read: its request's open axes `open_axes`, where the running request's fresh
     answers leave party totals out (`leaves_party_totals_out`), else `None`."""
     return LeftOutTotals(open_axes=frozenset(open_axes)) if leaves_party_totals_out() else None
+
+
+def definition_party_totals(identity: BaseIdentity) -> LeftOutTotals | None:
+    """The cut a build of the definition `identity` names makes, read from its definition
+    plan (`plan_party_totals`), whatever request reads it. `None` for a spec1 identity, whose
+    definition keeps the totals."""
+    if identity.identity_version != 2:
+        return None
+    return plan_party_totals(definition_plan(identity.model_dump(mode="json", exclude_none=True)))
 
 
 def plan_party_totals(plan: DefinitionPlan) -> LeftOutTotals | None:
@@ -562,9 +583,13 @@ def cut_by_variable(
         ),
     )
     codes = encoded.indices.to_numpy(zero_copy_only=False)
+    variables = cast("list[str]", encoded.dictionary.to_pylist())
+    # Each variable's rows in their order, from one sort rather than a scan per variable.
+    order = np.argsort(codes, kind="stable")
+    bounds = np.searchsorted(codes[order], np.arange(len(variables) + 1))
     refused: set[str] = set()
-    for code, variable in enumerate(cast("list[str]", encoded.dictionary.to_pylist())):
-        rows = np.flatnonzero(codes == code)
+    for code, variable in enumerate(variables):
+        rows = order[bounds[code] : bounds[code + 1]]
         decided = coverage_cut(
             FacetYears(rows=found.rows.take(rows), masks=found.masks[rows], horizon=horizon),
             role_columns=role_columns,
@@ -578,6 +603,234 @@ def cut_by_variable(
         else:
             kept[rows] = decided
     return kept, frozenset(refused)
+
+
+def cut_groups(
+    found: SeriesYears,
+    *,
+    role_names: Mapping[Role, str],
+    cut: TotalsCut,
+    facet_metadata: Mapping[str, FacetMetadata],
+    horizon: YearHorizon,
+    converted: bool = False,
+) -> tuple[np.ndarray, frozenset[str]] | None:
+    """Each observation group of `found` with the years a build's cut keeps
+    (`cut_by_variable` over its coverage rows, `key_masks`), and the variables the cut does not
+    decide: those whose rows sit in more than one facet group, and those coverage refuses.
+    None where no variable is decided: under a unit conversion (`converted`), which a build
+    applies before its cut, where `found` lists no coverage rows (`SeriesYears.facets`, left
+    out past `SAMPLED_CUT_ROWS`), or where every variable sits in several facet groups. Each
+    fallback is logged with its datasets."""
+
+    def datasets(variables: Iterable[str]) -> list[str]:
+        return sorted(
+            {
+                str(found_facet.provenance_id)
+                for sv in variables
+                for f in found.variables[sv].facet_ids
+                if (found_facet := facet_metadata.get(f)) is not None
+            }
+        )
+
+    if converted:
+        logger.info(
+            "party totals of a count over %s not cut: a unit conversion runs before the cut",
+            datasets(found.variables),
+        )
+        return None
+    if found.facets is None:
+        logger.info(
+            "party totals of a count over %s not cut: more than %d coverage rows",
+            datasets(found.variables),
+            SAMPLED_CUT_ROWS,
+        )
+        return None
+    grouped = sorted(sv for sv, kept in found.variables.items() if kept.groups != 1)
+    if grouped:
+        logger.info(
+            "party totals of a count over %s not cut for %s: their rows sit in more than "
+            "one facet group",
+            datasets(grouped),
+            grouped,
+        )
+    decided = [sv for sv in found.variables if sv not in grouped]
+    if not decided:
+        return None
+    facets = found.facets
+    keep = np.asarray(
+        pc.is_in(
+            pc.cast(facets.rows.column(VARIABLE_COLUMN), pa.string()),
+            value_set=pa.array(decided, pa.string()),
+        ).to_numpy(zero_copy_only=False),
+        dtype=bool,
+    )
+    masks = facets.masks.copy()
+    kept, refused = cut_by_variable(
+        FacetYears(
+            rows=facets.rows.filter(pa.array(keep)), masks=facets.masks[keep], horizon=horizon
+        ),
+        role_columns=role_names,
+        cut=cut,
+        facet_metadata=facet_metadata,
+        horizon=horizon,
+    )
+    masks[keep] = kept
+    return key_masks(found, masks), frozenset({*grouped, *refused})
+
+
+@dataclass(frozen=True)
+class Retained:
+    """The observation groups a read of a role-bearing population keeps once a build's
+    party-totals cut runs, read from coverage (`retain`): the read (`found`, its groups in
+    `SeriesYears.keys` order, None where nothing survives), each group's kept years
+    (`masks`, a group of an `undecided` variable keeping its uncut years), and whether each
+    group's count is exact (`group_exact`): a cut group's is, and an undecided group's is
+    where no party of it on an open party role is a declared total of its facets' datasets
+    (`holds_declared_total`), so its uncut count is what a build keeps."""
+
+    found: SeriesYears | None
+    masks: np.ndarray
+    group_exact: np.ndarray
+    undecided: frozenset[str]
+    horizon: YearHorizon
+
+    def rows(self) -> int:
+        """The points the groups keep: each group's distinct kept years, summed."""
+        return _popcount(self.masks)
+
+    def series(self) -> int:
+        """How many groups keep a year."""
+        return int(self.masks.any(axis=1).sum()) if len(self.masks) else 0
+
+    def window(self) -> tuple[int, int] | None:
+        """The first and last year a group keeps, None where none keeps a year."""
+        if not self.series():
+            return None
+        first, last = year_bounds(np.bitwise_or.reduce(self.masks, axis=0)[None, :], self.horizon)
+        return int(first[0]), int(last[0])
+
+    @property
+    def exact(self) -> bool:
+        """Whether `rows` counts what a build keeps, rather than an upper bound of it."""
+        return bool(self.group_exact.all())
+
+
+def retain(
+    found: SeriesYears | None,
+    *,
+    role_names: Mapping[Role, str],
+    totals: LeftOutTotals | None,
+    facet_metadata: Mapping[str, FacetMetadata],
+    horizon: YearHorizon,
+    converted: bool = False,
+) -> Retained:
+    """The groups of `found` a build of a definition leaving party totals out (`totals`) keeps,
+    with years cut as `cut_groups` decides; every group whole where `totals` is None or its
+    roles hold no open party role. `found` is read with its coverage rows
+    (`retained_with_facets`)."""
+    cut = (
+        None if totals is None else totals.cut([tuple((name, "") for name in role_names.values())])
+    )
+    if found is None:
+        empty = np.zeros((0, 1), dtype=np.uint64)
+        return Retained(
+            found=None,
+            masks=empty,
+            group_exact=np.ones(0, dtype=bool),
+            undecided=frozenset(),
+            horizon=horizon,
+        )
+    masks = found.masks
+    exact = np.ones(found.series, dtype=bool)
+    undecided: frozenset[str] = frozenset()
+    if cut is not None:
+        cut_years = cut_groups(
+            found,
+            role_names=role_names,
+            cut=cut,
+            facet_metadata=facet_metadata,
+            horizon=horizon,
+            converted=converted,
+        )
+        decided, undecided = (
+            cut_years if cut_years is not None else (None, frozenset(found.variables))
+        )
+        if decided is not None:
+            masks = decided.copy()
+        recipient, donor = role_names.get("recipient"), role_names.get("donor")
+        for at, (sv, recipient_dcid, donor_dcid) in enumerate(found.keys()):
+            if sv not in undecided:
+                continue
+            masks[at] = found.masks[at]
+            exact[at] = not holds_declared_total(
+                tuple(
+                    (name, dcid)
+                    for name, dcid in ((recipient, recipient_dcid), (donor, donor_dcid))
+                    if name is not None
+                ),
+                cut,
+                provenances={
+                    found_facet.provenance_id if (found_facet := facet_metadata.get(f)) else None
+                    for f in found.variables[sv].facet_ids
+                },
+            )
+    return Retained(
+        found=found, masks=masks, group_exact=exact, undecided=undecided, horizon=horizon
+    )
+
+
+def retained_with_facets(totals: LeftOutTotals | None, *, converted: bool) -> bool:
+    """Whether a read `retain` cuts under `totals` lists its coverage rows: where a cut
+    applies and no unit conversion runs before it."""
+    return totals is not None and not converted
+
+
+def retained_rows(
+    plan: ReadPlan,
+    index: CoverageIndex,
+    *,
+    totals: LeftOutTotals | None,
+    years: PlanYears,
+    conversion: CountConversion,
+) -> Retained | None:
+    """The groups, rows and years `plan`, a role-bearing plan, serves under `years` once a
+    build of a definition leaving party totals out (`totals`) cuts them (`retain`): the
+    coverage rows a download counts (`CoverageIndex.served_extent`'s read, with its served
+    rows, exclusions, `latest` election, conversion years and opt-in), cut as a build cuts its
+    frame. A variable the cut does not decide keeps its uncut years, an upper bound where a
+    group of it holds a declared total. None where the plan has no roles or the index lacks a
+    member the plan reads."""
+    # Imported on first use: the download module states its counts through this one.
+    from dfo_apis.search.retrieval.download import coverage_kept_years
+
+    if plan.roles is None or not all(index.covers(sv) for sv in plan.members):
+        return None
+    read = years if isinstance(years, TimeWindow) else None
+    latest = latest_election(plan, years)
+    counted = conversion if isinstance(conversion, CountedConversion) else None
+    role_names = plan.roles.role_names
+    converted = conversion is not None
+    found = index.series_years(
+        variables=plan.members,
+        bound=plan.roles.bound,
+        served=counted_rows(plan, latest),
+        excluded=coverage_exclusions(plan),
+        first_year=read.start_year if read is not None else None,
+        last_year=read.end_year if read is not None else None,
+        latest=latest,
+        kept_years=coverage_kept_years(counted, role_names) if counted is not None else None,
+        include=opt_in(years),
+        with_facets=retained_with_facets(totals, converted=converted),
+        facets_limit=SAMPLED_CUT_ROWS,
+    )
+    return retain(
+        found,
+        role_names=role_names,
+        totals=totals,
+        facet_metadata=index.facet_metadata,
+        horizon=index.horizon,
+        converted=converted,
+    )
 
 
 def sampled_cut(
