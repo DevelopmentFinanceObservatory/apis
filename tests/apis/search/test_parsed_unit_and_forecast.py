@@ -325,3 +325,18 @@ def test_only_a_wholly_future_date_asks_for_a_forecast(part, window, operations)
     got = None if request is None or request.window is None else request.window
     assert (None if got is None else (got.start_year, got.end_year)) == window
     assert list(reading.operations[0]) == operations
+
+
+@pytest.mark.parametrize(
+    ("parser_query", "warned"), [(None, True), (_READER_QUERY, False)], ids=["client", "reader"]
+)
+def test_only_a_clients_dateless_part_warns_its_window_defaulted(parser_query, warned) -> None:
+    """A client's part posting no time warns that its window defaulted. A part a reader
+    read from a query asking for no years does not, as the raw-text door does not."""
+    reading = interpret_parts(
+        [ParsedPart(variable_text="aid")],
+        pointer_prefixes=["/input/parts/0"],
+        parser_query=parser_query,
+    )
+    codes = {warning.code for warning in reading.warnings[0]}
+    assert ("time_window_defaulted" in codes) is warned

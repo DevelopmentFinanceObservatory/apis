@@ -191,15 +191,16 @@ logger = logging.getLogger(__name__)
 
 
 def _time_for_part(
-    part: ParsedPart, *, forecasts: bool
+    part: ParsedPart, *, read: bool
 ) -> tuple[list[ExtractedDate], tuple[Operation, ...], Warning | None]:
     """Read one part's posted dates (`parsed_fields.extracted_dates`), else parse its time
-    text, warning when both are absent. Under `forecasts`, a part a reader read on the
-    parser contract, also the forecast a future year among them asks for
-    (`parsed_fields.forecast_reading`), whose target years leave the dates; a client's posted time is the window it fetches.
+    text. Under `read`, a part a reader read on the parser contract, also the forecast a
+    future year among them asks for (`parsed_fields.forecast_reading`), whose target years
+    leave the dates; a client's posted time is the window it fetches.
 
-    Unparsed text gets its parser warning. `current_year()` keeps date parsing
-    pure and testable.
+    A client's part with neither warns `time_window_defaulted`. A reader's does not, as the
+    raw-text door does not for a query that asks for no years. Unparsed text gets its
+    parser warning. `current_year()` keeps date parsing pure and testable.
     """
     year = current_year()
     if part.dates:
@@ -207,8 +208,8 @@ def _time_for_part(
     elif part.time_text:
         dates, warning = parse_time_text(part.time_text, current_year=year)
     else:
-        return [], (), time_window_defaulted_warning()
-    if not forecasts:
+        return [], (), None if read else time_window_defaulted_warning()
+    if not read:
         return dates, (), warning
     dates, forecast = forecast_reading(dates, part.operations, today_year=year)
     return dates, forecast, warning
@@ -649,7 +650,7 @@ def interpret_parts(
         if parser_query is not None
         else ()
     )
-    times = [_time_for_part(p, forecasts=parser_query is not None) for p in parts]
+    times = [_time_for_part(p, read=parser_query is not None) for p in parts]
     role_queries_and_warnings = [_role_query_for_part(p) for p in parts]
     warnings = _per_part_warnings(parts, times, role_queries_and_warnings)
     for i, part_warnings in enumerate(exclusion_warnings):
