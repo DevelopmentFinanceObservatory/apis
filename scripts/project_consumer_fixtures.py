@@ -1285,7 +1285,15 @@ def _entity_actions_match(
     partial: bool,
 ) -> bool:
     """Check selection and the website's toggle against the dataset route 4 wrote.
-    Older replays only have the v1 identity. Unknown coverage can omit actions."""
+    Older replays only have the v1 identity. Route 7 supplies years for every
+    provider and recipient, even when v1 did not. Place coverage can be unknown."""
+    if (
+        not partial
+        and role in {"provider", "recipient"}
+        and any(item.get("coverage") is None for item in page)
+    ):
+        return False
+
     from dfo_apis.stores.specs.runtime import runtime_rules
     from dfo_apis.v2.answer.edits import public_of
     from dfo_apis.v2.edits import edited_definition

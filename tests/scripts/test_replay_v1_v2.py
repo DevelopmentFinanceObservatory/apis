@@ -1955,7 +1955,8 @@ def test_the_case_reads_every_page_of_route_7_and_keeps_its_problems():
         pytest.param("none", [], {}, True, id="all-actions-missing"),
         pytest.param("edit-only", [], {}, True, id="add-missing"),
         pytest.param("add-only", [], {}, True, id="edit-missing"),
-        pytest.param("unknown", [], {}, False, id="coverage-unknown"),
+        pytest.param("unknown", [], {}, True, id="directional-coverage-and-actions-missing"),
+        pytest.param("place", [], {}, False, id="place-coverage-unknown"),
         pytest.param("no-remove", [], {}, True, id="remove-missing"),
         pytest.param("edit", ["KEN"], {}, False, id="replace"),
         pytest.param("edit", ["KEN"], {"base": "spec_other"}, True, id="other-part"),
@@ -1981,15 +1982,17 @@ def test_route_7_entity_choice_changes_only_the_named_country(action, refs, chan
     if action in {"refused", "refused-offer"}:
         country = "country/NOWHERE"
     option = {"value": {"ref": {"ref": country, "label": country}}}
-    if action != "unknown":
-        option["coverage"] = {"has_data": True}
-    menu = {"role": "destination", "options": [option]}
+    if action not in {"unknown", "place"}:
+        option["coverage"] = {"has_data": True, "window": {"start_year": 2015, "end_year": 2022}}
+    menu = {"role": "observationAbout" if action == "place" else "destination", "options": [option]}
     spec["resolved"] = {"entity_options": [menu]}
     v1 = {"parts": [{"spec": spec}]}
     edit = {"base": "spec_x", "set": {"roles": {"recipient": [country]}}}
     selection = {"recipient": [f"country/{ref}" for ref in refs]}
     toggle = {"base": "spec_x", "set": {"roles": selection}, **change}
     item = {"id": country, "label": country, "edit": edit}
+    if "coverage" in option:
+        item["coverage"] = {"from": 2015, "to": 2022}
     if action in {"edit", "add-only"}:
         item["add"] = {
             "base": "spec_x",
@@ -1997,10 +2000,12 @@ def test_route_7_entity_choice_changes_only_the_named_country(action, refs, chan
         }
     if action in {"edit", "add", "remove"}:
         item[action] = toggle
-    if action in {"none", "unknown", "add-only"}:
+    if action in {"none", "unknown", "place", "add-only"}:
         del item["edit"]
     page = {"part": 0, "role": "recipient", "status": 200, "items": [item], "partial": False}
 
+    if action == "place":
+        page["role"] = "place"
     if action in {"refused", "refused-offer"}:
         from scripts.replay_v1_v2 import _refused_members
 
