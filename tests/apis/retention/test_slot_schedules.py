@@ -3,8 +3,7 @@ door's kept write and settle) over a stepped dataset store, against the dataset 
 Presentation's database, beside a settle, a takedown of B and a publication of C.
 
 The named schedules park a switch before its final fence while a takedown or a publication
-runs (finding 7 of the fourth external review), and replace a share whose slot serves a
-withdrawn frame (finding 6). The generated family runs, for each slot state and ordered pair
+runs, and replace a share whose slot serves a withdrawn frame. The generated family runs, for each slot state and ordered pair
 (A, B) with A an operation that takes the slot's lock, A parked before each transaction it
 opens with B run to completion there, and both orders one after the other. A is never parked
 under the slot's lock before a B that takes it. Every schedule reads invariant 10
@@ -217,7 +216,7 @@ def test_slot_schedule(world: World, b: str, expected: Switch):
 def test_a_replace_whose_served_frame_is_withdrawn_moves_the_slot_to_its_cards_frame(
     world: World, paused: bool
 ):
-    """Finding 6: the slot serves B, B is withdrawn (before the replace, or between its keep of
+    """The slot serves B, B is withdrawn (before the replace, or between its keep of
     B and its write), and the replace keeps the card's frame O. The write puts the check on O,
     the history shows O, and the settle leaves the slot's one hold on O."""
     holder = _on_b(world)
@@ -280,7 +279,7 @@ def after_the_replace_write(env: SlotEnv, steps: list[Step]) -> bool:
 
 
 def test_replace_with_a_new_card_whose_frame_is_taken_down_before_its_settle(world: World):
-    """Finding M1: the slot holds A; a replace puts a new card on O there and commits, and O
+    """The slot holds A; a replace puts a new card on O there and commits, and O
     is taken down before the replace's settle. The settle's keep of O is refused, and it still
     ends the slot's hold on A: the slot holds O alone, the frame its card names."""
     holder = _on_a_head_b(world)
@@ -300,7 +299,7 @@ def test_replace_with_a_new_card_whose_frame_is_taken_down_before_its_settle(wor
 
 
 def test_a_switch_whose_draw_fails_writes_no_check_on_a_withdrawn_frame(world: World):
-    """Finding M2: the slot serves A, A is taken down, and a switch to B whose draw fails
+    """The slot serves A, A is taken down, and a switch to B whose draw fails
     writes no stale check on A: the slot keeps the check it had, from before the takedown."""
     holder = _on_a_head_b(world)
     before = world.check(holder)

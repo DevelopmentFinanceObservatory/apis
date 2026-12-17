@@ -1,5 +1,6 @@
 """The named regression schedules of the retention design, each by a stable id, over the
-dataset-side operations. Finding 7 is in `test_slot_schedules`.
+dataset-side operations. The schedules of a slot switch and a share replace are in
+`test_slot_schedules`.
 
 The schedules from `s1` to `s7` cover a pin migration that stages its files in the working
 bucket, stores the version unkept with its map row (`keeping.store_in_place`), then keeps it

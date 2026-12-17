@@ -53,7 +53,8 @@ def _pairs() -> list:
     return params
 
 
-# The default run: the one-preemption family over the states the review's findings live in.
+# The default run: the one-preemption family over a version with a derived version, a v1 pin
+# mapped to an expired version, and a cited kept version past its expiry.
 # `DFO_RETENTION_EXHAUSTIVE=1` runs both families over every state, about 12 minutes at -n 4.
 _DEFAULT = {
     ("preempt", "derived"),
