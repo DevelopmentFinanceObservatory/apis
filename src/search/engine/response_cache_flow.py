@@ -963,8 +963,8 @@ class CacheScope:
     ) -> AsyncGenerator[Event]:
         """The events a cache hit sends for the `response` a lookup returned.
 
-        With `route_frame`, a response whose route offers Studio with a probability is
-        preceded by the `route` event a fresh run sends before it. Layer 1 sets `route_frame`. Layer 2 runs after
+        With `route_frame`, a response whose route offers Studio is preceded by the `route`
+        event a fresh run sends before it. Layer 1 sets `route_frame`. Layer 2 runs after
         the live route decision and reuses any route event already sent.
 
         The `response` and `done` events are fresh (trace id, timing, usage). A bundle hit
@@ -979,13 +979,7 @@ class CacheScope:
         layer stores a timed-out or degraded answer (`is_storable`).
         """
         route = response.route
-        # A reader's route carries no probability and a fresh run sends no frame for it.
-        if (
-            route_frame
-            and route is not None
-            and route.mode == "offer"
-            and route.probability is not None
-        ):
+        if route_frame and route is not None and route.mode == "offer":
             yield RouteEvent.of(route, trace_id=response.diagnostics.trace_id)
         yield ResponseEvent(response=response)
         if self._replay is not None:

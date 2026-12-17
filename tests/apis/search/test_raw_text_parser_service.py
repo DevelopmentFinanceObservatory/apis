@@ -6,6 +6,7 @@ is never called."""
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 
 import httpx
@@ -23,6 +24,7 @@ from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMin
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry import raw_text
+from search.engine.events import serialize_sse
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader
 from tests.fixtures import FakeGraph, FakeLLM
@@ -553,9 +555,11 @@ def test_a_reading_past_the_caps_degrades_with_a_warning(monkeypatch, caplog, pa
     assert code in {warning.code for warning in response.diagnostics.warnings}
 
 
-def test_a_layer1_hit_on_a_reader_route_streams_as_the_fresh_answer(monkeypatch) -> None:
-    """A reader's Studio offer states no probability, so neither a fresh answer nor a
-    layer-1 hit on it sends a `route` frame; both responses carry the offer."""
+def test_a_reader_route_streams_its_frame_fresh_and_on_a_layer1_hit(monkeypatch) -> None:
+    """A reader's Studio offer sends the `route` frame after the extract step and before
+    `interpretation` on a fresh run, and before `response` on a layer-1 hit, each with its
+    own request's trace id. The reader states no probability, so the frame and the response
+    carry none, and the wire frame omits the field."""
     _serve(monkeypatch, _ok(_target(analysis="needed")), _ok(_target(analysis="needed")))
     cache = ResponseCache()
 
@@ -574,10 +578,25 @@ def test_a_layer1_hit_on_a_reader_route_streams_as_the_fresh_answer(monkeypatch)
         return [event async for event in events]
 
     records = [ResolveRecord(), ResolveRecord()]
-    runs = [asyncio.run(run(record)) for record in records]
+    fresh, hit = [asyncio.run(run(record)) for record in records]
     assert [record.cache for record in records] == ["miss", "hit layer1"]
-    for events in runs:
-        assert "route" not in [event.kind for event in events]
+    kinds = [event.kind for event in fresh]
+    at = kinds.index("route")
+    assert (fresh[at - 1].kind, fresh[at - 1].step) == ("step", "extract")
+    assert kinds[at + 1] == "interpretation"
+    assert [event.kind for event in hit][:2] == ["route", "response"]
+    for events in (fresh, hit):
+        (frame,) = [event for event in events if event.kind == "route"]
         (response,) = [event.response for event in events if event.kind == "response"]
         assert response.route is not None
         assert (response.route.mode, response.route.probability) == ("offer", None)
+        assert (frame.mode, frame.probability) == ("offer", None)
+        assert frame.trace_id == response.diagnostics.trace_id
+        payload = json.loads(serialize_sse(frame).split("data: ", 1)[1])
+        assert payload == {
+            "kind": "route",
+            "target": "studio",
+            "mode": "offer",
+            "trace_id": frame.trace_id,
+        }
+    assert fresh[at].trace_id != hit[0].trace_id

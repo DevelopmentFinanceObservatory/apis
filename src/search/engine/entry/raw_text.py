@@ -196,6 +196,7 @@ from search.engine.events import (
     Event,
     LateDepartures,
     ResponseEvent,
+    RouteEvent,
     StepEvent,
 )
 from search.engine.fanout import (
@@ -2398,7 +2399,8 @@ async def handle(
 
     The parser service reads the query, or the Gemini fallback on the parser's contract when
     it cannot (`parser_read.read_query`), and the parsed door answers the request the
-    reading maps to (`parsed.handle`), its route read from the reading's analysis. A
+    reading maps to (`parsed.handle`), its route read from the reading's analysis. A route
+    that offers Studio streams its `route` event right after the extract step. A
     fallback reading the parsed door refuses answers as a query naming no measure. The
     reader is noted in `reader_note`, for the request's log line, and in `scope`, which
     stores layer 1 only under the reader it was looked up for (`CacheScope.note_reader`).
@@ -2425,6 +2427,9 @@ async def handle(
     if scope is not None:
         await scope.note_reader(read.by.reader)
     yield StepEvent(variable_index=None, step="extract", ran=True, ms=read.by.ms)
+    route = parsed.studio_route(read.request) if read.request is not None else None
+    if route is not None and route.mode == "offer":
+        yield RouteEvent.of(route, trace_id=get_trace_id())
     if read.request is None:
         async with aclosing(
             _no_variables_response(
