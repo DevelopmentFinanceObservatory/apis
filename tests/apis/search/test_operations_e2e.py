@@ -868,6 +868,27 @@ def test_a_cue_away_from_its_place_leaves_its_qualifier_unapplied_with_a_departu
     assert _measures_not_applied(part) == ["fragile states"]
 
 
+def test_a_requested_edition_posted_as_a_qualifier_is_disclosed_as_not_applied():
+    """A release the query asks for ("from the April 2025 World Economic Outlook") goes
+    verbatim into the part's qualifiers, never its dates. The bind applies no release, so
+    the answer reports the phrase as not applied, as the raw-text door does for an edition
+    its source read marks (`source_scan.source_phrases`)."""
+    phrase = "from the April 2025 World Economic Outlook"
+    part = ParsedPart(
+        variable_text=QUERY, entities=[ParsedEntity(text="Kenya")], qualifiers=[phrase]
+    )
+    response = offline_resolve(
+        ResolveRequest(input=ParsedInput(parts=[part])),
+        graph=e2e_graph_for(QUERY),
+        llm=ScriptedLLM(extraction()),
+        sdmx=EMPTY_SDMX,
+    )
+
+    (answered,) = response.parts
+    assert answered.status == "definite"
+    assert _measures_not_applied(answered) == [phrase]
+
+
 # ---------------------------------------------------------------------------
 # entity_ambiguous: options and the ambiguous wording's slot token
 # ---------------------------------------------------------------------------
