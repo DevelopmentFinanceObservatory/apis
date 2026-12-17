@@ -14,6 +14,7 @@ from dfo_apis.search.reading.words.role_text import (
     every_member_breakdown_axis,
     parsed_directions_contradicted,
     span_starts,
+    written_role_word,
 )
 from dfo_data_tools.platform.vocabulary.declared_roles import KNOWN_ROLE_NAMES
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role, role_axis_for_text
@@ -295,3 +296,24 @@ class TestDebtParties:
             entities=[ParsedEntity(text="China", role_text=role_text)],
         )
         assert parsed_directions_contradicted(part) is contradicted
+
+
+@pytest.mark.parametrize(
+    ("query", "span", "axis", "word"),
+    [
+        (
+            "ODA commitments from the Asian Development Bank to Kenya",
+            "Asian Development Bank",
+            "origin",
+            "from",
+        ),
+        ("ODA commitments from the Asian Development Bank to Kenya", "Kenya", "destination", "to"),
+        ("aid from Kenya", "Kenya", "destination", None),
+        ("Ghana debt service", "Ghana", "destination", None),
+    ],
+    ids=["past-an-article", "to", "other-side", "no-role-word"],
+)
+def test_the_written_role_word_is_the_one_naming_the_place_side(query, span, axis, word):
+    """The word before a place, past an article, is its written role word only when it
+    names the place's own side."""
+    assert written_role_word(query, span=span, axis=axis) == word

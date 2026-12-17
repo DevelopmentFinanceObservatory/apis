@@ -70,6 +70,7 @@ from dfo_apis.search.reading.words.role_text import (
     parsed_role_query,
     party_for_text,
     states_direction,
+    written_role_word,
 )
 from dfo_apis.search.reading.words.time_bind import parse_time_text, time_window_defaulted_warning
 from dfo_apis.search.reading.words.word_runs import writes_words
@@ -703,7 +704,12 @@ def interpret_parts(
         source_codes=source_codes,
         warnings=warnings,
         restatements=[
-            _part_restatement(_with_read_forecast(p, forecast), variable_text=v)
+            _part_restatement(
+                _with_written_roles(_with_read_forecast(p, forecast), query=parser_query)
+                if parser_query is not None
+                else _with_read_forecast(p, forecast),
+                variable_text=v,
+            )
             for p, v, (_, forecast, _) in zip(posted, variable_texts, times, strict=True)
         ],
         exclusions=exclusions.per_part,
@@ -757,6 +763,22 @@ def _unread_sources(
     return tuple(
         words for words in unread if not any(writes_words(phrase, words) for phrase in phrases)
     )
+
+
+def _with_written_roles(part: ParsedPart, *, query: str) -> ParsedPart:
+    """`part`, read from `query`, with each directed entity's role text as the query
+    writes it (`role_text.written_role_word`): "from" or "to" before the place, else none.
+    A reader's role names (origin, destination) are not the query's words, so the
+    restatement does not echo them."""
+    if not part.entities:
+        return part
+    entities = []
+    for entity in part.entities:
+        if (axis := role_axis_for_text(entity.role_text)) is not None:
+            word = written_role_word(query, span=entity.text, axis=axis)
+            entity = entity.model_copy(update={"role_text": word})
+        entities.append(entity)
+    return part.model_copy(update={"entities": entities})
 
 
 def _with_read_forecast(part: ParsedPart, forecast: tuple[Operation, ...]) -> ParsedPart:
