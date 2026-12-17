@@ -212,6 +212,8 @@ def log_request_received(*, trace_id: str, method: str, path: str, in_flight: in
 
 VERIFIED_VISITOR_LOG_FIELDS = "verified_visitor_log_fields"
 """Request state set by the visitor verifier after authenticating the token."""
+SERVICE_ACCOUNT_LOG_FIELDS = "service_account_log_fields"
+"""Request state set by the verified service-account rollout."""
 
 
 def log_request(
@@ -221,6 +223,7 @@ def log_request(
     status: int | None,
     headers: Mapping[str, str],
     verified_visitor: Mapping[str, str] | None = None,
+    service_account: Mapping[str, object] | None = None,
 ) -> None:
     """Log one line for a finished request with the caller's claimed identity and the
     SDK client its `X-DFO-Client` header names.
@@ -242,6 +245,7 @@ def log_request(
                 "caller_aud": caller.aud,
                 **client_fields_from_headers(headers),
                 **(verified_visitor or {}),
+                **(service_account or {}),
             }
         },
     )

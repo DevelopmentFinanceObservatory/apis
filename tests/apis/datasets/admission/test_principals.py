@@ -4,18 +4,27 @@ configured secret in constant time, and refuses a wrong, repeated, or missing he
 from __future__ import annotations
 
 import hmac
+import logging
 
 import pytest
-from fastapi import Request
+from fastapi import APIRouter, Request
+from fastapi.testclient import TestClient
 
 import dfo_apis.datasets.admission.principals as principals_module
 from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
+from dfo_apis.datasets.admission.oidc import LiveOidcVerifier, OidcRejected
 from dfo_apis.datasets.admission.principals import (
+    SERVICE_TOKEN_HEADER,
     Grant,
+    ObserveServiceAccount,
     Principals,
     PublishNotPermitted,
     RefreshNotPermitted,
 )
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.web.app import Surface, create_app
+from dfo_data_tools.platform.wire.caller import SERVICE_ACCOUNT_LOG_FIELDS
 
 _HEADER = "x-dfo-principal"
 _PRINCIPAL = "presentation-mcp"
@@ -100,3 +109,151 @@ def test_parse_compares_every_configured_secret_in_constant_time(
     assert sorted(compared) == sorted(
         (_PRINCIPAL.encode(), secret.encode()) for secret, _grant in _PRINCIPALS.secrets
     )
+
+
+_ACCOUNT = "test@project.iam.gserviceaccount.com"
+_AUDIENCE = "https://api.step6.test"
+_TOKEN = "encoded.service.token"
+
+
+def _with_service_token(*tokens: str, secret: str | None = _PRINCIPAL) -> Request:
+    headers = [(_HEADER.encode(), secret.encode())] if secret is not None else []
+    headers.extend((SERVICE_TOKEN_HEADER.encode(), token.encode()) for token in tokens)
+    return Request({"type": "http", "headers": headers})
+
+
+def _settings(**changes) -> DatasetsBuildSettings:
+    return DatasetsBuildSettings(
+        **{
+            "principal_source": "account",
+            "service_token_audience": _AUDIENCE,
+            "principal_accounts": {"refresh": [_ACCOUNT], "pin": [_ACCOUNT]},
+            "first_party_principal": _PRINCIPAL,
+            "live_refresh_principal": _PRINCIPAL,
+            **changes,
+        }
+    )
+
+
+@pytest.fixture
+def verify_accounts(monkeypatch):
+    checks = []
+
+    def verified_email(self, token: str, *, audience: str) -> str:
+        checks.append((token, audience))
+        if token == _TOKEN and audience == _AUDIENCE:
+            return _ACCOUNT
+        if token == "other.service.token":
+            return "different@project.iam.gserviceaccount.com"
+        if token == "human.service.token":
+            return "employee@project.example"
+        raise OidcRejected(reason="invalid token")
+
+    monkeypatch.setattr(LiveOidcVerifier, "verified_email", verified_email)
+    return checks
+
+
+def test_a_resolver_with_defaults_does_not_verify_or_add_shadow_fields(verify_accounts):
+    request = _with_service_token(_TOKEN)
+    principal = _PRINCIPALS.parse(request)
+    assert principal.grants == {Grant.publish, Grant.refresh}
+    assert not hasattr(request.state, SERVICE_ACCOUNT_LOG_FIELDS)
+    assert verify_accounts == []
+
+
+@pytest.mark.parametrize(
+    ("tokens", "service_account"),
+    [
+        ((_TOKEN,), _ACCOUNT),
+        ((), "absent"),
+        (("bad.token.value",), "invalid"),
+        ((_TOKEN, _TOKEN), "invalid"),
+        (("human.service.token",), "invalid"),
+    ],
+)
+def test_shadow_mode_observes_accounts_and_keeps_secret_grants(
+    verify_accounts, tokens, service_account
+):
+    request = _with_service_token(*tokens)
+    principals = Principals.resolve(settings=_settings(principal_source="secret"))
+    principal = principals.require(Grant.publish)(request)
+    assert principal.grants == {Grant.publish, Grant.refresh}
+    assert principal.label.startswith("secret-sha256:")
+    assert getattr(request.state, SERVICE_ACCOUNT_LOG_FIELDS) == {
+        "service_account": service_account,
+        "principal_grants": ["publish", "refresh"],
+        "principal_source": "secret",
+    }
+
+
+def test_account_mode_uses_only_the_verified_account_specific_grants(verify_accounts):
+    principals = Principals.resolve(settings=_settings())
+    request = _with_service_token(_TOKEN)
+    principal = principals.require(Grant.refresh)(request)
+    assert principal.grants == {Grant.refresh, Grant.pin}
+    assert principal.label == f"account:{_ACCOUNT}"
+    assert _TOKEN not in repr(principal)
+    with pytest.raises(PublishNotPermitted):
+        principals.require(Grant.publish)(request)
+    assert verify_accounts == [(_TOKEN, _AUDIENCE)]
+
+
+@pytest.mark.parametrize(
+    "tokens",
+    [
+        (),
+        (_TOKEN, _TOKEN),
+        ("other.service.token",),
+        ("bad.token.value",),
+        ("human.service.token",),
+        ("Bearer " + _TOKEN,),
+    ],
+)
+def test_account_mode_cannot_fall_back_to_a_valid_secret(verify_accounts, tokens):
+    request = _with_service_token(*tokens)
+    principals = Principals.resolve(settings=_settings())
+    assert not principals.parse(request).grants
+    with pytest.raises(RefreshNotPermitted):
+        principals.require(Grant.refresh)(request)
+
+
+def test_presentation_refresh_uses_the_same_credential_source(verify_accounts):
+    refresh = LiveRefreshPrincipal.resolve(settings=_settings())
+    principal = refresh.admit(_with_service_token(_TOKEN, secret=None))
+    assert principal.grants == {Grant.refresh}
+    assert principal.label == f"account:{_ACCOUNT}"
+    with pytest.raises(RefreshNotPermitted):
+        refresh.admit(_with_service_token())
+
+
+def test_the_served_request_line_carries_verified_account_and_grants(verify_accounts, caplog):
+    principals = Principals.resolve(settings=_settings(principal_source="secret"))
+    router = APIRouter()
+
+    @router.get("/api/test/ok")
+    def get_test() -> dict[str, bool]:
+        return {"ok": True}
+
+    app = create_app(
+        [
+            Surface(
+                name="test",
+                prefix="/api/test",
+                router=router,
+                capability_version="v-test",
+                codes={},
+            )
+        ]
+    )
+    app.add_middleware(ObserveServiceAccount, principals=principals)
+    with caplog.at_level(logging.INFO):
+        response = TestClient(app).get(
+            "/api/test/ok", headers={SERVICE_TOKEN_HEADER: _TOKEN, _HEADER: _PRINCIPAL}
+        )
+    assert response.status_code == 200
+    record = next(record for record in caplog.records if record.getMessage() == "request")
+    log = getattr(record, JSON_FIELDS_ATTR)
+    assert log["service_account"] == _ACCOUNT
+    assert log["principal_grants"] == ["publish", "refresh"]
+    assert _TOKEN not in str(log)
+    assert _PRINCIPAL not in str(log)

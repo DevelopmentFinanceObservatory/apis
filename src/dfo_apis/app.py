@@ -184,7 +184,10 @@ def _graph_factory(shared: _Shared) -> Surface:
 
 
 def build_presentation_surface(
-    rate_cache: RateTableCache, *, datasets: DatasetsLink | None = None
+    rate_cache: RateTableCache,
+    *,
+    datasets: DatasetsLink | None = None,
+    settings: DatasetsBuildSettings | None = None,
 ) -> Surface:
     """Build the Presentation surface `create_app` mounts under `DFO_PRESENTATION_SURFACE`,
     with its render routes admitting the Datasets live-refresh principal and its share import
@@ -204,7 +207,7 @@ def build_presentation_surface(
 
     # The render routes admit the principal the Datasets frame refresh admits, read from the
     # same settings, whether or not the Datasets surface is mounted.
-    settings = DatasetsBuildSettings.from_env()
+    settings = settings or DatasetsBuildSettings.from_env()
     return presentation_surface(
         live_refresh=LiveRefreshPrincipal.resolve(settings=settings),
         principals=Principals.resolve(settings=settings),
@@ -223,7 +226,9 @@ def build_presentation_surface(
 
 
 def _presentation_factory(shared: _Shared) -> Surface:
-    return build_presentation_surface(shared.rate_cache, datasets=shared.datasets)
+    return build_presentation_surface(
+        shared.rate_cache, datasets=shared.datasets, settings=shared.datasets_settings
+    )
 
 
 def _skills_factory(shared: _Shared) -> Surface:
@@ -403,10 +408,11 @@ def create_app() -> FastAPI:
             from dfo_apis.graph.reads.deps import GraphDepsCell
 
             graph_deps = GraphDepsCell()
-        if flags.datasets_surface:
+        if flags.datasets_surface or flags.presentation_surface or flags.v2_mount_search:
             from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 
             settings = DatasetsBuildSettings.from_env()
+        if flags.datasets_surface:
             link = datasets_link()
         v2: FastAPI | None = None
         v2_reads: tuple[str, ...] = ()
@@ -444,6 +450,12 @@ def create_app() -> FastAPI:
             title="DFO APIs",
             version="1.0",
         )
+        if settings is not None and settings.service_token_audience:
+            from dfo_apis.datasets.admission.principals import ObserveServiceAccount, Principals
+
+            app.add_middleware(
+                ObserveServiceAccount, principals=Principals.resolve(settings=settings)
+            )
         if v2 is not None:
             from dfo_apis.v2.mount import mount_v2
 

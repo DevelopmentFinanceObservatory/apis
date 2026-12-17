@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import timedelta
+from enum import StrEnum
 from pathlib import Path
 from typing import Self
 
@@ -298,6 +299,23 @@ class Frame1DecodeSettings(BaseSettings):
             raise DatasetsConfigError(
                 env_validation_error_message(exc, env_prefix="DATASETS_", settings=cls)
             ) from exc
+
+
+class Grant(StrEnum):
+    """The Datasets permissions that a first-party credential can grant."""
+
+    publish = "publish"
+    pin = "pin"
+    refresh = "refresh"
+    share_import = "share_import"
+    verify = "verify"
+
+
+class PrincipalSource(StrEnum):
+    """Which first-party credential grants access."""
+
+    SECRET = "secret"
+    ACCOUNT = "account"
 
 
 class DatasetsBuildSettings(Frame1DecodeSettings):
@@ -592,6 +610,12 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # Proxy header naming the authenticated caller. This API enforces pin permission.
     principal_header: str = Field(default="x-dfo-principal")
 
+    # Roll out an audience in secret mode first to compare authenticated service accounts
+    # with existing grants before switching the decision to account mode.
+    principal_source: PrincipalSource = PrincipalSource.SECRET
+    principal_accounts: dict[Grant, frozenset[str]] = Field(default_factory=dict)
+    service_token_audience: str = ""
+
     # Sole publish principal. Empty denies all. Pin uses a separate principal because pinning is
     # irreversible on this surface.
     first_party_principal: str = Field(default="")
@@ -676,9 +700,19 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     def _check_verify_leaves_capacity(self) -> DatasetsBuildSettings:
         """Require two analysis threads when `verify` is granted, since a verification leaves
         one free and could never run with one."""
-        if self.verify_principal and self.analysis_max_concurrency < 2:
+        verification_enabled = (
+            bool(self.verify_principal)
+            if self.principal_source is PrincipalSource.SECRET
+            else bool(self.service_token_audience and self.principal_accounts.get(Grant.verify))
+        )
+        if verification_enabled and self.analysis_max_concurrency < 2:
+            source = (
+                "VERIFY_PRINCIPAL"
+                if self.principal_source is PrincipalSource.SECRET
+                else "the verify service-account grant"
+            )
             raise ValueError(
-                "DATASETS_ANALYSIS_MAX_CONCURRENCY must be >= 2 when VERIFY_PRINCIPAL is set, "
+                f"DATASETS_ANALYSIS_MAX_CONCURRENCY must be >= 2 when {source} is set, "
                 f"since a verification leaves one free, got {self.analysis_max_concurrency}"
             )
         return self

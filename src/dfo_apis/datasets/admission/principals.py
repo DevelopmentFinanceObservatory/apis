@@ -1,6 +1,6 @@
-"""Admit callers by the principal they name.
+"""Admit callers by a shared principal secret or an allowlisted Google service account.
 
-Callers name themselves in one header, `DATASETS_PRINCIPAL_HEADER` (default `x-dfo-principal`),
+In secret mode, callers name themselves in one header, `DATASETS_PRINCIPAL_HEADER` (default `x-dfo-principal`),
 whose value is a shared secret the calling service sets itself. Nothing in this service or in
 front of it sets, replaces, or removes the header, so knowing a secret is what admits a caller.
 Each configured secret has one grant:
@@ -23,7 +23,7 @@ A secret configured under two names has both grants, and an empty secret has non
 configured secret in constant time, so a response time reveals neither which secret matched nor
 a prefix of one. A missing or repeated header names nobody. `Principals.require` returns the
 check a route runs before FastAPI reads its body, refusing a principal that lacks the grant with
-the grant's 403 refusal.
+the grant's 403 refusal. In account mode, only the verified workload ID token grants access.
 """
 
 from __future__ import annotations
@@ -31,26 +31,30 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
-from collections.abc import Callable, Coroutine
+import re
+from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass, field
-from enum import StrEnum
 from typing import Any, Self
 
 from fastapi import Request, Response
 from fastapi.routing import APIRoute
+from starlette.concurrency import run_in_threadpool
+from starlette.types import ASGIApp, Receive, Scope, Send
 
-from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.admission.oidc import LiveOidcVerifier, OidcRejected
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, Grant, PrincipalSource
+from dfo_data_tools.platform.wire.caller import SERVICE_ACCOUNT_LOG_FIELDS
 from dfo_data_tools.platform.wire.problem import Refusal
 
 logger = logging.getLogger(__name__)
 
 
-class Grant(StrEnum):
-    publish = "publish"
-    pin = "pin"
-    refresh = "refresh"
-    share_import = "share_import"
-    verify = "verify"
+SERVICE_TOKEN_HEADER = "x-dfo-service-token"
+_COMPACT_JWT = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2}")
+_SERVICE_ACCOUNT_EMAIL = re.compile(r"[a-z0-9._-]+@[a-z0-9.-]+\.gserviceaccount\.com")
+ACCOUNT_LABEL_PATTERN = f"account:{_SERVICE_ACCOUNT_EMAIL.pattern}"
+_MAX_SERVICE_TOKEN = 16_384
+_VERIFIER = LiveOidcVerifier()
 
 
 class PublishNotPermitted(Refusal):
@@ -95,16 +99,20 @@ class VerifyNotPermitted(Refusal):
 @dataclass(frozen=True)
 class Principal:
     """The caller that one request names. `presented` is the header's value, the first of several
-    when it repeats, and `None` when it is absent; it stays out of the repr, since it may be a
-    secret. `grants` is empty unless exactly one value matched a configured secret."""
+    when it repeats, and `None` when it is absent. In account mode a marker records credential
+    presence, and `service_account` names the verified identity. `presented` stays out of repr.
+    """
 
     presented: str | None = field(repr=False)
     grants: frozenset[Grant]
+    service_account: str | None = None
+    source: PrincipalSource = PrincipalSource.SECRET
 
     @property
     def label(self) -> str | None:
-        """A stable name for the presented value that does not disclose it, for logs and stored
-        rows. It is the first 16 hex digits of its SHA-256. `None` when no value was presented."""
+        """A stable service-account name or secret digest for logs and stored rows."""
+        if self.source is PrincipalSource.ACCOUNT:
+            return f"account:{self.service_account}" if self.service_account else None
         if self.presented is None:
             return None
         return f"secret-sha256:{hashlib.sha256(self.presented.encode()).hexdigest()[:16]}"
@@ -129,10 +137,14 @@ class Principal:
 
 @dataclass(frozen=True)
 class Principals:
-    """The principal header and the grant each configured secret grants."""
+    """Resolve first-party grants from the configured credential source."""
 
     header: str
-    secrets: tuple[tuple[str, Grant], ...]
+    secrets: tuple[tuple[str, Grant], ...] = field(repr=False)
+    source: PrincipalSource = PrincipalSource.SECRET
+    accounts: Mapping[Grant, frozenset[str]] = field(default_factory=dict)
+    audience: str = ""
+    verifier: LiveOidcVerifier = field(default=_VERIFIER, repr=False)
 
     @classmethod
     def resolve(
@@ -163,10 +175,67 @@ class Principals:
             secrets=tuple(
                 (secret, grant) for grant, secrets in by_grant.items() for secret in sorted(secrets)
             ),
+            source=settings.principal_source,
+            accounts=settings.principal_accounts,
+            audience=settings.service_token_audience,
         )
 
     def parse(self, request: Request) -> Principal:
-        """Read the principal `request` names from its headers alone."""
+        """Resolve the authoritative grant and record its service account during rollout."""
+        if self.source is PrincipalSource.SECRET and not self.audience:
+            return self._secret(request)
+
+        identity = self._service_account(request)
+        if self.source is PrincipalSource.SECRET:
+            principal = self._secret(request)
+        else:
+            principal = Principal(
+                presented=SERVICE_TOKEN_HEADER if identity.present else None,
+                grants=frozenset(
+                    grant for grant, emails in self.accounts.items() if identity.email in emails
+                ),
+                service_account=identity.email,
+                source=PrincipalSource.ACCOUNT,
+            )
+        if self.audience:
+            setattr(
+                request.state,
+                SERVICE_ACCOUNT_LOG_FIELDS,
+                {
+                    "service_account": identity.email
+                    or ("invalid" if identity.present else "absent"),
+                    "principal_grants": sorted(principal.grants),
+                    "principal_source": self.source.value,
+                },
+            )
+        return principal
+
+    def _service_account(self, request: Request) -> _ServiceAccount:
+        cached: dict[str, _ServiceAccount] | None = getattr(request.state, "service_accounts", None)
+        if cached is None:
+            cached = request.state.service_accounts = {}
+        if self.audience not in cached:
+            cached[self.audience] = self._verify_service_account(request)
+        return cached[self.audience]
+
+    def _verify_service_account(self, request: Request) -> _ServiceAccount:
+        values = request.headers.getlist(SERVICE_TOKEN_HEADER)
+        if not values:
+            return _ServiceAccount(present=False)
+        if not self.audience or len(values) != 1:
+            return _ServiceAccount(present=True)
+        value = values[0]
+        if len(value) > _MAX_SERVICE_TOKEN or not _COMPACT_JWT.fullmatch(value):
+            return _ServiceAccount(present=True)
+        try:
+            email = self.verifier.verified_email(value, audience=self.audience)
+        except OidcRejected:
+            return _ServiceAccount(present=True)
+        if not _SERVICE_ACCOUNT_EMAIL.fullmatch(email):
+            return _ServiceAccount(present=True)
+        return _ServiceAccount(present=True, email=email)
+
+    def _secret(self, request: Request) -> Principal:
         presented = request.headers.getlist(self.header)
         if len(presented) != 1:
             if presented:
@@ -204,6 +273,29 @@ class Principals:
         return check
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _ServiceAccount:
+    present: bool
+    email: str | None = None
+
+
+class ObserveServiceAccount:
+    """Verify service credentials off the event loop before a route reads its grants."""
+
+    def __init__(self, app: ASGIApp, *, principals: Principals) -> None:
+        self.app = app
+        self.principals = principals
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            request = Request(scope)
+            if SERVICE_TOKEN_HEADER in request.headers:
+                await run_in_threadpool(self.principals.parse, request)
+            else:
+                self.principals.parse(request)
+        await self.app(scope, receive, send)
+
+
 def granted_route_class(check: Callable[[Request], Principal]) -> type[APIRoute]:
     """A route class that runs `check` before FastAPI validates the path or reads a body, and
     leaves the admitted caller in `request.state.principal`. Build a door's `APIRouter` with it
@@ -223,7 +315,10 @@ def granted_route_class(check: Callable[[Request], Principal]) -> type[APIRoute]
 
 
 __all__ = [
+    "ACCOUNT_LABEL_PATTERN",
+    "SERVICE_TOKEN_HEADER",
     "Grant",
+    "ObserveServiceAccount",
     "Principal",
     "Principals",
     "PublishNotPermitted",
