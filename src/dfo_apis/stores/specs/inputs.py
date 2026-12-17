@@ -60,3 +60,16 @@ def resolved_inputs(
                 fixed[key] = _fixed(tx, *key)
             resolved[name] = fixed[key]
     return resolved
+
+
+def recorded_inputs(tx: Transaction, version_id: str) -> dict[str, tuple[str, str]]:
+    """Each recorded input's owner and version, omitting any missing version rows."""
+    rows = tx.fetch_all(
+        "SELECT i.key AS name, child.dataset_id, child.id FROM datasets.v2_version parent "
+        "CROSS JOIN LATERAL jsonb_each_text(parent.inputs) i "
+        "JOIN datasets.v2_version child ON child.id = i.value WHERE parent.id = %s",
+        (version_id,),
+    )
+    return {
+        cast(str, row["name"]): (cast(str, row["dataset_id"]), cast(str, row["id"])) for row in rows
+    }

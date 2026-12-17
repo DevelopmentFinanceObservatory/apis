@@ -827,6 +827,7 @@ def _fixed_version(
     rebuilt = _input_build(
         dataset_id,
         mode=f"{REBUILD_MODE_PREFIX}{version_id}",
+        recorded=row,
         job=job,
         job_store=job_store,
         deps=deps,
@@ -862,6 +863,7 @@ def _input_build(
     job_store: JobStore,
     deps: DefinitionDeps,
     services: BuildServices,
+    recorded: v2_versions.Version | None = None,
 ) -> str:
     """The `cv_` the build of `dataset_id` in `mode` returns. A job this call inserts runs here,
     in the derived job's slot.
@@ -876,7 +878,9 @@ def _input_build(
         dataset=dataset_id,
         mode=mode,
         build_rule=job.build_rule,
-        estimate=tree_estimate(dataset_id, deps=deps, store=services.store).estimate,
+        estimate=tree_estimate(
+            dataset_id, deps=deps, store=services.store, recorded=recorded
+        ).estimate,
         inline=True,
         priority=job.priority,
         caller=job.caller,
@@ -975,7 +979,7 @@ def _inputs_estimate(
             else:
                 rows += stored_rows
             continue
-        rebuild = tree_estimate(row.dataset_id, deps=deps, store=store)
+        rebuild = tree_estimate(row.dataset_id, deps=deps, store=store, recorded=row)
         rows += max(stored_rows or 0, rebuild.estimate.rows)
         requests += rebuild.estimate.requests
         uncounted |= rebuild.uncounted

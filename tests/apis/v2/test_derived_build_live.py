@@ -274,6 +274,33 @@ def test_rebuild_uses_the_recorded_owner_for_input_lines(rig, monkeypatch, neste
     assert rebuilt.json()["id"] == recorded
 
 
+def test_a_restored_compare_reads_its_fixed_derives_recorded_lines(rig, monkeypatch):
+    from tests.apis.v2 import test_versions_live
+
+    monkeypatch.setitem(
+        test_versions_live._V2_DEFINITION, "roles", {"recipient": ["country/KEN", "country/UGA"]}
+    )
+    original, target, definition = _imported(rig)
+    _store_definition(rig.store, target, definition)
+    assert _build(rig, original).status_code == 201
+    step = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": "sum"}
+    inner = _derived(rig, {"inputs": {"a": original, "b": original}, "steps": [step]})
+    assert _build(rig, inner).status_code == 201
+    outer = _fixed_derive(rig, (inner, _latest(rig, inner)), (original, _latest(rig, original)))
+    saved = rig.client.get(f"/v2/datasets/{outer}").json()["definition"]
+    assert _build(rig, target).status_code == 201
+    with rig.store.transaction() as tx:
+        assert v2_versions.insert_id_mapping(
+            tx,
+            v2_versions.IdMapping(old_id=original, new_id=target, kind="spec_v1", support="single"),
+        )
+
+    restored = rig.client.post("/v2/datasets", json={"id": outer, "definition": saved})
+
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["definition"] == saved
+
+
 def test_a_rebuild_keeps_the_lines_left_out_its_version_recorded_and_its_id(rig):
     """A version recorded under another rule, with a line left out: its rebuild reads under the
     recorded period, which resolves neither, and records the rule and lines as the version
@@ -1017,6 +1044,39 @@ def test_a_rebuild_is_admitted_by_the_input_versions_its_version_recorded(
 
     assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated"), refused.text
     assert _operations() == before
+
+
+def test_an_expired_fixed_derive_is_priced_over_its_recorded_inputs(rig, monkeypatch):
+    base = _base(rig)
+    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+    built = _build(rig, following)
+    assert built.status_code == 201, built.text
+    recorded = built.json()["id"]
+    fixed = _fixed_derive(rig, (following, recorded))
+    _stored_rows(built.json()["inputs"]["aid"], 30)
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        recorded,
+    )
+    # A fresh build of the follower would exceed the cap. Its recorded input is still fresh.
+    monkeypatch.setattr(v2_jobs, "ANONYMOUS_ROWS", 200)
+    monkeypatch.setattr(v2_jobs, "sync_estimate", lambda *a, **k: Estimate(rows=201, requests=1))
+    assert tree_estimate(following, deps=rig.deps, store=rig.store).estimate.rows == 201
+    assert tree_estimate(fixed, deps=rig.deps, store=rig.store).estimate == Estimate(
+        rows=30, requests=0
+    )
+
+    created = _build(rig, fixed)
+
+    assert created.status_code == 201, created.text
+    assert created.json()["inputs"] == {"f0": recorded}
+    assert _sql(
+        "SELECT estimate_requests FROM datasets.operation "
+        "WHERE kind = 'build' AND dataset = %s AND request_identity->>'mode' = %s",
+        following,
+        f"rebuild:{recorded}",
+    ) == [(0,)]
 
 
 def _held_inline(rig, monkeypatch: pytest.MonkeyPatch) -> list:

@@ -68,7 +68,7 @@ from dfo_apis.datasets.analysis.runner.requests import DEFAULT_MAX_NODES
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.specs.derived import DERIVED, column_name
-from dfo_apis.stores.specs.inputs import resolved_inputs
+from dfo_apis.stores.specs.inputs import recorded_inputs, resolved_inputs
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import prepare_definition
 from dfo_apis.v2.builds import promote_definition, quarantined
@@ -87,26 +87,36 @@ _FIXED = frozenset({"dataset", "version"})
 _DERIVE = frozenset({"inputs", "steps"})
 
 
+type _Target = tuple[str, str | None]
+
+
 @dataclass(slots=True)
 class _Tree:
     """What the walk of one derive has read, so it reads each dataset once: each dataset id's
     resolution and stored definition, and the datasets known only by a definition row, which
     the store promotes."""
 
-    targets: dict[tuple[str, str | None], str] = field(default_factory=dict)
+    targets: dict[_Target, _Target] = field(default_factory=dict)
     known: dict[str, KnownDefinition] = field(default_factory=dict)
     definitions: dict[str, dict[str, Any] | None] = field(default_factory=dict)
     defined: set[str] = field(default_factory=set)
-    lines: dict[str, Lines] = field(default_factory=dict)
+    lines: dict[_Target, Lines] = field(default_factory=dict)
+    recorded: dict[str, dict[str, tuple[str, str]]] = field(default_factory=dict)
 
-    def resolve(self, tx: Transaction, value: str | dict[str, str]) -> KnownDefinition:
+    def target(self, tx: Transaction, value: str | dict[str, str]) -> _Target:
         """A stored fixed input can still name a version of its original dataset.
         A following input with the same id always reads the mapped dataset."""
         key = _dataset_of(value), None if isinstance(value, str) else value["version"]
         if key not in self.targets:
-            resolved = resolved_inputs(tx, {"input": value})
-            self.targets[key] = _dataset_of(resolved["input"])
-        dataset_id = self.targets[key]
+            resolved = resolved_inputs(tx, {"input": value})["input"]
+            self.targets[key] = (
+                _dataset_of(resolved),
+                None if isinstance(resolved, str) else resolved["version"],
+            )
+        return self.targets[key]
+
+    def at_id(self, tx: Transaction, dataset_id: str) -> KnownDefinition:
+        """Read a resolved id without redirecting the owner of a recorded version."""
         if dataset_id not in self.known:
             try:
                 found = definition_at_id(tx, dataset_id)
@@ -124,23 +134,39 @@ class _Tree:
             self.definitions[dataset_id] = stored_definition(known)
         return self.definitions[dataset_id]
 
-    def lines_of(self, tx: Transaction, known: KnownDefinition) -> Lines:
-        """The lines of `known`'s frame: a base definition's (`lines.base_lines`), or the
-        last step's of a derived one over its inputs' lines (`lines.output_lines`)."""
-        if known.dataset.id not in self.lines:
-            definition = self.definition(known) or {}
+    def children(
+        self, tx: Transaction, definition: Mapping[str, Any], version_id: str | None
+    ) -> Mapping[str, _Target]:
+        """Resolve a live derive's inputs or follow the versions a fixed derive read."""
+        inputs = definition["inputs"]
+        if version_id is None:
+            return {name: self.target(tx, value) for name, value in inputs.items()}
+        if version_id not in self.recorded:
+            recorded = recorded_inputs(tx, version_id)
+            if recorded.keys() != inputs.keys():
+                raise ProblemError(
+                    "dataset_unknown", detail=f"Version {version_id} lacks a recorded input."
+                )
+            self.recorded[version_id] = recorded
+        return self.recorded[version_id]
+
+    def lines_of(self, tx: Transaction, target: _Target) -> Lines:
+        """The lines of this input's frame under its selected version."""
+        if target not in self.lines:
+            dataset_id, version_id = target
+            definition = self.definition(self.at_id(tx, dataset_id)) or {}
             if "steps" in definition:
                 inputs = {
-                    name: self.lines_of(tx, self.resolve(tx, value))
-                    for name, value in definition["inputs"].items()
+                    name: self.lines_of(tx, child)
+                    for name, child in self.children(tx, definition, version_id).items()
                 }
-                self.lines[known.dataset.id] = line_rules.output_lines(definition, inputs)
+                self.lines[target] = line_rules.output_lines(definition, inputs)
             else:
                 aliases = enabled_rules().aliases
-                self.lines[known.dataset.id] = line_rules.base_lines(
+                self.lines[target] = line_rules.base_lines(
                     definition, name=lambda word: column_name(word, aliases)
                 )
-        return self.lines[known.dataset.id]
+        return self.lines[target]
 
 
 def derive_definition(runtime: DatasetsRuntime, derive: object) -> tuple[str, bytes]:
@@ -261,7 +287,7 @@ def _resolved_input(
     )
     if dataset_id != known.dataset.id:
         known = _known(tx, dataset_id, pointer=f"{pointer}/dataset", tree=tree)
-    _check_depth(tx, known, pointer=pointer, tree=tree)
+    _check_depth(tx, known, pointer=pointer, tree=tree, version_id=version_id)
     return {"dataset": known.dataset.id, "version": version_id}
 
 
@@ -278,7 +304,7 @@ def _known(
     if re.fullmatch(_OPS_ID, dataset_id) and v2_versions.get_id_mapping(tx, dataset_id) is None:
         raise ProblemError("dataset_unknown", detail=f"No dataset {dataset_id}.", pointer=pointer)
     try:
-        return tree.resolve(tx, value)
+        return tree.at_id(tx, tree.target(tx, value)[0])
     except ProblemError as problem:
         problem.pointer = pointer
         raise
@@ -313,10 +339,17 @@ def _fixed_version(
     )
 
 
-def _check_depth(tx: Transaction, known: KnownDefinition, *, pointer: str, tree: _Tree) -> None:
+def _check_depth(
+    tx: Transaction,
+    known: KnownDefinition,
+    *,
+    pointer: str,
+    tree: _Tree,
+    version_id: str | None = None,
+) -> None:
     """Refuse an input whose depth makes the derive deeper than `derive_depth`."""
     limit = input_bounds()["derive_depth"]
-    if _depth(tx, known, tree=tree, budget=limit) >= limit:
+    if _depth(tx, known, tree=tree, budget=limit, version_id=version_id) >= limit:
         raise _invalid(
             f"Derived inputs nest to a depth of at most {limit}, and {known.dataset.id} is "
             f"derived {limit} deep or more.",
@@ -324,7 +357,9 @@ def _check_depth(tx: Transaction, known: KnownDefinition, *, pointer: str, tree:
         )
 
 
-def _depth(tx: Transaction, known: KnownDefinition, *, tree: _Tree, budget: int) -> int:
+def _depth(
+    tx: Transaction, known: KnownDefinition, *, tree: _Tree, budget: int, version_id: str | None
+) -> int:
     """The depth of `known`, or `budget` when it is at least that deep. The walk reads no
     level below `budget`."""
     if budget == 0:
@@ -333,9 +368,9 @@ def _depth(tx: Transaction, known: KnownDefinition, *, tree: _Tree, budget: int)
     if definition is None or "inputs" not in definition:
         return 0
     deepest = 0
-    for value in definition["inputs"].values():
-        inner = tree.resolve(tx, value)
-        deepest = max(deepest, _depth(tx, inner, tree=tree, budget=budget - 1))
+    for owner, version in tree.children(tx, definition, version_id).values():
+        inner = tree.at_id(tx, owner)
+        deepest = max(deepest, _depth(tx, inner, tree=tree, budget=budget - 1, version_id=version))
         if deepest == budget - 1:
             break
     return 1 + deepest
@@ -403,7 +438,7 @@ def _check_lines(
     """
     with runtime.store.transaction() as tx:
         lines = {
-            name: tree.lines_of(tx, tree.resolve(tx, value))
+            name: tree.lines_of(tx, tree.target(tx, value))
             for name, value in document["inputs"].items()
         }
     aliases = enabled_rules().aliases

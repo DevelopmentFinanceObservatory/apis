@@ -137,7 +137,7 @@ from dfo_apis.stores.database.v2_versions import (
     VersionSource,
 )
 from dfo_apis.stores.specs.derived import column_name
-from dfo_apis.stores.specs.inputs import resolved_inputs
+from dfo_apis.stores.specs.inputs import recorded_inputs, resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_data_tools.indexes.binding.release import current_release
@@ -252,18 +252,10 @@ def input_lines(
         return cache[key]
 
     def recorded_lines(version_id: str, inputs: Mapping[str, Any]) -> dict[str, Lines]:
-        rows = tx.fetch_all(
-            "SELECT i.key AS name, child.dataset_id, child.id FROM datasets.v2_version parent "
-            "CROSS JOIN LATERAL jsonb_each_text(parent.inputs) i "
-            "JOIN datasets.v2_version child ON child.id = i.value WHERE parent.id = %s",
-            (version_id,),
-        )
-        if {row["name"] for row in rows} != inputs.keys():
+        recorded = recorded_inputs(tx, version_id)
+        if recorded.keys() != inputs.keys():
             raise InputUnreadable(f"version {version_id} lacks a recorded input")
-        return {
-            cast(str, row["name"]): lines_of(cast(str, row["dataset_id"]), cast(str, row["id"]))
-            for row in rows
-        }
+        return {name: lines_of(*owner) for name, owner in recorded.items()}
 
     if versions is not None:
         return {name: lines_of(v.dataset_id, v.version_id) for name, v in versions.items()}
