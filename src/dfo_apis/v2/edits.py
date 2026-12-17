@@ -123,13 +123,13 @@ def edited_definition(
 ) -> tuple[str, bytes]:
     """The id and canonical bytes of `base`, the public base definition of the dataset
     `base_id`, with the edit's `set` and `clear` applied (`apply_edit`), stored as a new
-    definition is stored: the base's own id and bytes when the edit changes nothing.
+    definition is stored: the base's id and bytes when the edit changes nothing.
 
     Raises:
         ProblemError: as `apply_edit` raises, `422 edit_changes_shape` at `/set/shape` for a
             set shape of another measure (`changes_shape`) and at `/base`, naming the
             families, for a changed edit of a base stored without a family that the taxonomy
-            has families for, since an edit sets no family, and `400 request_invalid` at
+            has families for, since an edit cannot set a family, and `400 request_invalid` at
             `/set`, or at `/clear` for an edit with no `set`, for an edited definition the
             canonicaliser refuses.
     """
@@ -157,7 +157,7 @@ def edited_definition(
         ):
             raise ProblemError(
                 "edit_changes_shape",
-                detail=f"{base_id} has no family, and an edit sets none. Post the edited "
+                detail=f"{base_id} has no family, and an edit cannot set one. Post the edited "
                 f"definition with a family: {', '.join(families)}.",
                 pointer="/base",
             )
