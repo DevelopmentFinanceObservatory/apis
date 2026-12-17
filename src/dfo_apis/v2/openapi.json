@@ -1113,7 +1113,7 @@
      "datasets"
     ],
     "summary": "Route 5. Store a definition, apply an edit, derive, or import a version 1 definition",
-    "description": "An edit whose set shape has another measure than the base's answers 422 edit_changes_shape at /set/shape. An edit of a base stored without a family, as a restore may store one, whose edited definition the taxonomy has families for answers 422 edit_changes_shape at /base, naming the families, since an edit sets no family; post the edited definition with one. A derive step its input's lines rule out answers 422 at its member. A rank over a span of periods, the output of a growth or of a rank whose period is the last n periods with n of 2 or more, through any filter, ranks each line's whole span and takes only period latest, the default; any other period answers 422 derived_input_unusable at the rank's period, and a growth over a span answers it at the growth's input.",
+    "description": "An edit whose set shape has another measure than the base's answers 422 edit_changes_shape at /set/shape. An edit of a base stored without a family, as a restore may store one, whose edited definition the taxonomy has families for answers 422 edit_changes_shape at /base, naming the families, since an edit sets no family; post the edited definition with one. A derive step its input's lines rule out answers 422 at its member. A rank over a span of periods, the output of a growth or of a rank whose period is the last n periods with n of 2 or more, through any filter, ranks each line's whole span and takes only period latest, the default; any other period answers 422 derived_input_unusable at the rank's period, and a growth over a span answers it at the growth's input. A fixed input whose version is withdrawn answers 410 version_withdrawn, or 410 version_replaced with next reading its successor, at the input's version, /derive/inputs/{name}/version or /inputs/{name}/version.",
     "x-route": 5,
     "x-cache-class": "no-store",
     "x-caller": "any",
@@ -1151,6 +1151,8 @@
      "allowance_exhausted",
      "dataset_unknown",
      "dataset_not_carried_over",
+     "version_withdrawn",
+     "version_replaced",
      "identity_quarantined",
      "no_family",
      "placement_error",

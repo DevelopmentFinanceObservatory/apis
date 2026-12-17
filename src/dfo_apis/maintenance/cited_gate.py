@@ -29,8 +29,8 @@ drops it from `files` and writes its file job again (`keeping.keep`).
 
 A pair passes only as:
 
-- `kept`: its version has `kept_at`, no withdrawal (`v2_versions.get_withdrawal`, over its
-  input lineage), a live `hold` row of every holder its citers need, and every object its
+- `kept`: its version has `kept_at`, no withdrawal (`v2_versions.get_withdrawal`), a live
+  `hold` row of every holder its citers need, and every object its
   `files` record in the pinned bucket. A read of it succeeds today, and no expiry pass deletes it.
 
 A pair the backfill can keep fails the gate as one of `RECOVERABLE`:
@@ -572,8 +572,8 @@ def _mapped(
     now: datetime,
     unkept: GateClass = GateClass.IMPORTED,
 ) -> tuple[GateClass, str]:
-    """The class of a pair judged by the version `version_id`, with its row, its effective
-    withdrawal, the holders of its live `hold` rows and the holders the pair's citers need.
+    """The class of a pair judged by the version `version_id`, with its row, its withdrawal,
+    the holders of its live `hold` rows and the holders the pair's citers need.
     An unkept servable version is `unkept`: `imported` for a pinned map row's target,
     `v2_version` for the pair's own version."""
     if row is None:

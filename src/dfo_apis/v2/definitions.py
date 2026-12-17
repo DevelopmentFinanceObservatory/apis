@@ -89,8 +89,8 @@ id the resolver gives, depth, the canonicaliser and the roll-up rule. It then st
 as a new definition is stored. A restore of a derived definition runs the same checks on the
 definition as written (`derive.check_restored`). The store locks each input's row, so an input
 the daily delete removes after those checks answers `404 dataset_unknown` at the input
-(`registry.InputMissing`), and a fixed input withdrawn after them, itself or through its input
-lineage, answers the `410` the checks give it at its `version` (`registry.InputWithdrawn`).
+(`registry.InputMissing`), and a fixed input withdrawn after them answers the `410` the checks
+give it at its `version` (`registry.InputWithdrawn`).
 """
 
 from __future__ import annotations
