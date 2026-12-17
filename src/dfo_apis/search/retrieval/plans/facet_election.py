@@ -222,6 +222,9 @@ class _NoPairs:
     def n_obs(self, *, first_year: int | None, last_year: int | None) -> int:
         return 0
 
+    def facet_years(self, *, first_year: int | None, last_year: int | None) -> None:
+        return None
+
     def n_with_data(self, *, first_year: int | None, last_year: int | None) -> int:
         return 0
 

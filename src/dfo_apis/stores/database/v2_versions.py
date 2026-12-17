@@ -729,13 +729,34 @@ def get_version(tx: Transaction, version_id: str) -> Version | None:
     return None if row is None else _version(row)
 
 
-def get_versions(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Version]:
-    """The rows of `version_ids` that exist, by id, in one read."""
+@dataclass(frozen=True)
+class Lineage:
+    """What a version row records of where its rows came from: whether it has a manifest, the
+    `trace` that manifest records (`None` where it records none), and the versions it read."""
+
+    version_id: str
+    has_manifest: bool
+    trace: object
+    inputs: Mapping[str, str]
+
+
+def get_lineages(tx: Transaction, version_ids: Sequence[str]) -> dict[str, Lineage]:
+    """The lineage of each of `version_ids` that has a row, by id, in one read of the four
+    columns a lineage holds, so no facts, files or whole manifest are read or decoded."""
     rows = tx.fetch_all(
-        f"SELECT {_VERSION_COLUMNS} FROM datasets.v2_version WHERE id = ANY(%s)",
+        "SELECT id, manifest IS NOT NULL AS has_manifest, manifest -> 'trace' AS trace, inputs "
+        "FROM datasets.v2_version WHERE id = ANY(%s)",
         (list(version_ids),),
     )
-    return {version.version_id: version for version in map(_version, rows)}
+    return {
+        cast(str, row["id"]): Lineage(
+            version_id=cast(str, row["id"]),
+            has_manifest=cast(bool, row["has_manifest"]),
+            trace=row["trace"],
+            inputs=cast("Mapping[str, str]", row["inputs"]),
+        )
+        for row in rows
+    }
 
 
 def readable_replacement(tx: Transaction, version_id: str) -> Version | None:
@@ -1002,9 +1023,24 @@ def version_sources(tx: Transaction, version_id: str) -> list[VersionSource]:
     return [VersionSource(**cast("dict[str, Any]", row)) for row in rows]
 
 
+# Two-key advisory locks live apart from the classes `version_store`, `description_store` and
+# `operation_store` use.
+_OLD_ID_LOCK_CLASS = 0x4446_4F49  # "DFOI" packed into an int4
+
+
+def lock_old_id(tx: Transaction, old_id: str) -> None:
+    """Serialise this transaction with every other write of `old_id` to `datasets.id_map` or
+    `datasets.held_id` until it ends, so an old id is mapped or held, never both.
+
+    A separate statement before the guarded write: under READ COMMITTED the next statement takes
+    its snapshot after the lock, so it sees what a previous holder committed in either table."""
+    tx.execute("SELECT pg_advisory_xact_lock(%s, hashtext(%s))", (_OLD_ID_LOCK_CLASS, old_id))
+
+
 def insert_id_mapping(tx: Transaction, mapping: IdMapping) -> bool:
-    """Write the mapping. Return whether this call wrote it. An old id maps to one new id,
-    and an existing row stays as it was."""
+    """Write the mapping, under the old id's lock (`lock_old_id`). Return whether this call
+    wrote it. An old id maps to one new id, and an existing row stays as it was."""
+    lock_old_id(tx, mapping.old_id)
     row = tx.fetch_one(
         "INSERT INTO datasets.id_map (old_id, new_id, kind, support) VALUES (%s, %s, %s, %s) "
         "ON CONFLICT (old_id) DO NOTHING RETURNING old_id",
@@ -1030,14 +1066,20 @@ class HeldId:
     taxonomy_digest: str
 
 
-def put_held_id(tx: Transaction, old_id: str, held: HeldId) -> None:
-    """Record that the importer set `old_id` aside as `held`, in place of any record of it."""
-    tx.execute(
-        "INSERT INTO datasets.held_id (old_id, reason, taxonomy_digest) VALUES (%s, %s, %s) "
+def put_held_id(tx: Transaction, old_id: str, held: HeldId) -> bool:
+    """Record that the importer set `old_id` aside as `held`, in place of any record of it, under
+    the old id's lock (`lock_old_id`). Return whether it is recorded: an old id the id map has
+    is not."""
+    lock_old_id(tx, old_id)
+    row = tx.fetch_one(
+        "INSERT INTO datasets.held_id (old_id, reason, taxonomy_digest) "
+        "SELECT %s, %s, %s WHERE NOT EXISTS "
+        "(SELECT 1 FROM datasets.id_map WHERE old_id = %s) "
         "ON CONFLICT (old_id) DO UPDATE SET reason = EXCLUDED.reason, "
-        "taxonomy_digest = EXCLUDED.taxonomy_digest, created_at = now()",
-        (old_id, held.reason, held.taxonomy_digest),
+        "taxonomy_digest = EXCLUDED.taxonomy_digest, created_at = now() RETURNING old_id",
+        (old_id, held.reason, held.taxonomy_digest, old_id),
     )
+    return row is not None
 
 
 def get_held_id(tx: Transaction, old_id: str) -> HeldId | None:
@@ -1057,6 +1099,25 @@ def delete_held_id(tx: Transaction, old_id: str) -> bool:
 _LIVE_HOLD = (
     "EXISTS (SELECT 1 FROM datasets.hold h WHERE h.version_id = v.id AND h.released_at IS NULL)"
 )
+
+HELD_OR_KEPT = (
+    "(v.kept_at IS NOT NULL OR EXISTS (SELECT 1 FROM datasets.hold h WHERE h.version_id = v.id))"
+)
+"""SQL over `datasets.v2_version v`: the version has a `kept_at` or any `hold` row, live or
+released. A released hold stays as a row, so once a version has had a hold this stays true, and
+a holder may have stored the version's id."""
+
+
+def held_or_kept_versions(tx: Transaction, *, limit: int) -> tuple[int, list[str]]:
+    """How many versions have a `kept_at` or any `hold` row (`HELD_OR_KEPT`), and the first
+    `limit` of their ids in id order."""
+    rows = tx.fetch_all(
+        "SELECT v.id, count(*) OVER () AS total FROM datasets.v2_version v "
+        f"WHERE {HELD_OR_KEPT} ORDER BY v.id LIMIT %s",
+        (limit,),
+    )
+    total = cast(int, rows[0]["total"]) if rows else 0
+    return total, [cast(str, row["id"]) for row in rows]
 
 
 def mark_kept(tx: Transaction, version_id: str) -> bool:

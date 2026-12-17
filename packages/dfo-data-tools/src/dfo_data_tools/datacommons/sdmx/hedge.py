@@ -14,6 +14,7 @@ import httpx
 from dfo_data_tools.datacommons.sdmx.concurrency import ActiveRequests, TotalSlotLease
 from dfo_data_tools.datacommons.sdmx.deadline import DeadlineGuard, ReadStoppedError
 from dfo_data_tools.datacommons.sdmx.response import is_csv
+from dfo_data_tools.platform.runtime.executor import hold_thread
 from dfo_data_tools.platform.telemetry.timings import count
 
 DATA_HEDGE_AFTER_SECONDS = 0.5
@@ -271,7 +272,8 @@ class HedgedSender:
     def _send_on_own_thread(self, send: Callable[[], httpx.Response]) -> Future[httpx.Response]:
         """`send()` on a new daemon thread under the caller's context, so a request that loses a
         hedge occupies no pool worker while it runs out its timeout. The send counts as an
-        active request until it settles."""
+        active request until it settles, and its future goes to the bound thread holder
+        (`executor.hold_thread`)."""
         future: Future[httpx.Response] = Future()
         context = contextvars.copy_context()
 
@@ -291,6 +293,7 @@ class HedgedSender:
         except BaseException:
             self._requests.end()
             raise
+        hold_thread(future)
         return future
 
 

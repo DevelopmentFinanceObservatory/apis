@@ -33,6 +33,8 @@ from tests.apis.search.support._harness import build_materialise_double, offline
 from tests.apis.v2.answer.conftest import CONTEXT, schema_errors
 from tests.apis.v2.answer.test_projection import PANEL, _offline
 
+pytestmark = pytest.mark.usefixtures("unchecked_edits")
+
 CONGO = "ent-congo-ambiguous"
 
 

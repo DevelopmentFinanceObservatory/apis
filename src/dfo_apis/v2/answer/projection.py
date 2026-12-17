@@ -1844,7 +1844,7 @@ def _no_data_refusal(
     _put(refusal, "alternatives", alternatives)
     if serving:
         href = f"/v2/datasets/{serving[0]}"
-        refusal["next"] = [{"tool": "get_data", "method": "GET", "href": href}]
+        refusal["next"] = [{"tool": "describe", "method": "GET", "href": href}]
     return refusal
 
 

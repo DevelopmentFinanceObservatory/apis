@@ -22,6 +22,7 @@ from search.engine.deps import SearchDeps, SearchDepsCell
 if TYPE_CHECKING:
     # Route 4 imports `bound_search_deps` from this module.
     from dfo_apis.v2.answer.route import AnswerServices
+    from dfo_apis.v2.edit_checks import EditChecks
 
 
 @asynccontextmanager
@@ -44,6 +45,7 @@ def search_router(
     cell: SearchDepsCell,
     *,
     store: Callable[[], DatasetStore],
+    checks: Callable[[], EditChecks],
     answers: AnswerServices | None = None,
     allowed_origins: frozenset[str] = frozenset(),
 ) -> APIRouter:
@@ -52,14 +54,18 @@ def search_router(
     dataset store a `base` body's and an options read's stored definition is read from,
     `answers` is what route 4 reads besides them and the admission both routes take, its
     callers read from the environment when omitted, and `allowed_origins` the first-party
-    allow-list route 4's `Origin` check reads."""
+    allow-list route 4's `Origin` check reads. `checks` returns the checks route 5 stores by,
+    which both routes check each edit they offer by, unless `answers.checks` names others."""
     from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices, answer_router
     from dfo_apis.v2.options import options_router
 
     services = answers or AnswerServices(callers=AnswerCallers.from_env())
+    checks = services.checks or checks
     router = APIRouter()
     router.include_router(
-        answer_router(cell, services, store=store, allowed_origins=allowed_origins)
+        answer_router(cell, services, store=store, checks=checks, allowed_origins=allowed_origins)
     )
-    router.include_router(options_router(cell, store=store, admission=services.admission))
+    router.include_router(
+        options_router(cell, store=store, checks=checks, admission=services.admission)
+    )
     return router

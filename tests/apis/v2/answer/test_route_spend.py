@@ -59,6 +59,12 @@ class SpentAnonymousShare:
     def count(self, caller: V2Caller, amount: int, **_: object) -> None:
         pass
 
+    def count_parts(self, caller: V2Caller, parts: int, **_: object) -> date:
+        return date(2026, 12, 14)
+
+    def release_parts(self, caller: V2Caller, parts: int, *, day: date) -> None:
+        pass
+
 
 def test_a_spent_anonymous_share_refuses_anonymous_questions_alone():
     """A signed-in question is answered and stored in the memo; the same question asked

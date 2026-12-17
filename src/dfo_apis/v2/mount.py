@@ -31,7 +31,8 @@ import dfo_apis.search.runtime.config as search_config
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2.datasets import datasets_router
-from dfo_apis.v2.definitions import definitions_router
+from dfo_apis.v2.definitions import definitions_router, stored_edit_checks
+from dfo_apis.v2.edit_checks import EditChecks
 from dfo_apis.v2.jobs import jobs_router
 from dfo_apis.v2.known import install_moved_handler
 from dfo_apis.v2.limits.prices import check_priced
@@ -90,7 +91,9 @@ def build_v2_app(
     `allowed_origins` too. Route 4's `base` body and the options route read stored definitions
     from the Datasets runtime, and route 4 writes its definition rows there unless
     `search_answers` names another store: `datasets`, or the live runtime built from
-    `datasets_deps` when given. With neither, those reads answer `503 service_unavailable`.
+    `datasets_deps` when given. Routes 4 and 7 check each edit they offer by the checks route 5
+    stores by, the same runtime's (`definitions.stored_edit_checks`), unless `search_answers`
+    names others. With neither, those reads answer `503 service_unavailable`.
     """
     served: ServedRelease | None = None
     if RouteGroup.SERVICE in groups and release_id is None:
@@ -148,10 +151,17 @@ def build_v2_app(
         def store() -> DatasetStore:
             return _dataset_store(cell)
 
+        def checks() -> EditChecks:
+            return _edit_checks_of(cell)
+
         include_routes(
             app,
             search_router(
-                search_deps, store=store, answers=search_answers, allowed_origins=origins
+                search_deps,
+                store=store,
+                checks=checks,
+                answers=search_answers,
+                allowed_origins=origins,
             ),
         )
     app.state.route_groups = frozenset(groups)
@@ -171,6 +181,23 @@ def _dataset_store(cell: RuntimeCell) -> DatasetStore:
         raise ProblemError(
             "service_unavailable", detail="The dataset store is not available on this service."
         ) from None
+
+
+def _edit_checks_of(cell: RuntimeCell) -> EditChecks:
+    """The checks route 5 stores by (`definitions.stored_edit_checks`), over the runtime in
+    `cell`, which routes 4 and 7 check every edit they offer by.
+
+    Raises:
+        ProblemError: `service_unavailable` when no runtime is set, as when the search group
+            mounts without the Datasets surface.
+    """
+    try:
+        runtime = cell.get()
+    except RuntimeNotStarted:
+        raise ProblemError(
+            "service_unavailable", detail="The edit checks are not available on this service."
+        ) from None
+    return stored_edit_checks(runtime)
 
 
 def public_read_paths(app: FastAPI) -> tuple[str, ...]:

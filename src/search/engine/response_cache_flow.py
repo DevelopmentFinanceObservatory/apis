@@ -37,6 +37,8 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
+from dfo_apis.search.models.spec.spec_id import note_offers
+from dfo_apis.search.models.terms.dataset_ref import offered_refs
 from dfo_apis.search.reading.matches.qualifier_match import (
     CodedQualifier,
     match_qualifier_readings,
@@ -83,6 +85,7 @@ from search.engine.enrichment import stream_place_options
 from search.engine.envelope import _terminal_events, now_ms
 from search.engine.events import DoneEvent, Event, PlaceOptionsEvent, ResponseEvent, RouteEvent
 from search.engine.memo_keys import memo_scope
+from search.engine.region.observations.party_totals import leaves_party_totals_out
 from search.engine.region.result import RegionResult, without_relaunches
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache_keys import (
@@ -453,6 +456,7 @@ class CacheScope:
                 definition_rows=self._rows_first,
                 bundle=trailing,
                 studio_routing=studio_routing,
+                party_totals_left_out=leaves_party_totals_out(),
             )
             if self.active or durable is not None
             else None
@@ -1101,12 +1105,21 @@ class CacheScope:
         A follower's `done` reports its leader's timeout and degraded-leg verdicts. A stored
         layer-1 or layer-2 hit has no leader and reports neither, and neither applies: no
         layer stores a timed-out or degraded answer (`is_storable`).
+
+        The offered ids of each replayed event (`offered_refs`) are noted for the run
+        (`spec_id.note_offers`) before it is sent, so a consumer that stores definition rows
+        (`definition_rows.definitions_first`) confirms them as the leader's listing named
+        them. Every offered id a cached answer carries is the leader's listing's own: neither
+        cached door, raw text or parsed, takes a posted `OfferedRef`.
         """
         if route_frame and response.route is not None and response.route.mode == "offer":
             yield RouteEvent.of(response.route, trace_id=response.diagnostics.trace_id)
-        yield ResponseEvent(response=response)
+        replayed = ResponseEvent(response=response)
+        note_offers(offered_refs(replayed))
+        yield replayed
         if self._replay is not None:
             for event in self._replay.trailing:
+                note_offers(offered_refs(event))
                 yield event
             if place_options is not None:
                 async with aclosing(
@@ -1197,6 +1210,7 @@ class PartMemoScope:
             origin_catalogue=self._origin_catalogue,
             un_system_enabled=self._un_system_enabled,
             today=self._today,
+            party_totals_left_out=leaves_party_totals_out(),
         )
 
     def lookup(self, key: str) -> RegionResult | None:

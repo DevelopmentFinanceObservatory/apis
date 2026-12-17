@@ -33,7 +33,7 @@ from dfo_apis.search.runtime.clients.spend import active_scope
 from dfo_apis.search.runtime.durable_memo import Memo
 from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
 from dfo_apis.search.runtime.response_cache import ResponseCache
-from dfo_apis.v2 import contract
+from dfo_apis.v2 import contract, edit_checks
 from dfo_apis.v2.answer import route
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
 from dfo_apis.v2.limits.ledger import (
@@ -50,6 +50,7 @@ from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from search.engine.core import RequestBudget
 from search.engine.deps import SearchDepsCell, search_deps
+from search.engine.region.observations.party_totals import leaves_party_totals_out
 from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
 from tests.apis.search.test_durable_memo import Rows
 from tests.apis.search.test_response_cache_e2e import QUERY_A, _SeededLLM
@@ -364,6 +365,8 @@ def test_a_quarantined_id_appears_in_no_event_buffered_or_streamed(case):
     ]
     assert refusals
     assert {r["code"] for r in refusals} == {"identity_quarantined"}
+    listed = contract.document()["paths"]["/v2/search/resolve"]["post"]["x-refusal-codes"]
+    assert "identity_quarantined" in listed
     assert {r["action"] for r in refusals} == {contract.code_rules()["identity_quarantined"].action}
 
 
@@ -378,6 +381,24 @@ def test_a_mixed_answer_streams_both_parts_and_ends_with_result():
     assert [p["status"] for p in result["parts"]] == ["no_data", "definite"]
     assert "refusal" in result["parts"][0]
     _assert_stream_equals_buffer(buffered, streamed)
+
+
+def test_a_question_runs_the_engine_leaving_party_totals_out():
+    """Route 4 mints every definition with an open party role leaving party totals out, so its
+    engine run previews without them (`party_totals.leaving_party_totals_out`), and a version
+    1 run outside it keeps them."""
+    seen: list[bool] = []
+
+    async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
+        seen.append(leaves_party_totals_out())
+        return _PANEL["weo-008"]
+
+    with patch.object(route, "resolve_async", engine):
+        buffered, _streamed = _both(_app(_services(Definitions(), Ledger())), {"question": "q"})
+    assert buffered.status == 200
+    assert seen
+    assert all(seen)
+    assert not leaves_party_totals_out()
 
 
 def test_a_declined_question_is_a_200_answer_that_ends_with_result():
@@ -432,7 +453,8 @@ def _two_parts_apart() -> tuple[Resolution, set[str], set[str]]:
     for _, response in PANEL:
         if len(response.parts) < 2:
             continue
-        projected = project_named(response, context=CONTEXT)
+        with edit_checks.unchecked():
+            projected = project_named(response, context=CONTEXT)
         first, second = (set(projected.named.rows_of(p)) for p in projected.answer["parts"][:2])
         if second - first:
             return response, first, second - first
@@ -442,13 +464,16 @@ def _two_parts_apart() -> tuple[Resolution, set[str], set[str]]:
 def test_a_second_parts_row_failure_is_an_error_with_no_id_of_that_part_sent():
     response, first, second_only = _two_parts_apart()
     streamed_rows, buffered_rows = Definitions(fail_on=1), Definitions(fail_on=1)
+    streamed_ledger, buffered_ledger = Ledger(), Ledger()
     with _recorded({"main": response}):
 
         async def run() -> tuple[Reply, Reply]:
             streamed = await call(
-                _app(_services(streamed_rows, Ledger())), {"question": "q"}, sse=True
+                _app(_services(streamed_rows, streamed_ledger)), {"question": "q"}, sse=True
             )
-            buffered = await call(_app(_services(buffered_rows, Ledger())), {"question": "q"})
+            buffered = await call(
+                _app(_services(buffered_rows, buffered_ledger)), {"question": "q"}
+            )
             await _drained()
             return streamed, buffered
 
@@ -459,6 +484,8 @@ def test_a_second_parts_row_failure_is_an_error_with_no_id_of_that_part_sent():
         assert set(rows.rows) == first
     events = streamed.events()
     assert [kind for kind, _ in events] == ["accepted", "interpretation", "part", "error"]
+    # The stream delivered one part and is charged it; the buffered caller received none.
+    assert (streamed_ledger.charged, buffered_ledger.charged) == (1, 0)
     error = events[-1][1]
     assert (error["code"], error["status"], error["action"]) == (
         "upstream_unavailable",
@@ -472,16 +499,81 @@ def test_a_second_parts_row_failure_is_an_error_with_no_id_of_that_part_sent():
     assert buffered.headers["retry-after"] == str(error["retry_after"])
 
 
+@contextmanager
+def _reserving(response: ResolveResponse) -> Iterator[None]:
+    """`route.resolve_async` answering `response` after one model call's reservation, which
+    counts the parts the body asks."""
+
+    async def fake(request: ResolveRequest, **_: object) -> ResolveResponse:
+        scope = active_scope()
+        assert scope is not None
+        await scope.reserve(model="gemini-3.5-flash-lite", input_tokens=1, capped=True)
+        return response
+
+    with patch.object(route, "resolve_async", fake):
+        yield
+
+
+@pytest.mark.parametrize(
+    ("ending", "charged"),
+    [
+        ("answered", ("all", "all")),
+        ("second-part-fault", (1, 0)),
+        ("first-part-fault", (0, 0)),
+        ("cut", (0, 0)),
+    ],
+)
+def test_an_answer_that_called_a_model_is_charged_the_parts_it_delivered(
+    monkeypatch, ending, charged
+):
+    """The first reservation counts the asked part and the stream or the `result` counts the
+    rest; every exit settles the count to the parts the caller received: each `part` event
+    of a stream, and every part or none of a buffered answer."""
+    response, _, _ = _two_parts_apart()
+    gate = threading.Event()
+    if ending == "cut":
+        short_budget(monkeypatch, soft=0.2, hard=0.5)
+    ledgers = {"stream": Ledger(), "buffered": Ledger()}
+
+    def definitions() -> Definitions:
+        if ending == "cut":
+            return Definitions(read_gate=gate)
+        return Definitions(fail_on={"second-part-fault": 1, "first-part-fault": 0}.get(ending))
+
+    async def run() -> dict[str, Reply]:
+        stream = await call(
+            _app(_services(definitions(), ledgers["stream"])), {"question": "q"}, sse=True
+        )
+        buffered = await call(
+            _app(_services(definitions(), ledgers["buffered"])), {"question": "q"}
+        )
+        gate.set()
+        await _drained()
+        return {"stream": stream, "buffered": buffered}
+
+    with _reserving(response):
+        replies = asyncio.run(run())
+    from dfo_apis.v2.answer.projection import project_named
+    from tests.apis.v2.answer.conftest import CONTEXT
+
+    parts = len(project_named(response, context=CONTEXT).answer["parts"])
+    expected = tuple(parts if c == "all" else c for c in charged)
+    assert (ledgers["stream"].reserved_parts, ledgers["buffered"].reserved_parts) == ([1], [1])
+    assert (ledgers["stream"].charged, ledgers["buffered"].charged) == expected
+    assert (replies["buffered"].status == 200) is (ending == "answered")
+
+
 def test_a_failed_row_write_on_a_candidate_id_is_an_error_on_both_transports():
     response = _offline("cand-r3")
     assert isinstance(response, Resolution)
     rows = (Definitions(), Definitions(fail_on=0), Definitions(fail_on=0))
+    ledgers = (Ledger(), Ledger(), Ledger())
     with _recorded({"main": response}):
 
         async def run() -> tuple[Reply, Reply, Reply]:
-            whole = await call(_app(_services(rows[0], Ledger())), {"question": "q"})
-            streamed = await call(_app(_services(rows[1], Ledger())), {"question": "q"}, sse=True)
-            buffered = await call(_app(_services(rows[2], Ledger())), {"question": "q"})
+            whole = await call(_app(_services(rows[0], ledgers[0])), {"question": "q"})
+            streamed = await call(_app(_services(rows[1], ledgers[1])), {"question": "q"}, sse=True)
+            buffered = await call(_app(_services(rows[2], ledgers[2])), {"question": "q"})
             await _drained()
             return whole, streamed, buffered
 
@@ -497,6 +589,8 @@ def test_a_failed_row_write_on_a_candidate_id_is_an_error_on_both_transports():
     assert not SPEC_ID.search(streamed.body.decode())
     assert (buffered.status, buffered.json()["code"]) == (503, "upstream_unavailable")
     assert rows[1].rows == rows[2].rows == {}
+    assert ledgers[0].counted == [1]
+    assert ledgers[1].counted == ledgers[2].counted == []
 
 
 def test_a_client_that_leaves_mid_run_still_gets_its_rows_and_memo_written():
@@ -835,6 +929,32 @@ def test_the_minute_bucket_refuses_rate_limited_with_its_headers():
     assert int(last.headers["retry-after"]) >= 1
 
 
+@pytest.mark.parametrize("sse", [False, True])
+def test_an_invalid_principal_and_an_empty_bucket_are_refused_before_capacity(sse):
+    """At capacity a caller still learns it is unauthenticated (401) or over its per-minute
+    allowance (429, with its headers); capacity is checked before the token is taken."""
+    ledger = Ledger()
+    services = _services(Definitions(), ledger)
+
+    async def run() -> tuple[Reply, Reply]:
+        app = _app(services)
+        for _ in range(20):
+            assert (await call(app, {"question": "q"})).status == 200
+        await _drained()
+        services.answers.instance_limit = services.streams.instance_limit = 0
+        invalid = await call(
+            app, {"question": "q"}, sse=sse, headers={"x-dfo-caller-principal": "wrong"}
+        )
+        over = await call(app, {"question": "q"}, sse=sse)
+        return invalid, over
+
+    with _recorded({"main": _PANEL["crs-001"]}):
+        invalid, over = asyncio.run(run())
+    assert (invalid.status, invalid.json()["code"]) == (401, "unauthenticated")
+    assert (over.status, over.json()["code"]) == (429, "rate_limited")
+    assert over.headers["x-ratelimit-remaining"] == "0"
+
+
 def test_a_full_instance_refuses_a_stream_with_capacity_exhausted():
     services = _services(Definitions(), Ledger(), streams=route.OpenStreams(instance_limit=0))
     with _recorded({"main": _PANEL["crs-001"]}):
@@ -874,7 +994,8 @@ def test_a_definite_offline_answer_names_no_id_without_a_row():
 
     response = _offline("cand-r3")
     assert isinstance(response, Resolution)
-    projected = project_named(response, context=CONTEXT)
+    with edit_checks.unchecked():
+        projected = project_named(response, context=CONTEXT)
     written = set(projected.named.rows_of(projected.answer))
     assert written == set(SPEC_ID.findall(json.dumps(projected.answer)))
     assert written == named_ids(projected.answer)
@@ -919,7 +1040,8 @@ def test_an_id_in_the_words_of_a_question_names_no_dataset():
     response = _PANEL["crs-001"].model_copy(
         update={"query_echo": _PANEL["crs-001"].query_echo.model_copy(update={"raw_query": words})}
     )
-    projected = projection.project_named(response, context=CONTEXT)
+    with edit_checks.unchecked():
+        projected = projection.project_named(response, context=CONTEXT)
     assert projected.answer["question"] == words
     assert words not in projected.named.rows_of(projected.answer)
 
@@ -1028,6 +1150,32 @@ def test_an_answer_whose_engine_run_ends_past_the_hard_deadline_is_not_projected
     assert services.answers.active == 0
 
 
+def test_the_projections_graph_reads_run_under_the_hard_deadline(monkeypatch):
+    """The projection's edit checks read the graph, so they read under the request's hard
+    deadline (`request_deadline`), as the engine run does."""
+    from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+
+    seen: list[float | None] = []
+
+    async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
+        return _PANEL["crs-001"]
+
+    async def expand(response: ResolveResponse, **_: object) -> ResolveResponse:
+        return response
+
+    async def project(*args: object, **kwargs: object):
+        seen.append(bounded_deadline(None))
+        raise ProblemError("service_unavailable")
+
+    monkeypatch.setattr(route, "expand_candidates", expand)
+    monkeypatch.setattr(route, "project_checked", project)
+    with patch.object(route, "resolve_async", engine):
+        reply = asyncio.run(call(_app(_services(Definitions(), Ledger())), {"question": "q"}))
+    assert reply.status == 503
+    (deadline,) = seen
+    assert deadline is not None
+
+
 @pytest.mark.parametrize("body", [{"question": "q"}, {"base": "spec_" + "a" * 32}])
 def test_a_worker_thread_cut_at_the_hard_deadline_keeps_the_answers_permit(monkeypatch, body):
     """A worker thread the answer starts, the engine's or the base describe's, that the hard
@@ -1089,13 +1237,81 @@ def test_each_definition_row_write_runs_under_the_time_the_deadline_leaves(monke
     assert all(0 < timeout <= 10_000 for timeout in definitions.timeouts)
 
 
-def test_a_base_refused_at_capacity_is_charged_no_daily_count():
+def test_an_answer_waiting_on_an_exhausted_pool_gives_its_permit_back_at_the_cut(monkeypatch):
+    """With the pool's one connection borrowed elsewhere, the quarantine read's borrow waits
+    no longer than the hard deadline, well inside the store's 30 s borrow timeout, so the
+    answer's worker thread ends and its permit is given back at the cut. The loop's default
+    executor is the platform's, as the app's lifespan installs it."""
+    from dfo_apis.stores.database.pool import ConnectionPool
+    from dfo_apis.stores.database.store import LiveDatasetStore
+    from dfo_data_tools.platform.runtime.executor import SaturationTrackingExecutor
+    from tests.apis.stores.database.conftest import RecordingConnection
+
+    short_budget(monkeypatch, soft=0.2, hard=0.5)
+    pool = ConnectionPool(connect=RecordingConnection, size=1)
+    store = LiveDatasetStore(connections=pool, borrow_timeout=30.0)
+    services = _services(store, Ledger())  # type: ignore[arg-type]
+
+    async def run() -> tuple[Reply, float]:
+        asyncio.get_running_loop().set_default_executor(
+            SaturationTrackingExecutor(max_workers=4, thread_name_prefix="answer-test")
+        )
+        reply = await call(_app(services), {"question": "q"})
+        await _drained()
+        started = time.monotonic()
+        async with asyncio.timeout(5):
+            while services.answers.active:
+                await asyncio.sleep(0.01)
+        return reply, time.monotonic() - started
+
+    with pool.borrow(), _recorded({"main": _PANEL["crs-001"]}):
+        reply, held_past_reply = asyncio.run(run())
+    assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
+    assert held_past_reply < 0.5
+
+
+def test_a_quarantine_read_past_the_hard_deadline_ends_the_answer_there(monkeypatch):
+    """The quarantine read runs under the time the hard deadline leaves and is awaited no
+    longer than it, so a read held on the store ends the answer at the deadline."""
+    short_budget(monkeypatch, soft=0.2, hard=0.5)
+    gate = threading.Event()
+    definitions = Definitions(read_gate=gate)
+
+    async def run() -> tuple[Reply, float]:
+        started = time.monotonic()
+        reply = await call(_app(_services(definitions, Ledger())), {"question": "q"})
+        took = time.monotonic() - started
+        gate.set()
+        await _drained()
+        return reply, took
+
+    with _recorded({"main": _PANEL["crs-001"]}):
+        reply, took = asyncio.run(run())
+    assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
+    assert took < 1.5
+    assert len(definitions.read_timeouts) == 1
+    assert 0 < definitions.read_timeouts[0] <= 500
+
+
+@pytest.mark.parametrize("sse", [False, True])
+def test_a_request_refused_at_capacity_is_charged_nothing(sse):
+    """A capacity refusal takes neither the daily count nor the per-minute token, so a caller
+    retrying at capacity past its per-minute allowance (20) is never `rate_limited`."""
     ledger = Ledger()
-    services = _services(Definitions(), ledger, answers=route.ActiveAnswers(instance_limit=0))
-    with _recorded({}):
-        reply = asyncio.run(call(_app(services), {"base": "spec_" + "a" * 32}))
-    assert (reply.status, reply.json()["code"]) == (503, "capacity_exhausted")
-    assert ledger.daily == {}
+    if sse:
+        full = {"streams": route.OpenStreams(instance_limit=0)}
+    else:
+        full = {"answers": route.ActiveAnswers(instance_limit=0)}
+    services = _services(Definitions(), ledger, **full)
+
+    async def run() -> list[Reply]:
+        app = _app(services)
+        return [await call(app, {"question": "q"}, sse=sse) for _ in range(21)]
+
+    with _recorded({"main": _PANEL["crs-001"]}):
+        replies = asyncio.run(run())
+    assert {(r.status, r.json()["code"]) for r in replies} == {(503, "capacity_exhausted")}
+    assert (ledger.daily, ledger.counted, ledger.reserved) == ({}, [], 0)
     assert services.answers.active == 0
 
 

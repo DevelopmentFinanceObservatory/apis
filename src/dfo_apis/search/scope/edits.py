@@ -149,7 +149,7 @@ def _edit_shape(
     # The edit reads the datasets of the base definition's family on the edited shape.
     projection = import_search_query(
         result.model_dump(mode="json", exclude_none=True),
-        sources=family_datasets(identity.model_dump(mode="json", exclude_none=True)),
+        near_family=family_datasets(identity.model_dump(mode="json", exclude_none=True)),
     )
     if identity.party_totals is not None:
         projection["party_totals"] = identity.party_totals

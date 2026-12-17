@@ -13,6 +13,8 @@ from typing import Any, cast
 from dfo_spec_kit import identity
 
 from dfo_apis.stores.specs.reader import StoredDefinition
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from tests.fixtures import FakeGraph
 
 
 def stored_definition(document: Mapping[str, Any]) -> StoredDefinition:
@@ -174,10 +176,17 @@ class StoredDatasets:
         self.transactions += 1
         yield _Transaction(self)
 
-    def runtime(self) -> Any:
-        """A stand-in for the Datasets runtime: this store, the member route 7 reads, and the
-        request scope route 6 reads the serving release under."""
-        return SimpleNamespace(store=self, request_scope=nullcontext)
+    def runtime(self, *, graph: Any = None) -> Any:
+        """A stand-in for the Datasets runtime: this store, the member route 7 reads, the
+        request scope route 6 reads the serving release under, and the dependencies route 5
+        and the edit checks read: the bound release's code index and `graph`, empty when
+        omitted."""
+        graph = FakeGraph() if graph is None else graph
+        return SimpleNamespace(
+            store=self,
+            request_scope=nullcontext,
+            definition_deps=lambda: SimpleNamespace(code_index=get_index(), graph=graph),
+        )
 
 
 class FailingLLM:

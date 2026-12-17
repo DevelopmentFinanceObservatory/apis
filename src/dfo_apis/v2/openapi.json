@@ -963,9 +963,10 @@
      "role_signature_incompatible",
      "open_role_unavailable",
      "requested_option_unavailable",
-     "conflicting_requested_options"
+     "conflicting_requested_options",
+     "identity_quarantined"
     ],
-    "x-note": "A base whose definition the engine refuses outright answers 200 with one unsupported part whose refusal has the engine's code, such as requested_option_unavailable. A derived base cannot be described and answers 200 with one unsupported part whose refusal is description_unavailable. A base at either identity version, with or without party_totals, is described.",
+    "x-note": "A base whose definition the engine refuses outright answers 200 with one unsupported part whose refusal has the engine's code, such as requested_option_unavailable. A derived base cannot be described and answers 200 with one unsupported part whose refusal is description_unavailable. A part that names a quarantined dataset id is an unsupported part whose refusal is identity_quarantined, so no event names the id. A base at either identity version, with or without party_totals, is described.",
     "x-sse-events": {
      "description": "Five events, accepted, interpretation, part, result and error, and a comment every 15 s to keep the connection alive. After accepted has been sent, a failure that would have made the buffered response a non-2xx status is the error event, which has the problem and its retry_after, and the stream ends. Nothing else ends a stream with error. A refusal of the question or of a part stays inside the answer, as in the buffered body. A declined answer, or a no_data or unsupported part, ends the stream with result, and a two-part question with one definite part and one refused part streams both parts and a result whose status is mixed. The result event equals the buffered body of the same request. A buffered response answers a failure with the status and the Retry-After header.",
      "accepted": {
@@ -5837,7 +5838,7 @@
      },
      "reason": {
       "type": "string",
-      "description": "Why the option cannot serve. On a rule axis, the answer's scope reason (provider_not_offered, imputed_coverage, basis_not_published, residuals_need_summed_region, conflicts_with, option_not_covered, contributions_counted, multilateral_destination, part_outside_whole, coverage_unknown or source_excluded), or, for an option route 5's options form refuses, the cause of that refusal, such as option_not_applicable, else its code, such as no_family, pinned_variable or placement_error. On a greyed source, why it offers no request (source_excluded, role_not_published, no_counterpart, not_declared, measure_not_published, facet_not_available, no_data or mint_failed). On a unit or source switch route 5 refuses, the code it answers: dataset_unknown, request_invalid, edit_changes_shape, placement_error, no_family or pinned_variable. Only route 4 sends the identity rules' category (such as schema_violation or reversed_range) as the reason, for a source or option whose definition the identity rules refuse."
+      "description": "Why the option cannot serve. On a rule axis, the answer's scope reason (provider_not_offered, imputed_coverage, basis_not_published, residuals_need_summed_region, conflicts_with, option_not_covered, contributions_counted, multilateral_destination, part_outside_whole, coverage_unknown or source_excluded), or, for an option route 5's options form refuses, the cause of that refusal, such as option_not_applicable, else its code, such as no_family, pinned_variable or placement_error. On a greyed source, why it offers no request (source_excluded, role_not_published, no_counterpart, not_declared, measure_not_published, facet_not_available, no_data or mint_failed). On a unit or source switch route 5 refuses, the code it answers: dataset_unknown, request_invalid, edit_changes_shape, placement_error, no_family, pinned_variable, requested_option_unavailable, invalid_role_ref or service_unavailable. There, requested_option_unavailable is a slot code or facet value the release does not hold, invalid_role_ref a role member the graph has no node for or whose kind the role does not take, and service_unavailable a check the graph did not answer, so asking again can offer the switch. Only route 4 sends the identity rules' category (such as schema_violation or reversed_range) as the reason, for a source or option whose definition the identity rules refuse."
      },
      "params": {
       "type": "object",
@@ -8609,6 +8610,14 @@
       "$ref": "#/components/schemas/Edit",
       "description": "The edit that picks this option on the dataset, ready to post to route 5. Absent when the option cannot be applied as an edit. A base_year item's edit states constant prices in its currency at that base year."
      },
+     "add": {
+      "$ref": "#/components/schemas/Edit",
+      "description": "On an entity item the dataset's role does not bind, the edit that binds the role to its members and this entity, ready to post to route 5. Absent on a bound item, on the items of every role but provider, recipient and place, and where route 5 refuses the edit."
+     },
+     "remove": {
+      "$ref": "#/components/schemas/Edit",
+      "description": "On an entity item the dataset's role binds, the edit that binds the role to its members less this entity, ready to post to route 5. Absent on an unbound item, on the items of every role but provider, recipient and place, and where route 5 refuses the edit, as it refuses a role left with no member."
+     },
      "active": {
       "type": "boolean",
       "description": "On a base_year item, whether it is the base year of the unit in force, which the dataset's definition states as constant prices in this currency at that base year. A definition that states constant prices always states a base year, so a stated constant-price unit in this currency marks its base year active where role=base_year lists it. A constant-price unit the dataset serves natively, with no unit stated, marks none, and every other base_year item has active false. Absent on the items of every other role."
@@ -10071,6 +10080,10 @@
      },
      "next_page_token": {
       "type": "string"
+     },
+     "clear": {
+      "$ref": "#/components/schemas/Edit",
+      "description": "On a page of provider, recipient or place, the edit that leaves the role unstated, clearing its members or its open_roles entry, ready to post to route 5. Absent when the dataset states no such role, on every other role, and where route 5 refuses the edit."
      }
     }
    },

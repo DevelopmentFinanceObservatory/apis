@@ -22,6 +22,7 @@ from typing import Any
 from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer.candidates import Expanded
 from dfo_apis.v2.answer.described import (
@@ -56,9 +57,11 @@ async def base_answer(
     as_of: date,
     named: Named,
     budget: RequestBudget,
+    checks: edit_checks.EditChecks,
 ) -> Projected:
     """The one-part answer for `request`: the described dataset. `named` keeps the base's
-    stored definition and every id the projection mints.
+    stored definition and every id the projection mints, and each edit it offers is checked
+    by `checks`, route 5's (`project_checked`).
 
     Call inside `bound_search_deps`. `store` has the stored definitions. The describe runs
     under `budget`, the request's one budget, which route 4 builds and enforces.
@@ -103,7 +106,9 @@ async def base_answer(
     context = projection_context(
         release=release, as_of=as_of, question=request.base, described=True
     )
-    projected = await project_checked(described.resolution, context=context, named=named)
+    projected = await project_checked(
+        described.resolution, context=context, named=named, checks=checks
+    )
     # The part states its question beside its index and status, where a question part does.
     projected.answer["parts"] = [
         {"index": part["index"], "status": part["status"], "question": request.base, **part}
@@ -113,14 +118,19 @@ async def base_answer(
 
 
 async def project_checked(
-    response: ResolveResponse | Expanded, *, context: ProjectionContext, named: Named
+    response: ResolveResponse | Expanded,
+    *,
+    context: ProjectionContext,
+    named: Named,
+    checks: edit_checks.EditChecks,
 ) -> Projected:
     """`project_named` in a worker thread, so the route 5 option checks (`edits.options_edit`)
     leave the event loop free. It runs inside `edits.option_checks`, which reads each base's
-    stored scope once."""
+    stored scope once, and inside `edit_checks.checking` over `checks`, the checks route 5
+    stores by, so each edit the answer offers is checked as route 5 checks it."""
 
     def checked() -> Projected:
-        with edits.option_checks():
+        with edits.option_checks(), edit_checks.checking(checks, subject="route 4's answer"):
             return project_named(response, context=context, named=named)
 
     return await asyncio.to_thread(checked)
@@ -192,7 +202,7 @@ def description_unavailable(exc: NotDescribed) -> dict[str, Any]:
         "Read it from its dataset and versions routes.",
     )
     refusal["next"] = [
-        {"tool": "get_data", "method": "GET", "href": f"/v2/datasets/{exc.dataset_id}"},
+        {"tool": "describe", "method": "GET", "href": f"/v2/datasets/{exc.dataset_id}"},
         {"method": "GET", "href": f"/v2/datasets/{exc.dataset_id}/versions"},
     ]
     return refusal

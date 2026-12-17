@@ -7,7 +7,8 @@ fee, rounded up to a whole micro-USD.
 Every row bounds a call's cost by construction: its input is bounded, and its output is either
 capped by the client or not billed. A Gemini generate_content call is sent with the row's
 output-token limit as its `max_output_tokens`, which covers thinking and answer together
-(`dfo_apis.search.runtime.clients.llm`), so the provider stops the answer there. A client that
+(`dfo_apis.search.runtime.clients.llm`), so the provider stops the answer there; Flash-Lite
+bills thinking tokens at its output price. A client that
 sends no cap can use a row only when the row bills no output, as the Gemini Decisions API's
 and Jev's do. A call settles to its reported tokens at the row's prices. The ledger charges a
 settlement at most its reservation, so no settlement passes a ceiling, and a cost above the
@@ -29,19 +30,15 @@ MICROS_PER_USD = 1_000_000
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TokenPrice:
-    """A model's prices and the output-token limit its client sends with every call (module
-    docstring). A row with no output price bills no output, so a client without a cap can use
-    it.
-
-    `assumed` marks a row whose prices are estimates, which need replacing with the provider's
-    published list prices before the ceiling is relied on.
+    """A model's list prices and the output-token limit its client sends with every call
+    (module docstring). A row with no output price bills no output, so a client without a cap
+    can use it.
     """
 
     input_usd_per_million: Decimal
     output_usd_per_million: Decimal
     call_usd: Decimal = Decimal(0)
     max_output_tokens: int
-    assumed: bool
 
     @property
     def bills_output(self) -> bool:
@@ -56,11 +53,11 @@ _JEV = TokenPrice(
     input_usd_per_million=Decimal("0.042"),
     output_usd_per_million=Decimal(0),
     max_output_tokens=0,
-    assumed=False,
 )
 
-# The Gemini rows are estimates. No price is on record for gemini-3.5-flash-lite, so they take
-# Gemini 2.5 Flash-Lite's list prices (US$0.10 input and US$0.40 output per million tokens).
+# The Gemini rows are Google's list prices (aistudio.google.com/docs/pricing): Flash-Lite at
+# US$0.30 input and US$2.50 output per million tokens, thinking tokens billed as output; the
+# Decisions API at US$0.10 input, output not billed.
 PRICES: dict[str, TokenPrice] = {
     # `SearchSettings.engine_model`. The bank's largest finished answers in candidate tokens,
     # over 3,386 calls, by stage: bind 2,044, extract 249, exclusion_read 155, stated_words
@@ -69,10 +66,9 @@ PRICES: dict[str, TokenPrice] = {
     # times the largest finished answer, leaving room for thinking tokens, which the bank does
     # not record.
     "gemini-3.5-flash-lite": TokenPrice(
-        input_usd_per_million=Decimal("0.10"),
-        output_usd_per_million=Decimal("0.40"),
+        input_usd_per_million=Decimal("0.30"),
+        output_usd_per_million=Decimal("2.50"),
         max_output_tokens=16_384,
-        assumed=True,
     ),
     # `SearchSettings.move_decision_model`. The Decisions API bills input tokens only, so the
     # row has no output price and its client does not send a cap. The bank's 15 decision calls have
@@ -81,7 +77,6 @@ PRICES: dict[str, TokenPrice] = {
         input_usd_per_million=Decimal("0.10"),
         output_usd_per_million=Decimal(0),
         max_output_tokens=0,
-        assumed=True,
     ),
     # `SearchSettings.jev_model`, at the documented price above.
     "jev-1.13.0": _JEV,

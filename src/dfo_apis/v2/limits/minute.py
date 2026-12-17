@@ -76,6 +76,18 @@ class MinuteBuckets:
         Raises:
             RateLimited: the bucket is empty.
         """
+        return self._window(caller, metered_class, take=True)
+
+    def check(self, caller: V2Caller, metered_class: str) -> Window:
+        """The caller's window of `metered_class` as it stands, refusing as `take` would but
+        taking no token, so a route can refuse an empty bucket before it takes anything else.
+
+        Raises:
+            RateLimited: the bucket is empty.
+        """
+        return self._window(caller, metered_class, take=False)
+
+    def _window(self, caller: V2Caller, metered_class: str, *, take: bool) -> Window:
         limit = minute_limit(caller, metered_class)
         window = _MINUTE_NS * limit
         key = (caller.key, metered_class)
@@ -88,12 +100,13 @@ class MinuteBuckets:
             full_at = max(self._buckets.get(key, now), now)
             after = full_at + _MINUTE_NS
             admitted = after - now <= window
-            if admitted:
-                full_at = after
-            self._buckets[key] = full_at
-            self._buckets.move_to_end(key)
-            if len(self._buckets) > self.max_buckets:
-                self._buckets.popitem(last=False)
+            if take:
+                if admitted:
+                    full_at = after
+                self._buckets[key] = full_at
+                self._buckets.move_to_end(key)
+                if len(self._buckets) > self.max_buckets:
+                    self._buckets.popitem(last=False)
         remaining = (window - (full_at - now)) // _MINUTE_NS
         counted = Window(
             limit=limit,

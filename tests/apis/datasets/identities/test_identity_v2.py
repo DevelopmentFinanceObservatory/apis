@@ -169,6 +169,60 @@ def test_member_additions_cannot_retarget_members_or_dataset_names(members):
         )
 
 
+def test_a_base_provenance_joining_an_invariant_free_family_keeps_its_ids():
+    """A later release whose base provenance `later` joins an invariant-free family, as the
+    family of undeclared rows grows (`scripts/identity_taxonomy.py`): the working taxonomy
+    extends the frozen one, keeps every stored id's bytes and places a definition pinning
+    `later` in the family."""
+    family = TAXONOMY.families[0].model_copy(update={"id": "@flow", "invariants": {}})
+    frozen = Taxonomy(families=(family,))
+    grown = family.model_copy(update={"datasets": family.datasets | {"later"}})
+    working = Taxonomy(families=(grown,))
+    working.check_extension(frozen)
+    stored = {**public_definition(DEFINITION), "family": family.id}
+    sid, data = prepare_definition(stored, rules=rules_for(frozen, baseline=frozen))
+    assert prepare_definition(
+        json.loads(data), supplied_id=sid, rules=rules_for(working, baseline=frozen)
+    ) == (sid, data)
+    pinned = {**stored, "facets": {"provenance": "later"}}
+    assert prepare_definition(pinned, rules=rules_for(working, baseline=frozen))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param({"datasets": frozenset({"provenance/testFlow"})}, id="dataset-removed"),
+        pytest.param(
+            {"datasets": frozenset({"provenance/testFlow", "other", "later"}), "opt_in": True},
+            id="opt-in-flipped",
+        ),
+        pytest.param(
+            {"datasets": frozenset({"provenance/testFlow", "other", "first"})},
+            id="dataset-named-a-member",
+        ),
+    ],
+)
+def test_dataset_growth_cannot_rewrite_a_family(change):
+    family = TAXONOMY.families[0].model_copy(
+        update={
+            "invariants": {},
+            "datasets": frozenset({"provenance/testFlow", "other"}),
+            "members": {"first": "provenance/testFlow"},
+        }
+    )
+    with pytest.raises(ValueError, match="rewrites family"):
+        Taxonomy(families=(family.model_copy(update=change),)).check_extension(
+            Taxonomy(families=(family,))
+        )
+
+
+def test_a_family_with_invariants_cannot_gain_a_dataset():
+    family = TAXONOMY.families[0]
+    grown = family.model_copy(update={"datasets": family.datasets | {"later"}})
+    with pytest.raises(ValueError, match="rewrites family"):
+        Taxonomy(families=(grown,)).check_extension(Taxonomy(families=(family,)))
+
+
 def test_unbound_and_absent_have_different_bytes():
     base = {**DEFINITION, "family": "test-flow"}
     unbound = {**base, "slots": [{"property": "sector", "binding": {"state": "unbound"}}]}

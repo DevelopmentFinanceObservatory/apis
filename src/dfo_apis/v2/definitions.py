@@ -33,8 +33,10 @@ has the per-minute window's `X-RateLimit-*` headers. Three forms store:
   or `placement_error`.
 
 A new or restored definition, and an edit's `set`, have their role members and facet values
-checked against the bound release's graph before anything is stored (`check_graph_refs`, with
-the role rule the Datasets mint and route 4 refuse by): a member the graph has no node for,
+checked against the bound release's graph before anything is stored
+(`edit_checks.check_graph_refs`, with the role rule the Datasets mint and route 4 refuse by),
+and the codes an edit's `set.slots` binds against its code index
+(`edit_checks.checked_edit`): a member the graph has no node for,
 such as a spoken name, under any role, or a node of a kind its flow role does not take answers
 `422 invalid_role_ref` at the member, such as `/set/roles/recipient/0`, and a facet value the
 graph has no node for answers `422 requested_option_unavailable` at its axis, such as
@@ -97,7 +99,7 @@ import asyncio
 import functools
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any, cast
 
 import jsonschema
@@ -109,12 +111,6 @@ from dfo_apis.datasets.identities.import_v1 import (
     Reference,
     import_digest,
     import_publishable,
-)
-from dfo_apis.search.models.terms.role_kinds import (
-    RoleKindRefused,
-    TypesRead,
-    check_role_kinds,
-    graph_types,
 )
 from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.stores.database.v2_versions import (
@@ -128,12 +124,12 @@ from dfo_apis.stores.database.v2_versions import (
 from dfo_apis.stores.specs.registry import InputMissing, InputWithdrawn, V2Stored
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import IdentityRules, canonicalize, prepare_definition
-from dfo_apis.v2.builds import CAPACITY_RETRY_AFTER_SECONDS, serving_release, store_definition
+from dfo_apis.v2.builds import serving_release, store_definition
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.contract import document
 from dfo_apis.v2.datasets import dataset_body, served_definition, stored_definition
 from dfo_apis.v2.derive import check_restored, derive_definition
-from dfo_apis.v2.edits import edited_definition
+from dfo_apis.v2.edit_checks import EditChecks, check_graph_refs, checked_edit, edit_checks
 from dfo_apis.v2.jobs import json_response
 from dfo_apis.v2.known import DatasetMoved, KnownDefinition, dataset_unknown, registered_dataset
 from dfo_apis.v2.limits.ledger import WRITE_CLASS
@@ -147,8 +143,6 @@ from dfo_apis.v2.scope_edit import (
 )
 from dfo_apis.v2.versions import withdrawal_problem
 from dfo_apis.v2.whole_edit import checked_whole, stored_base, unreadable_base, whole_definition
-from dfo_data_tools.datacommons.graph.errors import GraphReadError
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from search.engine.entry.dataset_resubmit import read_stored_scope
 
@@ -213,12 +207,14 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
         else:
             dataset_id, canonical = _canonical(definition, supplied_id=supplied_id)
         if stated is not None:
-            check_graph_refs(
-                runtime,
-                roles=stated.get("roles"),
-                facets=stated.get("facets"),
-                pointer="/definition",
-            )
+            with runtime.request_scope():
+                check_graph_refs(
+                    stored_edit_checks(runtime),
+                    roles=stated.get("roles"),
+                    facets=stated.get("facets"),
+                    pointer="/definition",
+                    aliases=enabled_rules().aliases,
+                )
     stored = V2Stored.EXISTING
     if canonical is not None:
         try:
@@ -383,14 +379,14 @@ def _v1_validator() -> jsonschema.protocols.Validator:
 
 def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> tuple[str, bytes]:
     """The id and canonical bytes of the edit `body`: its base's definition with its `options`
-    applied (`scope_edit.options_definition`), then its `set` and `clear`
-    (`edits.edited_definition`).
+    applied (`scope_edit.options_definition`), then its `set` and `clear`, checked as
+    `edit_checks.checked_edit` checks every edit routes 4, 5 and 7 offer or store.
 
     Raises:
         ProblemError: `400 request_invalid` for an edit of the wrong form, an edit with no
             change, or a base it cannot edit, `422 edit_changes_shape` for a set shape of
             another measure, each code `options_definition` refuses with, and as
-            `_edit_base` and `_canonical` raise.
+            `_edit_base`, `_canonical` and `checked_edit` raise.
     """
     if extra := sorted(frozenset(body) - _EDIT):
         raise ProblemError(
@@ -416,192 +412,19 @@ def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> tuple[str, byt
         base = _options_definition(runtime, known, options)
     if "set" not in body and "clear" not in body:
         return _canonical(base, supplied_id=None, pointer="/options")
-    changes = body.get("set", {})
-    check_slot_codes(runtime, changes.get("slots") if isinstance(changes, dict) else None)
-    edited = edited_definition(base, body, base_id=dataset_id, rules=enabled_rules())
-    check_graph_refs(
-        runtime,
-        roles=changes.get("roles"),
-        facets=changes.get("facets"),
-        pointer="/set",
-        kept=base.get("facets"),
-    )
-    return edited
-
-
-def check_graph_refs(
-    runtime: DatasetsRuntime,
-    *,
-    roles: object,
-    facets: object,
-    pointer: str,
-    kept: object = None,
-) -> None:
-    """Refuse the first role member or facet value of `roles` and `facets`, the bindings a
-    request states under `pointer` (`/definition` or `/set`), that is no graph node, and the
-    first role member the role rule refuses (`role_kinds.check_role_kinds`, the rule the
-    Datasets mint and route 4 refuse by). A member of any role, `place` included, that the graph
-    has no node for, such as a spoken name, is refused, and so is a node of a kind its flow
-    role does not take. A facet value, each of a `set` included, that the graph has no node
-    for, such as a frame's unit label `USD/constant/2024/donor`, is refused: no observation is
-    published under it, so the engine cannot describe the dataset. A provenance the code index
-    declares (a dataset, a member of one or a composite, such as the DFO layer's
-    `provenance/ONEDAC2aBilateral`, which has no graph node) is accepted, and so is a value the
-    edit base already binds on that axis, among the facets `kept`. Refs are read under their
-    node aliases, as the canonicaliser stores them, in one `typeOf` read of the bound release's
-    graph, which holds the members `check_role_kinds` asks for beside the route's own: a party
-    the code index lists on another axis than its role's is read, and a party listed on the
-    role's axis or a group the membership policy knows is not.
-
-    Raises:
-        ProblemError: `422 invalid_role_ref` at `{pointer}/roles/<role>/<index>` for a
-            refused member, `422 requested_option_unavailable` at `{pointer}/facets/<axis>`
-            for a facet value that is no node, and a retryable `503 service_unavailable` when
-            the graph does not answer.
-    """
-    aliases = enabled_rules().aliases
-    members = {
-        role: [aliases.get(ref, ref) for ref in refs]
-        for role, refs in (roles.items() if isinstance(roles, dict) else ())
-        if isinstance(refs, list) and all(isinstance(ref, str) for ref in refs)
-    }
-    held = kept if isinstance(kept, dict) else {}
-    values = {
-        axis: [aliases.get(ref, ref) for ref in refs if ref not in _facet_refs(held.get(axis))]
-        for axis, binding in (facets.items() if isinstance(facets, dict) else ())
-        if (refs := _facet_refs(binding))
-    }
-    dcids = list(dict.fromkeys(dcid for refs in members.values() for dcid in refs))
-    if not dcids and not any(values.values()):
-        return
-    # Imported where used, as `role_kinds` imports it, so importing the route loads no resolvekit.
-    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
-
     with runtime.request_scope():
-        deps = runtime.definition_deps()
-        policy = shared_membership_policy()
-        values = {
-            axis: [
-                dcid
-                for dcid in refs
-                if axis != "provenance" or not _declared_provenance(deps.code_index, dcid)
-            ]
-            for axis, refs in values.items()
-        }
-        facet_dcids = [dcid for refs in values.values() for dcid in refs]
-        unknown = [
-            dcid
-            for dcid in dcids
-            if dcid not in deps.code_index.parties and policy.kind_of(dcid) is None
-        ]
-        read_types = _types_once(graph_types(deps.graph), also=[*unknown, *facet_dcids])
-        try:
-            check_role_kinds(
-                members, read_types=read_types, code_index=deps.code_index, family=None
-            )
-            types = read_types([])
-        except RoleKindRefused as refused:
-            index = members[refused.role].index(refused.dcid)
-            raise ProblemError(
-                "invalid_role_ref",
-                detail=str(refused),
-                pointer=f"{pointer}/roles/{refused.role}/{index}",
-            ) from None
-        except GraphReadError:
-            raise ProblemError(
-                "service_unavailable",
-                detail="The graph did not answer.",
-                retry_after=CAPACITY_RETRY_AFTER_SECONDS,
-            ) from None
-    for role, refs in members.items():
-        for index, dcid in enumerate(refs):
-            if dcid in unknown and types[dcid] is None:
-                raise ProblemError(
-                    "invalid_role_ref",
-                    detail=f"{dcid} is not in the graph.",
-                    pointer=f"{pointer}/roles/{role}/{index}",
-                )
-    for axis, refs in values.items():
-        for dcid in refs:
-            if types[dcid] is None:
-                raise ProblemError(
-                    "requested_option_unavailable",
-                    detail=(
-                        f"{dcid} is not in the graph, so no {axis} facet holds it. "
-                        f"GET /v2/datasets/{{id}}/options lists the {axis} facets a dataset holds."
-                    ),
-                    pointer=f"{pointer}/facets/{axis}",
-                )
+        return checked_edit(
+            stored_edit_checks(runtime), base, body, base_id=dataset_id, rules=enabled_rules()
+        )
 
 
-def check_slot_codes(runtime: DatasetsRuntime, slots: object) -> None:
-    """Refuse the first code an edit's `set.slots` binds to a constraint slot whose property
-    is a code system the bound release's code index holds, where the index has no code of
-    that system by that id. A slot of a property the index holds no system for is left to
-    the canonicaliser, which checks every slot against the definition's family.
-
-    Raises:
-        ProblemError: `422 requested_option_unavailable` at `/set/slots/<property>`.
-    """
-    if not isinstance(slots, dict) or not slots:
-        return
-    with runtime.request_scope():
-        code_index = runtime.definition_deps().code_index
-        for prop, binding in slots.items():
-            if prop not in code_index.declarations:
-                continue
-            for code in _slot_codes(binding):
-                row = code_index.code_by_dcid(code)
-                if row is None or row.code_system != prop:
-                    raise ProblemError(
-                        "requested_option_unavailable",
-                        detail=(
-                            f"{code} is no {prop} code. GET /v2/datasets/{{id}}/options?role="
-                            f"{prop} lists the codes the dataset offers."
-                        ),
-                        pointer=f"/set/slots/{prop}",
-                    )
-
-
-def _slot_codes(binding: object) -> list[str]:
-    """The code an edit's slot binding `binding` names. A binding of another form names none,
-    and `edits.apply_edit` refuses it."""
-    return [binding] if isinstance(binding, str) else []
-
-
-def _types_once(read: TypesRead, *, also: list[str]) -> TypesRead:
-    """`read`, memoised, with the dcids `also` read in the first call, so the role validator
-    asks for the dcids it needs and the route's own checks add theirs to the same batch. A
-    later call reads only what no earlier call read."""
-    held: dict[str, Sequence[str] | None] = {}
-
-    def types(dcids: list[str]) -> Mapping[str, Sequence[str] | None]:
-        wanted = list(dict.fromkeys([*dcids, *also]))
-        if missing := [dcid for dcid in wanted if dcid not in held]:
-            held.update(read(missing))
-        return {dcid: held[dcid] for dcid in wanted}
-
-    return types
-
-
-def _declared_provenance(code_index: CodeIndex, ref: str) -> bool:
-    """Whether the code index declares the provenance `ref`: a dataset, a member provenance of
-    one or a composite."""
-    return (
-        ref in code_index.datasets
-        or code_index.dataset_of(ref) != ref
-        or code_index.composite(ref) is not None
-    )
-
-
-def _facet_refs(binding: object) -> list[str]:
-    """The node refs of the public facet binding `binding`: its value, or each of its `set`.
-    `null` and a national currency name no node."""
-    if isinstance(binding, str):
-        return [binding]
-    if isinstance(binding, dict) and isinstance(refs := binding.get("set"), list):
-        return [ref for ref in refs if isinstance(ref, str)]
-    return []
+def stored_edit_checks(runtime: DatasetsRuntime) -> EditChecks:
+    """The checks route 5 judges every definition and edit it stores by, over the bound
+    release's code index and the Datasets graph (`edit_checks.edit_checks`). Routes 4 and 7
+    check the edits they offer by the same checks (`mount.build_v2_app`). Call where a
+    release is bound: inside `runtime.request_scope()` or Search's request scope."""
+    deps = runtime.definition_deps()
+    return edit_checks(code_index=deps.code_index, graph=deps.graph)
 
 
 def _whole_edited(

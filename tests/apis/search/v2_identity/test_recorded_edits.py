@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import re
-from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
 
@@ -26,7 +25,7 @@ from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
 from dfo_apis.search.models.doors.response import DefinitePart, Resolution
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
-from dfo_apis.v2 import contract
+from dfo_apis.v2 import contract, edit_checks
 from dfo_apis.v2.answer.named import named_dataset
 from dfo_apis.v2.answer.projection import project, project_named
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
@@ -61,14 +60,16 @@ def _recorded() -> tuple[dict[str, StoredDefinition], list[dict[str, Any]]]:
                 identity_digest=recomputed.identity_digest,
                 identity_version="spec1",
             )
-        for part in project(response, context=CONTEXT).get("parts") or []:
+        with edit_checks.unchecked():
+            answer = project(response, context=CONTEXT)
+        for part in answer.get("parts") or []:
             offered += [edit for _, edit in _offered(part)]
     return stored, offered
 
 
 def _client(store: StoredDatasets) -> TestClient:
-    """Route 5 and 6 over `store`."""
-    runtime = SimpleNamespace(store=store, admission=_Admitted(), request_scope=nullcontext)
+    """Route 5 and 6 over `store`, its edit checks over an empty graph."""
+    runtime = SimpleNamespace(**vars(store.runtime()), admission=_Admitted())
     return TestClient(build_v2_app([RouteGroup.DATASETS], datasets=runtime))  # type: ignore[arg-type]
 
 
@@ -112,7 +113,8 @@ def test_every_source_a_recorded_answer_offers_is_an_edit_route_5_stores_or_a_st
     for case, response in _recorded_responses():
         if "/" not in case or not isinstance(response, Resolution):
             continue
-        projected = project_named(_with_row_identities(response), context=CONTEXT)
+        with edit_checks.unchecked():
+            projected = project_named(_with_row_identities(response), context=CONTEXT)
         write_named(store, projected.named.unwritten(projected.answer))
         for part in projected.answer.get("parts") or []:
             for alternative in part.get("alternatives") or []:

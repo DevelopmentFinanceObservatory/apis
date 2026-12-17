@@ -240,7 +240,7 @@ from search.engine.parser_replay import (
     replay_extraction_llm,
 )
 from search.engine.region.place_options import PlaceOptionsPool
-from search.engine.region.resubmit_request import plan_scoped_reads, posted_definition_plan
+from search.engine.region.resubmit_request import options_definition_plan, plan_scoped_reads
 from search.engine.resolve_trace import drain_resolve_traces
 from search.engine.response_cache_memo import PartMemo
 from search.engine.sources.mint import warm_target_rows
@@ -704,22 +704,19 @@ async def role_options(
     `directional_coverage` is `compute_options`'s, which route 7 sets.
 
     An identity version 2 `body.identity` is read under its definition plan's scope
-    (`resubmit_request.plan_scoped_reads`), the datasets a build and a describe of it read.
+    (`resubmit_request.plan_scoped_reads`), the datasets a build and a describe of it read,
+    the plan read once the identity validates (`resubmit_request.options_definition_plan`).
     The plan follows from the identity, which the cache key holds.
 
     Raises:
-        EngineInputError: a refusal `resolve_options_target` or `compute_options` raises, and
-            `requested_option_unavailable` for a family the working taxonomy does not state
-            (`resubmit_request.posted_definition_plan`).
+        EngineInputError: a refusal `resolve_options_target` or `compute_options` raises,
+            the identity core's refusals at `/identity` first, and
+            `requested_option_unavailable` at `/identity/family` for a family the working
+            taxonomy does not state (`resubmit_request.options_definition_plan`).
         EngineInfraError: the materialise graph client is not initialised.
         TimeoutError: the request deadline passed.
     """
-    identity = body.identity
-    plan = (
-        posted_definition_plan(identity)
-        if identity is not None and identity.identity_version == 2
-        else None
-    )
+    plan = options_definition_plan(body.identity)
     with plan_scoped_reads(plan):
         return await _role_options(body, deps, directional_coverage=directional_coverage)
 

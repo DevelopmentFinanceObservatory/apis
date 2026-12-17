@@ -63,6 +63,8 @@ from tests.apis.search.support._harness import build_materialise_double, offline
 from tests.apis.v2.answer.conftest import CONTEXT, schema_errors
 from tests.apis.v2.support import contract
 
+pytestmark = pytest.mark.usefixtures("unchecked_edits")
+
 CONGO_CASE = "ent-congo-ambiguous"
 PANEL_DIR = Path(__file__).parents[3] / "fixtures" / "sentence_panel"
 RECORDED_DIR = Path(__file__).parents[3] / "fixtures" / "recorded_answers"
@@ -340,7 +342,7 @@ def test_a_reading_with_data_is_the_parts_alternative_and_the_refusals_next() ->
     assert "alternatives" not in refusal
     assert (refusal["code"], refusal["action"]) == ("only_alternate_has_data", "fix")
     assert refusal["next"] == [
-        {"tool": "get_data", "method": "GET", "href": alternate["dataset"]["href"]}
+        {"tool": "describe", "method": "GET", "href": alternate["dataset"]["href"]}
     ]
 
 

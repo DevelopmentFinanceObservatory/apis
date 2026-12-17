@@ -104,7 +104,7 @@ def _base_answer(rig: Rig, stored: StoredDefinition) -> tuple[dict[str, Any], De
     definitions = Definitions()
     app = build_v2_app(
         [RouteGroup.SEARCH],
-        datasets=rig.datasets.runtime(),
+        datasets=rig.datasets.runtime(graph=rig.graph),
         search_deps=rig.cell,
         search_answers=_services(definitions, Ledger()),
     )

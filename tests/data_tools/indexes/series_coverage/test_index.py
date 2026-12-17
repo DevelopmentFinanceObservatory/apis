@@ -866,7 +866,8 @@ def test_a_read_holds_back_partial_and_projected_years_unless_it_opts_in() -> No
     elects 2024 and 2025, its headline's recent years end in 2024, a range to 2030 serves
     neither held-back run, neither run's years are held (`years_held`), bound or not, and
     facet candidates counted for such a read (`filter_facet_candidates`) hold neither run's
-    points. Opting in to each kind serves its years again."""
+    points, and route 7's spans by recipient (`axis_years` with `include`) end where the
+    read's years end. Opting in to each kind serves its years again."""
     rows = [
         *donor_rows(WINDOW_SV, {2025: 6, 2024: 10, 2023: 10}),
         *donor_rows(_SECOND_SV, {2025: 4, 2024: 4}, facet_id=_IDS_REPORTED),
@@ -923,7 +924,28 @@ def test_a_read_holds_back_partial_and_projected_years_unless_it_opts_in() -> No
             }
             for kinds in ((), ("partial",), ("projected",))
         }
+        spans = {
+            (variable, kinds): idx.axis_years(
+                variables=[variable],
+                axis="recipient",
+                include=None if kinds is None else frozenset(kinds),
+            )
+            for variable, kinds in (
+                (WINDOW_SV, None),
+                (WINDOW_SV, ()),
+                (WINDOW_SV, ("partial",)),
+                (_SECOND_SV, ()),
+                (_SECOND_SV, ("projected",)),
+            )
+        }
 
+    assert spans == {
+        (WINDOW_SV, None): {KEN: (2023, 2025)},
+        (WINDOW_SV, ()): {KEN: (2023, 2024)},
+        (WINDOW_SV, ("partial",)): {KEN: (2023, 2025)},
+        (_SECOND_SV, ()): {KEN: (2024, 2025)},
+        (_SECOND_SV, ("projected",)): {KEN: (2024, 2030)},
+    }
     assert elected == {WINDOW_SV: 2024, _SECOND_SV: 2025}
     assert headline is not None
     assert [c.year for c in headline.recent_years] == [2024, 2023, 2022]

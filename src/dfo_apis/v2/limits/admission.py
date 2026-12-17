@@ -14,6 +14,11 @@ minute, `429 allowance_exhausted` for the day, each with the `X-RateLimit-*` hea
 window that refused it. An admitted request's per-minute window is recorded on the request
 (`problems.record_rate_headers`), so every response from there on, a problem included, has
 its headers.
+
+`Admission.screen` refuses a caller before a route takes anything for it: `401
+unauthenticated` for a principal that fails its check, and `429 rate_limited` for an empty
+bucket, taking no token. Route 4 screens first, then takes its capacity, then admits, so a
+capacity refusal takes no token and still never hides a 401 or a 429.
 """
 
 from __future__ import annotations
@@ -47,18 +52,40 @@ class Admission:
     buckets: MinuteBuckets
     ledger: Callable[[], SpendLedger]
 
+    def screen(self, request: Request, metered_class: str) -> V2Caller:
+        """The caller of `request`, refused as `admit` would refuse it but taking no token
+        (module docstring).
+
+        Raises:
+            ProblemError: `unauthenticated` for a caller principal that fails its check.
+            RateLimited: the caller's bucket of `metered_class` is empty.
+        """
+        caller = self.caller_of(request)
+        try:
+            self.buckets.check(caller, metered_class)
+        except RateLimited as refused:
+            record_rate_headers(request, refused.window.headers())
+            raise
+        return caller
+
     async def admit(
-        self, request: Request, metered_class: str, *, count_daily: bool = True
+        self,
+        request: Request,
+        metered_class: str,
+        *,
+        count_daily: bool = True,
+        caller: V2Caller | None = None,
     ) -> Admitted:
-        """Admit `request` as `metered_class` (module docstring). With `count_daily` false it
-        takes the per-minute token only, and the caller adds the daily count with
-        `count_daily_request` once the body is valid.
+        """Admit `request` as `metered_class` (module docstring), as `caller` when `screen`
+        has named it. With `count_daily` false it takes the per-minute token only, and the
+        caller adds the daily count with `count_daily_request` once the body is valid.
 
         Raises:
             RateLimited: the caller's bucket of `metered_class` is empty.
             CountExhausted: the caller's daily count of `metered_class` is at its limit.
         """
-        caller = self.caller_of(request)
+        if caller is None:
+            caller = self.caller_of(request)
         try:
             window = self.buckets.take(caller, metered_class)
         except RateLimited as refused:

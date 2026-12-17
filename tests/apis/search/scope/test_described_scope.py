@@ -104,7 +104,7 @@ def _route_4(stored: StoredDefinition, graph: FakeGraph) -> dict[str, Any]:
     )
     app = build_v2_app(
         [RouteGroup.SEARCH],
-        datasets=StoredDatasets({stored.spec_id: stored}).runtime(),
+        datasets=StoredDatasets({stored.spec_id: stored}).runtime(graph=graph),
         search_deps=cell,
         search_answers=_services(Definitions(), Ledger()),
     )

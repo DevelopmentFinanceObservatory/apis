@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Literal, cast
 
@@ -48,6 +48,7 @@ from dfo_data_tools.indexes.series_coverage.kernels.key_codes import (
     SERIES_COLUMNS,
     SeriesKey,
     code_runs,
+    decode_codes,
     dictionary_codes,
     int_values,
     key_is_in,
@@ -90,11 +91,14 @@ from dfo_data_tools.indexes.series_coverage.reads.latest import (
 from dfo_data_tools.indexes.series_coverage.reads.pair_rows import PairRows
 from dfo_data_tools.indexes.series_coverage.reads.rows import CoverageRows
 from dfo_data_tools.indexes.series_coverage.reads.series_years import (
+    FacetYears,
     KeptYears,
     SeriesRead,
     SeriesYears,
+    facet_years,
     keeping,
     kept_facets,
+    series_codes,
 )
 from dfo_data_tools.indexes.series_coverage.schema import (
     ABSENT_ENTITY,
@@ -836,10 +840,38 @@ class CoverageIndex:
         first_year: int | None = None,
         last_year: int | None = None,
         facets: Collection[str] | None = None,
+        include: frozenset[str] | None = None,
     ) -> dict[str, tuple[int, int]]:
         """The dcids `open_axis` gives, each with the first and last year any of its rows
         has data within the window, counting only the rows of the facet ids `facets` when
-        given."""
+        given. With `include`, the years are those a read serves after the held-back cut
+        (`HeldBackCut.cut`), as `series_years` reads them."""
+        if include is not None:
+            found = self.axis_facet_years(
+                variables=variables,
+                bound=bound,
+                first_year=first_year,
+                last_year=last_year,
+                facets=facets,
+                include=include,
+            )
+            if found is None:
+                return {}
+            column = ROLE_COLUMNS[axis]
+            codes = dictionary_codes(found.rows[column])
+            order = np.argsort(codes, kind="stable")
+            ordered = codes[order]
+            starts = np.flatnonzero(np.r_[True, ordered[1:] != ordered[:-1]])
+            masks = np.bitwise_or.reduceat(found.masks[order], starts)
+            first, last = year_bounds(masks, self._horizon)
+            dictionary = cast("pa.DictionaryArray", found.rows[column].chunk(0)).dictionary
+            return {
+                dcid: (int(lo), int(hi))
+                for dcid, lo, hi in zip(
+                    decode_codes(dictionary, ordered[starts]), first, last, strict=True
+                )
+                if dcid != ABSENT_ENTITY
+            }
         filtered = self._filtered(
             variables=variables, bound=bound, first_year=first_year, last_year=last_year
         )
@@ -861,6 +893,39 @@ class CoverageIndex:
             )
             if dcid != ABSENT_ENTITY
         }
+
+    def axis_facet_years(
+        self,
+        *,
+        variables: Sequence[str],
+        bound: BoundRoles = _NO_BINDING,
+        first_year: int | None = None,
+        last_year: int | None = None,
+        facets: Collection[str] | None = None,
+        include: frozenset[str] | None = None,
+    ) -> FacetYears | None:
+        """The coverage rows `axis_years` reads, each with its years within the window
+        (`FacetYears`), after the held-back cut with `include` (`HeldBackCut.cut`). None
+        when no row has a year there."""
+        filtered = self._filtered(
+            variables=variables, bound=bound, first_year=first_year, last_year=last_year
+        )
+        if facets is not None:
+            filtered = filtered.filter(key_is_in(filtered[FACET_COLUMN], frozenset(facets)))
+        if filtered.num_rows == 0:
+            return None
+        filtered = filtered.combine_chunks()
+        masks = mask_matrix(filtered, self._horizon)
+        if include is not None:
+            filtered, masks = self._cut.cut(filtered, masks, include)
+            held = masks.any(axis=1)
+            if not held.any():
+                return None
+            filtered, masks = filtered.filter(pa.array(held)), masks[held]
+        return FacetYears(
+            rows=filtered.select([VARIABLE_COLUMN, FACET_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN]),
+            masks=masks,
+        )
 
     def headline(
         self,
@@ -1280,6 +1345,7 @@ class CoverageIndex:
         latest: Mapping[str, int] | None = None,
         kept_years: KeptYears | None = None,
         include: frozenset[str] = frozenset(),
+        with_facets: bool = False,
     ) -> SeriesYears | None:
         """Find the observation groups and years that `served_extent` counts.
 
@@ -1299,7 +1365,9 @@ class CoverageIndex:
         (`elected_family_year`). Serve only groups with data in that variable's
         elected year, or its latest year across all groups when it elects none.
         `HeldBackCut.cut` drops source partial periods and projected facets unless
-        enabled in `include`. Return None when no group has a remaining year.
+        enabled in `include`. `with_facets` also lists each kept coverage row with the
+        years it holds among those its group serves (`SeriesYears.facets`). Return None
+        when no group has a remaining year.
         """
         read = self._series_read(
             variables=variables,
@@ -1329,7 +1397,12 @@ class CoverageIndex:
             key_rows=filtered.select(list(SERIES_COLUMNS)).take(firsts),
             variables=kept_facets(filtered, facet_metadata=self._facet_metadata),
         )
-        return found if kept_years is None else keeping(found, kept_years, horizon=self._horizon)
+        if kept_years is not None:
+            kept = keeping(found, kept_years, horizon=self._horizon)
+            if kept is None:
+                return None
+            found = kept
+        return replace(found, facets=facet_years(read, found)) if with_facets else found
 
     def _series_read(
         self,
@@ -1378,10 +1451,7 @@ class CoverageIndex:
         )
         if filtered.num_rows == 0:
             return None
-        keys = np.zeros(filtered.num_rows, dtype=np.int64)
-        for column in SERIES_COLUMNS:
-            width = len(cast("pa.DictionaryArray", filtered[column].chunk(0)).dictionary)
-            keys = keys * width + dictionary_codes(filtered[column]).astype(np.int64)
+        keys = series_codes(filtered)
         order = np.argsort(keys, kind="stable")
         sorted_keys = keys[order]
         starts = np.flatnonzero(np.r_[True, sorted_keys[1:] != sorted_keys[:-1]])
@@ -1389,6 +1459,8 @@ class CoverageIndex:
             rows=filtered,
             masks=np.bitwise_or.reduceat(row_masks.take(order, axis=0), starts),
             firsts=order[starts],
+            row_masks=row_masks,
+            row_keys=keys,
         )
 
     def served_extent(

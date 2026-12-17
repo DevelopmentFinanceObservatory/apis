@@ -5,6 +5,7 @@ and `tests/apis/v2/limits/test_ledger_live.py`."""
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import date
@@ -18,16 +19,25 @@ from dfo_apis.v2.limits.ledger import Reservation, Share
 class Definitions:
     """A Datasets store double for route 4's definition rows: each transaction records the
     rows its one statement writes, by id, and the transaction numbered `fail_on` (from 0)
-    fails as a store fault. `quarantined` are the ids the identity quarantine holds.
-    `timeouts` has the `statement_timeout`, in milliseconds, each write set before its
-    statement."""
+    fails as a store fault. `quarantined` are the ids the identity quarantine holds, and a
+    quarantine read waits for `read_gate` when one is set. `timeouts` has the
+    `statement_timeout`, in milliseconds, each write set before its statement, and
+    `read_timeouts` each quarantine read's."""
 
-    def __init__(self, fail_on: int | None = None, quarantined: Sequence[str] = ()) -> None:
+    def __init__(
+        self,
+        fail_on: int | None = None,
+        quarantined: Sequence[str] = (),
+        read_gate: threading.Event | None = None,
+    ) -> None:
         self.quarantined = set(quarantined)
         self.calls: list[list[str]] = []
         self.rows: dict[str, dict[str, Any]] = {}
         self.timeouts: list[int] = []
+        self.read_timeouts: list[int] = []
         self.fail_on = fail_on
+        self.read_gate = read_gate
+        self._timeout: int | None = None
 
     @contextmanager
     def transaction(self) -> Iterator[Definitions]:
@@ -35,13 +45,21 @@ class Definitions:
 
     def fetch_all(self, sql: str, params: Sequence[object]) -> list[dict[str, Any]]:
         assert "datasets.identity_quarantine" in sql
+        if self._timeout is not None:
+            self.read_timeouts.append(self._timeout)
+            self._timeout = None
+        if self.read_gate is not None:
+            self.read_gate.wait(3)
         return [{"subject_id": i} for i in sorted(self.quarantined & {str(p) for p in params})]
 
     def execute(self, sql: str, params: Sequence[object]) -> None:
         if "set_config('statement_timeout'" in sql:
-            self.timeouts.append(int(str(params[0]).removesuffix("ms")))
+            self._timeout = int(str(params[0]).removesuffix("ms"))
             return
         assert "INSERT INTO datasets.memo" in sql
+        if self._timeout is not None:
+            self.timeouts.append(self._timeout)
+            self._timeout = None
         if len(self.calls) == self.fail_on:
             self.calls.append([])
             raise PoolTimeoutError("pool timed out")
@@ -57,14 +75,20 @@ class Definitions:
 class Ledger:
     """A `SpendLedger` double that grants every reservation in full, or refuses with
     `refusal`. It records the parts each reservation counts in `reserved_parts`, the answer
-    counts made without one in `counted`, and the other daily counts by class in `daily`."""
+    counts made without one in `counted`, the parts taken back in `released`, and the other
+    daily counts by class in `daily`. `charged` is the answer count that remains."""
 
     def __init__(self, refusal: Exception | None = None) -> None:
         self.refusal = refusal
         self.reserved = 0
         self.reserved_parts: list[int] = []
         self.counted: list[int] = []
+        self.released: list[int] = []
         self.daily: dict[str, int] = {}
+
+    @property
+    def charged(self) -> int:
+        return sum(self.reserved_parts) + sum(self.counted) - sum(self.released)
 
     def reserve(
         self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, **_: object
@@ -88,3 +112,10 @@ class Ledger:
             self.counted.append(amount)
         else:
             self.daily[metered_class] = self.daily.get(metered_class, 0) + amount
+
+    def count_parts(self, caller: V2Caller, parts: int, **_: object) -> date:
+        self.counted.append(parts)
+        return date(2026, 12, 14)
+
+    def release_parts(self, caller: V2Caller, parts: int, *, day: date) -> None:
+        self.released.append(parts)

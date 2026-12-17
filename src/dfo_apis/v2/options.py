@@ -8,7 +8,11 @@ The route serves one list, picked by `role`:
   for the dataset's identity (`search.engine.app.role_options`): for a bound role the bound
   entity's peers, and for an open role every entity on the axis, each with its coverage over
   the dataset's window and no parent. A flow-axis option counts only the facets the
-  dataset's unit and method bindings admit, the facets its edit reads. These roles read the
+  dataset's unit and method bindings admit, the facets its edit reads. Each item has the
+  edit that binds the role to it alone, `add` on an entity the role does not bind and
+  `remove` on one it binds, and the page has `clear`, the edit that leaves the role
+  unstated, each a route 5 edit and absent where route 5 refuses it or the item's coverage
+  is unknown. These roles read the
   stored identity (`described.described_identity`) and run the options door's coverage
   once, with no describe.
 - `source`, `unit` and `method` list the facet options on provenance, unit and measurement
@@ -18,8 +22,8 @@ The route serves one list, picked by `role`:
   constant-price request in that currency converts at, each with the route 5 edit that states
   it as the definition's `unit` and `active` true on the unit in force (`unit_in_force`).
 - Any other value is the property id of one of the dataset's constraint slots, and lists that
-  slot's options with `rows`, `rows_exact`, `parent` and the route 5 edit that binds the slot
-  to the option's code (`set.slots`).
+  slot's options with `rows`, `rows_exact`, `parent` and, on an option counted with rows,
+  the route 5 edit that binds the slot to the option's code (`set.slots`).
 
 Every role but an entity role lists from the dataset's described part (`described_part`,
 with option coverage), which they share.
@@ -39,9 +43,11 @@ roles it takes, an entity role whose options the options door refuses answers th
 problem, except a bound place its peers scope cannot anchor on, which lists none, and so does `currency` with any role but `base_year`, `base_year` without it,
 or a currency the part does not convert to. A page has at most `page_size` items, and
 `page_token` names the next page of the same dataset, role and currency, and a token issued
-for another answers `400 request_invalid` at `/page_token`. A page is in the `short` cache
+for another answers `400 request_invalid` at `/page_token`, compared with the dataset once
+its id is resolved, so a token appended to an id that moved still answers `308`. A page is in the `short` cache
 class with an `ETag`, or `no-store` when a read behind the part or behind an entity role's
-options was cut. The whole read runs under the request deadline
+options was cut, or when the graph did not answer an edit check, so the page lists items
+without the edits it would offer (`edit_checks.CheckScope`). The whole read runs under the request deadline
 (`settings().request_timeout_s`), past which it answers a retryable `503
 service_unavailable`.
 """
@@ -67,7 +73,9 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
+from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer.described import (
     PARTS,
@@ -116,12 +124,14 @@ def options_router(
     search: SearchDepsCell,
     *,
     store: Callable[[], DatasetStore],
+    checks: Callable[[], edit_checks.EditChecks],
     admission: Admission,
     parts: DescribedParts = PARTS,
 ) -> APIRouter:
     """Route 7, reading Search's dependencies from `search`, stored definitions from the
     dataset store `store` returns, and described parts through `parts`, each read admitted
-    by `admission`."""
+    by `admission`. Each edit a page offers is checked by the checks `checks` returns, the
+    checks route 5 stores by."""
     router = APIRouter()
 
     @router.get("/v2/datasets/{dataset_id}/options")
@@ -135,17 +145,26 @@ def options_router(
     ) -> Response:
         admitted = await admission.admit(request, READ_HEAVY_CLASS)
         _check_currency(role, currency)
-        offset = 0 if page_token is None else _offset(page_token, dataset_id, role, currency)
+        token = None if page_token is None else _page_token(page_token, role, currency)
         try:
             async with bound_search_deps(search) as deps, _within_deadline():
-                items, cut = await _role_page_items(
-                    dataset_id, role, currency=currency, deps=deps, store=store(), parts=parts
+                items, cut, clear = await _role_page_items(
+                    dataset_id,
+                    role,
+                    currency=currency,
+                    deps=deps,
+                    store=store(),
+                    parts=parts,
+                    checks=checks(),
                 )
         except TimeoutError:
             raise ProblemError(
                 "service_unavailable", detail="The options read did not finish in time."
             ) from None
-        page: dict[str, Any] = {"items": items[offset : offset + page_size]}
+        # The read answers 308 for an id that is not canonical, so the token is compared with
+        # the canonical id here.
+        offset = 0 if token is None else _offset(token, dataset_id)
+        page: dict[str, Any] = {"items": items[offset : offset + page_size]} | clear
         headers: dict[str, str] = {}
         if offset + page_size < len(items):
             token = encode_page_token(
@@ -183,11 +202,13 @@ async def _role_page_items(
     deps: SearchDeps,
     store: DatasetStore,
     parts: DescribedParts,
-) -> tuple[list[dict[str, Any]], bool]:
-    """The items `role` lists on the dataset `dataset_id`, and whether a read behind them was
-    cut. An entity role reads the dataset's stored identity (`described_identity`) and runs
-    the options door's coverage once; any other role reads the described part with option
-    coverage, which every such role of the dataset shares.
+    checks: edit_checks.EditChecks,
+) -> tuple[list[dict[str, Any]], bool, dict[str, Any]]:
+    """The items `role` lists on the dataset `dataset_id`, whether a read behind them was
+    cut or an edit check went unanswered, and the page's `clear` member (`_role_clear`). An entity role reads the dataset's
+    stored identity (`described_identity`) and runs the options door's coverage once; any
+    other role reads the described part with option coverage, which every such role of the
+    dataset shares, and has no `clear`.
 
     Raises:
         ProblemError: `not_found` for a dataset the engine cannot describe, and as
@@ -203,7 +224,11 @@ async def _role_page_items(
                 )
                 return _slot_properties(described.part)
 
-            return await entity_items(found, role, deps=deps, slots=slots)
+            items, cut = await entity_items(found, role, deps=deps, slots=slots, checks=checks)
+            subject = f"route 7's {role} options of {dataset_id}"
+            with edit_checks.checking(checks, subject=subject) as scope:
+                clear = await asyncio.to_thread(_role_clear, found, role)
+            return items, cut or scope.failure is not None, clear
         described = await described_part(
             dataset_id, coverage=True, deps=deps, store=store, parts=parts
         )
@@ -216,14 +241,30 @@ async def _role_page_items(
         raise ProblemError(
             "not_found", detail=f"{dataset_id} cannot be described: {detail}."
         ) from exc
-    items = role_items(
-        described.part,
-        role,
-        base_id=dataset_id,
-        base=described.definition,
-        currency=currency,
-    )
-    return items, described.cut
+
+    def listed() -> tuple[list[dict[str, Any]], bool]:
+        subject = f"route 7's {role} options of {dataset_id}"
+        with edit_checks.checking(checks, subject=subject) as scope:
+            items = role_items(
+                described.part,
+                role,
+                base_id=dataset_id,
+                base=described.definition,
+                currency=currency,
+            )
+        return items, scope.failure is not None
+
+    items, unchecked = await asyncio.to_thread(listed)
+    return items, described.cut or unchecked, {}
+
+
+def _role_clear(described: DescribedIdentity, role: str) -> dict[str, Any]:
+    """`{"clear": ...}` for the edit of the dataset `described` that returns the entity role
+    `role` to unstated (`edits.role_clearing_edit`), or `{}` where its definition states no
+    `role` or route 5 refuses the edit."""
+    base = described.definition
+    edit = None if base is None else edits.role_clearing_edit(described.dataset_id, base, role)
+    return {} if edit is None else {"clear": edit}
 
 
 def _check_currency(role: str, currency: str | None) -> None:
@@ -242,26 +283,35 @@ def _check_currency(role: str, currency: str | None) -> None:
         )
 
 
-def _offset(page_token: str, dataset_id: str, role: str, currency: str | None) -> int:
-    """The offset `page_token` names, refusing a token issued for another dataset, role or
-    currency."""
+def _page_token(page_token: str, role: str, currency: str | None) -> Mapping[str, Any]:
+    """The decoded `page_token`, refusing one that is not a token this route issued for `role`
+    and `currency`. Its dataset is compared once the path's id is resolved (`_offset`)."""
     decoded = decode_page_token(page_token)
     if (
         not isinstance(decoded, dict)
-        or decoded.get("d") != dataset_id
         or decoded.get("r") != role
         or decoded.get("c") != currency
         or not isinstance(offset := decoded.get("o"), int)
         or offset < 0
     ):
-        raise ProblemError(
-            "request_invalid",
-            detail=(
-                "The page_token is not one this route issued for this dataset, role and currency."
-            ),
-            pointer="/page_token",
-        )
-    return offset
+        raise _token_refused()
+    return decoded
+
+
+def _offset(token: Mapping[str, Any], dataset_id: str) -> int:
+    """The offset the decoded page token `token` names, refusing one issued for another
+    dataset than `dataset_id`, the canonical id."""
+    if token.get("d") != dataset_id:
+        raise _token_refused()
+    return token["o"]
+
+
+def _token_refused() -> ProblemError:
+    return ProblemError(
+        "request_invalid",
+        detail="The page_token is not one this route issued for this dataset, role and currency.",
+        pointer="/page_token",
+    )
 
 
 async def entity_items(
@@ -270,16 +320,20 @@ async def entity_items(
     *,
     deps: SearchDeps,
     slots: Callable[[], Awaitable[set[str]]],
+    checks: edit_checks.EditChecks,
 ) -> tuple[list[dict[str, Any]], bool]:
     """The `OptionItem`s of the entity role `role` on the dataset `described`, and whether a
-    read behind them was cut.
+    read behind them was cut or an edit check went unanswered.
 
     The items are the options the version 1 options door lists for the dataset's identity
-    (`role_options`) with coverage, less those whose coverage does not find data in the dataset's
-    window, each with the edit of the dataset that picks it (`_entity_edit`). A place the
-    door's peers scope cannot anchor on (`UNANCHORED_PEERS`) lists none, as a cut page, since
-    the role is one the dataset takes. `slots` gives the property ids of the dataset's
-    constraint slots, read only for the refusal that lists the roles the dataset takes.
+    (`role_options`) with coverage, less those whose coverage does not find data in the
+    dataset's window, each with the edit of the dataset that picks it and the edit that adds
+    it to the role's members or removes it (`_entity_edit`). An option whose coverage is
+    unknown is listed with no edit, since it may hold no data. A place the door's peers scope
+    cannot anchor on (`UNANCHORED_PEERS`) lists none, as a cut page, since the role is one
+    the dataset takes. `slots` gives the property ids of the dataset's constraint slots, read
+    only for the refusal that lists the roles the dataset takes. Each edit is checked by
+    `checks`, route 5's.
 
     Raises:
         ProblemError: `request_invalid` at `/role` when the dataset's variables do not take a
@@ -303,13 +357,32 @@ async def entity_items(
             )
             return [], True
         raise _entity_refusal(exc, slots=await slots() if _lists_roles(exc) else set()) from exc
-    items = [
-        _item(o, with_counts=False)
-        | _entity_edit(described.dataset_id, described.definition, role, o)
-        for o in _named(computed.options.items)
-        if o.coverage is None or o.coverage.has_data
+    options = [
+        o for o in _named(computed.options.items) if o.coverage is None or o.coverage.has_data
     ]
-    return items, computed.transient or computed.degraded
+    base = described.definition
+
+    def listed() -> tuple[list[dict[str, Any]], bool]:
+        subject = f"route 7's {role} options of {described.dataset_id}"
+        with edit_checks.checking(checks, subject=subject) as scope:
+            if base is not None:
+                # One `typeOf` read for the page: every option and every member the role binds.
+                bound = base.get("roles", {}).get(role, [])
+                refs = [o.value.ref.ref for o in options if o.value.ref is not None]
+                checks.prime([*refs, *bound], aliases=runtime.runtime_rules().aliases)
+            items = [
+                _item(o, with_counts=False)
+                | (
+                    _entity_edit(described.dataset_id, base, role, o)
+                    if o.coverage is not None
+                    else {}
+                )
+                for o in options
+            ]
+        return items, scope.failure is not None
+
+    items, unchecked = await asyncio.to_thread(listed)
+    return items, computed.transient or computed.degraded or unchecked
 
 
 def _lists_roles(exc: EngineInputError) -> bool:
@@ -353,9 +426,11 @@ def role_items(
     `part`, the part of dataset `base_id`, whose public definition is `base`
     (`identity_entry.base_definition`). With no `base`, no item has an `edit`.
 
-    A constraint-slot item has the edit that binds the slot to its code (`_slot_edit`), and
-    a facet item has no edit form in route 5, so it has no `edit`. A `currency` item and a `base_year` item of `currency` have the edits that state their unit
-    (`currency_items`, `base_year_items`).
+    A constraint-slot item counted with rows has the edit that binds the slot to its code
+    (`_slot_edit`), and one left uncounted has none, since it may hold no data. A facet item
+    has no edit form in route 5, so it has no `edit`. A `currency` item and a `base_year`
+    item of `currency` have the edits that state their unit (`currency_items`,
+    `base_year_items`).
 
     Raises:
         ProblemError: `request_invalid` when `role` is neither a reserved role nor the
@@ -391,7 +466,8 @@ def role_items(
         for o in menu.options
     ]
     return [
-        _item(o, with_counts=True) | _slot_edit(base_id, base, role, o) for o in _named(options)
+        _item(o, with_counts=True) | (_slot_edit(base_id, base, role, o) if o.served_rows else {})
+        for o in _named(options)
     ]
 
 
@@ -555,15 +631,20 @@ def _slot_edit(
 def _entity_edit(
     base_id: str, base: Mapping[str, Any] | None, role: str, option: SlotOption
 ) -> dict[str, Any]:
-    """`{"edit": ...}` for the edit of `base_id` that picks the entity `option` on `role`
-    (`edits.option_edit`, which the answer's scope alternatives use), clearing the role from
-    `open_roles` when `base` leaves it open, or `{}`. The edit reads `base`, the identity
-    version 2 definition route 5 edits."""
+    """`{"edit": ...}` for the edit of `base_id` that binds `role` to the entity `option`
+    alone (`edits.option_edit`, which the answer's scope alternatives use), clearing the role
+    from `open_roles` when `base` leaves it open, with `add` or `remove`, the edit that adds
+    the entity to the role's members or removes it (`edits.member_toggle_edits`). Each is
+    absent where route 5 refuses it, and all are with no `base`. The edits read `base`, the
+    identity version 2 definition route 5 edits."""
     ref = option.value.ref
     assert ref is not None  # `_named` keeps only options with a node
+    if base is None:
+        return {}
     binding = {"kind": "side", "role": role, "refs": [ref.ref]}
     edit = edits.option_edit(base_id, base, binding)
-    return {} if edit is None else {"edit": edit}
+    toggles = edits.member_toggle_edits(base_id, base, role, ref.ref)
+    return ({} if edit is None else {"edit": edit}) | toggles
 
 
 def _slot_properties(part: Part) -> set[str]:

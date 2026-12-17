@@ -11,14 +11,17 @@ event names an id without its row.
 
 `quarantined_named` reads the quarantine for the ids an answer names, and route 4 replaces a
 part that names one with a refusal (`base.withhold_quarantined`) before any event leaves.
-`write_named` writes the rows in one statement, under the bound request deadline
-(`definition_rows.write_definition_rows`). A store fault answers `503 upstream_unavailable`. A
-route that later needs a registry row promotes the definition row
-(`builds.stored_dataset`), which recomputes the identity and applies the quarantine.
+`write_named` writes the rows in one statement, and both run their connection borrow and their
+statements under the time the answer's hard deadline leaves (`definition_rows.bound_statement`,
+`LiveDatasetStore.transaction`), so neither holds the answer's permit past it. A store fault
+answers `503 upstream_unavailable`. A route that later needs a registry row promotes the
+definition row (`builds.stored_dataset`), which recomputes the identity and applies the
+quarantine.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from collections.abc import Mapping
@@ -29,11 +32,13 @@ from dfo_spec_kit.identity import IDENTITY_VERSION as SPEC1
 from dfo_apis.stores.database.definition_rows import (
     DeadlinePassed,
     DefinitionRow,
+    bound_statement,
     write_definition_rows,
 )
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.reader import StoredDefinition, refused_ids
 from dfo_apis.v2.problems import ProblemError
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 
 DATASET_ID = re.compile(r"spec_[0-9a-f]{32}(?![0-9a-f])")
 """A dataset id in a reference member: an edit's base or an href."""
@@ -119,39 +124,51 @@ class Named:
 def quarantined_named(store: DatasetStore, node: object) -> set[str]:
     """The dataset ids `node` names (`named_ids`) that route 6 refuses as quarantined, read
     in one transaction on `store` (`stores.specs.reader.refused_ids`, the rule
-    `known.known_definition` applies).
+    `known.known_definition` applies), its connection borrow and its statement under the
+    time the bound request deadline leaves (`request_deadline.bounded_deadline`).
 
     Synchronous. Async callers run it in a worker thread.
 
     Raises:
         ProblemError: `upstream_unavailable` when the quarantine cannot be read.
+        DeadlinePassed: the bound request deadline passed before the read started.
     """
     ids = sorted(named_ids(node))
     if not ids:
         return set()
     try:
         with store.transaction() as tx:
+            bound_statement(tx, bounded_deadline(None))
             return refused_ids(tx, ids)
+    except DeadlinePassed:
+        raise
     except Exception as exc:
         raise ProblemError(
             "upstream_unavailable", detail="The dataset definitions could not be checked."
         ) from exc
 
 
-def write_named(store: DatasetStore, rows: Mapping[str, DefinitionRow]) -> None:
-    """Write the definition rows `rows`, by dataset id, in one transaction on `store`.
+def write_named(
+    store: DatasetStore, rows: Mapping[str, DefinitionRow], *, deadline: float | None = None
+) -> None:
+    """Write the definition rows `rows`, by dataset id, in one transaction on `store`, its
+    connection borrow and its statement under the time `deadline`, a `time.monotonic`
+    instant, leaves when one is given.
 
     Synchronous. Async callers run it in a worker thread.
 
     Raises:
         ProblemError: `upstream_unavailable` when the rows cannot be written.
-        DeadlinePassed: the bound request deadline passed before the write started.
+        DeadlinePassed: `deadline` passed before the write started.
     """
     if not rows:
         return
+    # The store cuts its borrow to the bound deadline (`LiveDatasetStore.transaction`).
+    narrowed = bounded_deadline(deadline)
+    bound = request_deadline(narrowed) if narrowed is not None else contextlib.nullcontext()
     try:
-        with store.transaction() as tx:
-            write_definition_rows(tx, rows)
+        with bound, store.transaction() as tx:
+            write_definition_rows(tx, rows, deadline=deadline)
     except DeadlinePassed:
         raise
     except Exception as exc:

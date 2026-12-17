@@ -6,12 +6,19 @@ import json
 import time
 from datetime import UTC, datetime, timedelta
 
+import grpc
 import pytest
-from google.api_core.exceptions import AlreadyExists
+from google.api_core.exceptions import AlreadyExists, DeadlineExceeded, ServiceUnavailable
+from google.cloud import tasks_v2
+from google.cloud.tasks_v2.services.cloud_tasks.transports import CloudTasksGrpcTransport
 
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS, dispatch_if_due
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
-from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, LiveTaskClient
+from dfo_apis.datasets.serving.operations.task_client import (
+    ENQUEUE_TIMEOUT_SECONDS,
+    LiveTaskClient,
+    TaskCallTimedOut,
+)
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
 
@@ -23,7 +30,7 @@ class _DedupingCloudTasks:
         self.tasks: dict[str, dict] = {}
         self.timeouts: list[float] = []
 
-    def create_task(self, *, request: dict, timeout: float) -> None:
+    def create_task(self, *, request: dict, timeout: float, retry: object = None) -> None:
         self.timeouts.append(timeout)
         task = request["task"]
         if task["name"] in self.tasks:
@@ -108,7 +115,7 @@ class _LandsThenTimesOut(_DedupingCloudTasks):
         super().__init__()
         self.failed_once = False
 
-    def create_task(self, *, request: dict, timeout: float) -> None:
+    def create_task(self, *, request: dict, timeout: float, retry: object = None) -> None:
         super().create_task(request=request, timeout=timeout)
         if not self.failed_once:
             self.failed_once = True
@@ -168,3 +175,96 @@ def test_a_background_task_takes_the_background_queue_and_a_retry_the_default(
         f"{_QUEUE}/tasks/job_b-0",
         f"{_QUEUE}/tasks/op_c-0-retry1",
     ]
+
+
+class _FirstAttemptFails:
+    """A gRPC method whose first attempt raises `failure` and whose later attempts answer, and
+    which records each attempt's method path and timeout in `attempts`."""
+
+    def __init__(self, path: str, *, failure: type[Exception], attempts: list) -> None:
+        self._path = path
+        self._failure = failure
+        self._attempts = attempts
+
+    def __call__(self, request, timeout=None, metadata=None, **options):
+        return self.with_call(request, timeout=timeout, metadata=metadata)[0]
+
+    def with_call(self, request, timeout=None, metadata=None, **options):
+        self._attempts.append((self._path, timeout))
+        if len(self._attempts) == 1:
+            raise self._failure("the first attempt failed")
+        return tasks_v2.Task(), None
+
+
+class _StubChannel(grpc.Channel):
+    """A channel whose unary methods are `_FirstAttemptFails`, so the installed GAPIC client
+    and its retry wrapper run unchanged above it."""
+
+    def __init__(self, *, failure: type[Exception]) -> None:
+        self.attempts: list[tuple[str, float | None]] = []
+        self._failure = failure
+
+    def unary_unary(self, method, *args, **kwargs):
+        return _FirstAttemptFails(method, failure=self._failure, attempts=self.attempts)
+
+    def unary_stream(self, *args, **kwargs):
+        raise NotImplementedError
+
+    def stream_unary(self, *args, **kwargs):
+        raise NotImplementedError
+
+    def stream_stream(self, *args, **kwargs):
+        raise NotImplementedError
+
+    def subscribe(self, *args, **kwargs) -> None:
+        pass
+
+    def unsubscribe(self, *args, **kwargs) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        pass
+
+
+@pytest.mark.parametrize(
+    ("method", "call"),
+    [
+        pytest.param(
+            "GetTask",
+            lambda client: client.exists(operation_id="op_a", submission_count=0, timeout=0.5),
+            id="lookup",
+        ),
+        pytest.param(
+            "CreateTask",
+            lambda client: client.enqueue(operation_id="op_a", submission_count=0, timeout=0.5),
+            id="create",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    ("failure", "raised"),
+    [(ServiceUnavailable, ServiceUnavailable), (DeadlineExceeded, TaskCallTimedOut)],
+    ids=["unavailable", "deadline"],
+)
+def test_task_calls_make_one_attempt_inside_their_timeout(method, call, failure, raised) -> None:
+    """Through the installed Cloud Tasks client, whose default retry repeats `get_task` on
+    both failures, a first attempt that fails retryably is the only attempt, under the
+    caller's timeout, and a deadline surfaces as `TaskCallTimedOut`."""
+    channel = _StubChannel(failure=failure)
+    client = LiveTaskClient(
+        client=tasks_v2.CloudTasksClient(transport=CloudTasksGrpcTransport(channel=channel)),
+        queue=_QUEUE,
+        worker_url="https://worker.example.org/",
+        worker_invoker_service_account="invoker@example.iam.gserviceaccount.com",
+    )
+
+    with pytest.raises(raised):
+        call(client)
+
+    assert channel.attempts == [(f"/google.cloud.tasks.v2.CloudTasks/{method}", 0.5)]
