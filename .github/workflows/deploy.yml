@@ -461,7 +461,7 @@ jobs:
           REGION: ${{ vars.REGION }}
           PROJECT_ID: ${{ vars.PROJECT_ID }}
           OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.skip_migration_preflight == 'true' }}
-        run: .github/scripts/deploy_migration_preflight.sh
+        run: '"$DEPLOY_SCRIPTS/deploy_migration_preflight.sh"'
 
       # Both migration Cloud Run Jobs carry lifecycle.ignore_changes on their
       # container image in Terraform, so the deploy pipeline is what moves

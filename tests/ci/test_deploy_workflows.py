@@ -1222,7 +1222,7 @@ def test_the_serving_image_checks_the_new_migrations_before_either_migration_job
         "steps.decide.outputs.deploy == 'true'"
         " && (github.event_name != 'workflow_dispatch' || !inputs.rollback)"
     )
-    assert preflight["run"].strip() == ".github/scripts/deploy_migration_preflight.sh"
+    assert preflight["run"].strip() == '"$DEPLOY_SCRIPTS/deploy_migration_preflight.sh"'
     assert preflight["env"]["INCOMING"] == "${{ steps.image.outputs.image }}"
     assert "continue-on-error" not in preflight
     for caller in ("deploy-dev.yml", "deploy-prod.yml"):
