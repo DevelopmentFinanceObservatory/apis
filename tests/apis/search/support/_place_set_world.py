@@ -853,13 +853,15 @@ class Doors:
 # Reading an answer off the wire.
 
 
-def origin(text: str, *, members: bool = False) -> ParsedEntity:
-    """`text` named as a flow's origin, asked for as its members when `members`."""
+def origin(text: str, *, members: bool | None = None) -> ParsedEntity:
+    """`text` named as a flow's origin, posting `members` as given: true asks for its
+    members, false reads it whole, and None leaves the flag out."""
     return ParsedEntity(text=text, role_text="from", members=members)
 
 
-def destination(text: str, *, members: bool = False) -> ParsedEntity:
-    """`text` named as a flow's destination, asked for as its members when `members`."""
+def destination(text: str, *, members: bool | None = None) -> ParsedEntity:
+    """`text` named as a flow's destination, posting `members` as given: true asks for its
+    members, false reads it whole, and None leaves the flag out."""
     return ParsedEntity(text=text, role_text="to", members=members)
 
 
@@ -868,7 +870,7 @@ def members(text: str) -> ParsedEntity:
     return ParsedEntity(text=text, members=True)
 
 
-def pinned(dcid: str, text: str | None = None, *, members: bool = False) -> ParsedEntity:
+def pinned(dcid: str, text: str | None = None, *, members: bool | None = None) -> ParsedEntity:
     """The node `dcid` pinned under `text`, its label by default, asked for as its members
     when `members`."""
     return ParsedEntity(text=text or LABEL[dcid], dcid=dcid, members=members)

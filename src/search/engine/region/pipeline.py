@@ -252,6 +252,7 @@ async def resolve_variable(
     role_query: str,
     entity_roles: dict[str, list[DoorRole]] | None = None,
     member_entities: frozenset[str] = frozenset(),
+    whole_entities: frozenset[str] = frozenset(),
     dropped_qualifier_phrases: list[str] | None = None,
     exclusions: PartExclusions | None = None,
     operations: Sequence[Operation] = (),
@@ -291,7 +292,8 @@ async def resolve_variable(
     against query wording and never supplies one. Raw-text doors share the full query across legs. Parsed doors use a
     per-part query. `entity_roles` maps surface names to door-supplied flow axes. An empty map
     treats entities as undirected. `member_entities` are the entities the door asks for as
-    their members (`ResolveState.member_entities`).
+    their members (`ResolveState.member_entities`), and `whole_entities` those it states are
+    read whole (`ResolveState.whole_entities`).
 
     `dropped_qualifier_phrases` are the request's match text, plus on the raw-text door this
     variable's operation phrases, which bind treats alike. `operations` are the leg's
@@ -427,6 +429,7 @@ async def resolve_variable(
             role_query=role_query,
             entity_roles=entity_roles or {},
             member_entities=member_entities,
+            whole_entities=whole_entities,
             dropped_qualifier_phrases=dropped_qualifier_phrases or [],
             requirements=exclusions.requirements,
             exclusions=exclusions.stretches,

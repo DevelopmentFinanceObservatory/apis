@@ -95,7 +95,11 @@ def test_to_parsed_posts_each_part_its_own_places_and_dates():
     assert request.raw_query == request.user_message
     assert request.parts == [
         ParsedPart.model_validate(
-            {"variable_text": "GDP", "entities": [{"text": text}], "dates": [date]}
+            {
+                "variable_text": "GDP",
+                "entities": [{"text": text, "members": False}],
+                "dates": [date],
+            }
         )
         for text, date in [
             ("Germany", {"kind": "point", "start": 2015}),
@@ -144,7 +148,7 @@ def test_to_parsed_posts_roles_members_exclusions_sources_and_scale():
             ],
             "entities": [
                 {"text": "Africa", "role_text": "to", "members": True},
-                {"text": "Nigeria", "excluded": True},
+                {"text": "Nigeria", "members": False, "excluded": True},
             ],
         }
     )
@@ -182,7 +186,10 @@ def test_to_parsed_posts_each_side_as_the_role_word_the_door_reads_back():
         ),
         (
             [TargetEntity(text="Africa", role="destination"), TargetEntity(text="Africa")],
-            [{"text": "Africa", "role_text": "to", "members": True}, {"text": "Africa"}],
+            [
+                {"text": "Africa", "role_text": "to", "members": True},
+                {"text": "Africa", "members": False},
+            ],
         ),
     ],
     ids=["same-side-folds", "other-side-stays"],
@@ -208,7 +215,7 @@ _NIGERIA = TargetEntity(text="Nigeria", excluded=True)
         (
             ["origin"],
             [_TO_KENYA],
-            [{"text": "Kenya", "role_text": "to"}],
+            [{"text": "Kenya", "role_text": "to", "members": False}],
             ["origin"],
         ),
         (
@@ -220,13 +227,16 @@ _NIGERIA = TargetEntity(text="Nigeria", excluded=True)
         (
             [],
             [_DAC],
-            [{"text": "DAC countries", "role_text": "from"}],
+            [{"text": "DAC countries", "role_text": "from", "members": False}],
             None,
         ),
         (
             ["place"],
             [_AFRICAN, _NIGERIA],
-            [{"text": "African countries", "members": True}, {"text": "Nigeria", "excluded": True}],
+            [
+                {"text": "African countries", "members": True},
+                {"text": "Nigeria", "members": False, "excluded": True},
+            ],
             None,
         ),
         (
@@ -247,7 +257,8 @@ def test_to_parsed_posts_a_parts_member_axes_on_its_entities_and_open_roles(
     """A part's member axes ask for the members of each entity on that axis (its role, or
     place without one) that the query does not leave out, and a side no entity binds posts
     as an open role. A part listing no axis, a total, asks for none, and the entity keeps
-    the member noun as its text."""
+    the member noun as its text. Every entity posts `members`, false where it is read whole,
+    so the door never reads a member noun's words as an ask the reading did not make."""
     part = TargetPart(measure="aid", members=members)
     (posted,) = _parts(Target(kind="resolution", parts=[part], entities=entities))
     assert posted == ParsedPart.model_validate(
@@ -379,7 +390,9 @@ def test_to_parsed_posts_breakdowns_and_catalogue_topics():
     assert topic.target_kind == "catalogue"
     # A catalogue's topics take its places too, as every part without its own does.
     assert topic.parts == [
-        ParsedPart.model_validate({"variable_text": "health", "entities": [{"text": "Kenya"}]})
+        ParsedPart.model_validate(
+            {"variable_text": "health", "entities": [{"text": "Kenya", "members": False}]}
+        )
     ]
     assert topic.entities is not None
     assert [e.text for e in topic.entities] == ["Kenya"]

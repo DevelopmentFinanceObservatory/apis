@@ -284,8 +284,10 @@ class ParsedEntity(StrictModel):
         description=(
             "true asks for the members of the set `text` names, each as its own series: "
             "the countries of a continent or UN subregion, or the members of a group. It "
-            "has no effect on a single place. Text whose wording names members, such as "
-            "'EU member states', reads as true without the flag. With a pinned `dcid` it "
+            "has no effect on a single place. False reads the set whole, also where its "
+            "wording names members, as 'EU member states' read as one total. Left out, "
+            "text whose wording names members, such as 'EU member states', reads as true. "
+            "With a pinned `dcid` it "
             "is honoured for a continent or subregion that the membership policy holds or "
             "omits, whatever the node's graph type, and refuses request_invalid "
             "for a group's own node, whose members a pin cannot supply. One part names a "
@@ -305,12 +307,6 @@ class ParsedEntity(StrictModel):
             "from a set"
         ),
     )
-
-    @field_validator("members")
-    @classmethod
-    def _false_is_unset(cls, members: bool | None) -> bool | None:
-        """An entity asks for members or does not: a posted false is the field left out."""
-        return members or None
 
     @field_validator("name")
     @classmethod

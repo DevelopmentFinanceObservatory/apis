@@ -241,12 +241,14 @@ def test_a_name_the_query_words_leave_open_asks_its_choice_in_those_words():
     assert [t.get("entity_choice") for t in part["sentence_plan"] if t["kind"] == "slot"] == [0]
     assert [e["text"] for e in part["restatement"]["entities"]] == ["Congo"]
     assert [o["data_query"]["parts"][0]["entities"] for o in no_data["options"]] == [
-        [{"text": "Congo", "dcid": c["ref"]}] for c in group["candidates"]
+        [{"text": "Congo", "dcid": c["ref"], "members": False}] for c in group["candidates"]
     ]
     for option, candidate in zip(no_data["options"], group["candidates"], strict=True):
         response = client.post("/api/search/resolve", json={"input": option["data_query"]})
         (answered,) = response.json()["parts"]
-        assert answered["restatement"]["entities"] == [{"text": "Congo", "dcid": candidate["ref"]}]
+        assert answered["restatement"]["entities"] == [
+            {"text": "Congo", "dcid": candidate["ref"], "members": False}
+        ]
         assert answered["entity_refs"] == [{"text": "Congo", "refs": [candidate["ref"]]}]
     _assert_options_settle(client, no_data)
 
@@ -514,7 +516,7 @@ def test_a_name_the_query_words_settle_keeps_its_name():
     part = _raw_part(client, "fertility rate in DR Congo")
 
     assert part["status"] == "definite"
-    assert part["restatement"]["entities"] == [{"text": "DR Congo"}]
+    assert part["restatement"]["entities"] == [{"text": "DR Congo", "members": False}]
     assert part["entity_refs"] == [{"text": "DR Congo", "refs": [COD]}]
 
 

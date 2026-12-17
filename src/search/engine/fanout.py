@@ -93,12 +93,14 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True, slots=True)
 class LegReading:
     """What a leg reads the question's names as: its entities, the roles of each
-    (`DoorRole`), those asked for as their members, its compiled source scope, and its
+    (`DoorRole`), those asked for as their members, those the door states are read whole
+    (`ResolveState.whole_entities`), its compiled source scope, and its
     publisher code compiled within that scope (`source_code.compile_part_code`)."""
 
     entities: list[str]
     entity_roles: dict[str, list[DoorRole]]
     member_entities: frozenset[str]
+    whole_entities: frozenset[str]
     source_scope: SourceScope | SourceRefusal | None
     source_code: PartCode | None = None
 
@@ -247,6 +249,7 @@ def _leg_parsed_form(
     source_code: str | None = None,
     entity_roles: Mapping[str, list[DoorRole]] | None = None,
     member_entities: Collection[str] = (),
+    whole_entities: Collection[str] = (),
     operations: Sequence[Operation] = (),
     open_axes: Collection[RoleAxis] = (),
     separate: bool = False,
@@ -258,7 +261,8 @@ def _leg_parsed_form(
     debtor is written as its party (`role_text.role_text_for`), so the restatement draws no
     contradiction the original did not. An entity without an axis appears bare. An entity
     of `member_entities` states `members` on each end it asks for them on
-    (`role_text.asks_members`).
+    (`role_text.asks_members`), and one of `whole_entities` states `members: false` on
+    every other end, so a reposted part reads the set as this leg did.
     `sources` are the mentions it echoes (`restated_sources`), so a reposted part answers
     from the same sources, and `source_code` is the publisher code it names. The leg's
     open roles appear as their axes in `open_roles`, and the axes its operations open ride
@@ -273,7 +277,10 @@ def _leg_parsed_form(
                 ParsedEntity(
                     text=e,
                     role_text=role_text_for(axis, party=party) if axis is not None else None,
-                    members=asks_members(roles.get(e) or (), axis, asked=e in member_entities),
+                    members=_restated_members(
+                        asks_members(roles.get(e) or (), axis, asked=e in member_entities),
+                        whole=e in whole_entities,
+                    ),
                 )
                 for e in entities
                 for axis, party in _axis_parties(roles.get(e) or ()).items()
@@ -291,6 +298,14 @@ def _leg_parsed_form(
         return None
 
 
+def _restated_members(asked: bool, *, whole: bool) -> bool | None:
+    """A restated entity's `members`: true where it asks for its set's members, false where
+    the door stated it whole, else left out."""
+    if asked:
+        return True
+    return False if whole else None
+
+
 def _leg_restatement(
     variable_text: str,
     *,
@@ -302,6 +317,7 @@ def _leg_restatement(
     directional: bool = False,
     entity_roles: Mapping[str, list[DoorRole]] | None = None,
     member_entities: Collection[str] = (),
+    whole_entities: Collection[str] = (),
     operations: Sequence[Operation] = (),
     open_axes: Collection[RoleAxis] = (),
     separate: bool = False,
@@ -325,6 +341,7 @@ def _leg_restatement(
         source_code=source_code,
         entity_roles=roles,
         member_entities=member_entities,
+        whole_entities=whole_entities,
         operations=operations,
         open_axes=open_axes,
         separate=separate,
@@ -344,6 +361,7 @@ def _placeholder_no_data(
     role_query: str | None = None,
     entity_roles: Mapping[str, list[DoorRole]] | None = None,
     member_entities: Collection[str] = (),
+    whole_entities: Collection[str] = (),
     operations: tuple[Operation, ...] = (),
     open_axes: Collection[RoleAxis] = (),
     separate: bool = False,
@@ -367,6 +385,7 @@ def _placeholder_no_data(
         directional=bool(role_query),
         entity_roles=entity_roles,
         member_entities=member_entities,
+        whole_entities=whole_entities,
         operations=operations,
         open_axes=open_axes,
         separate=separate,
@@ -466,6 +485,7 @@ async def _stream_one_variable(
     role_query: str | None = None,
     entity_roles: dict[str, list[DoorRole]] | None = None,
     member_entities: frozenset[str] = frozenset(),
+    whole_entities: frozenset[str] = frozenset(),
     unit_text: str | None = None,
     unit_text_best_effort: bool = False,
     source_scope: SourceScope | SourceRefusal | None = None,
@@ -510,7 +530,8 @@ async def _stream_one_variable(
     `entity_words` maps an entity name to the request's words for it, which bind masks
     in the variable phrase (`ResolveState.entity_texts`).
     `member_entities` are the entities asked for as their members
-    (`ResolveState.member_entities`), which the restatement states.
+    (`ResolveState.member_entities`), and `whole_entities` those the door states are read
+    whole (`ResolveState.whole_entities`), which the restatement states.
     `entity_roles` also supplies the axes written into the leg's restatement, which includes
     its source mentions (`restated_sources`). `operations` ride on the final
     region and its restatement, their phrases join `dropped_qualifier_phrases` for this leg's
@@ -540,6 +561,7 @@ async def _stream_one_variable(
         entities=entities,
         entity_roles=entity_roles or {},
         member_entities=member_entities,
+        whole_entities=whole_entities,
         source_scope=source_scope,
         source_code=source_code,
     )
@@ -595,6 +617,7 @@ async def _stream_one_variable(
             role_query=without_scope_phrases(asked_roles, scope_intake) or asked_roles,
             entity_roles=reading.entity_roles,
             member_entities=reading.member_entities,
+            whole_entities=reading.whole_entities,
             unit_text=unit_text,
             unit_text_best_effort=unit_text_best_effort,
             source_scope=scope,
@@ -670,6 +693,7 @@ async def _stream_one_variable(
             role_query=role_query if role_query is not None else query,
             entity_roles=entity_roles,
             member_entities=member_entities,
+            whole_entities=whole_entities,
             operations=operations,
             open_axes=open_axes,
             separate=separate,
@@ -696,6 +720,7 @@ async def _stream_one_variable(
             ),
             entity_roles=own.entity_roles,
             member_entities=own.member_entities,
+            whole_entities=own.whole_entities,
             operations=operations,
             open_axes=open_axes,
             separate=separate,
@@ -714,6 +739,7 @@ async def _stream_one_variable(
                 source_code=code,
                 entity_roles=own.entity_roles,
                 member_entities=own.member_entities,
+                whole_entities=own.whole_entities,
                 operations=operations,
                 open_axes=open_axes,
                 separate=separate,
@@ -754,6 +780,7 @@ class _LegOverrides:
     per_variable_role_queries: list[str] | None
     per_variable_entity_roles: list[dict[str, list[DoorRole]]] | None
     per_variable_member_entities: list[frozenset[str]] | None
+    per_variable_whole_entities: list[frozenset[str]] | None
     per_variable_entity_surfaces: list[dict[str, str]] | None
     per_variable_entity_words: list[dict[str, str]] | None
     per_variable_unit_texts: list[str | None] | None
@@ -932,6 +959,12 @@ def _leg_member_entities(overrides: _LegOverrides, i: int) -> frozenset[str]:
     return overrides.member_entities
 
 
+def _leg_whole_entities(overrides: _LegOverrides, i: int) -> frozenset[str]:
+    if overrides.per_variable_whole_entities is not None:
+        return overrides.per_variable_whole_entities[i]
+    return frozenset()
+
+
 def _launch_variable_tasks(
     unique: list[str],
     overrides: _LegOverrides,
@@ -1011,6 +1044,7 @@ def _launch_variable_tasks(
                 ),
                 entity_roles=_leg_entity_roles(overrides, i),
                 member_entities=_leg_member_entities(overrides, i),
+                whole_entities=_leg_whole_entities(overrides, i),
                 unit_text=_leg_unit_text(overrides, i),
                 unit_text_best_effort=overrides.unit_text_best_effort,
                 source_scope=_leg_source_scope(overrides, i),
@@ -1119,6 +1153,7 @@ async def _run_variables_streaming(
     per_variable_role_queries: list[str] | None = None,
     per_variable_entity_roles: list[dict[str, list[DoorRole]]] | None = None,
     per_variable_member_entities: list[frozenset[str]] | None = None,
+    per_variable_whole_entities: list[frozenset[str]] | None = None,
     per_variable_entity_surfaces: list[dict[str, str]] | None = None,
     per_variable_entity_words: list[dict[str, str]] | None = None,
     per_variable_unit_texts: list[str | None] | None = None,
@@ -1175,7 +1210,9 @@ async def _run_variables_streaming(
     out and qualify its measure, with the requirements it judges them on; `None` gives every
     leg none. `member_entities`
     are the entities every leg is asked the members of, and `per_variable_member_entities`
-    supplies the override by leg. `per_variable_entity_surfaces` and `per_variable_entity_words`
+    supplies the override by leg. `per_variable_whole_entities` gives each leg the entities
+    its door states are read whole (`ResolveState.whole_entities`); `None` gives every leg
+    none. `per_variable_entity_surfaces` and `per_variable_entity_words`
     give each leg its `entity_surfaces` and `entity_words`.
     `per_variable_scope_intakes` gives each leg its posted scope entries and total intent,
     and `None` gives every leg none.
@@ -1206,6 +1243,7 @@ async def _run_variables_streaming(
         per_variable_role_queries=per_variable_role_queries,
         per_variable_entity_roles=per_variable_entity_roles,
         per_variable_member_entities=per_variable_member_entities,
+        per_variable_whole_entities=per_variable_whole_entities,
         per_variable_entity_surfaces=per_variable_entity_surfaces,
         per_variable_entity_words=per_variable_entity_words,
         per_variable_unit_texts=per_variable_unit_texts,
@@ -1340,6 +1378,7 @@ async def _run_variables_streaming(
                 role_query=_leg_role_query(overrides, i),
                 entity_roles=_leg_entity_roles(overrides, i),
                 member_entities=_leg_member_entities(overrides, i),
+                whole_entities=_leg_whole_entities(overrides, i),
                 operations=_leg_operations(overrides, i),
                 open_axes=_leg_open_axes(overrides, i),
                 separate=_leg_separate(overrides, i),

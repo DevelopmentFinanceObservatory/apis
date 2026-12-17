@@ -655,8 +655,7 @@ def _door_entity(entity: TargetEntity, *, members: bool = False) -> dict[str, An
     posted: dict[str, Any] = {"text": entity.text}
     if entity.role is not None:
         posted["role_text"] = SIDE_ROLE_TEXT[entity.role]
-    if members:
-        posted["members"] = True
+    posted["members"] = members
     if entity.excluded:
         posted["excluded"] = True
     return posted
@@ -721,7 +720,9 @@ def door_request(target: Target, *, query: str) -> dict[str, Any]:
     routing value (`STUDIO_ROUTES`), left out at none. A part's code goes to `source_code`,
     and to `variable_text` as well when the part has no measure, and its purpose codes to
     `purpose_codes`. A part's `members` goes to its entities' `members` and to its
-    `open_roles` (`_door_members`). A part's mentions of one place on one side post as one
+    `open_roles` (`_door_members`). Every entity posts `members`, true or false, so the
+    reading decides whether the door lists a set, also where its words name members ("DAC
+    members" in a total reads whole). A part's mentions of one place on one side post as one
     entity (`_folded_entities`), each side as the role word the door reads back to it,
     "from" or "to" (`SIDE_ROLE_TEXT`).
     """
