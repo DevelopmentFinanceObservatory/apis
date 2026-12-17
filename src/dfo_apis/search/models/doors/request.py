@@ -284,8 +284,10 @@ class ParsedEntity(StrictModel):
         description=(
             "true asks for the members of the set `text` names, each as its own series: "
             "the countries of a continent or UN subregion, or the members of a group. It "
-            "has no effect on a single place. Text whose wording names members, such as "
-            "'EU member states', reads as true without the flag. With a pinned `dcid` it "
+            "has no effect on a single place. False reads the set whole, also where its "
+            "wording names members, as 'EU member states' read as one total. Left out, "
+            "text whose wording names members, such as 'EU member states', reads as true. "
+            "With a pinned `dcid` it "
             "is honoured for a continent or subregion that the membership policy holds or "
             "omits, whatever the node's graph type, and refuses request_invalid "
             "for a group's own node, whose members a pin cannot supply. One part names a "
@@ -305,12 +307,6 @@ class ParsedEntity(StrictModel):
             "from a set"
         ),
     )
-
-    @field_validator("members")
-    @classmethod
-    def _false_is_unset(cls, members: bool | None) -> bool | None:
-        """An entity asks for members or does not: a posted false is the field left out."""
-        return members or None
 
     @field_validator("name")
     @classmethod
@@ -382,6 +378,9 @@ class SourceMention(StrictModel):
 PARSED_MAX_PART_DATES = 8
 PARSED_MAX_PART_QUALIFIERS = 8
 PARSED_MAX_PART_BREAKDOWNS = 8
+PARSED_MAX_PART_PURPOSE_CODES = 8
+# An OECD CRS purpose code: three digits for a sector, five for a purpose.
+PURPOSE_CODE_PATTERN = r"^\d{3}(\d{2})?$"
 _PARSED_MAX_QUANTITY_BASE_CHARS = 120
 _PARSED_MAX_RECENT_YEARS = 100
 
@@ -501,10 +500,14 @@ class ParsedQuantity(StrictModel):
         max_length=_PARSED_MAX_QUANTITY_BASE_CHARS,
         exclude_if=is_none,
         description=(
-            "on rate and share, the name of the quantity divided by ('GDP'). It is matched "
-            "by name, through the code index's variable aliases, against the denominators "
-            "the part's admissible shapes divide by; a name none matches reads as a base "
-            "the menu does not hold. It counts only where its words occur in variable_text"
+            "on rate and share, the name of the quantity divided by ('GDP'). It names one "
+            "of the denominators the part's admissible shapes divide by when it is that "
+            "denominator's label, case-folded, or the opening words of one label alone; "
+            "failing both, when it is wholly a declared measure's name ('GDP', 'gross "
+            "domestic product', 'GNI') and one denominator's label names that measure, as "
+            "'GDP' names 'Nominal gross domestic product'. A name none matches reads as a "
+            "base the menu does not hold. It counts only where its words occur in "
+            "variable_text"
         ),
     )
 
@@ -729,6 +732,19 @@ class ParsedPart(StrictModel):
             "'by <breakdown>': a flow role ('donor') opens its axis, and any other "
             "dimension reaches the bind as a dropped phrase. Each the answer leaves "
             "unapplied carries a query_qualifier_dropped warning"
+        ),
+    )
+    purpose_codes: list[Annotated[str, Field(pattern=PURPOSE_CODE_PATTERN)]] = Field(
+        default_factory=list,
+        max_length=PARSED_MAX_PART_PURPOSE_CODES,
+        exclude_if=_is_empty_list,
+        description=(
+            "the OECD CRS purpose codes the question names this part's measure for, by "
+            "number: three digits for a sector ('151'), five for a purpose ('15110'). Each "
+            "reads as the crsPurpose code with that number and binds as a coded qualifier; "
+            "two codes on one part read as their union. A code crsPurpose does not hold, "
+            "or one the answer leaves unapplied, carries a query_qualifier_dropped warning "
+            "naming it as 'purpose code <number>'"
         ),
     )
 

@@ -502,6 +502,7 @@ async def resolve_parsed_entries(
         per_variable_role_queries=interpretation.role_queries,
         per_variable_entity_roles=interpretation.entity_roles,
         per_variable_member_entities=interpretation.member_entities,
+        per_variable_whole_entities=interpretation.whole_entities,
         per_variable_entity_surfaces=interpretation.entity_surfaces,
         per_variable_entity_words=interpretation.entity_words,
         per_variable_unit_texts=interpretation.unit_texts,

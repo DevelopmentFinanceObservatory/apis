@@ -865,7 +865,7 @@ def test_a_set_on_a_flow_role_asked_for_its_members_binds_them(
     assert flow_reading(AID, node, role, [across]) == [node]
     other_axis = "destination" if axis == "origin" else "origin"
 
-    def ask(*, members: bool) -> Spec:
+    def ask(*, members: bool | None) -> Spec:
         named = {
             "origin": origin(LABEL[node], members=members),
             "destination": destination(LABEL[node], members=members),
@@ -885,7 +885,7 @@ def test_a_set_on_a_flow_role_asked_for_its_members_binds_them(
     }
     check_three_doors(doors, AID, asked)
 
-    whole = ask(members=False)
+    whole = ask(members=None)
 
     assert bound(whole) == {axis: [node], other_axis: [across]}
     assert group(whole, axis) is None

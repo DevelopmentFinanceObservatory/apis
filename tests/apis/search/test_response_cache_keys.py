@@ -181,15 +181,17 @@ def test_a_separate_part_changes_the_parsed_key() -> None:
 
 
 def test_an_entitys_members_flag_changes_the_parsed_key() -> None:
-    """Two parsed requests alike but for one entity's `members` ask for different places."""
+    """Two parsed requests alike but for one entity's `members` ask for different places:
+    true lists the set, false reads it whole, and a flag left out leaves the reading to its
+    words, which may name members."""
 
-    def key(*, members: bool) -> str:
+    def key(*, members: bool | None) -> str:
         entity = ParsedEntity(text="Africa", members=members)
         part = ParsedPart(variable_text="population", entities=[entity])
         return parsed_key(parsed=ParsedInput(parts=[part]), scope=_scope())
 
-    assert key(members=True) != key(members=False)
-    assert key(members=False) == parsed_key(
+    assert len({key(members=True), key(members=False), key(members=None)}) == 3
+    assert key(members=None) == parsed_key(
         parsed=ParsedInput.model_validate(
             {"parts": [{"variable_text": "population", "entities": [{"text": "Africa"}]}]}
         ),

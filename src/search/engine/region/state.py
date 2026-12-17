@@ -1076,6 +1076,10 @@ class ResolveState:
     # Entity names requested as a breakdown by member.
     # Place resolution gives each one's set the members reading (`PlaceSet.reading`).
     member_entities: frozenset[str] = frozenset()
+    # Entity names the door states are read whole: a row posts `members` false and none
+    # true. A name in neither set is read as the resolver reads its words
+    # (`phase_intake.place_sets`).
+    whole_entities: frozenset[str] = frozenset()
     # Extracted dropped phrases shared across every variable leg, followed on the
     # raw-text door by this leg's operation phrases. Each binder checks them
     # against its shape, then warnings combine admission across regions.

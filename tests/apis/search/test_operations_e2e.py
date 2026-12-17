@@ -761,8 +761,8 @@ def test_a_group_named_beside_an_ambiguous_wording_is_echoed_unpinned():
     options = part.no_data.options
     assert [o.data_query.parts[0].entities for o in options] == [
         [
-            ParsedEntity(text="G7", role_text="from"),
-            ParsedEntity(text="Congo", role_text="to", dcid=dcid),
+            ParsedEntity(text="G7", role_text="from", members=False),
+            ParsedEntity(text="Congo", role_text="to", dcid=dcid, members=False),
         ]
         for dcid in ("country/COD", "country/COG")
     ]

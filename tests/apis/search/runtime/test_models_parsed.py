@@ -342,14 +342,26 @@ class TestParsedEntityFields:
         entity = ParsedEntity.model_validate({"text": "Congo"})
         assert entity.dcid is None
 
-    @pytest.mark.parametrize("posted", [{}, {"members": False}, {"members": None}])
-    def test_an_entity_that_does_not_ask_for_members_carries_no_members(self, posted):
-        """Omitted, false and null are one unset state, and the wire dump, which drops
-        nulls, omits it."""
+    @pytest.mark.parametrize("posted", [{}, {"members": None}])
+    def test_an_entity_that_states_no_members_carries_no_members(self, posted):
+        """Omitted and null are one unset state, and the wire dump, which drops nulls,
+        omits it."""
         entity = ParsedEntity.model_validate({"text": "Africa", **posted})
         assert entity == ParsedEntity(text="Africa")
         assert entity.members is None
         assert entity.model_dump(mode="json", exclude_none=True) == {"text": "Africa"}
+
+    def test_an_entity_read_whole_states_members_false(self):
+        """False states the set is read whole, a reading apart from the unset state, so the
+        wire dump keeps it and posted back it reads the same."""
+        entity = ParsedEntity.model_validate({"text": "Africa", "members": False})
+        assert entity.members is False
+        assert entity != ParsedEntity(text="Africa")
+        assert entity.model_dump(mode="json", exclude_none=True) == {
+            "text": "Africa",
+            "members": False,
+        }
+        assert ParsedEntity.model_validate(entity.model_dump(mode="json")) == entity
 
     def test_an_entity_that_asks_for_members_states_it(self):
         entity = ParsedEntity.model_validate({"text": "Africa", "members": True})

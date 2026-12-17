@@ -69,7 +69,7 @@
       "description": "A place, region, group or organisation the query names.",
       "properties": {
         "text": {
-          "description": "The place as the query writes it, with spelling fixed and no renaming: an acronym stays an acronym and a former name stays as written. A demonym becomes its place ('Italian aid' gives 'Italy'), and a non-English name its English name ('Timor Oriental' becomes 'East Timor', 'Afrique de l'Est' becomes 'East Africa'). A region stays a region. A place named only inside an event anchor ('since the Gulf war in Kuwait') is not an entity. A country group or aggregate is a place under its usual name ('world' is 'World', 'the G7 average' is 'G7'); a donor agency keeps its own name ('JICA'). An organisation's acronym or name in another language becomes the English one ('FMI' is 'IMF', 'Banco Mundial' is 'World Bank'). A person and a class of people ('voters') are never entities.",
+          "description": "The place as the query writes it, with spelling fixed and no renaming: an acronym stays an acronym and a former name stays as written. A demonym becomes its place ('Italian aid' gives 'Italy'), and a non-English name its English name ('Timor Oriental' becomes 'East Timor', 'Afrique de l'Est' becomes 'East Africa'). A region stays a region. A place named only inside an event anchor ('since the Gulf war in Kuwait') is not an entity. A country group or aggregate is a place under its usual name ('world' is 'World', 'the G7 average' is 'G7'); a donor agency keeps its own name ('JICA'). A group named with a noun for its members keeps that noun as written ('EU member states', 'DAC countries', 'African countries'), and a bare group name stays bare ('EU', 'Africa'). An organisation's acronym or name in another language becomes the English one ('FMI' is 'IMF', 'Banco Mundial' is 'World Bank'). A person and a class of people ('voters') are never entities.",
           "minLength": 1,
           "title": "Text",
           "type": "string"
@@ -90,12 +90,6 @@
           "default": null,
           "description": "Set when the measure is a flow of money or a debt between two sides. origin gives, lends or is repaid; destination receives, borrows or owes. A word that sets the side wins ('to', 'from', 'by' for a giver); otherwise the place takes its usual side: a donor country or multilateral body gives, any other place receives; a donor named with its aid ('Dutch ODA', also as a share of GNI) is origin. A country's debt, debt ratio or debt service makes it destination, also when 'paid by' it. A multilateral body a donor contributes to is destination; one that disburses or channels money is origin. Null for trade and for measures that are not flows ('population of Chad', 'exports to Peru').",
           "title": "Role"
-        },
-        "members": {
-          "default": false,
-          "description": "True when the query names the group with a plural noun for its members ('African countries', 'DAC members', 'EU member states'), with a plural acronym ('MDBs'), or says each or every. False for a bare group name ('Africa', 'the EU', 'DAC').",
-          "title": "Members",
-          "type": "boolean"
         },
         "excluded": {
           "default": false,
@@ -125,7 +119,7 @@
             }
           ],
           "default": null,
-          "description": "The measure in the query's words, in plain English, starting lower case unless with a name, keeping words such as 'per capita', '%' or 'real' ('GDP per capita') and what the money is for. Set quantity and unit as well when the query signals them. Leave out places, dates, sources, currency, the bodies giving, receiving or channelling the money, wrappers such as 'data on' or a trailing 'statistics', direction words after a flow ('aid given' is 'aid'), thresholds, and PPP, which is a currency. A measure the query implies with a verb becomes a noun ('how much does Peru spend on roads' is 'road spending'). Expand informal shorthand with one clear meaning ('gov' is 'government', 'hh' is 'household', '&' is 'and') and keep standard acronyms (GDP, GNI, ODA, FDI, IMF), in English ('AOD' is 'ODA'). Keep the query's own noun and hyphenation ('defence spend' stays 'defence spend'). A '/' before a divisor is a rate; between alternatives it is 'or'; between two separate indicators it makes two parts.",
+          "description": "The measure in the query's words, in plain English, starting lower case unless with a name, keeping words such as 'per capita', '%' or 'real' ('GDP per capita') and what the money is for. Set quantity and unit as well when the query signals them. A part split as a money-flow share (M26) names only its numerator; its base is the sibling part's measure. Leave out places, dates, sources, currency, the bodies giving, receiving or channelling the money, wrappers such as 'data on' or a trailing 'statistics', direction words after a flow ('aid given' is 'aid'), thresholds, and PPP, which is a currency. A measure the query implies with a verb becomes a noun ('how much does Peru spend on roads' is 'road spending'). Expand informal shorthand with one clear meaning ('gov' is 'government', 'hh' is 'household', '&' is 'and') and keep standard acronyms (GDP, GNI, ODA, FDI, IMF), in English ('AOD' is 'ODA'). Keep the query's own noun and hyphenation ('defence spend' stays 'defence spend'). A '/' before a divisor is a rate; between alternatives it is 'or'; between two separate indicators it makes two parts.",
           "title": "Measure"
         },
         "code": {
@@ -184,8 +178,30 @@
           "title": "Qualifiers",
           "type": "array"
         },
+        "purpose": {
+          "description": "The OECD CRS purpose codes the query writes as numbers, copied as written: three digits for a sector ('151'), five for a purpose ('15110'). A three- or five-digit number is one when the query asks about aid or development finance (aid, ODA, grants, loans, disbursements, commitments, CRS) or calls it a purpose, sector or CRS code. Never a year, an amount ('500 million'), a count or rank ('top 100 recipients'), a threshold ('over 500'), a number named as another code ('type of finance 110', 'channel 41000'), or a number in a query not about aid. The number, the words naming it ('purpose code', 'sector') and its name ('15110 public sector policy') stay out of the measure and the qualifiers. Empty when the query writes none.",
+          "items": {
+            "pattern": "^\\d{3}(\\d{2})?$",
+            "type": "string"
+          },
+          "title": "Purpose",
+          "type": "array"
+        },
+        "members": {
+          "description": "The axes on which the answer gives one value per member. Empty when the part asks for one figure: a total, sum or average over a set ('total ODA from DAC donors', 'average GDP of African countries'), or one place's own series, even under a superlative ('Kenya's highest debt since 2000'). A bare group name lists nothing ('Africa's GDP', 'aid to the EU', 'DAC'). Otherwise set the axis of a set the query names by its members, with a plural member noun or plural group acronym ('GDP of African countries', 'DAC donors', 'LDCs', 'low income countries'), or asks to rank, filter, count or list ('which', 'each', 'by'). origin: each giver, lender or creditor ('top 5 donors to Liberia', 'which donors fund health in Malawi', 'how many donors', 'by donor'). destination: each receiver, borrower or debtor ('top recipients of US aid', 'which countries received the most aid', 'aid to LDCs'). place: each country of a group or region on a measure that is not a flow ('rank the G20 by investment share', 'GDP of African countries'). Countries on a flow take the side their verb names, else the side no place of the part fills. A split by sector, age or another dimension that is not a place is a breakdown.",
+          "items": {
+            "enum": [
+              "origin",
+              "destination",
+              "place"
+            ],
+            "type": "string"
+          },
+          "title": "Members",
+          "type": "array"
+        },
         "breakdowns": {
-          "description": "The dimensions the query splits this measure by, lower case, in the query's order and without 'by': 'by age group' gives 'age group', 'by sex and wealth quintile' gives 'sex' and 'wealth quintile'. Empty when it names none.",
+          "description": "The dimensions the query splits this measure by, lower case, in the query's order and without 'by': 'by age group' gives 'age group', 'by sex and wealth quintile' gives 'sex' and 'wealth quintile'. 'by donor' and 'by country' go to members. Empty when it names none.",
           "items": {
             "type": "string"
           },

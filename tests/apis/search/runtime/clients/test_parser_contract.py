@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from dfo_apis.search.models.doors.request import PARSED_MAX_PART_DATES, ParsedDate, ParsedPart
 from dfo_apis.search.reading.words.dates import dates_to_request
@@ -95,7 +95,11 @@ def test_to_parsed_posts_each_part_its_own_places_and_dates():
     assert request.raw_query == request.user_message
     assert request.parts == [
         ParsedPart.model_validate(
-            {"variable_text": "GDP", "entities": [{"text": text}], "dates": [date]}
+            {
+                "variable_text": "GDP",
+                "entities": [{"text": text, "members": False}],
+                "dates": [date],
+            }
         )
         for text, date in [
             ("Germany", {"kind": "point", "start": 2015}),
@@ -127,9 +131,10 @@ def test_to_parsed_posts_roles_members_exclusions_sources_and_scale():
         measure="homicides per 100,000 people",
         quantity=TargetQuantity(form="per_head_base", scale=100000),
         sources=[{"name": "CRS"}, {"name": "WDI", "exclude": True}],
+        members=["destination"],
     )
     entities = [
-        TargetEntity(text="Africa", role="destination", members=True),
+        TargetEntity(text="Africa", role="destination"),
         TargetEntity(text="Nigeria", excluded=True),
     ]
     (posted,) = _parts(Target(kind="resolution", parts=[part], entities=entities))
@@ -143,7 +148,7 @@ def test_to_parsed_posts_roles_members_exclusions_sources_and_scale():
             ],
             "entities": [
                 {"text": "Africa", "role_text": "to", "members": True},
-                {"text": "Nigeria", "excluded": True},
+                {"text": "Nigeria", "members": False, "excluded": True},
             ],
         }
     )
@@ -175,22 +180,163 @@ def test_to_parsed_posts_each_side_as_the_role_word_the_door_reads_back():
         (
             [
                 TargetEntity(text="Africa", role="destination"),
-                TargetEntity(text="Africa", role="destination", members=True),
+                TargetEntity(text="Africa", role="destination"),
             ],
             [{"text": "Africa", "role_text": "to", "members": True}],
         ),
         (
             [TargetEntity(text="Africa", role="destination"), TargetEntity(text="Africa")],
-            [{"text": "Africa", "role_text": "to"}, {"text": "Africa"}],
+            [
+                {"text": "Africa", "role_text": "to", "members": True},
+                {"text": "Africa", "members": False},
+            ],
         ),
     ],
     ids=["same-side-folds", "other-side-stays"],
 )
 def test_to_parsed_folds_a_place_mentioned_twice_on_one_side(entities, posted):
-    """A place mentioned twice on one side posts once, asking for its members when any
-    mention does, since the door refuses one end that both asks and does not ask for them."""
-    (part,) = _parts(Target(kind="resolution", parts=[AID], entities=entities))
-    assert part == ParsedPart.model_validate({"variable_text": "aid", "entities": posted})
+    """A place mentioned twice on one side posts once, so the door never reads one end
+    that both asks and does not ask for its members."""
+    part = TargetPart(measure="aid", members=["destination"])
+    (posted_part,) = _parts(Target(kind="resolution", parts=[part], entities=entities))
+    assert posted_part == ParsedPart.model_validate({"variable_text": "aid", "entities": posted})
+
+
+_TO_KENYA = TargetEntity(text="Kenya", role="destination")
+_LDCS = TargetEntity(text="LDCs", role="destination")
+_DAC = TargetEntity(text="DAC countries", role="origin")
+_AFRICAN = TargetEntity(text="African countries")
+_NIGERIA = TargetEntity(text="Nigeria", excluded=True)
+
+
+@pytest.mark.parametrize(
+    ("members", "entities", "posted_entities", "open_roles"),
+    [
+        (
+            ["origin"],
+            [_TO_KENYA],
+            [{"text": "Kenya", "role_text": "to", "members": False}],
+            ["origin"],
+        ),
+        (
+            ["destination"],
+            [_LDCS],
+            [{"text": "LDCs", "role_text": "to", "members": True}],
+            None,
+        ),
+        (
+            [],
+            [_DAC],
+            [{"text": "DAC countries", "role_text": "from", "members": False}],
+            None,
+        ),
+        (
+            ["place"],
+            [_AFRICAN, _NIGERIA],
+            [
+                {"text": "African countries", "members": True},
+                {"text": "Nigeria", "members": False, "excluded": True},
+            ],
+            None,
+        ),
+        (
+            ["origin", "destination"],
+            [_TO_KENYA, _DAC],
+            [
+                {"text": "Kenya", "role_text": "to", "members": True},
+                {"text": "DAC countries", "role_text": "from", "members": True},
+            ],
+            None,
+        ),
+    ],
+    ids=["open-side", "bound-side", "total", "place-less-excluded", "both-sides"],
+)
+def test_to_parsed_posts_a_parts_member_axes_on_its_entities_and_open_roles(
+    members, entities, posted_entities, open_roles
+):
+    """A part's member axes ask for the members of each entity on that axis (its role, or
+    place without one) that the query does not leave out, and a side no entity binds posts
+    as an open role. A part listing no axis, a total, asks for none, and the entity keeps
+    the member noun as its text. Every entity posts `members`, false where it is read whole,
+    so the door never reads a member noun's words as an ask the reading did not make."""
+    part = TargetPart(measure="aid", members=members)
+    (posted,) = _parts(Target(kind="resolution", parts=[part], entities=entities))
+    assert posted == ParsedPart.model_validate(
+        {"variable_text": "aid", "entities": posted_entities, "open_roles": open_roles}
+    )
+
+
+@pytest.mark.parametrize(
+    ("purpose", "posted"),
+    [
+        ([], None),
+        (["15110"], ["15110"]),
+        (["151", "15110", "151"], ["151", "15110"]),
+    ],
+    ids=["none", "one", "repeated"],
+)
+def test_to_parsed_posts_a_parts_purpose_codes(purpose, posted):
+    """A part's purpose codes post as its `purpose_codes`, once each, in the query's order;
+    the code names its purpose, so no name goes with it."""
+    part = TargetPart(measure="aid", purpose=purpose)
+    (parsed,) = _parts(Target(kind="resolution", parts=[part]))
+    assert parsed.purpose_codes == (posted or [])
+    assert parsed.variable_text == "aid"
+
+
+def test_a_part_refuses_a_purpose_code_that_is_not_three_or_five_digits():
+    with pytest.raises(ValidationError):
+        TargetPart(measure="aid", purpose=["1511"])
+
+
+@pytest.mark.parametrize(
+    ("reading", "members", "entities"),
+    [
+        (
+            {
+                "kind": "resolution",
+                "parts": [{"measure": "aid"}],
+                "entities": [
+                    {"text": "Africa", "role": "destination", "members": True},
+                    {"text": "Nigeria", "role": "destination", "members": True, "excluded": True},
+                    {"text": "France", "role": "origin", "members": False},
+                ],
+            },
+            [["destination"]],
+            ["Africa", "Nigeria", "France"],
+        ),
+        (
+            {
+                "kind": "resolution",
+                "parts": [
+                    {"measure": "GDP", "entities": [{"text": "G7", "members": True}]},
+                    {"measure": "GDP", "entities": [{"text": "Kenya"}]},
+                ],
+            },
+            [["place"], []],
+            [],
+        ),
+        (
+            {
+                "kind": "catalogue",
+                "parts": [{"measure": "health"}],
+                "entities": [{"text": "Africa", "members": True}],
+            },
+            [[]],
+            ["Africa"],
+        ),
+    ],
+    ids=["top-level", "per-part", "catalogue-drops"],
+)
+def test_a_reading_recorded_under_schema_5_lifts_its_entity_members_onto_the_parts(
+    reading, members, entities
+):
+    """A reading whose entities carry version 5's `members` flag still validates: each true
+    flag, less on an excluded place, adds the entity's axis to the parts it applies to, and
+    a catalogue drops it."""
+    target = Target.model_validate(reading)
+    assert [part.members for part in target.parts] == members
+    assert [entity.text for entity in target.entities] == entities
 
 
 @pytest.mark.parametrize(
@@ -244,7 +390,9 @@ def test_to_parsed_posts_breakdowns_and_catalogue_topics():
     assert topic.target_kind == "catalogue"
     # A catalogue's topics take its places too, as every part without its own does.
     assert topic.parts == [
-        ParsedPart.model_validate({"variable_text": "health", "entities": [{"text": "Kenya"}]})
+        ParsedPart.model_validate(
+            {"variable_text": "health", "entities": [{"text": "Kenya", "members": False}]}
+        )
     ]
     assert topic.entities is not None
     assert [e.text for e in topic.entities] == ["Kenya"]

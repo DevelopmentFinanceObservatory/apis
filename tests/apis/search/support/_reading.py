@@ -42,16 +42,12 @@ def target(
     }
 
 
-def entity(
-    text: str, role: str | None = None, *, members: bool = False, excluded: bool = False
-) -> dict[str, Any]:
+def entity(text: str, role: str | None = None, *, excluded: bool = False) -> dict[str, Any]:
     """A `TargetEntity` naming `text`, on the `role` side of a flow (origin or
-    destination)."""
+    destination). A part lists the axes it asks member by member in its own `members`."""
     out: dict[str, Any] = {"text": text}
     if role is not None:
         out["role"] = role
-    if members:
-        out["members"] = True
     if excluded:
         out["excluded"] = True
     return out

@@ -29,6 +29,7 @@ from dfo_apis.search.models.doors.response import (
     DefinitePart,
     Resolution,
 )
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.spec.scope import (
     ChoiceOrigin,
     Entry,
@@ -364,6 +365,52 @@ def test_a_sector_phrase_binds_and_states_its_sector_choice(variable: str, searc
         again = _resubmit(spec.definition.identity, scope.entries)
         assert again.spec_id == spec.spec_id
         assert _choice(again) == row.choice
+
+
+def _purpose_part(codes: list[str], *, recalled: str) -> DefinitePart:
+    """The answer to "aid to Kenya" posted with the purpose codes `codes`, where recall
+    reads `recalled`: the measure, then each code read, as it reads a coded qualifier's
+    phrase."""
+    response = offline_resolve(
+        ResolveRequest(
+            input=ParsedInput(
+                parts=[
+                    ParsedPart(
+                        variable_text="aid",
+                        entities=[ParsedEntity(text="Kenya", role_text="to")],
+                        purpose_codes=codes,
+                    )
+                ]
+            )
+        ),
+        graph=_graph(recalled),
+        llm=_ElectingLLM(),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    assert isinstance(response, Resolution), response
+    (part,) = response.parts
+    assert isinstance(part, DefinitePart), part
+    return part
+
+
+@pytest.mark.parametrize("code", ["120", "122"], ids=["sector", "purpose"])
+def test_a_posted_purpose_code_binds_its_crs_purpose_without_a_warning(code):
+    """A posted purpose code reads as the crsPurpose code with that number, binds as the
+    text's code, and leaves no qualifier unapplied."""
+    part = _purpose_part([code], recalled=f"aid {code}")
+
+    assert _purpose(part.spec) == ([f"CRSPurposeCode{code}"], "text_recognized")
+    assert not [w for w in part.warnings if w.code == QUERY_QUALIFIER_DROPPED]
+
+
+def test_a_purpose_code_crs_does_not_hold_warns():
+    """A posted number crsPurpose holds no code for is reported as an unapplied qualifier,
+    "purpose code <number>"."""
+    part = _purpose_part(["99999"], recalled="aid")
+
+    assert [w.message for w in part.warnings if w.code == QUERY_QUALIFIER_DROPPED] == [
+        'The requested qualifier "purpose code 99999" was not applied.'
+    ]
 
 
 @pytest.mark.parametrize(

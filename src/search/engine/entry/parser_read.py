@@ -32,6 +32,7 @@ from dfo_apis.search.models.doors.request import (
     PARSED_MAX_PART_BREAKDOWNS,
     PARSED_MAX_PART_ENTITIES,
     PARSED_MAX_PART_OPERATIONS,
+    PARSED_MAX_PART_PURPOSE_CODES,
     PARSED_MAX_PART_QUALIFIERS,
     PARSED_MAX_PART_SOURCES,
     PARSED_MAX_PARTS,
@@ -108,6 +109,7 @@ def expected_reader() -> tuple[str, str | None]:
 _PART_CAPS: tuple[tuple[str, int, str, str], ...] = (
     ("qualifiers", PARSED_MAX_PART_QUALIFIERS, "unsupported qualifier", "unsupported qualifiers"),
     ("breakdowns", PARSED_MAX_PART_BREAKDOWNS, "breakdown", "breakdowns"),
+    ("purpose_codes", PARSED_MAX_PART_PURPOSE_CODES, "purpose code", "purpose codes"),
     ("entities", PARSED_MAX_PART_ENTITIES, "entity", "entities"),
     ("sources", PARSED_MAX_PART_SOURCES, "source", "sources"),
     ("operations", PARSED_MAX_PART_OPERATIONS, "operation", "operations"),
@@ -116,8 +118,8 @@ _PART_CAPS: tuple[tuple[str, int, str, str], ...] = (
 
 def clamped(parsed: dict[str, Any]) -> tuple[dict[str, Any], tuple[Warning, ...]]:
     """`parsed`, a parsed-door request body, with its first `max_variables` parts (at most
-    `PARSED_MAX_PARTS`) and each part's first qualifiers, breakdowns, entities, sources and
-    operations up to the door's cap on each (`_PART_CAPS`), and a warning for each cut,
+    `PARSED_MAX_PARTS`) and each part's first qualifiers, breakdowns, purpose codes,
+    entities, sources and operations up to the door's cap on each (`_PART_CAPS`), and a warning for each cut,
     worded as the raw-text door words its clamps: `variables_clamped` for the parts,
     `query_qualifier_dropped` naming how many of a list's entries were past the cap. A
     part's dates arrive within their cap (`parser_contract.door_dates`). A request past

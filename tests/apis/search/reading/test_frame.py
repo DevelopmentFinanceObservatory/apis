@@ -107,30 +107,36 @@ _FLOW = (
         entity("France", "origin"),
         entity("Kenya", "destination"),
     ),
+    (),
     (origin("France"), destination("Kenya")),
 )
 _MEMBERS = (
     "how much do African countries spend on their own health care?",
     WHO,
-    (entity("Africa", members=True),),
+    (entity("Africa"),),
+    ("place",),
     (members("Africa"),),
 )
 
 
 @pytest.mark.parametrize(
-    ("query", "stat_var", "extracted", "posted"), [_FLOW, _MEMBERS], ids=["flow", "members"]
+    ("query", "stat_var", "extracted", "listed", "posted"),
+    [_FLOW, _MEMBERS],
+    ids=["flow", "members"],
 )
 def test_one_selection_gives_one_frame_through_both_text_doors(
     doors: Doors,
     query: str,
     stat_var: str,
     extracted: tuple[dict, ...],
+    listed: tuple[str, ...],
     posted: tuple[ParsedEntity, ...],
 ):
     """A selection asked through raw_text and its parsed form builds one frame after
-    recall. The reading states the raw_text door's fields and the caller the parsed door's."""
+    recall. The reading states the raw_text door's fields, its part listing the `listed`
+    member axes, and the caller the parsed door's."""
     with _built_frames() as frames:
-        doors.raw_text(query, stat_var, *extracted)
+        doors.raw_text(query, stat_var, *extracted, members=listed)
         doors.first_answer(stat_var, *posted)
     raw, parsed = frames
 

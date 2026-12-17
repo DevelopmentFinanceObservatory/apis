@@ -238,7 +238,7 @@ class SearchSettings(BaseSettings):
 
     # The id of the model pair the parser service serves, as its `/parse` and `/health`
     # replies report it. The eval bank keys recorded parser replies on it.
-    parser_service_model: str = "exp8-D-all-Q8_0+exp8-D-all-65k-Q8_0"
+    parser_service_model: str = "exp9-D-all-Q8_0+exp9-D-all-65k-Q8_0"
 
     # The Gemini model that reads a query when the parser service cannot
     # (`clients.parser_fallback`), with the parser's prompt and target schema.

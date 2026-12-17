@@ -377,7 +377,10 @@ class PartsInterpretation:
     it in other words (`entity_checks.part_entities`), the words its resolution reads beside
     the name (`surface_resolution.resolve_names`). Its `entity_words` map every identity
     that is not its row's text to that text (`entity_checks.part_entities`), the words bind masks
-    and its refusals quote (`RegionResult.entity_words`). Its `unit_texts` are its unit
+    and its refusals quote (`RegionResult.entity_words`). Its `member_entities` and
+    `whole_entities` are the identities it posts `members` true and false for
+    (`entity_checks.part_entities`), which decide their reading over their words
+    (`phase_intake.place_sets`). Its `unit_texts` are its unit
     text, or its posted unit written in the unit grammar (`parsed_fields.unit_text`), and a
     unit member the grammar cannot state ("PPP") joins its `variable_texts`. Its
     `qualifiers` and `dropped_phrases` are its posted qualifiers as coded qualifiers and
@@ -405,6 +408,7 @@ class PartsInterpretation:
     role_queries: list[str]
     entity_roles: list[dict[str, list[DoorRole]]]
     member_entities: list[frozenset[str]]
+    whole_entities: list[frozenset[str]]
     unit_texts: list[str | None]
     qualifiers: list[tuple[CodedQualifier, ...]]
     dropped_phrases: list[list[str]]
@@ -693,6 +697,7 @@ def interpret_parts(
         role_queries=[rq for rq, _ in role_queries_and_warnings],
         entity_roles=[_entity_roles_for_part(p, parser_query=parser_query) for p in parts],
         member_entities=[e.member_entities for e in entities],
+        whole_entities=[e.whole_entities for e in entities],
         unit_texts=[unit.text for unit in unit_readings],
         qualifiers=[reading.coded for reading in qualifier_readings],
         dropped_phrases=[
@@ -820,6 +825,7 @@ def _part_restatement(part: ParsedPart, *, variable_text: str) -> ParsedPart | N
             quantity=part.quantity,
             qualifiers=part.qualifiers,
             breakdowns=part.breakdowns,
+            purpose_codes=part.purpose_codes,
         )
     except ValidationError:
         return None
@@ -831,7 +837,7 @@ def _dedupe_parts_with_indices(parts: list[ParsedPart]) -> list[tuple[int, Parse
     Equality includes variable text, entities with name, role text, dcid pins and the
     members and excluded flags, time, unit, source mentions (the deprecated `provenance` and
     `source_text` folded in), variable code, operations, open roles, `separate`, and the
-    structured dates, unit, quantity, qualifiers and breakdowns. Parts sharing only variable text
+    structured dates, unit, quantity, qualifiers, breakdowns and purpose codes. Parts sharing only variable text
     remain distinct. Original indices keep refusal pointers aligned with the client's
     posted `/input/parts/{i}`.
     """
@@ -855,6 +861,7 @@ def _dedupe_parts_with_indices(parts: list[ParsedPart]) -> list[tuple[int, Parse
             None if part.quantity is None else part.quantity.model_dump_json(),
             tuple(part.qualifiers),
             tuple(part.breakdowns),
+            tuple(part.purpose_codes),
         )
         seen.setdefault(key, (i, part))
     return list(seen.values())
@@ -1422,6 +1429,7 @@ async def _answer(
                 per_variable_role_queries=interpretation.role_queries,
                 per_variable_entity_roles=interpretation.entity_roles,
                 per_variable_member_entities=interpretation.member_entities,
+                per_variable_whole_entities=interpretation.whole_entities,
                 per_variable_unit_texts=interpretation.unit_texts,
                 unit_text_best_effort=unit_best_effort,
                 per_variable_source_scopes=interpretation.source_scopes,
@@ -1560,6 +1568,7 @@ async def _answer(
             per_variable_role_queries=interpretation.role_queries,
             per_variable_entity_roles=interpretation.entity_roles,
             per_variable_member_entities=interpretation.member_entities,
+            per_variable_whole_entities=interpretation.whole_entities,
             per_variable_entity_surfaces=interpretation.entity_surfaces,
             per_variable_entity_words=interpretation.entity_words,
             per_variable_unit_texts=interpretation.unit_texts,

@@ -2,8 +2,9 @@
 
 A parsed part may post its times as `ParsedPart.dates`, its unit as `ParsedPart.unit`, the
 form of its measure as `ParsedPart.quantity`, phrases acting on its measure as
-`ParsedPart.qualifiers`, the dimensions it splits by as `ParsedPart.breakdowns`, and places
-it leaves out as `ParsedEntity.excluded`. Each reads
+`ParsedPart.qualifiers`, the dimensions it splits by as `ParsedPart.breakdowns`, the CRS
+purpose codes it names as `ParsedPart.purpose_codes`, and places it leaves out as
+`ParsedEntity.excluded`. Each reads
 here, without a model call, into what the raw-text door hands the fan-out for the same
 reading: extracted dates, a typed unit phrase, a quantity read's output, coded qualifiers
 and dropped phrases, the part's entities, and the stretches its negated qualifiers and
@@ -35,6 +36,8 @@ from dfo_apis.search.reading.matches.exclusion_admission import (
 from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.qualifier_match import (
     CodedQualifier,
+    QualifierMatch,
+    QualifierSpan,
     declared_measures_named,
     is_coded_only_phrase,
     label_runs,
@@ -533,6 +536,31 @@ class QualifierReading:
     negated: tuple[str, ...] = ()
 
 
+# The code system a posted purpose code (`ParsedPart.purpose_codes`) reads in, and the
+# words a code it does not hold is reported under.
+PURPOSE_SYSTEM = "crsPurpose"
+PURPOSE_PHRASE = "purpose code"
+
+
+def purpose_qualifier(code: str, index: CodeIndex) -> CodedQualifier | None:
+    """`code`, a posted purpose code, as the coded qualifier the raw-text door reads from
+    "purpose code <code>": the `crsPurpose` row whose code is `code`, matched by its code.
+    The phrase is the code itself, the text the bind admits when it binds the row, so an
+    applied code raises no warning. None when crsPurpose holds no such code."""
+    row = index.code_by_code(PURPOSE_SYSTEM, code)
+    if row is None:
+        return None
+    span = QualifierSpan(matched_text=code, start=0, end=len(code), rows=(row,))
+    match = QualifierMatch(
+        code_system=PURPOSE_SYSTEM,
+        code_dcid=row.dcid,
+        label=row.label,
+        source="code",
+        matched_text=code,
+    )
+    return CodedQualifier(phrase=code, spans=(span,), matches=(match,))
+
+
 # The words that rank a party phrase ("top 10 donors", "largest creditors", "los 5
 # principales donantes", "wafadhili 5 wakuu"), in English and the other languages the
 # parser serves, kept folded (`role_text.fold_word`).
@@ -610,7 +638,9 @@ def read_qualifiers(
     (`request.asked_open_axes`). One the part already posts, a rank over the same side, is
     not added twice. A breakdown phrase opens its axis. Either opens its side only where no
     entity of the part binds that side through role text, as `open_roles` may not. A
-    negated phrase is none of these (`QualifierReading.negated`)."""
+    negated phrase is none of these (`QualifierReading.negated`). Each posted purpose code
+    reads as its `crsPurpose` code (`purpose_qualifier`), and one crsPurpose does not hold
+    as the dropped phrase "purpose code <number>", which warns."""
     bound = {role_axis_for_text(entity.role_text) for entity in part.entities or ()}
     ranked = {op.over for op in part.operations if op.verb == "rank"}
     coded: list[CodedQualifier] = []
@@ -632,6 +662,11 @@ def read_qualifiers(
             axes.add(axis)
         else:
             dropped.append(phrase)
+    for code in dict.fromkeys(part.purpose_codes):
+        if (qualifier := purpose_qualifier(code, index)) is not None:
+            coded.append(qualifier)
+        else:
+            dropped.append(f"{PURPOSE_PHRASE} {code}")
     return QualifierReading(
         coded=tuple(coded),
         dropped=tuple(dropped),

@@ -1173,6 +1173,7 @@ _COPIED_FIELDS = frozenset(
         "role_query",
         "entity_roles",
         "member_entities",
+        "whole_entities",
         "dropped_qualifier_phrases",
         "operations",
         "open_axes",

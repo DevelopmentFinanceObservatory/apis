@@ -16,7 +16,7 @@ reaches this copy before it reaches production.
 import hashlib
 import json
 from importlib import resources
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -36,6 +36,9 @@ STUDIO_ROUTES: dict[Analysis, str] = {
     "needed": "auto",
 }
 Side = Literal["origin", "destination"]
+# The axes on which a part's answer gives one value per member.
+MemberAxis = Literal["origin", "destination", "place"]
+MEMBER_AXES: tuple[MemberAxis, ...] = get_args(MemberAxis)
 DateKind = Literal["point", "range", "latest", "recent"]
 QuantityForm = Literal["per_person", "per_head_base", "per_area", "rate", "share"]
 YEAR_PATTERN = r"^(19|20)\d{2}$"
@@ -48,6 +51,8 @@ CODE_CHARS = "A-Za-z0-9._-"
 CODE_PATTERN = rf"^[A-Za-z0-9][{CODE_CHARS}]*$"
 CODE_MIN_LENGTH = 2
 CODE_MAX_LENGTH = 64
+# An OECD CRS purpose code: three digits for a sector, five for a purpose.
+PURPOSE_PATTERN = r"^\d{3}(\d{2})?$"
 
 
 class TargetEntity(BaseModel):
@@ -66,7 +71,9 @@ class TargetEntity(BaseModel):
         "Kuwait') is not an entity. "
         "A country group or aggregate is a place under its usual name ('world' is "
         "'World', 'the G7 average' is 'G7'); a donor agency keeps its own name "
-        "('JICA'). An organisation's acronym or name in another language becomes "
+        "('JICA'). A group named with a noun for its members keeps that noun as "
+        "written ('EU member states', 'DAC countries', 'African countries'), and "
+        "a bare group name stays bare ('EU', 'Africa'). An organisation's acronym or name in another language becomes "
         "the English one ('FMI' is 'IMF', 'Banco Mundial' is 'World Bank'). A person and a class of people ('voters') are never entities.",
     )
     role: Side | None = Field(
@@ -82,13 +89,6 @@ class TargetEntity(BaseModel):
         "a donor contributes to is destination; one that disburses or channels "
         "money is origin. Null for trade and for measures that are not flows "
         "('population of Chad', 'exports to Peru').",
-    )
-    members: bool = Field(
-        default=False,
-        description="True when the query names the group with a plural noun for its "
-        "members ('African countries', 'DAC members', 'EU member states'), with a "
-        "plural acronym ('MDBs'), or says each or every. False for a bare group "
-        "name ('Africa', 'the EU', 'DAC').",
     )
     excluded: bool = Field(
         default=False,
@@ -246,7 +246,9 @@ class TargetPart(BaseModel):
         description="The measure in the query's words, in plain English, starting "
         "lower case unless with a name, keeping words such as 'per capita', '%' or "
         "'real' ('GDP per capita') and what the money is for. Set quantity and unit "
-        "as well when the query signals them. Leave out places, dates, sources, "
+        "as well when the query signals them. A part split as a money-flow share "
+        "(M26) names only its numerator; its base is the sibling part's measure. "
+        "Leave out places, dates, sources, "
         "currency, the bodies giving, receiving or channelling the money, wrappers "
         "such as 'data on' or a trailing 'statistics', direction words after a "
         "flow ('aid given' is 'aid'), thresholds, and PPP, which is a currency. A "
@@ -300,12 +302,44 @@ class TargetPart(BaseModel):
         "series over time, 'average', question marks, and chat ('thanks', 'quick "
         "question').",
     )
+    purpose: list[Annotated[str, Field(pattern=PURPOSE_PATTERN)]] = Field(
+        default_factory=list,
+        description="The OECD CRS purpose codes the query writes as numbers, copied as "
+        "written: three digits for a sector ('151'), five for a purpose ('15110'). A "
+        "three- or five-digit number is one when the query asks about aid or "
+        "development finance (aid, ODA, grants, loans, disbursements, commitments, CRS) "
+        "or calls it a purpose, sector or CRS code. Never a year, an amount ('500 "
+        "million'), a count or rank ('top 100 recipients'), a threshold ('over 500'), "
+        "a number named as another code ('type of finance 110', 'channel 41000'), or a "
+        "number in a query not about aid. The number, the words naming it ('purpose "
+        "code', 'sector') and its name ('15110 public sector policy') stay out of the "
+        "measure and the qualifiers. Empty when the query writes none.",
+    )
+    members: list[MemberAxis] = Field(
+        default_factory=list,
+        description="The axes on which the answer gives one value per member. Empty "
+        "when the part asks for one figure: a total, sum or average over a set ('total "
+        "ODA from DAC donors', 'average GDP of African countries'), or one place's own "
+        "series, even under a superlative ('Kenya's highest debt since 2000'). A bare "
+        "group name lists nothing ('Africa's GDP', 'aid to the EU', 'DAC'). Otherwise "
+        "set the axis of a set the query names by its members, with a plural member "
+        "noun or plural group acronym ('GDP of African countries', 'DAC donors', "
+        "'LDCs', 'low income countries'), or asks to rank, filter, count or list "
+        "('which', 'each', 'by'). origin: each giver, lender or creditor ('top 5 donors "
+        "to Liberia', 'which donors fund health in Malawi', 'how many donors', 'by "
+        "donor'). destination: each receiver, borrower or debtor ('top recipients of US "
+        "aid', 'which countries received the most aid', 'aid to LDCs'). place: each "
+        "country of a group or region on a measure that is not a flow ('rank the G20 by "
+        "investment share', 'GDP of African countries'). Countries on a flow take the "
+        "side their verb names, else the side no place of the part fills. A split by "
+        "sector, age or another dimension that is not a place is a breakdown.",
+    )
     breakdowns: list[str] = Field(
         default_factory=list,
         description="The dimensions the query splits this measure by, lower case, "
         "in the query's order and without 'by': 'by age group' gives 'age group', "
-        "'by sex and wealth quintile' gives 'sex' and 'wealth quintile'. Empty "
-        "when it names none.",
+        "'by sex and wealth quintile' gives 'sex' and 'wealth quintile'. 'by donor' "
+        "and 'by country' go to members. Empty when it names none.",
     )
     entities: list[TargetEntity] = Field(
         default_factory=list,
@@ -402,6 +436,42 @@ class Target(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
+    def _reads_v5_entity_members(cls, data: Any) -> Any:
+        """Move schema version 5's entity `members` flags onto the parts.
+
+        It fires only on input whose entities carry the `members` key, which version 6
+        never writes, such as a reading recorded under version 5. A true flag adds the
+        entity's axis (its role, or place without one) to the `members` of every part of a
+        resolution it applies to, less excluded entities; a catalogue or a kind without
+        parts drops it. It lifts every true flag as it stands and does not apply the
+        one-figure exception (a total, sum or average lists nothing).
+        """
+        if not isinstance(data, dict):
+            return data
+        top = data.get("entities") or []
+        parts = data.get("parts") or []
+        scopes = [top, *(p.get("entities") for p in parts if isinstance(p, dict))]
+        if not any(_V5_MEMBERS in e for s in scopes for e in _dict_entities(s)):
+            return data
+        lifted = []
+        for part in parts:
+            if not isinstance(part, dict):
+                lifted.append(part)
+                continue
+            entities = part.get("entities") or []
+            axes = _v5_axes(entities or top) if data.get("kind") == "resolution" else set()
+            members = list(part.get("members") or [])
+            lifted.append(
+                {
+                    **part,
+                    "entities": _without_v5_members(entities),
+                    "members": [a for a in MEMBER_AXES if a in members or a in axes],
+                }
+            )
+        return {**data, "entities": _without_v5_members(top), "parts": lifted}
+
+    @model_validator(mode="before")
+    @classmethod
     def _analysis_defaults_to_kind(cls, data: Any) -> Any:
         """Read a requires_analysis answer that leaves analysis out as needed."""
         if (
@@ -430,6 +500,13 @@ class Target(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def _catalogue_lists_no_members(self) -> Self:
+        if self.kind == "catalogue" and any(part.members for part in self.parts):
+            msg = "a catalogue part lists no members"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
     def _scopes_are_unambiguous(self) -> Self:
         """Refuse a part entry that repeats a top-level one, and unused top entries.
 
@@ -451,6 +528,30 @@ class Target(BaseModel):
             msg = "every part has its own dates, so the top-level ones apply to none"
             raise ValueError(msg)
         return self
+
+
+# The entity key that held the members flag in schema version 5.
+_V5_MEMBERS = "members"
+
+
+def _dict_entities(entities: Any) -> list[dict[str, Any]]:
+    return [e for e in entities or [] if isinstance(e, dict)]
+
+
+def _v5_axes(entities: list[Any]) -> set[str]:
+    """The axes of the entities a version 5 flag set true, less excluded ones."""
+    return {
+        e.get("role") or "place"
+        for e in _dict_entities(entities)
+        if e.get(_V5_MEMBERS) and not e.get("excluded")
+    }
+
+
+def _without_v5_members(entities: list[Any]) -> list[Any]:
+    return [
+        {k: v for k, v in e.items() if k != _V5_MEMBERS} if isinstance(e, dict) else e
+        for e in entities
+    ]
 
 
 def part_scopes(target: Target) -> list[tuple[list[TargetEntity], list[TargetDate]]]:
@@ -550,12 +651,11 @@ def _folded(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
 SIDE_ROLE_TEXT: dict[Side, str] = {"origin": "from", "destination": "to"}
 
 
-def _door_entity(entity: TargetEntity) -> dict[str, Any]:
+def _door_entity(entity: TargetEntity, *, members: bool = False) -> dict[str, Any]:
     posted: dict[str, Any] = {"text": entity.text}
     if entity.role is not None:
         posted["role_text"] = SIDE_ROLE_TEXT[entity.role]
-    if entity.members:
-        posted["members"] = True
+    posted["members"] = members
     if entity.excluded:
         posted["excluded"] = True
     return posted
@@ -574,6 +674,27 @@ def _folded_entities(posted: list[dict[str, Any]]) -> list[dict[str, Any]]:
         elif entity.get("members"):
             folded[key]["members"] = True
     return list(folded.values())
+
+
+def _door_members(
+    entities: list[TargetEntity], members: list[MemberAxis]
+) -> tuple[list[dict[str, Any]], list[Side]]:
+    """Return a part's door entities and `open_roles` for its `members`.
+
+    An entity whose axis (its role, or place without one) is listed asks for its members,
+    unless the query leaves it out. A listed side that no entity binds is an open role,
+    since the door refuses an open role an entity binds. Mentions of one place on one side
+    post as one entity (`_folded_entities`).
+    """
+    posted = _folded_entities(
+        [
+            _door_entity(e, members=(e.role or "place") in members and not e.excluded)
+            for e in entities
+        ]
+    )
+    bound = {e.role for e in entities}
+    open_roles = [a for a in members if a != "place" and a not in bound]
+    return posted, open_roles
 
 
 def to_parsed(target: Target, *, query: str) -> ParsedInput:
@@ -597,9 +718,13 @@ def door_request(target: Target, *, query: str) -> dict[str, Any]:
     scope words such as net and bilateral. Fields at their defaults are left out, so the
     request has only what the target states. `analysis` goes at the top as its Studio
     routing value (`STUDIO_ROUTES`), left out at none. A part's code goes to `source_code`,
-    and to `variable_text` as well when the part has no measure. A part's mentions of one
-    place on one side post as one entity (`_folded_entities`), each side as the role
-    word the door reads back to it, "from" or "to" (`SIDE_ROLE_TEXT`).
+    and to `variable_text` as well when the part has no measure, and its purpose codes to
+    `purpose_codes`. A part's `members` goes to its entities' `members` and to its
+    `open_roles` (`_door_members`). Every entity posts `members`, true or false, so the
+    reading decides whether the door lists a set, also where its words name members ("DAC
+    members" in a total reads whole). A part's mentions of one place on one side post as one
+    entity (`_folded_entities`), each side as the role word the door reads back to it,
+    "from" or "to" (`SIDE_ROLE_TEXT`).
     """
     body: dict[str, Any] = {"kind": "parsed", "raw_query": query, "user_message": query}
     if target.analysis != "none":
@@ -622,8 +747,11 @@ def _door_part(
     posted: dict[str, Any] = {"variable_text": part.measure or part.code}
     if part.code is not None:
         posted["source_code"] = part.code
-    if entities:
-        posted["entities"] = _folded_entities([_door_entity(e) for e in entities])
+    door_entities, open_roles = _door_members(entities, part.members)
+    if door_entities:
+        posted["entities"] = door_entities
+    if open_roles:
+        posted["open_roles"] = open_roles
     if entries := door_dates(dates):
         posted["dates"] = entries
     if unit := door_unit(part.unit):
@@ -637,6 +765,8 @@ def _door_part(
         ]
     if part.qualifiers:
         posted["qualifiers"] = part.qualifiers
+    if part.purpose:
+        posted["purpose_codes"] = list(dict.fromkeys(part.purpose))
     if part.breakdowns:
         posted["breakdowns"] = part.breakdowns
     return posted
