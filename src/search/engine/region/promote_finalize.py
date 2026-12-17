@@ -34,7 +34,7 @@ from search.engine.region.observations.dispatch import (
     PreviewReader,
     _attach_observations,
 )
-from search.engine.region.observations.party_totals import LeftOutTotals, fresh_party_totals
+from search.engine.region.observations.party_totals import LeftOutTotals, plan_party_totals
 from search.engine.region.option_coverage import (
     _build_and_enrich_entity_options,
     _maybe_build_facet_options,
@@ -99,14 +99,10 @@ def _preview_read(
 
 def _party_totals(state: _PromoteState) -> LeftOutTotals | None:
     """The party-totals cut of the resubmit's preview: a version 2 definition's where its plan
-    leaves party totals out (`DefinitionPlan.party_totals_left_out`), on the axes its member
-    query binds no entity on, as its build cuts them (`LeftOutTotals.of_identity`); a spec1
-    identity's where the request's fresh answers leave them out
-    (`party_totals.fresh_party_totals`)."""
+    leaves party totals out, as its build cuts them (`party_totals.plan_party_totals`). A
+    spec1 identity keeps them, as its build does."""
     plan = state.definition_plan
-    if plan is None:
-        return fresh_party_totals(state.place.roles.open_axes)
-    return LeftOutTotals.of_identity(plan.query) if plan.party_totals_left_out else None
+    return None if plan is None else plan_party_totals(plan)
 
 
 def _preview_reader(state: _PromoteState, read: PreviewRead) -> PreviewReader:

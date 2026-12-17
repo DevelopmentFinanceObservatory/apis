@@ -150,7 +150,7 @@ from search.engine.region.observations.entities import (
     open_role_axis,
     scope_axis_dcids,
 )
-from search.engine.region.observations.party_totals import fresh_party_totals
+from search.engine.region.observations.party_totals import minted_party_totals
 from search.engine.region.option_coverage import (
     CountedSlotOptions,
     RoleServedFilter,
@@ -874,7 +874,8 @@ def _start_assemble_definite(state: ResolveState, mat_result: Materialised) -> _
         unit_request=state.unit_request,
         elected=state.unit_elected_selections,
         years=None,
-        party_totals=fresh_party_totals(state.place.roles.open_axes),
+        # The definition the answer is minted as decides the cut (`_minted_setup`).
+        party_totals=None,
     )
 
     facet_bindings = _answer_facet_bindings(state, mat_result)
@@ -985,10 +986,50 @@ async def _preview_unless_composite(
     """The answer's preview (`_fetch_definite_observations`), read once its scope is
     decided. It is None for an answer whose scope compiles a composite, whose preview reads
     each component (`pipeline._with_composite_preview`)."""
-    decision = (await scope).decision
+    decided = await scope
+    decision = decided.decision
     if decision is None or decision.composite:
         return None
-    return await _fetch_definite_observations(setup, state)
+    return await _fetch_definite_observations(_minted_setup(setup, decided.answer), state)
+
+
+def _minted_setup(setup: _DefiniteSetup, answer: AnswerIdentity) -> _DefiniteSetup:
+    """`setup` with its preview and its served test cut as a build of the definition the
+    answer is minted as cuts its frame (`party_totals.minted_party_totals`), so the preview,
+    buffered or streamed, the counted menus and the dataset the answer names agree."""
+    party_totals = minted_party_totals(answer.identity)
+    preview = dataclasses.replace(setup.preview, party_totals=party_totals)
+    served_filter = (
+        None
+        if setup.served_filter is None
+        else dataclasses.replace(setup.served_filter, party_totals=party_totals)
+    )
+    return dataclasses.replace(setup, preview=preview, served_filter=served_filter)
+
+
+async def _count_minted_options(
+    state: ResolveState,
+    mat_result: Materialised,
+    setup: _DefiniteSetup,
+    scope: asyncio.Task[ReadScope],
+) -> CountedSlotOptions:
+    """The answer's counted menus (`counted_slot_options`), counted once its scope is decided
+    under the party-totals cut of the definition it is minted as (`_minted_setup`)."""
+    served_filter = _minted_setup(setup, (await scope).answer).served_filter
+    return await asyncio.to_thread(
+        counted_slot_options,
+        state.slot_options,
+        slots=state.slots,
+        shape=state.shape_draft,
+        bindings=state.bindings,
+        plan=state.elected_plan,
+        member_facts=mat_result.member_facts or {},
+        served_filter=served_filter,
+        facets_pinned=setup.counts_pinned,
+        conversion=counted_conversion(
+            state.elected_plan, setup.facet_bindings, catalogue=current_conversion_catalogue()
+        ),
+    )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1645,31 +1686,15 @@ async def _assemble_definite_answer(state: ResolveState, mark: AnswerMark) -> Re
     )
 
     setup = _start_assemble_definite(state, mat_result)
-    # Every menu the answer, its coverage probe and its trailing events offer is counted
-    # first, so an option that would serve nothing is dropped everywhere. The count runs beside
-    # the coverage reads, which wait on the network.
-    count_task = asyncio.create_task(
-        asyncio.to_thread(
-            counted_slot_options,
-            state.slot_options,
-            slots=state.slots,
-            shape=state.shape_draft,
-            bindings=state.bindings,
-            plan=state.elected_plan,
-            member_facts=mat_result.member_facts or {},
-            served_filter=setup.served_filter,
-            facets_pinned=setup.counts_pinned,
-            conversion=counted_conversion(
-                state.elected_plan, setup.facet_bindings, catalogue=current_conversion_catalogue()
-            ),
-        )
-    )
-
     # The scope is decided from the answer's identity beside the coverage reads, so the
-    # preview read can wait on it (`_gather_definite_coverage`).
+    # preview read and the count can wait on it (`_gather_definite_coverage`).
     decision_task = asyncio.create_task(
         asyncio.to_thread(_decide_answer_scope, state, mat_result, slots, setup)
     )
+    # Every menu the answer, its coverage probe and its trailing events offer is counted
+    # first, so an option that would serve nothing is dropped everywhere. The count runs beside
+    # the coverage reads, which wait on the network.
+    count_task = asyncio.create_task(_count_minted_options(state, mat_result, setup, decision_task))
     gathered = await _gather_definite_coverage(
         state, mat_result, setup, count_task, decision_task, mark
     )
@@ -1678,7 +1703,7 @@ async def _assemble_definite_answer(state: ResolveState, mark: AnswerMark) -> Re
     coverage = gathered
     state.slot_options = coverage.counted.options
     setup = dataclasses.replace(
-        setup,
+        _minted_setup(setup, coverage.answer),
         slot_options_raw=coverage.counted.options,
         option_axis_facts=coverage.counted.facts,
     )

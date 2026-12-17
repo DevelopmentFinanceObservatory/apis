@@ -99,6 +99,7 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.datacommons.sdmx.results import is_observed
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.indexes.source_facts.member_folds import status_of
 from dfo_data_tools.materialise.frames.facet_collapse import (
     CollapseCell,
@@ -118,8 +119,11 @@ from search.engine.region.observations.bulk_conversion import (
     left_out_warning,
 )
 from search.engine.region.observations.party_totals import (
+    CoverageGroup,
+    KeptYears,
     LeftOutTotals,
     holds_declared_total,
+    sampled_cut,
     without_party_totals,
 )
 from search.engine.region.observations.served_years import no_points_in_served_years
@@ -589,6 +593,35 @@ class _RoleBulkFetchPlan:
     population_n_obs: int
     preview_n_obs: int
     order: PreviewOrder
+    # The years each observation group with a total party keeps through the cut a build
+    # makes, decided from coverage (`_coverage_kept`), None where it was not decided.
+    kept: KeptYears | None = None
+
+
+def _coverage_kept(plan: BulkPlan, left_out: LeftOutTotals) -> KeptYears | None:
+    """The cut a build makes of `plan`'s population (`party_totals.sampled_cut`), read from
+    each served member's candidates' coverage rows in the member's years. None where the plan
+    has no roles or the cut is not decided."""
+    if plan.roles is None:
+        return None
+    groups: dict[tuple[str, str], CoverageGroup] = {}
+    for sv, candidate, (first, last) in plan.member_pairs():
+        groups.setdefault(
+            (sv, candidate.facet_id),
+            CoverageGroup(
+                variable=sv,
+                facet_id=candidate.facet_id,
+                rows=candidate.pair_count,
+                metadata=FacetMetadata(
+                    provenance_id=candidate.provenance_id,
+                    measurement_method=candidate.measurement_method,
+                    unit=candidate.unit,
+                    observation_period=candidate.observation_period,
+                ),
+                read=partial(candidate.pairs.facet_years, first_year=first, last_year=last),
+            ),
+        )
+    return sampled_cut(list(groups.values()), role_names=plan.roles.role_names, left_out=left_out)
 
 
 def _plan_role_bulk_fetch(
@@ -596,6 +629,7 @@ def _plan_role_bulk_fetch(
     *,
     converts_to_role_currency: bool = False,
     left_out: LeftOutTotals | None = None,
+    converted: bool = False,
 ) -> _RoleBulkFetchPlan:
     """Choose the pairs `_bulk_role_series` reads from the coverage-confirmed population of
     the facets `plan` dispatches in each member's years (`BulkPlan.member_years`), under
@@ -613,15 +647,30 @@ def _plan_role_bulk_fetch(
     lazily rather than materialising the whole population, filtered on every role. Both
     pass over pairs with no observation in their member's years. The population and its
     observation count are the plan's (`BulkPlan.population`, `BulkPlan.observation_count`).
-    With `left_out`, `fixed` passes over pairs whose party is a total the code index declares
-    in a dataset of the member's facets (`_declared_total`), since the read cannot cut its
-    sample as a build cuts the whole frame.
+    With `left_out`, `fixed` reads the cut a build makes from coverage (`_coverage_kept`),
+    passes over the pairs it empties, and counts the population, its rows and the preview's
+    rows as the cut leaves them. Where coverage does not decide it, as under a unit
+    conversion (`converted`), which a build applies before its cut, `fixed` passes over every
+    pair whose party is a total the code index declares in a dataset of the member's facets
+    (`_declared_total`).
     """
     order = role_bulk_order(
         rows=plan.observation_count, converts_to_role_currency=converts_to_role_currency
     )
     population = plan.population
     ranked = order == "ranked"
+    kept = (
+        _coverage_kept(plan, left_out)
+        if left_out is not None and not ranked and not converted
+        else None
+    )
+    skip: Callable[[str, RoleTuple], bool] | None = None
+    if kept is not None:
+        decided = kept
+
+        skip = decided.emptied
+    elif left_out is not None:
+        skip = partial(_declared_total, plan, left_out)
     preview = (
         _population_pairs(plan)
         if ranked
@@ -629,7 +678,7 @@ def _plan_role_bulk_fetch(
             plan,
             observation_settings().role_bulk_series_max,
             member_year=lambda sv: _newest_year_with_data(plan, sv),
-            skip=None if left_out is None else partial(_declared_total, plan, left_out),
+            skip=skip,
         )
     )
     to_fetch = [pair for pair, _n_obs in preview]
@@ -649,14 +698,23 @@ def _plan_role_bulk_fetch(
     }
     if not entities_for_series and to_fetch:
         entities_for_series = _narrowest_common_role(to_fetch)
+    if kept is None:
+        population_n_obs = plan.observation_count
+        preview_n_obs = sum(n_obs for _pair, n_obs in preview)
+    else:
+        # The counts are the cut's: the groups it empties and the rows it leaves out go.
+        population -= kept.emptied_groups()
+        population_n_obs = plan.observation_count - kept.lost_rows()
+        preview_n_obs = sum(n_obs - kept.lost(*pair) for pair, n_obs in preview)
     return _RoleBulkFetchPlan(
         to_fetch=to_fetch,
         facet_svs=facet_svs,
         entities_for_series=entities_for_series,
         total_population=population,
-        population_n_obs=plan.observation_count,
-        preview_n_obs=sum(n_obs for _pair, n_obs in preview),
+        population_n_obs=population_n_obs,
+        preview_n_obs=preview_n_obs,
         order=order,
+        kept=kept,
     )
 
 
@@ -803,10 +861,18 @@ def _without_party_totals(
     whole: bool,
 ) -> tuple[dict[tuple[str, RoleTuple], list[tuple[str, float | None]]], _RoleBulkFetchPlan]:
     """`pair_points` less the points a build leaves out (`_assemble_role_bulk_series`), and
-    `plan` counting what a `whole` read keeps as its population."""
+    `plan` counting what a `whole` read keeps as its population. A sampled read keeps of
+    each group with a total party the years the build's cut keeps (`_RoleBulkFetchPlan.kept`)
+    where coverage decided it."""
     cut = left_out.cut([role_tuple for _sv, role_tuple in pair_points])
     if cut is None:
         return dict(pair_points), plan
+    if not whole and (decided := plan.kept) is not None:
+        return {
+            pair: kept
+            for pair, points in pair_points.items()
+            if (kept := decided.points(*pair, points)) is not None
+        }, plan
     reads = {
         pair: SeriesRead(points=points, total_rows=len(points), facets=dict(stated.get(pair, {})))
         for pair, points in pair_points.items()
@@ -905,6 +971,7 @@ def _bulk_role_series(
         plan,
         converts_to_role_currency=conversion is not None and conversion.target_unit_ref is None,
         left_out=left_out,
+        converted=conversion is not None,
     )
     try:
         if not fetch_plan.to_fetch:
