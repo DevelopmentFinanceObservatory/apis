@@ -230,40 +230,35 @@ def _refuse_cut_over_cap(
         raise refusal_problem(exc) from exc
 
 
-def _start_inline(runtime: DatasetsRuntime, job: Job, slot: Seat | Callable[[], None]) -> None:
-    """Run the inline job's build in a thread under a copy of the current context, which the
-    caller has bound to the request scope. Its reads (`DefinitionDeps.deadline`) and its work
-    (`DefinitionDeps.work_deadline`) stop at a deadline `RUN_DEADLINE_SECONDS` after the thread
-    starts. The thread frees the slot it was given."""
+def _inline_build(runtime: DatasetsRuntime, job: Job) -> None:
+    """Run the reserved inline build with its own deadline."""
+    deadline = time.monotonic() + RUN_DEADLINE_SECONDS
+    try:
+        run_build_job(
+            inline=True,
+            job=job,
+            job_store=runtime.job_store,
+            # The attempt's recheck reads the synchronous budget route 8 admitted it by.
+            deps=replace(
+                runtime.definition_deps(),
+                settings=runtime.settings,
+                deadline=deadline,
+                work_deadline=deadline,
+            ),
+            services=runtime.build_services,
+        )
+    except Exception:
+        logger.exception("v2 inline build of job %r raised", job.id)
 
-    def build() -> None:
-        deadline = time.monotonic() + RUN_DEADLINE_SECONDS
-        try:
-            run_build_job(
-                inline=True,
-                job=job,
-                job_store=runtime.job_store,
-                # The attempt's recheck reads the synchronous budget route 8 admitted it by.
-                deps=replace(
-                    runtime.definition_deps(),
-                    settings=runtime.settings,
-                    deadline=deadline,
-                    work_deadline=deadline,
-                ),
-                services=runtime.build_services,
-            )
-        except Exception:
-            logger.exception("v2 inline build of job %r raised", job.id)
 
-    if isinstance(slot, Seat):
-        slot.executor.submit_seated(slot, build, refuse=lambda: class_full(WorkClass.build))
-        return
+def _start_inline(runtime: DatasetsRuntime, job: Job) -> None:
+    """Start a module-mode inline thread and return its slot when it ends."""
 
     def run() -> None:
         try:
-            build()
+            _inline_build(runtime, job)
         finally:
-            slot()
+            runtime.slots.release()
 
     context = contextvars.copy_context()
     try:
@@ -271,7 +266,7 @@ def _start_inline(runtime: DatasetsRuntime, job: Job, slot: Seat | Callable[[], 
             target=context.run, args=(run,), name=f"build-{job.id}", daemon=True
         ).start()
     except BaseException:
-        slot()
+        runtime.slots.release()
         raise
 
 
@@ -337,7 +332,14 @@ def _job_for(
         # goes to the worker on the default queue.
         if inserted and slot is not None and job.state == "running":
             transferred, slot = slot, None
-            _start_inline(runtime, job, transferred)
+            if isinstance(transferred, Seat):
+                transferred.executor.submit_seated(
+                    transferred,
+                    lambda: _inline_build(runtime, job),
+                    refuse=lambda: class_full(WorkClass.build),
+                )
+            else:
+                _start_inline(runtime, job)
             return job
         return _dispatched(runtime, job, written=inserted)
     finally:

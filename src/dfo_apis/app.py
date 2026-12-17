@@ -30,13 +30,12 @@ import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import FastAPI, Request, Response
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_apis.datasets.admission.classes import install_class_admission
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.runtime.config import parse_cors_origins
 from dfo_data_tools.platform.runtime.flags import lenient_bool
@@ -83,6 +82,7 @@ class _SurfaceFlags(BaseSettings):
     v2_mount_graph: bool = False
     v2_mount_components: bool = False
     v2_component_writes: bool = False
+    admission: Literal["modules", "classes"] = "modules"
 
     @field_validator(
         "datasets_surface",
@@ -490,7 +490,10 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
             from dfo_apis.v2.mount import mount_v2
 
             mount_v2(app, v2)
-        install_class_admission(app)
+        if flags.admission == "classes":
+            from dfo_apis.datasets.admission.classes import install_class_admission
+
+            install_class_admission(app)
         if flags.warm_before_ready:
             _install_readiness(app)
     log_event(

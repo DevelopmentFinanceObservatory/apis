@@ -41,7 +41,7 @@ from contextlib import (
     asynccontextmanager,
     contextmanager,
 )
-from typing import Annotated, Any, NamedTuple
+from typing import TYPE_CHECKING, Annotated, Any, NamedTuple
 
 from fastapi import APIRouter, Body, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -52,9 +52,6 @@ from starlette.types import Receive, Scope, Send
 
 import dfo_apis.search.runtime.clients.llm as _llm_mod
 import dfo_data_tools.platform.generation.config as generation_config
-from dfo_apis.datasets.admission.class_executor import Seat
-from dfo_apis.datasets.admission.classes import WorkClaims, WorkClass, current_classes
-from dfo_apis.datasets.admission.ledger import admitting_as
 from dfo_apis.search.families.values.walked_members import prepare_index_views
 from dfo_apis.search.models.doors.openapi_examples import (
     CATALOGUE_PLACE,
@@ -250,6 +247,11 @@ from search.engine.region.resubmit_request import options_definition_plan, plan_
 from search.engine.resolve_trace import drain_resolve_traces
 from search.engine.response_cache_memo import PartMemo
 from search.engine.sources.mint import warm_target_rows
+
+if TYPE_CHECKING:
+    from dfo_apis.datasets.admission.class_executor import Seat
+    from dfo_apis.datasets.admission.classes import WorkClaims
+
 
 logger = logging.getLogger(__name__)
 
@@ -573,9 +575,14 @@ async def resolve(
     request: Request,
     deps: SearchDepsDep,
 ) -> Response:
-    classes = current_classes()
-    if classes is None:
+    if getattr(request.app.state, "class_admission", None) is None:
         return await _resolve(body, request, deps)
+
+    from dfo_apis.datasets.admission.classes import WorkClaims, WorkClass, current_classes
+    from dfo_apis.datasets.admission.ledger import admitting_as
+
+    classes = current_classes()
+    assert classes is not None
     answer = classes.take(WorkClass.answer)
     if answer is None:
         raise _SearchCapacity
@@ -613,6 +620,8 @@ class _AdmittedResolveStream(StreamingResponse):
         self._stream = stream
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        from dfo_apis.datasets.admission.ledger import admitting_as
+
         try:
             with admitting_as(self._answer.caller), holding_threads(self._permit.hold):
                 await super().__call__(scope, receive, send)
