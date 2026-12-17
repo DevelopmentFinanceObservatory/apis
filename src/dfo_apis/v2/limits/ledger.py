@@ -58,6 +58,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
+from typing import Protocol
 
 from dfo_apis.datasets.admission.allowance import seconds_to_reset, utc_day
 from dfo_apis.stores.database.store import DatasetStore, Transaction
@@ -84,6 +85,9 @@ ANSWER_CLASS = "answer"
 READ_HEAVY_CLASS = "read-heavy"
 BUILD_CLASS = "build"
 WRITE_CLASS = "write"
+COMPONENT_CLASS = "component"
+CITE_CLASS = "cite"
+TOKENLESS_COMPONENT_CLASS = "component-tokenless"
 
 
 class Share(StrEnum):
@@ -105,7 +109,23 @@ def share_of(tier: Tier) -> Share:
 def daily_limit(tier: Tier, metered_class: str) -> int | None:
     """The contract's daily limit (`x-limits`) of `metered_class` for `tier`, or `None` when
     the tier has none."""
-    return document()["x-limits"][tier.value].get(metered_class, {}).get("day")
+    limits = document()["x-limits"][tier.value]
+    if metered_class == TOKENLESS_COMPONENT_CLASS:
+        return limits.get("component_writes", {}).get("mcp_without_token_day")
+    contract_class = "component_writes" if metered_class == COMPONENT_CLASS else metered_class
+    return limits.get(contract_class, {}).get("day")
+
+
+def component_count_keys(caller: V2Caller, *, cite: bool) -> tuple[tuple[str, str, int], ...]:
+    """The daily rows and limits to reserve and persist with a component write attempt."""
+    write_class = COMPONENT_CLASS if caller.token else TOKENLESS_COMPONENT_CLASS
+    classes = (write_class, CITE_CLASS) if cite else (write_class,)
+    return tuple(
+        (key, metered_class, limit)
+        for metered_class in classes
+        if (limit := daily_limit(caller.tier, metered_class)) is not None
+        for key in caller.count_keys
+    )
 
 
 RATE_LIMIT_HEADERS = ("X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset")
@@ -190,6 +210,29 @@ class CountExhausted(ProblemError):
             retry_after=window.reset_seconds,
             headers=window.headers(),
         )
+
+
+class ComponentCountRefusal(Protocol):
+    """The quota details supplied by the component settlement ledger."""
+
+    @property
+    def metered_class(self) -> str: ...
+    @property
+    def limit(self) -> int: ...
+    @property
+    def used(self) -> int: ...
+    @property
+    def now(self) -> datetime: ...
+
+
+def component_count_problem(refused: ComponentCountRefusal) -> CountExhausted:
+    """Expose the refusing component quota and its UTC reset in the HTTP response."""
+    return CountExhausted(
+        metered_class=refused.metered_class,
+        window=Window(
+            limit=refused.limit, used=refused.used, reset_seconds=seconds_to_reset(refused.now)
+        ),
+    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -603,10 +646,13 @@ def _read_row(tx: Transaction, add: _Add) -> Mapping[str, object] | None:
 __all__ = [
     "ANSWER_CLASS",
     "BUILD_CLASS",
+    "CITE_CLASS",
     "CLEANUP_BOUND_S",
+    "COMPONENT_CLASS",
     "RATE_LIMIT_HEADERS",
     "READ_HEAVY_CLASS",
     "SPEND_CLASS",
+    "TOKENLESS_COMPONENT_CLASS",
     "TOTAL_KEY",
     "WRITE_CLASS",
     "CountExhausted",
@@ -616,6 +662,8 @@ __all__ = [
     "SpendExhausted",
     "SpendLedger",
     "Window",
+    "component_count_keys",
+    "component_count_problem",
     "daily_limit",
     "rate_limit_headers",
     "share_of",
