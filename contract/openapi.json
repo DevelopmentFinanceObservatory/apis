@@ -12312,7 +12312,7 @@
                 "type": "null"
               }
             ],
-            "description": "a v2 answer to share, with kind search and no payload: the door reads each part's dataset definition and latest version, keeps the version for a snapshot (latest=false), and writes the payload itself. A live share keeps nothing and opens each dataset at its latest version"
+            "description": "a v2 answer to share, with kind search and no payload: the door reads each part's dataset definition, keeps the version each part names for a snapshot (latest=false), and writes the payload itself. A live share keeps nothing and opens each dataset at its latest version"
           },
           "write_token": {
             "anyOf": [
@@ -26987,6 +26987,19 @@
             ],
             "title": "Question",
             "description": "the part's question, stored as its variable_text"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^cv_[0-9a-f]{32}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version",
+            "description": "the version of the dataset the part was drawn from. A snapshot keeps it and needs one per part; a live share opens each dataset at its latest version and reads none"
           }
         },
         "additionalProperties": false,
