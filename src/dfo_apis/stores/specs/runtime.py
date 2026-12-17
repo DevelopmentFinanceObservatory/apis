@@ -8,6 +8,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any, Literal
 
+import rfc8785
 from dfo_spec_kit import identity
 from pydantic import TypeAdapter
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -51,12 +52,19 @@ TAXONOMY_FILES = ("cutover.json.gz", "working.json.gz")
 
 
 def load_rules(directory: Path) -> IdentityRules:
+    """The identity rules of the taxonomy files in `directory`, with their import digest: the
+    SHA-256 over the SHA-256 of the decompressed cutover taxonomy and that of the RFC 8785
+    encoding of the aliases. A gzip header's timestamp and the process's hash seed leave it."""
     cutover, current = (gzip.decompress((directory / name).read_bytes()) for name in TAXONOMY_FILES)
     baseline = Taxonomy.model_validate_json(cutover)
     # Until the working taxonomy first grows, both files contain the same bytes.
     working = baseline if current == cutover else Taxonomy.model_validate_json(current)
     aliases = TypeAdapter(dict[str, str]).validate_json((directory / "aliases.json").read_bytes())
-    return IdentityRules(baseline=baseline, working=working, aliases=aliases)
+    digest = hashlib.sha256(hashlib.sha256(cutover).digest())
+    digest.update(hashlib.sha256(rfc8785.dumps(aliases)).digest())
+    return IdentityRules(
+        baseline=baseline, working=working, aliases=aliases, import_digest=digest.hexdigest()
+    )
 
 
 def enabled_rules() -> IdentityRules:

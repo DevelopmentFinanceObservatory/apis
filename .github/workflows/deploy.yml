@@ -107,6 +107,13 @@ on:
           of the dispatched commit. Empty deploys the commit the run resolves.
         type: string
         default: ""
+      allow_stale_holds:
+        description: >-
+          On a dispatch, deploy although datasets.held_id has records made
+          under another identity import digest than the new image's, logging
+          them
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -481,6 +488,36 @@ jobs:
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             "${flags[@]}"
+
+      # A `datasets.held_id` record is authoritative whatever its import
+      # digest: route 5 answers its reason. A record made under another
+      # cutover taxonomy or other aliases than the new image's may name an id
+      # the image would place differently, so the deploy refuses until a
+      # rehearsal under the new image's taxonomy is loaded (`admin
+      # load-id-map`). The check runs as an execution of the datasets
+      # migration job, which runs the new image here, and writes one
+      # datasets_held_digest_stale line per stale digest
+      # (dfo_apis.stores.specs.held_digests). A dispatch with
+      # allow_stale_holds logs the records and deploys anyway. A rollback
+      # skips it: the target image may not carry the check.
+      - name: Refuse held ids recorded under another taxonomy
+        if: steps.decide.outputs.deploy == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.rollback)
+        env:
+          ALLOW_STALE: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_stale_holds }}
+        run: |
+          set -euo pipefail
+          check_args=-m,dfo_apis.stores.specs.held_digests
+          if [[ "$ALLOW_STALE" == true ]]; then
+            check_args+=,--allow-stale
+          fi
+          if ! gcloud run jobs execute "${{ vars.JOB_DATASETS_MIGRATE }}" \
+            --region="${{ vars.REGION }}" \
+            --project="${{ vars.PROJECT_ID }}" \
+            --wait \
+            --args="$check_args"; then
+            echo "::error::The held id check refused the deploy or could not read the store: its datasets_held_digest_stale and datasets_held_digests_checked lines name the stale digests or the error. Load a rehearsal made under this image's taxonomy (admin load-id-map), or dispatch again with allow_stale_holds (deploy/README.md)."
+            exit 1
+          fi
 
       - name: Point the presentation migration job at the new image
         if: steps.decide.outputs.deploy == 'true'
