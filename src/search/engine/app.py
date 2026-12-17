@@ -48,9 +48,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.routing import APIRoute
 from pydantic import ValidationError
+from starlette.types import Receive, Scope, Send
 
 import dfo_apis.search.runtime.clients.llm as _llm_mod
 import dfo_data_tools.platform.generation.config as generation_config
+from dfo_apis.datasets.admission.class_executor import Seat
+from dfo_apis.datasets.admission.classes import WorkClaims, WorkClass, current_classes
+from dfo_apis.datasets.admission.ledger import admitting_as
 from dfo_apis.search.families.values.walked_members import prepare_index_views
 from dfo_apis.search.models.doors.openapi_examples import (
     CATALOGUE_PLACE,
@@ -168,6 +172,7 @@ from dfo_data_tools.platform.generation.shared import release_shared as release_
 from dfo_data_tools.platform.memo import memo_enabled
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.config import parse_cors_origins
+from dfo_data_tools.platform.runtime.executor import holding_threads
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from dfo_data_tools.platform.telemetry.cloud_logging import log_event, suppress_replay_logs
 from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
@@ -298,12 +303,24 @@ def _api_key_caller() -> bool:
     )
 
 
+class _SearchCapacity(Exception):
+    """The shared class admission refused another concurrent Search resolve."""
+
+
 def classify_search_exception(exc: BaseException) -> ProblemSpec | None:
     """Return a Search `ProblemSpec`, naming the line it logs, or defer to platform
     classification. It logs nothing: the platform logs the line on the JSON route and
     `_logged_classification` on the stream. Platform classification handles routing 404/405
     errors.
     """
+    if isinstance(exc, _SearchCapacity):
+        return ProblemSpec(
+            status=503,
+            code="service_unavailable",
+            retryable=True,
+            detail="Search is at capacity. Retry shortly.",
+            headers={"Retry-After": "1"},
+        )
     return classify_refusal(exc)
 
 
@@ -556,6 +573,55 @@ async def resolve(
     request: Request,
     deps: SearchDepsDep,
 ) -> Response:
+    classes = current_classes()
+    if classes is None:
+        return await _resolve(body, request, deps)
+    answer = classes.take(WorkClass.answer)
+    if answer is None:
+        raise _SearchCapacity
+    permit = WorkClaims(answer.release)
+    stream: Seat | None = None
+    transferred = False
+    try:
+        if _accepts_sse(request):
+            stream = classes.take(WorkClass.stream)
+            if stream is None:
+                raise _SearchCapacity
+        with admitting_as(answer.caller), holding_threads(permit.hold):
+            response = await _resolve(body, request, deps)
+        if stream is not None and isinstance(response, StreamingResponse):
+            transferred = True
+            return _AdmittedResolveStream(response, permit, answer, stream)
+        return response
+    finally:
+        if not transferred:
+            permit.drop()
+            if stream is not None:
+                stream.release()
+
+
+class _AdmittedResolveStream(StreamingResponse):
+    """Keep class seats while a v1 resolve streams or its worker futures unwind."""
+
+    def __init__(
+        self, response: StreamingResponse, permit: WorkClaims, answer: Seat, stream: Seat
+    ) -> None:
+        super().__init__(response.body_iterator, background=response.background)
+        self.raw_headers = response.raw_headers
+        self._permit = permit
+        self._answer = answer
+        self._stream = stream
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            with admitting_as(self._answer.caller), holding_threads(self._permit.hold):
+                await super().__call__(scope, receive, send)
+        finally:
+            self._permit.drop()
+            self._stream.release()
+
+
+async def _resolve(body: ResolveRequest, request: Request, deps: SearchDeps) -> Response:
     replay = parser_replay(request)
     replay_record: ReplayRecord | None = None
     if replay is not None:
@@ -1750,6 +1816,7 @@ def search_surface(
         codes=SEARCH_CODE_CATALOGUE,
         classify=classify_search_exception,
         exception_types=(
+            _SearchCapacity,
             EngineInfraError,
             EngineInputError,
             RequestValidationError,

@@ -46,6 +46,7 @@ from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS, Window
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import decode_page_token, encode_page_token, wire_time
+from dfo_apis.v2.work import blocking
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 
 SAMPLE_PATH = "/internal/components/sample"
@@ -361,7 +362,9 @@ async def _run_read(fn: Callable[..., Response], **kwargs: Any) -> Response:
     with request_deadline(time.monotonic() + timeout):
         try:
             async with asyncio.timeout(timeout):
-                return await asyncio.to_thread(fn, **kwargs)
+                caller = kwargs.get("caller")
+                tier = caller.tier if isinstance(caller, V2Caller) else None
+                return await blocking(fn, tier=tier, **kwargs)
         except TimeoutError:
             raise ProblemError(
                 "service_unavailable", detail="The component read timed out."

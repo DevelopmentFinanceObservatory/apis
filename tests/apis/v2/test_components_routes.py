@@ -156,6 +156,29 @@ def test_a_non_owner_cannot_read_private_components_and_the_owner_has_a_strong_v
     assert "owner" not in read.json()
 
 
+def test_mounted_component_reads_share_the_class_page_capacity(monkeypatch):
+    from contextlib import ExitStack
+
+    from dfo_apis.datasets.admission.classes import PAGE_LIMIT, WorkClass
+    from dfo_apis.v2.callers import Tier
+
+    monkeypatch.setenv("DFO_ADMISSION", "classes")
+    with _client(Store()) as client:
+        path = f"/v2/components/{NOTE}"
+        assert client.get(path).status_code == 200
+        classes = client.app.state.class_admission
+        with ExitStack() as held:
+            for _ in range(PAGE_LIMIT):
+                seat = classes.take(WorkClass.page, Tier.ANONYMOUS)
+                assert seat is not None
+                held.callback(seat.release)
+            saturated = client.get(path)
+            assert saturated.status_code == 503
+            assert saturated.json()["code"] == "capacity_exhausted"
+            assert saturated.headers["retry-after"] == "1"
+        assert client.get(path).status_code == 200
+
+
 def test_page_expansion_uses_the_saved_revision_and_requires_current_public_visibility():
     store = Store()
     client = _client(store)

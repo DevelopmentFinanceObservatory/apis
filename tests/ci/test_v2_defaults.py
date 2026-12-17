@@ -101,6 +101,15 @@ def test_service_account_principals_default_to_secret_mode_with_shadow_logging_o
     assert settings.service_token_audience == "https://api.step6.test"
 
 
+def test_admission_defaults_to_separate_module_capacity(monkeypatch: pytest.MonkeyPatch) -> None:
+    from dfo_apis.datasets.admission.classes import AdmissionSettings, build_class_executors
+
+    monkeypatch.delenv("DFO_ADMISSION", raising=False)
+    settings = AdmissionSettings()
+    assert settings.admission == "modules"
+    assert not build_class_executors(settings)
+
+
 def test_component_writes_are_disabled_independently_of_the_reader_mount(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

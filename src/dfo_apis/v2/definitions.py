@@ -95,7 +95,6 @@ give it at its `version` (`registry.InputWithdrawn`).
 
 from __future__ import annotations
 
-import asyncio
 import functools
 import json
 import re
@@ -140,6 +139,7 @@ from dfo_apis.v2.scope_edit import (
 )
 from dfo_apis.v2.versions import withdrawal_problem
 from dfo_apis.v2.whole_edit import checked_whole, stored_base, unreadable_base, whole_definition
+from dfo_apis.v2.work import blocking
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
@@ -164,7 +164,9 @@ def definitions_router(cell: RuntimeCell) -> APIRouter:
     ) -> Response:
         runtime = cell.get()
         admitted = await runtime.admission.admit(request, WRITE_CLASS)
-        return await asyncio.to_thread(_post, runtime, body, admitted.window.headers())
+        return await blocking(
+            _post, runtime, body, admitted.window.headers(), tier=admitted.caller.tier
+        )
 
     return router
 

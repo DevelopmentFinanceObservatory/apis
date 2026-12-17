@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 from collections.abc import Callable, Iterable, Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass
 from itertools import islice
 from typing import Any
@@ -12,6 +13,7 @@ from typing import Any
 import pyarrow.parquet as pq
 from dfo_frame_grammar import STATUS_COLUMN, VALUE_COLUMN
 
+from dfo_apis.datasets.admission.classes import current_classes
 from dfo_apis.datasets.serving.builds.keeping import file_location
 from dfo_apis.presentation.store.v2_component_reads import ComponentRevision, ReadPageItem
 from dfo_apis.stores.artifacts.named import ObjectMissing
@@ -114,7 +116,8 @@ def version_rows(
         raise ProblemError("service_unavailable", detail="The version's frame is not ready.")
     tier, name = file_location(version, "parquet")
     try:
-        with runtime.page_reads.holding() as acquired:
+        pages = runtime.page_reads.holding() if current_classes() is None else nullcontext(True)
+        with pages as acquired:
             if not acquired:
                 raise ProblemError("capacity_exhausted", detail="Component frame readers are busy.")
             with runtime.files.open(tier, name) as stream:

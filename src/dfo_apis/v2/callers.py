@@ -27,10 +27,10 @@ from __future__ import annotations
 import re
 from collections.abc import Collection
 from dataclasses import dataclass
-from enum import StrEnum
 
 from fastapi import Request
 
+from dfo_apis.datasets.admission.ledger import Tier
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.v2.access import ADDRESS_KEY, Visitor, relayed, token_verifier, verify_bearer
 from dfo_apis.v2.problems import ProblemError
@@ -55,12 +55,6 @@ _ACCOUNT_PREFIX = CALLER_KEY_PREFIXES["account"]
 _END_CALLER = re.compile(
     rf"(?:{_ACCOUNT_PREFIX}|{CALLER_KEY_PREFIXES['address']})[0-9a-f]{{{CALLER_KEY_DIGEST_LENGTH}}}"
 )
-
-
-class Tier(StrEnum):
-    ANONYMOUS = "anonymous"
-    SIGNED_IN = "signed-in"
-    FIRST_PARTY = "first-party"
 
 
 @dataclass(frozen=True, slots=True)

@@ -36,6 +36,7 @@ from fastapi import FastAPI, Request, Response
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dfo_apis.datasets.admission.classes import install_class_admission
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.runtime.config import parse_cors_origins
 from dfo_data_tools.platform.runtime.flags import lenient_bool
@@ -457,6 +458,7 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
                 search_deps=search_deps,
                 graph_deps=graph_deps,
                 allowed_origins=parse_cors_origins(),
+                shared_class_admission=True,
             )
             # The platform's CORS layer runs outside `/v2`: every `/v2` read, the service and
             # OpenAPI documents included, allows any origin, and browser scripts read the
@@ -488,6 +490,7 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
             from dfo_apis.v2.mount import mount_v2
 
             mount_v2(app, v2)
+        install_class_admission(app)
         if flags.warm_before_ready:
             _install_readiness(app)
     log_event(

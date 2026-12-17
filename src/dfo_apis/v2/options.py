@@ -100,6 +100,7 @@ from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.search import bound_search_deps
 from dfo_apis.v2.versions import decode_page_token, encode_page_token
+from dfo_apis.v2.work import blocking
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from search.engine.app import role_options
 from search.engine.deps import SearchDeps, SearchDepsCell
@@ -162,12 +163,13 @@ def options_router(
                 # compared with the canonical id here.
                 offset = 0 if token is None else _offset(token, dataset_id)
                 shown = listing.options[offset : offset + page_size]
-                items, clear, unchecked = await asyncio.to_thread(
+                items, clear, unchecked = await blocking(
                     _decorated,
                     listing,
                     shown,
                     checks=checks(),
                     subject=f"route 7's {role} options of {dataset_id}",
+                    tier=admitted.caller.tier,
                 )
         except TimeoutError:
             raise ProblemError(

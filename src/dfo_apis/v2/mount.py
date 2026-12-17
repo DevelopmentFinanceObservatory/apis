@@ -28,6 +28,7 @@ from starlette.middleware import Middleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 import dfo_apis.search.runtime.config as search_config
+from dfo_apis.datasets.admission.classes import install_class_admission
 from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
@@ -82,6 +83,7 @@ def build_v2_app(
     component_writes: bool = False,
     legacy_frames: LegacyFrames | None = None,
     allowed_origins: Collection[str] = (),
+    shared_class_admission: bool = False,
 ) -> FastAPI:
     """The `/v2` app serving `groups`.
 
@@ -213,6 +215,8 @@ def build_v2_app(
             yield
 
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, lifespan=lifespan)
+    if not shared_class_admission:
+        install_class_admission(app)
     install_problem_handlers(app)
     install_moved_handler(app)
     if RouteGroup.SERVICE in groups:
