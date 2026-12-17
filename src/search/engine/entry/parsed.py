@@ -173,8 +173,8 @@ def _time_for_part(
     part: ParsedPart, *, forecasts: bool
 ) -> tuple[list[ExtractedDate], tuple[Operation, ...], Warning | None]:
     """Read one part's posted dates (`parsed_fields.extracted_dates`), else parse its time
-    text, warning when both are absent. Under `forecasts`, a part the parser service read,
-    also the forecast a future year among them asks for (`parsed_fields.forecast_reading`),
+    text, warning when both are absent. Under `forecasts`, a part read on the parser
+    contract, also the forecast a future year among them asks for (`parsed_fields.forecast_reading`),
     whose target years leave the dates; a client's posted time is the window it fetches.
 
     Unparsed text gets its parser warning. `current_year()` keeps date parsing
@@ -342,7 +342,7 @@ class PartsInterpretation:
     unit member the grammar cannot state ("PPP") joins its `variable_texts`. Its
     `qualifiers` and `dropped_phrases` are its posted qualifiers as coded qualifiers and
     dropped phrases (`parsed_fields.read_qualifiers`), and its `quantities` its posted
-    quantity. Its `operations` are its posted ones, then on a parser-read part the forecast
+    quantity. Its `operations` are its posted ones, then on a part read on the parser contract the forecast
     a future year asks for (`parsed_fields.forecast_reading`), whose years leave its
     `dates`, then those its qualifiers read as. Its `exclusions` are the stretches of the
     query it discloses with the requirements judging its answers on them, and its
@@ -491,7 +491,7 @@ def interpret_parts(
     of each source the query, with each admitted stretch blanked, writes that no part reads
     (`_unread_sources`), which its answer warns for as not applied.
     `forecasts` reads a wholly future year as a forecast, as the raw-text door does
-    (`_time_for_part`); only parts the parser service read set it.
+    (`_time_for_part`); only parts read on the parser contract set it.
     """
     if exclusions is None:
         exclusions = parsed_exclusions(posted, query=query)
@@ -1174,7 +1174,7 @@ async def _answer(
         query=inp.raw_query or "",
         exclusions=exclusions,
         parser_query=parser_query,
-        forecasts=params.read_by is not None and params.read_by.step == "parser_read",
+        forecasts=params.read_by is not None,
     )
     pins, interpretation = confirmed.pins, confirmed.interpretation
     alone = parsed_sources_alone(parts, query=parser_query) if parser_query is not None else None
