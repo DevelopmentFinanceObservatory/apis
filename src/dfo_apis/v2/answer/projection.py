@@ -645,7 +645,8 @@ def _unstated(
     and later members of a set its words name each have one here. Its label is the node's
     label. A unit or method the question bound is asked, one DFO chose is assumed. The
     measure is asked when the question's words settle it (`words_named_measure`). The
-    source is the one the part serves."""
+    source is the one the part serves, or each source the trace lists when the part has no
+    provenance facet (`_served_sources`)."""
     out: list[dict[str, Any]] = []
     groups = {
         role: g for role, g in (res.get("entity_groups") or {}).items() if isinstance(g, dict)
@@ -678,12 +679,31 @@ def _unstated(
         if kind == "source":
             role = _served_role(reported)
         out.append({"kind": kind, "node": ref, "label": facet.get("label") or ref, "role": role})
+    if not (by_axis.get("provenance") or {}).get("ref"):
+        out += _served_sources(res, named, reported)
     shape = res.get("shape") or {}
     measure = _ref(shape.get("measured_property"))
     if measure and measure not in named:
         label = shape.get("label") or measure
         role = "asked" if measure_asked else "assumed"
         out.append({"kind": "measure", "node": measure, "label": label, "role": role})
+    return out
+
+
+def _served_sources(
+    res: Mapping[str, Any], named: set[str], reported: bool
+) -> list[dict[str, Any]]:
+    """A served name for each source the trace lists (`trace.resolved_sources`) that no
+    token names, for a part with no provenance facet: an answer serving several
+    provenances, each of which it reads from."""
+    out: list[dict[str, Any]] = []
+    for source in (res.get("trace") or {}).get("resolved_sources") or []:
+        ref = source.get("ref")
+        if not ref or ref in named:
+            continue
+        label = source.get("label") or ref
+        out.append({"kind": "source", "node": ref, "label": label, "role": _served_role(reported)})
+        named.add(ref)
     return out
 
 
@@ -1020,11 +1040,14 @@ def _year(value: object) -> int | None:
 
 
 def _coverage(res: Mapping[str, Any]) -> dict | None:
+    """The part's coverage. A part with `download` facts counts its rows and series from
+    them alone: zero rows stay zero, and unknown rows stay unknown with `rows_exact` false.
+    A part with none counts the coverage's `observation_count`, exact when the coverage is."""
     cov = res.get("coverage") or {}
-    dl = res.get("download") or {}
+    download = res.get("download")
     head = res.get("headline") or {}
     sv = res.get("stat_vars") or {}
-    window = dl.get("window") or cov.get("window") or {}
+    window = (download or {}).get("window") or cov.get("window") or {}
     dates = sv.get("data_date_range") or {}
     roles = head.get("role_counts") or {}
     runs = cov.get("held_back") or []
@@ -1042,12 +1065,7 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
             "places": max(roles.values()) if roles else None,
             "from": _year(window.get("start_year") or dates.get("start")),
             "to": _year(window.get("end_year") or dates.get("end")),
-            "series": dl.get("series") or sv.get("served_count") or head.get("series"),
-            "rows": dl.get("rows") or cov.get("observation_count"),
-            # An exact coverage's observation_count is an exact row count.
-            "rows_exact": dl.get("rows_exact")
-            if dl.get("rows")
-            else (cov.get("kind") == "exact" and "observation_count" in cov) or None,
+            **_counts(download, cov, sv, head),
             "held_back": held,
             "held_back_runs": [
                 {
@@ -1062,6 +1080,30 @@ def _coverage(res: Mapping[str, Any]) -> dict | None:
             "gaps_known": gaps,
         }
     )
+
+
+def _counts(
+    download: Mapping[str, Any] | None,
+    cov: Mapping[str, Any],
+    sv: Mapping[str, Any],
+    head: Mapping[str, Any],
+) -> dict[str, Any]:
+    """`series`, `rows` and `rows_exact` of a part's coverage (`_coverage`)."""
+    if download is not None:
+        rows = download.get("rows")
+        return {
+            "series": download.get("series"),
+            "rows": rows,
+            "rows_exact": rows is not None and bool(download.get("rows_exact")),
+        }
+    series = sv.get("served_count")
+    rows = cov.get("observation_count")
+    return {
+        "series": series if series is not None else head.get("series"),
+        "rows": rows,
+        # An exact coverage's observation_count is an exact row count.
+        "rows_exact": (cov.get("kind") == "exact" and rows is not None) or None,
+    }
 
 
 def _preview(res: Mapping[str, Any]) -> dict | None:
