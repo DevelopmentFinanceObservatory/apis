@@ -21,7 +21,7 @@ import contextlib
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
 import httpx
 
@@ -66,9 +66,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO, UN_ID_PR
 from dfo_data_tools.materialise.reads.place_scope import AWAITED_RESERVE
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 
-if TYPE_CHECKING:
-    from dfo_data_tools.indexes.series_coverage.reads.series_years import FacetYears
-
 # A role_tuple is the sorted tuple of (role, dcid) pairs a row's role_values
 # included. It is the same shape role_series keys its return dict by, and
 # RolePairs.head yields.
@@ -100,11 +97,6 @@ class RolePairs(Protocol):
     def n_obs(self, *, first_year: int | None, last_year: int | None) -> int:
         """Summed observation count across every role tuple, counted the
         same way `head` counts one."""
-        ...
-
-    def facet_years(self, *, first_year: int | None, last_year: int | None) -> FacetYears | None:
-        """The coverage rows of these pairs, each with its years inside the window as a year
-        mask (`FacetYears`), None when none has one or the pairs read no coverage."""
         ...
 
     def n_with_data(self, *, first_year: int | None, last_year: int | None) -> int:
