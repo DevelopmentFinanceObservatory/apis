@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Invariants and their pytest checks",
+  "type": "array",
+  "minItems": 67,
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "id",
+      "statement",
+      "tests"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^I-[0-9]{2,}$"
+      },
+      "statement": {
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "tests": {
+        "type": "array",
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "pattern": "^(?:contract/tools/)?tests/(?:[A-Za-z0-9_-]+/)*test_[A-Za-z0-9_]+\\.py::(?:Test\\w*::)?test_\\w+$"
+        }
+      }
+    }
+  }
+}

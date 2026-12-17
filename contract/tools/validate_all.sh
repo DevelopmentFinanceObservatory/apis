@@ -30,12 +30,15 @@ if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
 fi
 
 if [[ "${2:-}" == --registry-only ]]; then
+    uv run contract/tools/validate_invariant_register.py --baseline "$base"
     exec uv run contract/tools/validate_registry.py --baseline "$base" --check-history
 fi
 status=0
 for tool in contract/tools/validate_*.py; do
     if [[ "$tool" == contract/tools/validate_registry.py ]]; then
         python "$tool" --baseline "$base" --check-history || status=1
+    elif [[ "$tool" == contract/tools/validate_invariant_register.py ]]; then
+        python "$tool" --baseline "$base" || status=1
     else
         python "$tool" || status=1
     fi

@@ -43,12 +43,19 @@ def checkout(tmp_path, monkeypatch):
     Path("contract/SOURCE").write_text(revision)
     tools = Path("contract/tools")
     tools.mkdir()
-    for filename in ("validate_registry.py", "validate_all.sh"):
+    for filename in ("validate_registry.py", "validate_invariant_register.py", "validate_all.sh"):
         shutil.copy(ROOT / tools / filename, tools)
+    Path("tests").mkdir()
+    Path("tests/test_rule.py").write_text("def test_rule(): pass")
+    register = Path("contract/registries/invariants.json")
+    rows = json.loads(register.read_text())
+    for row in rows:
+        row["tests"] = ["tests/test_rule.py::test_rule"]
+    register.write_text(json.dumps(rows))
     mirror = Path(validate_registry.MIRROR_RELATIVE_PATH)
     mirror.parent.mkdir(parents=True)
     shutil.copy("registries/codes.json", mirror)
-    git("add", "contract", "packages")
+    git("add", "contract", "packages", "tests")
     git("commit", "-qm", "fold")
     # Exercise the registry-only invocation without downloading uv dependencies.
     uv = tmp_path / "uv"
@@ -153,3 +160,17 @@ def test_all_validators_run_even_when_one_fails(checkout):
     Path("contract/tools/validate_a.py").write_text("raise SystemExit(1)")
     result = run("HEAD")
     assert result.returncode == 1 and "registry entries validated" in result.stdout
+
+
+@pytest.mark.parametrize("mode", [[], ["--registry-only"]])
+def test_invariant_change_uses_event_base(checkout, mode):
+    base = git("rev-parse", "HEAD")
+    register = Path("contract/registries/invariants.json")
+    rows = json.loads(register.read_text())
+    rows[0]["tests"] = []
+    register.write_text(json.dumps(rows))
+    git("commit", "-qam", "drop a reference")
+    git("commit", "--allow-empty", "-qm", "later change")
+    result = run(base, *mode)
+    assert result.returncode == 1
+    assert "I-01 needs a test id" in result.stderr
