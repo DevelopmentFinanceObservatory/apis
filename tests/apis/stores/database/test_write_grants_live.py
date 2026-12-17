@@ -109,8 +109,8 @@ def test_a_derived_registration_is_found_by_its_input_and_refused_once_it_is_wit
 
 
 def test_a_registration_under_a_version_withdrawn_through_its_lineage_is_refused(store):
-    """`_DERIVED` reads `_BASE`, whose withdrawal the takedown walk has not carried to it: a
-    registration under `_DERIVED`, and one naming it as an input, is refused."""
+    """`_DERIVED` reads `_BASE`, and inherits `_BASE`'s withdrawal, as the takedown of `_BASE`
+    writes it: a registration under `_DERIVED`, and one naming it as an input, is refused."""
     dataset = "spec_" + "d" * 32
     now = datetime.now(UTC)
     with store.transaction() as tx:
@@ -137,6 +137,9 @@ def test_a_registration_under_a_version_withdrawn_through_its_lineage_is_refused
             ),
         )
         _withdraw(tx)
+        v2.insert_withdrawal(
+            tx, version_id=_DERIVED, withdrawn_by=f"lineage:{_BASE}", reason="takedown"
+        )
     grandchild = "cv_" + "1" * 32
     with store.transaction() as tx:
         own = write_grants.register(tx, _DERIVED, "pinned", [f"{_DERIVED}/kept/data.csv"])
@@ -145,7 +148,7 @@ def test_a_registration_under_a_version_withdrawn_through_its_lineage_is_refused
         )
 
     assert isinstance(own, v2.Withdrawal) and isinstance(derived, v2.Withdrawal)
-    assert (own.version_id, own.reason) == (_DERIVED, f"input {_BASE} is withdrawn")
+    assert (own.version_id, own.inherited_from) == (_DERIVED, _BASE)
     assert derived.version_id == _DERIVED
     with store.transaction() as tx:
         assert write_grants.registered_writes(tx, _DERIVED) == []

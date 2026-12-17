@@ -547,12 +547,26 @@ def _derive_from(store: LiveDatasetStore, version_id: str, *, of: str) -> str:
     return derived
 
 
-def test_the_daily_delete_keeps_every_row_a_live_derived_version_reads_its_withdrawal_through(
-    store, monkeypatch, request
-):
-    """A version is withdrawn when a version in its input lineage is, read through the rows of
-    the versions between (`v2_versions.get_withdrawal`). The daily delete leaves each of those
-    rows while a derived version below it stands."""
+def _withdraw_closure(root: str, *derived: str) -> None:
+    """The withdrawal rows the takedown of `root` writes: its own, and an inherited one of each
+    version derived from it."""
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "VALUES (%s, 'ops', 'licence')",
+        root,
+    )
+    for version_id in derived:
+        _sql(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+            "VALUES (%s, %s, 'licence')",
+            version_id,
+            f"lineage:{root}",
+        )
+
+
+def test_the_daily_delete_leaves_a_withdrawn_chain_read_as_withdrawn(store, monkeypatch, request):
+    """Every version derived from a withdrawn one has its own withdrawal row, so the daily
+    delete reads no lineage, and a live derived definition keeps the rows below it."""
     _enable_v2_identity(monkeypatch, request)
     root = _define(store, 1, last_used="14 months")
     middle = _derive_from(store, _cv(1, 0), of=root)
@@ -560,11 +574,7 @@ def test_the_daily_delete_keeps_every_row_a_live_derived_version_reads_its_withd
         middle_dataset = v2.get_version(tx, middle)
     assert middle_dataset is not None
     top = _derive_from(store, middle, of=middle_dataset.dataset_id)
-    _sql(
-        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
-        "VALUES (%s, 'ops', 'licence')",
-        _cv(1, 0),
-    )
+    _withdraw_closure(_cv(1, 0), middle, top)
     _sql(
         "UPDATE datasets.v2_dataset SET last_used_at = now() - interval '14 months' "
         "WHERE dataset_id IN (%s, %s)",
@@ -579,28 +589,23 @@ def test_the_daily_delete_keeps_every_row_a_live_derived_version_reads_its_withd
         assert v2.get_version(tx, middle) is not None
         withdrawal = v2.get_withdrawal(tx, top)
     assert withdrawal is not None
-    assert (withdrawal.version_id, withdrawal.reason, withdrawal.replaced_by) == (
+    assert (withdrawal.version_id, withdrawal.inherited_from, withdrawal.replaced_by) == (
         top,
-        f"input {_cv(1, 0)} is withdrawn",
+        _cv(1, 0),
         None,
     )
 
 
-def test_the_daily_delete_keeps_a_kept_version_withdrawn_only_through_its_lineage(
+def test_the_daily_delete_of_a_withdrawn_kept_version_leaves_its_withdrawal(
     store, monkeypatch, request
 ):
-    """A kept version whose input is withdrawn and whose own withdrawal the walk has not
-    written yet keeps its row and its dataset, so the walk still finds it by its row and
-    tombstones its objects."""
+    """A kept version that inherits its input's withdrawal is withdrawn by its own row, which
+    outlives the version row the daily delete removes."""
     _enable_v2_identity(monkeypatch, request)
     root = _define(store, 1, last_used="14 months")
     derived = _derive_from(store, _cv(1, 0), of=root)
     _sql("UPDATE datasets.v2_version SET kept_at = now() WHERE id = %s", derived)
-    _sql(
-        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
-        "VALUES (%s, 'ops', 'licence')",
-        _cv(1, 0),
-    )
+    _withdraw_closure(_cv(1, 0), derived)
     _sql(
         "UPDATE datasets.v2_dataset SET last_used_at = now() - interval '14 months' "
         "WHERE dataset_id <> %s",
@@ -610,8 +615,9 @@ def test_the_daily_delete_keeps_a_kept_version_withdrawn_only_through_its_lineag
     expiry.delete_unused_definitions(store)
 
     with store.transaction() as tx:
-        assert v2.get_version(tx, derived) is not None
-        assert v2.get_withdrawal(tx, derived) is not None
+        assert v2.get_version(tx, derived) is None
+        withdrawal = v2.get_withdrawal(tx, derived)
+    assert withdrawal is not None and withdrawal.inherited_from == _cv(1, 0)
 
 
 def test_a_deleted_definition_answers_dataset_unknown(store):
