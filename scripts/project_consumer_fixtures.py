@@ -82,6 +82,10 @@ Output manifest
       "consumer": "<name>",
       "release": "...", "as_of": "...", "catalogue_build": "<build id>",
       "contract_sha256": "<sha256 of the packaged contract>",
+      "apis_commit": "<40 hex>[-dirty]",  the apis commit generated from; absent for a consumer
+                                    whose repo is apis, whose copies live in the commit itself
+      "outputs": {"<file name>": "<sha256 of the file's bytes>", ...},  every file written
+                                    beside the manifest, the manifest excluded
       "equality": {"<member>": {...}},  see Same entries
       "route_auto": 0.6, "route_offer": 0.3,
       "counts": {"<status>": n, ...},
@@ -765,8 +769,12 @@ def consumer_outputs(
     release: str,
     as_of: date,
     catalogue_build: str,
+    apis_commit: str | None = None,
 ) -> dict[str, bytes]:
-    """Every file consumer `name` gets in its out dir, by file name, manifest included."""
+    """Every file consumer `name` gets in its out dir, by file name, manifest included.
+
+    `apis_commit`, when given, is recorded in the manifest beside the sha256 of every other file.
+    """
     indent = consumer.get("indent")
     files: dict[str, bytes] = {}
     rows: list[dict[str, Any]] = []
@@ -865,6 +873,12 @@ def consumer_outputs(
     if "imports" in consumer:
         imports, manifest["imports"] = import_answers(reader, consumer["imports"])
         files[IMPORTS_NAME] = dump(imports, indent)
+    manifest["outputs"] = {
+        file_name: hashlib.sha256(content).hexdigest()
+        for file_name, content in sorted(files.items())
+    }
+    if apis_commit is not None:
+        manifest["apis_commit"] = apis_commit
     files[MANIFEST_NAME] = dump(manifest, indent)
     return files
 
@@ -1429,6 +1443,27 @@ def _pairs(values: Sequence[str] | None, flag: str) -> dict[str, str]:
     return out
 
 
+def apis_commit(*, allow_dirty: bool) -> str:
+    """The commit `REPO_ROOT` is at, with `-dirty` appended when `allow_dirty` and the tree has
+    changes.
+
+    Raises:
+        SystemExit: the tree is dirty and `allow_dirty` is false.
+    """
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(REPO_ROOT), *args], check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    commit = git("rev-parse", "HEAD")
+    if not git("status", "--porcelain"):
+        return commit
+    if not allow_dirty:
+        raise SystemExit("the apis tree has uncommitted changes; commit them or pass --allow-dirty")
+    return f"{commit}-dirty"
+
+
 def summary(name: str, manifest_bytes: bytes) -> str:
     """One consumer's counts by status and its not-projected rows grouped by reason."""
     manifest = json.loads(manifest_bytes)
@@ -1457,6 +1492,11 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
         "--coverage", type=Path, default=PROJECTION_COVERAGE, help="recorded coverage snapshot dir"
     )
     parser.add_argument("--check", action="store_true", help="exit 1 when any output changes")
+    parser.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="generate from an uncommitted apis tree, recording `<commit>-dirty`",
+    )
     args = parser.parse_args(argv)
 
     spec = (
@@ -1469,6 +1509,11 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
     if unknown:
         raise SystemExit(f"unknown consumers: {', '.join(unknown)}")
 
+    commit = (
+        apis_commit(allow_dirty=args.allow_dirty)
+        if any(spec["consumers"][name]["repo"] != "apis" for name in names)
+        else None
+    )
     outputs: list[tuple[Path, dict[str, bytes]]] = []
     unapproved: list[str] = []
     used: set[str] = set()
@@ -1476,7 +1521,9 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
     with bound_build(args.catalogue, coverage=coverage) as catalogue_build:
         for name in names:
             try:
-                files = _outputs(name, spec, repos=repos, refs=refs, build=catalogue_build)
+                files = _outputs(
+                    name, spec, repos=repos, refs=refs, build=catalogue_build, commit=commit
+                )
             except UnapprovedDifferences as exc:
                 unapproved += [str(exc), *(f"  {line}" for line in exc.lines)]
                 continue
@@ -1509,6 +1556,7 @@ def _outputs(
     repos: Mapping[str, str],
     refs: Mapping[str, str],
     build: str,
+    commit: str | None,
 ) -> dict[str, bytes]:
     """Consumer `name`'s outputs.
 
@@ -1522,7 +1570,13 @@ def _outputs(
         raise SystemExit(f"consumer {name} needs --repo {repo}=PATH")
     reader = RepoReader(Path(repos[repo]), refs.get(repo))
     return consumer_outputs(
-        name, consumer, reader, release=release, as_of=as_of, catalogue_build=build
+        name,
+        consumer,
+        reader,
+        release=release,
+        as_of=as_of,
+        catalogue_build=build,
+        apis_commit=None if repo == "apis" else commit,
     )
 
 

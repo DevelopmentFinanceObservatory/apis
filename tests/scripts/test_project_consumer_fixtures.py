@@ -3,8 +3,11 @@ answer, an ambiguous name (Congo) and a declined question."""
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -18,6 +21,7 @@ from scripts.project_consumer_fixtures import (
     EQUALITY_NAME,
     IMPORTS_NAME,
     MANIFEST_NAME,
+    REPO_ROOT,
     approved_list_sha256,
     contract_sha256,
     main,
@@ -63,7 +67,7 @@ def _run(repo: Path, out: Path, *extra: str, spec: dict | None = None) -> int:
     manifest = repo.parent / "manifest.json"
     manifest.write_text(json.dumps(spec or MANIFEST), encoding="utf-8")
     argv = ["--manifest", str(manifest), "--out", str(out), "--repo", f"contract={repo}"]
-    return main([*argv, *extra], echo=lambda _: None)
+    return main([*argv, "--allow-dirty", *extra], echo=lambda _: None)
 
 
 def test_three_envelopes_project_onto_the_contract(repo: Path, tmp_path: Path) -> None:
@@ -102,6 +106,52 @@ def test_three_envelopes_project_onto_the_contract(repo: Path, tmp_path: Path) -
     assert answers["answer-declined.json"]["status"] == "declined"
     congo = answers["search-place-ambiguous.json"]["parts"][0]
     assert (congo["status"], congo["refusal"]["code"]) == ("no_data", "entity_ambiguous")
+
+
+def test_outputs_hash_every_file_written_beside_the_manifest(repo: Path, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    assert _run(repo, out) == 0
+
+    manifest = json.loads((out / OUT / MANIFEST_NAME).read_text(encoding="utf-8"))
+    written = sorted(p.name for p in (out / OUT).iterdir() if p.name != MANIFEST_NAME)
+    assert list(manifest["outputs"]) == written
+    assert EQUALITY_NAME in written
+    for name, digest in manifest["outputs"].items():
+        assert digest == hashlib.sha256((out / OUT / name).read_bytes()).hexdigest()
+    head = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True
+    ).stdout.strip()
+    assert re.fullmatch(r"[0-9a-f]{40}(-dirty)?", manifest["apis_commit"])
+    assert manifest["apis_commit"].startswith(head)
+
+
+def test_a_dirty_apis_tree_refuses_without_allow_dirty(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_run = subprocess.run
+
+    def dirty(cmd, *args, **kwargs):
+        if cmd[-2:] == ["status", "--porcelain"]:
+            return subprocess.CompletedProcess(cmd, 0, stdout=" M file.py\n")
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", dirty)
+    manifest = repo.parent / "manifest.json"
+    manifest.write_text(json.dumps(MANIFEST), encoding="utf-8")
+    argv = [
+        "--manifest",
+        str(manifest),
+        "--out",
+        str(tmp_path / "out"),
+        "--repo",
+        f"contract={repo}",
+    ]
+    with pytest.raises(SystemExit, match="allow-dirty"):
+        main(argv, echo=lambda _: None)
+    assert not (tmp_path / "out").exists()
+    assert main([*argv, "--allow-dirty"], echo=lambda _: None) == 0
+    written = json.loads((tmp_path / "out" / OUT / MANIFEST_NAME).read_text(encoding="utf-8"))
+    assert written["apis_commit"].endswith("-dirty")
 
 
 def test_a_rerun_is_byte_identical_and_check_sees_a_change(repo: Path, tmp_path: Path) -> None:
@@ -240,7 +290,15 @@ def test_a_difference_no_entry_approves_fails_the_run_and_writes_nothing(
     lines: list[str] = []
     manifest = repo.parent / "manifest.json"
     manifest.write_text(json.dumps(MANIFEST), encoding="utf-8")
-    argv = ["--manifest", str(manifest), "--out", str(out), "--repo", f"contract={repo}"]
+    argv = [
+        "--manifest",
+        str(manifest),
+        "--out",
+        str(out),
+        "--repo",
+        f"contract={repo}",
+        "--allow-dirty",
+    ]
     assert main(argv, echo=lines.append) == 1
     assert not out.exists()
     assert any("answer-definite-fetch" in line for line in lines)
@@ -342,7 +400,7 @@ def test_a_full_run_fails_on_a_surface_entry_no_consumer_fixture_applies(
     monkeypatch.setattr(project_consumer_fixtures, "DEFAULT_MANIFEST", MANIFEST)
     lines: list[str] = []
     out = tmp_path / "out"
-    argv = ["--out", str(out), "--repo", f"contract={repo}"]
+    argv = ["--out", str(out), "--repo", f"contract={repo}", "--allow-dirty"]
 
     assert main(argv, echo=lines.append) == 1
     assert not out.exists()
