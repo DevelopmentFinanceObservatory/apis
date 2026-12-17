@@ -25,12 +25,7 @@ _RULES = (
     Rule(
         "absent readings", "dfo_data_tools.indexes.code_index.views.members:absent_readings", 0, ()
     ),
-    Rule(
-        "year window",
-        "dfo_apis.search.models.terms.grammar:in_window",
-        1,
-        ("dfo_data_tools.materialise.vocabulary.window:election_window",),
-    ),
+    Rule("year window", "dfo_data_tools.platform.vocabulary.window:in_window", 0, ()),
     Rule(
         "five-tuple type",
         "dfo_data_tools.indexes.statvar_members.types:FiveTuple",

@@ -17,6 +17,7 @@ from dfo_apis.search.models.terms.vocab import (
     ValueKind,
 )
 from dfo_data_tools.description.text.blocks import documentation_link
+from dfo_data_tools.platform.vocabulary.window import in_window as in_window
 
 # ---------------------------------------------------------------------------
 # Leaf types
@@ -130,19 +131,6 @@ RequestedWindow = TimeWindow | Literal["latest"]
 """An explicit ``latest`` request stays distinct from a bounded window and no date signal,
 so resubmission resolves the latest year again instead of pinning the original year.
 """
-
-
-def in_window(date_str: str, window: TimeWindow | None) -> bool:
-    """Return whether a date falls within the window. Include unparseable dates by default."""
-    if window is None:
-        return True
-    try:
-        year = int(str(date_str)[:4])
-    except (ValueError, TypeError):
-        return True  # non-year date strings: include by default
-    if window.start_year is not None and year < window.start_year:
-        return False
-    return not (window.end_year is not None and year > window.end_year)
 
 
 def in_years(date_str: str, years: frozenset[int]) -> bool:
