@@ -17,6 +17,10 @@ on:
         description: The full commit to roll back to, an ancestor of the v2 tip
         type: string
         required: true
+      allow_stale_holds:
+        description: Deploy although datasets.held_id has records made under another identity import digest than the new image's, logging them
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -96,4 +100,5 @@ jobs:
       environment: v2
       rollback: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
       target_sha: ${{ inputs.target_sha || '' }}
+      allow_stale_holds: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_stale_holds }}
     secrets: inherit # zizmor: ignore[secrets-inherit] the callee uses the v2 environment
