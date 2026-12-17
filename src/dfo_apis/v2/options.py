@@ -11,7 +11,8 @@ The route serves one list, picked by `role`:
   dataset's unit and method bindings admit, the facets its edit reads. Each item has the
   edit that binds the role to it alone, `add` on an entity the role does not bind and
   `remove` on one it binds, and the page has `clear`, the edit that leaves the role
-  unstated, each a route 5 edit and absent where route 5 refuses it. These roles read the
+  unstated, each a route 5 edit and absent where route 5 refuses it or the item's coverage
+  is unknown. These roles read the
   stored identity (`described.described_identity`) and run the options door's coverage
   once, with no describe.
 - `source`, `unit` and `method` list the facet options on provenance, unit and measurement
@@ -21,8 +22,8 @@ The route serves one list, picked by `role`:
   constant-price request in that currency converts at, each with the route 5 edit that states
   it as the definition's `unit` and `active` true on the unit in force (`unit_in_force`).
 - Any other value is the property id of one of the dataset's constraint slots, and lists that
-  slot's options with `rows`, `rows_exact`, `parent` and the route 5 edit that binds the slot
-  to the option's code (`set.slots`).
+  slot's options with `rows`, `rows_exact`, `parent` and, on an option counted with rows,
+  the route 5 edit that binds the slot to the option's code (`set.slots`).
 
 Every role but an entity role lists from the dataset's described part (`described_part`,
 with option coverage), which they share.
@@ -304,7 +305,8 @@ async def entity_items(
     The items are the options the version 1 options door lists for the dataset's identity
     (`role_options`) with coverage, less those whose coverage does not find data in the
     dataset's window, each with the edit of the dataset that picks it and the edit that adds
-    it to the role's members or removes it (`_entity_edit`). A place the door's peers scope
+    it to the role's members or removes it (`_entity_edit`). An option whose coverage is
+    unknown is listed with no edit, since it may hold no data. A place the door's peers scope
     cannot anchor on (`UNANCHORED_PEERS`) lists none, as a cut page, since the role is one
     the dataset takes. `slots` gives the property ids of the dataset's constraint slots, read
     only for the refusal that lists the roles the dataset takes.
@@ -333,7 +335,11 @@ async def entity_items(
         raise _entity_refusal(exc, slots=await slots() if _lists_roles(exc) else set()) from exc
     items = [
         _item(o, with_counts=False)
-        | _entity_edit(described.dataset_id, described.definition, role, o)
+        | (
+            _entity_edit(described.dataset_id, described.definition, role, o)
+            if o.coverage is not None
+            else {}
+        )
         for o in _named(computed.options.items)
         if o.coverage is None or o.coverage.has_data
     ]
@@ -381,9 +387,11 @@ def role_items(
     `part`, the part of dataset `base_id`, whose public definition is `base`
     (`identity_entry.base_definition`). With no `base`, no item has an `edit`.
 
-    A constraint-slot item has the edit that binds the slot to its code (`_slot_edit`), and
-    a facet item has no edit form in route 5, so it has no `edit`. A `currency` item and a `base_year` item of `currency` have the edits that state their unit
-    (`currency_items`, `base_year_items`).
+    A constraint-slot item counted with rows has the edit that binds the slot to its code
+    (`_slot_edit`), and one left uncounted has none, since it may hold no data. A facet item
+    has no edit form in route 5, so it has no `edit`. A `currency` item and a `base_year`
+    item of `currency` have the edits that state their unit (`currency_items`,
+    `base_year_items`).
 
     Raises:
         ProblemError: `request_invalid` when `role` is neither a reserved role nor the
@@ -419,7 +427,8 @@ def role_items(
         for o in menu.options
     ]
     return [
-        _item(o, with_counts=True) | _slot_edit(base_id, base, role, o) for o in _named(options)
+        _item(o, with_counts=True) | (_slot_edit(base_id, base, role, o) if o.served_rows else {})
+        for o in _named(options)
     ]
 
 

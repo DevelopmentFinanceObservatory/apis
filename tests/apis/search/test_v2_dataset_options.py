@@ -809,6 +809,53 @@ def test_a_facet_item_has_no_edit_and_a_slot_item_binds_its_code(rig: Rig):
         }
 
 
+def test_an_option_with_no_counted_data_carries_no_edit(rig: Rig, monkeypatch: pytest.MonkeyPatch):
+    """A slot option the probe left uncounted, and an entity option whose coverage is
+    unknown, are listed without an edit, `add` or `remove`, since route 5 would store a
+    dataset that may hold no rows."""
+    counted = described_module.describe_resolution
+    listed = options_module.role_options
+
+    async def uncounted(definition, *, context, option_coverage=False, answer=False, budget=None):
+        resolution = await counted(
+            definition,
+            context=context,
+            option_coverage=option_coverage,
+            answer=answer,
+            budget=budget,
+        )
+        (part,) = resolution.parts
+        menus = [
+            menu.model_copy(
+                update={
+                    "options": [
+                        o.model_copy(update={"served_rows": None, "served_rows_exact": None})
+                        for o in menu.options
+                    ]
+                }
+            )
+            for menu in part.spec.resolved.slot_options
+        ]
+        resolved = part.spec.resolved.model_copy(update={"slot_options": menus})
+        spec = part.spec.model_copy(update={"resolved": resolved})
+        return resolution.model_copy(update={"parts": [part.model_copy(update={"spec": spec})]})
+
+    async def unknown_coverage(request, deps, **kwargs):
+        computed = await listed(request, deps, **kwargs)
+        items = [o.model_copy(update={"coverage": None}) for o in computed.options.items]
+        options = computed.options.model_copy(update={"items": items})
+        return dataclasses.replace(computed, options=options)
+
+    monkeypatch.setattr(described_module, "describe_resolution", uncounted)
+    monkeypatch.setattr(options_module, "role_options", unknown_coverage)
+    with rig.v2() as v2:
+        slot = _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
+        donors = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "provider"))
+    assert slot and donors
+    for item in [*slot, *donors]:
+        assert not {"edit", "add", "remove"} & item.keys()
+
+
 _CONVERSION = UnitConversion(
     currencies=[
         ConversionCurrency(
