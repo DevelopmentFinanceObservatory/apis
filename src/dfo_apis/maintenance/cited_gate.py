@@ -11,21 +11,28 @@ the same function before and after it acts, so a pair the backfill never took fa
 could not keep, and the two commands end every pair in the same class.
 
 A live citer is a pin with a live holder, a live reference, or a conversation role other than
-`requested` (`Sources.live`). A pair no live citer names is excluded, after the derived and
-revoked checks and before any version row is read, as `requested_only` or `holder_gone`. Any
-other pair is judged by its version: the version its
-pinned map row names, else the pair itself when it is a `datasets.v2_version` row of its
-dataset. It must be a kept version that each live citer holds, the union of
-`Sources.required_holders`: a pin with a live holder needs a `hold` row of each of those
-holders. A live reference whose own holder holds the version (a card head's `component`
-holder, a share slot's `share_holds.slot_holder`) needs that row. A reference whose own
-holder does not hold the version, and a conversation role other than `requested`, need the
-`hold` row of `CITED_FRAMES_HOLDER`, a `pin` holder no door releases. A kept version needs every
-object its `files` record in the pinned bucket, the xlsx and the bundle included, and the gate
-fails it by naming each one gone. An unkept version needs the objects a read needs in the
-working bucket: the canonical Parquet, the CSV and the codebook (`READ_FORMATS`). A recorded
-xlsx or bundle of an unkept version whose object has gone is not one of them, since the keep
-drops it from `files` and writes its file job again (`keeping.keep`).
+`requested` (`Sources.live`). A card head cites the pair its latest revision draws, under its
+`component` holder. A live share slot cites the pair it serves, its check's or else its card's,
+under the slot's holder while the slot pass keeps the slot (`share_holds.slot_pass_keeps`) and
+under no holder of its own otherwise; a slot serving another frame also cites its card's frame,
+which a read draws `stale`, under the card's `component` holder (`references.reference_citers`).
+A pair no live citer names is excluded, after the derived and revoked checks and before any
+version row is read, as `requested_only` or `holder_gone`. Any other pair is judged by its
+version: the version its pinned map row names, else the pair itself when it is a
+`datasets.v2_version` row of its dataset. It must be a kept version that each live citer holds,
+the union of `Sources.required_holders`: a pin with a live holder needs a `hold` row of each of
+those holders. A live reference needs the `hold` row of its own holder: a `component` holder's,
+which `pins.release_pin` ends, or a share slot's `share_holds.slot_holder`, which the slot's
+next switch or the share's delete ends. A conversation role other than `requested`, and a
+reference that names no holder of its own, need the `hold` row of `CITED_FRAMES_HOLDER`, a `pin`
+holder no door releases: neither a conversation nor a slot the slot pass does not keep has a
+lifecycle that would end a hold, since a settle of such a slot ends every hold of its holder. A
+kept version needs every object its `files` record in the pinned bucket, the xlsx and the bundle
+included, and the gate fails it by naming each one gone. An unkept version needs the objects a
+read needs in the working bucket: the canonical Parquet, the CSV and the codebook
+(`READ_FORMATS`). A recorded xlsx or bundle of an unkept version whose object has gone is not
+one of them, since the keep drops it from `files` and writes its file job again
+(`keeping.keep`).
 
 A pair passes only as:
 
@@ -54,9 +61,6 @@ A pair is excluded, by rule, as:
   write asked for while the platform served another (a pin whose holders are all gone cites
   nothing).
 - `holder_gone`: no live citer names it, and every component that made its pins is gone.
-- `v2_expired`: the pair is a version of its own dataset past its expiry, kept or not, with no
-  v1 record. The cutover does not change how it reads, and no backfill can restore it: route 8
-  builds it again. The gate reports each one on a `WARNING` line.
 - `never_served`: of the live citers only the export lists it, and apis has no v1 record or
   v2 version of it.
 - `aged_out`: of the live citers only the export lists it, no location of its v1 record is
@@ -71,14 +75,23 @@ restore a kept version's lost object, and places an unkept one's again), `kept_e
 `expires_at`, which the expiry passes mark and delete), `mapping_conflict` (a map row whose
 target has no version row), `withdrawn` (its version withdrawn while the pair is not revoked),
 `expired` (its version unkept and past its expiry), `pinned_in_apis` (no map row, while the
-pinned bucket has the frame), `unresolved` (no version and none of the above), and `error`
-(judging the pair raised).
+pinned bucket has the frame), `unresolved` (no version and none of the above), `v2_expired`
+(the pair is a version of its own dataset past its expiry, kept or not, with no v1 record: route
+10 answers `410` for it, and no backfill can restore it, since a fresh route 8 build can give
+other rows and another id), and `error` (judging the pair raised).
+
+An operator may accept a `v2_expired` pair by name (`ACCEPTABLE`): the gate's `accepts` map each
+accepted `(dataset_id, version_id)` to the reason the operator records. An accepted pair does
+not fail; the gate names it with its reason (`CitedGate.accepted`). An accept entry that
+matches no `v2_expired` pair of the inventory is a stale list and fails the gate
+(`CitedGate.unmatched_accepts`). No other class can be accepted: each other failing class is
+one the backfill repairs or a defect to fix.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -177,13 +190,16 @@ EXCLUDED = frozenset(
         GateClass.HOLDER_GONE,
         GateClass.REQUESTED_ONLY,
         GateClass.NEVER_SERVED,
-        GateClass.V2_EXPIRED,
     }
 )
 FAILING = frozenset(GateClass) - PASSING - EXCLUDED
-REPORTED = frozenset({GateClass.V2_EXPIRED})
-"""The excluded classes reported on a `WARNING` line: a live citer reads them as gone, and the
-cutover leaves them so."""
+ACCEPTABLE = frozenset({GateClass.V2_EXPIRED})
+"""The failing classes an operator may accept by name: a version of its own dataset past its
+expiry, which no backfill can restore."""
+
+
+type AcceptEntry = tuple[str, str, str]
+"""An operator's accept entry: the dataset id, the version id and the reason."""
 
 
 class CitingReference(NamedTuple):
@@ -213,14 +229,13 @@ class Sources:
         or a conversation role other than `requested`."""
         return self.held_pin or self.referenced or bool(self.roles - {Role.REQUESTED})
 
-    def required_holders(self, holds: Collection[Holder]) -> frozenset[Holder]:
-        """The holders whose live `hold` rows keep the pair for each live citer, given the
-        `holds` its version has: each live-holder pin's holders, each live reference's own
-        holder when it is among `holds`, and `CITED_FRAMES_HOLDER` for a reference whose own
-        holder is not among them or a conversation role other than `requested`."""
+    def required_holders(self) -> frozenset[Holder]:
+        """The holders whose live `hold` rows keep the pair for each live citer: each
+        live-holder pin's holders, each live reference's own holder, and `CITED_FRAMES_HOLDER`
+        for a reference that names none or a conversation role other than `requested`."""
         required = set(self.pin_holders) if self.held_pin else set()
         for own in self.reference_holders:
-            required.add(own if own is not None and own in holds else CITED_FRAMES_HOLDER)
+            required.add(CITED_FRAMES_HOLDER if own is None else own)
         if self.roles - {Role.REQUESTED}:
             required.add(CITED_FRAMES_HOLDER)
         return frozenset(required)
@@ -234,22 +249,31 @@ class Sources:
 
 @dataclass(frozen=True)
 class Judged:
-    """One pair's class, the evidence for it, the holders of the live `hold` rows of the
-    version that judges it, and whether that version has `kept_at`."""
+    """One pair's class, the evidence for it, and whether the version that judges it has
+    `kept_at`."""
 
     spec_id: str
     content_version: str
     gate_class: GateClass
     detail: str
-    holds: frozenset[Holder] = frozenset()
     kept: bool = False
+
+
+@dataclass(frozen=True)
+class Accepted:
+    """A failing pair the operator accepted, with the reason the accept entry records."""
+
+    judged: Judged
+    reason: str
 
 
 @dataclass
 class CitedGate:
-    """What one gate run found: each pair's class, in inventory order."""
+    """What one gate run found: each pair's class, in inventory order, and the operator's
+    accept entries, each `(dataset_id, version_id)` with its reason."""
 
     judged: list[Judged] = field(default_factory=list)
+    accepts: Mapping[FramePair, str] = field(default_factory=dict)
 
     @property
     def classes(self) -> dict[GateClass, int]:
@@ -261,12 +285,23 @@ class CitedGate:
 
     @property
     def failing(self) -> list[Judged]:
-        return [judged for judged in self.judged if judged.gate_class in FAILING]
+        """The pairs in a failing class that no accept entry passes."""
+        return [
+            judged
+            for judged in self.judged
+            if judged.gate_class in FAILING and not is_accepted(judged, self.accepts)
+        ]
 
     @property
-    def reported(self) -> list[Judged]:
-        """The excluded pairs the gate reports on a `WARNING` line (`REPORTED`)."""
-        return [judged for judged in self.judged if judged.gate_class in REPORTED]
+    def accepted(self) -> list[Accepted]:
+        """The pairs in an `ACCEPTABLE` class an accept entry names, with its reason."""
+        return accepted_among(self.judged, self.accepts)
+
+    @property
+    def unmatched_accepts(self) -> list[tuple[FramePair, str]]:
+        """The accept entries that name no pair of the inventory in an `ACCEPTABLE` class, in
+        the order given: a stale list, which fails the gate."""
+        return unmatched_among(self.judged, self.accepts)
 
     @property
     def passed(self) -> int:
@@ -279,6 +314,75 @@ class CitedGate:
     @property
     def failed(self) -> int:
         return len(self.failing)
+
+    @property
+    def passes(self) -> bool:
+        """Whether no pair fails and every accept entry matched a pair."""
+        return not self.failing and not self.unmatched_accepts
+
+
+def accept_map(entries: Iterable[AcceptEntry]) -> dict[FramePair, str]:
+    """The operator's accept entries as a map from each `(dataset_id, version_id)` to its
+    reason, in the order given.
+
+    Raises:
+        ValueError: An entry names a pair another entry names.
+    """
+    accepts: dict[FramePair, str] = {}
+    for dataset_id, version_id, reason in entries:
+        if (dataset_id, version_id) in accepts:
+            raise ValueError(f"--accept names {dataset_id}@{version_id} twice")
+        accepts[(dataset_id, version_id)] = reason
+    return accepts
+
+
+def is_accepted(judged: Judged, accepts: Mapping[FramePair, str]) -> bool:
+    """Whether an accept entry passes `judged`: its class is `ACCEPTABLE` and an entry names
+    its pair."""
+    return judged.gate_class in ACCEPTABLE and (judged.spec_id, judged.content_version) in accepts
+
+
+def accepted_among(judged: Iterable[Judged], accepts: Mapping[FramePair, str]) -> list[Accepted]:
+    """The pairs of `judged` an accept entry passes (`is_accepted`), each with its reason."""
+    return [
+        Accepted(one, accepts[(one.spec_id, one.content_version)])
+        for one in judged
+        if is_accepted(one, accepts)
+    ]
+
+
+def unmatched_among(
+    judged: Iterable[Judged], accepts: Mapping[FramePair, str]
+) -> list[tuple[FramePair, str]]:
+    """The entries of `accepts` that pass no pair of `judged`, in the order given."""
+    matched = {
+        (a.judged.spec_id, a.judged.content_version) for a in accepted_among(judged, accepts)
+    }
+    return [(pair, reason) for pair, reason in accepts.items() if pair not in matched]
+
+
+def emit_accepts(accepted: Iterable[Accepted], unmatched: Iterable[tuple[FramePair, str]]) -> None:
+    """Write one `datasets_cited_frame_accepted` `WARNING` line per accepted pair, with its
+    class, evidence and reason, and one `datasets_cited_frame_accept_unmatched` `ERROR` line per
+    entry that passed no pair."""
+    for accepted_pair in accepted:
+        emit(
+            "datasets_cited_frame_accepted",
+            severity="WARNING",
+            subject_id=accepted_pair.judged.spec_id,
+            content_version=accepted_pair.judged.content_version,
+            gate_class=accepted_pair.judged.gate_class.value,
+            detail=accepted_pair.judged.detail,
+            reason=accepted_pair.reason,
+        )
+    for (dataset_id, version_id), reason in unmatched:
+        emit(
+            "datasets_cited_frame_accept_unmatched",
+            severity="ERROR",
+            subject_id=dataset_id,
+            content_version=version_id,
+            reason=reason,
+        )
 
 
 class _Classed(Exception):
@@ -333,10 +437,9 @@ def classify(
     bucket and `ai_frames` `ai`'s frame bucket. A judgement that raises is logged and classed
     `error`."""
     spec_id, content_version = pair
-    holds: frozenset[Holder] = frozenset()
     kept = False
     try:
-        gate_class, detail, holds, kept = _judge(
+        gate_class, detail, kept = _judge(
             store,
             spec_id,
             content_version,
@@ -351,7 +454,7 @@ def classify(
     except Exception as exc:
         logger.exception("judging %s@%s raised", spec_id, content_version)
         gate_class, detail = GateClass.ERROR, f"{type(exc).__name__}: {exc}"
-    return Judged(spec_id, content_version, gate_class, detail, holds, kept)
+    return Judged(spec_id, content_version, gate_class, detail, kept)
 
 
 def cited_frames_gate(
@@ -364,13 +467,15 @@ def cited_frames_gate(
     missing_components: Callable[[Sequence[str]], Collection[str]],
     references: Iterable[CitingReference | FramePair],
     export: ConversationExport,
+    accepts: Mapping[FramePair, str] | None = None,
 ) -> CitedGate:
     """Class every pair of the inventory (`classify`). `snapshots` reads the v1 records,
     `pinned` the pinned bucket, `working` the working bucket, `ai_frames` `ai`'s frame bucket,
     `missing_components` names the
     component ids Presentation has no row of, `references` lists the pairs live references
-    name, and `export` is the verified conversation export. A pair whose judgement raises is
-    classed `error`, and the run goes on."""
+    name, `export` is the verified conversation export, and `accepts` maps each pair the
+    operator accepts to its reason. A pair whose judgement raises is classed `error`, and the
+    run goes on."""
     pins = live_pins(store)
     sources = cited_sources(
         pins,
@@ -390,7 +495,8 @@ def cited_frames_gate(
                 ai_frames=ai_frames,
             )
             for pair, named in sources.items()
-        ]
+        ],
+        accepts=dict(accepts or {}),
     )
 
 
@@ -404,25 +510,23 @@ def _judge(
     pinned: NamedReads,
     working: NamedReads,
     ai_frames: NamedReads,
-) -> tuple[GateClass, str, frozenset[Holder], bool]:
-    """The class of one pair, its evidence, the holders of the live `hold` rows of the version
-    that judges it, and whether that version is kept (no holders and `False` when no version
-    does). A pair no live citer names is excluded before any version row is read.
+) -> tuple[GateClass, str, bool]:
+    """The class of one pair, its evidence, and whether the version that judges it is kept
+    (`False` when no version does). A pair no live citer names is excluded before any version row is read.
 
     Raises:
         _Classed: The class, found before the last step.
     """
     if not spec_id.startswith("spec_"):
-        return GateClass.DERIVED_FRAME, f"{spec_id} is not a dataset spec_ id", frozenset(), False
+        return GateClass.DERIVED_FRAME, f"{spec_id} is not a dataset spec_ id", False
     if snapshots.read_revocation(spec_id, old_id) is not None:
-        return GateClass.REVOKED, "the v1 version is revoked", frozenset(), False
+        return GateClass.REVOKED, "the v1 version is revoked", False
     if not named.live:
         if Role.REQUESTED in named.roles:
-            return GateClass.REQUESTED_ONLY, "only a card's write names it", frozenset(), False
+            return GateClass.REQUESTED_ONLY, "only a card's write names it", False
         return (
             GateClass.HOLDER_GONE,
             "every component that made its pins is gone",
-            frozenset(),
             False,
         )
     with store.transaction() as tx:
@@ -443,9 +547,6 @@ def _judge(
         if own is not None and own.dataset_id == spec_id
         else None
     )
-    holds = (
-        target_holds if mapped is not None else own_holds if judging is not None else frozenset()
-    )
     gate_class, detail = _judge_read(
         spec_id,
         old_id,
@@ -464,7 +565,7 @@ def _judge(
         working=working,
         ai_frames=ai_frames,
     )
-    return gate_class, detail, holds, judging is not None and judging.kept_at is not None
+    return gate_class, detail, judging is not None and judging.kept_at is not None
 
 
 def _judge_read(
@@ -497,7 +598,7 @@ def _judge_read(
             target,
             target_withdrawal,
             holds=target_holds,
-            required=named.required_holders(target_holds),
+            required=named.required_holders(),
             pinned=pinned,
             working=working,
             now=now,
@@ -508,7 +609,7 @@ def _judge_read(
             own,
             own_withdrawal,
             holds=own_holds,
-            required=named.required_holders(own_holds),
+            required=named.required_holders(),
             pinned=pinned,
             working=working,
             now=now,
@@ -644,24 +745,40 @@ def cited_frames_gate_command(
     ai_bucket: str,
     conversation_export: str,
     sha256: str,
-    references: Callable[[DatasetStore], Iterable[CitingReference | FramePair]],
+    references: Callable[[DatasetStore, DatasetStore], Iterable[CitingReference | FramePair]],
+    accepts: Sequence[AcceptEntry] | None = None,
 ) -> int:
     """Run `cited_frames_gate` over the runtime store, the two artefact buckets, `ai`'s frame
     bucket `ai_bucket`, the conversation export `conversation_export` in that bucket, verified
     against `sha256`,
     and Presentation's store, from which `references` reads the live references
-    (`references.reference_citers`, which the CLI passes). Writes one
+    (`references.reference_citers` over it and the runtime store, which the CLI passes), with
+    the operator's `accepts`, each
+    a `(dataset_id, version_id, reason)` the CLI reads from an `--accept` flag. Writes one
     `datasets_cited_frame_failing` `WARNING` line per failing pair with its class and evidence,
-    one `datasets_cited_frame_excluded` `WARNING` line per pair excluded as one of `REPORTED`,
-    then one `datasets_cited_frames_gate` line with the count of each class and the `passed`,
-    `excluded` and `failed` totals. Exits 1 when an input cannot be read (unreadable settings,
-    a refused export, or a failed read of pins or references), with one
+    one `datasets_cited_frame_accepted` `WARNING` line per accepted pair with its class,
+    evidence and reason, one `datasets_cited_frame_accept_unmatched` `ERROR` line per accept
+    entry that matched no `v2_expired` pair, then one `datasets_cited_frames_gate` line with
+    the count of each class and the `passed`, `excluded`, `accepted`, `accepts_unmatched` and
+    `failed` totals. Exits 1 when an input cannot be read (unreadable settings, a pair accepted
+    twice, a refused export, or a failed read of pins or references), with one
     `datasets_maintenance_failed` line, and, after the summary line, when any pair failed or
-    could not be judged. Exits 0 only with every pair passing or excluded."""
+    could not be judged or an accept entry matched none. Exits 0 only with every pair passing,
+    excluded or accepted."""
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.presentation.store import provider as presentation_provider
     from dfo_apis.presentation.store.revisions import LivePresentationStore
 
+    try:
+        accepted = accept_map(accepts or ())
+    except ValueError as exc:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="cited-frames-gate",
+            error=str(exc),
+        )
+        return 1
     try:
         settings = MaintenanceSettings()
     except ValidationError as exc:
@@ -694,7 +811,7 @@ def cited_frames_gate_command(
                 sha256=sha256,
                 now=datetime.now(UTC),
             )
-            referenced = list(references(presentation_rows))
+            referenced = list(references(presentation_rows, store))
             gate = cited_frames_gate(
                 store,
                 snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
@@ -706,6 +823,7 @@ def cited_frames_gate_command(
                 ),
                 references=referenced,
                 export=export,
+                accepts=accepted,
             )
         except ExportRefused as exc:
             emit(
@@ -734,28 +852,23 @@ def cited_frames_gate_command(
             gate_class=judged.gate_class.value,
             detail=judged.detail,
         )
-    for judged in gate.reported:
-        emit(
-            "datasets_cited_frame_excluded",
-            severity="WARNING",
-            subject_id=judged.spec_id,
-            content_version=judged.content_version,
-            gate_class=judged.gate_class.value,
-            detail=judged.detail,
-        )
+    emit_accepts(gate.accepted, gate.unmatched_accepts)
     emit(
         "datasets_cited_frames_gate",
-        severity="ERROR" if gate.failed else "INFO",
+        severity="INFO" if gate.passes else "ERROR",
         conversation_export=conversation_export,
         passed=gate.passed,
         excluded=gate.excluded,
+        accepted=len(gate.accepted),
+        accepts_unmatched=len(gate.unmatched_accepts),
         failed=gate.failed,
         **{gate_class.value: count for gate_class, count in gate.classes.items()},
     )
-    return 1 if gate.failed else 0
+    return 0 if gate.passes else 1
 
 
 __all__ = [
+    "ACCEPTABLE",
     "AI_FRAME_PREFIX",
     "CITED_FRAMES_HOLDER",
     "EXCLUDED",
@@ -763,17 +876,23 @@ __all__ = [
     "PASSING",
     "READ_FORMATS",
     "RECOVERABLE",
-    "REPORTED",
+    "AcceptEntry",
+    "Accepted",
     "CitedGate",
     "CitingReference",
     "FramePair",
     "GateClass",
     "Judged",
     "Sources",
+    "accept_map",
+    "accepted_among",
     "ai_frame_object_name",
     "cited_frames_gate",
     "cited_frames_gate_command",
     "cited_sources",
     "classify",
+    "emit_accepts",
+    "is_accepted",
     "missing_objects",
+    "unmatched_among",
 ]

@@ -1,6 +1,6 @@
-"""The invariant checker: invariants 1 to 8, 11, 13 and 14 of the retention design, read by
-SQL, bucket listing and the v1 snapshot read, after every commit, before every object call,
-and once the schedule and `recover` have run.
+"""The invariant checker: invariants 1 to 8, 11, 12, 13 and 14 of the retention design, read
+by SQL, bucket listing, the v1 snapshot read and the `/v2` version routes, after every commit,
+before every object call, and once the schedule and `recover` have run.
 
 Invariant 14 says every pending keep has an owner: after `recover` runs with its retry age
 elapsed, no unkept version without a withdrawal has a live `hold` row older than that age.
@@ -9,23 +9,47 @@ refund when they have gone.
 
 Each violation is a string that starts with its code, `inv<N>` and a qualifier where one
 invariant has two readings, so a schedule's expected failures name the invariant they break.
+Invariant 12 (gate soundness, `gate_sound`) ends every schedule: the cited-frames gate runs
+over the final rows and buckets, and each pair it passes must read through routes 9 and 10
+with `ai`'s frame bucket gone. The slot schedules run it too, with their live references.
 Invariant 10 (slots) is read by `slot_violations` over the slot pass world, after each slot
-schedule. Invariants 9 (charges) and 12 (gate soundness) are read by no schedule yet.
+schedule. Invariant 9 (charges) is read by no schedule yet.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from contextlib import nullcontext
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from fastapi.testclient import TestClient
+
+from dfo_apis.datasets.admission.principals import Principals
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.builds.build import BuildServices
+from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.maintenance.cited_gate import (
+    PASSING,
+    READ_FORMATS,
+    CitingReference,
+    cited_frames_gate,
+)
+from dfo_apis.maintenance.conversation_export import ConversationExport
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
-from tests.apis.datasets.serving.builds._support import DirectoryObjects
+from dfo_apis.v2.mount import RouteGroup, build_v2_app
+from dfo_apis.v2.runtime import DatasetsRuntime
+from tests.apis.datasets.serving.builds._support import DirectoryCopies, DirectoryObjects
 from tests.apis.presentation.shares.test_slot_pass_live import World as SlotWorld
 from tests.apis.retention.stepping import Actor, Step
 from tests.apis.retention.worlds import World
 from tests.apis.stores.database import live_database as live
+from tests.apis.v2.test_versions_live import _Files
 
 # Operations whose pinned writes are a keep in place that the pin migration proved.
 _PROVED_KEEPS = ("migrate", "backfill")
@@ -36,6 +60,9 @@ class Checker:
 
     def __init__(self, world: World, root: Path) -> None:
         self.world = world
+        self.root = root
+        # The passed pairs invariant 12 read through the routes at the end of the schedule.
+        self.gate_reads = 0
         self.working = DirectoryObjects(root / "bucket")
         self.pinned = DirectoryObjects(root / "pinned", tier="pinned")
         # One connection for every read, so a schedule opens one socket, not one per read.
@@ -204,6 +231,126 @@ class Checker:
                 for name in sorted(names):
                     if (bucket.root / name).is_file() and not bucket.is_tombstone(name):
                         self._add(f"inv11: purged {version_id} has live {tier}:{name}", "final")
+        violations, self.gate_reads = gate_sound(
+            root=self.root,
+            working=self.working,
+            pinned=self.pinned,
+            export=self.world.export,
+        )
+        for violation in violations:
+            self._add(violation, "final")
+
+
+_NO_EXPORT = ConversationExport(
+    object_name="exports/conversation-frames/v1/20261215T090000Z.jsonl",
+    generated_at=datetime(2026, 12, 15, tzinfo=UTC),
+    pairs=(),
+)
+
+
+def _no_builds():
+    raise AssertionError("a version read built a definition")
+
+
+def _version_reads(store: LiveDatasetStore, working: DirectoryObjects) -> TestClient:
+    """A client of the `/v2` datasets routes over `store`, the working bucket `working` and
+    the pinned bucket beside it, for reads alone: it holds no principal and builds nothing."""
+    files = _Files(working)
+    runtime = DatasetsRuntime(
+        store=store,
+        job_store=LiveJobStore(store=store, backlog_max=50, deadline_seconds=3_600),
+        definition_deps=_no_builds,
+        build_services=BuildServices(
+            store=store,
+            objects=files.objects,
+            reads={Tier.working: files.objects, Tier.pinned: files.pinned},
+            copies=DirectoryCopies(files.objects, files.pinned.root),
+            site_url="https://site.test",
+        ),
+        files=files,
+        task_client=FakeTaskClient(),
+        request_scope=nullcontext,
+        settings=DatasetsBuildSettings(),
+        principals=Principals(header="x-dfo-principal", secrets=()),
+    )
+    app = build_v2_app([RouteGroup.DATASETS], datasets=runtime, allowed_origins=[])
+    return TestClient(app, follow_redirects=False)
+
+
+def gate_sound(
+    *,
+    root: Path,
+    working: DirectoryObjects,
+    pinned: DirectoryObjects,
+    export: ConversationExport | None = None,
+    references: Iterable[CitingReference] = (),
+) -> tuple[list[str], int]:
+    """12, gate soundness: run the cited-frames gate over the live database's rows, the
+    buckets `working` and `pinned`, `ai`'s frame bucket at `root / "ai"`, the conversation
+    `export` and the live `references`, then, with `ai`'s frame bucket moved away, read each
+    pair it passes through route 9 (`200`) and route 10 for each format a read needs (`302` to
+    an object that exists). Return the `inv12` violations and how many passed pairs were read,
+    so a caller can tell a check that read nothing."""
+    violations: list[str] = []
+    pool = ConnectionPool(connect=live.connect_live, size=2)
+    ai = root / "ai"
+    away = root / "ai-absent"
+    try:
+        store = LiveDatasetStore(connections=pool)
+        gate = cited_frames_gate(
+            store,
+            snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
+            pinned=pinned,
+            working=working,
+            ai_frames=DirectoryObjects(ai),
+            missing_components=lambda ids: [],
+            references=list(references),
+            export=export or _NO_EXPORT,
+        )
+        passed = [j for j in gate.judged if j.gate_class in PASSING]
+        if not passed:
+            return violations, 0
+        if ai.exists():
+            ai.rename(away)
+        client = _version_reads(store, working)
+        for judged in passed:
+            version_id, dataset_id, files = _served(store, judged.spec_id, judged.content_version)
+            base = f"/v2/datasets/{dataset_id}/versions/{version_id}"
+            facts = client.get(base)
+            if facts.status_code != 200:
+                violations.append(
+                    f"inv12: gate passed {judged.spec_id}@{judged.content_version}, route 9 "
+                    f"answers {facts.status_code} for {version_id}"
+                )
+            for file_format in sorted(READ_FORMATS & set(files)):
+                data = client.get(f"{base}/data", params={"format": file_format})
+                if data.status_code != 302:
+                    violations.append(
+                        f"inv12: gate passed {judged.spec_id}@{judged.content_version}, "
+                        f"route 10 answers {data.status_code} for its {file_format}"
+                    )
+        return violations, len(passed)
+    finally:
+        if away.exists():
+            away.rename(ai)
+        pool.close_all()
+
+
+def _served(store: LiveDatasetStore, spec_id: str, content_version: str) -> tuple[str, str, dict]:
+    """The version that serves a pair (its pinned map row's target, else the pair's own
+    version), its dataset and its recorded files."""
+    with store.transaction() as tx:
+        mapped = tx.fetch_one(
+            "SELECT new_version FROM datasets.pinned_version_map WHERE old_dataset = %s "
+            "AND old_version = %s",
+            (spec_id, content_version),
+        )
+        version_id = content_version if mapped is None else str(mapped["new_version"])
+        row = tx.fetch_one(
+            "SELECT dataset_id, files FROM datasets.v2_version WHERE id = %s", (version_id,)
+        )
+    assert row is not None, version_id
+    return version_id, str(row["dataset_id"]), dict(row["files"] or {})
 
 
 def _files(files: Any) -> list[str]:

@@ -20,20 +20,24 @@ those, with their recipes. Nothing is ever written to it.
 
 Every pair a live citer names is kept for the holders its live citers need, the union
 `cited_gate.Sources.required_holders` gives: each live-holder pin's holders, a live reference's
-own holder (a card head's `component` holder, a share slot's holder) when it holds the version,
-and `CITED_FRAMES_HOLDER` for a reference whose own holder does not or a conversation role other
-than `requested`. A pair no live citer names is excluded by the gate (`holder_gone`,
+own holder (a `component` holder, a share slot's holder), and `CITED_FRAMES_HOLDER` only for a
+conversation role other than `requested` or a reference that names no holder, as a slot the slot
+pass does not keep does. So every `hold` row the run places on a reference's behalf has an end:
+a component's ends through `pins.release_pin`, a slot's at the slot's next switch or the share's
+delete. The run writes no slot's `hold` row itself: it settles the slot
+(`slot_pass.settle_slot`), which under the slot's lock reads the slot again and keeps the
+version it serves then. A pair no live citer names is excluded by the gate (`holder_gone`,
 `requested_only`) and is left untouched. A kept version whose pinned bucket lost an object its
 `files` record, a prepared xlsx or bundle included, stays unrestored: the pair ends `none` with
-the class `objects_missing`, and the gate fails it naming each object. A pair
-whose class is one of `cited_gate.RECOVERABLE` has a servable version already (an import, an
-unkept v2 version of its own dataset, or a kept version a needed holder does not hold), and is
-kept from that version's stored objects through `keeping.keep` for each needed holder, which
-copies a working object to the pinned bucket and leaves `ai`'s bucket unread. The action is
-`kept`. A keep that finds an object gone ends its `hold` rows (`objects_missing`), and a rerun
-takes the pair by the class it then has. A keep that finds a prepared xlsx or bundle gone
-writes its file job again (`keeping.Kept.file_jobs`), and the run dispatches it once the keep
-commits, so the worker prepares the file without waiting for the `recover` task.
+the class `objects_missing`, and the gate fails it naming each object. A pair whose class is one
+of `cited_gate.RECOVERABLE` has a servable version already (an import, an unkept v2 version of
+its own dataset, or a kept version a needed holder does not hold), and is kept from that
+version's stored objects through `keeping.keep` for each needed holder, which copies a working
+object to the pinned bucket and leaves `ai`'s bucket unread. The action is `kept`. A keep that
+finds an object gone ends its `hold` rows (`objects_missing`), and a rerun takes the pair by the
+class it then has. A keep that finds a prepared xlsx or bundle gone writes its file job again
+(`keeping.Kept.file_jobs`), and the run dispatches it once the keep commits, so the worker
+prepares the file without waiting for the `recover` task.
 
 A pair a pin with a live holder cites and whose class is `unresolved`, `objects_missing` (of
 an unkept version), `expired` or `kept_expired` is kept from `ai`'s copy, as `migrate-pins`
@@ -68,8 +72,8 @@ copy, else from the canonical frame of its v1 record in apis' pinned bucket, sin
 `migrate-pins` keeps only pins with a live holder. One whose class is `unresolved`, `pinned_in_apis`, `expired` or `objects_missing` (of an
 unkept version) is imported, then kept from the imported objects as a `RECOVERABLE` pair is; the action is the
 import's, or the keep's refusal. A version of the pair's own dataset past its expiry with no v1
-record is excluded as `v2_expired`: no copy restores it, and each one is reported on the
-`WARNING` line. The export's exclusions reach every pair no live pin or live reference names,
+record fails as `v2_expired` and is left: no copy restores it, and only the gate's accept list
+passes it. The export's exclusions reach every pair no live pin or live reference names,
 so a pair a live reference names is imported whatever the export says of it, its rows from
 `ai`'s copy alone when no v1 location is servable. A pair whose map row points to a kept version
 is left alone: a kept version is never stored again unkept, so only a holder's keep restores
@@ -108,12 +112,13 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
+from typing import TYPE_CHECKING
 
 from google.cloud import storage
 from pydantic import ValidationError
@@ -123,6 +128,7 @@ from dfo_apis.datasets.runtime.config import DatasetsConfigError
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.publication import fenced_withdrawal
+from dfo_apis.datasets.serving.builds.share_holds import holder_holds, holder_slot
 from dfo_apis.datasets.serving.builds.version_id import base_version_id
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore
@@ -137,15 +143,21 @@ from dfo_apis.maintenance.cited_gate import (
     FAILING,
     PASSING,
     RECOVERABLE,
-    REPORTED,
+    Accepted,
+    AcceptEntry,
     CitingReference,
     FramePair,
     GateClass,
     Judged,
     Sources,
+    accept_map,
+    accepted_among,
     cited_sources,
     classify,
+    emit_accepts,
+    is_accepted,
     missing_objects,
+    unmatched_among,
 )
 from dfo_apis.maintenance.cited_gate import ai_frame_object_name as _ai_frame_name
 from dfo_apis.maintenance.conversation_export import (
@@ -179,7 +191,6 @@ from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import (
     GcsNamedObjects,
     NamedCopies,
-    NamedObjects,
     NamedReads,
     ObjectMissing,
 )
@@ -197,6 +208,9 @@ from dfo_apis.stores.dataset_records.snapshot import (
 )
 from dfo_apis.stores.specs.runtime import mint_version
 from dfo_data_tools.platform.publication.jobs import emit
+
+if TYPE_CHECKING:
+    from dfo_apis.presentation.shares.slot_pass import SlotDeps
 
 logger = logging.getLogger(__name__)
 
@@ -268,12 +282,14 @@ class BackfilledPair:
 
 @dataclass
 class CitedFrameBackfill:
-    """What one run did: each pair in inventory order, the `hold` rows it placed, and the
-    holders it found gone beside a live one."""
+    """What one run did: each pair in inventory order, the `hold` rows it placed, the holders
+    it found gone beside a live one, and the operator's accept entries, as the gate takes them
+    (`cited_gate.accept_map`)."""
 
     pairs: list[BackfilledPair] = field(default_factory=list)
     holds_placed: int = 0
     holders_gone: int = 0
+    accepts: Mapping[FramePair, str] = field(default_factory=dict)
 
     @property
     def classes(self) -> dict[GateClass, int]:
@@ -293,12 +309,25 @@ class CitedFrameBackfill:
 
     @property
     def failed(self) -> int:
-        """The pairs whose final class fails the gate or whose action raised."""
+        """The pairs whose final class fails the gate, and no accept entry passes
+        (`cited_gate.is_accepted`), or whose action raised."""
         return sum(
             1
             for pair in self.pairs
-            if pair.judged.gate_class in FAILING or pair.action is Action.ERROR
+            if (pair.judged.gate_class in FAILING and not is_accepted(pair.judged, self.accepts))
+            or pair.action is Action.ERROR
         )
+
+    @property
+    def accepted(self) -> list[Accepted]:
+        """The pairs whose final class an accept entry passes, each with its reason."""
+        return accepted_among((pair.judged for pair in self.pairs), self.accepts)
+
+    @property
+    def unmatched_accepts(self) -> list[tuple[FramePair, str]]:
+        """The accept entries that pass no pair's final class: a stale list, which fails the
+        run as it fails the gate."""
+        return unmatched_among((pair.judged for pair in self.pairs), self.accepts)
 
 
 class _Refused(Exception):
@@ -318,7 +347,6 @@ def backfill_cited_frames(
     *,
     snapshots: SnapshotReader,
     pinned: NamedReads,
-    pinned_writes: NamedObjects,
     ai_frames: NamedReads,
     copies: NamedCopies,
     working: NamedReads,
@@ -328,17 +356,22 @@ def backfill_cited_frames(
     export: ConversationExport | None = None,
     dry_run: bool = False,
     dispatch: Callable[[Job], object] | None = None,
+    settle: Callable[[Holder], Job | None] | None = None,
+    accepts: Mapping[FramePair, str] | None = None,
 ) -> CitedFrameBackfill:
     """Class each pair of the gate's inventory, act on it, and class it again, as the module
-    docstring states. `snapshots` reads the v1 records, `pinned` and `pinned_writes` read and
-    write the pinned bucket, `working` and `working_writes` the working bucket, `ai_frames`
+    docstring states. `snapshots` reads the v1 records, `pinned` reads the pinned bucket,
+    `working` and `working_writes` the working bucket, `ai_frames`
     reads `ai`'s frame bucket, `copies` copies a built version's objects for `keep`,
     `missing_components` names the component ids Presentation has no row of, `inventory` lists
     the pairs live references name, and `export` is the verified conversation export.
     `dispatch` creates the task of each file job a keep wrote again for a prepared file whose
     object had gone (`keeping.Kept.file_jobs`), after the keep commits; with `None` the
-    `recover` task dispatches them. With `dry_run` nothing is written, and each pair keeps the
-    class it has."""
+    `recover` task dispatches them. `settle` settles the share slot a `share` holder names
+    (`slot_pass.settle_slot`), so a slot's `hold` row is written only under the slot's lock, on
+    the version the slot serves then; a pass job it inserts goes to `dispatch`. `accepts` maps
+    each pair the operator accepts to its reason. With `dry_run` nothing is written, and each
+    pair keeps the class it has."""
     pins = live_pins(store)
     gone = frozenset(missing_components(component_ids(pins)))
     held = {(pin.subject_id, pin.content_version): pin for pin in pins}
@@ -356,8 +389,11 @@ def backfill_cited_frames(
         working=working,
         ai_frames=ai_frames,
     )
-    keep_stored = partial(_keep_stored, store, copies=copies, dry_run=dry_run, dispatch=dispatch)
-    backfill = CitedFrameBackfill()
+    keep_stored = partial(
+        _keep_stored, store, copies=copies, dry_run=dry_run, dispatch=dispatch, settle=settle
+    )
+    settle_slots = partial(_settle_slots, store, settle=settle, dispatch=dispatch)
+    backfill = CitedFrameBackfill(accepts=dict(accepts or {}))
     for pair, named in sources.items():
         judged = classify_pair(pair, named)
         action, detail = Action.NONE, ""
@@ -372,7 +408,7 @@ def backfill_cited_frames(
                 backfill.holds_placed += placed
             elif named.held_pin and judged.gate_class in _KEPT_FOR_PINS:
                 basis = pin_basis(store, held[pair], snapshots=snapshots, gone=gone)
-                basis = replace(basis, holders=_holders_for(named, judged.holds))
+                basis = replace(basis, holders=_kept_holders(named))
                 action, placed, source = _backfill(
                     store,
                     held[pair],
@@ -389,13 +425,15 @@ def backfill_cited_frames(
                 if action is Action.BACKFILLED:
                     backfill.holders_gone += basis.holders_gone
                     detail = f"kept from {source}"
+                if action is Action.BACKFILLED and not dry_run:
+                    backfill.holds_placed += settle_slots(named)
             elif not named.held_pin and judged.gate_class is GateClass.KEPT_EXPIRED:
                 spec_id, old_id = pair
                 basis = replace(
                     record_basis(
                         store, subject_id=spec_id, content_version=old_id, snapshots=snapshots
                     ),
-                    holders=_holders_for(named, judged.holds),
+                    holders=_kept_holders(named),
                 )
                 action, placed, source = _backfill(
                     store,
@@ -411,6 +449,8 @@ def backfill_cited_frames(
                     from_apis=True,
                 )
                 backfill.holds_placed += placed
+                if action is Action.BACKFILLED and not dry_run:
+                    backfill.holds_placed += settle_slots(named)
                 if action is Action.BACKFILLED:
                     detail = f"kept from {source}"
             elif not named.held_pin and judged.gate_class in _IMPORTED:
@@ -441,14 +481,6 @@ def backfill_cited_frames(
     return backfill
 
 
-def _holders_for(named: Sources, holds: frozenset[Holder]) -> tuple[Holder, ...]:
-    """The holders a version kept from `ai`'s copy takes for `named`'s live citers, given the
-    live `hold` rows `holds` of the version the gate judged it by
-    (`cited_gate.Judged.holds`): a live reference whose own holder already holds it does not
-    need `CITED_FRAMES_HOLDER` (`Sources.required_holders`)."""
-    return tuple(sorted(named.required_holders(holds)))
-
-
 def _keep_stored(
     store: DatasetStore,
     pair: FramePair,
@@ -457,13 +489,15 @@ def _keep_stored(
     copies: NamedCopies,
     dry_run: bool,
     dispatch: Callable[[Job], object] | None = None,
+    settle: Callable[[Holder], Job | None] | None = None,
     version_id: str | None = None,
 ) -> tuple[Action, str, int]:
     """Keep the version that serves `pair` (`version_id`, else its pinned map row's target,
     else the pair's own version) from its stored objects for each holder its live citers need
-    (`Sources.required_holders`, given the version's live `hold` rows) through `keeping.keep`,
-    or with `dry_run` only name it. Each file job a keep wrote again goes to `dispatch` after
-    that keep commits. Return the action, its evidence and how many `hold` rows it placed.
+    (`Sources.required_holders`): a `share` holder by settling its slot (`_settle_slots`),
+    every other holder through `keeping.keep`. With `dry_run` it only names them. Each file
+    job a keep wrote again goes to `dispatch` after that keep commits. Return the action, its
+    evidence and how many `hold` rows it placed.
 
     Raises:
         _Refused: `withdrawn`, `objects_missing` when the keep found an object gone or the
@@ -471,21 +505,17 @@ def _keep_stored(
             class then), and `keep_failed` for any other unfinished keep.
     """
     spec_id, old_id = pair
-    with store.transaction() as tx:
-        if version_id is None:
+    if version_id is None:
+        with store.transaction() as tx:
             mapped = pinned_map.get_pinned_mapping(tx, spec_id, old_id)
-            version_id = old_id if mapped is None else mapped.new_version
-        holds = frozenset(
-            Holder(kind=hold.holder_kind, id=hold.holder_id)
-            for hold in v2_versions.live_holds(tx, version_id)
-        )
-    holders = sorted(named.required_holders(holds))
+        version_id = old_id if mapped is None else mapped.new_version
+    holders = sorted(named.required_holders())
     listed = ", ".join(f"{holder.kind}:{holder.id}" for holder in holders)
     if dry_run:
         return Action.KEPT, f"{version_id} is kept for {listed}", 0
     placed = 0
     try:
-        for holder in holders:
+        for holder in _kept_holders(named):
             kept = keeping.keep(store, copies, version_id=version_id, holder=holder)
             placed += kept.placed
             if dispatch is not None:
@@ -498,7 +528,66 @@ def _keep_stored(
     except (keeping.KeepUnfinished, keeping.VersionUnknown) as exc:
         logger.warning("keeping %s failed", version_id, exc_info=True)
         raise _Refused(Action.KEEP_FAILED, f"{type(exc).__name__}: {exc}") from None
+    placed += _settle_slots(store, named, settle=settle, dispatch=dispatch)
     return Action.KEPT, f"{version_id} is kept for {listed}", placed
+
+
+def _kept_holders(named: Sources) -> tuple[Holder, ...]:
+    """The holders `named`'s live citers need that a keep places directly: every one but a
+    share slot's, whose `hold` row only its settle writes (`_settle_slots`)."""
+    return tuple(holder for holder in sorted(named.required_holders()) if holder.kind != "share")
+
+
+def _settle_slots(
+    store: DatasetStore,
+    named: Sources,
+    *,
+    settle: Callable[[Holder], Job | None] | None,
+    dispatch: Callable[[Job], object] | None,
+) -> int:
+    """Settle each share slot whose holder `named`'s live citers need, through `settle`
+    (`slot_pass.settle_slot`): under the slot's lock it reads the slot again and keeps the
+    version the slot serves then, ending the holder's others, so the backfill writes no `hold`
+    row of a slot itself. A pass job a settle inserts goes to `dispatch`. Return how many
+    versions the holders hold now that they did not before.
+
+    Raises:
+        ValueError: A share holder is needed and `settle` is `None`.
+    """
+    slots = [holder for holder in sorted(named.required_holders()) if holder.kind == "share"]
+    if not slots:
+        return 0
+    if settle is None:
+        raise ValueError("a share slot's hold is placed by its settle, and no settle is given")
+    placed = 0
+    for holder in slots:
+        before = _held_by(store, holder)
+        job = settle(holder)
+        if job is not None and dispatch is not None:
+            dispatch(job)
+        placed += len(_held_by(store, holder) - before)
+    return placed
+
+
+def settle_share_holder(holder: Holder, *, slots: SlotDeps) -> Job | None:
+    """Settle the share slot `holder` names (`slot_pass.settle_slot` over `slots`): the
+    backfill's `settle`, which the command passes. Return the pass job the settle inserts.
+
+    Raises:
+        ValueError: `holder` names no share slot.
+    """
+    # Presentation is another surface's package, so its modules load for this call alone.
+    from dfo_apis.presentation.shares.slot_pass import settle_slot
+
+    named = holder_slot(holder.id)
+    if named is None:
+        raise ValueError(f"{holder.id} names no share slot")
+    return settle_slot(*named, slots)
+
+
+def _held_by(store: DatasetStore, holder: Holder) -> set[str]:
+    with store.transaction() as tx:
+        return {hold.version_id for hold in holder_holds(tx, holder.id)}
 
 
 def _import(
@@ -761,25 +850,34 @@ def backfill_cited_frames_command(
     conversation_export: str,
     sha256: str,
     dry_run: bool,
-    inventory: Callable[[DatasetStore], Iterable[CitingReference | FramePair]],
+    inventory: Callable[[DatasetStore, DatasetStore], Iterable[CitingReference | FramePair]],
+    accepts: Sequence[AcceptEntry] | None = None,
 ) -> int:
     """Run `backfill_cited_frames` over the runtime store, the two artefact buckets, `ai`'s
     frame bucket `ai_bucket`, the conversation export `conversation_export` in that bucket,
     verified against `sha256` (`conversation_export.read_conversation_export`), and
     Presentation's components. `inventory` reads the pairs live references name from
-    Presentation's store (`references.reference_citers`, which the CLI passes). Writes one
-    `datasets_cited_frame_skipped` `WARNING` line per pair whose final class fails the gate or
-    whose action was refused, with the action, the final class and the evidence for each, then
-    one `datasets_cited_frames_backfilled` line with the count of each final class, the count
-    of each action under `actions`, the `passed`, `excluded` and `failed` totals and `dry_run`.
-    Exits 1 for unreadable settings, identity version 2 off, a refused export, or a failed read
-    of pins or references, with one `datasets_maintenance_failed` line, and, after the summary
-    line, when any final class fails the gate or any action raised."""
+    Presentation's store and the runtime store (`references.reference_citers`, which the CLI
+    passes). A share slot's holder is settled through `slot_pass.settle_slot`. `accepts` are the
+    operator's accept entries, as the gate takes them. Writes one `datasets_cited_frame_skipped`
+    `WARNING` line per pair whose final class fails the gate or whose action was refused, with
+    the action, the final class and the evidence for each, the accepted and unmatched accept
+    lines the gate writes (`cited_gate.emit_accepts`), then one
+    `datasets_cited_frames_backfilled` line with the count of each final class, the count of
+    each action under `actions`, the `passed`, `excluded`, `accepted`, `accepts_unmatched` and
+    `failed` totals and `dry_run`. Exits 1 for unreadable settings, identity version 2 off, a
+    pair accepted twice, a refused export, or a failed read of pins or references, with one
+    `datasets_maintenance_failed` line, and, after the summary line, when any final class fails
+    the gate and no accept entry passes it, any action raised, or an accept entry passed no
+    pair."""
     # Presentation is another surface's store, so its modules load for this task alone.
+    from dfo_apis.presentation.shares.slot_pass import SlotDeps
     from dfo_apis.presentation.store import provider as presentation_provider
     from dfo_apis.presentation.store.revisions import LivePresentationStore
+    from dfo_apis.presentation.store.shares import LiveShareStore
 
     try:
+        accepted = accept_map(accepts or ())
         settings = MaintenanceSettings()
         tasks = TaskClientSettings.from_env()
         if mint_version() != 2:
@@ -818,6 +916,13 @@ def backfill_cited_frames_command(
         pinned = artifacts.named_objects(Tier.pinned)
         working = artifacts.named_objects(Tier.working)
         ai_frames = GcsNamedObjects(client=client, bucket=ai_bucket)
+        copies = artifacts.named_copies(source=Tier.working, target=Tier.pinned)
+        slots = SlotDeps.over(
+            keeping.KeepingDeps(store=store, copies=copies, objects={}),
+            LiveShareStore(store=presentation_rows),
+        )
+        settle = partial(settle_share_holder, slots=slots)
+
         try:
             export = read_conversation_export(
                 ai_frames, conversation_export, sha256=sha256, now=datetime.now(UTC)
@@ -836,13 +941,12 @@ def backfill_cited_frames_command(
                 store,
                 snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
                 pinned=pinned,
-                pinned_writes=pinned,
                 ai_frames=ai_frames,
-                copies=artifacts.named_copies(source=Tier.working, target=Tier.pinned),
+                copies=copies,
                 missing_components=lambda ids: presentation.list_orphaned_presentation_references(
                     referenced_component_ids=ids
                 ),
-                inventory=inventory(presentation_rows),
+                inventory=inventory(presentation_rows, store),
                 working=working,
                 working_writes=working,
                 export=export,
@@ -850,6 +954,8 @@ def backfill_cited_frames_command(
                 dispatch=lambda job: dispatch_job_if_due(
                     job, job_store=jobs, task_client=task_client
                 ),
+                settle=settle,
+                accepts=accepted,
             )
         except Exception as exc:
             logger.exception("reading the backfill's inventory failed")
@@ -861,7 +967,7 @@ def backfill_cited_frames_command(
             )
             return 1
     for done in backfill.pairs:
-        if done.judged.gate_class not in FAILING | REPORTED and done.action not in REFUSALS:
+        if done.judged.gate_class not in FAILING and done.action not in REFUSALS:
             continue
         emit(
             "datasets_cited_frame_skipped",
@@ -873,10 +979,12 @@ def backfill_cited_frames_command(
             gate_class=done.judged.gate_class.value,
             detail=done.judged.detail,
         )
+    emit_accepts(backfill.accepted, backfill.unmatched_accepts)
     classes = backfill.classes
+    failed = bool(backfill.failed or backfill.unmatched_accepts)
     emit(
         "datasets_cited_frames_backfilled",
-        severity="ERROR" if backfill.failed else "INFO",
+        severity="ERROR" if failed else "INFO",
         dry_run=dry_run,
         ai_bucket=ai_bucket,
         conversation_export=conversation_export,
@@ -884,11 +992,13 @@ def backfill_cited_frames_command(
         holders_gone=backfill.holders_gone,
         passed=sum(classes[gate_class] for gate_class in PASSING),
         excluded=sum(classes[gate_class] for gate_class in EXCLUDED),
+        accepted=len(backfill.accepted),
+        accepts_unmatched=len(backfill.unmatched_accepts),
         failed=backfill.failed,
         actions={action.value: count for action, count in backfill.actions.items()},
         **{gate_class.value: count for gate_class, count in classes.items()},
     )
-    return 1 if backfill.failed else 0
+    return 1 if failed else 0
 
 
 __all__ = [
@@ -901,4 +1011,5 @@ __all__ = [
     "ai_frame_object_name",
     "backfill_cited_frames",
     "backfill_cited_frames_command",
+    "settle_share_holder",
 ]

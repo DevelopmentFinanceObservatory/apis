@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -24,7 +24,7 @@ from dfo_apis.datasets.serving.builds.share_holds import slot_holder
 from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.maintenance import cited_frames, cited_gate
-from dfo_apis.maintenance.cited_frames import CitedFrameBackfill, backfill_cited_frames
+from dfo_apis.maintenance.cited_frames import Action, CitedFrameBackfill, backfill_cited_frames
 from dfo_apis.maintenance.cited_gate import CitingReference
 from dfo_apis.maintenance.conversation_export import ConversationExport, ExportedPair, Role
 from dfo_apis.stores.artifacts.store import Tier
@@ -109,12 +109,13 @@ def _backfill(
     export: ConversationExport | None = None,
     dry_run: bool = False,
     dispatch: Callable[[Job], object] | None = None,
+    settle: Callable[[Holder], Job | None] | None = None,
+    accepts: Mapping[tuple[str, str], str] | None = None,
 ) -> CitedFrameBackfill:
     return backfill_cited_frames(
         store,
         snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
         pinned=rig.files.pinned,
-        pinned_writes=rig.files.pinned,
         ai_frames=ai,
         copies=DirectoryCopies(rig.files.objects, rig.files.pinned.root),
         missing_components=lambda ids: [i for i in ids if i in gone],
@@ -124,6 +125,8 @@ def _backfill(
         export=export,
         dry_run=dry_run,
         dispatch=dispatch,
+        settle=settle,
+        accepts=accepts,
     )
 
 
@@ -194,12 +197,25 @@ def test_a_cited_frame_apis_lost_becomes_a_kept_version_from_ais_copy(store, tmp
 
 
 def test_a_rerun_and_a_dry_run_write_nothing(store, tmp_path: Path):
+    """A dry run writes nothing and settles no slot, though a live share slot cites the
+    pair."""
     rig = _rig(store, tmp_path)
     old, _ = _pin(store, rig, target=_other_dataset(rig), pinned=False)
     ai = _ai_copy(rig, old)
     before = (_state(), _files(rig.files.pinned.root))
+    settled: list[Holder] = []
 
-    assert _done(_backfill(store, rig, ai, dry_run=True)) == [("backfilled", "unresolved")]
+    dry = _backfill(
+        store,
+        rig,
+        ai,
+        dry_run=True,
+        inventory=[CitingReference((_OLD, old), slot_holder("ShareAaa", 1))],
+        settle=settled.append,
+    )
+
+    assert _done(dry) == [("backfilled", "unresolved")]
+    assert settled == []
     assert (_state(), _files(rig.files.pinned.root)) == before
 
     _backfill(store, rig, ai)
@@ -440,12 +456,12 @@ def test_a_mapped_pair_no_live_citer_names_is_excluded_and_gets_no_hold(
 
 
 @pytest.mark.parametrize("slot_holds", [True, False], ids=["slot-holds", "slot-does-not-hold"])
-def test_a_share_slot_holding_its_version_needs_no_cited_frames_hold(
-    store, tmp_path: Path, slot_holds
-):
+def test_a_share_slot_reference_is_held_through_its_slots_settle(store, tmp_path: Path, slot_holds):
     """The pin's component is gone, and a live share slot draws the pair. When the slot's own
-    hold keeps the version, the pair passes with nothing written. When it does not, the version
-    is kept for `cited-frames`."""
+    hold keeps the version, the pair passes with nothing written. When it does not, the
+    backfill writes no `hold` row of the slot itself and settles the slot, which under the
+    slot's lock keeps the version it serves then, and never keeps it for `cited-frames`. A
+    backfill given no settle refuses the pair as an error."""
     rig = _rig(store, tmp_path)
     old, kept = _pin(
         store,
@@ -455,21 +471,35 @@ def test_a_share_slot_holding_its_version_needs_no_cited_frames_hold(
     )
     _migrate(store, rig)
     slot = slot_holder("ShareAaa", 1)
+    copies = DirectoryCopies(rig.files.objects, rig.files.pinned.root)
     if slot_holds:
-        keeping.keep(
-            store,
-            DirectoryCopies(rig.files.objects, rig.files.pinned.root),
-            version_id=kept,
-            holder=slot,
-        )
+        keeping.keep(store, copies, version_id=kept, holder=slot)
     before = _state()
+    settled: list[Holder] = []
 
+    def settle(holder: Holder) -> None:
+        settled.append(holder)
+        with store.transaction() as tx:
+            written = {(h.holder_kind, h.holder_id) for h in v2.live_holds(tx, kept)}
+        assert (slot.kind, slot.id) not in written, "the backfill wrote the slot's hold itself"
+        keeping.keep(store, copies, version_id=kept, holder=holder)
+
+    if not slot_holds:
+        unsettled = _backfill(
+            store,
+            rig,
+            DirectoryObjects(tmp_path / "empty-ai"),
+            gone=[_COMPONENT],
+            inventory=[CitingReference((_OLD, old), slot)],
+        )
+        assert [p.action for p in unsettled.pairs] == [Action.ERROR]
     backfill = _backfill(
         store,
         rig,
         DirectoryObjects(tmp_path / "empty-ai"),
         gone=[_COMPONENT],
         inventory=[CitingReference((_OLD, old), slot)],
+        settle=settle,
     )
 
     with store.transaction() as tx:
@@ -477,10 +507,13 @@ def test_a_share_slot_holding_its_version_needs_no_cited_frames_hold(
     if slot_holds:
         assert _done(backfill) == [("none", "kept")]
         assert _state() == before
-        assert ("pin", "cited-frames") not in holds
+        assert settled == []
     else:
         assert _done(backfill) == [("kept", "kept")]
-        assert ("pin", "cited-frames") in holds
+        assert settled == [slot]
+        assert backfill.holds_placed == 1
+        assert (slot.kind, slot.id) in holds
+        assert ("pin", "cited-frames") not in holds
 
 
 @pytest.mark.parametrize("kind", ["xlsx", "bundle"])

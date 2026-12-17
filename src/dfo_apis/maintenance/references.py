@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import os
 import re
@@ -637,28 +636,52 @@ def reference_pairs(presentation: DatasetStore, *, page_size: int = 500) -> list
         return list(_scan_references(presentation, scratch=discard, page_size=page_size))
 
 
-def reference_citers(presentation: DatasetStore, *, page_size: int = 500) -> list[CitingReference]:
-    """The live references `reference_pairs` reads, one per distinct pair and holder, with the
-    holder of the reference's own `hold` row: a card head's `component` holder, and a live
-    share slot's holder (`share_holds.slot_holder`) for its served and recorded frames, in the
-    order first read."""
+def reference_citers(
+    presentation: DatasetStore, datasets: DatasetStore, *, page_size: int = 500
+) -> list[CitingReference]:
+    """The live references the cited-frames gate and backfill read, one per distinct pair and
+    holder, with the holder that owns the reference's `hold` row, in the order first read. The
+    rows are read in one Presentation snapshot, which closes before `datasets` is read.
+
+    - A card's latest revision drawing a frame cites it under the card's `component` holder.
+    - A live share slot cites the frame it serves: its check's, else the frame its card
+      revision records. The slot's holder (`share_holds.slot_holder`) owns that `hold` row
+      only while the slot pass keeps the slot (`share_holds.slot_pass_keeps` over the card's
+      frame, the predicate `slot_pass.settle_slot` keeps by); otherwise a settle ends every
+      `hold` row of that holder, so the reference names no holder and needs
+      `CITED_FRAMES_HOLDER`.
+    - A slot whose served frame is not the frame its card revision records also cites the
+      recorded frame, under the card's `component` holder: a read draws it `stale` when the
+      served frame cannot be drawn (`slots._serve_kept`), and the share's write pinned it for
+      the component (`card_pins.pin_card_frames`)."""
     # The cited-frames gate and backfill read these alone, so their modules load here.
     from dfo_apis.datasets.serving.builds.keeping import Holder
-    from dfo_apis.datasets.serving.builds.share_holds import slot_holder
+    from dfo_apis.datasets.serving.builds.share_holds import slot_holder, slot_pass_keeps
     from dfo_apis.maintenance.cited_gate import CitingReference
+    from dfo_apis.presentation.store.revisions import frame_heads, read_snapshot
+    from dfo_apis.presentation.store.shares import live_share_frames
 
-    scratch = io.StringIO()
-    _scan_references(presentation, scratch=scratch, page_size=page_size)
+    with read_snapshot(presentation) as tx:
+        heads = list(frame_heads(tx, page_size=page_size))
+        slots = list(live_share_frames(tx, page_size=page_size))
     citers: dict[CitingReference, None] = {}
-    for line in scratch.getvalue().splitlines():
-        read = json.loads(line)
-        pair = (cast(str, read["spec_id"]), cast(str, read["content_version"]))
-        holder = (
-            slot_holder(cast(str, read["id"]), cast(int, read["slot"]))
-            if read["kind"] == "share"
-            else Holder(kind="component", id=cast(str, read["id"]))
+    for head in heads:
+        pair = (head.spec_id, head.content_version)
+        citers[CitingReference(pair, Holder(kind="component", id=head.component_id))] = None
+    for slot in slots:
+        recorded = (slot.spec_id, slot.content_version)
+        served = (
+            recorded
+            if slot.checked is None
+            else (slot.checked.spec_id, slot.checked.content_version)
         )
-        citers[CitingReference(pair, holder)] = None
+        kept = slot_pass_keeps(datasets, dataset_id=slot.spec_id, version_id=slot.content_version)
+        citers[CitingReference(served, slot_holder(slot.share_id, slot.slot) if kept else None)] = (
+            None
+        )
+        if served != recorded:
+            component = Holder(kind="component", id=slot.component_id)
+            citers[CitingReference(recorded, component)] = None
     return list(citers)
 
 

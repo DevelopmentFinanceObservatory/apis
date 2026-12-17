@@ -169,7 +169,6 @@ def _backfill(env: Env, *, copies: Any = None) -> object:
         env.store,
         snapshots=_snapshots(env),
         pinned=env.pinned,
-        pinned_writes=env.pinned,
         ai_frames=DirectoryObjects(env.root / "ai"),
         copies=env.copies if copies is None else copies,
         missing_components=lambda ids: [],
