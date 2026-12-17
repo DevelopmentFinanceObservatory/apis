@@ -112,19 +112,26 @@ records a 422, which replay raises as the client does, so the fallback reads
 that query.
 
 The eval gate reads the committed reader bank, `corpus/readers.jsonl`, one
-line per reading. Fill its misses for the current year from a parser service
-and Gemini, then commit the file:
+line per reading: the parser reply to each eligible raw_text query, and the
+Gemini fallback's sample for each query whose reply the app would not use (a
+422, a target the contract refuses, or a reading the parsed door refuses).
+Fill its misses for a year from a parser service, and from Gemini for those
+fallbacks, then commit the file:
 
 ```sh
 SEARCH_PARSER_SERVICE_URL=https://parser.example .venv/bin/python -m search.eval.reader_bank record
 ```
 
 `--stage parser` or `--stage fallback` records one stage, `--case-id` one
-case, and `--year` another year. The gate serves each app's `/parse` with
-`python -m search.eval.reader_bank serve`, and a head query the bank lacks
-fails the shard. A new parser model, fallback prompt, fallback model or year
-is a miss, so record before such a change reaches the gate, and again each
-January.
+case, and `--year` another year. `python -m search.eval.reader_bank coverage`
+exits 1 when the bank lacks a reading the app would ask for. The gate runs it
+before each shard, serves each app's `/parse` with `python -m
+search.eval.reader_bank serve`, which refuses to start on a gap unless given
+`--allow-gaps`, and serves each app through `search.eval.reader_bank:replay_app`,
+which answers the fallback from the bank. A reading either app asks for that
+the bank lacks fails the shard. A new parser model, fallback prompt, fallback
+model or year is a miss, so record before such a change reaches the gate, and
+the next year before it starts.
 
 ## Pull requests
 
