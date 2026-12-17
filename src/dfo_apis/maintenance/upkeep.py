@@ -89,7 +89,7 @@ from dfo_apis.stores.dataset_records.warning_formats import rewrite_old_formats
 from dfo_apis.stores.specs.errors import IdentityCollision, IdentityQuarantined
 from dfo_apis.stores.specs.reader import read_stored_definitions
 from dfo_apis.stores.specs.registry import LiveSpecRegistry, V2Stored, store_v2_definition
-from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
+from dfo_apis.stores.specs.runtime import enabled_rules, import_digest, mint_version
 from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
 from dfo_data_tools.platform.memo import normalise_query
 from dfo_data_tools.platform.publication.jobs import emit
@@ -947,14 +947,15 @@ def serving_digest(rehearsal: Rehearsal) -> str:
     which a held record of `rehearsal` states.
 
     Raises:
-        ValueError: the rehearsal's taxonomy or aliases differ from the served cutover
-            taxonomy or aliases, so its held records would state a taxonomy it did not import
-            under, or the served rules carry no import digest.
+        ValueError: the rehearsal's taxonomy and aliases give another import digest
+            (`runtime.import_digest`) than the served cutover taxonomy and aliases, so its held
+            records would state a taxonomy it did not import under, or the served rules carry
+            no import digest.
     """
     rules = enabled_rules()
     if not rules.import_digest:
         raise ValueError("the identity rules this image serves carry no import digest")
-    if rehearsal.taxonomy != rules.baseline or rehearsal.aliases != dict(rules.aliases):
+    if import_digest(rehearsal.taxonomy, rehearsal.aliases) != rules.import_digest:
         raise ValueError(
             "the rehearsal imported under another cutover taxonomy or other aliases than "
             "this image serves"
