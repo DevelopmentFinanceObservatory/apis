@@ -16,6 +16,7 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.models.doors.request import (
+    Operation,
     ParsedEntity,
     RawTextInput,
     ResolveOptions,
@@ -233,6 +234,40 @@ def test_a_field_the_question_leaves_unstated_carries_its_default(
     assert (frame.window.value, frame.window.stated_by) == window
     assert frame.window_defaulted == (window[1] == "default")
     assert (frame.price_basis.value, frame.price_basis.stated_by) == (None, "default")
+
+
+@pytest.mark.parametrize(
+    ("operations", "open_axes", "stated_by"),
+    [
+        ((), frozenset(), {"raw_text": "default", "parsed": "default"}),
+        (
+            (Operation(verb="rank", phrase="top 5 donors", over="origin"),),
+            frozenset({"origin"}),
+            {"raw_text": "extraction", "parsed": "caller"},
+        ),
+    ],
+    ids=["none", "rank"],
+)
+def test_operations_and_open_roles_name_who_stated_them_only_when_asked(
+    operations, open_axes, stated_by
+):
+    """A part that asks for no operation and no open role states none, whichever door it
+    came through; one that asks for them states them by its door's reader."""
+    for door in ("raw_text", "parsed"):
+        frame = door_frame(
+            door=door,
+            variable="aid",
+            entities=[],
+            entity_roles={},
+            member_entities=frozenset(),
+            pins={},
+            date_request=None,
+            unit_text=None,
+            scope=None,
+            operations=operations,
+            open_axes=open_axes,
+        )
+        assert (frame.operations.stated_by, frame.open_roles.stated_by) == (stated_by[door],) * 2
 
 
 def test_the_stat_type_words_are_the_code_index_s_declaration(monkeypatch):

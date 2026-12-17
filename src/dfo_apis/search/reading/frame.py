@@ -304,13 +304,19 @@ def _window(date_request: DateRequest | None, stated_by: StatedBy) -> Stated[Fra
 def _stated_operations(
     operations: Iterable[Operation], stated_by: StatedBy
 ) -> Stated[tuple[Operation, ...]]:
-    return Stated[tuple[Operation, ...]](value=tuple(operations), stated_by=stated_by)
+    """`operations` stated by `stated_by`; none stated by default, since a part that asks for
+    no operation states none, whichever door it came through."""
+    value = tuple(operations)
+    return Stated[tuple[Operation, ...]](value=value, stated_by=stated_by if value else "default")
 
 
 def _stated_open_roles(
     open_roles: Iterable[RoleAxis], stated_by: StatedBy
 ) -> Stated[tuple[RoleAxis, ...]]:
-    return Stated[tuple[RoleAxis, ...]](value=tuple(sorted(set(open_roles))), stated_by=stated_by)
+    """`open_roles` sorted, stated by `stated_by`; none stated by default, as for
+    `_stated_operations`."""
+    value = tuple(sorted(set(open_roles)))
+    return Stated[tuple[RoleAxis, ...]](value=value, stated_by=stated_by if value else "default")
 
 
 def _default_price_basis() -> Stated[str | None]:
