@@ -611,16 +611,16 @@ def _assert_refuses_unread(result, words: Sequence[str], members: Sequence[str])
 
 
 @pytest.mark.parametrize(
-    ("query", "unplaced", "unread"),
+    ("query", "unplaced", "unread", "asked"),
     [
-        ("debt to GDP ratio", (), ("GDP",)),
-        ("debt service as a share of exports", (), ("service", "exports")),
-        ("measles debt to GDP ratio", ("measles",), ("GDP",)),
+        ("debt to GDP ratio", (), (), _GDP),
+        ("debt service as a share of exports", (), ("service", "exports"), None),
+        ("measles debt to GDP ratio", ("measles",), (), _GDP),
     ],
     ids=["rate", "share", "rate-unplaced-word"],
 )
 def test_a_level_refused_on_its_form_is_flagged_when_bind_declines_and_names_it(
-    query, unplaced, unread, monkeypatch
+    query, unplaced, unread, asked, monkeypatch
 ):
     """A rate or a share the dollar level does not serve leaves the level off the menu as
     not electable. Bind declines the shapes left and names the level as nearest, so the part
@@ -628,7 +628,8 @@ def test_a_level_refused_on_its_form_is_flagged_when_bind_declines_and_names_it(
     (`phase_place_materialise._declined_refusal`). The flagged level's trace records the
     words bind leaves unplaced, and the words of the variable the binder rates the level
     not stating as ``uncovered``, which the refusal does not name, and each of them departs
-    once."""
+    once. The GDP a rate's text names after "to" is its base (`quantity.measure_text_base`),
+    which the refusal states as asked, and no uncovered word."""
     llm = _ReadingLLM(None, nearest="External debt (current US$)", unplaced=unplaced)
     result = _resolve_debt(query, llm, monkeypatch, unstated=[word.casefold() for word in unread])
 
@@ -650,7 +651,8 @@ def test_a_level_refused_on_its_form_is_flagged_when_bind_declines_and_names_it(
     ]
     assert result.nearest_real is None
     assert result.denominator is not None
-    assert result.denominator.asked is None and result.denominator.found is None
+    named = result.denominator.asked
+    assert (named.ref if named is not None else None, result.denominator.found) == (asked, None)
     assert "materialise" not in result.timing_by_step
 
 
@@ -682,12 +684,11 @@ def test_a_density_no_reading_serves_binds_over_an_empty_menu(
 
 
 def test_a_matching_denominator_answers(monkeypatch):
+    """A posted base of "gross national income" names the denominator of that label, so
+    the share of GNI answers with no unverified base."""
     result = _resolve_debt(
-        "debt as a share of national income",
-        _ReadingLLM(
-            "External debt (% of GNI)",
-            base_words="national income",
-        ),
+        "debt as a share of gross national income",
+        _ReadingLLM("External debt (% of GNI)", base_words="gross national income"),
         monkeypatch,
     )
     assert result.status == "definite", result.no_data_reason
@@ -696,27 +697,25 @@ def test_a_matching_denominator_answers(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("base_words", "status", "reason"),
-    [
-        ("national income", "no_data", "variable_not_resolved"),
-        (None, "definite", None),
-        ("export earnings", "definite", None),
-    ],
+    ("base_words", "unverified"),
+    [("national income", True), (None, False), ("export earnings", False)],
     ids=["grounded", "no-words", "words-the-phrase-lacks"],
 )
-def test_a_denominator_index_outside_the_list_refuses_only_when_grounded(
-    base_words, status, reason, monkeypatch
+def test_a_base_no_listed_denominator_names_warns_only_when_grounded(
+    base_words, unverified, monkeypatch
 ):
-    """A `denominator_index` past "none of these" names no entry. Grounding decides
-    first: on words the phrase holds, the quantity read's output is malformed and the part
-    refuses `variable_not_resolved`, as an out-of-range shape index does; on no words, or
-    words the phrase lacks, the phrase names no base and the share of GNI answers."""
+    """A posted base no listed denominator's name matches reads as "none of these"
+    (`quantity.posted_quantity_answer`). Grounding decides: on words the phrase holds the
+    share of GNI answers warning that its base is unverified, and on no words, or words the
+    phrase lacks, the phrase names no base and it answers with no warning."""
     result = _resolve_debt(
         "debt as a share of national income",
         _ReadingLLM("External debt (% of GNI)", base_words=base_words),
         monkeypatch,
     )
-    assert (result.status, result.no_data_reason) == (status, reason)
+    assert (result.status, result.no_data_reason) == ("definite", None)
+    warned = any(w.code == "denominator_unverified" for w in result.warnings)
+    assert warned is unverified
 
 
 @pytest.mark.parametrize(
@@ -747,7 +746,7 @@ def test_a_base_inside_a_hyphenated_ratio_grounds(query, base_words, monkeypatch
 @pytest.mark.parametrize(
     ("query", "base_words", "menu", "elect", "asked"),
     [
-        ("debt as a share of GDP", "share of GDP", _DEBT_MENU, _SHARE_OF_GNI, _GDP),
+        ("debt as a share of GDP", "GDP", _DEBT_MENU, _SHARE_OF_GNI, _GDP),
         ("debt as a share of GDP", "share", _DEBT_MENU, _SHARE_OF_GNI, None),
         ("debt ratio", "ratio", _DEBT_MENU, _SHARE_OF_GNI, None),
         # A per-person phrase leaves the share of GNI not electable, so bind asks.
@@ -756,7 +755,7 @@ def test_a_base_inside_a_hyphenated_ratio_grounds(query, base_words, monkeypatch
         ("debt to GDP", "GDP", _GDP_LINKED_MENU, _SHARE_OF_GNI, _GDP),
         (
             "debt to GDP of private creditors",
-            "GDP of private creditors",
+            "GDP",
             _CREDITOR_MENU,
             _SHARE_OF_GNI,
             _GDP,
@@ -1069,10 +1068,11 @@ def test_a_form_only_the_part_posts_refuses_the_level_before_bind(monkeypatch):
 @pytest.mark.parametrize(
     "query,elect,base_words,stated_form,status,traced,member",
     [
-        # "debt to GDP" names no form a phrase pattern reads; the model's rate joins
-        # beside its quote of the base. With no form joined the dollar level, which does
-        # not state GDP, refuses on it, its trace stating no form.
-        ("debt to GDP", "External debt (current US$)", "GDP", None, "no_data", None, _DEBT_LEVEL),
+        # "debt to GDP" names no form a phrase pattern reads; a posted rate joins beside
+        # its base. Posted with no quantity, the text names GDP as its base
+        # (`quantity.measure_text_base`) and no form, so the dollar level, which divides
+        # by no GDP, refuses on the base, its trace stating no form.
+        ("debt to GDP", "External debt (current US$)", None, None, "no_data", None, _DEBT_LEVEL),
         (
             "debt to GDP",
             "External debt to GDP ratio",
@@ -1109,7 +1109,11 @@ def test_a_stated_form_joins_only_when_no_phrase_names_one(
     (spec,) = result.specs if status == "definite" else result.flagged_match or ()
     assert _members(spec) == [member]
     assert spec.resolved.trace.stated_form == traced
-    if status == "no_data":
+    if status == "no_data" and base_words is None and stated_form is None:
+        assert result.no_data_reason == "denominator_not_available"
+        named = result.denominator.asked if result.denominator is not None else None
+        assert named is not None and named.ref == _GDP
+    elif status == "no_data":
         _assert_refuses_unread(result, ["GDP"], [member])
 
 
