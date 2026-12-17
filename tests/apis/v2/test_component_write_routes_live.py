@@ -177,3 +177,76 @@ def test_page_fix_pins_owned_live_items_in_one_batch_and_expands_the_frozen_revi
         "website-user",
     )
     assert owner_rows == [(4,)]
+
+
+def test_a_valid_citation_is_permanent_and_the_signed_in_accounts_51st_is_refused(
+    store, presentation, tmp_path, monkeypatch
+):
+    headers = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    cv = rig.post().json()["id"]
+    body = {"kind": "source", "source": {"dataset": rig.dataset, "version": cv}, "cite": True}
+    for i in range(50):
+        created = client.post(_PATH, json={**body, "title": f"Citation {i}"}, headers=headers)
+        assert created.status_code == 201, created.text
+        assert created.json()["cite"] is True
+    url = created.json()["links"]["version"]
+    assert rig.client.get(url).status_code == 200
+    versions = rig.client.get(f"/v2/datasets/{rig.dataset}/versions?version={cv}")
+    assert versions.status_code == 200 and versions.json()["items"][0]["permanent"] is True
+    refused = client.post(_PATH, json={**body, "title": "Citation 51"}, headers=headers)
+    assert (refused.status_code, refused.json()["code"]) == (429, "allowance_exhausted")
+    assert refused.headers["x-ratelimit-limit"] == "50"
+    assert refused.headers["x-ratelimit-remaining"] == "0"
+    assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'cite'") == [(50,)]
+    assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'component'") == [(50,)]
+
+
+def test_website_citations_are_owned_by_the_website_and_have_no_daily_count(
+    store, presentation, tmp_path, monkeypatch
+):
+    mint = install_signer(tmp_path, monkeypatch)
+    website = mint(tier="first-party", sub="website", scope="components")
+    client, rig = _writer_client(store, presentation, tmp_path)
+    cv = rig.post().json()["id"]
+    body = {"kind": "source", "source": {"dataset": rig.dataset, "version": cv}, "cite": True}
+    for i in range(51):
+        created = client.post(
+            _PATH, json={**body, "title": f"Website citation {i}"}, headers=website
+        )
+        assert created.status_code == 201, created.text
+    assert _sql("SELECT count FROM datasets.daily_count WHERE class IN ('cite', 'component')") == []
+    with presentation.transaction() as tx:
+        records = tx.fetch_all("SELECT DISTINCT owner_kind, owner FROM presentation.v2_component")
+    assert records == [{"owner_kind": "first_party", "owner": "website"}]
+    path, etag = created.headers["location"], created.headers["etag"]
+    assert _patch(client, path, {"title": "ordinary user"}, mint(), etag=etag).status_code == 404
+    assert _patch(client, path, {"title": "updated"}, website, etag=etag).status_code == 200
+
+
+def test_a_citation_requires_a_fixed_public_source_and_an_eligible_owner(
+    store, presentation, tmp_path, monkeypatch
+):
+    mint = install_signer(tmp_path, monkeypatch)
+    owner = mint()
+    guest = mint(tier="guest", sub="guest_" + "a" * 26, scope="components", adr=ADDRESS)
+    tokenless = {"x-dfo-caller-principal": "caller-secret", "x-dfo-caller": ADDRESS}
+    client, rig = _writer_client(store, presentation, tmp_path)
+    cv = rig.post().json()["id"]
+    body = {"kind": "source", "source": {"dataset": rig.dataset, "version": cv}, "cite": True}
+    for request, headers in (
+        ({**body, "source": {"dataset": rig.dataset}}, owner),
+        ({**body, "published": False}, owner),
+        (body, guest),
+        (body, tokenless),
+    ):
+        failed = client.post(_PATH, json=request, headers=headers)
+        assert (failed.status_code, failed.json()["code"]) == (400, "request_invalid")
+    assert _sql("SELECT count FROM datasets.daily_count WHERE class IN ('cite', 'component')") == []
+    kept = client.post(_PATH, json={**body, "cite": False}, headers=owner)
+    path, etag = kept.headers["location"], kept.headers["etag"]
+    cited = _patch(client, path, {"cite": True}, owner, etag=etag)
+    assert cited.status_code == 200 and cited.json()["cite"] is True
+    edited = _patch(client, path, {"title": "Retitle"}, owner, etag=cited.headers["etag"])
+    assert edited.status_code == 200 and edited.json()["cite"] is True
+    assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'cite'") == [(1,)]

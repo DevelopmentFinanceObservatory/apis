@@ -203,6 +203,7 @@ def _candidate(
     key: str,
     current: ComponentRevision | None = None,
     previous_items: tuple[PageItem, ...] | None = None,
+    cite_requested: bool = False,
 ) -> Edit:
     identity = (current.owner_kind, current.owner) if current else _owner(caller)
     owner = _owner_model(identity)
@@ -220,6 +221,18 @@ def _candidate(
     if not caller.token and not published:
         raise ProblemError(
             "request_invalid", detail="A component without an owner must be published."
+        )
+    if cite_requested and (
+        kind != "source"
+        or not published
+        or owner is None
+        or owner.kind == "guest"
+        or not (body.get("source") or {}).get("version")
+    ):
+        raise ProblemError(
+            "request_invalid",
+            detail="A citation needs a published, fixed source owned by a signed-in or first-party caller.",
+            pointer="/cite",
         )
     fallback = None
     source = body.get("source") or {}
@@ -272,7 +285,8 @@ def _candidate(
         drawn_on=drawn,
         fallback=fallback,
         versions=(drawn,) if kept and drawn is not None else (),
-        counts=component_count_keys(caller, cite=False),
+        cite=fixed if cite_requested else None,
+        counts=component_count_keys(caller, cite=cite_requested),
         items=items,
     )
 
@@ -406,8 +420,6 @@ def _create(
     if caller.token and not caller.may("components"):
         raise ProblemError("forbidden", detail="The components scope is required.")
     _listed(caller, payload)
-    if payload.get("cite"):
-        raise ProblemError("request_invalid", detail="Citations are unavailable.", pointer="/cite")
     body = {"published": True, **payload}
     for optional_flag in ("listed", "cite"):
         if body.get(optional_flag) is False:
@@ -423,7 +435,12 @@ def _create(
         )
         if previous is None:
             args = _candidate(
-                runtime=runtime, presentation=presentation, caller=caller, body=body, key=key
+                runtime=runtime,
+                presentation=presentation,
+                caller=caller,
+                body=body,
+                key=key,
+                cite_requested=body.get("cite") is True,
             )
             result = write_component(
                 presentation=presentation,
@@ -538,6 +555,11 @@ def _merged(current: ComponentRevision, patch: dict[str, Any]) -> dict[str, Any]
             state[key] = value
     if not state.get("published", True) and "listed" not in patch:
         state["listed"] = False
+    if "cite" not in patch and (
+        not state.get("published", True)
+        or state.get("source") != current.editing_state.get("source")
+    ):
+        state.pop("cite", None)
     if any(state.get(key) != current.editing_state.get(key) for key in ("source", "select")):
         state = {key: value for key, value in state.items() if not key.startswith("legacy_")}
     return state
@@ -676,6 +698,7 @@ def _edit_batch(
         key=key,
         current=component,
         previous_items=refs,
+        cite_requested=patch.get("cite") is True,
     )
     if refs is not None and root.owner is not None and root.owner.kind != "guest":
         # Preserve any already frozen frame on an ordinary text revision as well.
@@ -702,8 +725,6 @@ def _revise(
 ) -> Response:
     _required_owner(caller)
     _listed(caller, patch)
-    if patch.get("cite"):
-        raise ProblemError("request_invalid", detail="Citations are unavailable.", pointer="/cite")
     component = _existing(presentation, component_id)
     curator = patch.keys() == {"listed"} and caller.may("listed") and component.public
     if not curator:

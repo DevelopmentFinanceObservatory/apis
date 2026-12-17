@@ -10357,6 +10357,10 @@
        "data": {
         "type": "string"
        },
+       "version": {
+        "type": "string",
+        "description": "The permanent version URL of a citation."
+       },
        "rows": {
         "type": "string",
         "description": "The shown rows as CSV from route 18 with format=csv."
@@ -10411,7 +10415,7 @@
      },
      "cite": {
       "type": "boolean",
-      "description": "true makes a source component a citation, and its version permanent. It needs a fixed source (a version), a signed-in owner and a published component."
+      "description": "true makes a source component a citation, and its version permanent. It needs a fixed source (a version), a signed-in or first-party owner, and a published component."
      }
     },
     "allOf": [
