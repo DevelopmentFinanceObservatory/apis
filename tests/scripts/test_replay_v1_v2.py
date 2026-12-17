@@ -1946,6 +1946,11 @@ def test_the_case_reads_every_page_of_route_7_and_keeps_its_problems():
 @pytest.mark.parametrize(
     ("action", "refs", "change", "different"),
     [
+        pytest.param("refused", [], {}, False, id="graph-miss"),
+        pytest.param("refused-offer", [], {}, True, id="graph-miss-offered"),
+        pytest.param("capped", [], {}, False, id="at-limit"),
+        pytest.param("overflow", [], {}, True, id="above-limit"),
+        pytest.param("partial", [], {}, True, id="wrong-country-on-partial-page"),
         pytest.param("stored", ["GHA", "KEN", "NGA"], {}, False, id="stored-members"),
         pytest.param("none", [], {}, True, id="all-actions-missing"),
         pytest.param("edit-only", [], {}, True, id="add-missing"),
@@ -1973,6 +1978,8 @@ def test_route_7_entity_choice_changes_only_the_named_country(action, refs, chan
     spec = json.loads(scenario.read_bytes())["exchanges"][0]["response"]["json"]["parts"][0]["spec"]
     spec["definition"]["identity"]["entities"]["destination"] = ["country/GHA", "country/NGA"]
     country = "country/GHA" if action in {"remove", "no-remove"} else "country/KEN"
+    if action in {"refused", "refused-offer"}:
+        country = "country/NOWHERE"
     option = {"value": {"ref": {"ref": country, "label": country}}}
     if action != "unknown":
         option["coverage"] = {"has_data": True}
@@ -1994,6 +2001,25 @@ def test_route_7_entity_choice_changes_only_the_named_country(action, refs, chan
         del item["edit"]
     page = {"part": 0, "role": "recipient", "status": 200, "items": [item], "partial": False}
 
+    if action in {"refused", "refused-offer"}:
+        from scripts.replay_v1_v2 import _refused_members
+
+        page["refused_members"] = _refused_members("recipient", {country: None})
+        assert page["refused_members"] == [country]
+        if action == "refused":
+            del item["edit"]
+    if action == "partial":
+        page["partial"] = True
+        item["edit"]["set"]["roles"]["recipient"] = ["country/UGA"]
+    if action in {"capped", "overflow"}:
+        from dfo_apis.v2.answer.edits import public_of
+
+        members = [f"country/X{i:04d}" for i in range(1024)]
+        base = public_of(spec["definition"]["identity"])
+        base["roles"]["recipient"] = members
+        page["definition"] = base
+        if action == "overflow":
+            item["add"] = {"base": "spec_x", "set": {"roles": {"recipient": [country, *members]}}}
     if action == "stored":
         from dfo_apis.v2.answer.edits import public_of
 

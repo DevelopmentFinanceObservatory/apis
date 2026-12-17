@@ -1204,7 +1204,7 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
 
     A `200` page is complete evidence only when route 7 marked it `partial: false`: a menu
     or conversion judged on a page that is partial, or that states no `partial`, is
-    `not_evidenced` unless another list read on complete pages is `different`.
+    `not_evidenced` unless an offered action is wrong or another complete list differs.
 
     With no pages (`route_7` None, as for a projected fixture, which calls no route 7)
     every list is `not_evidenced`."""
@@ -1237,15 +1237,25 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
                 partial.clear()
                 role = _menu_role(kind, menu)
                 page = items(role)
+                if kind == "entity" and page:
+                    dataset = _v2_dataset(pair.v2["parts"], index)
+                    walk = pages[index, role, None]
+                    identity = walk.get("definition") or (raw["spec"].get("definition") or {}).get(
+                        "identity"
+                    )
+                    if not _entity_actions_match(
+                        identity,
+                        menu,
+                        page,
+                        dataset,
+                        role,
+                        refused=set(walk.get("refused_members", [])),
+                        partial=any(partial),
+                    ):
+                        return "different"
                 if any(partial):
                     outcomes.add("not_evidenced")
                     continue
-                if kind == "entity" and page:
-                    dataset = _v2_dataset(pair.v2["parts"], index)
-                    recorded = pages[index, role, None].get("definition")
-                    identity = recorded or (raw["spec"].get("definition") or {}).get("identity")
-                    if not _entity_actions_match(identity, menu, page, dataset, role):
-                        return "different"
                 stated = [
                     _stated_item(o, with_counts=kind == "slot")
                     for o in menu.get("options") or []
@@ -1270,6 +1280,9 @@ def _entity_actions_match(
     page: Sequence[Mapping[str, Any]],
     dataset: str | None,
     role: str | None,
+    *,
+    refused: set[str],
+    partial: bool,
 ) -> bool:
     """Check selection and the website's toggle against the dataset route 4 wrote.
     Older replays only have the v1 identity. Unknown coverage can omit actions."""
@@ -1283,11 +1296,15 @@ def _entity_actions_match(
         for option in menu.get("options") or []
         if (option.get("coverage") or {}).get("has_data")
     }
-    base = public_of(identity) if identity else None
+    # Route 4 already stored the canonical public definition. Revalidating it
+    # through the live registry would depend on the mint switch during replay.
+    base = identity
+    if identity and identity.get("identity_version") != 2:
+        base = public_of(identity)
     if not base or not dataset or not role:
         return all(
-            item.get("id") not in covered
-            and not {"coverage", "edit", "add", "remove"}.intersection(item)
+            (partial or (item.get("id") not in covered and "coverage" not in item))
+            and not {"edit", "add", "remove"}.intersection(item)
             for item in page
         )
     members = set(base.get("roles", {}).get(role, []))
@@ -1312,16 +1329,19 @@ def _entity_actions_match(
         offered = {"edit", "add", "remove"}.intersection(item)
         if any(key not in expected or item[key] != expected[key] for key in offered):
             return False
-        if ref not in covered and "coverage" not in item and not offered:
-            continue
-        for key in expected.keys() - offered:
-            if key == "edit" and members == {member}:
+        required = not partial and (ref in covered or "coverage" in item or bool(offered))
+        for key, edit in expected.items():
+            if not required and key not in offered:
                 continue
-            try:
-                edited_definition(base, expected[key], base_id=dataset, rules=rules)
-            except ProblemError:
-                continue
-            return False
+            refs = edit["set"]["roles"][role]
+            eligible = not any(rules.aliases.get(r, r) in refused for r in refs)
+            if eligible:
+                try:
+                    edited_definition(base, edit, base_id=dataset, rules=rules)
+                except ProblemError:
+                    eligible = False
+            if eligible != (key in offered):
+                return False
     return True
 
 
