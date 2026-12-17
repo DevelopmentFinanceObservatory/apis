@@ -50,6 +50,7 @@ from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from search.engine.core import RequestBudget
 from search.engine.deps import SearchDepsCell, search_deps
+from search.engine.region.observations.party_totals import leaves_party_totals_out
 from tests.apis.search.support._harness import EMPTY_SDMX, member_walk_reader
 from tests.apis.search.test_durable_memo import Rows
 from tests.apis.search.test_response_cache_e2e import QUERY_A, _SeededLLM
@@ -380,6 +381,24 @@ def test_a_mixed_answer_streams_both_parts_and_ends_with_result():
     assert [p["status"] for p in result["parts"]] == ["no_data", "definite"]
     assert "refusal" in result["parts"][0]
     _assert_stream_equals_buffer(buffered, streamed)
+
+
+def test_a_question_runs_the_engine_leaving_party_totals_out():
+    """Route 4 mints every definition with an open party role leaving party totals out, so its
+    engine run previews without them (`party_totals.leaving_party_totals_out`), and a version
+    1 run outside it keeps them."""
+    seen: list[bool] = []
+
+    async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
+        seen.append(leaves_party_totals_out())
+        return _PANEL["weo-008"]
+
+    with patch.object(route, "resolve_async", engine):
+        buffered, _streamed = _both(_app(_services(Definitions(), Ledger())), {"question": "q"})
+    assert buffered.status == 200
+    assert seen
+    assert all(seen)
+    assert not leaves_party_totals_out()
 
 
 def test_a_declined_question_is_a_200_answer_that_ends_with_result():

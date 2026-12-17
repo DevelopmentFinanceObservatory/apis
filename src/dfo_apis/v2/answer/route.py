@@ -134,6 +134,7 @@ from search.engine.core import (
 )
 from search.engine.deps import SearchDeps, SearchDepsCell, pipeline_deps
 from search.engine.events import InterpretationEvent, RouteEvent
+from search.engine.region.observations.party_totals import leaving_party_totals_out
 
 logger = logging.getLogger(__name__)
 
@@ -428,7 +429,10 @@ async def _engine_answer(
     its reads, and gives up the answer's permit, at the deadline too.
 
     A refusal of the ledger raises here even where code between this call and the model
-    caught it, since every model call runs under a reservation.
+    caught it, since every model call runs under a reservation. Every definition the answer
+    mints with an open party role leaves party totals out (`stores.specs.v2.
+    PARTY_TOTALS_DEFAULT`), so the run previews without them
+    (`party_totals.leaving_party_totals_out`).
     """
     options = request.response_options
     skip_cache = options is not None and options.skip_cache
@@ -438,7 +442,7 @@ async def _engine_answer(
     async def run(parsed: ParsedInput) -> ResolveResponse:
         return await resolve_async(ResolveRequest(input=parsed, response_options=options), **bound)
 
-    with spending(spend):
+    with spending(spend), leaving_party_totals_out():
         async with (
             resolve_line(
                 request, record, caller=user_agent, transport="v2", served_code=_served_code
