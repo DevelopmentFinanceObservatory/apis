@@ -1148,6 +1148,8 @@ def test_docker_context_only_allows_named_data_files():
             "!src/**/*.md",
             "!packages/dfo-analysis-engine/src/**/*.py",
             "!packages/dfo-data-tools/src/**/*.py",
+            # Every v2 client scenario the generator writes, so a new one needs no edit here.
+            "!packages/client-contract/src/dfo_client_contract/scenarios-v2/*.json",
         }:
             continue
         path = rule[1:]
