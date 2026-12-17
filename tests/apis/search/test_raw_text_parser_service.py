@@ -325,3 +325,33 @@ def test_only_the_parser_path_reads_its_parts_against_the_query(monkeypatch) -> 
     asyncio.run(resolve_async(request, graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient()))
     assert read == [_QUERY]
     assert interpreted == [_QUERY, None]
+
+
+@pytest.mark.parametrize(
+    ("parts", "code"),
+    [
+        (
+            [{"variable_text": f"measure {i}", "entities": [{"text": "Kenya"}]} for i in range(7)],
+            "variables_clamped",
+        ),
+        (
+            [
+                {
+                    "variable_text": "measure 0",
+                    "entities": [{"text": "Kenya"}],
+                    "qualifiers": [f"qualifier {i}" for i in range(9)],
+                }
+            ],
+            "query_qualifier_dropped",
+        ),
+    ],
+    ids=["parts", "qualifiers"],
+)
+def test_a_reading_past_the_caps_degrades_with_a_warning(monkeypatch, caplog, parts, code) -> None:
+    """The parsed door answers the first parts and qualifiers a request admits and warns
+    for the rest; the reading does not fall back as refused."""
+    _serve(monkeypatch, _ok(_parsed(parts=parts)))
+    with caplog.at_level(logging.INFO, logger="search.engine.entry.parser_read"):
+        response = _resolve()
+    assert any("read by parser" in r.getMessage() for r in caplog.records)
+    assert code in {warning.code for warning in response.diagnostics.warnings}

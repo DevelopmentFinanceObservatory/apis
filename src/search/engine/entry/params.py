@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from dfo_apis.search.binding.binders.base import Binder
+from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.reading.model_reads.studio_router import StudioRouting
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -65,3 +66,7 @@ class EntryParams:
     # as `extract` and `parser_read`, keys layer 2 apart from a parsed client's post, and
     # reads a part posting no quantity as a plain amount or count without a model call.
     parser_read_ms: int | None = None
+
+    # The warnings of what the parser service's reading left out (`parser_read.clamped`),
+    # which the parsed door's answer carries beside its own. Empty for every other request.
+    parser_warnings: tuple[Warning, ...] = ()

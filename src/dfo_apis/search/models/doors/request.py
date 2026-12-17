@@ -382,7 +382,7 @@ class SourceMention(StrictModel):
 
 
 PARSED_MAX_PART_DATES = 8
-_PARSED_MAX_PART_QUALIFIERS = 8
+PARSED_MAX_PART_QUALIFIERS = 8
 _PARSED_MAX_PART_BREAKDOWNS = 8
 _PARSED_MAX_QUANTITY_BASE_CHARS = 120
 _PARSED_MAX_RECENT_YEARS = 100
@@ -710,7 +710,7 @@ class ParsedPart(StrictModel):
         Annotated[str, Field(min_length=1, max_length=PARSED_MAX_OPERATION_PHRASE_CHARS)]
     ] = Field(
         default_factory=list,
-        max_length=_PARSED_MAX_PART_QUALIFIERS,
+        max_length=PARSED_MAX_PART_QUALIFIERS,
         exclude_if=_is_empty_list,
         description=(
             "phrases that act on this part's measure without changing which measure it is "

@@ -2513,7 +2513,9 @@ async def handle(
                 materialise_graph=materialise_graph,
                 materialise_sdmx=materialise_sdmx,
                 start_ms=start_ms,
-                params=dataclasses.replace(params, parser_read_ms=parser_read.ms),
+                params=dataclasses.replace(
+                    params, parser_read_ms=parser_read.ms, parser_warnings=parser_read.warnings
+                ),
                 rate_cache=rate_cache,
                 population_memo=population_memo,
                 place_options_pool=place_options_pool,

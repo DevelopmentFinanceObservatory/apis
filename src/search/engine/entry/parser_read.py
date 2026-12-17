@@ -5,7 +5,9 @@ request a query reads as. It returns None whenever the Gemini extraction should 
 query instead: no service is configured (`Settings.parser_service_url`), the call fails or
 times out, the service answers 422, its request does not validate as a `ParsedInput`, or
 the parsed door would refuse it before any read (`parsed.refuse_unanswerable`), reported as
-"parser refused".
+"parser refused". A reading with more parts, or a part with more qualifiers, than a request
+admits keeps the first ones and warns, as the raw-text door clamps its extraction
+(`clamped`).
 Each query with a service configured logs one line naming the path that read it.
 """
 
@@ -14,15 +16,23 @@ from __future__ import annotations
 import dataclasses
 import logging
 import time
+from typing import Any
 
 from pydantic import ValidationError
 
-from dfo_apis.search.models.doors.request import ParsedInput
+from dfo_apis.search.models.doors.request import (
+    PARSED_MAX_PART_QUALIFIERS,
+    PARSED_MAX_PARTS,
+    ParsedInput,
+)
+from dfo_apis.search.models.parts.envelope import Warning
+from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.reading.model_reads.studio_router import RouteRecord, StudioRouting
 from dfo_apis.search.retrieval.plans.read_plan import current_year
 from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
+from search.engine.conjoin import VARIABLES_CLAMPED
 from search.engine.entry.parsed import refuse_unanswerable, studio_route
 
 logger = logging.getLogger(__name__)
@@ -30,11 +40,55 @@ logger = logging.getLogger(__name__)
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ParserRead:
-    """A query's parsed-door request (`request`) and the wall time of the call that read
-    it, in milliseconds (`ms`)."""
+    """A query's parsed-door request (`request`), the wall time of the call that read it,
+    in milliseconds (`ms`), and the warnings of what the request left out (`clamped`)."""
 
     request: ParsedInput
     ms: int
+    warnings: tuple[Warning, ...] = ()
+
+
+def clamped(parsed: dict[str, Any]) -> tuple[dict[str, Any], tuple[Warning, ...]]:
+    """`parsed`, a parsed-door request body, with its first `max_variables` parts (at most
+    `PARSED_MAX_PARTS`) and each part's first `PARSED_MAX_PART_QUALIFIERS` qualifiers, and a
+    warning for each cut, worded as the raw-text door words its clamps: `variables_clamped`
+    for the parts, `query_qualifier_dropped` for the qualifiers past the cap."""
+    parts = parsed.get("parts")
+    if not isinstance(parts, list):
+        return parsed, ()
+    warnings: list[Warning] = []
+    cap = min(settings().max_variables, PARSED_MAX_PARTS)
+    if len(parts) > cap:
+        warnings.append(
+            Warning(
+                code=VARIABLES_CLAMPED,
+                severity="warn",
+                message=f"Query named {len(parts)} variables; resolved the first {cap}.",
+            )
+        )
+        parts = parts[:cap]
+    overflow = 0
+    kept: list[Any] = []
+    for part in parts:
+        qualifiers = part.get("qualifiers") if isinstance(part, dict) else None
+        if isinstance(qualifiers, list) and len(qualifiers) > PARSED_MAX_PART_QUALIFIERS:
+            overflow += len(qualifiers) - PARSED_MAX_PART_QUALIFIERS
+            part = {**part, "qualifiers": qualifiers[:PARSED_MAX_PART_QUALIFIERS]}
+        kept.append(part)
+    if overflow:
+        warnings.append(
+            Warning(
+                code=QUERY_QUALIFIER_DROPPED,
+                severity="degraded",
+                message=(
+                    f"{overflow} additional unsupported qualifier"
+                    f"{'s were' if overflow != 1 else ' was'} not applied."
+                ),
+            )
+        )
+    if not warnings:
+        return parsed, ()
+    return {**parsed, "parts": kept}, tuple(warnings)
 
 
 async def read_with_parser(
@@ -64,8 +118,9 @@ async def read_with_parser(
         logger.warning("raw_text read by gemini: %s", exc)
         return None
     ms = round((time.monotonic() - t0) * 1000)
+    body, warnings = clamped(reply.parsed)
     try:
-        request = ParsedInput.model_validate(reply.parsed)
+        request = ParsedInput.model_validate(body)
     except ValidationError as exc:
         logger.warning(
             "raw_text read by gemini: parser refused by the parsed door (%d validation errors)",
@@ -90,4 +145,4 @@ async def read_with_parser(
         reply.service_ms,
         request.target_kind,
     )
-    return ParserRead(request=request, ms=ms)
+    return ParserRead(request=request, ms=ms, warnings=warnings)

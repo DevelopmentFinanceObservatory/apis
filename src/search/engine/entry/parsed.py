@@ -1174,7 +1174,7 @@ async def _answer(
         response = assemble_region(
             region,
             query="",
-            extra_warnings=[],
+            extra_warnings=list(params.parser_warnings),
             start_ms=start_ms,
             engine_build=build_commit(),
             max_candidates=params.max_candidates,
@@ -1294,7 +1294,7 @@ async def _answer(
             regions,
             initial_llm_usage=None,
             query="",
-            extra_warnings=[],
+            extra_warnings=list(params.parser_warnings),
             echo=echo,
             timed_out=out.timed_out,
             graph=graph,
@@ -1399,7 +1399,9 @@ async def _disposition_events(
         scope.note_health(timed_out=timed_out, degraded_leg=degraded)
 
     echo = _echo(inp, params=params)
-    diag = make_diagnostics(build_commit(), [], timing, now_ms() - start_ms)
+    diag = make_diagnostics(
+        build_commit(), list(params.parser_warnings), timing, now_ms() - start_ms
+    )
     answer_scope = Scope(
         place=place,
         sources=[ScopeSource(ref=r.ref, label=r.label, kind=r.kind) for r in named],
