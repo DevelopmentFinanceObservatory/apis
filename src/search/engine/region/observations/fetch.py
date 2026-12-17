@@ -99,6 +99,7 @@ from dfo_apis.search.retrieval.plans.plan_series import (
     Admits,
     PlanSeries,
     PlanYears,
+    opt_in,
     plan_window,
     year_of,
 )
@@ -177,7 +178,7 @@ from search.engine.region.observations.bulk_pair_reads import BulkPairSdmx, Plan
 from search.engine.region.observations.bulk_role_series import _bulk_role_series
 from search.engine.region.observations.bulk_scope import BulkScope, _bulk_scope_series
 from search.engine.region.observations.party_totals import (
-    CoverageGroup,
+    CoverageRead,
     KeptYears,
     LeftOutTotals,
     sampled_cut,
@@ -518,6 +519,7 @@ def _role_bearing_bulk_dispatch(
     deadline: float | None,
     years: frozenset[int] | None = None,
     left_out: LeftOutTotals | None = None,
+    coverage: CoverageIndex | None = None,
 ) -> tuple[SpecObservations, Warning | None]:
     """Read a role-bearing answer in bulk (`PreviewMode.ROLE_BULK`).
 
@@ -586,6 +588,7 @@ def _role_bearing_bulk_dispatch(
         stated_units=stated_units,
         conversion=conversion,
         left_out=left_out,
+        coverage=coverage,
     )
 
 
@@ -1878,7 +1881,8 @@ def _pair_kept(
     plan: PairPlan, coverage: CoverageIndex, left_out: LeftOutTotals
 ) -> KeptYears | None:
     """The cut a build makes of the population `plan`'s roles bind in its years, over the
-    facets its groups elect (`party_totals.sampled_cut`), read from coverage. None for a
+    facets its groups elect and the held-back cut its years opt in to (`party_totals.
+    sampled_cut`), read from coverage as a count reads it. None for a
     `latest` read, whose one period per group the coverage window does not state, or where the
     cut is not decided."""
     if plan.roles is None:
@@ -1890,32 +1894,26 @@ def _pair_kept(
             sorted({s.stat_var for s in plan.series}),
         )
         return None
-    window = (
-        {}
-        if plan.years is None
-        else {
-            "first_year": plan.years.start_year,
-            "last_year": plan.years.end_year,
-        }
+    window = plan.years if isinstance(plan.years, TimeWindow) else None
+    facets: dict[str, set[str]] = {}
+    for series in plan.series:
+        facets.setdefault(series.stat_var, set()).update(series.group_ids)
+    return sampled_cut(
+        coverage,
+        [
+            CoverageRead(
+                variables=(sv,),
+                facets=frozenset(found),
+                first_year=None if window is None else window.start_year,
+                last_year=None if window is None else window.end_year,
+            )
+            for sv, found in sorted(facets.items())
+        ],
+        bound=plan.roles.bound,
+        role_names=plan.roles.role_names,
+        left_out=left_out,
+        include=opt_in(plan.years),
     )
-    elected = {(s.stat_var, facet_id) for s in plan.series for facet_id in s.group_ids}
-    rows = coverage.pair_rows(
-        variables=sorted({sv for sv, _facet in elected}), bound=plan.roles.bound, **window
-    )
-    metadata = coverage.facet_metadata
-    groups = [
-        CoverageGroup(
-            variable=group.variable,
-            facet_id=group.facet_id,
-            rows=group.pair_count,
-            metadata=meta,
-            read=partial(rows.facet_years, variable=group.variable, facet_id=group.facet_id),
-        )
-        for group in rows.groups()
-        if (group.variable, group.facet_id) in elected
-        and (meta := metadata.get(group.facet_id)) is not None
-    ]
-    return sampled_cut(groups, role_names=plan.roles.role_names, left_out=left_out)
 
 
 def _fetch_pair_observations(
@@ -2378,6 +2376,7 @@ def _read_observations(
             deadline=deadline,
             years=years,
             left_out=left_out,
+            coverage=coverage.index,
         )
     plan = narrowed
     if not isinstance(plan, PairPlan):

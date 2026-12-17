@@ -76,7 +76,8 @@ if TYPE_CHECKING:
     from dfo_apis.search.models.terms.identity import BaseIdentity
     from dfo_apis.search.render.observations import SeriesRead
     from dfo_data_tools.indexes.code_index.model.types import PartyRow
-    from dfo_data_tools.indexes.series_coverage.coverage_types import Role
+    from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, YearHorizon
 
 type RoleTuple = tuple[tuple[str, str], ...]
@@ -374,25 +375,27 @@ SAMPLED_CUT_ROWS = 250_000
 
 
 @dataclass(frozen=True)
-class CoverageGroup:
-    """One (variable, facet) group of coverage rows a sampled read's cut reads (`sampled_cut`):
-    its row count, its facet's metadata, and the read of its rows' years in the read's window."""
+class CoverageRead:
+    """One read of a sampled preview's population (`sampled_cut`): its `variables`, the
+    `facets` it serves them from, those of them that continue the served facets past their
+    last year (`continuing`), and its years."""
 
-    variable: str
-    facet_id: str
-    rows: int
-    metadata: FacetMetadata
-    read: Callable[[], FacetYears | None]
+    variables: tuple[str, ...]
+    facets: frozenset[str]
+    first_year: int | None
+    last_year: int | None
+    continuing: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
 class KeptYears:
     """The cut a build makes of a sampled read's population, read from coverage
     (`sampled_cut`): each coverage row's years before (`held`) and after (`kept`) the cut,
-    keyed by its variable, facet, recipient and donor (`keys`, sorted, `_row_key`), and the
-    facets each variable's rows were read from (`facets`), the graph role each coverage role
-    names (`role_names`), and the cut itself (`cut`), which decides a group coverage does not
-    hold (`holds_declared_total`)."""
+    keyed by its variable, facet, recipient and donor (`keys`, sorted, `_row_keys`), the
+    facets each variable's rows were read from (`facets`), the variables coverage does not
+    decide (`refused`), the graph role each coverage role names (`role_names`), and the cut
+    itself (`cut`), which decides a group coverage does not hold or decide
+    (`holds_declared_total`)."""
 
     keys: np.ndarray
     held: np.ndarray
@@ -400,13 +403,17 @@ class KeptYears:
     codes: tuple[Mapping[str, int], ...]
     facets: Mapping[str, frozenset[str]]
     provenances: Mapping[str, str | None]
+    refused: frozenset[str]
     role_names: Mapping[Role, str]
     horizon: YearHorizon
     cut: TotalsCut
 
     def _rows(self, stat_var: str, role_tuple: RoleTuple) -> np.ndarray | None:
         """The positions of the coverage rows of the group `(stat_var, role_tuple)` over the
-        facets read for `stat_var`, None where coverage holds none."""
+        facets read for `stat_var`, None where coverage holds none or does not decide its
+        variable."""
+        if stat_var in self.refused:
+            return None
         entities = dict(role_tuple)
 
         def entity(role: Role) -> str:
@@ -446,15 +453,18 @@ class KeptYears:
         return hits if len(hits) else None
 
     def lost(self, stat_var: str, role_tuple: RoleTuple) -> int:
-        """How many of the group's coverage rows' years the cut leaves out."""
+        """How many of the group's years the cut leaves out, each year counted once across
+        the group's facets."""
         rows = self._rows(stat_var, role_tuple)
         if rows is None:
             return 0
-        return _popcount(self.held[rows] & ~self.kept[rows])
+        held = np.bitwise_or.reduce(self.held[rows], axis=0)
+        kept = np.bitwise_or.reduce(self.kept[rows], axis=0)
+        return _popcount(held & ~kept)
 
     def emptied(self, stat_var: str, role_tuple: RoleTuple) -> bool:
-        """Whether the cut leaves the group no year, or coverage holds none of it and its party
-        on an open role is a declared total of its facets' datasets."""
+        """Whether the cut leaves the group no year, or coverage does not decide it and its
+        party on an open role is a declared total of its facets' datasets."""
         rows = self._rows(stat_var, role_tuple)
         if rows is None:
             return self._holds_total(stat_var, role_tuple)
@@ -465,8 +475,8 @@ class KeptYears:
     ) -> list[P] | None:
         """`points` less those in years the group's cut leaves out, None where it keeps no
         valued point. A point with no value stays while the group keeps a valued one. A group
-        coverage does not hold keeps its points unless its party on an open role is a
-        declared total of its facets' datasets."""
+        coverage does not hold or decide keeps its points unless its party on an open role is
+        a declared total of its facets' datasets."""
         rows = self._rows(stat_var, role_tuple)
         if rows is None:
             return None if self._holds_total(stat_var, role_tuple) else list(points)
@@ -481,24 +491,33 @@ class KeptYears:
             return None
         return [p for p in points if p[1] is None or kept(p[0])]
 
-    def emptied_groups(self) -> int:
-        """How many (variable, recipient, donor) groups held a year that the cut empties."""
-        _variables, facets, recipients, donors = (len(codes) for codes in self.codes)
+    def _groups(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Each (variable, recipient, donor) group's held and kept years, the OR of its rows'
+        masks across facets, and its count."""
+        _variables, facets, recipients, donors = (max(len(codes), 1) for codes in self.codes)
         donor = self.keys % donors
         recipient = self.keys // donors % recipients
         variable = self.keys // donors // recipients // facets
         groups, at = np.unique(
             (variable * recipients + recipient) * donors + donor, return_inverse=True
         )
-        held = np.zeros(len(groups), dtype=bool)
-        kept = np.zeros(len(groups), dtype=bool)
-        np.logical_or.at(held, at.reshape(-1), self.held.any(axis=1))
-        np.logical_or.at(kept, at.reshape(-1), self.kept.any(axis=1))
-        return int((held & ~kept).sum())
+        at = at.reshape(-1)
+        held = np.zeros((len(groups), self.held.shape[1]), dtype=np.uint64)
+        kept = np.zeros_like(held)
+        np.bitwise_or.at(held, at, self.held)
+        np.bitwise_or.at(kept, at, self.kept)
+        return held, kept, groups
+
+    def emptied_groups(self) -> int:
+        """How many (variable, recipient, donor) groups held a year that the cut empties."""
+        held, kept, _groups = self._groups()
+        return int((held.any(axis=1) & ~kept.any(axis=1)).sum())
 
     def lost_rows(self) -> int:
-        """How many coverage row years the cut leaves out across the population."""
-        return _popcount(self.held & ~self.kept)
+        """How many of the population's years the cut leaves out, each year of a group
+        counted once across its facets, as `BulkPlan.observation_count` counts them."""
+        held, kept, _groups = self._groups()
+        return _popcount(held & ~kept)
 
     def _holds_total(self, stat_var: str, role_tuple: RoleTuple) -> bool:
         return holds_declared_total(
@@ -517,66 +536,129 @@ def _row_keys(columns: Sequence[np.ndarray], codes: Sequence[Mapping[str, int]])
 
 
 def _popcount(masks: np.ndarray) -> int:
-    return int(np.unpackbits(masks.view(np.uint8)).sum())
+    return int(np.unpackbits(np.ascontiguousarray(masks).view(np.uint8)).sum())
+
+
+def cut_by_variable(
+    found: FacetYears,
+    *,
+    role_columns: Mapping[Role, str],
+    cut: TotalsCut,
+    facet_metadata: Mapping[str, FacetMetadata],
+    horizon: YearHorizon,
+    stated_units: Mapping[str, str] = MappingProxyType({}),
+) -> tuple[np.ndarray, frozenset[str]]:
+    """`found`'s masks with each variable's rows cut (`coverage_cut`), one variable at a time,
+    since no observation group spans two variables, and the variables coverage does not
+    decide, whose rows keep their years."""
+    kept = found.masks.copy()
+    if not found.rows.num_rows:
+        return kept, frozenset()
+    encoded = cast(
+        "pa.DictionaryArray",
+        pc.dictionary_encode(
+            pc.cast(found.rows.column(VARIABLE_COLUMN), pa.string()).combine_chunks()
+        ),
+    )
+    codes = encoded.indices.to_numpy(zero_copy_only=False)
+    refused: set[str] = set()
+    for code, variable in enumerate(cast("list[str]", encoded.dictionary.to_pylist())):
+        rows = np.flatnonzero(codes == code)
+        decided = coverage_cut(
+            FacetYears(rows=found.rows.take(rows), masks=found.masks[rows], horizon=horizon),
+            role_columns=role_columns,
+            cut=cut,
+            facet_metadata=facet_metadata,
+            horizon=horizon,
+            stated_units=stated_units,
+        )
+        if decided is None:
+            refused.add(variable)
+        else:
+            kept[rows] = decided
+    return kept, frozenset(refused)
 
 
 def sampled_cut(
-    groups: Sequence[CoverageGroup],
+    coverage: CoverageIndex,
+    reads: Sequence[CoverageRead],
     *,
+    bound: BoundRoles,
     role_names: Mapping[Role, str],
     left_out: LeftOutTotals,
-    stated_units: Mapping[str, str] = MappingProxyType({}),
+    include: frozenset[str],
+    estimated_rows: int | None = None,
 ) -> KeptYears | None:
-    """The cut a build makes of the population `groups` stand for (`coverage_cut`), for a read
-    that serves a sample of it. None, logged with the datasets it covers, where the roles,
-    facets or horizon do not decide it, or `groups` hold more than `SAMPLED_CUT_ROWS` rows; the
-    read then drops every declared total of its sample (`without_party_totals`)."""
+    """The cut a build makes of the population `reads` stand for, for a read that serves a
+    sample of it. Each read's coverage rows come from `CoverageIndex.series_years`, the read
+    a count reads, with the held-back cut of `include`, and a continuing facet keeps only the
+    years after its group's last served year (`_continued`), as a build's continuation does;
+    each variable is then cut on its own (`cut_by_variable`). None, logged with the datasets
+    it covers, where the roles do not decide it or the population holds more than
+    `SAMPLED_CUT_ROWS` rows (`estimated_rows` before the read where given); the read then drops
+    every declared total of its sample (`without_party_totals`)."""
     cut = left_out.cut([tuple((name, "") for name in role_names.values())])
-    if cut is None or not groups:
+    if cut is None or not reads:
         return None
-    datasets = sorted({str(group.metadata.provenance_id) for group in groups})
-    rows = sum(group.rows for group in groups)
-    if rows > SAMPLED_CUT_ROWS:
+    metadata = coverage.facet_metadata
+    facets_of: dict[str, set[str]] = {}
+    for read in reads:
+        for variable in read.variables:
+            facets_of.setdefault(variable, set()).update(read.facets)
+    provenances = {
+        facet: found.provenance_id if (found := metadata.get(facet)) is not None else None
+        for facets in facets_of.values()
+        for facet in facets
+    }
+    datasets = sorted({str(p) for p in provenances.values()})
+
+    def too_many(rows: int) -> bool:
+        if rows <= SAMPLED_CUT_ROWS:
+            return False
         logger.info(
             "party totals of a sampled preview of %s drop whole: %d coverage rows exceed %d",
             datasets,
             rows,
             SAMPLED_CUT_ROWS,
         )
+        return True
+
+    if estimated_rows is not None and too_many(estimated_rows):
         return None
-    found = [years for group in groups if (years := group.read()) is not None]
-    if not found:
-        return None
-    horizon = found[0].horizon
-    if horizon is None or any(years.horizon != horizon for years in found):
-        logger.info(
-            "party totals of a sampled preview of %s drop whole: its coverage rows state no "
-            "one horizon",
-            datasets,
+    tables: list[pa.Table] = []
+    masks: list[np.ndarray] = []
+    for read in reads:
+        found = coverage.series_years(
+            variables=list(read.variables),
+            bound=bound,
+            admits=lambda _sv, facet, facets=read.facets: facet in facets,
+            first_year=read.first_year,
+            last_year=read.last_year,
+            include=include,
+            with_facets=True,
         )
+        if found is None or found.facets is None or not found.facets.rows.num_rows:
+            continue
+        table = pa.table(
+            {
+                name: pc.cast(found.facets.rows.column(name), pa.string())
+                for name in (VARIABLE_COLUMN, FACET_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN)
+            }
+        ).combine_chunks()
+        tables.append(table)
+        masks.append(_continued(table, found.facets.masks, read.continuing))
+    if not tables or too_many(sum(table.num_rows for table in tables)):
         return None
-    table = pa.concat_tables(
-        [
-            pa.table(
-                {
-                    name: pc.cast(years.rows.column(name), pa.string())
-                    for name in (VARIABLE_COLUMN, FACET_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN)
-                }
-            )
-            for years in found
-        ]
-    ).combine_chunks()
-    held = np.concatenate([years.masks for years in found])
-    kept = coverage_cut(
+    table = pa.concat_tables(tables).combine_chunks()
+    held = np.concatenate(masks)
+    horizon = coverage.horizon
+    kept, refused = cut_by_variable(
         FacetYears(rows=table, masks=held, horizon=horizon),
         role_columns=role_names,
         cut=cut,
-        facet_metadata={group.facet_id: group.metadata for group in groups},
+        facet_metadata=metadata,
         horizon=horizon,
-        stated_units=stated_units,
     )
-    if kept is None:
-        return None
     codes: list[dict[str, int]] = []
     columns: list[np.ndarray] = []
     for name in (VARIABLE_COLUMN, FACET_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN):
@@ -585,20 +667,78 @@ def sampled_cut(
         columns.append(encoded.indices.to_numpy(zero_copy_only=False).astype(np.int64))
     keys = _row_keys(columns, codes)
     order = np.argsort(keys, kind="stable")
-    facets: dict[str, set[str]] = {}
-    for group in groups:
-        facets.setdefault(group.variable, set()).add(group.facet_id)
     return KeptYears(
         keys=keys[order],
         held=held[order],
         kept=kept[order],
         codes=tuple(codes),
-        facets={variable: frozenset(found) for variable, found in facets.items()},
-        provenances={group.facet_id: group.metadata.provenance_id for group in groups},
+        facets={variable: frozenset(found) for variable, found in facets_of.items()},
+        provenances=provenances,
+        refused=refused,
         role_names=role_names,
         horizon=horizon,
         cut=cut,
     )
+
+
+def _continued(table: pa.Table, masks: np.ndarray, continuing: frozenset[str]) -> np.ndarray:
+    """`masks` with each row of a `continuing` facet narrowed to the years after the last
+    year its (variable, recipient, donor) group holds under the other facets, as a build
+    keeps a continuing method's rows only past the served method's last period
+    (`dfo_data_tools.materialise.frames.columnar.continuation_mask`). A group with no row
+    under the other facets keeps its continuing rows whole."""
+    if not continuing or not len(masks):
+        return masks
+    is_continuing = np.asarray(
+        pc.is_in(table.column(FACET_COLUMN), value_set=pa.array(sorted(continuing))).to_numpy(
+            zero_copy_only=False
+        ),
+        dtype=bool,
+    )
+    if not is_continuing.any():
+        return masks
+    group = np.zeros(table.num_rows, dtype=np.int64)
+    for name in (VARIABLE_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN):
+        encoded = cast("pa.DictionaryArray", pc.dictionary_encode(table.column(name).chunk(0)))
+        group = group * len(encoded.dictionary) + encoded.indices.to_numpy(
+            zero_copy_only=False
+        ).astype(np.int64)
+    _groups, at = np.unique(group, return_inverse=True)
+    at = at.reshape(-1)
+    last_bit = np.full(len(_groups), -1, dtype=np.int64)
+    served = ~is_continuing
+    np.maximum.at(last_bit, at[served], _last_bits(masks[served]))
+    through = last_bit[at[is_continuing]]
+    out = masks.copy()
+    for word in range(masks.shape[1]):
+        cleared = np.clip(through - MASK_WORD_BITS * word + 1, 0, MASK_WORD_BITS)
+        above = np.where(
+            cleared >= MASK_WORD_BITS,
+            np.uint64(0),
+            ~(
+                (np.uint64(1) << np.minimum(cleared, MASK_WORD_BITS - 1).astype(np.uint64))
+                - np.uint64(1)
+            ),
+        ).astype(np.uint64)
+        out[is_continuing, word] &= above
+    return out
+
+
+def _last_bits(masks: np.ndarray) -> np.ndarray:
+    """Each row's highest set bit across its mask words, -1 for an empty mask."""
+    last = np.full(len(masks), -1, dtype=np.int64)
+    for word in range(masks.shape[1]):
+        values = masks[:, word]
+        on = values != 0
+        if not on.any():
+            continue
+        high = np.floor(np.log2(values[on].astype(np.float64))).astype(np.int64)
+        high = np.minimum(high, MASK_WORD_BITS - 1)
+        # A float can round up past the highest bit; step back where the bit is not set.
+        over = (values[on] >> high.astype(np.uint64)) == 0
+        high[over] -= 1
+        last[on] = MASK_WORD_BITS * word + high
+    return last
 
 
 def holds_declared_total(
