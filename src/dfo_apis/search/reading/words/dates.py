@@ -12,11 +12,10 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from dfo_apis.search.models.doors.request import MAX_FORECAST_TARGET_YEAR, Operation
+from dfo_apis.search.models.doors.request import MAX_FORECAST_TARGET_YEAR
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
 from dfo_apis.search.models.terms.scope_window import scope_window_settings
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
-from dfo_apis.search.reading.words.unit_lexicon import MIN_YEAR
 from dfo_data_tools.indexes.source_facts.held_back import HELD_KINDS
 
 
@@ -213,22 +212,6 @@ def target_years(text: str, *, today_year: int) -> list[int]:
     return [year for year in years if today_year < year <= MAX_FORECAST_TARGET_YEAR]
 
 
-def dated_forecast_years(phrase: str, *, today_year: int) -> list[int]:
-    """The years from `MIN_YEAR` to `today_year` a forecast's phrase names, when it names
-    none the forecast can project to (`target_years`).
-
-    A forecast whose phrase names years and no target year is a date the model misread,
-    a past year ("in 1999") or the current one ("in 2026" in 2026): it can never project,
-    and the window follows the years in the query. A phrase naming a target year ("from 2020
-    to 2030") or no year at all ("forecast") gives none, and so does a count below
-    `MIN_YEAR` ("forecast top 1000").
-    """
-    if target_years(phrase, today_year=today_year):
-        return []
-    years = [int(match.group()) for match in _YEAR_RE.finditer(phrase)]
-    return [year for year in years if MIN_YEAR <= year <= today_year]
-
-
 def date_target_year(extracted: ExtractedDate, *, today_year: int) -> int | None:
     """The year `extracted` gives a forecast as its target: its later named bound, a
     range's end or else its start, when that is a target year (`target_years`).
@@ -249,24 +232,6 @@ def is_forecast_target(extracted: ExtractedDate, *, today_year: int) -> bool:
         return False
     bounds = [bound for bound in (extracted.start, extracted.end) if bound]
     return bool(bounds) and all(target_years(bound, today_year=today_year) for bound in bounds)
-
-
-def targeted_forecast(
-    operation: Operation, dates: Sequence[ExtractedDate], *, today_year: int
-) -> Operation:
-    """`operation`, a forecast, with its `target_year` set to the year it projects to: the
-    latest target year (`target_years`) its phrase names ("in 2030", "预测2050年"), or else
-    the latest `dates` give (`date_target_year`). A number past the bound is no year, so
-    "forecast top 5000" beside the date 2030 targets 2030. A forecast naming no target year
-    is returned as it is, and so is any other verb."""
-    if operation.verb != "forecast":
-        return operation
-    phrase_years = target_years(operation.phrase, today_year=today_year)
-    date_years = [
-        year for d in dates if (year := date_target_year(d, today_year=today_year)) is not None
-    ]
-    target = max(phrase_years or date_years, default=None)
-    return operation if target is None else operation.model_copy(update={"target_year": target})
 
 
 def without_forecast_targets(

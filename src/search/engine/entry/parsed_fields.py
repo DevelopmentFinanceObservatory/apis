@@ -117,15 +117,13 @@ def unit_text(unit: ParsedUnit) -> tuple[str | None, list[str]]:
     unit grammar (`unit_text.bind_unit_text`), and the members the grammar cannot state.
 
     Each member is written as a phrase (a currency, then "constant 2015 prices" or "current
-    prices") and split as the raw-text door splits its dropped phrases
-    (`unit_text.split_unit_phrases`). The text names each member it claims and nothing else,
+    prices") and split as `unit_text.split_unit_phrases` splits unit phrases. The text names each member it claims and nothing else,
     so completion fills the rest from the deployment's defaults as it fills an unnamed
     member of typed unit text; None when it claims none. A local currency is claimed
     without the split, since the grammar binds it only once the answer's roles are bound.
     A member left over ("PPP", or a
-    currency the registry lacks) stays with the measure's words, as the raw-text door's
-    variable keeps a unit phrase the binder cannot read (`extracted.peeled_variable`): "GDP
-    per capita" in PPP reads as the measure "GDP per capita PPP"."""
+    currency the registry lacks) stays with the measure's words: "GDP per capita" in PPP
+    reads as the measure "GDP per capita PPP"."""
     phrases: list[str] = []
     if unit.currency is not None and unit.currency != "local":
         phrases.append(_currency_words(unit.currency))
@@ -291,8 +289,7 @@ def _no_exclusions(query: str, count: int, *, read: bool) -> ParsedExclusions:
 
 
 def parsed_exclusions(parts: Sequence[ParsedPart], *, query: str) -> ParsedExclusions:
-    """Read what `query` leaves out from `parts`, as `raw_text._prepare_extraction` reads it
-    from Gemini's exclusion read.
+    """Read what `query` leaves out from `parts`.
 
     The parts' negated qualifiers (`negated_words`) and excluded entities
     (`_entity_exclusions`) are the exclusions of one `ExclusionRead`, which

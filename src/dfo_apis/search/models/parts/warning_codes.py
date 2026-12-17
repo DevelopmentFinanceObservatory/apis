@@ -70,7 +70,7 @@ SEAM_OFF_INFO_CODE = "place_constraint_seam_off"
 # A standard query without a place used the default scope (`place.ConsultedPresence.consulted_union`).
 # This warning appears on definite, candidates, and no-data responses using that scope.
 PLACE_SCOPE_DEFAULTED = "place_scope_defaulted"
-# Extraction found a ranking or selection qualifier the v1 identity cannot
+# The query's reading found a ranking or selection qualifier the v1 identity cannot
 # represent. The definite sentence repeats this warning in its trailing note.
 QUERY_QUALIFIER_DROPPED = "query_qualifier_dropped"
 # A role-bearing query left a flow axis open, so discover_role_scope enumerated

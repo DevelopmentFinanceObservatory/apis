@@ -53,10 +53,8 @@ from dfo_apis.search.reading.matches.qualifier_lookup import (
     measure_name_readers,
     normalize,
     party_lookup,
-    preceding_marker_systems,
     ranges_overlap,
     recognise_raw,
-    row_key,
     row_system,
     scan_everywhere,
     with_parenthesised_name,
@@ -75,7 +73,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
 )
 from dfo_data_tools.indexes.code_index.tokens import (
     Token,
-    singular,
     text_matches,
     tokenize,
     word_tokens,
@@ -789,101 +786,6 @@ def label_runs(
         if parties.get(tokens[start : stop + 1])
     )
     return tuple(runs)
-
-
-def match_qualifier_ties(
-    query: str, index: CodeIndex, measure_index: MeasureIndex | None = None
-) -> tuple[QualifierTie, ...]:
-    """Every ambiguous, all-`CodeRow` span in `query`'s text -- the
-    ambiguous counterpart to `match_qualifiers`' unambiguous one-row
-    projection, sorted the same way, by each tie's start position.
-
-    A caller with independent grounds to believe the vocabulary is in play
-    (the same grounds `match_qualifiers`' module docstring
-    requires before admitting an ordinary match) may surface a `QualifierTie`
-    to the bind model as a closed set of alternatives instead of leaving the
-    span refused. "budget support" (`CRSCooperationModalityA` and
-    `CRSPurposeCode510`) yields one tie of two rows. "debt relief" (three
-    code systems) yields a tie of four. A span touching a `MeasureValueRow`
-    -- a same-axis measure conflict -- is never a tie: `_measure_query_matches`
-    (region/pipeline.py) owns that case instead. See `recognise_raw` for
-    the shared two-pass algorithm both projections read from. This reads every code
-    system. `read_by_vocabulary` reads one shape vocabulary at a time.
-    """
-    return _read(query, _lexicon(index, measure_index), None).ties
-
-
-def qualifier_occurrences(
-    query: str, index: CodeIndex, measure_index: MeasureIndex | None = None
-) -> tuple[dict[str, object], ...]:
-    """Every place in `query` where a row of any code system or measure names a word, with
-    nothing claimed, as JSON-safe records in query order.
-
-    A label or synonym record has a run of words, as its tokens joined by single spaces
-    with the separators between them, the rows its exact text names and the rows its text
-    less one trailing "s" names. A bare-code record has a word and every row whose code
-    it is in a system an earlier word marks. Records whose word ranges overlap, directly
-    or through others, form a group. Each record identifies its group's ordinal, its word
-    offset from the group's first word and its width in words, and no position in
-    `query`: a word outside every record moves no record.
-
-    Each vocabulary's reading of `query` (`read_by_vocabulary`), and the reading in every
-    system together, is a function of these records, whatever systems a shape declares.
-    A scan claims and ties only within a group, and a bare code's marker is already in its
-    rows. A key on them separates any two texts some vocabulary reads apart and stays equal
-    for texts every vocabulary reads alike: "ODA to Kenya" and "show me ODA to Kenya".
-    """
-    lexicon = _lexicon(index, measure_index)
-    tokens = tokenize(query)
-    word_at = tuple(position for position, token in enumerate(tokens) if token.kind == "word")
-    words = tuple(tokens[position].text for position in word_at)
-
-    def rows(span: Sequence[Token] | None) -> list[list[str]]:
-        if span is None:
-            return []
-        found = index.codes_by_tokens(span) + lexicon.measure_lookup.get(span)
-        return [row_key(row) for row in found]
-
-    # (word start, width in words, record) for every place a row identifies a word.
-    found: list[tuple[int, int, dict[str, object]]] = []
-    for start in range(len(words)):
-        for width in range(1, min(lexicon.max_width, len(words) - start) + 1):
-            span = tokens[word_at[start] : word_at[start + width - 1] + 1]
-            exact = rows(span)
-            singular_rows = rows(singular(span))
-            if exact or singular_rows:
-                found.append(
-                    (
-                        start,
-                        width,
-                        {
-                            "text": " ".join(token.text for token in span),
-                            "rows": exact,
-                            "singular_rows": singular_rows,
-                        },
-                    )
-                )
-    for i, word in enumerate(words):
-        systems = preceding_marker_systems(words, i, lexicon.system_markers)
-        if not systems:
-            continue
-        folded = word.casefold()
-        codes = [
-            row_key(row)
-            for row in index.codes
-            if row.code_system in systems and row.code is not None and row.code.casefold() == folded
-        ]
-        if codes:
-            found.append((i, 1, {"text": word, "code_rows": codes}))
-    found.sort(key=lambda item: (item[0], item[1]))
-    records: list[dict[str, object]] = []
-    group, group_start, group_end = -1, 0, 0
-    for start, width, record in found:
-        if start >= group_end:
-            group, group_start = group + 1, start
-        group_end = max(group_end, start + width)
-        records.append({"group": group, "offset": start - group_start, "width": width, **record})
-    return tuple(records)
 
 
 def match_qualifier_readings(

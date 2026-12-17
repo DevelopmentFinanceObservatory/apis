@@ -166,7 +166,6 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     breakdown_spans,
     declared_measures_named,
     governing_connectives,
-    holds_words,
     match_unsupported_qualifier_phrases,
     measure_value_names,
     measure_values_named,
@@ -322,7 +321,6 @@ from search.engine.region.undirected import settle_undirected_axis
 from search.engine.region.value_labels import (
     draft_value_labels,
     named_values,
-    value_names,
 )
 
 logger = logging.getLogger(__name__)
@@ -5005,14 +5003,6 @@ def _initialisms(name: str) -> frozenset[str]:
     )
 
 
-def names_value(phrase: str, *, prop: str, value: str, label: str | None) -> bool:
-    """Whether `phrase` names `value` on `prop`: one of the value's names
-    (`value_labels.value_names`) has the phrase's words (`holds_words`). "bilateral"
-    names DAC1 "bilateral ODA", and "concessional" names no "official non-concessional
-    flow"."""
-    return any(holds_words(name, phrase) for name in value_names(prop, value, label))
-
-
 def value_requirements(
     state: ResolveState, recorded: Sequence[ResolvedQualifier]
 ) -> tuple[Requirement, ...]:
@@ -5922,7 +5912,7 @@ def _asked_breakdown_words(state: ResolveState, *, query_text: str | None) -> li
     private sector", "all sectors combined") is none, and nor is a negated span ("not by
     sector").
 
-    Spans follow the rule role breakdowns follow (`entry.raw_text._breakdown_under`): an
+    Spans follow the rule role breakdowns follow: an
     each or every span ("for each sector") asks for the breakdown under any operation, and
     a "by", "across" or "per" span only where no operation of the part but a rank runs and
     not over "all" members, since a total over every sector meets "total aid to Uganda

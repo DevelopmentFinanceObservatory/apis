@@ -501,14 +501,13 @@ eval-run URL *ARGS:
 
 # Reads GEMINI_API_KEY, GRAPH_RELEASE_URI and ORIGIN_CATALOGUE_URI from the environment.
 #
-# Serve the app with the eval profile: no response cache, no LLM memo, no extraction store
+# Serve the app with the eval profile: no response cache and no LLM memo
 eval-app PORT:
     #!/usr/bin/env bash
     set -euo pipefail
     : "${GEMINI_API_KEY:?set GEMINI_API_KEY in the environment}"
     export SEARCH_RESPONSE_CACHE_ENABLED=false
     export SEARCH_LLM_MEMO_MAX_BYTES=0
-    export SEARCH_EXTRACT_STORE=off
     export SEARCH_GRAPH_BASE="{{SEARCH_GRAPH_BASE}}"
     if [ -z "${RESOLVEKIT_CACHE_DIR:-}" ]; then
         export RESOLVEKIT_CACHE_DIR="{{justfile_directory()}}/runs/dev_resolvekit"
@@ -536,28 +535,6 @@ record-fixtures *ARGS:
         mkdir -p "$RESOLVEKIT_CACHE_DIR"
     fi
     uv run {{SYNC_ARGS}} python -m tests.fixtures.record {{ARGS}}
-
-# Live; records every extract/bind call for later cell replay (see promptlab/README.md)
-#
-# Run one live capture over the corpus cases (scripts/ladder.py capture)
-ladder-capture *ARGS: _check-env
-    uv run --env-file {{ENV_FILE}} {{SYNC_ARGS}} \
-        python scripts/ladder.py capture {{ARGS}}
-
-# Pass --mode bind|extract|e2e (default e2e) and --dry-run for an offline check
-#
-# Run a rung as one cell against a completed capture (scripts/ladder.py run)
-ladder-run RUNG *ARGS: _check-env
-    uv run --env-file {{ENV_FILE}} {{SYNC_ARGS}} \
-        python scripts/ladder.py run {{RUNG}} {{ARGS}}
-
-# Pass --against <ceiling-cell-id> for the noise-band comparison, --rescore to
-# re-derive scores offline, --format json for a machine-readable artifact
-#
-# Render a cell or family's scores as a report (scripts/ladder.py report)
-ladder-report *ARGS: _check-env
-    uv run --env-file {{ENV_FILE}} {{SYNC_ARGS}} \
-        python scripts/ladder.py report {{ARGS}}
 
 # ── Container ────────────────────────────────────────
 

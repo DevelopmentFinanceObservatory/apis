@@ -112,8 +112,7 @@ class LegReading:
 @dataclass(frozen=True, slots=True)
 class PartyReading:
     """The readings of a leg whose reading reads its `contested` organisations as its
-    source (`raw_text._ExtractionPrep.per_variable_party_readings`), one per organisation the
-    query names: `reading`, with every one of them as a party to the flow, named as an entity
+    source, one per organisation the query names: `reading`, with every one of them as a party to the flow, named as an entity
     and left out of the leg's sources, and `reading_with`, with those whose words it is given
     as parties and the rest as sources."""
 
@@ -1423,21 +1422,6 @@ def _log_unfinished_legs(tasks: Sequence[asyncio.Task], phases: Sequence[LegPhas
             logger.warning(
                 "soft deadline: leg %d of %d unfinished in phase %s", i, len(tasks), phase.name
             )
-
-
-def leg_runs(
-    source_scope: SourceScope | SourceRefusal | None, source_code: PartCode | None
-) -> bool:
-    """Whether a leg with this source scope and publisher code runs its pipeline.
-
-    A source refusal, an empty scope, or a publisher-code refusal settles the leg
-    no_data before any step runs (`_stream_one_variable`).
-    """
-    return not (
-        isinstance(source_scope, SourceRefusal)
-        or (source_scope is not None and not source_scope.allowed)
-        or isinstance(source_code, SourceCodeRefusal)
-    )
 
 
 async def _resolve_entities_bounded(

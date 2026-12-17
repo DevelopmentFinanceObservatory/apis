@@ -15,7 +15,6 @@ bank under a key that names its stage and reader:
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from functools import cache
@@ -33,14 +32,12 @@ from dfo_apis.search.binding.bind import (
 from dfo_apis.search.binding.binders.gemini.decision import DecisionAnswers, decide, decision_body
 from dfo_apis.search.binding.binders.jev.request import move_questions
 from dfo_apis.search.binding.stated_words_read import STATED_WORDS_SYSTEM_PROMPT, StatedWordsOutput
-from dfo_apis.search.reading.matches.exclusion_admission import ExclusionRead
 from dfo_apis.search.reading.matches.quantity import QuantityOutput
-from dfo_apis.search.reading.model_reads.exclusion_read import EXCLUSION_READ_SYSTEM_PROMPT
-from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
 from dfo_apis.search.reading.model_reads.quantity_read import _QUANTITY_SYSTEM_PROMPT
 from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
-from dfo_apis.search.runtime.clients.llm import LLM, SecondSamples, schema_digest
+from dfo_apis.search.runtime.clients.llm import LLM
+from dfo_apis.search.runtime.clients.llm_clients import schema_digest
 from dfo_apis.search.runtime.clients.parser_contract import PROMPT as FALLBACK_PROMPT
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.clients.parser_fallback import fallback_reader
@@ -49,8 +46,6 @@ from dfo_data_tools.platform.cloud_run_auth import id_token_minter
 from search.eval.bank import Bank, BankError, digest
 
 _STAGES = {
-    "extract": (_EXTRACTION_SYSTEM_PROMPT, Extraction),
-    "exclusion_read": (EXCLUSION_READ_SYSTEM_PROMPT, ExclusionRead),
     "bind": (_MEASURING_BIND_SYSTEM_PROMPT, _UniversalBindOutput),
     "quantity": (_QUANTITY_SYSTEM_PROMPT, QuantityOutput),
     "stated_words": (STATED_WORDS_SYSTEM_PROMPT, StatedWordsOutput),
@@ -97,10 +92,6 @@ def fallback_key(*, message: str, sampling: Mapping[str, object]) -> str:
 
 @cache
 def _stage(system: str) -> tuple[str, str]:
-    prefix, _, suffix = _EXTRACTION_SYSTEM_PROMPT.partition("[[YEAR]]")
-    year = system[len(prefix) : len(prefix) + 4]
-    if year.isdigit() and system == prefix + year + suffix:
-        system = _EXTRACTION_SYSTEM_PROMPT
     for name, (template, _) in _STAGES.items():
         if template == system:
             return name, stage_versions()[name]
@@ -121,8 +112,8 @@ def model_key(
 class BankModel(LLM):
     """Record raw samples before schema validation, including a refused answer.
 
-    The engine shallow-copies this client for stage thinking and the second seed.
-    Both copies intentionally share the bank.
+    The engine shallow-copies this client for stage thinking and the fallback's model. The
+    copies intentionally share the bank.
     """
 
     def __init__(self, bank: Bank) -> None:
@@ -237,45 +228,4 @@ def decision_reads(bank: Bank) -> Generator[None]:
         return DecisionAnswers(nouls=saved[0], input_tokens=saved[1], ms=0)
 
     with patch("search.engine.region.phase_rank_bind.decide", read):
-        yield
-
-
-@contextmanager
-def finish_samples(bank: Bank | None = None) -> Generator[None]:
-    """Join model work in the isolated bank process before request cleanup."""
-    from search.engine.entry.raw_text import _discarded_usage
-
-    close = SecondSamples.aclose
-
-    async def settle(holder: SecondSamples) -> None:
-        # A second sample waits for its first to supply a judge. Only join
-        # pairs whose first succeeded, leaving abandoned pairs to cleanup.
-        try:
-            # Inspect the isolated holder here to keep the live engine API unchanged.
-            pairs = [
-                pair
-                for pair in holder._started  # noqa: SLF001
-                if pair._judge.done() and not pair._judge.cancelled()  # noqa: SLF001
-            ]
-            if pairs:
-                await asyncio.wait([pair.task for pair in pairs])
-            for pair in pairs:
-                if pair.ending().outcome in {"cut", "failed"}:
-                    reason = f"incomplete second sample for {pair.stage}"
-                    if bank is not None:
-                        bank.fail(reason)
-                    raise BankError(reason)
-        finally:
-            await close(holder)
-
-    async def finish_extraction(task: asyncio.Task, samples: SecondSamples | None) -> dict | None:
-        # An exclusion can replace the speculative extraction. Its usage
-        # still enters the answer, so finish the first sample before discard.
-        await asyncio.wait([task])
-        return await _discarded_usage(task, samples)
-
-    with (
-        patch.object(SecondSamples, "aclose", settle),
-        patch("search.engine.entry.raw_text._discarded_usage", finish_extraction),
-    ):
         yield

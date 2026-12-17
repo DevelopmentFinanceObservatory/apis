@@ -452,10 +452,8 @@ markers = [
 [tool.ty.src]
 # Type-check the shipped packages only. The suite leans on mocks, partially
 # populated fixtures, and deliberately ill-typed inputs, so checking it reports
-# noise rather than defects; pytest is what guards the tests. promptlab is a
-# development tool, not shipped (see [tool.uv.build-backend]), but it is
-# still real source worth checking.
-include = ["src", "packages/dfo-data-tools/src", "packages/dfo-analysis-engine/src", "promptlab"]
+# noise rather than defects; pytest is what guards the tests.
+include = ["src", "packages/dfo-data-tools/src", "packages/dfo-analysis-engine/src"]
 
 [tool.ty.environment]
 # Resolve imports against the project venv (python 3.12 + engine extras) rather

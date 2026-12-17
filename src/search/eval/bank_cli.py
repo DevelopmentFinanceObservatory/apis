@@ -65,8 +65,7 @@ def fixed_day(day: date) -> Generator[None]:
 
     with ExitStack() as stack:
         for module in (
-            "dfo_apis.search.reading.model_reads.extract",
-            "dfo_apis.search.reading.model_reads.exclusion_read",
+            "dfo_apis.search.retrieval.plans.read_plan",
             "search.engine.region.phase_rank_bind",
             "dfo_apis.search.scope.axes.provider",
             "dfo_data_tools.materialise.vocabulary.window",
@@ -272,7 +271,6 @@ def run(
     os.environ["SEARCH_BINDER"] = "gemini"
     os.environ["SEARCH_RESPONSE_CACHE_ENABLED"] = "false"
     os.environ["SEARCH_LLM_MEMO_MAX_BYTES"] = "0"
-    os.environ["SEARCH_EXTRACT_STORE"] = "off"
     # Join auxiliary reads within the run's external watchdog instead of
     # timing them out on a busy runner. Keep ordinary transport timeouts.
     os.environ["SEARCH_REQUEST_TIMEOUT_S"] = str(READ_SECONDS)
@@ -306,7 +304,6 @@ def run(
         )
         from search.eval.bank_model import (
             decision_reads,
-            finish_samples,
             parser_reads,
             stage_versions,
         )
@@ -320,7 +317,6 @@ def run(
         )
         stack.enter_context(decision_reads(bank))
         stack.enter_context(parser_reads(bank))
-        stack.enter_context(finish_samples(bank))
 
         from dfo_apis.search.runtime.config import settings
 

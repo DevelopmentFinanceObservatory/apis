@@ -1,20 +1,17 @@
 """Admit the stretches of a raw-text query that ask to leave something out, and blank them
 before the query's words reach any other reader.
 
-`ExclusionRead` is what a read of the query reports: each stretch verbatim and the things it
+`ExclusionRead` is what a reading of the query reports: each stretch verbatim and the things it
 leaves out, each with the query's words for it, its English name, its kind and, for a source or
-an organisation, whether the wording names it as the publisher of the numbers. Extraction has no
-polarity, so a negated word would land in its fields as something asked for. Blanking each
-admitted stretch (`admit_exclusions`) keeps it out of every field by construction: the parse
-that counts never sees it. A query with no admitted stretch reaches extraction byte-identical,
-so its answer does not move.
+an organisation, whether the wording names it as the publisher of the numbers. The parsed door
+builds one from the parts' exclusion qualifiers (`parsed_fields`). Blanking each admitted
+stretch (`admit_exclusions`) keeps it out of every later reader of the query's words.
 
 Code reads the read's items and nothing else of the stretch's wording: an item names a source
 when its words or its name is a key of the source dictionary
 (`source_scope.match_source_words`), so "sans le SNPC et DAC2a" leaves out the CRS and DAC2a
 as "excluding the CRS and DAC2a" does. Each admitted stretch is one `LeftOut` record, which
-blanking, the source scope (`source_scan.scan_sources`), the door's warnings and the
-comparison of the read's two samples all take.
+blanking, the source scope (`source_scan.scan_sources`) and the door's warnings take.
 """
 
 from __future__ import annotations
@@ -57,8 +54,6 @@ from dfo_data_tools.indexes.entity_resolution.pack.pack import (
 _COORDINATORS = frozenset({"and", "or", "nor"})
 
 
-# The schema enters every recorded key and the stored read's key, so these models include no
-# docstrings, which would reach it.
 class ExcludedItem(BaseModel):
     span: str = Field(description="Its words, copied verbatim from the question.")
     text: str = Field(description="Its usual English name, written out.")

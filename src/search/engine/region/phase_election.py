@@ -198,7 +198,7 @@ async def _phase_settle(state: ResolveState) -> RegionResult | None:
     (`ResolveState.settled_measure_unnamed`), and the part goes on answering either way.
     "Kenya census" names no population count. The binder can elect that count as the closest
     measure, and the entry door chooses between the Kenya Census catalogue and the part's
-    answer (`raw_text._answers_as_catalogue`).
+    answer (`region.result.read_as_catalogue`).
     Buffered `frame` and `shape` events wait for the part's final result
     (`fanout._stream_one_variable`), which records whether the words name a measure it
     rests on (`elected_measure_unnamed`).

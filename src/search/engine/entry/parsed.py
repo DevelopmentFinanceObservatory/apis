@@ -1484,8 +1484,7 @@ async def _catalogue_answer_events(
 ) -> AsyncGenerator[Event]:
     """The catalogue answer of a parser-read resolution whose text names sources alone
     and whose every part reads as a catalogue question (`region.result.read_as_catalogue`),
-    once its recall in `out` ends, as the raw-text door gives it
-    (`raw_text._catalogue_answer_events`): the sources its parts' mentions resolved to
+    once its recall in `out` ends: the sources its parts' mentions resolved to
     (`compile_part_sources`), the place its entities confirm, its legs' usage and health.
 
     Buffered `step` events go out ahead of the answer, in order; the other buffered events

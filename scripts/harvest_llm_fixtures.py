@@ -4,14 +4,11 @@ The script replays the engine against frozen graph fixtures and calls the live L
 prompts. Live recording hashes prompts built from live menus. Offline replay uses frozen menus,
 so the fixture keys differ.
 
-Two collectors find keys: the offline pytest suite and extraction over the 35 distinct
-role-direction queries. The suite runs every corpus case through
+The offline pytest suite finds keys. It runs every corpus case through
 `tests/eval/test_corpus_offline.py`, so its run reaches the corpus keys too. It runs in a
-subprocess because pytest blocks outbound HTTP. The extraction pass uses FakeLLM and runs
-in-process.
+subprocess because pytest blocks outbound HTTP.
 
-Collection repeats to a fixed point because answering an Extraction prompt can change the next
-Bind prompt. Each new key gets one live call. A pass merges after every call succeeds. Call,
+Collection repeats to a fixed point because answering one prompt can change the next one. Each new key gets one live call. A pass merges after every call succeeds. Call,
 parse, schema, or `--max-passes` failures leave that pass unwritten.
 
 Pytest passes only on exit 0, or exit 1 when every failure is a `MissingFixtureError` for a key
@@ -57,7 +54,6 @@ Usage:
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 import os
 import shlex
@@ -69,7 +65,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-import yaml
 from pydantic import BaseModel
 
 _ENGINE_ROOT = Path(__file__).resolve().parents[1]
@@ -97,7 +92,6 @@ if TYPE_CHECKING:
 
 _FIXTURES_DIR = _ENGINE_ROOT / "tests" / "fixtures"
 _BANK_PATH = _FIXTURES_DIR / "llm_responses.json"
-_DIRECTION_CASES_YAML = _ENGINE_ROOT / "corpus" / "direction" / "role_direction_cases.yaml"
 
 
 class HarvestError(RuntimeError):
@@ -206,28 +200,20 @@ def _parse_requested_keys(harvest_file: Path, lines: Iterable[str]) -> frozenset
 
 
 _RECORDED_SCHEMA_NAMES = (
-    "Extraction",
     "_UniversalBindOutput",
     "QuantityOutput",
     "StatedWordsOutput",
-    "ExclusionRead",
 )
 
 
 def _schema_and_stage(
     schema_name: str,
-) -> tuple[
-    type[BaseModel], Literal["extract", "bind", "quantity", "stated_words", "exclusion_read"]
-]:
-    """Map `Extraction`, `_UniversalBindOutput`, `QuantityOutput`, `StatedWordsOutput` and
-    `ExclusionRead` to a schema and stage.
+) -> tuple[type[BaseModel], Literal["bind", "quantity", "stated_words"]]:
+    """Map `_UniversalBindOutput`, `QuantityOutput` and `StatedWordsOutput` to a schema and
+    stage.
 
     Unknown names raise `HarvestError`.
     """
-    if schema_name == "Extraction":
-        from dfo_apis.search.reading.model_reads.extract import Extraction
-
-        return Extraction, "extract"
     if schema_name == "_UniversalBindOutput":
         from dfo_apis.search.binding.bind import _UniversalBindOutput
 
@@ -240,10 +226,6 @@ def _schema_and_stage(
         from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 
         return StatedWordsOutput, "stated_words"
-    if schema_name == "ExclusionRead":
-        from dfo_apis.search.reading.matches.exclusion_admission import ExclusionRead
-
-        return ExclusionRead, "exclusion_read"
     raise HarvestError(
         f"no schema registered for schema_name={schema_name!r}; add it to "
         f"_schema_and_stage in {Path(__file__).name} before harvesting"
@@ -297,7 +279,7 @@ async def harvest(
     added_per_pass: list[int] = []
     newly_recorded: set[str] = set()
     for pass_num in range(1, max_passes + 1):
-        # The direction collector calls `asyncio.run`, which needs a thread with no running loop.
+        # The collector runs a subprocess, so it leaves the event loop free.
         obs = await asyncio.to_thread(collect_pass)
         misses = obs.misses
         new = {key: miss for key, miss in misses.items() if key not in bank}
@@ -344,57 +326,6 @@ def _run_pass_subprocess(
             f"{list(ok_returncodes)}); aborting harvest without writing anything"
         )
     return result
-
-
-def _direction_corpus_queries() -> list[str]:
-    """Return unique query strings in case-file order."""
-    cases = yaml.safe_load(_DIRECTION_CASES_YAML.read_text())
-    seen: dict[str, None] = {}
-    for case in cases:
-        seen.setdefault(case["query"], None)
-    return list(seen)
-
-
-def _direction_corpus_collect(*, harvest_path: Path) -> None:
-    """Run extraction over direction queries and append every requested key to the shared file.
-
-    Extraction reads no live graph, so this collector runs in-process, under the release the
-    suite serves (`tests.data_tools.release.support.build_session_release`), published to a
-    temporary directory and bound as a request binds its own. A fresh `FakeLLM` per query
-    reloads fixtures written earlier in the same pass. The key hashes the query and the
-    system prompt template, with its year left as `[[YEAR]]`, so the collector needs no
-    pinned date.
-    """
-    from dfo_apis.search.reading.model_reads.extract import extract as _extract
-    from dfo_data_tools.indexes.binding.release import bound_served_release
-    from dfo_data_tools.release.serving.service import ReleaseService
-    from tests.data_tools.release.support import build_session_release
-    from tests.fixtures import FakeLLM
-
-    old_env = os.environ.get(HARVEST_MISS_PATH_ENV)
-    os.environ[HARVEST_MISS_PATH_ENV] = str(harvest_path)
-    try:
-        with tempfile.TemporaryDirectory(prefix="harvest-release-") as root_dir:
-            root = Path(root_dir)
-            (root / "releases").mkdir()
-            uri = (root / "releases").as_uri()
-            build_session_release(uri)
-            local_dir = root / "local"
-            local_dir.mkdir()
-            service = ReleaseService(uri=uri, local_dir=local_dir)
-            try:
-                with bound_served_release(service):
-                    for query in _direction_corpus_queries():
-                        # FakeLLM logs the miss before raising.
-                        with contextlib.suppress(MissingFixtureError):
-                            asyncio.run(_extract(query, llm=FakeLLM()))
-            finally:
-                service.close()
-    finally:
-        if old_env is None:
-            os.environ.pop(HARVEST_MISS_PATH_ENV, None)
-        else:
-            os.environ[HARVEST_MISS_PATH_ENV] = old_env
 
 
 def _read_outcome_summary(outcome_path: Path) -> dict:
@@ -581,12 +512,11 @@ def _merge_worker_harvest_files(harvest_path: Path) -> None:
 def _live_collect_pass(
     *, harvest_path: Path, pytest_args: Sequence[str], workers: str = "auto"
 ) -> PassObservations:
-    """Run the pytest and direction-query collectors into a fresh harvest file.
+    """Run the pytest collector into a fresh harvest file.
 
     Pytest runs under `_collector_env` with the outcome plugin, on `workers` xdist processes unless
     a recording mode needs a serial run. Inherited collection overrides are stripped. The workers'
-    harvest files merge into `harvest_path`, and the summary is validated before the direction
-    collector or any LLM call.
+    harvest files merge into `harvest_path`, and the summary is validated before any LLM call.
 
     Return deduplicated misses and every requested key from the merged file.
     """
@@ -621,7 +551,6 @@ def _live_collect_pass(
         harvest_file=harvest_path,
         where="pytest collector",
     )
-    _direction_corpus_collect(harvest_path=harvest_path)
     lines = _read_harvest_lines(harvest_path)
     return PassObservations(
         misses=_parse_miss_lines(harvest_path, lines),

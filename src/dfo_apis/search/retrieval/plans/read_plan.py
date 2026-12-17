@@ -40,6 +40,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import date
 from typing import TYPE_CHECKING
 
 from dfo_apis.search.families.series.reading_coverage import (
@@ -50,7 +51,6 @@ from dfo_apis.search.models.spec.observations import ServedLatest
 from dfo_apis.search.models.terms.grammar import TimeWindow, in_window
 from dfo_apis.search.models.terms.scope_window import read_range as _read_range
 from dfo_apis.search.models.terms.scope_window import role_read_years
-from dfo_apis.search.reading.model_reads import extract as _extract
 from dfo_apis.search.reading.words.dates import read_window
 from dfo_apis.search.render.observations import PreviewMode, preview_mode
 from dfo_apis.search.retrieval.plans.elected_dataset import (
@@ -104,8 +104,9 @@ if TYPE_CHECKING:
 
 
 def current_year() -> int:
-    """Read through `dfo_apis.search.reading.model_reads.extract.date` so tests share its pinned clock."""
-    return _extract.date.today().year
+    """The clock's year, read through this module's `date` so tests and the eval bank pin
+    it (`search.eval.bank_cli.fixed_day`)."""
+    return date.today().year
 
 
 class NoYearsToRead(Exception):

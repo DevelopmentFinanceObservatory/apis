@@ -180,9 +180,8 @@ def states_direction(query: str, *, span: str) -> bool:
     words, past an article, or a role noun straight after one ("DAC donors", "G20
     creditors"). A place the query writes with neither ("Ghana debt service", "IDA
     concessional flows", "Norway's aid"), or does not write at all ("Norwegian aid" read as
-    Norway), takes its direction from the measure. As on the raw-text door, whose cue states
-    a direction whichever side it names (`raw_text._states_direction`), the word need not
-    name the place's own side: "from Kenya" states the debtor of a repayment."""
+    Norway), takes its direction from the measure. The word need not name the place's own
+    side: "from Kenya" states the debtor of a repayment."""
     return any(
         (before is not None and role_axis_for_text(before) is not None)
         or (after is not None and _noun_axis(after) is not None)
@@ -360,20 +359,16 @@ def every_member_breakdown_axis(phrase: str, *, query: str) -> RoleAxis | None:
 class DoorRole:
     """One occurrence of a door-supplied flow axis and its verbatim text span.
 
-    Raw-text spans fall back to entity text after translation. Parsed text is
-    preserved in its role query. A name can occur on both axes, so each
+    The span is preserved in the part's role query. A name can occur on both axes, so each
     occurrence has its entry. ``stated`` is whether the request's words give
-    the place its direction. A parsed part's role text always does. On raw text a direction
-    is stated when the extractor's cue (`ExtractedEntity.cue`) reaches beyond the place name (`raw_text._states_direction`). A possessive, "of" or a national adjective
-    reads the direction off the measure, so it states none. ``members`` is
+    the place its direction. A parsed part's role text always does. ``members`` is
     whether the occurrence asks for the members of the set the name names
-    (`ExtractedEntity.members`, `ParsedEntity.members`), on its end alone
-    (`asks_members`). ``party`` is the place's party when the door names one
-    (`ExtractedEntity.role`, `party_for_text`), which `contradicts` reads. ``preceding``
-    is the word straight before each occurrence of the place the raw-text door ties the
-    role to (`extracted.veto_words`), which `role_contradicted` reads in place of the role
-    query, so another measure's wording of the same place does not veto it. None reads
-    every occurrence in the role query, as the parsed door's part-local query does.
+    (`ParsedEntity.members`), on its end alone (`asks_members`). ``party`` is the place's
+    party when the door names one (`party_for_text`), which `contradicts` reads.
+    ``preceding`` is the word straight before each occurrence of the place the role is tied
+    to, which `role_contradicted` reads in place of the role query, so another measure's
+    wording of the same place does not veto it. None reads every occurrence in the role
+    query, as the parsed door's part-local query does.
     """
 
     axis: RoleAxis

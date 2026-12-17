@@ -76,7 +76,7 @@ __all__ = [
 
 
 class InterpretationEvent(BaseModel):
-    """Extraction outcome; fires once, right after the extract step succeeds.
+    """The query's reading; fires once, right after the extract step succeeds.
 
     It carries the request's door-time reading. Each part's completed frame follows after
     its recall (`FrameEvent`)."""
