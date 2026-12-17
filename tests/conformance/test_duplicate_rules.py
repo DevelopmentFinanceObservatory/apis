@@ -68,7 +68,7 @@ _RULES = (
         (
             "dfo_apis.datasets.admission.admission:bounded_materialise_slot",
             "dfo_apis.datasets.admission.background_admission:HeadroomSemaphore",
-            "dfo_apis.datasets.admission.door_executor:ClassSeats",
+            "dfo_apis.datasets.admission.class_executor:ClassSeats",
         ),
     ),
     Rule(

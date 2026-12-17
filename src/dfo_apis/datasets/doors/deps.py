@@ -38,7 +38,11 @@ from dfo_apis.datasets.admission.allowance import (
     SharedAllowanceLedger,
     allowance_limits,
 )
-from dfo_apis.datasets.admission.door_executor import ClassSeats, DoorExecutor, build_door_executor
+from dfo_apis.datasets.admission.class_executor import (
+    ClassExecutor,
+    ClassSeats,
+    build_class_executor,
+)
 from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore, RecipeStore
 from dfo_apis.datasets.frames.move_facts import coverage_key, facts_stamp
@@ -159,13 +163,13 @@ class Deps:
     materialise_ledger: ByteLedger
     # One head-advancing rebuild per subject at a time, shared by definition and refresh.
     rebuilds: RebuildFlights
-    read_executor: DoorExecutor
-    work_executor: DoorExecutor
+    read_executor: ClassExecutor
+    work_executor: ClassExecutor
     # Runs analysis trees (`dfo_apis.datasets.doors.computed.analysis`), apart from mints and reads.
-    analysis_executor: DoorExecutor
+    analysis_executor: ClassExecutor
     # Keys analysis runs and reads their stored answers (`dfo_apis.datasets.doors.computed.analysis`), apart
     # from the analysis executor, so a stored answer does not take any analysis thread.
-    analysis_key_executor: DoorExecutor
+    analysis_key_executor: ClassExecutor
     # What the pin door keeps a v2 version with while `DFO_V2_KEEPING` is on
     # (`dfo_apis.datasets.doors.stored.pin`). None when the setting was off at start-up, or the
     # store or artefact store is not live.
@@ -317,13 +321,13 @@ def index_source(given: CodeIndex | None) -> Callable[[], CodeIndex]:
     return get_index if given is None else lambda: given
 
 
-def build_executors(settings: DatasetsBuildSettings) -> tuple[DoorExecutor, DoorExecutor]:
+def build_executors(settings: DatasetsBuildSettings) -> tuple[ClassExecutor, ClassExecutor]:
     """The read and work executors, sized by `read_max_concurrency` and
     `work_max_concurrency`, the work executor seated by caller class
     (`DatasetsBuildSettings.work_outside_seats`, `work_background_seats`)."""
     return (
-        build_door_executor(settings.read_max_concurrency, "read"),
-        build_door_executor(
+        build_class_executor(settings.read_max_concurrency, "read"),
+        build_class_executor(
             settings.work_max_concurrency,
             "work",
             seats=ClassSeats(
@@ -351,14 +355,14 @@ def build_ledger(settings: DatasetsBuildSettings) -> ByteLedger:
     return ledger
 
 
-def build_analysis_executor(settings: DatasetsBuildSettings) -> DoorExecutor:
+def build_analysis_executor(settings: DatasetsBuildSettings) -> ClassExecutor:
     """The analysis executor, sized by `analysis_max_concurrency`."""
-    return build_door_executor(settings.analysis_max_concurrency, "analysis")
+    return build_class_executor(settings.analysis_max_concurrency, "analysis")
 
 
-def build_analysis_key_executor(settings: DatasetsBuildSettings) -> DoorExecutor:
+def build_analysis_key_executor(settings: DatasetsBuildSettings) -> ClassExecutor:
     """The analysis key executor, sized by `analysis_key_max_concurrency`."""
-    return build_door_executor(settings.analysis_key_max_concurrency, "analysis-key")
+    return build_class_executor(settings.analysis_key_max_concurrency, "analysis-key")
 
 
 @asynccontextmanager

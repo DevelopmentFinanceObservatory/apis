@@ -341,7 +341,7 @@ class DatasetsBuildSettings(Frame1DecodeSettings):
     # Work executor threads: mints, rebuilds, publishes, and frame refreshes. Kept apart from the
     # read executor, so a queue of materialisations cannot delay a poll or a download. A
     # same-sized semaphore refuses retryable 503 when full. Seats go by caller class
-    # (`door_executor.ClassSeats`): callers other than Studio have at most
+    # (`class_executor.ClassSeats`): callers other than Studio have at most
     # `work_outside_seats` of them, background mints at most `work_background_seats`, and Studio
     # may take any. Unset, outside callers get all but `_STUDIO_WORK_SEATS` of the threads
     # (4 of the default 6, at least 1) and background mints at most 2 of those. A seated job still needs a byte reservation to load a frame (`materialise_budget_bytes`).

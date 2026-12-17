@@ -461,7 +461,7 @@ def carry_logical_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(asyncio, "gather", gather)
 
 
-class _DoorExecutor(ThreadPoolExecutor):
+class _ClassExecutor(ThreadPoolExecutor):
     """The door loop's thread pool, which can wait until every job it was given has ended."""
 
     def __init__(self) -> None:
@@ -486,14 +486,14 @@ class _DoorExecutor(ThreadPoolExecutor):
         wait(jobs)
 
 
-_DOOR_LOOP: list[tuple[asyncio.AbstractEventLoop, _DoorExecutor]] = []
+_DOOR_LOOP: list[tuple[asyncio.AbstractEventLoop, _ClassExecutor]] = []
 
 
 @contextmanager
 def door_loop() -> Iterator[None]:
     """One event loop and thread pool for every first door of a module, as a server keeps
     one, so no answer pays to start and join its threads."""
-    loop, executor = asyncio.new_event_loop(), _DoorExecutor()
+    loop, executor = asyncio.new_event_loop(), _ClassExecutor()
     loop.set_default_executor(executor)
     loop.set_task_factory(lambda loop, coro, **kwargs: _ClockTask(coro, loop=loop, **kwargs))
     _DOOR_LOOP.append((loop, executor))

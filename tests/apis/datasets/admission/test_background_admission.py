@@ -21,7 +21,7 @@ import dfo_apis.datasets.render.reshape as render_module
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import RebuildFlights, bounded_materialise_slot
 from dfo_apis.datasets.admission.background_admission import BACKGROUND_HEADER, HeadroomSemaphore
-from dfo_apis.datasets.admission.door_executor import ClassSeats, build_door_executor
+from dfo_apis.datasets.admission.class_executor import ClassSeats, build_class_executor
 from dfo_apis.datasets.admission.ledger import CallerClass, admitting_as
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore, OperationBacklogFull
@@ -96,7 +96,7 @@ def test_the_work_executor_seats_a_background_job_only_within_its_background_sea
     """With one background seat of three threads and `held` background jobs seated, a
     background job runs only while its seat is free and is refused at once, never submitted,
     otherwise. A foreground job takes a seat either way."""
-    executor = build_door_executor(3, "background", seats=ClassSeats(outside=2, background=1))
+    executor = build_class_executor(3, "background", seats=ClassSeats(outside=2, background=1))
     seats = [executor.take_seat(CallerClass.background) for _ in range(held)]
     ran: list[bool] = []
 

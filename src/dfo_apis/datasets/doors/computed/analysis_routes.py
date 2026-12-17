@@ -284,7 +284,7 @@ RUN_QUEUE_PER_THREAD = 4
 
 # The longest a request waits for a settle place (`analysis_settle_max_concurrency`), as long
 # as it waits for a keying thread, and how often it looks for one, as an executor's admission
-# polls (`door_executor.DoorExecutor.run`).
+# polls (`class_executor.ClassExecutor.run`).
 SETTLE_WAIT_SECONDS = 5.0
 
 

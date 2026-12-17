@@ -1,5 +1,5 @@
 """Tests the byte ledger (`dfo_apis.datasets.admission.ledger`) and the work seats by caller class
-(`dfo_apis.datasets.admission.door_executor.ClassSeats`): the caps every grant keeps, arrival order, the
+(`dfo_apis.datasets.admission.class_executor.ClassSeats`): the caps every grant keeps, arrival order, the
 refused ask above a class cap, the slot refused inside a held reservation, and a default-sized
 service that keeps a Studio build free while outside mints fill their share.
 """
@@ -24,7 +24,7 @@ from dfo_apis.datasets.admission.admission import (
     RebuildFlights,
     bounded_materialise_slot,
 )
-from dfo_apis.datasets.admission.door_executor import ClassSeats
+from dfo_apis.datasets.admission.class_executor import ClassSeats
 from dfo_apis.datasets.admission.ledger import (
     LEDGER_RELEASED_TWICE,
     LEDGER_RETURN_FAILED,
