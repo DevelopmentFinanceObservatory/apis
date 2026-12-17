@@ -45,10 +45,13 @@ included, and until every worker thread the run started has ended, one cut at a 
 included (`executor.holding_threads`). The other is the open answer streams (`OpenStreams`),
 each holding its slot until its socket closes.
 
-Before any work the route takes its place in the instance, a work permit and, for a stream, a
-socket slot, so a `503 capacity_exhausted` charges nothing. It then admits the request
-(`admission.Admission.admit`) as its metered class: `answer` for a question or parts,
-`read-heavy` for a base. Admission takes the per-minute token before the body is parsed. A base adds one to the caller's daily `read-heavy`
+Before any work the route screens the caller (`admission.Admission.screen`): `401
+unauthenticated` for a caller principal that fails its check, and `429 rate_limited` for an
+empty per-minute bucket, neither taking a token. It then takes its place in the instance, a
+work permit and, for a stream, a socket slot, so a `503 capacity_exhausted` charges nothing.
+It then admits the request (`admission.Admission.admit`) as its metered class: `answer` for a
+question or parts, `read-heavy` for a base. Admission takes the per-minute token before the
+body is parsed. A base adds one to the caller's daily `read-heavy`
 count once its body passes the schema, so a malformed body is not counted. It then
 refuses `skip_cache` from a caller without the Datasets publish principal with `403
 forbidden`, and maps the body to the engine's request
@@ -56,9 +59,12 @@ forbidden`, and maps the body to the engine's request
 refuse). The parts an answer asks are counted in the caller's daily `answer` count by the
 answer's first reservation, in the same statement (`RequestSpend`). Parts no reservation
 counted, those of an answer that did not call a model and a question's parts past its first,
-are counted one at a time, each after its rows are written and before its `part` event
-leaves, under the hard deadline (`SpendLedger.count`), so an answer that fails is charged
-only the parts it sent. Every admitted response
+are counted under the hard deadline before they are delivered: on a stream each part after
+its rows are written and before its `part` event leaves, and in a buffered answer every part
+before `result`. Every count is a hold. Every exit of the answer, a failure, a cut or a
+success, settles the parts counted to those the caller received (`RequestSpend.settle_parts`),
+so an answer is charged exactly the parts it delivered, and a buffered answer that fails
+delivers none and is charged none. Every admitted response
 has the bucket's `X-RateLimit-*` headers; a capacity refusal takes no token and has none.
 """
 
@@ -173,13 +179,15 @@ async def answer_events(
     release: str,
     store: Callable[[], DatasetStore],
     checks: Callable[[], EditChecks],
+    streamed: bool,
     user_agent: str | None = None,
 ) -> AsyncGenerator[AnswerEvent]:
     """The answer to `body`, a route 4 body that passed the contract's `AnswerRequest`
     schema, mapped to `request` (`mapped_request`), as its events (module docstring). A
     `base` body reads its stored definition from the dataset store `store` returns. The
     definition rows go to `definitions`. Each edit the answer offers is checked by the checks
-    `checks` returns, route 5's.
+    `checks` returns, route 5's. `streamed` says whether the caller receives each `part` event
+    as it leaves, or only `result`, which decides when a part is delivered and so charged.
 
     Raises:
         ProblemError: the failure the buffered response answers with, and the stream's
@@ -194,74 +202,88 @@ async def answer_events(
     emit = functools.partial(emitted, named=named, definitions=definitions, deadline=budget.hard)
     yield await emit("accepted", {"release": release, "trace_id": get_trace_id()})
     spend = RequestSpend(ledger=ledger, caller=caller, parts=_asked_parts(body))
-    if isinstance(request, BaseRequest):
-        with spending(spend):
-            async with _within(budget):
-                projected = await base_answer(
+    # The parts the caller has received: each `part` event of a stream, and every part at
+    # once with a buffered `result`. Every exit settles the parts counted to these.
+    delivered = 0
+    try:
+        if isinstance(request, BaseRequest):
+            with spending(spend):
+                async with _within(budget):
+                    projected = await base_answer(
+                        request,
+                        deps=deps,
+                        store=store(),
+                        release=release,
+                        as_of=as_of,
+                        named=named,
+                        budget=budget,
+                        checks=checks(),
+                    )
+            early = None
+        else:
+            question = body["question"] if "question" in body else question_text(body["parts"])
+            context = projection_context(release=release, as_of=as_of, question=question)
+            read = _EarlyInterpretation(context, question=question)
+            run = asyncio.ensure_future(
+                _engine_answer(
                     request,
                     deps=deps,
-                    store=store(),
-                    release=release,
-                    as_of=as_of,
-                    named=named,
+                    checks=checks,
+                    spend=spend,
                     budget=budget,
-                    checks=checks(),
+                    context=context,
+                    user_agent=user_agent,
+                    named=named,
+                    on_interpretation=read.read,
                 )
-        early = None
-    else:
-        question = body["question"] if "question" in body else question_text(body["parts"])
-        context = projection_context(release=release, as_of=as_of, question=question)
-        read = _EarlyInterpretation(context, question=question)
-        run = asyncio.ensure_future(
-            _engine_answer(
-                request,
-                deps=deps,
-                checks=checks,
-                spend=spend,
-                budget=budget,
-                context=context,
-                user_agent=user_agent,
-                named=named,
-                on_interpretation=read.read,
             )
-        )
-        try:
-            await asyncio.wait({run, read.interpretation}, return_when=asyncio.FIRST_COMPLETED)
-            early = read.interpretation.result() if read.interpretation.done() else None
-            if early is not None:
-                yield await emit("interpretation", early)
-            projected = await run
-        finally:
-            if not run.done():
-                run.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await run
-        if "question" in body and len(projected.answer["parts"]) > 1:
-            spend.add_parts(len(projected.answer["parts"]) - 1)
-    answer = projected.answer
-    # The quarantine read's statement runs under the deadline too (`quarantined_named`).
-    with request_deadline(budget.hard):
-        await _by_deadline(withhold_quarantined(answer, store=definitions), budget.hard)
-    if early is None:
-        interpretation: dict[str, Any] = {
-            "parts": _interpretation_parts(
-                [part.get("question") for part in answer["parts"]], answer["question"]
+            try:
+                await asyncio.wait({run, read.interpretation}, return_when=asyncio.FIRST_COMPLETED)
+                early = read.interpretation.result() if read.interpretation.done() else None
+                if early is not None:
+                    yield await emit("interpretation", early)
+                projected = await run
+            finally:
+                if not run.done():
+                    run.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await run
+        answer = projected.answer
+        parts = answer["parts"]
+        # The quarantine read's statement and borrow run under the deadline too
+        # (`quarantined_named`).
+        with request_deadline(budget.hard):
+            await _by_deadline(withhold_quarantined(answer, store=definitions), budget.hard)
+        if early is None:
+            interpretation: dict[str, Any] = {
+                "parts": _interpretation_parts(
+                    [part.get("question") for part in parts], answer["question"]
+                )
+            }
+            if "route" in answer:
+                interpretation["route"] = answer["route"]
+            yield await emit("interpretation", interpretation)
+        # A question's or parts body's stream counts each part before it leaves, and its
+        # buffered answer counts them all before `result`, after its last fallible step. A
+        # `base` is a `read-heavy` read, counted at admission.
+        metered = not isinstance(request, BaseRequest)
+        for position, part in enumerate(parts):
+            await stored_rows(
+                "part", part, named=named, definitions=definitions, deadline=budget.hard
             )
-        }
-        if "route" in answer:
-            interpretation["route"] = answer["route"]
-        yield await emit("interpretation", interpretation)
-    # The first parts are those a reservation counted; each later one is counted as it is
-    # sent, after its rows are written and before it leaves, so a failure charges only the
-    # parts already sent.
-    reserved = len(answer["parts"]) - spend.pending_parts
-    for position, part in enumerate(answer["parts"]):
-        await stored_rows("part", part, named=named, definitions=definitions, deadline=budget.hard)
-        if position >= reserved:
-            await _by_deadline(spend.count_pending(deadline=budget.hard, parts=1), budget.hard)
-        yield await emit("part", part)
-    await _by_deadline(spend.count_pending(deadline=budget.hard), budget.hard)
-    yield await emit("result", answer)
+            if streamed and metered:
+                await _by_deadline(spend.count_to(position + 1, deadline=budget.hard), budget.hard)
+            event = await emit("part", part)
+            if streamed:
+                delivered = position + 1
+            yield event
+        if metered:
+            await _by_deadline(spend.count_to(len(parts), deadline=budget.hard), budget.hard)
+        event = await emit("result", answer)
+        delivered = len(parts)
+        yield event
+    finally:
+        await spend.settle_parts(delivered)
 
 
 def _asked_parts(body: Mapping[str, Any]) -> int:
@@ -841,6 +863,8 @@ def answer_router(
         ledger: SpendLedger,
         definitions: DatasetStore,
         user_agent: str | None,
+        *,
+        streamed: bool,
     ) -> AsyncGenerator[AnswerEvent]:
         async with bound_search_deps(cell) as deps:
             release = services.release_id()
@@ -856,6 +880,7 @@ def answer_router(
                 release=release,
                 store=store,
                 checks=checks,
+                streamed=streamed,
                 user_agent=user_agent,
             )
             async with aclosing(events):
@@ -871,8 +896,12 @@ def answer_router(
     ) -> Response:
         metered = READ_HEAVY_CLASS if isinstance(body, Mapping) and "base" in body else ANSWER_CLASS
         streamed = _accepts_sse(request)
-        # Capacity first, so a refusal at capacity charges nothing: no per-minute token and
-        # no daily count.
+        # A caller that fails its check, or whose bucket is empty, is refused first, and
+        # capacity next, before the token is taken, so a refusal at capacity charges nothing.
+        try:
+            caller = services.admission.screen(request, metered)
+        except ProblemError as refused:
+            return _problem(refused, _headers({}))
         slot: _Slot | None = None
         if streamed:
             if not services.streams.try_open():
@@ -889,10 +918,11 @@ def answer_router(
                     _headers({}),
                 )
             try:
-                admitted = await services.admission.admit(request, metered, count_daily=False)
+                admitted = await services.admission.admit(
+                    request, metered, count_daily=False, caller=caller
+                )
             except ProblemError as refused:
                 return _problem(refused, _headers({}))
-            caller = admitted.caller
             headers = _headers(admitted.window.headers())
             try:
                 checked = _check_schema(body)
@@ -909,7 +939,9 @@ def answer_router(
             except ProblemError as refused:
                 return _problem(refused, headers)
             user_agent = request.headers.get("user-agent")
-            events = bound_events(checked, mapped, caller, ledger, definitions, user_agent)
+            events = bound_events(
+                checked, mapped, caller, ledger, definitions, user_agent, streamed=streamed
+            )
             run = _Run(events, permit)
             if not streamed:
                 return await _buffered(run, headers)

@@ -75,14 +75,20 @@ class Definitions:
 class Ledger:
     """A `SpendLedger` double that grants every reservation in full, or refuses with
     `refusal`. It records the parts each reservation counts in `reserved_parts`, the answer
-    counts made without one in `counted`, and the other daily counts by class in `daily`."""
+    counts made without one in `counted`, the parts taken back in `released`, and the other
+    daily counts by class in `daily`. `charged` is the answer count that remains."""
 
     def __init__(self, refusal: Exception | None = None) -> None:
         self.refusal = refusal
         self.reserved = 0
         self.reserved_parts: list[int] = []
         self.counted: list[int] = []
+        self.released: list[int] = []
         self.daily: dict[str, int] = {}
+
+    @property
+    def charged(self) -> int:
+        return sum(self.reserved_parts) + sum(self.counted) - sum(self.released)
 
     def reserve(
         self, caller: V2Caller, max_cost_micros: int, *, parts: int = 0, **_: object
@@ -106,3 +112,10 @@ class Ledger:
             self.counted.append(amount)
         else:
             self.daily[metered_class] = self.daily.get(metered_class, 0) + amount
+
+    def count_parts(self, caller: V2Caller, parts: int, **_: object) -> date:
+        self.counted.append(parts)
+        return date(2026, 12, 14)
+
+    def release_parts(self, caller: V2Caller, parts: int, *, day: date) -> None:
+        self.released.append(parts)

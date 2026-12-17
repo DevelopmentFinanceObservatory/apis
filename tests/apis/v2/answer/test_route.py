@@ -465,8 +465,8 @@ def test_a_second_parts_row_failure_is_an_error_with_no_id_of_that_part_sent():
         assert set(rows.rows) == first
     events = streamed.events()
     assert [kind for kind, _ in events] == ["accepted", "interpretation", "part", "error"]
-    # The answer made no model call, so each part is counted as it is sent: the one sent.
-    assert streamed_ledger.counted == buffered_ledger.counted == [1]
+    # The stream delivered one part and is charged it; the buffered caller received none.
+    assert (streamed_ledger.charged, buffered_ledger.charged) == (1, 0)
     error = events[-1][1]
     assert (error["code"], error["status"], error["action"]) == (
         "upstream_unavailable",
@@ -478,6 +478,70 @@ def test_a_second_parts_row_failure_is_an_error_with_no_id_of_that_part_sent():
     assert buffered.status == 503
     assert buffered.json()["code"] == "upstream_unavailable"
     assert buffered.headers["retry-after"] == str(error["retry_after"])
+
+
+@contextmanager
+def _reserving(response: ResolveResponse) -> Iterator[None]:
+    """`route.resolve_async` answering `response` after one model call's reservation, which
+    counts the parts the body asks."""
+
+    async def fake(request: ResolveRequest, **_: object) -> ResolveResponse:
+        scope = active_scope()
+        assert scope is not None
+        await scope.reserve(model="gemini-3.5-flash-lite", input_tokens=1, capped=True)
+        return response
+
+    with patch.object(route, "resolve_async", fake):
+        yield
+
+
+@pytest.mark.parametrize(
+    ("ending", "charged"),
+    [
+        ("answered", ("all", "all")),
+        ("second-part-fault", (1, 0)),
+        ("first-part-fault", (0, 0)),
+        ("cut", (0, 0)),
+    ],
+)
+def test_an_answer_that_called_a_model_is_charged_the_parts_it_delivered(
+    monkeypatch, ending, charged
+):
+    """The first reservation counts the asked part and the stream or the `result` counts the
+    rest; every exit settles the count to the parts the caller received: each `part` event
+    of a stream, and every part or none of a buffered answer."""
+    response, _, _ = _two_parts_apart()
+    gate = threading.Event()
+    if ending == "cut":
+        short_budget(monkeypatch, soft=0.2, hard=0.5)
+    ledgers = {"stream": Ledger(), "buffered": Ledger()}
+
+    def definitions() -> Definitions:
+        if ending == "cut":
+            return Definitions(read_gate=gate)
+        return Definitions(fail_on={"second-part-fault": 1, "first-part-fault": 0}.get(ending))
+
+    async def run() -> dict[str, Reply]:
+        stream = await call(
+            _app(_services(definitions(), ledgers["stream"])), {"question": "q"}, sse=True
+        )
+        buffered = await call(
+            _app(_services(definitions(), ledgers["buffered"])), {"question": "q"}
+        )
+        gate.set()
+        await _drained()
+        return {"stream": stream, "buffered": buffered}
+
+    with _reserving(response):
+        replies = asyncio.run(run())
+    from dfo_apis.v2.answer.projection import project_named
+    from tests.apis.v2.answer.conftest import CONTEXT
+
+    parts = len(project_named(response, context=CONTEXT).answer["parts"])
+    expected = tuple(parts if c == "all" else c for c in charged)
+    assert (ledgers["stream"].reserved_parts, ledgers["buffered"].reserved_parts) == ([1], [1])
+    assert (ledgers["stream"].charged, ledgers["buffered"].charged) == expected
+    assert (replies["buffered"].status == 200) is (ending == "answered")
 
 
 def test_a_failed_row_write_on_a_candidate_id_is_an_error_on_both_transports():
@@ -816,7 +880,7 @@ def test_a_parts_body_with_no_model_call_counts_its_parts_when_emitted():
     with _recorded({"main": response}):
         reply = asyncio.run(call(_app(_services(Definitions(), ledger)), body))
     assert reply.status == 200
-    assert ledger.counted == [1, 1]
+    assert ledger.counted == [2]
     assert reply.json()["question"] == "aid to Kenya; aid to Ghana"
 
 
@@ -825,7 +889,7 @@ def test_a_question_with_no_model_call_counts_every_part_of_its_answer_once():
     with _recorded({"main": _PANEL["weo-044"]}):
         asyncio.run(call(_app(_services(Definitions(), ledger)), {"question": "q"}))
     assert ledger.reserved_parts == []
-    assert ledger.counted == [1, 1, 1]
+    assert ledger.counted == [3]
 
 
 def test_the_minute_bucket_refuses_rate_limited_with_its_headers():
@@ -844,6 +908,32 @@ def test_the_minute_bucket_refuses_rate_limited_with_its_headers():
     assert last.json()["code"] == "rate_limited"
     assert last.headers["x-ratelimit-remaining"] == "0"
     assert int(last.headers["retry-after"]) >= 1
+
+
+@pytest.mark.parametrize("sse", [False, True])
+def test_an_invalid_principal_and_an_empty_bucket_are_refused_before_capacity(sse):
+    """At capacity a caller still learns it is unauthenticated (401) or over its per-minute
+    allowance (429, with its headers); capacity is checked before the token is taken."""
+    ledger = Ledger()
+    services = _services(Definitions(), ledger)
+
+    async def run() -> tuple[Reply, Reply]:
+        app = _app(services)
+        for _ in range(20):
+            assert (await call(app, {"question": "q"})).status == 200
+        await _drained()
+        services.answers.instance_limit = services.streams.instance_limit = 0
+        invalid = await call(
+            app, {"question": "q"}, sse=sse, headers={"x-dfo-caller-principal": "wrong"}
+        )
+        over = await call(app, {"question": "q"}, sse=sse)
+        return invalid, over
+
+    with _recorded({"main": _PANEL["crs-001"]}):
+        invalid, over = asyncio.run(run())
+    assert (invalid.status, invalid.json()["code"]) == (401, "unauthenticated")
+    assert (over.status, over.json()["code"]) == (429, "rate_limited")
+    assert over.headers["x-ratelimit-remaining"] == "0"
 
 
 def test_a_full_instance_refuses_a_stream_with_capacity_exhausted():
@@ -1126,6 +1216,39 @@ def test_each_definition_row_write_runs_under_the_time_the_deadline_leaves(monke
     assert definitions.calls
     assert len(definitions.timeouts) == len(definitions.calls)
     assert all(0 < timeout <= 10_000 for timeout in definitions.timeouts)
+
+
+def test_an_answer_waiting_on_an_exhausted_pool_gives_its_permit_back_at_the_cut(monkeypatch):
+    """With the pool's one connection borrowed elsewhere, the quarantine read's borrow waits
+    no longer than the hard deadline, well inside the store's 30 s borrow timeout, so the
+    answer's worker thread ends and its permit is given back at the cut. The loop's default
+    executor is the platform's, as the app's lifespan installs it."""
+    from dfo_apis.stores.database.pool import ConnectionPool
+    from dfo_apis.stores.database.store import LiveDatasetStore
+    from dfo_data_tools.platform.runtime.executor import SaturationTrackingExecutor
+    from tests.apis.stores.database.conftest import RecordingConnection
+
+    short_budget(monkeypatch, soft=0.2, hard=0.5)
+    pool = ConnectionPool(connect=RecordingConnection, size=1)
+    store = LiveDatasetStore(connections=pool, borrow_timeout=30.0)
+    services = _services(store, Ledger())  # type: ignore[arg-type]
+
+    async def run() -> tuple[Reply, float]:
+        asyncio.get_running_loop().set_default_executor(
+            SaturationTrackingExecutor(max_workers=4, thread_name_prefix="answer-test")
+        )
+        reply = await call(_app(services), {"question": "q"})
+        await _drained()
+        started = time.monotonic()
+        async with asyncio.timeout(5):
+            while services.answers.active:
+                await asyncio.sleep(0.01)
+        return reply, time.monotonic() - started
+
+    with pool.borrow(), _recorded({"main": _PANEL["crs-001"]}):
+        reply, held_past_reply = asyncio.run(run())
+    assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
+    assert held_past_reply < 0.5
 
 
 def test_a_quarantine_read_past_the_hard_deadline_ends_the_answer_there(monkeypatch):
