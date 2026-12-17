@@ -411,12 +411,17 @@ def _sample(
     store: DatasetStore,
     *,
     limit: int,
+    pages_only: bool,
     created_after: datetime | None,
     created_before: datetime | None,
 ) -> Response:
     with store.transaction() as tx:
         sampled = sample_components(
-            tx, limit=limit, created_after=created_after, created_before=created_before
+            tx,
+            limit=limit,
+            pages_only=pages_only,
+            created_after=created_after,
+            created_before=created_before,
         )
     return json_response(
         {"items": [{**row, "created_at": wire_time(row["created_at"])} for row in sampled]}
@@ -441,6 +446,7 @@ def component_sample_router(
     @router.get(SAMPLE_PATH, include_in_schema=False)
     async def get_component_sample(
         limit: Annotated[int, Query(ge=1, le=500)] = 100,
+        pages_only: bool = False,
         created_after: AwareDatetime | None = None,
         created_before: AwareDatetime | None = None,
     ) -> Response:
@@ -456,6 +462,7 @@ def component_sample_router(
             _sample,
             store=presentation(),
             limit=limit,
+            pages_only=pages_only,
             created_after=created_after,
             created_before=created_before,
         )

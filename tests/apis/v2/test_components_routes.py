@@ -245,7 +245,7 @@ def test_component_sample_requires_the_verify_grant_and_excludes_private_data():
     class SampleStore(Store):
         def fetch_all(self, sql, args=()):
             assert "ORDER BY random()" in sql and "c.published AND c.withdrawn_at IS NULL" in sql
-            assert args == (None, None, None, None, 2)
+            assert args == (False, None, None, None, None, 2)
             return [
                 {"id": PAGE, "kind": "page", "mode": "fixed", "created_at": NOW, "items": [NOTE]}
             ]

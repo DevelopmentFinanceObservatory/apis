@@ -149,26 +149,54 @@ def list_components(
 
 
 def sample_components(
-    tx: Transaction, *, limit: int, created_after: datetime | None, created_before: datetime | None
+    tx: Transaction,
+    *,
+    limit: int,
+    created_after: datetime | None,
+    created_before: datetime | None,
+    pages_only: bool = False,
 ) -> list[dict[str, Any]]:
     """Draw a bounded random sample of published current components."""
-    return [
-        dict(row)
-        for row in tx.fetch_all(
-            """
-            SELECT c.id, c.kind, c.created_at,
-                   CASE WHEN c.source_dataset IS NOT NULL AND c.source_version IS NULL
-                        THEN 'live' ELSE 'fixed' END AS mode,
-                   ARRAY(SELECT item_id FROM presentation.v2_page_item
-                         WHERE page_id = c.id AND page_revision = c.current_revision
-                         ORDER BY position) AS items
+    rows = tx.fetch_all(
+        """
+        WITH sample AS MATERIALIZED (
+            SELECT id, kind, created_at, current_revision, source_dataset, source_version
             FROM presentation.v2_component AS c
             WHERE c.published AND c.withdrawn_at IS NULL
+              AND (NOT %s OR c.kind = 'page')
               AND (%s::timestamptz IS NULL OR c.created_at >= %s)
               AND (%s::timestamptz IS NULL OR c.created_at < %s)
             ORDER BY random()
             LIMIT %s
-            """,
-            (created_after, created_after, created_before, created_before, limit),
         )
-    ]
+        SELECT c.id, c.kind, c.created_at,
+               CASE WHEN (c.source_dataset IS NOT NULL AND c.source_version IS NULL)
+                          OR members.live THEN 'live' ELSE 'fixed' END AS mode,
+               COALESCE(members.items, '{}') AS items,
+               members.frames
+        FROM sample c
+        CROSS JOIN LATERAL (
+            SELECT array_agg(i.item_id ORDER BY i.position) AS items,
+                   bool_or(i.item_revision IS NULL AND m.source_dataset IS NOT NULL
+                           AND m.source_version IS NULL) AS live,
+                   jsonb_agg(jsonb_build_object(
+                       'id', i.item_id, 'revision', r.revision,
+                       'spec_id', COALESCE(i.frame_spec_id, r.editing_state->>'legacy_frame_spec_id'),
+                       'content_version', COALESCE(i.frame_content_version,
+                           r.editing_state->>'legacy_frame_content_version')
+                   ) ORDER BY i.position) FILTER (
+                       WHERE m.published AND m.withdrawn_at IS NULL
+                         AND COALESCE((r.editing_state->>'published')::boolean, true)
+                         AND r.editing_state ? 'legacy_frame_spec_id'
+                   ) AS frames
+            FROM presentation.v2_page_item i
+            JOIN presentation.v2_component m ON m.id = i.item_id
+            JOIN presentation.v2_component_revision r ON r.component_id = m.id
+                AND r.revision = COALESCE(i.item_revision, m.current_revision)
+            WHERE i.page_id = c.id AND i.page_revision = c.current_revision
+        ) members
+        """,
+        (pages_only, created_after, created_after, created_before, created_before, limit),
+    )
+    # Only the replay probe needs the legacy ids for recomputing derived frames.
+    return [{k: v for k, v in row.items() if k != "frames" or (pages_only and v)} for row in rows]

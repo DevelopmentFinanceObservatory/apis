@@ -9,6 +9,7 @@ import pytest
 from dfo_apis.presentation.components import mapping
 from dfo_apis.presentation.components.write import Edit, write_component
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard
+from dfo_apis.presentation.store.v2_component_reads import sample_components
 from dfo_apis.presentation.store.v2_components import Owner
 from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
@@ -284,3 +285,40 @@ def test_unmapped_legacy_frames_and_search_shares_keep_the_legacy_reader(
     assert mapping.mapped_component_id(presentation, _CARD) is None
     assert mapping.mapped_component_id(presentation, "oldOneAb") is None
     assert mapping.mapped_component_id(presentation, "searchAb") is None
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_replay_sample_preserves_saved_frames_and_excludes_private_items(
+    presentation, store, copies
+):
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "oldOneAb")
+    _share(presentation, "oldTwoAb", mode="live")
+    assert _map(presentation, store, copies).deferred == 0
+    _card_revision(presentation, 2, _OTHER)
+    assert _map(presentation, store, copies).deferred == 0
+    card = mapping.mapped_component_id(presentation, _CARD)
+    with presentation.transaction() as tx:
+
+        def pages():
+            return {
+                row["mode"]: row
+                for row in sample_components(
+                    tx, limit=20, created_after=None, created_before=None, pages_only=True
+                )
+            }
+
+        rows = pages()
+        assert rows.keys() == {"live", "fixed"}
+        assert rows["fixed"]["items"] == [card]
+        assert rows["fixed"]["frames"] == [
+            {"id": card, "revision": 1, "spec_id": _DATASET, "content_version": _DERIVED}
+        ]
+        assert all(
+            "frames" not in row
+            for row in sample_components(tx, limit=20, created_after=None, created_before=None)
+        )
+        tx.execute("UPDATE presentation.v2_component SET published=false WHERE id=%s", (card,))
+        assert "frames" not in pages()["fixed"]
