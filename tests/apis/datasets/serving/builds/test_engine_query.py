@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -18,6 +19,7 @@ from dfo_apis.datasets.serving.builds.engine_query import (
     legacy_build_definition,
     scope_to_family,
 )
+from dfo_apis.stores.specs import definition_plan as definition_plan_module
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import prepare_definition, project_v1
@@ -191,6 +193,23 @@ def test_a_graph_read_member_reads_only_facets_of_the_stated_family():
     assert scoped.candidate_filter(_facet("provenance/testFlow"))
     assert not scoped.candidate_filter(_facet("OECD_DAC2A"))
     assert not scoped.candidate_filter(_facet(None))
+
+
+def test_a_graph_read_admits_the_member_provenances_the_bound_release_lists():
+    """A member provenance the bound release's code index lists under a family dataset, which
+    the taxonomy's `Family.members` predates, is read by the build as by the describe's
+    catalogue scope (`resubmit_request.plan_scoped_reads`)."""
+    index = SimpleNamespace(
+        provenances_of=lambda dataset: {"provenance/testFlow": ("member/testFlowLater",)}.get(
+            dataset, (dataset,)
+        )
+    )
+    with patch.object(definition_plan_module, "get_index", return_value=index):
+        (scoped,) = scope_to_family(_stored(_FAMILY), [_request(None)])
+    assert scoped.candidate_filter is not None
+    assert scoped.candidate_filter(_facet("member/testFlowLater"))
+    assert scoped.candidate_filter(_facet("provenance/testFlow"))
+    assert not scoped.candidate_filter(_facet("OECD_DAC2A"))
 
 
 def test_a_graph_read_family_keeps_the_filter_a_member_already_has():

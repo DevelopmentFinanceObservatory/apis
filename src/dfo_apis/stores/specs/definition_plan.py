@@ -6,11 +6,14 @@ lists (`search.engine.region.resubmit`), and the describe's stored-id mint check
 `read_plan`, so a facet one of them admits is one every other admits:
 
 - `query`, the member query the legacy engine reads (`runtime.legacy_member_document`),
-- `datasets`, the provenances the definition's family admits, namely the family's `datasets`, and
+- `datasets`, the datasets the definition's family admits, namely the family's `datasets`, and
   where the definition pins a declared composite the family lists in `composite_sources`,
   the dataset of each of the composite's component recipes (`DECLARED_COMPOSITES`), since a
   composite reads its components' tables, which may lie outside the family's datasets
-  (the CRS-inclusive composite reads ONE's imputed multilateral table beside the CRS), and
+  (the CRS-inclusive composite reads ONE's imputed multilateral table beside the CRS),
+- `provenances`, the facet provenances those datasets admit: each dataset and every member
+  provenance the bound release's code index lists for it (`CodeIndex.provenances_of`), the one
+  set the describe's catalogue scope and every facet filter read, and
 - `party_totals_left_out`, whether a read leaves the group totals of the open party roles out
   (`dfo_apis.datasets.frames.party_totals`).
 
@@ -29,6 +32,7 @@ from dfo_spec_kit import identity
 from dfo_apis.stores.specs.runtime import enabled_rules, legacy_member_document
 from dfo_apis.stores.specs.v2 import Family, provenance_refs
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 
 __all__ = ["DefinitionPlan", "definition_plan"]
 
@@ -38,12 +42,14 @@ class DefinitionPlan:
     """What a read of one stored definition reads. `family` is the working taxonomy's family
     the definition states, `None` for one stating none. `composite_datasets` are the datasets
     of the components of the declared composite the definition pins, where its family lists
-    that composite."""
+    that composite. `provenances` are the facet provenances the plan admits, `None` when it
+    limits no facet."""
 
     query: Mapping[str, Any]
     family: Family | None
     composite_datasets: frozenset[str]
     party_totals_left_out: bool
+    provenances: frozenset[str] | None = None
 
     @property
     def datasets(self) -> frozenset[str] | None:
@@ -54,9 +60,9 @@ class DefinitionPlan:
 
     @property
     def scopes_facets(self) -> bool:
-        """Whether a graph read's facets are limited to `datasets`: a family with no datasets
-        admits graph reads alone, so it limits none."""
-        return self.family is not None and bool(self.family.datasets)
+        """Whether a graph read's facets are limited to `provenances`: a family with no
+        datasets admits graph reads alone, so it limits none."""
+        return self.provenances is not None
 
     def admits_dataset(self, provenance: str) -> bool:
         """Whether the plan admits a member the code index elected from `provenance`."""
@@ -64,15 +70,9 @@ class DefinitionPlan:
         return datasets is None or provenance in datasets
 
     def admits_facet(self, provenance: str | None) -> bool:
-        """Whether the plan admits a graph facet of `provenance`: one of `datasets` or a member
-        provenance of one (`Family.members`). A facet with no provenance is admitted only by a
-        plan that limits no facet."""
-        if not self.scopes_facets:
-            return True
-        if provenance is None:
-            return False
-        assert self.family is not None
-        return self.admits_dataset(self.family.members.get(provenance, provenance))
+        """Whether the plan admits a graph facet of `provenance`, one of `provenances`. A facet
+        with no provenance is admitted only by a plan that limits no facet."""
+        return self.provenances is None or provenance in self.provenances
 
 
 def definition_plan(document: Mapping[str, Any]) -> DefinitionPlan:
@@ -88,11 +88,20 @@ def definition_plan(document: Mapping[str, Any]) -> DefinitionPlan:
             query=document, family=None, composite_datasets=frozenset(), party_totals_left_out=False
         )
     family = _stated_family(document)
+    composite_datasets = _composite_datasets(document, family)
+    provenances = None
+    if family is not None and family.datasets:
+        datasets = family.datasets | composite_datasets
+        index = get_index()
+        provenances = datasets | {
+            member for dataset in datasets for member in index.provenances_of(dataset)
+        }
     return DefinitionPlan(
         query=legacy_member_document(document),
         family=family,
-        composite_datasets=_composite_datasets(document, family),
+        composite_datasets=composite_datasets,
         party_totals_left_out=document.get("party_totals") == "left_out",
+        provenances=provenances,
     )
 
 

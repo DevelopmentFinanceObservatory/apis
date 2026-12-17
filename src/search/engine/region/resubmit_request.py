@@ -275,15 +275,11 @@ def payload_definition_plan(inp: ResubmitIdentityPayload) -> DefinitionPlan | No
 
 def plan_scoped_reads(plan: DefinitionPlan | None) -> AbstractContextManager[object]:
     """Bind the request's catalogue narrowed to the provenances `plan` admits
-    (`DefinitionPlan.admits_facet`): each dataset it admits, with every member provenance the
-    code index and the family give it, so a describe of a version 2 definition reads only the
-    facets a build of it reads (`dfo_apis.datasets.serving.builds.engine_query.scope_to_family`).
-    Binds nothing for a plan that limits no facet."""
-    if plan is None or not plan.scopes_facets or plan.datasets is None or plan.family is None:
-        return scoped_reads(None)
-    datasets = plan.datasets
-    members = {member for member, dataset in plan.family.members.items() if dataset in datasets}
-    return scoped_reads(read_provenances(datasets, code_index=get_index()) | datasets | members)
+    (`DefinitionPlan.provenances`, the set `DefinitionPlan.admits_facet` reads), so a describe of
+    a version 2 definition and the options it lists read only the facets a build of it reads
+    (`dfo_apis.datasets.serving.builds.engine_query.scope_to_family`). Binds nothing for a plan
+    that limits no facet."""
+    return scoped_reads(None if plan is None else plan.provenances)
 
 
 def identity_unit_held_reads(
