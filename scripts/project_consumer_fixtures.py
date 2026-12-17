@@ -1193,6 +1193,10 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
     unit conversion (`_conversion_equal`). A page missing for a menu, or a problem in place
     of one, is `different`. A part route 4 answered with no dataset is not judged here.
 
+    A `200` page is complete evidence only when route 7 marked it `partial: false`: a menu
+    or conversion judged on a page that is partial, or that states no `partial`, is
+    `not_evidenced` unless another list read on complete pages is `different`.
+
     With no pages (`route_7` None, as for a projected fixture, which calls no route 7)
     every list is `not_evidenced`."""
     if pair.route_7 is None:
@@ -1204,6 +1208,7 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
     }
     called = {call.part for call in route_7_calls(pair.v1, pair.v2)}
     outcomes: set[str] = set()
+    partial: list[bool] = []
     for index, raw in enumerate(pair.v1.get("parts") or []):
         if index not in called:
             continue
@@ -1211,13 +1216,20 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
 
         def items(role: str | None, currency: str | None = None, part: int = index) -> Any:
             page = pages.get((part, role, currency))
-            return None if page is None or page.get("status") != 200 else page.get("items")
+            if page is None or page.get("status") != 200:
+                return None
+            partial.append(page.get("partial") is not False)
+            return page.get("items")
 
         for kind in ("facet", "slot", "entity"):
             if kind not in lists:
                 continue
             for menu in resolved.get(_MENUS[kind]) or []:
+                partial.clear()
                 page = items(_menu_role(kind, menu))
+                if any(partial):
+                    outcomes.add("not_evidenced")
+                    continue
                 stated = [
                     _stated_item(o, with_counts=kind == "slot")
                     for o in menu.get("options") or []
@@ -1228,10 +1240,12 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
                     served = served[: len(stated)]
                 outcomes.add("equal" if served == stated else "different")
         if "conversion" in lists and (conversion := resolved.get("unit_conversion")):
-            outcomes.add("equal" if _conversion_equal(conversion, items) else "different")
+            partial.clear()
+            equal = _conversion_equal(conversion, items)
+            outcomes.add("not_evidenced" if any(partial) else "equal" if equal else "different")
     if "different" in outcomes:
         return "different"
-    return "equal" if outcomes else "not_evidenced"
+    return "equal" if outcomes == {"equal"} else "not_evidenced"
 
 
 def _menu_role(kind: str, menu: Mapping[str, Any]) -> str | None:

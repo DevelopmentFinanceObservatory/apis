@@ -232,16 +232,19 @@ class Bank:
                 raise
             return self.remember(key, value)
 
-    def save(self) -> None:
+    def save(self, to: Path | None = None) -> None:
+        """Write every read to `to`, by default the file the bank opened. A recording writes a
+        file that does not exist yet; a top-up replaces `to` whole."""
         self.check()
+        target = self.path if to is None else to
         payload = gzip.compress(canonical(self._reads).encode(), mtime=0)
         if not self.top_up:
-            with self.path.open("xb") as stream:
+            with target.open("xb") as stream:
                 stream.write(payload)
             return
-        tmp = self.path.with_suffix(".tmp")
+        tmp = target.with_suffix(".tmp")
         tmp.write_bytes(payload)
-        tmp.replace(self.path)
+        tmp.replace(target)
 
     def upstream(
         self, request: httpx.Request, fetch: Callable[[], httpx.Response]
