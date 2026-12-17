@@ -1,7 +1,7 @@
 """Find a run of whole words in a text, compared casefolded.
 
-A word is a token of the code index's tokenizer (`code_index.tokens.word_tokens`), so
-"AIDS" holds no "IDS" and "DAC2a" no "DAC".
+A word is a token from the code index's tokeniser (`code_index.tokens.word_tokens`), so
+"AIDS" does not contain "IDS" and "DAC2a" does not contain "DAC".
 """
 
 from __future__ import annotations
