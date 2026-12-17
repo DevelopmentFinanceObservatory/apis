@@ -1,7 +1,7 @@
 """Batch a role-bearing preview's per-pair reads into exact SDMX requests.
 
 The per-pair preview runs one `materialise_preview` per member and bound role tuple
-(`fetch._Dispatch`), and each streams rows from SDMX in a separate request. Above
+(`fetch_dispatch._Dispatch`), and each streams rows from SDMX in a separate request. Above
 `obs_preview_concurrency` reads those requests run in more than one wave of the preview's
 pool. `BulkPairSdmx` stands in for the materialise SDMX client those reads share: the first
 read of a request fetches, in one `stream_data_batches` call, the rows of every planned read

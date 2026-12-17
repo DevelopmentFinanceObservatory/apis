@@ -33,7 +33,7 @@ from dfo_apis.search.render.observations import (
     OBSERVATIONS_PREVIEW_TOO_LARGE,
 )
 from dfo_apis.search.resolve.facets.filters import facet_admitted
-from dfo_apis.search.resolve.grounding.observations import bulk_role_series
+from dfo_apis.search.resolve.grounding.observations import bulk_role_series, fetch_dispatch
 from dfo_apis.search.resolve.grounding.observations import fetch as region_fetch
 from dfo_apis.search.resolve.grounding.observations.bulk_conversion import (
     NATIVE_CURRENCY_SELECTION_REASON,
@@ -525,13 +525,13 @@ def test_role_bearing_overflow_unit_request_natively_satisfied_falls_through_to_
         )
     }
     captured_plans: list = []
-    real_bulk_role_series = region_fetch._bulk_role_series
+    real_bulk_role_series = bulk_role_series._bulk_role_series
 
     def _capture(*args, **kwargs):
         captured_plans.append(args[0])
         return real_bulk_role_series(*args, **kwargs)
 
-    monkeypatch.setattr(region_fetch, "_bulk_role_series", _capture)
+    monkeypatch.setattr(fetch_dispatch, "_bulk_role_series", _capture)
 
     observations, warn = build_observations_planned(
         [_SV],
@@ -1920,7 +1920,7 @@ def test_a_read_in_served_years_lists_them_alone_only_for_annual_facets(
             }
         }
     )
-    caplog.set_level(logging.INFO, logger=region_fetch.logger.name)
+    caplog.set_level(logging.INFO, logger=fetch_dispatch.logger.name)
 
     observations, _warn = region_fetch._build_observations(
         bulk_plan(

@@ -21,6 +21,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.resolve.facets.filters import (
     _facet_source_dcid,
 )
+from dfo_apis.search.resolve.grounding.observations import fetch_dispatch
 from dfo_apis.search.resolve.grounding.resubmit_request import _facet_filter_from_bindings
 from dfo_apis.search.resolve.records.result import FacetAxisFilter
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
@@ -468,7 +469,7 @@ def test_a_dispatched_facet_the_filter_excludes_is_never_served(caplog):
     requests: list = []
     with (
         patch.object(region_fetch, "materialise_preview", _record_requests(requests)),
-        caplog.at_level(logging.WARNING, logger=region_fetch.__name__),
+        caplog.at_level(logging.WARNING, logger=fetch_dispatch.__name__),
     ):
         observations, warn = build_observations_planned(
             ["Count_Person"],

@@ -17,7 +17,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
 from dfo_apis.search.resolve.grounding.observations import fetch
-from dfo_apis.search.resolve.grounding.observations.fetch import _no_points_in_years
+from dfo_apis.search.resolve.grounding.observations.fetch_dispatch import _no_points_in_years
 from dfo_apis.search.resolve.grounding.observations.served_years import (
     no_points_in_served_years,
     year_count,
@@ -287,7 +287,7 @@ def test_a_read_in_given_years_shows_and_counts_their_points_alone(
 )
 def test_a_read_in_years_no_series_holds_omits_with_no_points_and_no_read(window, years, served):
     """A preview whose plan's own years hold none of the years asked omits as holding none
-    of them (`fetch._no_points_in_years`). One whose series hold no point in the years its
+    of them (`fetch_dispatch._no_points_in_years`). One whose series hold no point in the years its
     plan serves omits as every read holding none in them does
     (`served_years.no_points_in_served_years`), counting those years."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(_old_and_new_obs())

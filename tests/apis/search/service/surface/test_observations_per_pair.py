@@ -15,6 +15,7 @@ from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
 from dfo_apis.search.render.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
+from dfo_apis.search.resolve.grounding.observations import fetch_dispatch
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.plan_kinds import PairPlan, plan_pairs
 from dfo_apis.search.retrieval.plans.plan_series import PlanSeries, plan_window
@@ -549,7 +550,7 @@ def test_rate_cache_omitted_serves_existing_fixture_unchanged():
 
 # ---------------------------------------------------------------------------
 # A composite component's read in the years it serves: the plan elected under 1973 to
-# 2024, the composite serving a span inside it (`fetch._span_read`).
+# 2024, the composite serving a span inside it (`fetch_dispatch._span_read`).
 # ---------------------------------------------------------------------------
 
 _KEN = (("observationAbout", "country/KEN"),)
@@ -655,7 +656,7 @@ def _whole_window(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every read asks SDMX for the whole window, ranks contested facets by its rows and
     keeps the span afterwards."""
     monkeypatch.setattr(
-        region_fetch,
+        fetch_dispatch,
         "_span_read",
         lambda _dispatch, *, served, selected: SpanRead(served=plan_window(served)),
     )
@@ -786,7 +787,7 @@ def test_a_span_read_asks_for_years_on_annual_evidence_with_none_against_it(
             latest_date=f"{facet.latest_date}-06",
         )
 
-    caplog.set_level(logging.INFO, logger=region_fetch.logger.name)
+    caplog.set_level(logging.INFO, logger=fetch_dispatch.logger.name)
 
     _points_read, periods = _span_preview("one-facet", _SERVED, candidates={"1": facet})
 
@@ -852,11 +853,11 @@ def test_a_span_read_ranks_every_facet_it_dispatches_at_each_series():
         ),
         PlanSeries(stat_var="Count_Person", role_tuple=uga, candidates=(first,), group=(first,)),
     )
-    dispatch = region_fetch._Dispatch(
+    dispatch = fetch_dispatch._Dispatch(
         stat_var="Count_Person", bound=(), series=series, years=_ELECTED
     )
 
-    span = region_fetch._span_read(
+    span = fetch_dispatch._span_read(
         dispatch,
         served=TimeWindow(start_year=2011, end_year=2024, include=["partial"]),
         selected=frozenset({"1"}),

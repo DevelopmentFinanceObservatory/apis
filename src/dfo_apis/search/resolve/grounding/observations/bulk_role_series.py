@@ -1028,7 +1028,7 @@ def _read_and_assemble(
         fell_back=fell_back,
     )
     if plan.served_years is not None:
-        # A read of the whole window (`fetch._role_bearing_bulk_dispatch`) masks and collapses every
+        # A read of the whole window (`fetch_dispatch._role_bearing_bulk_dispatch`) masks and collapses every
         # row of it. The served years are kept once it has.
         served = _within_years(served, plan.served_years.years)
     converted = None

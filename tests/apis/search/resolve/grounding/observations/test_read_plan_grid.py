@@ -45,6 +45,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.resolve.grounding.observations import bulk_role_series, fetch_dispatch
 from dfo_apis.search.resolve.grounding.observations import dispatch as preview_dispatch
 from dfo_apis.search.resolve.grounding.observations.bulk_scope import BulkScope
 from dfo_apis.search.resolve.grounding.observations.fetch import _build_observations
@@ -238,7 +239,7 @@ def _record_dispatches(monkeypatch) -> list[tuple[frozenset[str], frozenset[str]
 
     def _spy(series, *args, **kwargs):
         result = real(series, *args, **kwargs)
-        recorded.append((series.group_ids, region_fetch._dispatched_facet_ids(result)))
+        recorded.append((series.group_ids, fetch_dispatch._dispatched_facet_ids(result)))
         return result
 
     monkeypatch.setattr(region_fetch, "_preview_one", _spy)
@@ -351,13 +352,13 @@ def _record_bulk_reads(monkeypatch) -> list[object]:
     """Record each bulk role read's plan, so a check can tell a bulk answer from a
     per-series one."""
     recorded: list[object] = []
-    real = region_fetch._bulk_role_series
+    real = bulk_role_series._bulk_role_series
 
     def _spy(plan, *args, **kwargs):
         recorded.append(plan)
         return real(plan, *args, **kwargs)
 
-    monkeypatch.setattr(region_fetch, "_bulk_role_series", _spy)
+    monkeypatch.setattr(fetch_dispatch, "_bulk_role_series", _spy)
     return recorded
 
 

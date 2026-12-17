@@ -33,6 +33,7 @@ from dfo_apis.search.render.observations import (
     OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
 )
 from dfo_apis.search.resolve.facets.filters import _resolved_facets
+from dfo_apis.search.resolve.grounding.observations import bulk_scope, fetch_dispatch
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
@@ -590,13 +591,13 @@ def test_scope_wide_unit_request_natively_satisfied_falls_through_to_bulk_path(m
         )
     }
     captured_plans: list = []
-    real_bulk_scope_series = region_fetch._bulk_scope_series
+    real_bulk_scope_series = bulk_scope._bulk_scope_series
 
     def _capture(*args, **kwargs):
         captured_plans.append(args[0])
         return real_bulk_scope_series(*args, **kwargs)
 
-    monkeypatch.setattr(region_fetch, "_bulk_scope_series", _capture)
+    monkeypatch.setattr(fetch_dispatch, "_bulk_scope_series", _capture)
 
     observations, warn = build_observations_planned(
         [_SV],

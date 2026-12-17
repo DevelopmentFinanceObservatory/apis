@@ -17,6 +17,7 @@ from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_PROBE_FAILED
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityUnitRequest
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.resolve.grounding.observations import fetch_dispatch
 from dfo_apis.search.resolve.grounding.observations.fetch import _build_observations
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_scope import discover_role_scope
@@ -243,7 +244,7 @@ def test_a_result_dispatching_outside_its_planned_group_is_never_served(
 
     with (
         patch.object(region_fetch, "materialise_preview", _spy),
-        caplog.at_level(logging.WARNING, logger=region_fetch.__name__),
+        caplog.at_level(logging.WARNING, logger=fetch_dispatch.__name__),
     ):
         observations, warn = _build_observations(
             plan,

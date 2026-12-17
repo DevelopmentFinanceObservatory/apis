@@ -31,7 +31,10 @@ from dfo_apis.search.resolve.grounding.observations import (
     bulk_role_series as bulk_role_series_module,
 )
 from dfo_apis.search.resolve.grounding.observations import fetch as fetch_module
-from dfo_apis.search.resolve.grounding.observations.fetch import _at_latest_periods, _SeriesRead
+from dfo_apis.search.resolve.grounding.observations.fetch_dispatch import (
+    _at_latest_periods,
+    _SeriesRead,
+)
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.records.events import ObservationsEvent
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency

@@ -22,7 +22,8 @@ from dfo_apis.search.resolve.grounding.observations.bulk_role_series import (
     _bulk_role_series,
     _plan_role_bulk_fetch,
 )
-from dfo_apis.search.resolve.grounding.observations.fetch import _dispatched_series, _dispatches
+from dfo_apis.search.resolve.grounding.observations.fetch import _dispatched_series
+from dfo_apis.search.resolve.grounding.observations.fetch_dispatch import _dispatches
 from dfo_apis.search.resolve.options.coverage import RoleServedFilter
 from dfo_apis.search.retrieval.download import download_facts
 from dfo_apis.search.retrieval.materialise.results import Materialised

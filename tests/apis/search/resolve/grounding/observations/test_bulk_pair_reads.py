@@ -389,7 +389,9 @@ def test_the_bulk_read_serves_the_preview_the_per_series_reads_serve(
     per_series, per_series_warn, per_series_requests = _preview(
         case, concurrency=100, search_settings=search_settings
     )
-    caplog.set_level(logging.INFO, logger="dfo_apis.search.resolve.grounding.observations.fetch")
+    caplog.set_level(
+        logging.INFO, logger="dfo_apis.search.resolve.grounding.observations.fetch_dispatch"
+    )
     bulk, bulk_warn, bulk_requests = _preview(case, concurrency=2, search_settings=search_settings)
 
     assert per_series.series, per_series
