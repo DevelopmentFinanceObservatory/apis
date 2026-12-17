@@ -19,6 +19,7 @@ from pydantic import BaseModel, ValidationError
 
 import dfo_apis.search.runtime.config as config
 from dfo_apis.search.runtime.clients.loop_local import LoopLocal
+from dfo_apis.search.runtime.clients.sent import SentRequests
 from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -78,22 +79,25 @@ LLM_MEMO_LEADER_FAILED_DETAIL = "the shared in-flight Gemini structured-output c
 class CallTiming:
     """When the memo-writing call using this record (`_lead`) left the connection pool's
     queue: the first httpcore trace event of its latest request (`LoopLocalTransport`).
-    The client makes one attempt per call and follows redirects (`build_client`), each a
-    request, so only the request that answered counts. A connection it opens
-    counts, its handshake included, since a fresh call pays it too."""
+    The client makes one attempt per call and follows no redirect (`build_client`), so a call
+    sends one request. A connection it opens counts, its handshake included, since a fresh
+    call pays it too. `sent` counts the call's requests that began to send their headers
+    (`sent.SentRequests`)."""
 
     def __init__(self) -> None:
         self.sent_at: float | None = None
         # The request's spend scope refused the call's reservation, so it was never sent.
         self.spend_refused = False
-        # A request of the call began to send its headers, so the call may have been billed.
-        self.headers_sent = False
+        self.sent = SentRequests(then=self._first_event)
 
-    async def trace(self, event: str, _info: dict[str, Any]) -> None:
+    @property
+    def headers_sent(self) -> bool:
+        """Whether a request of the call began to send its headers, so it may have billed."""
+        return self.sent.count > 0
+
+    async def _first_event(self, _event: str, _info: dict[str, Any]) -> None:
         if self.sent_at is None:
             self.sent_at = asyncio.get_running_loop().time()
-        if event.endswith("send_request_headers.started"):
-            self.headers_sent = True
 
 
 CALL_TIMING: ContextVar[CallTiming | None] = ContextVar("llm_call_timing", default=None)
@@ -119,12 +123,10 @@ class LoopLocalTransport(httpx.AsyncBaseTransport):
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         timing = CALL_TIMING.get()
-        if timing is not None and request.extensions.get("trace") in (None, timing.trace):
+        if timing is not None and timing.sent.attach(request.extensions):
             # httpcore traces a request only once the pool has handed it a connection, so the
-            # first event ends the pool wait. A redirect the client follows sends a new
-            # request including the first one's extensions, and starts the count again.
+            # first event ends the pool wait.
             timing.sent_at = None
-            request.extensions["trace"] = timing.trace
         return await self._pool().handle_async_request(request)
 
     async def aclose(self) -> None:
@@ -157,12 +159,7 @@ def build_client(api_key: str, *, max_connections: int) -> genai.Client:
             "search.engine requires the 'engine' extra. "
             "Install with: uv sync --extra engine (or pip install 'search[engine]')."
         ) from exc
-    async_client = httpx.AsyncClient(
-        transport=LoopLocalTransport(max_connections=max_connections),
-        # Every request includes HttpOptions.timeout. google-genai's httpx clients follow redirects.
-        timeout=None,
-        follow_redirects=True,
-    )
+    async_client = http_client(max_connections=max_connections)
     # HttpOptions.timeout uses milliseconds. Convert the seconds-based setting here.
     return genai.Client(
         api_key=api_key,
@@ -171,6 +168,17 @@ def build_client(api_key: str, *, max_connections: int) -> genai.Client:
             timeout=int(config.settings().llm_timeout_s * 1000),
             httpx_async_client=async_client,
         ),
+    )
+
+
+def http_client(*, max_connections: int) -> httpx.AsyncClient:
+    """The httpx client `build_client` passes to google-genai. It follows no redirect, so
+    one reservation covers the one request a call sends (`CallTiming`)."""
+    return httpx.AsyncClient(
+        transport=LoopLocalTransport(max_connections=max_connections),
+        # Every request includes HttpOptions.timeout.
+        timeout=None,
+        follow_redirects=False,
     )
 
 

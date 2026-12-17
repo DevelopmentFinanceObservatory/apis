@@ -894,14 +894,14 @@ layers =
     concurrency | deadline | heap_weight | leg_phase
 
 [importlinter:contract:search-runtime-clients-layers]
-name = Search runtime.clients: llm on top, jev_split, loop_local at the bottom
+name = Search runtime.clients: llm on top, jev_split, loop_local, sent at the bottom
 type = layers
 containers = dfo_apis.search.runtime.clients
 exhaustive = True
 layers =
     llm
     jev_client | llm_clients
-    jev_split | loop_local | spend
+    jev_split | loop_local | sent | spend
 
 [importlinter:contract:search-scope-layers]
 name = Search scope: build on top, edits, sources, state, vocabulary at the bottom

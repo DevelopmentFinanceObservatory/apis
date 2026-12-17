@@ -839,7 +839,8 @@ def get_options(ctx: Ctx, id: str) -> Response:
         items = items[currency]
     size = int(ctx.query.get("page_size", 50))
     start = int(ctx.query.get("page_token") or 0)
-    page: dict = {"items": items[start : start + size]}
+    # No mock read is cut, so every page is complete.
+    page: dict = {"items": items[start : start + size], "partial": False}
     if start + size < len(items):
         page["next_page_token"] = str(start + size)
     return ctx.json(page, cache="short")

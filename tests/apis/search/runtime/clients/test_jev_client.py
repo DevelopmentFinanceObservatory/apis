@@ -106,8 +106,18 @@ class _Jev:
         self.settings = self.settings.model_copy(update=settings)
 
         async def recording(request: httpx2.Request) -> httpx2.Response:
+            """Serve `request` and report its headers sent, as httpcore traces them, unless
+            the handler failed it while it connected."""
             self.requests.append(_body(request))
-            return await handler(request)
+            connected = True
+            try:
+                return await handler(request)
+            except (httpx2.ConnectError, httpx2.ConnectTimeout):
+                connected = False
+                raise
+            finally:
+                if connected and (trace := request.extensions.get("trace")) is not None:
+                    await trace("http11.send_request_headers.started", {})
 
         transport = httpx2.MockTransport(recording)
         self._monkeypatch.setattr(
@@ -847,6 +857,37 @@ def test_a_refused_retry_is_not_sent_and_raises_the_refusal(jev: _Jev) -> None:
     assert raised.value is refusal
     assert len(jev.requests) == 1
     assert events == [("reserve", _per_request())]
+
+
+@pytest.mark.parametrize("first", [None, 503], ids=["never-connected", "retry-never-connected"])
+def test_a_request_that_never_connected_counts_as_unsent_and_settles_to_nothing(
+    jev: _Jev, first: int | None
+) -> None:
+    """A request refused while it connects sent no headers. A call whose every request was
+    refused there settles its reservation to nothing; a retry refused there settles its own
+    reservation to nothing, and the first request, which was sent, keeps its share."""
+    sent: list[int] = []
+
+    async def refuses(request: httpx2.Request) -> httpx2.Response:
+        if first is not None and not sent:
+            sent.append(first)
+            return httpx2.Response(first, json={"error": "scripted"}, headers=_NOW)
+        raise httpx2.ConnectError("connection refused")
+
+    events: list = []
+    jev.serve(refuses)
+    with pytest.raises(JevError) as raised:
+        _ask_spending(jev, scope := _scope(events))
+
+    per_request = _per_request()
+    assert raised.value.kind == "connection"
+    if first is None:
+        assert len(jev.requests) == 2
+        assert events == [("reserve", per_request), ("settle", 0)]
+        assert scope.open_micros == 0
+    else:
+        assert events == [("reserve", per_request), ("reserve", per_request), ("settle", 0)]
+        assert scope.open_micros == per_request
 
 
 def test_a_scoped_call_that_fails_once_sent_keeps_its_reservation(jev: _Jev) -> None:
