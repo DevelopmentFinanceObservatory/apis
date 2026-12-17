@@ -94,9 +94,24 @@ def with_listing(
     return response
 
 
-def with_route(row_id: str, mode: str) -> dict[str, Any]:
+def with_route(
+    row_id: str,
+    mode: str,
+    *,
+    open_slots: Sequence[str] | None = None,
+    window: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """A recorded response routed to Studio at `mode`, which, with `open_slots`, binds every
+    slot but those, and, with `window`, reads that requested window."""
     response = panel(row_id)
     response["route"] = {"target": "studio", "mode": mode, "probability": 0.9}
+    identity = response["parts"][0]["spec"]["definition"]["identity"]
+    if open_slots is not None:
+        for slot in identity["slots"]:
+            if slot["property"] not in open_slots:
+                slot["binding"] = {"state": "value", "ref": "X"}
+    if window is not None:
+        identity["requested_window"] = window
     return response
 
 
@@ -910,10 +925,49 @@ ROWS = [
         with_listing("crs-032", groups=["destination"]),
         FAIL,
     ),
+    # A rank over category is met by a Studio route beside the open dimension the case
+    # names: an open slot alone is an unranked listing, and another open slot lists
+    # something else.
     (
         "operations",
         {"definite": {"operations": [{"verb": "rank", "over": "category"}]}},
         panel("crs-032"),
+        FAIL,
+    ),
+    (
+        "operations",
+        {"definite": {"operations": [{"verb": "rank", "over": "category"}]}},
+        with_route("crs-032", "offer", open_slots=["crsTypeOfFinance"]),
+        FAIL,
+    ),
+    (
+        "operations",
+        {
+            "definite": {
+                "operations": [{"verb": "rank", "over": "category", "dimension": "crsPurpose"}]
+            }
+        },
+        with_route("crs-032", "offer", open_slots=["crsTypeOfFinance"]),
+        FAIL,
+    ),
+    (
+        "operations",
+        {
+            "definite": {
+                "operations": [{"verb": "rank", "over": "category", "dimension": "crsPurpose"}]
+            }
+        },
+        with_route("crs-032", "offer", open_slots=["crsPurpose"]),
+        PASS,
+    ),
+    (
+        "operations",
+        {
+            "definite": {
+                "operations": [{"verb": "rank", "over": "category", "dimension": "crsPurpose"}]
+            }
+        },
+        with_operations("crs-032", [{"verb": "rank", "phrase": "top", "over": "category"}]),
         PASS,
     ),
     (
@@ -979,7 +1033,9 @@ ROWS = [
         with_listing("crs-032", open_roles=["origin"]),
         FAIL,
     ),
-    # A Studio route meets growth, explain and report.
+    # A Studio route meets growth beside a series of years, and explain and report when
+    # the question moves to Studio; an offer beside one year, or beside data, is the
+    # route any comparison gets.
     (
         "operations",
         {"definite": {"operations": [{"verb": "growth"}]}},
@@ -988,9 +1044,35 @@ ROWS = [
     ),
     (
         "operations",
+        {"definite": {"operations": [{"verb": "growth"}]}},
+        with_route("crs-032", "offer", window={"kind": "range", "start_year": 2010}),
+        PASS,
+    ),
+    (
+        "operations",
+        {"definite": {"operations": [{"verb": "growth"}]}},
+        with_route(
+            "crs-032", "offer", window={"kind": "range", "start_year": 2023, "end_year": 2023}
+        ),
+        FAIL,
+    ),
+    (
+        "operations",
         {"definite": {"operations": [{"verb": "explain"}]}},
         with_route("crs-032", "auto"),
         PASS,
+    ),
+    (
+        "operations",
+        {"definite": {"operations": [{"verb": "explain"}]}},
+        with_route("crs-032", "offer"),
+        FAIL,
+    ),
+    (
+        "operations",
+        {"definite": {"operations": [{"verb": "report"}]}},
+        with_route("crs-032", "offer"),
+        FAIL,
     ),
     ("operations", {"definite": {"operations": [{"verb": "report"}]}}, panel("crs-032"), FAIL),
     (

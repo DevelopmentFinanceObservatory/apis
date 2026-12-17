@@ -1,22 +1,34 @@
 """``operations``: the part's operations, echoed or carried by the answer.
 
 Reads ``parts[].operations[].{verb,over,target_year}``, ``route.mode`` and, on each answer,
-``definition.identity.{open_roles,slots}`` and ``resolved.entity_groups``.
+``definition.identity.{open_roles,slots,requested_window}`` and ``resolved.entity_groups``.
 
 The part passes when its echoed operations match the expected ones in order: each
 asserts its verb, and its ``over`` and ``target_year`` when the case sets them. The
-``phrase`` an operation echoes is wording and is ignored.
+``phrase`` an operation echoes is wording and is ignored. A rank over category whose case
+names a ``dimension`` also needs every answer to leave that slot open, however it is met.
 
 A reader that echoes no operations, such as the parser, passes when every expected
-operation is met another way and every echoed one is expected:
+operation is met another way and every echoed one is expected. Each way asserts the
+operation as well as the axis it runs over:
 
-- ``rank`` is met when every answer lists the axis it runs over. An answer lists origin or
-  destination when its identity opens that role or reads an entity there as its members,
-  place when it reads the subject entity as its members, and category when it leaves a
-  slot unbound. A rank with no ``over`` is met by any of these.
-- ``growth``, ``explain`` and ``report`` are met by a Studio route, ``offer`` or ``auto``,
-  since Studio carries the analysis. The case must ask for routing (``studio_routing``).
+- A rank over origin, destination or place is met when every answer lists that axis. An
+  answer lists origin or destination when its identity opens that role or reads an entity
+  there as its members, and place when it reads the subject entity as its members. A rank
+  with no ``over`` is met by any of these.
+- A rank over category is met when the case names its ``dimension``, every answer leaves
+  that slot open, and the response carries a Studio route, ``offer`` or ``auto``, which
+  ranks what the answer lists. Search ranks no category itself, so an open slot alone is
+  a listing, and an open slot other than the dimension lists something else.
+- ``growth`` is met by a Studio route when the series it hands to Studio spans more than
+  one year: ``auto``, or ``offer`` with every answer reading every year or a range of
+  years. An ``offer`` beside one year is the one any comparison or rank gets.
+- ``explain`` and ``report`` are met by an ``auto`` route alone: the question needs
+  analysis, so the answer declines and moves to Studio. An ``offer`` beside data says
+  only that Studio may help.
 - Any other verb, such as ``forecast``, must be echoed.
+
+A Studio route needs the case to ask for routing (``studio_routing``).
 
 ``[]`` asserts no echoed operation. A breakdown ("by donor", "each donor") is no
 operation, so a case asserts one through ``open_roles``: the flow sides every answer's
@@ -46,16 +58,14 @@ from search.eval.checks.base import (
 
 _FIELDS = ("verb", "over", "target_year")
 _SIDES = frozenset({"origin", "destination"})
-_LISTED = frozenset({"origin", "destination", "place", "category"})
-# The verbs whose analysis a Studio route hands to Studio.
-_STUDIO_VERBS = frozenset({"growth", "explain", "report"})
+_LISTED = frozenset({"origin", "destination", "place"})
 _STUDIO_MODES = frozenset({"offer", "auto"})
 
 
 def listed_axes(answer: Answer, ctx: ScoreContext) -> frozenset[str]:
-    """The axes `answer` gives one value per member on: its open roles, the roles whose
-    entities it reads as a group's members (``observationAbout`` as place), and category
-    when it leaves a slot unbound. A group read whole (``total``) lists no member."""
+    """The flow and place axes `answer` gives one value per member on: its open roles, and
+    the roles whose entities it reads as a group's members (``observationAbout`` as
+    place). A group read whole (``total``) lists no member."""
     axes: set[str] = set(answer.identity("open_roles", ctx) or ())
     if answer.is_spec:
         groups = answer.read("resolved.entity_groups", ctx) or {}
@@ -64,30 +74,66 @@ def listed_axes(answer: Answer, ctx: ScoreContext) -> frozenset[str]:
             for role, group in groups.items()
             if not (isinstance(group, Mapping) and group.get("total"))
         }
-    slots = answer.identity("slots", ctx) or ()
-    if any((slot.get("binding") or {}).get("state") == "unbound" for slot in slots):
-        axes.add("category")
     return frozenset(axes)
 
 
-def _matches(got: Mapping[str, Any], want: Mapping[str, Any]) -> bool:
-    return all(got[field] == value for field, value in want.items())
+def open_slots(answer: Answer, ctx: ScoreContext) -> frozenset[str]:
+    """The slot properties `answer` leaves unbound."""
+    slots = answer.identity("slots", ctx) or ()
+    return frozenset(
+        slot.get("property")
+        for slot in slots
+        if (slot.get("binding") or {}).get("state") == "unbound"
+    )
 
 
-def _met(
-    want: Mapping[str, Any],
-    echoed: list[dict[str, Any]],
-    listed: list[frozenset[str]],
-    route: object,
-) -> bool:
-    if any(_matches(got, want) for got in echoed):
+def _spans_years(answer: Answer, ctx: ScoreContext) -> bool:
+    """Whether `answer` reads more than one year: every year, or a range whose ends
+    differ or are open."""
+    window = answer.identity("requested_window", ctx) or {}
+    if window.get("kind") == "all":
         return True
-    verb = want["verb"]
+    if window.get("kind") != "range":
+        return False
+    start, end = window.get("start_year"), window.get("end_year")
+    return start is None or end is None or start < end
+
+
+class _Answers:
+    """The facts about a part's answers the expected operations are met by."""
+
+    def __init__(self, found: list[Answer], route: object, ctx: ScoreContext) -> None:
+        self.route = route
+        self.listed = [listed_axes(answer, ctx) for answer in found]
+        self.open = [open_slots(answer, ctx) for answer in found]
+        self.spans = [_spans_years(answer, ctx) for answer in found]
+
+    def leave_open(self, dimension: str | None) -> bool:
+        return dimension is None or (bool(self.open) and all(dimension in s for s in self.open))
+
+
+def _matches(got: Mapping[str, Any], want: Mapping[str, Any]) -> bool:
+    return all(got[field] == value for field, value in want.items() if field in _FIELDS)
+
+
+def _met(want: Mapping[str, Any], echoed: list[dict[str, Any]], found: _Answers) -> bool:
+    dimension = want.get("dimension")
+    if any(_matches(got, want) for got in echoed):
+        return found.leave_open(dimension)
+    verb, over = want["verb"], want.get("over")
+    if verb == "rank" and over == "category":
+        return (
+            dimension is not None and found.leave_open(dimension) and found.route in _STUDIO_MODES
+        )
     if verb == "rank":
-        axes = {want["over"]} if "over" in want else _LISTED
-        return bool(listed) and all(axes & found for found in listed)
-    if verb in _STUDIO_VERBS:
-        return route in _STUDIO_MODES
+        axes = {over} if over is not None else _LISTED
+        return bool(found.listed) and all(axes & listed for listed in found.listed)
+    if verb == "growth":
+        return found.route == "auto" or (
+            found.route == "offer" and bool(found.spans) and all(found.spans)
+        )
+    if verb in {"explain", "report"}:
+        return found.route == "auto"
     return False
 
 
@@ -131,21 +177,23 @@ def _operations(
     at = f"{PartView.path}.operations[]"
     ops = read_path(part.body, "operations", ctx, at=PartView.path) or []
     got = [{f: read_path(op, f, ctx, at=at) for f in _FIELDS} for op in ops]
-    want = [
-        op.model_dump(include={"verb"} | (op.model_fields_set & set(_FIELDS))) for op in expected
-    ]
+    want = [op.model_dump(include={"verb"} | op.model_fields_set) for op in expected]
     if not want:
         return fail(f"operations: got {got}, expected none") if got else PASS
-    listed = [listed_axes(answer, ctx) for answer in answers(part, ctx)]
-    if len(got) == len(want) and all(_matches(g, w) for g, w in zip(got, want, strict=True)):
+    needs_route = any(not any(_matches(g, w) for g in got) for w in want)
+    route = read_path(response, "route.mode", ctx) if needs_route else None
+    found = _Answers(answers(part, ctx), route, ctx)
+    if (
+        len(got) == len(want)
+        and all(_matches(g, w) for g, w in zip(got, want, strict=True))
+        and all(found.leave_open(w.get("dimension")) for w in want)
+    ):
         return PASS
     unexpected = [g for g in got if not any(_matches(g, w) for w in want)]
-    needs_route = any(w["verb"] in _STUDIO_VERBS for w in want)
-    route = read_path(response, "route.mode", ctx) if needs_route else None
-    unmet = [w for w in want if not _met(w, got, listed, route)]
+    unmet = [w for w in want if not _met(w, got, found)]
     if unexpected or unmet:
         return fail(
-            f"operations: got {got}, listed {[sorted(axes) for axes in listed]}, "
-            f"route {route}, expected {want}"
+            f"operations: got {got}, listed {[sorted(axes) for axes in found.listed]}, "
+            f"open {[sorted(slots) for slots in found.open]}, route {route}, expected {want}"
         )
     return PASS
