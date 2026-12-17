@@ -36,9 +36,6 @@ from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
-from dfo_apis.search.models.spec.spec import (
-    Spec,
-)
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
@@ -109,7 +106,6 @@ from dfo_apis.search.reading.words.role_text import (
     every_member_breakdown_axis,
 )
 from dfo_apis.search.reading.words.unit_text import (
-    names_price_basis,
     names_unit_request,
     split_unit_phrases,
 )
@@ -120,9 +116,6 @@ from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.units.departures import (
     WarningKey,
-    measure_not_applied,
-    names_request,
-    price_basis_not_applied,
     warning_key,
 )
 from dfo_apis.search.runtime.budgets.deadline import await_bounded, cancel_trailing_tasks
@@ -174,6 +167,11 @@ from search.engine.assemble import (
 from search.engine.conjoin import VARIABLES_CLAMPED, assemble_region
 from search.engine.enrichment import _stream_slot_options
 from search.engine.entry import parsed
+from search.engine.entry.dropped_phrases import (
+    binds_value_named,
+    dropped_phrase_fact,
+    narrowing_words,
+)
 from search.engine.entry.exclusions import (
     OrganisationExclusion,
     exclusion_fact,
@@ -212,7 +210,6 @@ from search.engine.fanout import (
 )
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.composite_answer import ComponentReads
-from search.engine.region.phase_rank_bind import holds_words, names_value
 from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
 from search.engine.region.result import (
     RegionResult,
@@ -235,10 +232,6 @@ logger = logging.getLogger(__name__)
 # "the" are removed: nothing for a national adjective ("French aid"), a possessive marker
 # for "Ghana's economy" and "of" for "debtors of China".
 _MEASURE_READING_CUES: frozenset[str] = frozenset({"", "'s", "'", "of"})
-
-# Words that narrow a measure to what one kind of provider gives or to one kind of terms.
-# Judge each word only for the part whose variable contains it (`_narrowing_words`).
-_NARROWING_WORDS: tuple[str, ...] = ("bilateral", "multilateral", "concessional")
 
 
 def _entity_key(entity: ExtractedEntity) -> str:
@@ -1062,13 +1055,13 @@ class _ExtractionPrep:
     `per_variable_unit_texts` runs parallel to `unique`: each part's unit request, as the
     parsed door's `ParsedPart.unit_text` is (`_part_unit_text`).
     `per_variable_measure_qualifiers` runs parallel to `unique` too: the words that narrow
-    each variable's measure (`_narrowing_words`), excluding words that still appear in the
+    each variable's measure (`narrowing_words`), excluding words that still appear in the
     request's dropped phrases. Warn for each qualifier the part's answer leaves unapplied
     (`onto`). The bind already reads those qualifiers in the variable. In parallel to
     `unique`, `per_variable_dropped_phrases` assigns a dropped phrase to a part when it is a
     narrowing word found in exactly one variable (`dropped_phrases_of`).
     `qualifier_facts` has the departure of each `qualifier_warnings` entry whose phrase
-    asks for something (`_dropped_phrase_fact`), under its warning's key. `entity_words`
+    asks for something (`dropped_phrase_fact`), under its warning's key. `entity_words`
     maps each entity name to the query's words for it (`ExtractedEntity.span`), first
     mention first. `entity_surfaces` has those words where they occur in the query and
     differ from the name, which recall resolves the name through (`_entity_surfaces`).
@@ -1214,7 +1207,7 @@ class _ExtractionPrep:
 
         The answer applies a narrowing word when the region admitted it as a qualifier
         phrase, or when every Spec it answers with binds a value or a party named by it
-        (`_binds_value_named`), such as "concessional" on a part that binds IDS
+        (`binds_value_named`), such as "concessional" on a part that binds IDS
         Concessional, or "multilateral" on one whose provider is `DACMultilaterals`. A part
         with no answer warns only for the words the model dropped
         (`per_variable_dropped_phrases`): its refusal states why nothing is shown, and the
@@ -1228,7 +1221,7 @@ class _ExtractionPrep:
             phrase
             for phrase in judged
             if normalize(phrase) not in region.admitted_qualifier_phrases
-            and not (region.specs and all(_binds_value_named(phrase, s) for s in region.specs))
+            and not (region.specs and all(binds_value_named(phrase, s) for s in region.specs))
         ]
         warnings = [qualifier_dropped_warning(phrase) for phrase in unapplied]
         unmet = self._unmet_exclusions([region], parts=[i])
@@ -1236,7 +1229,7 @@ class _ExtractionPrep:
             warning_key(warning): exclusion_fact(exclusion) for warning, exclusion in unmet
         }
         for warning, phrase in zip(warnings, unapplied, strict=True):
-            if (fact := _dropped_phrase_fact(phrase)) is not None:
+            if (fact := dropped_phrase_fact(phrase)) is not None:
                 facts[warning_key(warning)] = fact
         shown = shown_specs(region, max_candidates=max_candidates)
         # A stretch the part already reports as not applied does not raise any organisation warning.
@@ -1297,42 +1290,9 @@ def _applied_unplaced(
     )
 
 
-def _binds_value_named(phrase: str, spec: Spec) -> bool:
-    """Whether `spec` binds a value `phrase` names (`phase_rank_bind.names_value`):
-    "bilateral" names DAC1 "bilateral ODA" and IDS creditor type "Bilateral", and no name
-    of DAC2a "official development assistance". "concessional" names no "official
-    non-concessional flow"."""
-    return any(
-        names_value(phrase, prop=slot.key.property.ref, value=ref.ref, label=ref.label)
-        for slot in spec.resolved.trace.slot_filters
-        if slot.key.property is not None
-        for ref in slot.refs
-    ) or _binds_party_named(phrase, spec)
-
-
-def _binds_party_named(phrase: str, spec: Spec) -> bool:
-    """Whether `spec` binds, on its axis, a party a dataset declares `phrase` names
-    (`DatasetDeclaration.party_words`): "multilateral" names `DACMultilaterals` as the
-    provider of a DAC2a amount."""
-    entities = spec.definition.identity.entities
-    return any(
-        declared.party in (entities.get(declared.axis) or ())
-        for dataset in get_index().datasets.values()
-        for declared in dataset.party_words
-        if declared.word == phrase.casefold()
-    )
-
-
-def _narrowing_words(variable: str) -> tuple[str, ...]:
-    """The narrowing words (`_NARROWING_WORDS`) that appear as whole words in `variable`
-    (`phase_rank_bind.holds_words`): "bilateral" in "bilateral aid", "multilateral" in
-    "imputed multilateral aid", and none in "non-concessional flows"."""
-    return tuple(word for word in _NARROWING_WORDS if holds_words(variable, word))
-
-
 def _held_by_one(phrase: str, narrowing: Sequence[tuple[str, ...]]) -> bool:
     """Whether dropped `phrase` is a narrowing word found in exactly one variable
-    (`narrowing`, each variable's `_narrowing_words`), so it narrows that part alone."""
+    (`narrowing`, each variable's `narrowing_words`), so it narrows that part alone."""
     folded = phrase.casefold()
     return sum(folded in words for words in narrowing) == 1
 
@@ -1346,18 +1306,6 @@ def _part_unit_text(own: str | None, shared: str | None) -> str | None:
         return own or shared
     joined = f"{own} {shared}"
     return joined if names_unit_request(joined) else own
-
-
-def _dropped_phrase_fact(phrase: str) -> DepartureFact | None:
-    """The departure of a phrase extraction dropped as naming no code and binding as no unit
-    request (`split_unit_phrases`): a price basis the binder refuses ("constant 2022
-    dollars" beside a second currency), which the unit token clears; else a request
-    the answer could apply (`departures.names_request`: "fragile states"), which no one
-    slot clears. Operation wording ("Trend in", "compare the") writes none, and its
-    `query_qualifier_dropped` warning alone discloses it."""
-    if names_price_basis(phrase):
-        return price_basis_not_applied(asked=phrase, shown=None)
-    return measure_not_applied(asked=phrase, property_dcid=None) if names_request(phrase) else None
 
 
 def _breakdown_under(phrase: str, *, verbs: Collection[str], query: str) -> RoleAxis | None:
@@ -1500,7 +1448,7 @@ def _prepare_extraction(
         )
     )
     narrowing = [
-        _narrowing_words(without_scope_phrases(v, intake))
+        narrowing_words(without_scope_phrases(v, intake))
         for v, intake in zip(unique, intakes, strict=True)
     ]
     per_variable_dropped_phrases = [
@@ -1570,7 +1518,7 @@ def _prepare_extraction(
     qualifier_facts = {
         warning_key(warning): fact
         for warning, phrase in zip(qualifier_warnings, dropped_qualifier_phrases, strict=True)
-        if (fact := _dropped_phrase_fact(phrase)) is not None
+        if (fact := dropped_phrase_fact(phrase)) is not None
     }
     request_phrases = {normalize(phrase) for phrase in dropped}
     per_variable_measure_qualifiers = [

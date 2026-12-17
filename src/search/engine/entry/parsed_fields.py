@@ -509,12 +509,6 @@ def read_qualifiers(
     )
 
 
-def unapplied_qualifiers(phrases: Sequence[str], *, admitted: frozenset[str]) -> list[Warning]:
-    """One `query_qualifier_dropped` warning for each of `phrases` the answer did not admit
-    (`RegionResult.admitted_qualifier_phrases`), compared stripped and case-folded."""
-    return [qualifier_dropped_warning(p) for p in phrases if normalize(p) not in admitted]
-
-
 def _denominator_index(
     base: str, denominators: Sequence[GraphRef], *, aliases: dict[str, str]
 ) -> int:

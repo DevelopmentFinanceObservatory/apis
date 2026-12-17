@@ -40,6 +40,7 @@ from dfo_apis.search.reading.matches.entity_checks import (
     part_entities,
     resolver_names,
 )
+from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.matches.source_scan import (
     hit_references,
@@ -47,7 +48,11 @@ from dfo_apis.search.reading.matches.source_scan import (
     scan_sources,
     unread_posted_sources,
 )
-from dfo_apis.search.reading.matches.stated_scope import part_scope_intakes
+from dfo_apis.search.reading.matches.stated_scope import (
+    ScopeIntake,
+    part_scope_intakes,
+    without_scope_phrases,
+)
 from dfo_apis.search.reading.words.dates import DateRequest, dates_to_request
 from dfo_apis.search.reading.words.entity_text import (
     ENTITY_LIKE_PHRASING,
@@ -106,6 +111,12 @@ from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from search.engine.conjoin import assemble_region
 from search.engine.enrichment import _stream_slot_options
+from search.engine.entry.dropped_phrases import (
+    NARROWING_WORDS,
+    binds_value_named,
+    dropped_phrase_fact,
+    narrowing_words,
+)
 from search.engine.entry.exclusions import (
     OrganisationExclusion,
     exclusion_fact,
@@ -124,7 +135,6 @@ from search.engine.entry.parsed_fields import (
     qualifier_phrases,
     read_qualifiers,
     sibling_share_operations,
-    unapplied_qualifiers,
     unit_text,
     with_excluded_sources,
     with_posted_quantities,
@@ -351,8 +361,10 @@ class PartsInterpretation:
     asks for (`parsed_fields.sibling_share_operations`). Its `exclusions` are the stretches
     of the query it discloses with the requirements judging its answers on them, and its
     `organisation_exclusions` those leaving out an organisation by its bare name
-    (`parsed_fields.parsed_exclusions`). `query_text` is the request's query with each
-    admitted stretch blanked.
+    (`parsed_fields.parsed_exclusions`). Its `measure_qualifiers` are the words narrowing
+    its measure (`dropped_phrases.narrowing_words`) that no posted qualifier states, less
+    the phrases stating its provider scope (`stated_scope.without_scope_phrases`), as on the
+    raw-text door. `query_text` is the request's query with each admitted stretch blanked.
     """
 
     variable_texts: list[str]
@@ -377,6 +389,7 @@ class PartsInterpretation:
     restatements: list[ParsedPart | None]
     exclusions: list[PartExclusions]
     organisation_exclusions: list[tuple[OrganisationExclusion, ...]]
+    measure_qualifiers: list[tuple[str, ...]]
     query_text: str = ""
 
     def interpreted(
@@ -385,9 +398,10 @@ class PartsInterpretation:
         """`region`, the fan-out leg of part `position`, including the part's warnings after the region's warnings, the words of each entity (`with_entity_words`), and its
         restatement including the part's source mentions with their resolved references, or
         for a part naming none the dataset the leg's answer binds
-        (`fanout.restated_sources`). A posted qualifier the leg's answer did not admit adds
-        a `query_qualifier_dropped` warning (`parsed_fields.unapplied_qualifiers`), and so
-        does each stretch of `exclusions` the answer does not leave out, with its
+        (`fanout.restated_sources`). Each phrase the answer leaves unapplied
+        (`_unapplied_phrases`) adds a `query_qualifier_dropped` warning, with the departure
+        a dropped phrase asks for (`dropped_phrases.dropped_phrase_fact`), and so does each
+        stretch of `exclusions` the answer does not leave out, with its
         `measure_not_applied` departure (`exclusions.exclusion_fact`), as on the raw-text
         door. Each reading the part shows warns for an organisation a stretch left out as a
         source that it still counts as a party (`exclusions.OrganisationExclusion`), which
@@ -415,6 +429,11 @@ class PartsInterpretation:
             warning_key(warning): exclusion_fact(stretch)
             for warning, stretch in zip(unmet_warnings, unmet, strict=True)
         }
+        unapplied = self._unapplied_phrases(region, position)
+        unapplied_warnings = [qualifier_dropped_warning(phrase) for phrase in unapplied]
+        for warning, phrase in zip(unapplied_warnings, unapplied, strict=True):
+            if (fact := dropped_phrase_fact(phrase)) is not None:
+                facts[warning_key(warning)] = fact
         # A stretch the part already reports as not applied raises no organisation warning.
         stated = [
             exclusion
@@ -439,13 +458,7 @@ class PartsInterpretation:
             warnings=(
                 *region.warnings,
                 *self.warnings[position],
-                *unapplied_qualifiers(
-                    [
-                        *(q.phrase for q in self.qualifiers[position]),
-                        *self.dropped_phrases[position],
-                    ],
-                    admitted=region.admitted_qualifier_phrases,
-                ),
+                *unapplied_warnings,
                 *unmet_warnings,
                 *organisation_warnings,
             ),
@@ -453,6 +466,30 @@ class PartsInterpretation:
             restatement=restatement,
             parsed_form=restatement,
         )
+
+    def _unapplied_phrases(self, region: RegionResult, position: int) -> list[str]:
+        """The phrases of part `position` its answer, `region`, leaves unapplied: each posted
+        qualifier and dropped phrase, and on an answer with Specs each of its
+        `measure_qualifiers`, that the region did not admit
+        (`RegionResult.admitted_qualifier_phrases`), compared stripped and case-folded. A
+        narrowing word is applied when every Spec binds a value or party it names
+        (`dropped_phrases.binds_value_named`): "concessional" on a part that binds IDS
+        Concessional."""
+        judged = [
+            *(qualifier.phrase for qualifier in self.qualifiers[position]),
+            *self.dropped_phrases[position],
+            *(self.measure_qualifiers[position] if region.specs else ()),
+        ]
+        return [
+            phrase
+            for phrase in judged
+            if normalize(phrase) not in region.admitted_qualifier_phrases
+            and not (
+                region.specs
+                and phrase.casefold() in NARROWING_WORDS
+                and all(binds_value_named(phrase, spec) for spec in region.specs)
+            )
+        ]
 
 
 def interpret_parts(
@@ -463,6 +500,7 @@ def interpret_parts(
     exclusions: ParsedExclusions | None = None,
     parser_query: str | None = None,
     forecasts: bool = False,
+    scope_intakes: Sequence[ScopeIntake] | None = None,
 ) -> PartsInterpretation:
     """Interpret posted parts for the parsed door and for `dataset_resubmit`'s parsed
     entries, so identical parts include the same inputs and warnings on either door.
@@ -495,7 +533,9 @@ def interpret_parts(
     of each source the query, with each admitted stretch blanked, writes that no part reads
     (`_unread_sources`), which its answer warns for as not applied.
     `forecasts` reads a wholly future year as a forecast, as the raw-text door does
-    (`_time_for_part`); only parts the parser service read set it.
+    (`_time_for_part`); only parts the parser service read set it. `scope_intakes`, each
+    part's stated scope, takes the phrases stating a provider scope out of the words judged
+    as narrowing its measure (`PartsInterpretation.measure_qualifiers`).
     """
     if exclusions is None:
         exclusions = parsed_exclusions(posted, query=query)
@@ -580,11 +620,22 @@ def interpret_parts(
             warnings[i].extend(
                 exclusion_warning(phrase) for phrase in qualifier_readings[i].negated
             )
+    measures = [
+        measure_text(text, unit.measure_words)
+        for text, unit in zip(variable_texts, unit_readings, strict=True)
+    ]
+    intakes = scope_intakes if scope_intakes is not None else [None] * len(parts)
+    measure_qualifiers = [
+        tuple(
+            word
+            for word in narrowing_words(without_scope_phrases(measure, intake))
+            if normalize(word) not in {normalize(q.phrase) for q in reading.coded}
+            and normalize(word) not in {normalize(phrase) for phrase in reading.dropped}
+        )
+        for measure, intake, reading in zip(measures, intakes, qualifier_readings, strict=True)
+    ]
     return PartsInterpretation(
-        variable_texts=[
-            measure_text(text, unit.measure_words)
-            for text, unit in zip(variable_texts, unit_readings, strict=True)
-        ],
+        variable_texts=measures,
         entities=[[e.identity for e in (p.entities or [])] for p in parts],
         entity_surfaces=[e.surfaces for e in entities],
         entity_words=[e.words for e in entities],
@@ -614,6 +665,7 @@ def interpret_parts(
         ],
         exclusions=exclusions.per_part,
         organisation_exclusions=exclusions.organisations,
+        measure_qualifiers=measure_qualifiers,
         query_text=exclusions.text,
     )
 
@@ -838,12 +890,13 @@ async def confirm_and_interpret(
     exclusions: ParsedExclusions | None = None,
     parser_query: str | None = None,
     forecasts: bool = False,
+    scope_intakes: Sequence[ScopeIntake] | None = None,
 ) -> ConfirmedParts:
     """`parts` with their pins confirmed and their inputs interpreted, each step timed, a
     refusal pointing into its part's entry of `pointer_prefixes`. `query` is the request's
     text, `exclusions` what it leaves out, read from `parts` when None, `parser_query`
-    the query the parser service read, and `forecasts` whether a future year reads as a
-    forecast (`interpret_parts`)."""
+    the query the parser service read, `forecasts` whether a future year reads as a
+    forecast, and `scope_intakes` each part's stated scope (`interpret_parts`)."""
     pins_t0 = now_ms()
     pins = await confirm_part_pins(
         parts, graph=graph, resolver=resolver, pointer_prefixes=pointer_prefixes
@@ -856,6 +909,7 @@ async def confirm_and_interpret(
         exclusions=exclusions,
         parser_query=parser_query,
         forecasts=forecasts,
+        scope_intakes=scope_intakes,
     )
     timing = {"confirm_pins": interpret_t0 - pins_t0, "interpret_parts": now_ms() - interpret_t0}
     return ConfirmedParts(pins=pins, interpretation=interpretation, timing=timing)
@@ -1188,6 +1242,7 @@ async def _answer(
         exclusions=exclusions,
         parser_query=parser_query,
         forecasts=params.parser_read_ms is not None,
+        scope_intakes=scope_intakes,
     )
     pins, interpretation = confirmed.pins, confirmed.interpretation
     alone = parsed_sources_alone(parts, query=parser_query) if parser_query is not None else None
