@@ -713,6 +713,7 @@ def _readings_pair(reason: str = "entity_ambiguous") -> tuple[dict, dict, list[d
     from pydantic import TypeAdapter
 
     from dfo_apis.search.models.doors.response import ResolveResponse
+    from dfo_apis.v2 import edit_checks
     from dfo_apis.v2.answer.expand import expand_candidates
     from dfo_apis.v2.answer.projection import project_named, projection_context
 
@@ -743,7 +744,8 @@ def _readings_pair(reason: str = "entity_ambiguous") -> tuple[dict, dict, list[d
     context = projection_context(
         release="ab" * 32, as_of=date(2026, 12, 5), question=v1["query_echo"]["raw_query"]
     )
-    v2 = project_named(expanded, context=context).answer
+    with edit_checks.unchecked():
+        v2 = project_named(expanded, context=context).answer
     v1["parts"][0]["no_data"]["reason"] = reason
     return v1, v2, reasks
 
