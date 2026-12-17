@@ -54,7 +54,11 @@ from dfo_apis.search.reading.matches.stated_scope import (
     without_scope_phrases,
 )
 from dfo_apis.search.reading.model_reads.extracted import uncued_veto_words
-from dfo_apis.search.reading.words.dates import DateRequest, dates_to_request
+from dfo_apis.search.reading.words.dates import (
+    DateRequest,
+    dates_to_request,
+    is_forecast_target,
+)
 from dfo_apis.search.reading.words.entity_text import (
     ENTITY_LIKE_PHRASING,
     detect_entity_like_phrasing,
@@ -689,8 +693,8 @@ def interpret_parts(
         source_codes=source_codes,
         warnings=warnings,
         restatements=[
-            _part_restatement(p, variable_text=v)
-            for p, v in zip(posted, variable_texts, strict=True)
+            _part_restatement(_with_read_forecast(p, forecast), variable_text=v)
+            for p, v, (_, forecast, _) in zip(posted, variable_texts, times, strict=True)
         ],
         exclusions=exclusions.per_part,
         organisation_exclusions=exclusions.organisations,
@@ -731,6 +735,31 @@ def _unread_sources(
     return tuple(
         words for words in unread if not any(writes_words(phrase, words) for phrase in phrases)
     )
+
+
+def _with_read_forecast(part: ParsedPart, forecast: tuple[Operation, ...]) -> ParsedPart:
+    """`part` stating the forecast its future year read as (`_time_for_part`), as the
+    raw-text door's restatement states its extraction's forecast: the forecast joins its
+    operations and the dates it targets leave its dates and time text. Posted back on
+    either door, a posted forecast is read as given (`parsed_fields.forecast_reading`),
+    so the repost asks for the same forecast over the same years without the reader's
+    forecast reading. `part` itself when it read no forecast."""
+    if not forecast:
+        return part
+    year = current_year()
+
+    def targeted(dates: Sequence[ExtractedDate]) -> bool:
+        return bool(dates) and all(is_forecast_target(date, today_year=year) for date in dates)
+
+    update: dict[str, object] = {"operations": [*part.operations, *forecast]}
+    if part.dates:
+        kept = [
+            date for date in part.dates if not targeted(extracted_dates([date], current_year=year))
+        ]
+        update["dates"] = kept or None
+    elif part.time_text and targeted(parse_time_text(part.time_text, current_year=year)[0]):
+        update["time_text"] = None
+    return part.model_copy(update=update)
 
 
 def _part_restatement(part: ParsedPart, *, variable_text: str) -> ParsedPart | None:

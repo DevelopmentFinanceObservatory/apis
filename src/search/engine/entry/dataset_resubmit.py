@@ -1162,10 +1162,12 @@ async def handle(
             region = parsed_regions_by_index[i]
         else:
             region = resolved_by_index[i]
-        # Every entry kind echoes onto the part it rebuilds the posted operations its data
-        # can run.
+        # Every entry kind echoes onto the part it rebuilds the operations its data can run:
+        # a parsed entry those its part reads as, as the parsed door reads them
+        # (`parsed.interpret_parts`), which its fan-out leg already carries, and any other
+        # entry its posted ones.
         operations = (
-            entry.part.operations if isinstance(entry, ResubmitParsedEntry) else entry.operations
+            region.operations if isinstance(entry, ResubmitParsedEntry) else entry.operations
         )
         if i in degraded_sets:
             region = dataclasses.replace(region, degraded=True)
