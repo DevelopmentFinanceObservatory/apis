@@ -161,7 +161,13 @@ def claim_legacy_authority(tx: Transaction, component_ids: Sequence[str]) -> Non
 
 
 def record_withdrawal(
-    tx: Transaction, *, component_id: str, state_seq: int, cause: str, by: str
+    tx: Transaction,
+    *,
+    component_id: str,
+    state_seq: int,
+    cause: str,
+    by: str,
+    tags: Sequence[str] = (),
 ) -> None:
     """Withdraw the locked component and enqueue release in the same transaction."""
     tx.execute(
@@ -179,7 +185,7 @@ def record_withdrawal(
         VALUES (%s, %s, %s, %s, %s)
         ON CONFLICT (component_id) DO NOTHING
         """,
-        (component_id, state_seq, cause, by, [component_id]),
+        (component_id, state_seq, cause, by, sorted({component_id, *tags})),
     )
 
 

@@ -38,6 +38,7 @@ from dfo_apis.datasets.serving.builds.share_holds import (
 from dfo_apis.datasets.serving.builds.staleness import dataset_stale_reason
 from dfo_apis.datasets.serving.builds.takedown import (
     RELIST_AFTER_PURGE,
+    Takedown,
     TakedownLockTimeout,
     TakedownRefused,
     reconcile_withdrawn,
@@ -69,12 +70,25 @@ from dfo_apis.datasets.versions.storage.head_store import (
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
+from dfo_apis.maintenance.edge import (
+    EdgePurge,
+    EdgePurgeFailed,
+    configured_purge,
+    purge_dataset_files,
+)
 from dfo_apis.maintenance.reconciliation import sweep
 from dfo_apis.presentation.components.mapping import (
     Mapped,
     map_components,
     mapping_enabled,
     reconcile_owners,
+)
+from dfo_apis.presentation.components.withdraw import (
+    TakedownImpact,
+    pages_referencing,
+    purge_tags,
+    withdraw_component,
+    withdraw_drawn_on,
 )
 from dfo_apis.presentation.components.write import (
     Recovery,
@@ -89,7 +103,7 @@ from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
-from dfo_apis.stores.database import component_live, v2_versions, withdrawals
+from dfo_apis.stores.database import component_live, pinned_map, v2_versions, withdrawals
 from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
@@ -822,6 +836,59 @@ def purge_memo(*, question: str | None, dataset: str | None) -> int:
 TAKEDOWN_WITHDRAWING = 3
 
 
+class _ComponentTakedownSettings(BaseSettings):
+    dfo_takedown_components: bool = False
+
+
+def _takedown_impact(
+    store: DatasetStore, outcome: Takedown, *, by: str, edge: EdgePurge | None
+) -> tuple[TakedownImpact, int, bool]:
+    versions = sorted({*outcome.withdrawn, *outcome.already})
+    with store.transaction() as tx:
+        # Inherited withdrawals outlive their version rows. Include them on a rerun
+        # even if no live metadata row still connects the descendant to this root.
+        older = tx.fetch_all(
+            "SELECT version_id FROM datasets.withdrawal WHERE withdrawn_by = %s",
+            (v2_versions.LINEAGE_PREFIX + outcome.version_id,),
+        )
+        versions = sorted({*versions, *(cast(str, row["version_id"]) for row in older)})
+        legacy = pinned_map.legacy_content_versions(tx, versions)
+
+    impact = TakedownImpact(tuple(versions))
+    failed = False
+    try:
+        presentation = LiveDatasetStore(connections=presentation_shared_pool())
+        try:
+            impact = withdraw_drawn_on(
+                presentation=presentation,
+                datasets=store,
+                versions=versions,
+                cause=f"takedown:{outcome.version_id}",
+                by=by,
+            )
+        finally:
+            close_presentation_pool()
+    except Exception as exc:
+        failed = True
+        emit("datasets_component_takedown_failed", severity="ERROR", error=type(exc).__name__)
+
+    purged = 0
+    if edge is None:
+        emit("dataset_file_purge_skipped", content_versions=legacy)
+    else:
+        try:
+            purged = purge_dataset_files(legacy, config=edge)
+        except EdgePurgeFailed as exc:
+            failed = True
+            emit(
+                "dataset_file_purge_failed",
+                severity="ERROR",
+                error=str(exc),
+                content_versions=legacy,
+            )
+    return impact, purged, failed or bool(impact.failed)
+
+
 def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: str) -> int:
     """Withdraw `version` and every version derived from it, and tombstone their objects in both
     buckets (`builds.takedown.take_down`). Writes one `datasets_version_taken_down` line with
@@ -835,10 +902,17 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
     1, having written nothing."""
     try:
         settings = MaintenanceSettings()
-    except ValidationError as exc:
+        components_on = _ComponentTakedownSettings().dfo_takedown_components
+        edge = configured_purge() if components_on else None
+    except (ValidationError, EdgePurgeFailed) as exc:
         emit("datasets_maintenance_failed", severity="ERROR", task="takedown", error=str(exc))
         return 1
     store = LiveDatasetStore(connections=shared_pool())
+    aftermath: dict[str, object] = {
+        "not_covered": "components and pages drawn on these versions are not withdrawn, and cached "
+        "copies are not purged from the edge"
+    }
+    aftermath_failed = False
     try:
         artifacts = LiveArtifactStore(
             buckets={
@@ -855,6 +929,17 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
             withdrawn_by=by,
             replaced_by=replaced_by,
         )
+        if components_on:
+            impact, edge_count, aftermath_failed = _takedown_impact(
+                store, outcome, by=by, edge=edge
+            )
+            aftermath = {
+                "components_withdrawn": impact.components,
+                "pages_affected": impact.pages,
+                "failed_component_withdrawals": impact.failed,
+                "purge_tags": impact.tags,
+                "dataset_tags_purged": edge_count,
+            }
     except TakedownLockTimeout as exc:
         emit(
             "datasets_maintenance_failed",
@@ -879,7 +964,7 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
         close_shared_pool()
     emit(
         "datasets_version_taken_down",
-        severity="ERROR" if outcome.failed else "INFO",
+        severity="ERROR" if outcome.failed or aftermath_failed else "INFO",
         version=outcome.version_id,
         replaced_by=replaced_by,
         state="withdrawing" if outcome.withdrawing else "purged",
@@ -891,14 +976,64 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
         tombstoned_objects=len(outcome.tombstoned),
         failed_writes=outcome.failed,
         soft_deleted_pinned=outcome.soft_deleted,
-        not_covered=(
-            "components and pages drawn on these versions are not withdrawn, and cached "
-            "copies are not purged from the edge"
-        ),
+        **aftermath,
     )
-    if outcome.failed:
+    if outcome.failed or aftermath_failed:
         return 1
     return TAKEDOWN_WITHDRAWING if outcome.withdrawing else 0
+
+
+def withdraw_component_command(*, component_id: str, reason: str, by: str) -> int:
+    """Withdraw one component and report the origin tags that could expand it."""
+    if not _ComponentTakedownSettings().dfo_takedown_components:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="withdraw",
+            error="DFO_TAKEDOWN_COMPONENTS must be enabled",
+        )
+        return 1
+    if not reason.strip() or not by.strip():
+        raise ValueError("component withdrawal needs a reason and an operator")
+    store = LiveDatasetStore(connections=shared_pool())
+    try:
+        presentation = LiveDatasetStore(connections=presentation_shared_pool())
+        try:
+            with presentation.transaction() as tx:
+                if (
+                    tx.fetch_one(
+                        "SELECT 1 FROM presentation.v2_component WHERE id = %s", (component_id,)
+                    )
+                    is None
+                ):
+                    emit(
+                        "datasets_maintenance_failed",
+                        severity="ERROR",
+                        task="withdraw",
+                        error=f"component {component_id} was not found",
+                    )
+                    return 1
+                pages = pages_referencing(tx, [component_id]).get(component_id, set())
+            tags = purge_tags(components=[component_id], pages=pages)
+            changed = withdraw_component(
+                presentation=presentation,
+                datasets=store,
+                component_id=component_id,
+                cause=f"admin:{reason}",
+                by=by,
+                tags=tags,
+            )
+            emit(
+                "datasets_component_withdrawn",
+                component_id=component_id,
+                changed=changed,
+                purge_tags=tags,
+            )
+            return 0
+        finally:
+            close_presentation_pool()
+    finally:
+        close_shared_pool()
 
 
 class IdMapLoad(NamedTuple):

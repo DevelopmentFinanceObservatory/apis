@@ -982,6 +982,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import re
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -1037,6 +1038,7 @@ from dfo_apis.maintenance.upkeep import (
     sweep_command,
     sweep_copy_claims_command,
     takedown_command,
+    withdraw_component_command,
 )
 
 
@@ -1053,6 +1055,12 @@ def cited_accept_flag(value: str) -> AcceptEntry:
     if not dataset_id or not version_id or not reason.strip():
         raise argparse.ArgumentTypeError(f"{value!r} is not DATASET_ID@VERSION_ID=REASON")
     return dataset_id, version_id, reason.strip()
+
+
+def _component_id(value: str) -> str:
+    if re.fullmatch(r"comp_[0-9A-HJKMNP-TV-Z]{26}", value) is None:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a comp_ id")
+    return value
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1112,6 +1120,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     takedown.add_argument("--replaced-by", type=_version_id, metavar="cv_...")
     takedown.add_argument("--by", default="datasets-maintenance")
     takedown.set_defaults(run=takedown_command)
+    withdraw = admin_tasks.add_parser("withdraw", help="withdraw a v2 component")
+    withdraw.add_argument("component_id", type=_component_id, metavar="comp_...")
+    withdraw.add_argument("--reason", required=True)
+    withdraw.add_argument("--by", required=True)
+    withdraw.set_defaults(run=withdraw_component_command)
     admin_tasks.add_parser(
         "delete-expired-pinned",
         help="delete the pinned objects of v2 versions marked a day ago that nothing keeps",

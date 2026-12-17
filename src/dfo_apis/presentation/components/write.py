@@ -848,7 +848,7 @@ def _close_intent(
             datasets=datasets,
             component_id=intent.component_id,
             cause=f"takedown:{result.withdrawal.version_id}",
-            by="takedown",
+            by=result.withdrawal.withdrawn_by,
         )
     elif _withdraws(intent.edit) and committed:
         release_withdrawal(
