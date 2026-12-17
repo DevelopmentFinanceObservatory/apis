@@ -6,7 +6,9 @@ The door supplies each axis. This module checks it against query text (`contradi
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+import unicodedata
+from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from typing import Literal, get_args
 
@@ -14,6 +16,7 @@ from dfo_apis.search.models.doors.request import ParsedPart
 from dfo_data_tools.platform.vocabulary.roles import (
     ROLE_PREPOSITIONS,
     ROLE_TEXT_AXES,
+    FlowFamily,
     RoleAxis,
     role_axis_for_text,
 )
@@ -144,14 +147,51 @@ def _preceding_contradicts(
     return any(word in _OPPOSITE_PREPS[axis] for word in preceding)
 
 
-def role_contradicted(role: DoorRole, *, query: str) -> bool:
+# The party a measure of each flow family places on each axis, read off the family's
+# declaration (`dfo_data_tools.platform.vocabulary.roles.ROLE_WORDING`): a debt's origin is
+# its creditor and its destination its debtor, aid's are its source and recipient.
+_DEBT_AXES: Mapping[RoleAxis, Party] = {"origin": "creditor", "destination": "debtor"}
+_FAMILY_PARTIES: Mapping[FlowFamily, Mapping[RoleAxis, Party]] = {
+    "aid": {"origin": "source", "destination": "recipient"},
+    "debt_service": _DEBT_AXES,
+    "debt_stock": _DEBT_AXES,
+    "debt_lending": _DEBT_AXES,
+}
+assert set(_FAMILY_PARTIES) == set(get_args(FlowFamily.__value__)), "a flow family has no parties"
+
+
+def axis_parties(family: FlowFamily | None, axis: RoleAxis) -> frozenset[Party]:
+    """The parties a measure of flow `family` allows on `axis`: a debt's creditor on the
+    origin and debtor on the destination, aid's source and recipient. Empty where the
+    family is unknown, so no party is known and the wording contradicts none."""
+    if family is None:
+        return frozenset()
+    return frozenset({_FAMILY_PARTIES[family][axis]})
+
+
+def role_contradicted(
+    role: DoorRole, *, query: str, parties: AbstractSet[Party] | None = None
+) -> bool:
     """Whether the query's wording contradicts a door-supplied `role`: the words before the
     occurrences the door tied it to (`DoorRole.preceding`), else every occurrence of its
     span in `query` (`contradicts`). The pipeline's veto and the layer-2 cache signal both
-    read it."""
+    read it.
+
+    A role whose door named no party is read against `parties`, those the answer's flow
+    family allows on its axis (`axis_parties`), where given: the wording contradicts it only when
+    it contradicts every one of them, and none where the measure allows none. "debt owed to
+    China" reads China, posted as the origin with no party, against a debt's creditor, whom
+    "to" can name, so it vetoes nothing."""
+    candidates = (role.party,) if role.party is not None or parties is None else tuple(parties)
+    if not candidates:
+        return False
     if role.preceding is None:
-        return contradicts(query, span=role.span, axis=role.axis, party=role.party)
-    return _preceding_contradicts(role.preceding, axis=role.axis, party=role.party)
+        return all(
+            contradicts(query, span=role.span, axis=role.axis, party=party) for party in candidates
+        )
+    return all(
+        _preceding_contradicts(role.preceding, axis=role.axis, party=party) for party in candidates
+    )
 
 
 def _occurrence_neighbours(query: str, span: str) -> list[tuple[str | None, str | None]]:
@@ -174,16 +214,31 @@ def _occurrence_neighbours(query: str, span: str) -> list[tuple[str | None, str 
     return neighbours
 
 
+# Prepositions that place a party in a flow without naming its side ("for Kenya", "in
+# Kenya", "received by Malawi"). Beside the role words they state the place's direction.
+# "of" reads the direction off the measure and is not one.
+_PLACING_PREPOSITIONS: frozenset[str] = frozenset(
+    {
+        "for", "in", "by", "at", "on", "into", "within", "across", "between", "among",
+        "towards", "toward", "via", "through", "with", "against",
+    }
+)  # fmt: skip
+
+
 def states_direction(query: str, *, span: str) -> bool:
     """Whether `query` states the direction of the place it writes as `span`: a role word
-    (`role_axis_for_text`: "from", "to") stands straight before an occurrence of its
-    words, past an article, or a role noun straight after one ("DAC donors", "G20
-    creditors"). A place the query writes with neither ("Ghana debt service", "IDA
-    concessional flows", "Norway's aid"), or does not write at all ("Norwegian aid" read as
-    Norway), takes its direction from the measure. The word need not name the place's own
-    side: "from Kenya" states the debtor of a repayment."""
+    (`role_axis_for_text`: "from", "to") or a preposition placing a party
+    (`_PLACING_PREPOSITIONS`: "for", "in", "by") stands straight before an occurrence of
+    its words, past an article, or a role noun straight after one ("DAC donors", "G20
+    creditors"). A place the query writes with none of these ("Ghana debt service", "IDA
+    concessional flows", "Norway's aid", "debtors of China"), or does not write at all
+    ("Norwegian aid" read as Norway), takes its direction from the measure. The word need
+    not name the place's own side: "from Kenya" states the debtor of a repayment."""
     return any(
-        (before is not None and role_axis_for_text(before) is not None)
+        (
+            before is not None
+            and (before in _PLACING_PREPOSITIONS or role_axis_for_text(before) is not None)
+        )
         or (after is not None and _noun_axis(after) is not None)
         for before, after in _occurrence_neighbours(query, span)
     )
@@ -223,12 +278,77 @@ _ROLE_PREP_AXES: dict[str, RoleAxis] = {
 }
 
 
+def fold_word(word: str) -> str:
+    """`word` casefolded with its accents stripped, the form the party nouns of the other
+    languages the parser serves are kept in (`_FOREIGN_PARTY_NOUNS`): "Gläubiger" reads
+    "glaubiger", "beneficiário" "beneficiario"."""
+    decomposed = unicodedata.normalize("NFKD", word.casefold())
+    return "".join(char for char in decomposed if not unicodedata.combining(char))
+
+
+# The party nouns of the languages the parser serves besides English, singular and plural,
+# by the side they name: a giver, lender or creditor on the origin, a receiver, borrower or
+# debtor on the destination. Kept folded (`fold_word`).
+_FOREIGN_PARTY_NOUNS: Mapping[str, RoleAxis] = {
+    fold_word(noun): axis
+    for axis, nouns in (
+        (
+            "origin",
+            (
+                # Spanish
+                "donante", "donantes", "donador", "donadores", "proveedor", "proveedores",
+                "acreedor", "acreedores", "prestamista", "prestamistas",
+                # French
+                "donateur", "donateurs", "donneur", "donneurs", "bailleur", "bailleurs",
+                "fournisseur", "fournisseurs", "créancier", "créanciers", "prêteur",
+                "prêteurs",
+                # Portuguese
+                "doador", "doadores", "financiador", "financiadores", "provedor",
+                "provedores", "credor", "credores",
+                # German
+                "Geber", "Geberland", "Geberländer", "Geldgeber", "Spender", "Gläubiger",
+                "Kreditgeber",
+                # Swahili
+                "mfadhili", "wafadhili", "mkopeshaji", "wakopeshaji", "mdai", "wadai",
+            ),
+        ),
+        (
+            "destination",
+            (
+                # Spanish
+                "receptor", "receptores", "beneficiario", "beneficiarios", "destinatario",
+                "destinatarios", "deudor", "deudores", "prestatario", "prestatarios",
+                # French
+                "bénéficiaire", "bénéficiaires", "destinataire", "destinataires",
+                "récipiendaire", "récipiendaires", "débiteur", "débiteurs", "emprunteur",
+                "emprunteurs",
+                # Portuguese
+                "beneficiário", "beneficiários", "recetor", "recetores", "destinatário",
+                "destinatários", "devedor", "devedores", "mutuário", "mutuários",
+                # German
+                "Empfänger", "Empfängerland", "Empfängerländer", "Nehmerland",
+                "Nehmerländer", "Schuldner", "Kreditnehmer",
+                # Swahili
+                "mpokeaji", "wapokeaji", "mdaiwa", "wadaiwa", "mkopaji", "wakopaji",
+            ),
+        ),
+    )
+    for noun in nouns
+}  # fmt: skip
+
+
 def _noun_axis(token: str) -> RoleAxis | None:
-    """The axis a role noun names, singular or plural (`"donor"`, "beneficiaries"). A
-    preposition names none here, since it governs the phrase and is no noun of it."""
+    """The axis a role noun names, singular or plural (`"donor"`, "beneficiaries"), in
+    English or another language the parser serves ("donantes", "Geber",
+    `_FOREIGN_PARTY_NOUNS`). A preposition names none here, since it governs the phrase and
+    is no noun of it."""
     if token in _ROLE_PREP_AXES:
         return None
-    return role_axis_for_text(token) or role_axis_for_text(_singular(token))
+    return (
+        role_axis_for_text(token)
+        or role_axis_for_text(_singular(token))
+        or _FOREIGN_PARTY_NOUNS.get(fold_word(token))
+    )
 
 
 def _singular(token: str) -> str:
@@ -393,3 +513,60 @@ def asks_members(roles: Sequence[DoorRole], axis: RoleAxis | None, *, asked: boo
     if not any(role.members for role in roles):
         return asked
     return any(role.members and role.axis == axis for role in roles)
+
+
+# A word of the direction veto: letters and digits, joined across a hyphen or apostrophe,
+# so a place inside a longer name ("Guinea" in "Guinea-Bissau") is no occurrence of it.
+_VETO_WORD_RE = re.compile(r"[^\W_]+(?:['\u2019-][^\W_]+)*")
+
+_POSSESSIVE_RE = re.compile(r"(.+)['\u2019]s")
+
+
+def _veto_words(text: str) -> list[str]:
+    """The casefolded words of `text` the direction veto reads (`_VETO_WORD_RE`), a
+    possessive split from its place ("Kenya's" as "kenya", "s"), so the place is an
+    occurrence and the cue "Kenya's" or "'s" a run written with it."""
+    tokens: list[str] = []
+    for word in _VETO_WORD_RE.findall(text.casefold()):
+        if possessive := _POSSESSIVE_RE.fullmatch(word):
+            tokens += [possessive.group(1), "s"]
+        else:
+            tokens.append(word)
+    return tokens
+
+
+def uncued_veto_words(places: Sequence[str | None], *, query: str) -> list[tuple[str, ...]]:
+    """For each of `places`, the words of a place with a role, None for one with none, the
+    word straight before each of its occurrences in `query`, which the direction veto
+    reads (`role_contradicted`). A reader that posts no cue, as the parser service does,
+    ties each role to every occurrence of its place."""
+    return _tied_veto_words(
+        [_veto_words(place or "") for place in places],
+        directed=[place is not None for place in places],
+        cued=[set() for _ in places],
+        words=_veto_words(query),
+    )
+
+
+def _tied_veto_words(
+    places: Sequence[Sequence[str]],
+    *,
+    directed: Sequence[bool],
+    cued: Sequence[set[int]],
+    words: Sequence[str],
+) -> list[tuple[str, ...]]:
+    """For each place's words in `places`, the word of `words` straight before each
+    occurrence its role is tied to: the starts its cue is written with (`cued`), else every
+    occurrence no other role is tied to, else every occurrence. A place not `directed` has
+    no role and gets no words."""
+    cued_by_any_role = set().union(*cued)
+    preceding: list[tuple[str, ...]] = []
+    for place, has_role, tied in zip(places, directed, cued, strict=True):
+        if not has_role:
+            preceding.append(())
+            continue
+        if not tied:
+            starts = set(span_starts(words, place))
+            tied = (starts - cued_by_any_role) or starts
+        preceding.append(tuple(words[start - 1] for start in sorted(tied) if start > 0))
+    return preceding

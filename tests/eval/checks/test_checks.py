@@ -65,12 +65,14 @@ def with_listing(
     *,
     open_roles: Sequence[str] = (),
     groups: Sequence[str] = (),
+    whole: Sequence[str] = (),
     bound_slots: bool = False,
     operations: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     """A recorded definite response that echoes `operations` and whose spec opens
     `open_roles` (dropping their entities), reads a group's members on each role of
-    `groups`, and, with `bound_slots`, binds every slot."""
+    `groups` and a group whole on each role of `whole`, and, with `bound_slots`, binds
+    every slot."""
     response = panel(row_id)
     part = response["parts"][0]
     part["operations"] = list(operations)
@@ -79,9 +81,13 @@ def with_listing(
         identity["open_roles"] = sorted(open_roles)
         for role in open_roles:
             identity["entities"].pop(role, None)
-    if groups:
+    if groups or whole:
         group = {"label": "Africa", "ref": "africa"}
-        part["spec"]["resolved"]["entity_groups"] = dict.fromkeys(groups, group)
+        whole_group = {"total": "DACOfficialDonors", "whole_of": ["official"]}
+        part["spec"]["resolved"]["entity_groups"] = {
+            **dict.fromkeys(groups, group),
+            **dict.fromkeys(whole, whole_group),
+        }
     if bound_slots:
         for slot in identity["slots"]:
             slot["binding"] = {"state": "value", "ref": "X"}
@@ -934,24 +940,44 @@ ROWS = [
         with_listing("crs-032", open_roles=["origin"], operations=[{"verb": "growth"}]),
         FAIL,
     ),
-    # [] fails on a listed side, and a listed place is no side.
+    # A group read whole lists no member, so it meets no rank.
+    (
+        "operations",
+        {"definite": {"operations": [{"verb": "rank", "over": "origin"}]}},
+        with_listing("crs-032", whole=["origin"], bound_slots=True),
+        FAIL,
+    ),
+    # [] asserts no echoed operation; a breakdown or a group's members are none.
     (
         "operations",
         {"definite": {"operations": []}},
         with_listing("crs-032", open_roles=["origin"]),
-        FAIL,
-    ),
-    (
-        "operations",
-        {"definite": {"operations": []}},
-        with_listing("crs-032", groups=["destination"]),
-        FAIL,
-    ),
-    (
-        "operations",
-        {"definite": {"operations": []}},
-        with_listing("crs-032", groups=["observationAbout"]),
         PASS,
+    ),
+    (
+        "operations",
+        {"definite": {"operations": []}},
+        with_listing("crs-032", groups=["destination"], whole=["origin"]),
+        PASS,
+    ),
+    # open_roles: the sides every answer opens, as a set.
+    (
+        "operations",
+        {"definite": {"operations": [], "open_roles": ["origin"]}},
+        with_listing("crs-032", open_roles=["origin"]),
+        PASS,
+    ),
+    (
+        "operations",
+        {"definite": {"open_roles": ["origin"]}},
+        with_listing("crs-032", whole=["origin"]),
+        FAIL,
+    ),
+    (
+        "operations",
+        {"definite": {"open_roles": []}},
+        with_listing("crs-032", open_roles=["origin"]),
+        FAIL,
     ),
     # A Studio route meets growth, explain and report.
     (

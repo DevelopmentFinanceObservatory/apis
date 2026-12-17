@@ -62,7 +62,7 @@ class TestDirectionalLegEchoesItsAxis:
             "a leg bound on directional axes must still echo its inputs"
         )
         echoed = {e.text: e.role_text for e in part.restatement.entities or []}
-        assert echoed == {"Asian Development Bank": "origin", "Kenya": "destination"}
+        assert echoed == {"Asian Development Bank": "from", "Kenya": "to"}
         for role_text in echoed.values():
             assert role_text in ROLE_TEXT_TO_AXIS
         assert role_axis_for_text(echoed["Asian Development Bank"]) == "origin"
@@ -207,9 +207,13 @@ class TestRestatementIsNullPerCase:
         assert part.restatement is None
 
     def test_no_phrase_inputs_on_a_reading_the_parsed_door_refuses(self, monkeypatch):
-        """A reading the parsed door refuses, here one of more entities than a part holds,
-        answers as a query naming no measure, with no variable phrase to echo."""
-        patch_reading(monkeypatch, target(measures=["aid"], entities=[f"E{i}" for i in range(17)]))
+        """A reading the parsed door refuses, here one that both asks and does not ask for
+        the EU's members, answers as a query naming no measure, with no variable phrase to
+        echo."""
+        patch_reading(
+            monkeypatch,
+            target(measures=["aid"], entities=[entity("EU", "origin"), entity("EU", members=True)]),
+        )
         part = offline_resolve(make_request("asdf qwerty")).parts[0]
         assert part.restatement is None
 

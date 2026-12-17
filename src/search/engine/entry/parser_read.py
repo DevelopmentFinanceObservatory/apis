@@ -12,8 +12,8 @@ Each reading names its reader (`ReadRecord.reader`): ``parser:<model>`` for the 
 `Settings.parser_service_model`, ``fallback:<model>@<prompt digest>`` for Gemini on
 `Settings.parser_fallback_model`. The response cache keys on it, and each query logs one line
 naming it and, for a fallback, the reason the parser did not read it. A reading with more
-parts, or a part with more qualifiers, than a request admits keeps the first ones and warns,
-as the raw-text door clamps its extraction (`clamped`).
+parts, or a part with more entries in a capped list, than a request admits keeps the first
+ones and warns, as the raw-text door clamps its extraction (`clamped`).
 """
 
 from __future__ import annotations
@@ -21,11 +21,16 @@ from __future__ import annotations
 import dataclasses
 import logging
 import time
+from typing import Any
 
 from pydantic import ValidationError
 
 from dfo_apis.search.models.doors.request import (
+    PARSED_MAX_PART_BREAKDOWNS,
+    PARSED_MAX_PART_ENTITIES,
+    PARSED_MAX_PART_OPERATIONS,
     PARSED_MAX_PART_QUALIFIERS,
+    PARSED_MAX_PART_SOURCES,
     PARSED_MAX_PARTS,
     ParsedInput,
 )
@@ -35,7 +40,7 @@ from dfo_apis.search.retrieval.plans.read_plan import current_year
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
-from dfo_apis.search.runtime.clients.parser_contract import Target, to_parsed
+from dfo_apis.search.runtime.clients.parser_contract import Target, door_request
 from dfo_apis.search.runtime.clients.parser_fallback import fallback_reader, read_with_gemini
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -96,13 +101,29 @@ def expected_reader() -> tuple[str, str | None]:
     return parser_reader(), None
 
 
-def clamped(target: Target) -> tuple[Target, tuple[Warning, ...]]:
-    """`target` with its first `max_variables` parts (at most `PARSED_MAX_PARTS`) and each
-    part's first `PARSED_MAX_PART_QUALIFIERS` qualifiers, and a warning for each cut, worded
-    as the raw-text door words its clamps: `variables_clamped` for the parts,
-    `query_qualifier_dropped` for the qualifiers past the cap."""
+# Each list a part caps, with its cap and the words its warning counts one and several by.
+_PART_CAPS: tuple[tuple[str, int, str, str], ...] = (
+    ("qualifiers", PARSED_MAX_PART_QUALIFIERS, "unsupported qualifier", "unsupported qualifiers"),
+    ("breakdowns", PARSED_MAX_PART_BREAKDOWNS, "breakdown", "breakdowns"),
+    ("entities", PARSED_MAX_PART_ENTITIES, "entity", "entities"),
+    ("sources", PARSED_MAX_PART_SOURCES, "source", "sources"),
+    ("operations", PARSED_MAX_PART_OPERATIONS, "operation", "operations"),
+)
+
+
+def clamped(parsed: dict[str, Any]) -> tuple[dict[str, Any], tuple[Warning, ...]]:
+    """`parsed`, a parsed-door request body, with its first `max_variables` parts (at most
+    `PARSED_MAX_PARTS`) and each part's first qualifiers, breakdowns, entities, sources and
+    operations up to the door's cap on each (`_PART_CAPS`), and a warning for each cut,
+    worded as the raw-text door words its clamps: `variables_clamped` for the parts,
+    `query_qualifier_dropped` naming how many of a list's entries were past the cap. A
+    part's dates arrive within their cap (`parser_contract.door_dates`). A request past
+    `Settings.max_entities` distinct entities (`entity_checks.check_entity_count`) still
+    refuses, as the raw-text door refuses an extraction past it."""
+    parts = parsed.get("parts")
+    if not isinstance(parts, list):
+        return parsed, ()
     warnings: list[Warning] = []
-    parts = target.parts
     cap = min(settings().max_variables, PARSED_MAX_PARTS)
     if len(parts) > cap:
         warnings.append(
@@ -113,25 +134,31 @@ def clamped(target: Target) -> tuple[Target, tuple[Warning, ...]]:
             )
         )
         parts = parts[:cap]
-    overflow = sum(max(0, len(part.qualifiers) - PARSED_MAX_PART_QUALIFIERS) for part in parts)
-    if overflow:
-        parts = [
-            part.model_copy(update={"qualifiers": part.qualifiers[:PARSED_MAX_PART_QUALIFIERS]})
-            for part in parts
-        ]
-        warnings.append(
-            Warning(
-                code=QUERY_QUALIFIER_DROPPED,
-                severity="degraded",
-                message=(
-                    f"{overflow} additional unsupported qualifier"
-                    f"{'s were' if overflow != 1 else ' was'} not applied."
-                ),
+    overflow = dict.fromkeys((field for field, *_ in _PART_CAPS), 0)
+    kept: list[Any] = []
+    for part in parts:
+        if isinstance(part, dict):
+            for field, part_cap, _, _ in _PART_CAPS:
+                entries = part.get(field)
+                if isinstance(entries, list) and len(entries) > part_cap:
+                    overflow[field] += len(entries) - part_cap
+                    part = {**part, field: entries[:part_cap]}
+        kept.append(part)
+    for field, _, one, several in _PART_CAPS:
+        if count := overflow[field]:
+            warnings.append(
+                Warning(
+                    code=QUERY_QUALIFIER_DROPPED,
+                    severity="degraded",
+                    message=(
+                        f"{count} additional {one if count == 1 else several} "
+                        f"{'was' if count == 1 else 'were'} not applied."
+                    ),
+                )
             )
-        )
     if not warnings:
-        return target, ()
-    return target.model_copy(update={"parts": parts}), tuple(warnings)
+        return parsed, ()
+    return {**parsed, "parts": kept}, tuple(warnings)
 
 
 def _request(
@@ -141,16 +168,17 @@ def _request(
     routing: bool,
     route_record: RouteRecord | None,
 ) -> tuple[ParsedInput, tuple[Warning, ...]]:
-    """`target` as the parsed door's request for `query`, clamped (`clamped`), with the
-    clamp's warnings. Without `routing` the request's `analysis` is dropped, so the answer
-    carries no route. With it, `route_record` notes the route the analysis reads as.
+    """`target` as the parsed door's request for `query` (`parser_contract.door_request`),
+    clamped (`clamped`), with the clamp's warnings. Without `routing` the request's
+    `analysis` is dropped, so the answer carries no route. With it, `route_record` notes the
+    route the analysis reads as.
 
     Raises:
         ValidationError: The door refuses the request's shape.
         EngineInputError: The door refuses it before any read (`refuse_unanswerable`).
     """
-    target, warnings = clamped(target)
-    request = to_parsed(target, query=query)
+    body, warnings = clamped(door_request(target, query=query))
+    request = ParsedInput.model_validate(body)
     refuse_unanswerable(request)
     if not routing:
         request = request.model_copy(update={"analysis": "none"})

@@ -20,6 +20,7 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import (
     DatasetResubmitInput,
     Operation,
+    ParsedDate,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
@@ -37,6 +38,7 @@ from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED, 
 from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from search.engine.core import resolve_events
+from search.engine.entry.parsed import interpret_parts
 from search.engine.events import ResponseEvent, SentenceEvent
 from tests.apis.search.binding.test_bind import (
     RESOLVE_DETECT_QUERY,
@@ -568,14 +570,15 @@ def test_a_forecast_resolves_over_the_years_the_data_holds():
     assert part.operations == [Operation(verb="forecast", phrase="2030", target_year=2030)]
     assert part.restatement is not None
     assert part.restatement.time_text is None
-    assert _years(part.restatement) == [2030]
+    assert part.restatement.operations == part.operations
+    assert part.restatement.dates is None
     assert _query_qualifier_warnings(response) == []
 
 
 @pytest.mark.parametrize("door", ["parsed", "dataset_resubmit"])
 def test_a_reposted_forecast_part_keeps_its_target_year(door):
-    """'forecast standard grants in Kenya to 2050': the restatement keeps 2050 as its date,
-    so the part posted back on its own still forecasts to 2050."""
+    """'forecast standard grants in Kenya to 2050': 2050 leaves the restatement's dates and
+    rides on its forecast, so the part posted back on its own still forecasts to 2050."""
     response = offline_resolve(
         make_request("forecast standard grants in Kenya to 2050"),
         graph=e2e_graph_for(QUERY),
@@ -586,7 +589,7 @@ def test_a_reposted_forecast_part_keeps_its_target_year(door):
     restatement = response.parts[0].restatement
     assert restatement is not None
     assert response.parts[0].operations == [forecast]
-    assert _years(restatement) == [2050]
+    assert (restatement.operations, restatement.dates) == ([forecast], None)
 
     reposted = offline_resolve(
         _posted(door, restatement),
@@ -599,12 +602,54 @@ def test_a_reposted_forecast_part_keeps_its_target_year(door):
     assert part.status == "definite"
     assert part.operations == [forecast]
     assert part.restatement is not None
-    assert _years(part.restatement) == [2050]
+    assert part.restatement.operations == [forecast]
 
 
-def _years(part: ParsedPart) -> list[int | None]:
-    """The start year of each date `part` posts."""
-    return [d.start for d in part.dates or ()]
+@pytest.mark.parametrize("door", ["parsed", "dataset_resubmit"])
+def test_a_reposted_reader_forecast_keeps_its_target_year(door):
+    """A reader reads the future year of "standard grants in Kenya in 2050" as a forecast
+    (`parsed._time_for_part`). Its restatement states the forecast, the year out of its
+    dates, so the part posted back by a client on either door still forecasts to 2050."""
+    posted = ParsedPart(
+        variable_text=QUERY,
+        entities=[ParsedEntity(text="Kenya")],
+        dates=[ParsedDate(kind="point", start=2050)],
+    )
+    interpreted = interpret_parts([posted], pointer_prefixes=["/input/parts/0"], forecasts=True)
+    forecast = Operation(verb="forecast", phrase="2050", target_year=2050)
+    (restatement,) = interpreted.restatements
+    assert restatement is not None
+    assert (restatement.operations, restatement.dates) == ([forecast], None)
+
+    reposted = offline_resolve(
+        _posted(door, restatement),
+        graph=e2e_graph_for(QUERY),
+        llm=ScriptedLLM(reading()),
+        sdmx=EMPTY_SDMX,
+    )
+
+    assert reposted.parts[0].operations == [forecast]
+
+
+def test_a_requested_edition_posted_as_a_qualifier_is_disclosed_as_not_applied():
+    """A release the query asks for ("from the April 2025 World Economic Outlook") goes
+    verbatim into the part's qualifiers, never its dates. The bind applies no release, so
+    the answer reports the phrase as not applied, as the raw-text door does for an edition
+    its source read marks (`source_scan.source_phrases`)."""
+    phrase = "from the April 2025 World Economic Outlook"
+    part = ParsedPart(
+        variable_text=QUERY, entities=[ParsedEntity(text="Kenya")], qualifiers=[phrase]
+    )
+    response = offline_resolve(
+        ResolveRequest(input=ParsedInput(parts=[part])),
+        graph=e2e_graph_for(QUERY),
+        llm=ScriptedLLM(reading()),
+        sdmx=EMPTY_SDMX,
+    )
+
+    (answered,) = response.parts
+    assert answered.status == "definite"
+    assert _measures_not_applied(answered) == [phrase]
 
 
 # ---------------------------------------------------------------------------
@@ -666,7 +711,7 @@ def test_an_ambiguous_part_carries_an_option_per_candidate_that_resolves_when_po
         assert query_part.qualifiers == ["top 5 donors"]
         assert [(e.text, e.role_text, e.dcid) for e in query_part.entities or ()] == [
             ("Kenya", None, E2E_KEN_DCID),
-            ("Congo", "destination", candidate.ref),
+            ("Congo", "to", candidate.ref),
         ]
 
     (picked,) = [o for o in options if o.data_query.parts[0].entities[1].dcid == "country/COD"]
@@ -713,8 +758,8 @@ def test_a_group_named_beside_an_ambiguous_wording_is_echoed_unpinned():
     options = part.no_data.options
     assert [o.data_query.parts[0].entities for o in options] == [
         [
-            ParsedEntity(text="G7", role_text="origin"),
-            ParsedEntity(text="Congo", role_text="destination", dcid=dcid),
+            ParsedEntity(text="G7", role_text="from"),
+            ParsedEntity(text="Congo", role_text="to", dcid=dcid),
         ]
         for dcid in ("country/COD", "country/COG")
     ]
@@ -769,8 +814,8 @@ def test_an_ambiguous_name_on_both_axes_asks_each_end_and_restates_both():
     assert part.restatement is not None
     assert [(e.text, e.role_text) for e in part.restatement.entities or ()] == [
         ("Kenya", None),
-        ("Congo", "origin"),
-        ("Congo", "destination"),
+        ("Congo", "from"),
+        ("Congo", "to"),
     ]
     assert [group.text for group in part.no_data.ambiguous_entities] == ["Congo", "Congo"]
     assert len(part.no_data.options) == 4
@@ -783,8 +828,8 @@ def test_an_ambiguous_name_on_both_axes_asks_each_end_and_restates_both():
         assert query_part.qualifiers == ["top 5 donors"]
         assert [(e.text, e.role_text, e.dcid) for e in query_part.entities or ()] == [
             ("Kenya", None, E2E_KEN_DCID),
-            ("Congo", "origin", origin),
-            ("Congo", "destination", destination),
+            ("Congo", "from", origin),
+            ("Congo", "to", destination),
         ]
 
 
@@ -832,6 +877,26 @@ def test_a_posted_rank_operation_reaches_bind_as_the_raw_text_door_sends_it(door
     assert not any(e.role == "origin" for e in part.spec.resolved.entities)
     assert _dropped_section(llm.bind_prompts[QUERY]) == _dropped_section(raw_prompt)
     assert "  top 5 donors" in llm.bind_prompts[QUERY]
+
+
+@pytest.mark.parametrize("door", ["parsed", "dataset_resubmit"])
+def test_a_reposted_ranked_qualifier_answers_with_its_rank(door):
+    """A reader's restatement keeps "top 5 donors" as a qualifier with no operation. Posted
+    back on either door, the part reads it as the rank it reads on the parsed door
+    (`parsed_fields.read_qualifiers`) and answers with that rank."""
+    part = ParsedPart(
+        variable_text=QUERY, entities=[ParsedEntity(text="Kenya")], qualifiers=["top 5 donors"]
+    )
+    response = offline_resolve(
+        _posted(door, part),
+        graph=e2e_graph_for(QUERY),
+        llm=ScriptedLLM(reading()),
+        sdmx=EMPTY_SDMX,
+    )
+
+    assert response.parts[0].operations == [
+        Operation(verb="rank", phrase="top 5 donors", over="origin")
+    ]
 
 
 @pytest.mark.parametrize("door", ["parsed", "dataset_resubmit"])

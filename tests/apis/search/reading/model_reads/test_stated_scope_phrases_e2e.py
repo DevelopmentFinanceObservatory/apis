@@ -148,6 +148,33 @@ def test_a_parsed_part_stating_the_inclusive_scope_binds_it_from_its_words_alone
     assert part.restatement.variable_text == _VARIABLE
 
 
+def test_a_parsed_qualifier_stating_the_inclusive_scope_binds_it_and_warns_nothing(monkeypatch):
+    """A part whose qualifier states the provider scope ("including imputed multilateral"),
+    as the parser posts the raw query's words, binds that scope, and the qualifier leaves the
+    dropped phrases, as the raw-text door's dropped phrase does
+    (`stated_scope.without_scope_phrases`)."""
+    _cover(monkeypatch, _ALL_YEARS)
+    llm = _ReadingLLM("health aid")
+    query = f"health aid from the United States to Kenya {_PHRASE}"
+
+    response = _resolve(
+        ResolveRequest(
+            input=ParsedInput(
+                raw_query=query,
+                user_message=query,
+                parts=[
+                    ParsedPart(variable_text="health aid", entities=_ENTITIES, qualifiers=[_PHRASE])
+                ],
+            )
+        ),
+        llm,
+    )
+
+    part = _inclusive_part(response, llm)
+    assert QUERY_QUALIFIER_DROPPED not in _warning_codes(response)
+    assert "measure_not_applied" not in [d.code for d in part.departures]
+
+
 @pytest.mark.parametrize(
     ("variable", "dropped"),
     [

@@ -361,13 +361,13 @@ def test_two_names_written_alike_ask_each_choice_apart():
         for group in no_data["ambiguous_entities"]
     ] == [("Congo", {COD, COG})] * 2
     assert [o["mentions"] for o in no_data["options"]] == [["Congo"]] * 4
-    ends = [("Congo", None, "origin"), ("Congo", None, "destination")]
+    ends = [("Congo", None, "from"), ("Congo", None, "to")]
     assert _congo_rows(part["restatement"]["entities"]) == ends
     assert [_pins(o) for o in no_data["options"]] == [
-        [("origin", COD), ("destination", None)],
-        [("origin", COG), ("destination", None)],
-        [("origin", None), ("destination", COD)],
-        [("origin", None), ("destination", COG)],
+        [("from", COD), ("to", None)],
+        [("from", COG), ("to", None)],
+        [("from", None), ("to", COD)],
+        [("from", None), ("to", COG)],
     ]
     # Each slot and each option names its own group, so a menu per group pins one end.
     assert [
@@ -379,8 +379,8 @@ def test_two_names_written_alike_ask_each_choice_apart():
     for option in no_data["options"]:
         menus.setdefault(option["entity_choice"], []).append(_pins(option))
     assert menus == {
-        0: [[("origin", COD), ("destination", None)], [("origin", COG), ("destination", None)]],
-        1: [[("origin", None), ("destination", COD)], [("origin", None), ("destination", COG)]],
+        0: [[("from", COD), ("to", None)], [("from", COG), ("to", None)]],
+        1: [[("from", None), ("to", COD)], [("from", None), ("to", COG)]],
     }
     for option in no_data["options"]:
         # The pinned end posts its words and the dcid alone, and the other its words.
@@ -396,8 +396,7 @@ def test_two_names_written_alike_ask_each_choice_apart():
         # Each option of the end asked again pins that end alone, and the first pick holds.
         settled = {role: dcid for role, dcid in _pins(option) if dcid}
         assert [_pins(o) for o in again["options"]] == [
-            [(role, settled.get(role, ref)) for role in ("origin", "destination")]
-            for ref in (COD, COG)
+            [(role, settled.get(role, ref)) for role in ("from", "to")] for ref in (COD, COG)
         ]
         _assert_options_settle(client, again)
 
@@ -418,14 +417,14 @@ def test_one_name_on_both_ends_asks_each_choice_apart():
     assert no_data["entity_terms"] == ["Congo", "Congo"]
     assert [group["text"] for group in no_data["ambiguous_entities"]] == ["Congo", "Congo"]
     assert _congo_rows(part["restatement"]["entities"]) == [
-        ("Congo", None, "origin"),
-        ("Congo", None, "destination"),
+        ("Congo", None, "from"),
+        ("Congo", None, "to"),
     ]
     assert [(o["entity_choice"], _pins(o)) for o in no_data["options"]] == [
-        (0, [("origin", COD), ("destination", None)]),
-        (0, [("origin", COG), ("destination", None)]),
-        (1, [("origin", None), ("destination", COD)]),
-        (1, [("origin", None), ("destination", COG)]),
+        (0, [("from", COD), ("to", None)]),
+        (0, [("from", COG), ("to", None)]),
+        (1, [("from", None), ("to", COD)]),
+        (1, [("from", None), ("to", COG)]),
     ]
     for option in no_data["options"]:
         answered = client.post("/api/search/resolve", json={"input": option["data_query"]})
@@ -435,7 +434,7 @@ def test_one_name_on_both_ends_asks_each_choice_apart():
         _assert_options_settle(client, again)
 
     again = _no_data(client, no_data["options"][0]["data_query"]["parts"][0])
-    (chosen,) = [o for o in again["options"] if _pins(o) == [("origin", COD), ("destination", COG)]]
+    (chosen,) = [o for o in again["options"] if _pins(o) == [("from", COD), ("to", COG)]]
     settled = client.post("/api/search/resolve", json={"input": chosen["data_query"]})
     assert settled.status_code == 200, settled.text
     (answered,) = settled.json()["parts"]
@@ -491,8 +490,8 @@ def test_choosing_another_entity_keeps_two_names_written_alike_apart():
     options = part["no_data"]["options"]
     (bank_option, _) = [o for o in options if o["mentions"] == ["World Bank"]]
     assert _congo_rows(_posted(bank_option)) == [
-        ("Congo", None, "origin"),
-        ("Congo", None, "destination"),
+        ("Congo", None, "from"),
+        ("Congo", None, "to"),
     ]
 
     again = _no_data(client, bank_option["data_query"]["parts"][0])
@@ -500,8 +499,8 @@ def test_choosing_another_entity_keeps_two_names_written_alike_apart():
     assert again["reason"] == "entity_ambiguous"
     assert [group["text"] for group in again["ambiguous_entities"]] == ["Congo", "Congo"]
     assert [_pins(o) for o in again["options"]] == [
-        [("origin", ref), ("destination", None), (None, _IBRD)] for ref in (COD, COG)
-    ] + [[("origin", None), ("destination", ref), (None, _IBRD)] for ref in (COD, COG)]
+        [("from", ref), ("to", None), (None, _IBRD)] for ref in (COD, COG)
+    ] + [[("from", None), ("to", ref), (None, _IBRD)] for ref in (COD, COG)]
 
 
 def _pins(option: dict) -> list[tuple[str | None, str | None]]:

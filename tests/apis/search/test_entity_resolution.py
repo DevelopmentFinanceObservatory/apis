@@ -180,9 +180,11 @@ class TestPreResolvedDedup:
 
         _original_resolve = resolver.resolve
 
-        async def _tracked_resolve(texts: list[str]) -> list[Resolution]:
-            resolve_calls.append(list(texts))
-            return await _original_resolve(texts)
+        async def _tracked_resolve(texts: list[str], **kwargs) -> list[Resolution]:
+            # The parser path's name-correction read (`near_matches`) is a read of its own.
+            if not kwargs.get("near_matches"):
+                resolve_calls.append(list(texts))
+            return await _original_resolve(texts, **kwargs)
 
         resolver.resolve = _tracked_resolve  # ty: ignore[invalid-assignment]
 
@@ -222,9 +224,11 @@ class TestPreResolvedDedup:
 
         _original_resolve = resolver.resolve
 
-        async def _tracked_resolve(texts: list[str]) -> list[Resolution]:
-            resolve_calls.append(list(texts))
-            return await _original_resolve(texts)
+        async def _tracked_resolve(texts: list[str], **kwargs) -> list[Resolution]:
+            # The parser path's name-correction read (`near_matches`) is a read of its own.
+            if not kwargs.get("near_matches"):
+                resolve_calls.append(list(texts))
+            return await _original_resolve(texts, **kwargs)
 
         resolver.resolve = _tracked_resolve  # ty: ignore[invalid-assignment]
 

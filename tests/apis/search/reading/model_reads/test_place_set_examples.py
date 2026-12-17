@@ -217,8 +217,8 @@ def test_raw_text_asking_for_a_regions_members_on_one_end_reads_it_whole_on_the_
     spec = the_spec(response)
     assert bound(spec) == {"origin": sorted(EXPANSION[SUB_SAHARAN]), "destination": [SUB_SAHARAN]}
     assert _restated_entities(response) == [
-        {"text": name, "role_text": "origin", "members": True},
-        {"text": name, "role_text": "destination"},
+        {"text": name, "role_text": "from", "members": True},
+        {"text": name, "role_text": "to"},
     ]
     (part,) = response.parts
     assert part.restatement is not None

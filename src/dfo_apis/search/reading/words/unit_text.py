@@ -673,6 +673,18 @@ def unit_text_naming(text: str, currency: IdentityCurrency) -> str | None:
     return None
 
 
+def names_price_basis(text: str) -> bool:
+    """Whether `text` names a price basis ("constant 2022 dollars", "in real terms"), read
+    with the binder's lexicon. A dropped phrase that does is cleared by the unit token."""
+    return bool(classify(tokenise(normalise(text))).price_bases)
+
+
+def currencies_named(text: str) -> tuple[str, ...]:
+    """The ISO codes of the currencies the binder's lexicon reads in `text`, in order, as
+    "denominated in US dollars" gives ("USD",). An ambiguous name gives none."""
+    return classify(tokenise(normalise(text))).currencies
+
+
 def names_unit_request(text: str) -> bool:
     """Whether `bind_unit_text` binds `text` with no entity roles bound: it names a
     currency, a price basis, or a year beside a currency or "prices", and nothing the

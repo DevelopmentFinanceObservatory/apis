@@ -164,6 +164,7 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     breakdown_spans,
     declared_measures_named,
     governing_connectives,
+    holds_words,
     match_unsupported_qualifier_phrases,
     measure_value_names,
     measure_values_named,
@@ -320,6 +321,7 @@ from search.engine.region.undirected import settle_undirected_axis
 from search.engine.region.value_labels import (
     draft_value_labels,
     named_values,
+    value_names,
 )
 
 logger = logging.getLogger(__name__)
@@ -1191,6 +1193,7 @@ _COPIED_FIELDS = frozenset(
         "query_text",
         "sources_alone",
         "settled_measure_unnamed",
+        "unclaimed",
         "qualifiers",
         "pac",
         "deadline",
@@ -1485,7 +1488,12 @@ def _house_rows_without_election(
         code_index=get_index(),
         basis_entries=state.scope_selection.entries_on("measure_basis"),
         undirected_axis=state.undirected_axis,
-        named_values=measure_values_named(state.variable, get_measure_index()),
+        named_values=frozenset().union(
+            *(
+                measure_values_named(text, get_measure_index())
+                for text in (state.variable, *state.unclaimed)
+            )
+        ),
         breakdowns=[
             _asked_breakdown_properties(state, _slot_properties(pick), query_text=query_text)
         ],
@@ -4896,6 +4904,14 @@ def _initialisms(name: str) -> frozenset[str]:
     )
 
 
+def names_value(phrase: str, *, prop: str, value: str, label: str | None) -> bool:
+    """Whether `phrase` names `value` on `prop`: one of the value's names
+    (`value_labels.value_names`) has the phrase's words (`holds_words`). "bilateral"
+    names DAC1 "bilateral ODA", and "concessional" names no "official non-concessional
+    flow"."""
+    return any(holds_words(name, phrase) for name in value_names(prop, value, label))
+
+
 def value_requirements(
     state: ResolveState, recorded: Sequence[ResolvedQualifier]
 ) -> tuple[Requirement, ...]:
@@ -5935,8 +5951,9 @@ def _pins_on_code(state: ResolveState, admissible: Sequence[ShapeDraft]) -> bool
     """Whether the part is code-pinned (`ResolveState.code_pinned`): its variable text writes
     only its publisher code (`_only_code`), `admissible`, the shapes the measure and role
     rules admit before the quantity read, is one shape, the part drops no qualifier
-    phrase (`BindRequest.dropped_qualifier_phrases`), which Jev reads in the bind and may
-    decline on.
+    phrase (`BindRequest.dropped_qualifier_phrases`), which Jev reads in the bind, and the
+    raw-text query does not leave any stretch unclaimed (`ResolveState.unclaimed`), since Jev reads
+    the whole query there (`BindRequest.query_text`) and may decline on those words.
 
     Jev's bind reads the stated form only to choose among menu shapes
     (`jev_assemble._pool`, `jev_assemble._alternates`). The bind of a code-pinned part that
@@ -5946,6 +5963,7 @@ def _pins_on_code(state: ResolveState, admissible: Sequence[ShapeDraft]) -> bool
         len(admissible) == 1
         and _only_code(state) is not None
         and not state.dropped_qualifier_phrases
+        and not state.unclaimed
     )
 
 
@@ -6036,7 +6054,9 @@ class _HousePolicyStep:
     a basis measure axis alone (`_basis_variants`), so the declared preference on that
     axis (`house_policy` `declared_basis`) decides between the two whatever the binder
     scored them. `named_values` are the measure values the part's words name
-    (`qualifier_match.measure_values_named`), which that policy reads. `breakdowns` maps menu indices to, the slot properties the
+    (`qualifier_match.measure_values_named`), which that policy reads. The part's words and the query's unclaimed stretches (`ResolveState.unclaimed`) name
+    values that the policy reads. This also counts measure words the reading leaves
+    outside the variable. `breakdowns` maps menu indices to, the slot properties the
     part asks for as a breakdown of that shape (`_asked_breakdown_properties`), which the
     context reads as code systems the part names, so "ODA to Kenya by sector" is a sector
     question as "education aid to Kenya" is. The step runs every policy but the dataset
@@ -6470,7 +6490,12 @@ async def _phase_bind(state: ResolveState) -> RegionResult | None:
         undirected_axis=state.undirected_axis,
         siblings=state.basis_siblings,
         read_sibling=read_sibling,
-        named_values=measure_values_named(variable, get_measure_index()),
+        named_values=frozenset().union(
+            *(
+                measure_values_named(text, get_measure_index())
+                for text in (variable, *state.unclaimed)
+            )
+        ),
         breakdowns=[
             _asked_breakdown_properties(state, _slot_properties(shape), query_text=query_text)
             for shape in menu

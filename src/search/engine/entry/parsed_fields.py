@@ -38,6 +38,7 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     is_coded_only_phrase,
     label_runs,
 )
+from dfo_apis.search.reading.matches.quantity import SHARE_FORMS
 from dfo_apis.search.reading.matches.source_scan import scan_sources
 from dfo_apis.search.reading.matches.stated_scope import negation_start
 from dfo_apis.search.reading.words.dates import (
@@ -47,16 +48,28 @@ from dfo_apis.search.reading.words.dates import (
 )
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.function_words import NEGATION_CUE
-from dfo_apis.search.reading.words.role_text import breakdown_axis, party_nouns_axis
+from dfo_apis.search.reading.words.role_text import (
+    breakdown_axis,
+    fold_word,
+    party_nouns_axis,
+)
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.reading.words.unit_lexicon import AMBIGUOUS_ISO_CODES, CURRENCY_ALIASES
-from dfo_apis.search.reading.words.unit_text import split_unit_phrases
-from dfo_apis.search.scope.sources import normalise_source_text, source_dictionary
+from dfo_apis.search.reading.words.unit_text import (
+    currencies_named,
+    names_unit_request,
+    split_unit_phrases,
+)
+from dfo_apis.search.reading.words.word_runs import folded_words, holds_run
+from dfo_apis.search.scope.sources import (
+    match_source_words,
+    normalise_source_text,
+    source_dictionary,
+)
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
-from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.entity_resolution.pack.pack import organisations_named
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
@@ -106,7 +119,23 @@ def _currency_words(code: str) -> str:
     return next((alias for alias, named in CURRENCY_ALIASES.items() if named == code), code)
 
 
-def unit_text(unit: ParsedUnit) -> tuple[str | None, list[str]]:
+# Unit members the unit grammar cannot state that name a measure family rather than a
+# currency: the raw-text door's variable keeps "PPP" ("GDP per capita PPP").
+_MEASURE_UNIT_WORDS = frozenset({"ppp"})
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class UnitReading:
+    """A posted unit as the raw-text door reads a unit phrase (`unit_text`): `text` in the
+    unit grammar, None when it claims no member, `measure_words` the members that join the
+    measure's words, and `dropped` the members the answer cannot apply."""
+
+    text: str | None
+    measure_words: tuple[str, ...] = ()
+    dropped: tuple[str, ...] = ()
+
+
+def unit_text(unit: ParsedUnit) -> UnitReading:
     """`unit` as the raw-text door reads a unit phrase: the text its members bind as in the
     unit grammar (`unit_text.bind_unit_text`), and the members the grammar cannot state.
 
@@ -115,9 +144,11 @@ def unit_text(unit: ParsedUnit) -> tuple[str | None, list[str]]:
     so completion fills the rest from the deployment's defaults as it fills an unnamed
     member of typed unit text; None when it claims none. A local currency is claimed
     without the split, since the grammar binds it only once the answer's roles are bound.
-    A member left over ("PPP", or a
-    currency the registry lacks) stays with the measure's words: "GDP per capita" in PPP
-    reads as the measure "GDP per capita PPP"."""
+    A member left over that names a measure family ("PPP", `_MEASURE_UNIT_WORDS`) stays with
+    the measure's words:
+    "GDP per capita" in PPP reads as the measure "GDP per capita PPP". Any other member left
+    over, such as a currency the registry lacks, is dropped, and its part warns
+    `query_qualifier_dropped`."""
     phrases: list[str] = []
     if unit.currency is not None and unit.currency != "local":
         phrases.append(_currency_words(unit.currency))
@@ -127,12 +158,41 @@ def unit_text(unit: ParsedUnit) -> tuple[str | None, list[str]]:
         phrases.append(f"{unit.prices} prices")
     claimed, rest = split_unit_phrases(phrases)
     local = [LOCAL_CURRENCY_PHRASE] if unit.currency == "local" else []
-    return (" ".join([*local, *([claimed] if claimed else [])]) or None), rest
+    return UnitReading(
+        text=" ".join([*local, *([claimed] if claimed else [])]) or None,
+        measure_words=tuple(word for word in rest if word.casefold() in _MEASURE_UNIT_WORDS),
+        dropped=tuple(word for word in rest if word.casefold() not in _MEASURE_UNIT_WORDS),
+    )
 
 
 def measure_text(variable_text: str, unit_words: Sequence[str]) -> str:
-    """`variable_text` followed by the `unit_words` its unit could not state (`unit_text`)."""
+    """`variable_text` followed by the `unit_words` its unit reads as measure words
+    (`UnitReading.measure_words`)."""
     return " ".join([variable_text, *unit_words])
+
+
+def sibling_share_operations(parts: Sequence[ParsedPart]) -> list[tuple[Operation, ...]]:
+    """For each of `parts`, the `share_of` its posted share or rate asks for when the base
+    is another part's measure, casefolded: "health aid" posted as a share of "aid" beside a
+    part "aid" with the qualifier "total". Search computes no such share, so the operation
+    spans the part's variable (`quantity.share_spans_variable`): the part binds as its
+    plain amount, the posted form and base are set aside, and the answer says the share was
+    not computed (`operation_not_applied`). A share whose base names no other part, as
+    "% of GNI", asks for none and reads the published share."""
+    return [
+        (Operation(verb="share_of", phrase=part.variable_text),)
+        if _shares_a_sibling(part, [other for j, other in enumerate(parts) if j != i])
+        else ()
+        for i, part in enumerate(parts)
+    ]
+
+
+def _shares_a_sibling(part: ParsedPart, others: Sequence[ParsedPart]) -> bool:
+    quantity = part.quantity
+    if quantity is None or quantity.base is None or quantity.form not in SHARE_FORMS:
+        return False
+    base = quantity.base.casefold()
+    return any(other.variable_text.casefold() == base for other in others)
 
 
 def forecast_reading(
@@ -182,18 +242,6 @@ def negated_words(phrase: str) -> str | None:
     return None if cue is None else phrase[cue.end() :].strip(" ,;:")
 
 
-def _word_run(words: str) -> tuple[str, ...]:
-    return tuple(token.text.casefold() for token in word_tokens(words))
-
-
-def _holds_run(container: Sequence[str], run: Sequence[str]) -> bool:
-    """Whether `run` occurs in `container` as consecutive words."""
-    return bool(run) and any(
-        tuple(container[i : i + len(run)]) == tuple(run)
-        for i in range(len(container) - len(run) + 1)
-    )
-
-
 def _labelled_measure(
     measure: str, phrase: str, *, query: str, runs: Sequence[tuple[int, int]]
 ) -> str | None:
@@ -203,10 +251,10 @@ def _labelled_measure(
     development assistance excluding debt relief" (DAC2a aid type 250) for the measure
     "official development assistance" and "excluding debt relief". None where no run holds
     both."""
-    measure_words, phrase_words = _word_run(measure), _word_run(phrase)
+    measure_words, phrase_words = folded_words(measure), folded_words(phrase)
     for start, end in runs:
-        words = _word_run(query[start:end])
-        if _holds_run(words, measure_words) and _holds_run(words, phrase_words):
+        words = folded_words(query[start:end])
+        if holds_run(words, measure_words) and holds_run(words, phrase_words):
             return query[start:end]
     return None
 
@@ -366,6 +414,53 @@ def with_excluded_sources(part: ParsedPart, mentions: Sequence[SourceMention]) -
     return part.model_copy(update={"sources": [*part.sources, *added]})
 
 
+def with_currency_qualifier(part: ParsedPart, *, unclaimed: Sequence[str]) -> ParsedPart:
+    """`part` with its posted currency read from the query's words, as the raw-text door
+    splits a dropped phrase (`unit_text.split_unit_phrases`). The currency's words are
+    among the stretches no field claims (`unclaimed`, `ParserQueryReading.unclaimed`).
+    Where the one stretch that names the currency also says what the unit grammar cannot
+    ("denominated in US dollars"), the stretch qualifies the measure: it joins the
+    qualifiers, which the bind reads as a slot value, and the currency leaves the unit.
+    A stretch that is only a unit phrase ("in US dollars"), or a currency no stretch or
+    several stretches name, leaves `part` as posted."""
+    unit = part.unit
+    if unit is None or unit.currency is None or unit.currency == "local":
+        return part
+    naming = [stretch for stretch in unclaimed if unit.currency in currencies_named(stretch)]
+    if len(naming) != 1 or names_unit_request(naming[0]):
+        return part
+    rest = unit.model_copy(update={"currency": None})
+    return part.model_copy(
+        update={
+            "unit": rest if rest.model_dump(exclude_none=True) else None,
+            "qualifiers": [*part.qualifiers, naming[0]],
+        }
+    )
+
+
+def without_unmatched_sources(part: ParsedPart) -> tuple[ParsedPart, tuple[str, ...]]:
+    """`part` without the included source mentions whose words name no admitted source
+    (`sources.match_source_words`), and those words. A reader's mention is soft, as the
+    raw-text door's scan is: words that name no source are no mention, and the part warns
+    for them as a dropped phrase in place of refusing `source_not_resolved`."""
+    dictionary = source_dictionary(current_catalogue())
+    kept: list[SourceMention] = []
+    unmatched: list[str] = []
+    for mention in part.sources:
+        if (
+            mention.polarity == "include"
+            and mention.ref is None
+            and mention.text
+            and not match_source_words(dictionary, mention.text)
+        ):
+            unmatched.append(mention.text)
+        else:
+            kept.append(mention)
+    if not unmatched:
+        return part, ()
+    return part.model_copy(update={"sources": kept}), tuple(unmatched)
+
+
 @dataclasses.dataclass(frozen=True, slots=True)
 class QualifierReading:
     """A part's posted qualifiers, read as the raw-text door reads its dropped phrases:
@@ -384,36 +479,64 @@ class QualifierReading:
     negated: tuple[str, ...] = ()
 
 
-# The words that open a ranked party phrase ("top 10 donors", "largest creditors"). A count
-# may follow them, as digits or a number word.
+# The words that rank a party phrase ("top 10 donors", "largest creditors", "los 5
+# principales donantes", "wafadhili 5 wakuu"), in English and the other languages the
+# parser serves, kept folded (`role_text.fold_word`).
 _RANK_CUES: frozenset[str] = frozenset(
-    {"top", "largest", "biggest", "main", "leading", "most", "highest", "major", "bottom"}
-)
+    fold_word(word)
+    for word in (
+        "top", "largest", "biggest", "main", "leading", "most", "highest", "major", "bottom",
+        # Spanish
+        "principal", "principales", "mayor", "mayores", "primeros", "grandes",
+        # French
+        "principaux", "premiers", "grands", "importants",
+        # Portuguese
+        "principais", "maiores", "primeiros",
+        # German
+        "größten", "größte", "wichtigsten", "wichtigste", "führenden", "führende",
+        # Swahili
+        "wakuu", "wakubwa",
+    )
+)  # fmt: skip
+# Words a ranked party phrase may hold beside its cue, count and nouns: articles, and the
+# comparative words of a superlative ("les plus grands", "los más grandes").
+_RANK_FILLERS: frozenset[str] = frozenset(
+    fold_word(word)
+    for word in (
+        "the", "los", "las", "el", "la", "les", "le", "os", "as", "o", "a", "die", "der",
+        "den", "de", "des", "du", "del", "más", "plus", "mais", "am",
+    )
+)  # fmt: skip
+# The number words a ranked party phrase may count with, in the same languages.
 _NUMBER_WORDS: frozenset[str] = frozenset(
-    {
+    fold_word(word)
+    for word in (
         "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
         "eleven", "twelve", "fifteen", "twenty", "fifty", "hundred",
-    }
+        "tres", "cinco", "diez", "veinte", "trois", "cinq", "dix", "vingt", "três", "dez",
+        "drei", "fünf", "zehn", "zwanzig", "tatu", "watatu", "tano", "watano", "kumi",
+    )
 )  # fmt: skip
-_WORD = re.compile(r"[a-z0-9]+(?:[,.'-][a-z0-9]+)*")
 
 
 def rank_axis(phrase: str) -> RoleAxis | None:
-    """The flow side a ranked party phrase ranks: an optional "the", a rank cue
-    (`_RANK_CUES`), an optional count, then nouns naming one side's parties
-    (`role_text.party_nouns_axis`, the role lexicon's nouns): "top 10 donors" and "the
-    largest donor countries" rank origin, "top five recipients" destination. Any other
-    shape, such as "top 5 sectors", "most generous donors" or "donors" alone, ranks none.
-    """
-    tokens = _WORD.findall(phrase.casefold())
-    if tokens[:1] == ["the"]:
-        tokens = tokens[1:]
-    if not tokens or tokens[0] not in _RANK_CUES:
+    """The flow side a ranked party phrase ranks: a rank cue (`_RANK_CUES`), nouns naming
+    one side's parties (`role_text.party_nouns_axis`, the role lexicon's nouns and those of
+    the other languages the parser serves), and at most articles, comparative words and a
+    count beside them, in any order, since the languages order them differently: "top 10
+    donors", "the largest donor countries", "los 5 principales donantes" and "wafadhili 5
+    wakuu" rank origin, "top five recipients" destination. Any other shape, such as "top 5
+    sectors", "most generous donors" or "donors" alone, ranks none."""
+    words = [fold_word(word) for word in folded_words(phrase)]
+    words = [word for word in words if word not in _RANK_FILLERS]
+    if not any(word in _RANK_CUES for word in words):
         return None
-    rest = tokens[1:]
-    if rest and (rest[0][0].isdigit() or rest[0] in _NUMBER_WORDS):
-        rest = rest[1:]
-    return party_nouns_axis(rest) if rest else None
+    nouns = [
+        word
+        for word in words
+        if word not in _RANK_CUES and not word[0].isdigit() and word not in _NUMBER_WORDS
+    ]
+    return party_nouns_axis(nouns) if nouns else None
 
 
 def qualifier_phrases(part: ParsedPart) -> list[str]:
@@ -462,9 +585,3 @@ def read_qualifiers(
         operations=tuple(operations),
         negated=tuple(negated),
     )
-
-
-def unapplied_qualifiers(phrases: Sequence[str], *, admitted: frozenset[str]) -> list[Warning]:
-    """One `query_qualifier_dropped` warning for each of `phrases` the answer did not admit
-    (`RegionResult.admitted_qualifier_phrases`), compared stripped and case-folded."""
-    return [qualifier_dropped_warning(p) for p in phrases if normalize(p) not in admitted]

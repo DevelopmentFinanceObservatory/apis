@@ -30,9 +30,11 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-async def _legs_unit_texts(reading: dict) -> list[tuple[str, str | None, bool, list[str]]]:
-    """Each leg's variable, unit text, best-effort flag and dropped phrases, for the query
-    "aid and debt in euros" read as `reading`."""
+async def _legs_unit_texts(
+    reading: dict, *, query: str
+) -> list[tuple[str, str | None, bool, list[str]]]:
+    """Each leg's variable, unit text, best-effort flag and dropped phrases, for `query`
+    read as `reading`."""
     legs: list[tuple[str, str | None, bool, list[str]]] = []
 
     async def _resolve_variable(variable, **kwargs):
@@ -54,7 +56,7 @@ async def _legs_unit_texts(reading: dict) -> list[tuple[str, str | None, bool, l
     ):
         async with scoped_concurrency():
             async for _ in raw_text.handle(
-                RawTextInput(query="aid and debt in euros"),
+                RawTextInput(query=query),
                 graph=graph,
                 resolver=make_resolver(graph),
                 admission=Admission(graph=graph),
@@ -69,32 +71,37 @@ async def _legs_unit_texts(reading: dict) -> list[tuple[str, str | None, bool, l
     return sorted(legs)
 
 
-@pytest.mark.parametrize("variables", [["aid"], ["aid", "debt"]])
-def test_every_variable_leg_receives_the_unit_text(variables):
+@pytest.mark.parametrize(
+    ("variables", "query"),
+    [(["aid"], "aid in euros"), (["aid", "debt"], "aid and debt in euros")],
+)
+def test_every_variable_leg_receives_the_unit_text(variables, query):
     reading = target(measures=[{"measure": m, "unit": {"currency": "EUR"}} for m in variables])
 
-    legs = asyncio.run(_legs_unit_texts(reading))
+    legs = asyncio.run(_legs_unit_texts(reading, query=query))
 
     # A reader's unit is best effort, so data that cannot convert answers without it.
     assert legs == [(variable, "EUR", True, []) for variable in sorted(variables)]
 
 
 @pytest.mark.parametrize(
-    ("units", "expected"),
+    ("query", "units", "expected"),
     [
         pytest.param(
+            "GDP in euros and population",
             {"GDP": {"currency": "EUR"}, "population": None},
             {"GDP": "EUR", "population": None},
             id="own-unit-stays-on-its-part",
         ),
         pytest.param(
+            "GDP in euros and debt in US dollars",
             {"GDP": {"currency": "EUR"}, "debt": {"currency": "USD"}},
             {"GDP": "EUR", "debt": "USD"},
             id="each-part-its-own-currency",
         ),
     ],
 )
-def test_a_parts_unit_text_reaches_only_its_own_part(units, expected):
+def test_a_parts_unit_text_reaches_only_its_own_part(query, units, expected):
     reading = target(
         measures=[
             {"measure": m} if unit is None else {"measure": m, "unit": unit}
@@ -102,6 +109,6 @@ def test_a_parts_unit_text_reaches_only_its_own_part(units, expected):
         ]
     )
 
-    legs = asyncio.run(_legs_unit_texts(reading))
+    legs = asyncio.run(_legs_unit_texts(reading, query=query))
 
     assert {variable: unit_text for variable, unit_text, _, _ in legs} == expected

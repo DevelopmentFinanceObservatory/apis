@@ -495,11 +495,13 @@ def door_date(date: TargetDate) -> dict[str, Any] | None:
 def door_dates(dates: list[TargetDate]) -> list[dict[str, Any]]:
     """Return `dates` as a parsed-door part's `dates` (`door_date`), within the door's cap.
 
-    Past `PARSED_MAX_PART_DATES` entries, the points and ranges fold into one range from
-    their earliest start to their latest end, the window the door reads from them
-    (`dates.dates_to_request`), and a latest entry leaves, since the door reads latest only
-    when no date has a year. Recent spans stay. With no point or range, repeated entries
-    leave.
+    Past `PARSED_MAX_PART_DATES` entries, the earliest points and ranges fold into one
+    range from their earliest start to their latest end, and the latest ones stay as posted,
+    as many as the cap leaves room for: the window the door reads from them
+    (`dates.dates_to_request`) is the same, and a wholly future year stays its own entry, so
+    the forecast it asks for (`parsed_fields.forecast_reading`) survives the fold. A latest
+    entry leaves, since the door reads latest only when no date has a year. Recent spans
+    stay. With no point or range, repeated entries leave.
     """
     entries = [entry for entry in map(door_date, dates) if entry]
     if len(entries) <= PARSED_MAX_PART_DATES:
@@ -507,11 +509,31 @@ def door_dates(dates: list[TargetDate]) -> list[dict[str, Any]]:
     bounded = [entry for entry in entries if entry["kind"] in ("point", "range")]
     if not bounded:
         return list({json.dumps(entry, sort_keys=True): entry for entry in entries}.values())
+    recent = [entry for entry in entries if entry["kind"] == "recent"]
+    bounded.sort(key=_last_year)
+    room = max(PARSED_MAX_PART_DATES - len(recent) - 1, 0)
+    early, late = bounded[: len(bounded) - room], bounded[len(bounded) - room :]
+    return [*_folded(early), *late, *recent]
+
+
+def _last_year(entry: dict[str, Any]) -> float:
+    """The last year a point or range entry reads: a point's year, a range's end, and an
+    open-ended range after every bounded one."""
+    if entry["kind"] == "point":
+        return entry["start"]
+    return entry.get("end", float("inf"))
+
+
+def _folded(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`entries`, points and ranges, as the one range from their earliest start to their
+    latest end; a single entry stays as posted."""
+    if len(entries) <= 1:
+        return entries
     # A point posts its year as `start` alone, and it bounds the window at both ends.
-    starts = [entry["start"] for entry in bounded if "start" in entry]
+    starts = [entry["start"] for entry in entries if "start" in entry]
     ends = [
         entry["start"] if entry["kind"] == "point" else entry["end"]
-        for entry in bounded
+        for entry in entries
         if entry["kind"] == "point" or "end" in entry
     ]
     folded: dict[str, Any] = {"kind": "range"}
@@ -519,13 +541,19 @@ def door_dates(dates: list[TargetDate]) -> list[dict[str, Any]]:
         folded["start"] = min(starts)
     if ends:
         folded["end"] = max(ends)
-    return [folded, *(entry for entry in entries if entry["kind"] == "recent")]
+    return [folded]
+
+
+# The role word the door's lexicon reads back to each side
+# (`dfo_data_tools.platform.vocabulary.roles.ROLE_TEXT_AXES`), which a part's restatement
+# echoes as the query could write it.
+SIDE_ROLE_TEXT: dict[Side, str] = {"origin": "from", "destination": "to"}
 
 
 def _door_entity(entity: TargetEntity) -> dict[str, Any]:
     posted: dict[str, Any] = {"text": entity.text}
     if entity.role is not None:
-        posted["role_text"] = entity.role
+        posted["role_text"] = SIDE_ROLE_TEXT[entity.role]
     if entity.members:
         posted["members"] = True
     if entity.excluded:
@@ -533,8 +561,34 @@ def _door_entity(entity: TargetEntity) -> dict[str, Any]:
     return posted
 
 
+def _folded_entities(posted: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`posted`, a part's door entities, with the mentions of one place on one side folded
+    into one entity: the same text, role and exclusion. The folded entity asks for its
+    members when any mention does, since the door refuses one end that both asks and does
+    not ask for them. First-seen order."""
+    folded: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for entity in posted:
+        key = (entity["text"], entity.get("role_text"), entity.get("excluded", False))
+        if key not in folded:
+            folded[key] = dict(entity)
+        elif entity.get("members"):
+            folded[key]["members"] = True
+    return list(folded.values())
+
+
 def to_parsed(target: Target, *, query: str) -> ParsedInput:
-    """Return `target` as a parsed-door request.
+    """Return `target` as a parsed-door request (`door_request`).
+
+    Raises:
+        pydantic.ValidationError: The door refuses the request, as for more parts or longer
+            texts than its caps admit.
+    """
+    return ParsedInput.model_validate(door_request(target, query=query))
+
+
+def door_request(target: Target, *, query: str) -> dict[str, Any]:
+    """Return `target` as a parsed-door request body, unvalidated, so a caller can clamp it
+    to the door's caps first (`parser_read.clamped`).
 
     A resolution posts one part per part of the target, each with the entities and dates that
     apply to it (`part_scopes`, dates through `door_date`). Any other kind posts its
@@ -543,11 +597,9 @@ def to_parsed(target: Target, *, query: str) -> ParsedInput:
     scope words such as net and bilateral. Fields at their defaults are left out, so the
     request carries only what the target states. `analysis` goes at the top as its Studio
     routing value (`STUDIO_ROUTES`), left out at none. A part's code goes to `source_code`,
-    and to `variable_text` as well when the part has no measure.
-
-    Raises:
-        pydantic.ValidationError: The door refuses the request, as for more parts or longer
-            texts than its caps admit.
+    and to `variable_text` as well when the part has no measure. A part's mentions of one
+    place on one side post as one entity (`_folded_entities`), each side as the role
+    word the door reads back to it, "from" or "to" (`SIDE_ROLE_TEXT`).
     """
     body: dict[str, Any] = {"kind": "parsed", "raw_query": query, "user_message": query}
     if target.analysis != "none":
@@ -561,7 +613,7 @@ def to_parsed(target: Target, *, query: str) -> ParsedInput:
             _door_part(part, entities=entities, dates=dates)
             for part, (entities, dates) in zip(target.parts, part_scopes(target), strict=True)
         ]
-    return ParsedInput.model_validate(body)
+    return body
 
 
 def _door_part(
@@ -571,7 +623,7 @@ def _door_part(
     if part.code is not None:
         posted["source_code"] = part.code
     if entities:
-        posted["entities"] = [_door_entity(e) for e in entities]
+        posted["entities"] = _folded_entities([_door_entity(e) for e in entities])
     if entries := door_dates(dates):
         posted["dates"] = entries
     if unit := door_unit(part.unit):

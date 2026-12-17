@@ -177,7 +177,10 @@ def test_applied_dropped_qualifier_suppresses_its_warning_unapplied_one_keeps_it
         if d.code == "measure_not_applied"
     ] == [("measure_not_applied", None, _UNRELATED_PHRASE)]
     # The fixture's family has no total, so the part shows its closest measure.
-    assert [w.code for w in response.parts[0].warnings] == ["family_total_absent"]
+    assert [w.code for w in response.parts[0].warnings] == [
+        "family_total_absent",
+        QUERY_QUALIFIER_DROPPED,
+    ]
     assert [
         (d.code, d.binding_ref, d.asked, d.shown)
         for d in response.parts[0].departures
@@ -262,11 +265,14 @@ class _TwoLegLLM:
 
     async def generate_structured(self, *, prompt, system, schema):
         if schema is Target:
+            # A reader posts a narrowing word on the part whose measure holds it, and a
+            # request-wide phrase on every part.
+            first = [phrase for phrase in self._dropped if phrase not in self._second.split()]
             return Target.model_validate(
                 target(
                     measures=[
-                        {"measure": m, "qualifiers": list(self._dropped)}
-                        for m in [_QUERY, self._second]
+                        {"measure": _QUERY, "qualifiers": first},
+                        {"measure": self._second, "qualifiers": list(self._dropped)},
                     ],
                     entities=[entity("Kenya")],
                 )

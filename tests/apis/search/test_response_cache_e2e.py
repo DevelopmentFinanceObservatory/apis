@@ -601,7 +601,7 @@ def test_role_direction_agreement_keeps_distinct_query_sources_separate(monkeypa
 
 class _CuedRecipientLLM(_FixedReadingLLM):
     """`_FixedReadingLLM` reading two measures, aid with Kenya as its destination and GDP
-    with Uganda. "aid to Kenya" states Kenya's direction; "aid for Kenya" does not, so its
+    with Uganda. "aid to Kenya" states Kenya's direction; "Kenya aid" does not, so its
     role is read off the measure (`role_text.states_direction`)."""
 
     reading = {  # noqa: RUF012
@@ -644,8 +644,8 @@ def _subject_graph() -> FakeGraph:
 @pytest.mark.parametrize(
     "queries",
     [
-        ("aid to Kenya and GDP of Uganda", "aid for Kenya and GDP of Uganda"),
-        ("aid for Kenya and GDP of Uganda", "aid to Kenya and GDP of Uganda"),
+        ("aid to Kenya and GDP of Uganda", "Kenya aid and GDP of Uganda"),
+        ("Kenya aid and GDP of Uganda", "aid to Kenya and GDP of Uganda"),
     ],
 )
 def test_a_stated_direction_keeps_its_own_layer2_entry(queries):
@@ -661,7 +661,7 @@ def test_a_stated_direction_keeps_its_own_layer2_entry(queries):
 
     cold = {query: run(query, None) for query in queries}
     assert "You named Kenya as a recipient" in cold["aid to Kenya and GDP of Uganda"], cold
-    assert "You named" not in cold["aid for Kenya and GDP of Uganda"], cold
+    assert "You named" not in cold["Kenya aid and GDP of Uganda"], cold
     cache = ResponseCache()
     assert {query: run(query, cache) for query in queries} == cold
 

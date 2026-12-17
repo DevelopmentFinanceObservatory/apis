@@ -14,6 +14,7 @@ from dfo_apis.search.models.doors.request import (
     ParsedInput,
     ParsedPart,
     ParsedUnit,
+    RawTextInput,
     ResolveRequest,
 )
 from search.engine.core import resolve_async
@@ -21,6 +22,7 @@ from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.parsed import interpret_parts
 from search.engine.entry.parsed_fields import unit_text
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.test_raw_text_parser_service import _ok, _serve
 from tests.fixtures import FakeGraph, FakeLLM
 
 pytestmark = pytest.mark.usefixtures(
@@ -136,13 +138,32 @@ _FORECASTS = {
 }
 
 
+def _reading(body: dict) -> dict:
+    """The parser contract's reading (`Target`) that maps to `body`'s one part."""
+    (part,) = body["parts"]
+    reading: dict = {"measure": part["variable_text"]}
+    for field in ("unit", "quantity", "qualifiers"):
+        if field in part:
+            reading[field] = part[field]
+    dates = [
+        {k: str(v) if k in ("start", "end") else v for k, v in date.items()}
+        for date in part.get("dates", [])
+    ]
+    entities = [
+        {k: v for k, v in {**e, "role": e.get("role_text")}.items() if k != "role_text" and v}
+        for e in part.get("entities", [])
+    ]
+    return {"kind": "resolution", "parts": [reading], "entities": entities, "dates": dates}
+
+
 class _Captured(Exception):
     """Stops a request once the parsed door has handed the fan-out its inputs."""
 
 
-def _fan_out_inputs(monkeypatch: pytest.MonkeyPatch, body: dict) -> dict:
+def _fan_out_inputs(monkeypatch: pytest.MonkeyPatch, body: dict, *, parser: bool = False) -> dict:
     """The keyword inputs the parsed door hands the fan-out for `body`, with the measures
-    as `variables`. The fan-out does not run."""
+    as `variables`: posted by a client, or under `parser` read by the parser service from
+    a raw_text query. The fan-out does not run."""
     seen: list[dict] = []
 
     def spy(variables, *args, **kwargs):
@@ -150,7 +171,11 @@ def _fan_out_inputs(monkeypatch: pytest.MonkeyPatch, body: dict) -> dict:
         raise _Captured
 
     monkeypatch.setattr(parsed_entry, "_run_variables_streaming", spy)
-    request = ResolveRequest(input=ParsedInput.model_validate(body))
+    if parser:
+        _serve(monkeypatch, _ok(_reading(body)))
+        request = ResolveRequest(input=RawTextInput(query=body["raw_query"]))
+    else:
+        request = ResolveRequest(input=ParsedInput.model_validate(body))
     with contextlib.suppress(_Captured):
         asyncio.run(resolve_async(request, graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient()))
     (inputs,) = seen
@@ -175,33 +200,77 @@ def test_ppp_reaches_the_measure_words(monkeypatch, body) -> None:
 
 
 @pytest.mark.parametrize(
-    ("unit", "read"),
+    ("unit", "read", "measure", "dropped"),
     [
-        (ParsedUnit(currency="EUR", base_year=2015), ("EUR constant 2015 prices", [])),
-        (ParsedUnit(currency="PPP", prices="current"), ("current prices", ["PPP"])),
-        (ParsedUnit(currency="XQZ", base_year=2015), ("constant 2015 prices", ["XQZ"])),
-        (ParsedUnit(currency="local"), ("local currency", [])),
+        (ParsedUnit(currency="EUR", base_year=2015), "EUR constant 2015 prices", "GDP", []),
+        (ParsedUnit(currency="PPP", prices="current"), "current prices", "GDP PPP", []),
+        (ParsedUnit(currency="XQZ", base_year=2015), "constant 2015 prices", "GDP", ["XQZ"]),
+        (ParsedUnit(currency="local"), "local currency", "GDP", []),
     ],
     ids=["bound", "ppp-beside-prices", "unregistered", "local"],
 )
-def test_a_unit_member_the_grammar_cannot_state_is_left_for_the_measure(unit, read) -> None:
-    assert unit_text(unit) == read
+def test_a_unit_member_the_grammar_cannot_state_joins_the_measure_or_warns(
+    unit, read, measure, dropped
+) -> None:
+    """PPP joins the measure's words; a currency the registry lacks is no measure word, so
+    the part drops it and warns that it was not applied."""
+    assert unit_text(unit).text == read
     part = ParsedPart(variable_text="GDP", unit=unit)
     reading = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
-    assert reading.variable_texts == [" ".join(["GDP", *read[1]])]
-    assert reading.unit_texts == [read[0]]
+    assert reading.variable_texts == [measure]
+    assert reading.unit_texts == [read]
+    warned = [w.message for w in reading.warnings[0] if w.code == "query_qualifier_dropped"]
+    assert warned == [f'The requested qualifier "{member}" was not applied.' for member in dropped]
+
+
+@pytest.mark.parametrize(
+    ("query", "unit_texts", "dropped"),
+    [
+        (
+            "share of Kenya's public debt denominated in US dollars",
+            [None],
+            [["denominated in US dollars"]],
+        ),
+        ("share of Kenya's public debt in US dollars", ["USD"], [[]]),
+    ],
+    ids=["dq-ids-048", "unit-phrase"],
+)
+def test_a_read_currency_the_query_writes_as_a_qualifier_reaches_the_bind(
+    monkeypatch, query, unit_texts, dropped
+) -> None:
+    """The parser posts "denominated in US dollars" as the unit currency USD. The query
+    writes it as a qualifier of the measure, which the raw-text door's bind reads as the
+    currency of denomination, so it reaches the bind among the dropped phrases with no
+    unit request. A currency the query writes as a unit phrase stays the unit."""
+    body = _body(
+        query,
+        {
+            "variable_text": "share of public debt",
+            "entities": [{"text": "Kenya", "role_text": "destination"}],
+            "unit": {"currency": "USD"},
+        },
+    )
+    inputs = _fan_out_inputs(monkeypatch, body, parser=True)
+    assert inputs["per_variable_unit_texts"] == unit_texts
+    assert inputs["per_variable_dropped_qualifier_phrases"] == dropped
 
 
 @pytest.mark.parametrize(("body", "target"), _FORECASTS.values(), ids=_FORECASTS.keys())
 def test_a_future_year_reads_as_a_forecast_over_the_years_with_data(
     monkeypatch, body, target
 ) -> None:
-    """A future year leaves the window and becomes a forecast to it, the raw-text door's
-    reading of the same query, which the part echoes."""
-    inputs = _fan_out_inputs(monkeypatch, body)
-    assert inputs["date_request"] is None
-    forecasts = [op for op in inputs["per_variable_operations"][0] if op.verb == "forecast"]
+    """Read by the parser, a future year leaves the window and becomes a forecast to it, the
+    raw-text door's reading of the same query, which the part echoes. Posted by a client,
+    the same year is the window the part fetches."""
+    read = _fan_out_inputs(monkeypatch, body, parser=True)
+    assert read["date_request"] is None
+    forecasts = [op for op in read["per_variable_operations"][0] if op.verb == "forecast"]
     assert [(op.target_year, op.over) for op in forecasts] == [(target, None)]
+
+    posted = _fan_out_inputs(monkeypatch, body)
+    window = posted["date_request"].window
+    assert (window.start_year, window.end_year) == (target, target)
+    assert not any(op.verb == "forecast" for op in posted["per_variable_operations"][0])
 
 
 @pytest.mark.parametrize(
@@ -234,7 +303,7 @@ def test_only_a_wholly_future_date_asks_for_a_forecast(part, window, operations)
     """A date reaching back to the current year keeps the window, and a posted forecast is
     taken as given with its dates."""
     posted = ParsedPart.model_validate({"variable_text": "aid", **part})
-    reading = interpret_parts([posted], pointer_prefixes=["/input/parts/0"])
+    reading = interpret_parts([posted], pointer_prefixes=["/input/parts/0"], forecasts=True)
     request = reading.date_requests[0]
     got = None if request is None or request.window is None else request.window
     assert (None if got is None else (got.start_year, got.end_year)) == window

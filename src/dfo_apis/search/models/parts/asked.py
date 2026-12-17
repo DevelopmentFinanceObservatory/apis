@@ -133,8 +133,8 @@ class AskedWarning(StrictModel):
         description=(
             "retrieval_score_weak, the chosen reading's match to the question's words is "
             "weak; slot_defaulted, a declared default fixed a slot the question names; or "
-            "query_qualifier_dropped, a phrase of the question no part of the response "
-            "applied, which the response states"
+            "query_qualifier_dropped, a phrase of the question the part left unapplied, or "
+            "one no part of the response applied, which the response states"
         )
     )
     on: Literal["part", "response"] = Field(

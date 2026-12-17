@@ -209,7 +209,7 @@ def _open_breaker() -> None:
                         "parts": [{"measure": "ODA"}],
                         "entities": [
                             {"text": "EU", "role": "origin"},
-                            {"text": "EU", "role": "origin", "members": True},
+                            {"text": "EU", "members": True},
                         ],
                     }
                 )
@@ -269,7 +269,7 @@ def test_a_fallback_reading_the_door_refuses_answers_as_naming_no_measure(monkey
             "parts": [{"measure": "ODA"}],
             "entities": [
                 {"text": "EU", "role": "origin"},
-                {"text": "EU", "role": "origin", "members": True},
+                {"text": "EU", "members": True},
             ],
         }
     )
@@ -412,6 +412,40 @@ def test_an_answer_that_keeps_what_the_query_leaves_out_discloses_it(monkeypatch
     assert departures == ["excluding urban areas"]
 
 
+@pytest.mark.parametrize(
+    ("query", "separate"),
+    [
+        ("health ODA versus education ODA to Kenya", [True, True]),
+        ("health ODA and education ODA to Kenya", [False, False]),
+    ],
+    ids=["compared", "joined"],
+)
+def test_the_parser_path_keeps_compared_measures_apart(monkeypatch, query, separate) -> None:
+    """Measures the query compares reach the fan-out as separate parts, as the raw-text
+    door reads them (`source_spans.read_sources`); joined ones may fold into one answer."""
+    reply = {
+        "kind": "resolution",
+        "parts": [{"measure": "health ODA"}, {"measure": "education ODA"}],
+        "entities": [{"text": "Kenya", "role": "destination"}],
+    }
+    _, seen = _resolve_query(monkeypatch, query, reply)
+    assert [kwargs["per_variable_separate"] for kwargs in seen] == [separate]
+
+
+def test_a_code_pinned_parser_part_hands_the_bind_its_unclaimed_words(monkeypatch) -> None:
+    """A one-part parser read hands the fan-out the query's stretches no field claims, as
+    the raw-text door does, so a code-pinned part with such words keeps the bind read
+    (`phase_rank_bind._pins_on_code`)."""
+    query = "DT.TDS.DEGG.CD for Kenya excluding arrears"
+    reply = {
+        "kind": "resolution",
+        "parts": [{"code": "DT.TDS.DEGG.CD"}],
+        "entities": [{"text": "Kenya"}],
+    }
+    _, seen = _resolve_query(monkeypatch, query, reply)
+    assert [kwargs.get("unclaimed") for kwargs in seen] == [("excluding arrears",)]
+
+
 def test_only_the_parser_path_reads_its_parts_against_the_query(monkeypatch) -> None:
     """The parser path reads its parts against the query it read them from
     (`parser_parts.read_parser_parts`, `role_text.states_direction`); a parsed client's same
@@ -424,15 +458,9 @@ def test_only_the_parser_path_reads_its_parts_against_the_query(monkeypatch) -> 
         read.append(query)
         return await original_read(parts, query=query, resolver=resolver, deadline=deadline)
 
-    def interpret_spy(posted, *, pointer_prefixes, query="", exclusions=None, parser_query=None):
+    def interpret_spy(posted, *, parser_query=None, **kwargs):
         interpreted.append(parser_query)
-        return original_interpret(
-            posted,
-            pointer_prefixes=pointer_prefixes,
-            query=query,
-            exclusions=exclusions,
-            parser_query=parser_query,
-        )
+        return original_interpret(posted, parser_query=parser_query, **kwargs)
 
     monkeypatch.setattr(parsed_entry, "read_parser_parts", read_spy)
     monkeypatch.setattr(parsed_entry, "interpret_parts", interpret_spy)
@@ -452,8 +480,15 @@ def test_only_the_parser_path_reads_its_parts_against_the_query(monkeypatch) -> 
             [{"measure": "measure 0", "qualifiers": [f"qualifier {i}" for i in range(9)]}],
             "query_qualifier_dropped",
         ),
+        *(
+            ([{"measure": "measure 0", field: entries}], "query_qualifier_dropped")
+            for field, entries in (
+                ("breakdowns", [f"by axis {i}" for i in range(9)]),
+                ("sources", [{"name": f"source {i}"} for i in range(9)]),
+            )
+        ),
     ],
-    ids=["parts", "qualifiers"],
+    ids=["parts", "qualifiers", "breakdowns", "sources"],
 )
 def test_a_reading_past_the_caps_degrades_with_a_warning(monkeypatch, caplog, parts, code) -> None:
     """The parsed door answers the first parts and qualifiers a request admits and warns

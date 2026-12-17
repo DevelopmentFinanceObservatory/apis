@@ -159,6 +159,50 @@ def surviving_facts(
     )
 
 
+OPERATION_WORDS: frozenset[str] = frozenset(
+    {
+        "trend",
+        "trends",
+        "compare",
+        "comparing",
+        "comparison",
+        "versus",
+        "vs",
+        "rank",
+        "ranked",
+        "ranking",
+        "top",
+        "bottom",
+        "most",
+        "least",
+        "highest",
+        "lowest",
+        "largest",
+        "smallest",
+        "biggest",
+        "total",
+        "change",
+        "changed",
+        "growing",
+        "why",
+        "overview",
+    }
+)
+"""Wording for an operation or for what Search shows anyway (a comparison, a series over
+time), case-folded. A dropped phrase holding one is operation wording, which the part's
+operations already record or which needs no departure."""
+
+
+def names_request(phrase: str) -> bool:
+    """Whether a dropped phrase asks for something the answer could apply: it has a
+    content word (`heading.words.content_words`) and no operation word
+    (`OPERATION_WORDS`). "fragile states" and "through regional development banks" do.
+    "Trend in", "compare the" and "countries have the highest external debt stocks" do
+    not. Whether the answer already states it is the part's to decide (`stated_facts`)."""
+    words = content_words(phrase)
+    return bool(words) and not words & OPERATION_WORDS
+
+
 def stated_facts(
     facts: Iterable[DepartureFact], *, stated: Sequence[frozenset[str]]
 ) -> tuple[DepartureFact, ...]:

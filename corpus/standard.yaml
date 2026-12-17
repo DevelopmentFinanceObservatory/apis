@@ -2648,6 +2648,7 @@
       entities: [{dcid: country/KEN, role: destination}]
       window: {kind: range, start: 2020, end: 2024}
       operations: []
+      open_roles: [origin]
 
 - id: whole-total-raw-kenya-every-donor-lists-donors
   query: ODA to Kenya from every donor in 2022
@@ -2660,6 +2661,7 @@
       entities: [{dcid: country/KEN, role: destination}]
       window: {kind: range, start: 2022, end: 2022}
       operations: []
+      open_roles: [origin]
 
 - id: whole-total-raw-kenya-by-donor-lists-donors
   query: ODA to Kenya by donor in 2022
@@ -2672,6 +2674,7 @@
       entities: [{dcid: country/KEN, role: destination}]
       window: {kind: range, start: 2022, end: 2022}
       operations: []
+      open_roles: [origin]
 
 - id: whole-total-crs-sectors-kenya-keeps-providers
   query: 'parsed: official development assistance by sector, to Kenya, rank over category, 2015 to 2022'

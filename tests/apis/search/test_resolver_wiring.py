@@ -189,9 +189,11 @@ def test_two_variable_legs_naming_the_same_entities_resolve_in_one_call():
 
     _original_resolve = resolver.resolve
 
-    async def _tracked_resolve(texts):
-        resolve_calls.append(list(texts))
-        return await _original_resolve(texts)
+    async def _tracked_resolve(texts, **kwargs):
+        # The parser path's name-correction read (`near_matches`) is a read of its own.
+        if not kwargs.get("near_matches"):
+            resolve_calls.append(list(texts))
+        return await _original_resolve(texts, **kwargs)
 
     resolver.resolve = _tracked_resolve  # ty: ignore[invalid-assignment]
 

@@ -2287,8 +2287,9 @@ def test_a_replay_and_a_click_keep_the_responses_not_applied_qualifier():
     """ "ODA to Kenya and basic nutrition aid to Kenya in 2024 in fragile states", the
     reading posting "in fragile states" on both parts, which neither applies, so each part
     warns that it was not applied. Each part records it under its measure, so posting every
-    entry verbatim states it again exactly, and a click on a row of the ODA part, which
-    keeps the nutrition part's measure, keeps it too."""
+    entry verbatim states it again exactly, and a click on a row of the ODA part keeps the
+    nutrition part's, as on the parsed door
+    (`test_a_replay_and_a_click_keep_a_parsed_parts_not_applied_qualifier`)."""
     phrase = "in fragile states"
     first = resolve(
         "ODA to Kenya and basic nutrition aid to Kenya in 2024 in fragile states",
@@ -2317,8 +2318,58 @@ def test_a_replay_and_a_click_keep_the_responses_not_applied_qualifier():
     assert _response_warnings(verbatim) == stated
     offered = [row for row in parts[0].sources if row.request is not None]
     assert offered
+    nutrition = [w.message for w in parts[1].warnings if w.code == "query_qualifier_dropped"]
     for row in offered:
-        assert _response_warnings(replayed(cast("DatasetResubmitInput", row.request))) == stated
+        _, sibling = replayed(cast("DatasetResubmitInput", row.request)).parts
+        kept = [w.message for w in sibling.warnings if w.code == "query_qualifier_dropped"]
+        assert kept == nutrition, row.key
+
+
+def test_a_replay_and_a_click_keep_a_parsed_parts_not_applied_qualifier():
+    """ "ODA to Kenya and basic nutrition aid to Kenya in 2024 in fragile states", posted as
+    two parsed parts each qualified "in fragile states", which neither applies, so each part
+    warns that it was not applied. Each part records the warning under its measure, so
+    posting every entry verbatim states every part's warnings again, and a click on a row of
+    the ODA part leaves the nutrition part's as they were, with no model call."""
+    query = "ODA to Kenya and basic nutrition aid to Kenya in 2024 in fragile states"
+    kenya = [ParsedEntity(text="Kenya", role_text="to")]
+    first = offline_resolve(
+        ResolveRequest(
+            input=ParsedInput(
+                raw_query=query,
+                user_message=query,
+                parts=[
+                    ParsedPart(
+                        variable_text=variable,
+                        entities=kenya,
+                        time_text="2024",
+                        qualifiers=["in fragile states"],
+                    )
+                    for variable in ("ODA", "basic nutrition aid")
+                ],
+            ),
+            response_options=ResolveOptions(),
+        ),
+        graph=_oda_and_nutrition(),
+        llm=DefaultSeatLLM("ODA", "basic nutrition aid", date=IN_2024, entities=(TO_KENYA,)),
+        sdmx=FakeSdmxClient(observations={}, availability={}),
+    )
+    assert isinstance(first, Resolution), first
+    parts = _definite(first.parts)
+    oda, nutrition = parts
+    for part in parts:
+        assert "query_qualifier_dropped" in {w.code for w in part.warnings}, part.variable_text
+
+    verbatim = _rebuilt(
+        DatasetResubmitInput(entries=[cast("ResubmitEntry", part.entry) for part in parts])
+    )
+
+    assert [_all_warnings(part) for part in verbatim] == [_all_warnings(part) for part in parts]
+    offered = [row for row in oda.sources if row.request is not None]
+    assert offered
+    for row in offered:
+        _, sibling = _rebuilt(cast("DatasetResubmitInput", row.request))
+        assert _all_warnings(sibling) == _all_warnings(nutrition), row.key
 
 
 def test_a_placeholder_entry_logs_the_warnings_it_leaves_out_once_per_request(

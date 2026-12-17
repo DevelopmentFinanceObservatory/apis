@@ -247,11 +247,12 @@ def test_a_posted_unit_reads_back_as_its_members(prices, base_year, read_prices)
     exactly the posted members, so no member is lost or added on the way through text."""
     failures = []
     for code in sorted(ISO_4217_CODES):
-        text, dropped = unit_text(ParsedUnit(currency=code, prices=prices, base_year=base_year))
+        read = unit_text(ParsedUnit(currency=code, prices=prices, base_year=base_year))
+        text, left = read.text, [*read.measure_words, *read.dropped]
         expected = _Assembled(currency=code, prices=read_prices, base_year=base_year)
-        if text is None and code in AMBIGUOUS_ISO_CODES and dropped == [code]:
+        if text is None and code in AMBIGUOUS_ISO_CODES and left == [code]:
             continue  # a colliding code with no registered name cannot be written
-        if dropped or text is None or _parse(text, bound_roles=frozenset()) != expected:
+        if left or text is None or _parse(text, bound_roles=frozenset()) != expected:
             failures.append(code)
     assert failures == []
 
@@ -365,6 +366,13 @@ _JAPAN = ParsedEntity(text="Japan", role_text="donor")
         ("top ten creditors.", _SRI_LANKA, "origin"),
         ("top 5 sectors", _SRI_LANKA, None),
         ("donors", _SRI_LANKA, None),
+        ("top 5 donantes", _SRI_LANKA, "origin"),
+        ("los cinco principales receptores", _JAPAN, "destination"),
+        ("les plus grands bailleurs", _SRI_LANKA, "origin"),
+        ("5 maiores doadores", _SRI_LANKA, "origin"),
+        ("die größten Gläubiger", _SRI_LANKA, "origin"),
+        ("wafadhili 5 wakuu", _SRI_LANKA, "origin"),
+        ("los donantes", _SRI_LANKA, None),
     ],
     ids=[
         "top-donors",
@@ -373,11 +381,18 @@ _JAPAN = ParsedEntity(text="Japan", role_text="donor")
         "number-word",
         "sectors",
         "no-cue",
+        "es-top-donors",
+        "es-main-recipients",
+        "fr-largest-donors",
+        "pt-largest-donors",
+        "de-largest-creditors",
+        "sw-top-donors",
+        "es-no-cue",
     ],
 )
 def test_a_ranked_party_qualifier_ranks_over_its_side(qualifier, entity, side) -> None:
-    """A rank cue before a side's party nouns reads as the raw-text door's extraction reads
-    it, a rank over that side, which opens the side and leaves the bind's unread phrases.
+    """A rank cue beside a side's party nouns, in English or another language the parser
+    serves, reads as the raw-text door's extraction reads it, a rank over that side, which opens the side and leaves the bind's unread phrases.
     Any other qualifier stays a phrase the bind reads."""
     read = interpret_parts(
         [ParsedPart(variable_text="ODA", entities=[entity], qualifiers=[qualifier])],

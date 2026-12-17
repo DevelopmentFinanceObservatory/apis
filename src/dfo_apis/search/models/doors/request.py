@@ -77,7 +77,7 @@ PARSED_MAX_PARTS = 6
 # The parts allowed when every part names a `source_code`, and the entries allowed in a
 # dataset resubmission when it has no candidates entry and every parsed entry names one.
 PARSED_MAX_CODE_PARTS = 32
-_PARSED_MAX_PART_ENTITIES = 16
+PARSED_MAX_PART_ENTITIES = 16
 _PARSED_MAX_VARIABLE_TEXT_CHARS = 200
 _PARSED_MAX_ENTITY_TEXT_CHARS = 128
 _PARSED_MAX_ROLE_TEXT_CHARS = 64
@@ -381,7 +381,7 @@ class SourceMention(StrictModel):
 
 PARSED_MAX_PART_DATES = 8
 PARSED_MAX_PART_QUALIFIERS = 8
-_PARSED_MAX_PART_BREAKDOWNS = 8
+PARSED_MAX_PART_BREAKDOWNS = 8
 _PARSED_MAX_QUANTITY_BASE_CHARS = 120
 _PARSED_MAX_RECENT_YEARS = 100
 
@@ -538,7 +538,7 @@ class ParsedPart(StrictModel):
     )
     entities: list[ParsedEntity] | None = Field(
         default=None,
-        max_length=_PARSED_MAX_PART_ENTITIES,
+        max_length=PARSED_MAX_PART_ENTITIES,
         description=(
             "entities associated with this part's variable, when available; null, "
             "omitted, or an empty list all mean no entity was named for this part, "
@@ -677,19 +677,17 @@ class ParsedPart(StrictModel):
             "either end, latest, and recent spans. The engine reads them as the raw-text "
             "door reads extracted dates (`dates.dates_to_request`): one window from the "
             "earliest start to the latest end, latest only when no date has a year, and a "
-            "lone recent span as a trailing request. On a part posting no forecast, dates "
-            "wholly after the current year ask for a forecast targeting the latest of them "
-            "and leave the window, as the raw-text door reads a future year. Posting both "
-            "dates and time_text refuses request_invalid"
+            "lone recent span as a trailing request. Posting both dates and time_text "
+            "refuses request_invalid"
         ),
     )
     unit: ParsedUnit | None = Field(
         default=None,
         exclude_if=is_none,
         description=(
-            "this part's unit as members, in place of unit_text. Best effort: a member the "
-            "unit grammar cannot state (PPP, or a currency code the registry lacks) is read "
-            "with the measure's words, and a unit the answer's data cannot be "
+            "this part's unit as members, in place of unit_text. Best effort: PPP is read "
+            "with the measure's words, a currency code the registry lacks is left out with "
+            "a query_qualifier_dropped warning, and a unit the answer's data cannot be "
             "converted to answers unconverted with the same warning, as the raw-text "
             "door's typed unit phrase does. Posting both unit and unit_text refuses "
             "request_invalid"
@@ -723,7 +721,7 @@ class ParsedPart(StrictModel):
         Annotated[str, Field(min_length=1, max_length=PARSED_MAX_OPERATION_PHRASE_CHARS)]
     ] = Field(
         default_factory=list,
-        max_length=_PARSED_MAX_PART_BREAKDOWNS,
+        max_length=PARSED_MAX_PART_BREAKDOWNS,
         exclude_if=_is_empty_list,
         description=(
             "the dimensions the question splits this part's measure by, without 'by' "
@@ -841,7 +839,7 @@ class ParsedInput(StrictModel):
     )
     entities: list[ParsedEntity] | None = Field(
         default=None,
-        max_length=_PARSED_MAX_PART_ENTITIES,
+        max_length=PARSED_MAX_PART_ENTITIES,
         exclude_if=is_none,
         description=(
             "on a catalogue or declined request, the places the question names, which "
@@ -1468,7 +1466,7 @@ class ResubmitPlaceholderEntry(StrictModel):
         ),
     )
     direction_readings: list[
-        Annotated[dict[_EntityIdentity, RoleAxis], Field(max_length=_PARSED_MAX_PART_ENTITIES)]
+        Annotated[dict[_EntityIdentity, RoleAxis], Field(max_length=PARSED_MAX_PART_ENTITIES)]
     ] = Field(
         default_factory=list,
         exclude_if=_is_empty_list,
@@ -1480,11 +1478,11 @@ class ResubmitPlaceholderEntry(StrictModel):
         ),
     )
     untold_groups: list[
-        Annotated[list[_EntityIdentity], Field(min_length=1, max_length=_PARSED_MAX_PART_ENTITIES)]
+        Annotated[list[_EntityIdentity], Field(min_length=1, max_length=PARSED_MAX_PART_ENTITIES)]
     ] = Field(
         default_factory=list,
         exclude_if=_is_empty_list,
-        max_length=_PARSED_MAX_PART_ENTITIES,
+        max_length=PARSED_MAX_PART_ENTITIES,
         description=(
             "for a role_not_resolved part, the identities of `form`'s entities whose direction "
             "its question leaves untold, one list per place they name, in query order. [], the "
