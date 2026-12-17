@@ -52,7 +52,11 @@ from dfo_apis.search.reading.words.dates import (
 )
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.function_words import NEGATION_CUE
-from dfo_apis.search.reading.words.role_text import breakdown_axis, party_nouns_axis
+from dfo_apis.search.reading.words.role_text import (
+    breakdown_axis,
+    fold_word,
+    party_nouns_axis,
+)
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.reading.words.unit_lexicon import AMBIGUOUS_ISO_CODES, CURRENCY_ALIASES
 from dfo_apis.search.reading.words.unit_text import (
@@ -484,36 +488,64 @@ class QualifierReading:
     negated: tuple[str, ...] = ()
 
 
-# The words that open a ranked party phrase ("top 10 donors", "largest creditors"). A count
-# may follow them, as digits or a number word.
+# The words that rank a party phrase ("top 10 donors", "largest creditors", "los 5
+# principales donantes", "wafadhili 5 wakuu"), in English and the other languages the
+# parser serves, kept folded (`role_text.fold_word`).
 _RANK_CUES: frozenset[str] = frozenset(
-    {"top", "largest", "biggest", "main", "leading", "most", "highest", "major", "bottom"}
-)
+    fold_word(word)
+    for word in (
+        "top", "largest", "biggest", "main", "leading", "most", "highest", "major", "bottom",
+        # Spanish
+        "principal", "principales", "mayor", "mayores", "primeros", "grandes",
+        # French
+        "principaux", "premiers", "grands", "importants",
+        # Portuguese
+        "principais", "maiores", "primeiros",
+        # German
+        "größten", "größte", "wichtigsten", "wichtigste", "führenden", "führende",
+        # Swahili
+        "wakuu", "wakubwa",
+    )
+)  # fmt: skip
+# Words a ranked party phrase may hold beside its cue, count and nouns: articles, and the
+# comparative words of a superlative ("les plus grands", "los más grandes").
+_RANK_FILLERS: frozenset[str] = frozenset(
+    fold_word(word)
+    for word in (
+        "the", "los", "las", "el", "la", "les", "le", "os", "as", "o", "a", "die", "der",
+        "den", "de", "des", "du", "del", "más", "plus", "mais", "am",
+    )
+)  # fmt: skip
+# The number words a ranked party phrase may count with, in the same languages.
 _NUMBER_WORDS: frozenset[str] = frozenset(
-    {
+    fold_word(word)
+    for word in (
         "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
         "eleven", "twelve", "fifteen", "twenty", "fifty", "hundred",
-    }
+        "tres", "cinco", "diez", "veinte", "trois", "cinq", "dix", "vingt", "três", "dez",
+        "drei", "fünf", "zehn", "zwanzig", "tatu", "watatu", "tano", "watano", "kumi",
+    )
 )  # fmt: skip
-_WORD = re.compile(r"[a-z0-9]+(?:[,.'-][a-z0-9]+)*")
 
 
 def rank_axis(phrase: str) -> RoleAxis | None:
-    """The flow side a ranked party phrase ranks: an optional "the", a rank cue
-    (`_RANK_CUES`), an optional count, then nouns naming one side's parties
-    (`role_text.party_nouns_axis`, the role lexicon's nouns): "top 10 donors" and "the
-    largest donor countries" rank origin, "top five recipients" destination. Any other
-    shape, such as "top 5 sectors", "most generous donors" or "donors" alone, ranks none.
-    """
-    tokens = _WORD.findall(phrase.casefold())
-    if tokens[:1] == ["the"]:
-        tokens = tokens[1:]
-    if not tokens or tokens[0] not in _RANK_CUES:
+    """The flow side a ranked party phrase ranks: a rank cue (`_RANK_CUES`), nouns naming
+    one side's parties (`role_text.party_nouns_axis`, the role lexicon's nouns and those of
+    the other languages the parser serves), and at most articles, comparative words and a
+    count beside them, in any order, since the languages order them differently: "top 10
+    donors", "the largest donor countries", "los 5 principales donantes" and "wafadhili 5
+    wakuu" rank origin, "top five recipients" destination. Any other shape, such as "top 5
+    sectors", "most generous donors" or "donors" alone, ranks none."""
+    words = [fold_word(word) for word in folded_words(phrase)]
+    words = [word for word in words if word not in _RANK_FILLERS]
+    if not any(word in _RANK_CUES for word in words):
         return None
-    rest = tokens[1:]
-    if rest and (rest[0][0].isdigit() or rest[0] in _NUMBER_WORDS):
-        rest = rest[1:]
-    return party_nouns_axis(rest) if rest else None
+    nouns = [
+        word
+        for word in words
+        if word not in _RANK_CUES and not word[0].isdigit() and word not in _NUMBER_WORDS
+    ]
+    return party_nouns_axis(nouns) if nouns else None
 
 
 def qualifier_phrases(part: ParsedPart) -> list[str]:

@@ -403,6 +403,13 @@ _JAPAN = ParsedEntity(text="Japan", role_text="donor")
         ("top ten creditors.", _SRI_LANKA, "origin"),
         ("top 5 sectors", _SRI_LANKA, None),
         ("donors", _SRI_LANKA, None),
+        ("top 5 donantes", _SRI_LANKA, "origin"),
+        ("los cinco principales receptores", _JAPAN, "destination"),
+        ("les plus grands bailleurs", _SRI_LANKA, "origin"),
+        ("5 maiores doadores", _SRI_LANKA, "origin"),
+        ("die größten Gläubiger", _SRI_LANKA, "origin"),
+        ("wafadhili 5 wakuu", _SRI_LANKA, "origin"),
+        ("los donantes", _SRI_LANKA, None),
     ],
     ids=[
         "top-donors",
@@ -411,11 +418,18 @@ _JAPAN = ParsedEntity(text="Japan", role_text="donor")
         "number-word",
         "sectors",
         "no-cue",
+        "es-top-donors",
+        "es-main-recipients",
+        "fr-largest-donors",
+        "pt-largest-donors",
+        "de-largest-creditors",
+        "sw-top-donors",
+        "es-no-cue",
     ],
 )
 def test_a_ranked_party_qualifier_ranks_over_its_side(qualifier, entity, side) -> None:
-    """A rank cue before a side's party nouns reads as the raw-text door's extraction reads
-    it, a rank over that side, which opens the side and leaves the bind's unread phrases.
+    """A rank cue beside a side's party nouns, in English or another language the parser
+    serves, reads as the raw-text door's extraction reads it, a rank over that side, which opens the side and leaves the bind's unread phrases.
     Any other qualifier stays a phrase the bind reads."""
     read = interpret_parts(
         [ParsedPart(variable_text="ODA", entities=[entity], qualifiers=[qualifier])],

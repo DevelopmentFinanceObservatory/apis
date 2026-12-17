@@ -6,6 +6,7 @@ The door supplies each axis. This module checks it against query text (`contradi
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
@@ -281,12 +282,77 @@ _ROLE_PREP_AXES: dict[str, RoleAxis] = {
 }
 
 
+def fold_word(word: str) -> str:
+    """`word` casefolded with its accents stripped, the form the party nouns of the other
+    languages the parser serves are kept in (`_FOREIGN_PARTY_NOUNS`): "Gläubiger" reads
+    "glaubiger", "beneficiário" "beneficiario"."""
+    decomposed = unicodedata.normalize("NFKD", word.casefold())
+    return "".join(char for char in decomposed if not unicodedata.combining(char))
+
+
+# The party nouns of the languages the parser serves besides English, singular and plural,
+# by the side they name: a giver, lender or creditor on the origin, a receiver, borrower or
+# debtor on the destination. Kept folded (`fold_word`).
+_FOREIGN_PARTY_NOUNS: Mapping[str, RoleAxis] = {
+    fold_word(noun): axis
+    for axis, nouns in (
+        (
+            "origin",
+            (
+                # Spanish
+                "donante", "donantes", "donador", "donadores", "proveedor", "proveedores",
+                "acreedor", "acreedores", "prestamista", "prestamistas",
+                # French
+                "donateur", "donateurs", "donneur", "donneurs", "bailleur", "bailleurs",
+                "fournisseur", "fournisseurs", "créancier", "créanciers", "prêteur",
+                "prêteurs",
+                # Portuguese
+                "doador", "doadores", "financiador", "financiadores", "provedor",
+                "provedores", "credor", "credores",
+                # German
+                "Geber", "Geberland", "Geberländer", "Geldgeber", "Spender", "Gläubiger",
+                "Kreditgeber",
+                # Swahili
+                "mfadhili", "wafadhili", "mkopeshaji", "wakopeshaji", "mdai", "wadai",
+            ),
+        ),
+        (
+            "destination",
+            (
+                # Spanish
+                "receptor", "receptores", "beneficiario", "beneficiarios", "destinatario",
+                "destinatarios", "deudor", "deudores", "prestatario", "prestatarios",
+                # French
+                "bénéficiaire", "bénéficiaires", "destinataire", "destinataires",
+                "récipiendaire", "récipiendaires", "débiteur", "débiteurs", "emprunteur",
+                "emprunteurs",
+                # Portuguese
+                "beneficiário", "beneficiários", "recetor", "recetores", "destinatário",
+                "destinatários", "devedor", "devedores", "mutuário", "mutuários",
+                # German
+                "Empfänger", "Empfängerland", "Empfängerländer", "Nehmerland",
+                "Nehmerländer", "Schuldner", "Kreditnehmer",
+                # Swahili
+                "mpokeaji", "wapokeaji", "mdaiwa", "wadaiwa", "mkopaji", "wakopaji",
+            ),
+        ),
+    )
+    for noun in nouns
+}  # fmt: skip
+
+
 def _noun_axis(token: str) -> RoleAxis | None:
-    """The axis a role noun names, singular or plural (`"donor"`, "beneficiaries"). A
-    preposition names none here, since it governs the phrase and is no noun of it."""
+    """The axis a role noun names, singular or plural (`"donor"`, "beneficiaries"), in
+    English or another language the parser serves ("donantes", "Geber",
+    `_FOREIGN_PARTY_NOUNS`). A preposition names none here, since it governs the phrase and
+    is no noun of it."""
     if token in _ROLE_PREP_AXES:
         return None
-    return role_axis_for_text(token) or role_axis_for_text(_singular(token))
+    return (
+        role_axis_for_text(token)
+        or role_axis_for_text(_singular(token))
+        or _FOREIGN_PARTY_NOUNS.get(fold_word(token))
+    )
 
 
 def _singular(token: str) -> str:
