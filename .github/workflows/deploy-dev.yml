@@ -37,6 +37,10 @@ on:
         description: On a rollback, the full commit to roll back to, an ancestor of the dispatched commit. Empty deploys the dispatched commit.
         type: string
         default: ""
+      allow_stale_holds:
+        description: Deploy although datasets.held_id has records made under another identity import digest than the new image's, logging them
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -77,5 +81,6 @@ jobs:
       environment: dev
       rollback: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
       target_sha: ${{ inputs.target_sha || '' }}
+      allow_stale_holds: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_stale_holds }}
     # deploy.yml reads WIF_PROVIDER and WIF_SA from its own environment.
     secrets: inherit # zizmor: ignore[secrets-inherit] the callee is this repository's deploy.yml
