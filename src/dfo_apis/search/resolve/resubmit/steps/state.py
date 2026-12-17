@@ -88,7 +88,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.resolve.election.requirements import Judgement
     from dfo_apis.search.resolve.grounding.related_read import PendingRelated
-    from dfo_apis.search.resolve.grounding.state import Requirement
+    from dfo_apis.search.resolve.grounding.state_records import Requirement
     from dfo_apis.search.resolve.options.coverage import RoleServedFilter
 
     # region.place_options sits downstream of the exact same cycle (see

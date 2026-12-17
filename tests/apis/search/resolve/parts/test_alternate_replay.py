@@ -32,7 +32,8 @@ from dfo_apis.search.resolve.answer.candidates.build import alternates as candid
 from dfo_apis.search.resolve.election import alternate_guard, vetted_reply
 from dfo_apis.search.resolve.election import phase_election as phase_election_module
 from dfo_apis.search.resolve.election.vetted_reply import SettledShape
-from dfo_apis.search.resolve.grounding.state import CodeRule, ResolveState
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.grounding.state_records import CodeRule
 from dfo_apis.search.resolve.parts import pipeline as pipeline_module
 from dfo_apis.search.resolve.readings import value_labels as value_labels_module
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient

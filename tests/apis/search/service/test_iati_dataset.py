@@ -57,7 +57,8 @@ from dfo_apis.search.render.heading import heading_for
 from dfo_apis.search.render.tokens import plan_words
 from dfo_apis.search.resolve.election import phase_intake
 from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind
-from dfo_apis.search.resolve.grounding.state import ResolveState, UnPool
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.grounding.state_records import UnPool
 from dfo_apis.search.resolve.options.population import _widen_hierarchical_slots
 from dfo_apis.search.resolve.parts import pipeline as pipeline_module
 from dfo_apis.search.resolve.parts.conjoin import assemble_region

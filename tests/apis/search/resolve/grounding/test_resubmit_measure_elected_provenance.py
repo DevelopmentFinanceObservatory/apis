@@ -21,7 +21,7 @@ from dfo_apis.search.models.terms.grammar import (
     SlotKey,
     SlotValue,
 )
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index

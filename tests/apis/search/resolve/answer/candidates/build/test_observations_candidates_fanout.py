@@ -13,7 +13,7 @@ import pytest
 import dfo_apis.search.resolve.answer.candidates.build.options as candidate_options_module
 import dfo_apis.search.resolve.grounding.observations.dispatch as region_dispatch
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency

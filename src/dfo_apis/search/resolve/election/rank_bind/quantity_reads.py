@@ -14,7 +14,7 @@ from dfo_apis.search.binding.source_code import SeriesCodeMembers, names_only_co
 from dfo_apis.search.families.series.facts import read_name
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing
 from dfo_apis.search.families.values.bound_values import elect_five_tuple_family
-from dfo_apis.search.families.values.measure_election import declared_datasets
+from dfo_apis.search.families.values.measure_election import declared_datasets, shape_vocabulary
 from dfo_apis.search.families.values.measure_families import (
     DefaultReading,
     collapse_measure_families,
@@ -56,9 +56,10 @@ from dfo_apis.search.resolve.facets.flow_governance import governs
 from dfo_apis.search.resolve.grounding.availability import role_classes_tie_at, series_at_places
 from dfo_apis.search.resolve.grounding.state import (
     ResolveState,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
     for_shape,
     merge_lists,
-    shape_vocabulary,
 )
 from dfo_apis.search.resolve.places.decisions import PartyReadingWithdrawn
 from dfo_apis.search.resolve.places.place_roles import (

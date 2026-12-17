@@ -56,7 +56,7 @@ from dfo_apis.search.resolve.facets.filters import FacetAdmission, facet_admitte
 from dfo_apis.search.resolve.grounding.observations.bulk_role_series import _bulk_role_series
 from dfo_apis.search.resolve.grounding.observations.bulk_scope import BulkScope, _bulk_scope_series
 from dfo_apis.search.resolve.grounding.observations.fetch import _build_observations
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool
 from dfo_apis.search.resolve.records import envelope as envelope_mod
 from dfo_apis.search.resolve.records.envelope import _terminal_events, now_ms

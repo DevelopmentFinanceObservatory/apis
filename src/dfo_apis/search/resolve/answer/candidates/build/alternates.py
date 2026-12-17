@@ -66,7 +66,7 @@ from dfo_apis.search.resolve.answer.reading import (
 )
 from dfo_apis.search.resolve.election.sampled_claims import sampled_claims, without_sampled_claims
 from dfo_apis.search.resolve.grounding.materialise_step import Departed
-from dfo_apis.search.resolve.grounding.state import (
+from dfo_apis.search.resolve.grounding.state_records import (
     presence_stat_vars,
 )
 from dfo_apis.search.resolve.places.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError

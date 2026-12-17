@@ -38,9 +38,11 @@ from dfo_apis.search.resolve.election.requirements import (
     with_requirement_departures,
 )
 from dfo_apis.search.resolve.grounding.state import (
+    ResolveState,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
     MeasureRule,
     Requirement,
-    ResolveState,
     code_requirement,
     qualifier_dropped_warning,
     unapplied_departure,

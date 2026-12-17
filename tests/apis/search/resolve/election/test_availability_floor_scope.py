@@ -15,7 +15,7 @@ import pytest
 from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.resolve.election.phase_intake import _FLOOR_PROBE_FULL_FACETS_MAX_CANDIDATES
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.retrieval.clients.graph import force_full_facets_var
 from dfo_data_tools.datacommons.graph.wire.facets import Facet

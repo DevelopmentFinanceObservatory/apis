@@ -16,7 +16,8 @@ from dfo_apis.search.families.places.place import ConsultedPresence, read_defaul
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.measure_election import RoleKeys
 from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import _carry_readings
-from dfo_apis.search.resolve.grounding.state import TakerStatVars, presence_covering
+from dfo_apis.search.resolve.grounding.state import presence_covering
+from dfo_apis.search.resolve.grounding.state_records import TakerStatVars
 from dfo_apis.search.resolve.records.events import FrameEvent, StepEvent
 from dfo_apis.search.resolve.records.result import RegionResult, any_degraded
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, recording_degraded_reads

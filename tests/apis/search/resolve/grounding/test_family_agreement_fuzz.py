@@ -71,7 +71,7 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityShapeSchema,
 )
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.options.population import options_population
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.runtime.errors import EngineInputError, RoleSignatureError

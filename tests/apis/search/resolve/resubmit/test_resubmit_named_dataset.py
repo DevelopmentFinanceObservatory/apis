@@ -29,7 +29,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.render.tokens import sentence_from_plan
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.resubmit import ground as promote_ground
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit

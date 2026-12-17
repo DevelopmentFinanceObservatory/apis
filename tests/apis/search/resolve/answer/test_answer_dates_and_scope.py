@@ -48,7 +48,7 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_request
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.plan import render_sentence
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.materialise.results import Materialised

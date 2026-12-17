@@ -20,7 +20,7 @@ from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.resolve.grounding import materialise_step as materialise_step_module
 from dfo_apis.search.resolve.grounding import observations as _observations_pkg  # noqa: F401
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.conjoin import assemble_region
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.records.result import every_member_phrases

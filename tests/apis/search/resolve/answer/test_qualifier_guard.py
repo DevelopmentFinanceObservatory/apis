@@ -66,9 +66,11 @@ from dfo_apis.search.resolve.election.requirements import (
     settle_candidate_set,
 )
 from dfo_apis.search.resolve.grounding.state import (
+    ResolveState,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
     CodeRule,
     Requirement,
-    ResolveState,
     ValueRule,
     code_requirement,
     qualifier_dropped_warning,

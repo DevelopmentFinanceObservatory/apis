@@ -55,7 +55,7 @@ from dfo_apis.search.reading.words.role_text import (
     role_contradicted,
 )
 from dfo_apis.search.reading.words.written_phrase import written_phrase
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.enrichment import stream_place_options
 from dfo_apis.search.resolve.readings.storable import (
     is_region_storable,

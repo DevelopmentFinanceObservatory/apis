@@ -41,7 +41,11 @@ from dfo_apis.search.resolve.election.alternate_guard import (
 )
 from dfo_apis.search.resolve.election.rank_bind.query_records import judge_value_requirements
 from dfo_apis.search.resolve.election.requirements import judge, meets_stray_values
-from dfo_apis.search.resolve.grounding.state import Requirement, ValueRule, unapplied_departure
+from dfo_apis.search.resolve.grounding.state_records import (
+    Requirement,
+    ValueRule,
+    unapplied_departure,
+)
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from tests.apis.search.support._binders import elected_reply

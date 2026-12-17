@@ -44,6 +44,7 @@ from dfo_apis.search.families.values.measure_election import (
     RoleKeys,
     entity_role_keys,
     shape_query,
+    shape_vocabulary,
 )
 from dfo_apis.search.families.values.measure_families import (
     collapse_measure_families,
@@ -101,7 +102,7 @@ from dfo_apis.search.resolve.election import (
     vetted_reply,
 )
 from dfo_apis.search.resolve.election.rank_bind.phase import _phase_prune_and_rank
-from dfo_apis.search.resolve.grounding.state import EngineOptions, shape_vocabulary
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.options.population_memo import _population_key
 from dfo_apis.search.resolve.parts.pipeline import (
     resolve_variable,

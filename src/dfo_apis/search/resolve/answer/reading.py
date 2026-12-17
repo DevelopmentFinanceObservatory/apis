@@ -65,7 +65,7 @@ from dfo_apis.search.resolve.facets.scope_decision import (
     undecided_choice,
 )
 from dfo_apis.search.resolve.grounding.ground import requested_window_from_date_request
-from dfo_apis.search.resolve.grounding.state import MintedComposite
+from dfo_apis.search.resolve.grounding.state_records import MintedComposite
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import EngineInputError

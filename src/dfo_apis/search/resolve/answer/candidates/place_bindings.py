@@ -81,10 +81,12 @@ from dfo_apis.search.resolve.election.requirements import record_reading
 from dfo_apis.search.resolve.election.sampled_claims import sampled_claims, without_sampled_claims
 from dfo_apis.search.resolve.grounding.ground import membership_unverified_warning
 from dfo_apis.search.resolve.grounding.state import (
-    AlternateUnevaluatedReason,
     ResolveState,
-    TakerStatVars,
     taker_stat_vars,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
+    AlternateUnevaluatedReason,
+    TakerStatVars,
 )
 from dfo_apis.search.resolve.places.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
 from dfo_apis.search.resolve.places.place_context import (

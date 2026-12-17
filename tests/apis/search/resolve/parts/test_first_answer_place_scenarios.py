@@ -90,7 +90,7 @@ from dfo_apis.search.resolve.grounding import (
     resubmit_request,
 )
 from dfo_apis.search.resolve.grounding.observations import fetch as observation_fetch
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.conjoin import assemble_region
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.records.envelope import now_ms

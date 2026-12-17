@@ -131,10 +131,12 @@ from dfo_apis.search.resolve.grounding.related_read import (
     with_related,
 )
 from dfo_apis.search.resolve.grounding.state import (
+    ResolveState,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
     AnswerMark,
     MeasureFamily,
     MintedComposite,
-    ResolveState,
     raised_facts,
     whole_totals_as_read,
 )
@@ -682,7 +684,7 @@ async def _finalize_definite_result(
     (`composite_answer.CompositeRelaunch`), which `pipeline._with_composite_preview`
     launches. Its `whole_total_available` warnings are read over the identity its rows were
     read for and the populations its roles were read within
-    (`state.whole_totals_as_read`)."""
+    (`state_records.whole_totals_as_read`)."""
     spec = await with_related(definite_spec.spec, state.related_read)
     minted = state.minted if decision.composite else None
     if not decision.composite and state.include_observations and not state.stream_observations:

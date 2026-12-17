@@ -58,8 +58,10 @@ from dfo_apis.search.resolve.election.rank_bind.query_records import (
 )
 from dfo_apis.search.resolve.election.requirements import settle_answer, settle_candidate_set
 from dfo_apis.search.resolve.grounding.state import (
-    Requirement,
     ResolveState,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
+    Requirement,
     SlotDefaultDisclosure,
     ValueRule,
 )

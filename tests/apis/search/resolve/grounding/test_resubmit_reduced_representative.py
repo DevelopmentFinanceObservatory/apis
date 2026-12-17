@@ -25,7 +25,7 @@ from dfo_apis.search.models.terms.grammar import (
     SlotValue,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from tests.apis.search.support._axis_doubles import axis_confirming_reader

@@ -37,7 +37,8 @@ from dfo_apis.search.resolve.answer.candidates import (
 from dfo_apis.search.resolve.election import (
     phase_election,
 )
-from dfo_apis.search.resolve.grounding.state import EngineOptions, ResolveState
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.assemble import build_no_data_part
 from dfo_apis.search.resolve.parts.pipeline import (
     resolve_variable,

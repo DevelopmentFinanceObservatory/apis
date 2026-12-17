@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit

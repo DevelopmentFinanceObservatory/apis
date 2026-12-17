@@ -25,7 +25,7 @@ from dfo_apis.search.resolve.answer.candidates.build import alternates as candid
 from dfo_apis.search.resolve.answer.candidates.build import grounding as candidate_grounding_module
 from dfo_apis.search.resolve.grounding import materialise_step as materialise_step_module
 from dfo_apis.search.resolve.grounding.observations import dispatch as preview_dispatch
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.conjoin import _build_part
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.retrieval.materialise.results import Materialised

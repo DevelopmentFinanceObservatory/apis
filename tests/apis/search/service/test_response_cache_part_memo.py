@@ -31,7 +31,7 @@ from dfo_apis.search.models.terms.entity import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.records.events import ObservationsEvent, ResponseEvent
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.resubmit import flow as resubmit_module

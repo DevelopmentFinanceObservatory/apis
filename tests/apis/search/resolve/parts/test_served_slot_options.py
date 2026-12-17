@@ -46,7 +46,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
 from dfo_apis.search.resolve.facets.un_system import NO_LABELS
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.options.coverage import (
     _build_and_enrich_entity_options,
     _maybe_build_facet_options,

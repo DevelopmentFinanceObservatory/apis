@@ -48,7 +48,7 @@ from dfo_apis.search.resolve.grounding.observations.bulk_role_series import (
     _served_pairs,
 )
 from dfo_apis.search.resolve.grounding.observations.served_years import no_points_in_served_years
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.records.result import FacetAxisFilter, RegionResult
 from dfo_apis.search.retrieval.clients.sdmx import official_role_series

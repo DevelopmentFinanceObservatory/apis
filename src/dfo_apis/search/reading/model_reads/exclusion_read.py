@@ -181,7 +181,7 @@ class LeftOut:
     a stretch that does not take any occurrence, which stays unblanked: its sources still leave out
     what the query writes them as (`source_scan.scan_sources`), and it is disclosed unless
     they are all it leaves out; and `shown`, the
-    words the blank removed, which are all that is judged (`state.exclusion_requirements`).
+    words the blank removed, which are all that is judged (`state_records.exclusion_requirements`).
     `phrase` and `shown` are one span but for an item after an applied scope phrase that has
     no negation cue attached to it (`_pieces`). `sources` are the sources its items name
     (`ExcludedSource`), and `sources_alone` says every item it leaves out is one of them, so
@@ -212,7 +212,7 @@ class QueryReading:
     def compiled(self) -> tuple[object, ...]:
         """What the answer reads from this reading: the blanked text and, for each stretch,
         its quoted and judged words, its blanks, the words it leaves out casefolded less
-        function words, which judge nothing (`state.exclusion_requirements`), and the
+        function words, which judge nothing (`state_records.exclusion_requirements`), and the
         references, mention words less the English words around a source's name
         (`source_scan.english_source_name`, casefolded as the scope compares them), kind,
         parties and, for an organisation, publisher flag of the sources it leaves out, in the

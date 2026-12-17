@@ -92,8 +92,10 @@ from dfo_apis.search.resolve.election.rank_bind.query_records import (
 from dfo_apis.search.resolve.facets.arcs import standard_bindings_from_arcs
 from dfo_apis.search.resolve.grounding import state as region_state
 from dfo_apis.search.resolve.grounding.state import (
-    EngineOptions,
     ResolveState,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
+    EngineOptions,
     _elected_stat_vars,
     presence_stat_vars,
 )

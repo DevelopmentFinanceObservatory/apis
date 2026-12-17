@@ -10,7 +10,7 @@ import pytest
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.parts.warning_codes import DEFLATOR_PROJECTED
 from dfo_apis.search.models.terms.identity import IdentityFacetValueRequest, IdentityUnitRequest
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache

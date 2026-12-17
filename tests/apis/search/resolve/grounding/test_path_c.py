@@ -25,7 +25,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentitySlot,
     IdentityWindowRange,
 )
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.runtime.errors import EngineInputError
 from tests.apis.search.support._axis_doubles import axis_confirming_reader

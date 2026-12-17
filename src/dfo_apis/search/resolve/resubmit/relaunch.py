@@ -27,7 +27,7 @@ from dfo_apis.search.models.spec.spec import (
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.resolve.grounding.observations.dispatch import PreviewReader
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.options.coverage import _launch_slot_options_task
 from dfo_apis.search.resolve.records.events import PlaceOptionsEvent
 from dfo_apis.search.resolve.records.facet_probe import FacetProbe

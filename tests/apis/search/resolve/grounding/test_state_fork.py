@@ -8,7 +8,7 @@ from dataclasses import fields, is_dataclass
 import pytest
 from pydantic import BaseModel
 
-from dfo_apis.search.resolve.grounding import state as state_module
+from dfo_apis.search.resolve.grounding import state_records
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from tests.apis.search.service.entry import test_aid_dataset_bind_e2e as aid
 
@@ -99,15 +99,15 @@ def test_a_fork_shares_nothing_a_stage_mutates(monkeypatch: pytest.MonkeyPatch):
     state = _answered_state(monkeypatch)
     assert state.pre_election is not None and state.pre_election.elected_index == -1
     names = {item.name for item in fields(ResolveState)}
-    assert names >= state_module._SHARED_ON_FORK | state_module._EMPTIED_ON_FORK
+    assert names >= state_records._SHARED_ON_FORK | state_records._EMPTIED_ON_FORK
 
     fork = state.fork()
     written: list[tuple[str, object]] = []
     for item in fields(ResolveState):
-        if item.name in state_module._SHARED_ON_FORK:
+        if item.name in state_records._SHARED_ON_FORK:
             assert getattr(fork, item.name) is getattr(state, item.name)
             continue
-        if item.name in state_module._EMPTIED_ON_FORK:
+        if item.name in state_records._EMPTIED_ON_FORK:
             emptied, original = getattr(fork, item.name), getattr(state, item.name)
             assert not emptied and emptied is not original
             emptied.append(_Mark)

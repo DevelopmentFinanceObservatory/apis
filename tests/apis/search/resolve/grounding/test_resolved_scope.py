@@ -22,7 +22,7 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.facets.scope import build_scope
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.pipeline import (
     resolve_variable,
 )

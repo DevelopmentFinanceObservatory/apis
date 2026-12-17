@@ -59,6 +59,7 @@ from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing
 from dfo_apis.search.families.values.bound_values import (
     shape_population_arcs,
 )
+from dfo_apis.search.families.values.measure_election import shape_vocabulary
 from dfo_apis.search.families.values.walked_members import (
     shape_constraint_values,
 )
@@ -77,7 +78,8 @@ from dfo_apis.search.reading.matches.qualifier_lookup import NamedMeasure
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
 from dfo_apis.search.reading.matches.quantity import DenominatorRead, serves_every_form
 from dfo_apis.search.resolve.election.alternate_guard import measure_class, shape_measure_class
-from dfo_apis.search.resolve.grounding.state import ResolveState, for_shape, shape_vocabulary
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.grounding.state_records import for_shape
 from dfo_apis.search.resolve.places.place_roles import lacks_query_axis, subject_shapes_refused
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 

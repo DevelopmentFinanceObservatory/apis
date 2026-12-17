@@ -104,7 +104,7 @@ from dfo_apis.search.resolve.grounding.resubmit_request import (
     resubmit_named_groups,
     unit_hold_emptied,
 )
-from dfo_apis.search.resolve.grounding.state import _elected_stat_vars
+from dfo_apis.search.resolve.grounding.state_records import _elected_stat_vars
 from dfo_apis.search.resolve.options.coverage import (
     counted_slot_options,
     measure_served_counter,
@@ -732,7 +732,7 @@ def read_whole_total_warnings(state: _PromoteState, spec: Spec) -> list[Warning]
     Spec minted as a composite that identity is the table identity the resubmit read
     (`state.inp.identity`), whose members `spec` lists and whose places (a population's total
     among them) it binds, as a fresh answer minted as the composite reads
-    (`state.whole_totals_as_read`). Any other Spec reads its identity, within the
+    (`state_records.whole_totals_as_read`). Any other Spec reads its identity, within the
     populations a composite's component is posted with."""
     read = spec.definition.identity if state.composite is None else state.inp.identity
     return whole_total_warnings(

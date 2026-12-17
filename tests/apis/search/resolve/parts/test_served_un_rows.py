@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 import dfo_apis.search.retrieval.clients.graph_client as graph_client_module
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.records.probe_results import _ObsProbeResult
 from dfo_apis.search.resolve.records.result import RegionResult

@@ -33,7 +33,7 @@ from dfo_apis.search.render.observations import (
     OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,
 )
 from dfo_apis.search.resolve.facets.filters import _resolved_facets
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.retrieval.clients.sdmx import LiveSdmxClient
 from dfo_apis.search.runtime.config import settings

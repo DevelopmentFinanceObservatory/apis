@@ -46,7 +46,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.render.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
 from dfo_apis.search.resolve.facets.convertibility import elected_unit_refs
 from dfo_apis.search.resolve.grounding.observations import dispatch as preview_dispatch
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.resubmit import ground as promote_ground
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit

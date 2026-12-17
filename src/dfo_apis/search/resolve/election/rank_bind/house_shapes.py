@@ -27,6 +27,7 @@ from dfo_apis.search.families.values.measure_election import (
     part_datasets,
     shape_listed_rows,
     shape_part_datasets,
+    shape_vocabulary,
 )
 from dfo_apis.search.families.values.measure_families import (
     index_carries_shape,
@@ -80,10 +81,11 @@ from dfo_apis.search.resolve.election.rank_bind.seating import seat_menu
 from dfo_apis.search.resolve.election.source_choice import scope_records, source_record
 from dfo_apis.search.resolve.grounding.availability import read_menu_availability
 from dfo_apis.search.resolve.grounding.state import (
-    BindingElsewhere,
     ResolveState,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
+    BindingElsewhere,
     for_shape,
-    shape_vocabulary,
 )
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.clients.graph import (

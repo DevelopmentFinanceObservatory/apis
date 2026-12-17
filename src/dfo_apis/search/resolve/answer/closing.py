@@ -14,7 +14,8 @@ from dfo_apis.search.resolve.facets.scope_decision import (
     states_answer,
 )
 from dfo_apis.search.resolve.grounding.related_read import cancel_related_reads
-from dfo_apis.search.resolve.grounding.state import AnswerMark, MintedComposite, ResolveState
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.grounding.state_records import AnswerMark, MintedComposite
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.materialise.vocabulary.errors import (

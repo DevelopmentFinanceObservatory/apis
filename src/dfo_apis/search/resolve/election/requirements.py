@@ -4,7 +4,7 @@ Each term the request names is recorded once in the part's ledger
 (`state.ResolveState.requirements`): a code term the bindings leave unapplied, a measure
 value the elected shape does not include, a value the request names by its graph label, a query record of the elected reading no binding covers,
 a value the bind drafted on a slot the elected reading lacks, a value unbinding drops and a
-value a resubmit posts (`state.Requirement`). Nothing departs when a requirement is
+value a resubmit posts (`state_records.Requirement`). Nothing departs when a requirement is
 recorded. Once the final answer is known, `judge` judges each final answer, the one answer,
 a refusal's flagged or alternate match, the answer a refusal that judged none is about
 (`phase_shared.settle_unjudged_refusal`) or every survivor of a candidate set, on its shape and
@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from dfo_apis.search.families.shape import ShapeDraft
-from dfo_apis.search.families.values.measure_election import applies_value
+from dfo_apis.search.families.values.measure_election import applies_value, shape_vocabulary
 from dfo_apis.search.families.values.measure_families import shape_datasets
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
@@ -32,14 +32,15 @@ from dfo_apis.search.reading.matches.qualifier_lookup import bindable_codes, nor
 from dfo_apis.search.resolve.election.rank_bind.query_records import judge_value_requirements
 from dfo_apis.search.resolve.grounding.materialise_step import Departed
 from dfo_apis.search.resolve.grounding.state import (
+    ResolveState,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
     CodeRule,
     MeasureRule,
     Requirement,
     RequirementRule,
-    ResolveState,
     ValueRule,
     qualifier_dropped_warning,
-    shape_vocabulary,
     with_requirement,
 )
 from dfo_apis.search.resolve.readings.qualifier_readings import (
@@ -506,7 +507,7 @@ def _unread_exclusions(
     (`qualifier_lookup.bindable_codes`), codes that occur only in other datasets' rows. Such a
     shape reads no code in the run's words, so its answer is outside the run's
     requirements, as every answer is outside a phrase a word of which names no code
-    (`state.exclusion_requirements`). "excluding police" names `CRSPurposeCode15132`, which
+    (`state_records.exclusion_requirements`). "excluding police" names `CRSPurposeCode15132`, which
     only IATI rows contain, so a CRS answer neither meets nor leaves it unmet. The phrase's
     other runs are judged as they stand. In "excluding education and police" a CRS answer
     binding education (`CRSPurposeCode110`) leaves "education" unmet."""

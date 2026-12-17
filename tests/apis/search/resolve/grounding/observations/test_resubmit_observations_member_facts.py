@@ -10,7 +10,7 @@ import pytest
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.resolve.grounding.observations import dispatch as preview_dispatch
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from tests.apis.search.resolve.parts.test_resubmit_donor_role_e2e import (
     FLOW_ROLE_NAMES,

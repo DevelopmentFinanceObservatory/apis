@@ -48,7 +48,7 @@ from dfo_apis.search.resolve.election.source_choice import (
     read_as_source,
     read_organisations,
 )
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool
 from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
@@ -90,7 +90,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
 )
 
 if TYPE_CHECKING:
-    from dfo_apis.search.resolve.grounding.state import PartExclusions
+    from dfo_apis.search.resolve.grounding.state_records import PartExclusions
 
 
 logger = logging.getLogger(__name__)

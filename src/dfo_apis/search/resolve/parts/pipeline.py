@@ -128,7 +128,8 @@ from dfo_apis.search.resolve.grounding.related_read import (
     cancel_related_reads,
     settle_related_reads,
 )
-from dfo_apis.search.resolve.grounding.state import EngineOptions, PartExclusions, ResolveState
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions, PartExclusions
 from dfo_apis.search.resolve.places.decisions import PartyReadingWithdrawn
 from dfo_apis.search.resolve.places.place_roles import (
     bound_entity_refs,
@@ -318,7 +319,7 @@ async def resolve_variable(
     (`ResolveState.measure_words`). `open_axes` are the flow axes the leg
     asks every member of (`ResolveState.open_axes`). `exclusions` are the stretches of the
     request that leave something out and qualify this part, with the requirements judging
-    its answers on them (`state.exclusion_requirements`). The result names those every
+    its answers on them (`state_records.exclusion_requirements`). The result names those every
     answer meets (`RegionResult.met_exclusions`). `query_text` adds the query, each such stretch blanked,
     as a match source for a single-variable request, and `unclaimed` the stretches of it no
     reader of the extraction claims, whose measure values the part names
@@ -865,7 +866,7 @@ def _with_scope_choices(result: RegionResult) -> RegionResult:
     headline per year), the scope's base is the composite. The answer phase mints the
     answer's Spec as it, read within the population its table read binds, with the closure
     that reads its preview per component (`composite_answer.CompositeRelaunch`) for
-    `_with_composite_preview` to launch on the event loop (`state.MintedComposite`), so the
+    `_with_composite_preview` to launch on the event loop (`state_records.MintedComposite`), so the
     scope is stated as decided. A DAC2a answer with no provider axis that reads total ODA
     because the bilateral default could not apply includes the decision's
     `bilateral_reading_unavailable` warning (`ScopeDecision.warnings`), and a part leaving

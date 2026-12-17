@@ -49,7 +49,7 @@ from dfo_apis.search.resolve.answer.candidates import (
     place_bindings,
 )
 from dfo_apis.search.resolve.answer.candidates.build import alternates, nearest_real
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts import (
     pipeline,
 )

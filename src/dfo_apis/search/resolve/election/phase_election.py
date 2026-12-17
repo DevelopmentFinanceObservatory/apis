@@ -112,6 +112,8 @@ from dfo_apis.search.resolve.election.vetted_reply import (
 )
 from dfo_apis.search.resolve.grounding.state import (
     ResolveState,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
     SlotDefaultDisclosure,
     code_requirement,
     unapplied_departure,

@@ -20,7 +20,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
 from dfo_apis.search.resolve.grounding.observations import fetch as fetch_module
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient

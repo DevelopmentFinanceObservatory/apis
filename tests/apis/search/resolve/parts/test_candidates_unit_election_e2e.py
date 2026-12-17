@@ -35,7 +35,7 @@ from dfo_apis.search.resolve.answer.candidates.build.unit_election import (
 from dfo_apis.search.resolve.election import phase_election as phase_election_module
 from dfo_apis.search.resolve.facets import convertibility as convertibility_module
 from dfo_apis.search.resolve.facets.convertibility import UnitCoverage
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts import pipeline as pipeline_module
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.resubmit import ground as promote_ground_module

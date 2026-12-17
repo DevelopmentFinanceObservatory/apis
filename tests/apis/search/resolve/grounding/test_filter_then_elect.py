@@ -23,7 +23,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
 from dfo_apis.search.resolve.facets.filters import FacetAdmission, filter_answer
 from dfo_apis.search.resolve.grounding.observations.fetch import _build_observations
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.records.result import FacetAxisFilter
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.retrieval.materialise.results import Materialised

@@ -29,6 +29,7 @@ from dfo_apis.search.families.values.bound_values import (
     shape_for_part,
 )
 from dfo_apis.search.families.values.measure_election import (
+    shape_vocabulary,
     vocabulary_datasets,
 )
 from dfo_apis.search.families.values.slot_drafts import (
@@ -80,7 +81,7 @@ from dfo_apis.search.resolve.election.rank_bind.query_records import (
     _coverage_records,
     _resolve_query_qualifiers,
 )
-from dfo_apis.search.resolve.grounding.state import ResolveState, shape_vocabulary
+from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.readings.party_aliases import bound_party_spans
 from dfo_apis.search.resolve.readings.place_spans import provider_texts

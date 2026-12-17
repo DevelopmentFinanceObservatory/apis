@@ -127,9 +127,11 @@ from dfo_apis.search.resolve.grounding.observations.entities import _observation
 from dfo_apis.search.resolve.grounding.observations.fetch import _build_observations
 from dfo_apis.search.resolve.grounding.related_read import cancel_related_reads
 from dfo_apis.search.resolve.grounding.state import (
-    CountriesListings,
     ResolveState,
     presence_covering,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
+    CountriesListings,
 )
 from dfo_apis.search.resolve.places.decisions import (
     PlaceSetNotAdmittedError,

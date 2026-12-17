@@ -16,7 +16,8 @@ from dfo_apis.search.families.values.measure_election import declared_datasets
 from dfo_apis.search.models.terms.vocab import EntityRoleKey, NoDataReason, elect_no_data_reason
 from dfo_apis.search.render.parts.no_data import UnlistedPopulation
 from dfo_apis.search.resolve.election.source_choice import allows_un_system
-from dfo_apis.search.resolve.grounding.state import ResolveState, UnLeg, UnPool
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.grounding.state_records import UnLeg, UnPool
 from dfo_apis.search.resolve.places.place_roles import (
     PlaceAssignment,
     bind_place_roles,

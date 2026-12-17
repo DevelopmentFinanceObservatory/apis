@@ -14,6 +14,7 @@ from dfo_apis.search.families.values.bound_values import (
     five_tuple_member_facts,
     shape_population_arcs,
 )
+from dfo_apis.search.families.values.measure_election import shape_vocabulary
 from dfo_apis.search.families.values.measure_families import shape_five_tuple
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.families.values.walked_members import (
@@ -62,11 +63,12 @@ from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
     _entity_spans,
 )
 from dfo_apis.search.resolve.grounding.state import (
-    Requirement,
     ResolveState,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
+    Requirement,
     ValueRule,
     for_shape,
-    shape_vocabulary,
     unapplied_departure,
 )
 from dfo_apis.search.resolve.places.place_roles import placed_roles

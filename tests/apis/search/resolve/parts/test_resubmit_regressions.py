@@ -23,7 +23,7 @@ from dfo_apis.search.models.terms.grammar import (
     SlotValue,
     TimeWindow,
 )
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.conjoin import _build_part
 from dfo_apis.search.resolve.resubmit.flow import (
     resolve_spec_resubmit,

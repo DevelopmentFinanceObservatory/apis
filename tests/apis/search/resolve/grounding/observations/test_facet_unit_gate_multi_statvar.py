@@ -29,7 +29,7 @@ from dfo_apis.search.resolve.facets.bound_unit_gate import (
     plan_unit_evidence,
 )
 from dfo_apis.search.resolve.grounding.observations import dispatch as preview_dispatch
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet

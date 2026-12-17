@@ -9,7 +9,7 @@ import pytest
 
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.grounding.observations import dispatch as preview_dispatch
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from tests.apis.search.support._binders import elected_reply

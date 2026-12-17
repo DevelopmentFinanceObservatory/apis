@@ -28,7 +28,8 @@ from dfo_apis.search.resolve.answer.candidates.place_bindings import (
     _walked_alternates,
 )
 from dfo_apis.search.resolve.grounding.availability import _shape_group_key
-from dfo_apis.search.resolve.grounding.state import AlternateUnevaluatedReason, ResolveState
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.grounding.state_records import AlternateUnevaluatedReason
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.runtime.degraded_reads import carry
 

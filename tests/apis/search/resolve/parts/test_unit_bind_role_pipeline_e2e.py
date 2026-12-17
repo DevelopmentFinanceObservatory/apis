@@ -15,7 +15,7 @@ import pytest
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.terms.identity import IdentityCurrencyRole
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache

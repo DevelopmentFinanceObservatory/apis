@@ -13,7 +13,7 @@ import pytest
 from dfo_apis.search.families.series.facts import read_five_tuple
 from dfo_apis.search.families.shape import identity_shape_for
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.resolve.resubmit.steps.reread import _family_measurement_qualifier
 from dfo_apis.search.resolve.resubmit.steps.shape import _confirm_axes_against_family

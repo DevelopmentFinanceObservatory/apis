@@ -74,6 +74,7 @@ from dfo_apis.search.families.values.measure_election import (
     part_source,
     refuse_source_outside_family,
     shape_query,
+    shape_vocabulary,
     source_binding,
 )
 from dfo_apis.search.families.values.measure_families import (
@@ -181,11 +182,12 @@ from dfo_apis.search.resolve.grounding import related_read as related_read_modul
 from dfo_apis.search.resolve.grounding.ground import _ground_answer
 from dfo_apis.search.resolve.grounding.related_read import start_answer_related_read
 from dfo_apis.search.resolve.grounding.state import (
-    Requirement,
     ResolveState,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
+    Requirement,
     ValueRule,
     code_requirement,
-    shape_vocabulary,
     unapplied_departure,
     unjudged_requirement,
     with_requirement,

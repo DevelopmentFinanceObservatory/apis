@@ -34,7 +34,7 @@ from dfo_apis.search.resolve.answer.reading import ElectionFacts
 from dfo_apis.search.resolve.election.rank_bind.house_moves import _stray_requirements
 from dfo_apis.search.resolve.facets import convertibility
 from dfo_apis.search.resolve.grounding import ground as grounding
-from dfo_apis.search.resolve.grounding import related_read
+from dfo_apis.search.resolve.grounding import related_read, state_records
 from dfo_apis.search.resolve.grounding import state as region_state
 from dfo_apis.search.resolve.grounding.availability import read_coverage
 from dfo_apis.search.resolve.grounding.related_read import PendingRelated
@@ -192,7 +192,7 @@ def _relaxations_presence(monkeypatch: pytest.MonkeyPatch, error: Exception) -> 
     monkeypatch.setattr(
         region_state,
         "taker_stat_vars",
-        lambda *_args: region_state.TakerStatVars(("Count_Person",), ("Count_Person",)),
+        lambda *_args: state_records.TakerStatVars(("Count_Person",), ("Count_Person",)),
     )
     monkeypatch.setattr(nearest_real, "entity_role_keys", _no_role_keys)
     monkeypatch.setattr(place, "read_default_presence", _raising(error))

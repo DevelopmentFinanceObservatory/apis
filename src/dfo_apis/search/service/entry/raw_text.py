@@ -78,7 +78,7 @@ from dfo_apis.search.resolve.answer.composite_answer import ComponentReads
 from dfo_apis.search.resolve.election.source_choice import (
     ContestedOrganisation,
 )
-from dfo_apis.search.resolve.grounding.state import (
+from dfo_apis.search.resolve.grounding.state_records import (
     PartExclusions,
     exclusion_requirements,
 )

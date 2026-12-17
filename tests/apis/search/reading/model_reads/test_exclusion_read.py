@@ -41,7 +41,8 @@ from dfo_apis.search.reading.model_reads.extracted import (
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.election import vetted_reply
 from dfo_apis.search.resolve.election.requirements import excluded_run, judge, met_measure_phrases
-from dfo_apis.search.resolve.grounding.state import ResolveState, exclusion_requirements
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.grounding.state_records import exclusion_requirements
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.clients import llm as clients_llm

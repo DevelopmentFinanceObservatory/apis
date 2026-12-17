@@ -128,7 +128,8 @@ from dfo_apis.search.resolve.grounding.observations.entities import (
     coverage_probe_role_entities,
     scope_axis_dcids,
 )
-from dfo_apis.search.resolve.grounding.state import MintedComposite, ResolveState
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.grounding.state_records import MintedComposite
 from dfo_apis.search.resolve.options.coverage import (
     RoleServedFilter,
     counted_slot_options,

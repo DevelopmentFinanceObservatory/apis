@@ -352,7 +352,7 @@ role-bearing resolve path's own no_observations relaxation, for one).
 qualifier_not_bound reaches this set a third way: the guard that mints it
 runs only after materialise has already confirmed the elected shape's
 members. NoData.elected_count's own derivation
-(dfo_apis.search.resolve.grounding.state._elected_stat_vars) keys off this same set, so
+(dfo_apis.search.resolve.grounding.state_records._elected_stat_vars) keys off this same set, so
 elected_count is set for exactly these reasons and no others. Every other
 reason stops short of a graph-confirmed identity, so elected_count stays
 None there."""

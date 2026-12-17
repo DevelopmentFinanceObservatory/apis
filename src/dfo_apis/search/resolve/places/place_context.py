@@ -329,7 +329,7 @@ def place_context(
     A subject-only shape that binds no place (`takes_default_scope`) is probed over the union
     of the default scopes of `stat_vars` (`ConsultedPresence.consulted_union`, which notes a
     countries fallback this request alone took), the statistical variables a
-    Datasets mint serves for it (`state.served_stat_vars`), each of which is read at its
+    Datasets mint serves for it (`state_records.served_stat_vars`), each of which is read at its
     scope. The context includes a `PLACE_SCOPE_DEFAULTED` warning. It needs `presence`, and
     raises `AssertionError` without it. Materialisation narrows it to the scopes of the
     statistical variables the answer serves (`settled`). Any other shape is probed at the places where it binds. A role-bearing shape with no bound destination does not probe a place or use a default scope.

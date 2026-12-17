@@ -42,7 +42,7 @@ from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.resolve.grounding.ground import carrier_flag_warnings
-from dfo_apis.search.resolve.grounding.state import EngineOptions, served_stat_vars
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions, served_stat_vars
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.places.place_context import PlaceContext
 from dfo_apis.search.resolve.places.place_roles import PlaceRoles

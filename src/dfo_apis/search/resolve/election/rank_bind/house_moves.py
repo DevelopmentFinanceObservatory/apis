@@ -27,6 +27,7 @@ from dfo_apis.search.binding.binders.jev.menu import describe
 from dfo_apis.search.binding.binders.jev.request import move_questions
 from dfo_apis.search.binding.binders.part_log import elapsed_ms
 from dfo_apis.search.families.shape import ShapeDraft
+from dfo_apis.search.families.values.measure_election import shape_vocabulary
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
@@ -68,11 +69,12 @@ from dfo_apis.search.resolve.grounding.availability import (
 )
 from dfo_apis.search.resolve.grounding.ground import _shape_with_taxonomy
 from dfo_apis.search.resolve.grounding.state import (
-    Requirement,
     ResolveState,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
+    Requirement,
     ValueRule,
     merge_lists,
-    shape_vocabulary,
     unapplied_departure,
     with_requirement,
 )

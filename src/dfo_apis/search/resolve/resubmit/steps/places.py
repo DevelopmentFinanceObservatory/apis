@@ -7,7 +7,10 @@ from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.shape import ShapeDraft, entities_by_role, is_role_bearing
 from dfo_apis.search.families.values.measure_election import RoleKeys
 from dfo_apis.search.models.terms.role_kinds import graph_types
-from dfo_apis.search.resolve.grounding.state import identity_served_stat_vars, presence_stat_vars
+from dfo_apis.search.resolve.grounding.state_records import (
+    identity_served_stat_vars,
+    presence_stat_vars,
+)
 from dfo_apis.search.resolve.places.place_context import place_context
 from dfo_apis.search.resolve.places.place_roles import PlaceRoles
 from dfo_apis.search.resolve.records.envelope import now_ms

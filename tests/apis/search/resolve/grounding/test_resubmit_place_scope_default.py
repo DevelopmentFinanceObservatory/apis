@@ -19,7 +19,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.coverage import CoverageExact
 from dfo_apis.search.models.terms.identity import BaseIdentity, IdentityShapeSchema
-from dfo_apis.search.resolve.grounding.state import EngineOptions, identity_served_stat_vars
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions, identity_served_stat_vars
 from dfo_apis.search.resolve.resubmit.flow import (
     resolve_spec_resubmit,
 )

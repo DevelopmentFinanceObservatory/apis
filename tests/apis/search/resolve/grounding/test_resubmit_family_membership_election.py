@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from tests.apis.search.resolve.grounding.test_resubmit_edit_detection import (
     PURPOSE_ROLLUP,

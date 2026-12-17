@@ -41,8 +41,10 @@ from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.resolve.election.vetted_reply import _settle_sole_options
 from dfo_apis.search.resolve.grounding.materialise_step import Departed
 from dfo_apis.search.resolve.grounding.state import (
-    Requirement,
     ResolveState,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
+    Requirement,
     code_requirement,
     unapplied_departure,
     unjudged_requirement,

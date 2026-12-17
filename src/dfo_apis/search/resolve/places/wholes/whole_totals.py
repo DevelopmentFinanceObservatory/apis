@@ -512,7 +512,7 @@ def whole_total_warnings(
         (`whole_reading`) and `coverage` has observations for the Spec's variables at that total
         beside the places its other side binds (`coverage_series.series_held`). A Spec minted as
         a composite states the composite's identity, and its rows were read for the composite's
-        table identity (`state.MintedComposite.read`), whose dataset and places these read. Those variables are among the ones binding
+        table identity (`state_records.MintedComposite.read`), whose dataset and places these read. Those variables are among the ones binding
         repair asks of the total (`place_roles.holds_whole_total`), so the warning names no
         total binding would not serve. The warning names the total in `params`, so a caller
         that sums the members sees the published figure first, and is stamped with `spec`'s

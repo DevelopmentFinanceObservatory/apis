@@ -68,7 +68,8 @@ from dfo_apis.search.resolve.answer.composite_answer import (
     composite_served,
     read_composite_preview,
 )
-from dfo_apis.search.resolve.grounding.state import EngineOptions, ResolveState
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.options import (
     place_options,
 )

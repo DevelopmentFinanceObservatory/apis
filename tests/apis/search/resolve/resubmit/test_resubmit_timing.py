@@ -15,7 +15,7 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.records import (
     phase_timing,
 )

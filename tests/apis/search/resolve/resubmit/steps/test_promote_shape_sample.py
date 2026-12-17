@@ -22,7 +22,7 @@ import pytest
 from dfo_apis.search.families.values.bound_values import served_members
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.terms.identity import BaseIdentity
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.resolve.resubmit.steps import shape as promote_shape
 from dfo_apis.search.runtime.config import settings

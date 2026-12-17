@@ -27,7 +27,8 @@ from dfo_apis.search.resolve.answer.candidates import alternate_plans
 from dfo_apis.search.resolve.answer.candidates import collapse as candidate_collapse
 from dfo_apis.search.resolve.answer.candidates.build.grounding import _GroundedCandidates
 from dfo_apis.search.resolve.grounding import availability
-from dfo_apis.search.resolve.grounding.state import EngineOptions, ResolveState
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, DetectLegs, admit_legs
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient

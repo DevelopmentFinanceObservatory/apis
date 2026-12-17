@@ -21,7 +21,7 @@ from dfo_apis.search.models.doors.request import (
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
 )
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.options import coverage as _events_mod
 from dfo_apis.search.resolve.parts.enrichment import _launch_trailing_tasks
 from dfo_apis.search.resolve.records.facet_probe import facet_probe

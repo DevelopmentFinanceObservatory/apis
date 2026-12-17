@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Literal, NamedTuple
 
 from dfo_apis.search.families.shape import ShapeDraft, is_role_bearing
-from dfo_apis.search.families.values.measure_election import declared_datasets
+from dfo_apis.search.families.values.measure_election import declared_datasets, shape_vocabulary
 from dfo_apis.search.families.values.measure_families import (
     index_carries_shape,
     shape_datasets,
@@ -70,9 +70,10 @@ from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
 )
 from dfo_apis.search.resolve.grounding.state import (
     ResolveState,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
     for_shape,
     merge_lists,
-    shape_vocabulary,
 )
 from dfo_apis.search.resolve.places.place_roles import part_states
 from dfo_apis.search.resolve.readings.qualifier_readings import reading_for_shape

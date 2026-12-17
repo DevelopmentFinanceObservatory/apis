@@ -58,7 +58,8 @@ from dfo_apis.search.resolve.grounding.availability import (
     read_coverage,
     series_at_places,
 )
-from dfo_apis.search.resolve.grounding.state import ResolveState, for_shape
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.grounding.state_records import for_shape
 from dfo_apis.search.resolve.places.place_context import cannot_take_default_scope
 from dfo_apis.search.resolve.places.place_roles import (
     PlaceAssignment,

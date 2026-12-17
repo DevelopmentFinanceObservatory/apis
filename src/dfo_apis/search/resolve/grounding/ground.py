@@ -843,7 +843,7 @@ def _ground_entities_and_sources(
 
     Every `StatVar` in `sv_dcids` is a member the answer serves, so one with no graph label
     keeps a dcid-echo ref, as a no-data answer's elected members do
-    (`state._elected_stat_vars`). Dropping it would leave the answer reading a member it
+    (`state_records._elected_stat_vars`). Dropping it would leave the answer reading a member it
     does not list, and a definite answer whose only member has no label listing none. A
     confirmed entity with no graph label keeps a dcid-echo ref and adds
     `ENTITY_LABEL_UNRESOLVED`. Accepted query text overrides its display label. Identity

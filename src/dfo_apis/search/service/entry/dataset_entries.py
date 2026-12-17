@@ -41,7 +41,7 @@ from dfo_apis.search.resolve.answer.asked import (
     restored_question,
 )
 from dfo_apis.search.resolve.grounding.resubmit_request import served_posted_identity
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool
 from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
 from dfo_apis.search.resolve.places.wholes.whole_totals import stating_wholes

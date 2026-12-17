@@ -33,6 +33,7 @@ from dfo_apis.search.families.values.bound_values import (
 )
 from dfo_apis.search.families.values.measure_election import (
     bound_values_from_bindings,
+    shape_vocabulary,
 )
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
@@ -154,8 +155,9 @@ from dfo_apis.search.resolve.grounding.availability import (
 from dfo_apis.search.resolve.grounding.ground import _shape_with_taxonomy
 from dfo_apis.search.resolve.grounding.state import (
     ResolveState,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
     merge_lists,
-    shape_vocabulary,
 )
 from dfo_apis.search.resolve.grounding.undirected import settle_undirected_axis
 from dfo_apis.search.resolve.places.place_roles import (

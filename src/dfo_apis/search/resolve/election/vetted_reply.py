@@ -66,7 +66,8 @@ from dfo_apis.search.resolve.election.sampled_claims import (
     sampled_claim_drafts,
     without_sampled_claims,
 )
-from dfo_apis.search.resolve.grounding.state import ResolveState, SlotDefaultDisclosure, for_shape
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.grounding.state_records import SlotDefaultDisclosure, for_shape
 from dfo_apis.search.resolve.places.place_roles import (
     PlaceAssignment,
     PlacedRoles,

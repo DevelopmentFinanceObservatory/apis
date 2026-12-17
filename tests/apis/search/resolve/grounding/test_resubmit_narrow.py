@@ -20,7 +20,7 @@ from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
 from dfo_apis.search.resolve.grounding import related_read
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.retrieval.graph_reads.related import NO_RELATED
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE

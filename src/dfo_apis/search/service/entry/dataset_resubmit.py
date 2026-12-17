@@ -163,7 +163,7 @@ from dfo_apis.search.resolve.grounding.resubmit_request import (
     confirmed_named_sets,
     served_posted_identity,
 )
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.options.place_options import PlaceOptionsPool
 from dfo_apis.search.resolve.options.population_memo import OptionsPopulationMemo
 from dfo_apis.search.resolve.parts.conjoin import assemble_region

@@ -111,10 +111,12 @@ from dfo_apis.search.resolve.grounding.related_read import (
     with_related,
 )
 from dfo_apis.search.resolve.grounding.state import (
+    ResolveState,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
     AnswerMark,
     MintedComposite,
     Requirement,
-    ResolveState,
     ValueRule,
     raised_facts,
     unapplied_departure,
@@ -938,7 +940,7 @@ async def _assemble_candidate_set(
     check against the denominator the question names warns under its spec_id
     (`note_denominator_unverified`), as each one listing a side whose total its dataset
     publishes does (`whole_totals.whole_total_warnings`), read over the identity its rows
-    were read for (`state.whole_totals_as_read`). Each candidate includes the warning of the
+    were read for (`state_records.whole_totals_as_read`). Each candidate includes the warning of the
     scope decided for it (`ScopeDecision.warnings`), as a definite answer of its reading does.
     For a reading the bilateral default could not reach, that is
     `bilateral_reading_unavailable`.

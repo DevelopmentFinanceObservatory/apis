@@ -15,6 +15,7 @@ from dfo_apis.search.families.values.measure_election import (
     applies_value,
     bound_values_from_bindings,
     other_families_properties,
+    shape_vocabulary,
 )
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import Operation
@@ -81,11 +82,12 @@ from dfo_apis.search.resolve.election.rank_bind.quantity_reads import (
     _only_code,
 )
 from dfo_apis.search.resolve.grounding.state import (
-    Requirement,
     ResolveState,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
+    Requirement,
     ValueRule,
     for_shape,
-    shape_vocabulary,
 )
 from dfo_apis.search.resolve.readings.place_spans import place_spans
 from dfo_apis.search.resolve.readings.value_labels import value_names

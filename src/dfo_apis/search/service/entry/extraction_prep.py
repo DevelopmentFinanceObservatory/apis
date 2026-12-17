@@ -62,7 +62,10 @@ from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.render.parts.no_data import alternate_preserves_bound_role
 from dfo_apis.search.resolve.election.rank_bind.query_records import names_value
 from dfo_apis.search.resolve.election.source_choice import organisation_exclusion_warning
-from dfo_apis.search.resolve.grounding.state import PartExclusions, qualifier_dropped_warning
+from dfo_apis.search.resolve.grounding.state_records import (
+    PartExclusions,
+    qualifier_dropped_warning,
+)
 from dfo_apis.search.resolve.parts.assemble import (
     _surviving_qualifier_warnings,
     build_no_data_part,
@@ -739,7 +742,7 @@ class _ExtractionPrep:
     it, and `applied_exclusions` each stretch left out, with those positions, that the
     source scope applies alone. `per_variable_exclusions` runs parallel to `unique`: the
     stretches qualifying each part and the requirements judging its answers on them
-    (`state.exclusion_requirements`), read once for the request. A warning stands on a part whose answer does not leave its
+    (`state_records.exclusion_requirements`), read once for the request. A warning stands on a part whose answer does not leave its
     phrase out, and on the envelope while one such part stands (`surviving`). Its departure
     stands on that part alone (`onto`).
     `per_variable_unit_texts` runs parallel to `unique`: each part's unit request, as the

@@ -21,7 +21,7 @@ from dfo_apis.search.models.spec.spec_id import identity_spec_id
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.resolve.facets.un_system import with_un_unavailable_warning
 from dfo_apis.search.resolve.grounding.resubmit_request import pinned_provenance_scope
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.resolve.resubmit.promote import _resolve_standard_promote
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient

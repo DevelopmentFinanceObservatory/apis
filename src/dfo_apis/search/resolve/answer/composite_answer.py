@@ -96,7 +96,7 @@ from dfo_apis.search.resolve.grounding.observations.dispatch import (
     _attach_observations,
     _deflator_projected_warning,
 )
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.readings.storable import is_region_storable
 from dfo_apis.search.resolve.records.envelope import now_ms
 from dfo_apis.search.resolve.records.events import ObservationsEvent

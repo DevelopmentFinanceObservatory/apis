@@ -26,7 +26,7 @@ from dfo_apis.search.resolve.facets.convertibility import (
     decide_spec_unit,
     elected_unit_refs,
 )
-from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.grounding.state_records import EngineOptions
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
 from dfo_apis.search.retrieval.plans.plan_series import plan_window

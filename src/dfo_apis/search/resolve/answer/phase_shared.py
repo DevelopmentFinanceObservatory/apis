@@ -66,7 +66,8 @@ from dfo_apis.search.resolve.grounding.ground import (
     build_identity_entities,
     requested_window_from_date_request,
 )
-from dfo_apis.search.resolve.grounding.state import MintedComposite, ResolveState
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.grounding.state_records import MintedComposite
 from dfo_apis.search.resolve.places.place_roles import (
     direction_readings,
     request_named_groups,

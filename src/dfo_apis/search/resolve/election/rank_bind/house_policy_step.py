@@ -25,6 +25,7 @@ from dfo_apis.search.binding.binders.house_policy import (
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.measure_election import (
     shape_part_datasets,
+    shape_vocabulary,
     vocabulary_datasets,
 )
 from dfo_apis.search.families.values.measure_families import shape_family
@@ -52,9 +53,10 @@ from dfo_apis.search.render.phrases.labels import humanize_ref
 from dfo_apis.search.resolve.election.rank_bind.quantity_reads import _UNSET, _QueryQualifiers
 from dfo_apis.search.resolve.grounding.state import (
     ResolveState,
+)
+from dfo_apis.search.resolve.grounding.state_records import (
     for_shape,
     merge_lists,
-    shape_vocabulary,
 )
 from dfo_apis.search.resolve.readings.place_spans import outside_places, place_spans, provider_texts
 from dfo_apis.search.retrieval.clients.graph import family_ref
@@ -103,7 +105,7 @@ _SHARED_FIELDS = frozenset(
         "alternate_walks",
         "alternate_judges",
         "countries_listings",
-        # What a fork of the pass shares with the part (`state._SHARED_ON_FORK`).
+        # What a fork of the pass shares with the part (`state_records._SHARED_ON_FORK`).
         "binding_elsewhere",
         "pre_election",
         "alternate_settles_entry",

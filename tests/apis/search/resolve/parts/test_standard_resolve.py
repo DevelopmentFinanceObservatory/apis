@@ -650,7 +650,7 @@ class TestUnrealisableValuesUnbound:
         """A resubmit posts gender=Male and residence=Urban over male-rural and
         female-rural. Both members contradict urban and one also male, so the resubmit
         unbinds residence alone, requiring it with its departure, and keeps Male."""
-        from dfo_apis.search.resolve.grounding.state import CodeRule, Requirement
+        from dfo_apis.search.resolve.grounding.state_records import CodeRule, Requirement
         from dfo_apis.search.resolve.resubmit.steps.unrealisable import unbind_posted
 
         members = {
@@ -1943,7 +1943,7 @@ class TestFamilyTotalAbsentWarning:
             FAMILY_TOTAL_ABSENT,
             MEMBERSHIP_UNVERIFIED,
         )
-        from dfo_apis.search.resolve.grounding.state import EngineOptions
+        from dfo_apis.search.resolve.grounding.state_records import EngineOptions
         from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
         from tests.apis.search.support._harness import member_walk_reader
 
@@ -1995,7 +1995,7 @@ class TestFamilyTotalAbsentWarning:
 
         from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
         from dfo_apis.search.models.parts.warning_codes import FAMILY_TOTAL_ABSENT
-        from dfo_apis.search.resolve.grounding.state import EngineOptions
+        from dfo_apis.search.resolve.grounding.state_records import EngineOptions
         from dfo_apis.search.resolve.parts.pipeline import resolve_variable
         from dfo_apis.search.resolve.resubmit.flow import resolve_spec_resubmit
         from tests.apis.search.support._harness import member_walk_reader
@@ -2936,7 +2936,7 @@ class TestBreakdownDecision:
         """The query's qualifier matches are keyed by the vocabulary each menu shape was read
         in, so a shape whose sector slot a decision left out still finds them, and reads a
         sector code as one its answer leaves unapplied."""
-        from dfo_apis.search.resolve.grounding.state import shape_vocabulary
+        from dfo_apis.search.families.values.measure_election import shape_vocabulary
 
         shape = _activity_shape(bind_catalogue)
         narrowed = replace(

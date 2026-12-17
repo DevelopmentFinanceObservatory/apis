@@ -61,7 +61,8 @@ from dfo_apis.search.resolve.grounding.observations.entities import (
     scope_axis_dcids,
 )
 from dfo_apis.search.resolve.grounding.related_read import start_answer_related_read
-from dfo_apis.search.resolve.grounding.state import AnswerMark, MintedComposite, ResolveState
+from dfo_apis.search.resolve.grounding.state import ResolveState
+from dfo_apis.search.resolve.grounding.state_records import AnswerMark, MintedComposite
 from dfo_apis.search.resolve.options.coverage import (
     CountedSlotOptions,
     RoleServedFilter,
