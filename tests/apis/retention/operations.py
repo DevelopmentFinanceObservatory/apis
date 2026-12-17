@@ -33,6 +33,7 @@ from dfo_apis.presentation.shares.slot_pass import PassDeps, settle_slot, switch
 from dfo_apis.presentation.store.shares import SlotCheck
 from dfo_apis.stores.artifacts.named import ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import RecordedFile
@@ -215,12 +216,55 @@ def _remove_references(env: Env) -> object:
 
 
 def _plant_differing_pinned(env: Env) -> object:
-    """Put other bytes under the target's kept CSV name in the pinned bucket, as a stray
-    object an operator has yet to delete."""
-    planted = env.pinned.root / env.world.target / "kept" / "data.csv"
+    """Put other bytes under the name a migration keeps the target's CSV under in the pinned
+    bucket, as a stray object an operator has yet to delete."""
+    assert env.world.staged_csv is not None, env.world.state
+    planted = env.pinned.root / env.world.staged_csv
     planted.parent.mkdir(parents=True, exist_ok=True)
     planted.write_bytes(b"other bytes")
     return None
+
+
+@dataclass(frozen=True)
+class TargetRetention:
+    """What keeps the target's pinned objects from the delete of marked versions, read in
+    one transaction: its mark, its live `hold` rows by holder, its withdrawal, a live v1
+    reference through the pinned map (`v2_versions._V1_REFERENCED`), and whether it is kept."""
+
+    marked: bool
+    holds: tuple[str, ...]
+    withdrawn: bool
+    v1_referenced: bool
+    kept: bool
+
+    @property
+    def held_alone(self) -> bool:
+        """Whether a live `hold` row is all that keeps a marked target from the delete."""
+        return self.marked and bool(self.holds) and not self.withdrawn and not self.v1_referenced
+
+
+def _target_retention(env: Env) -> object:
+    with env.store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT v.delete_marked_at IS NOT NULL AS marked, "
+            f"{v2_versions._WITHDRAWN} AS withdrawn, "
+            f"{v2_versions._V1_REFERENCED} AS v1_referenced, v.kept_at IS NOT NULL AS kept "
+            "FROM datasets.v2_version v WHERE v.id = %s",
+            (env.world.target,),
+        )
+        holds = tx.fetch_all(
+            "SELECT holder_kind || ':' || holder_id AS holder FROM datasets.hold "
+            "WHERE version_id = %s AND released_at IS NULL ORDER BY 1",
+            (env.world.target,),
+        )
+    assert row is not None, env.world.target
+    return TargetRetention(
+        marked=row["marked"],
+        holds=tuple(hold["holder"] for hold in holds),
+        withdrawn=row["withdrawn"],
+        v1_referenced=row["v1_referenced"],
+        kept=row["kept"],
+    )
 
 
 def _expire_target(env: Env) -> object:
@@ -363,6 +407,7 @@ OPERATIONS: dict[str, Operation] = {
         Operation("remove_references", _remove_references, frozenset()),
         Operation("plant_differing_pinned", _plant_differing_pinned, frozenset()),
         Operation("expire_target", _expire_target, frozenset()),
+        Operation("target_retention", _target_retention, frozenset()),
         Operation("backfill_keep_fails_once", _backfill_keep_fails_once, frozenset()),
     )
 }

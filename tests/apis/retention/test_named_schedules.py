@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from tests.apis.retention.invariants import Checker
+from tests.apis.retention.operations import TargetRetention
 from tests.apis.retention.schedules import (
     Outcome,
     first_commit_where,
@@ -131,11 +132,33 @@ def kept_or_released(checker: Checker, outcome: Outcome) -> list[str]:
     return [f"end: {target} is unkept with {_live_holds(checker, target)} live holds"]
 
 
-def delete_skipped(checker: Checker, outcome: Outcome) -> list[str]:
-    deletes = [
-        s for s in outcome.steps if s.actor.startswith("pinned_expiry") and s.kind == "delete"
-    ]
-    return [f"end: the pinned delete ran during the keep: {deletes}"] if deletes else []
+def _deletes(outcome: Outcome) -> list[Step]:
+    return [s for s in outcome.steps if s.actor.startswith("pinned_expiry") and s.kind == "delete"]
+
+
+def _retention(outcome: Outcome, actor: str) -> TargetRetention:
+    retention = outcome.results.get(actor)
+    assert isinstance(retention, TargetRetention), (actor, retention)
+    return retention
+
+
+def delete_skipped_for_the_hold(checker: Checker, outcome: Outcome) -> list[str]:
+    """The delete of marked versions ran while a live `hold` row was all that kept the target
+    from it, and deleted nothing."""
+    found = []
+    if not (retention := _retention(outcome, "target_retention")).held_alone:
+        found.append(f"control: the hold is not all that keeps the target: {retention}")
+    if deletes := _deletes(outcome):
+        found.append(f"end: the pinned delete ran during the keep: {deletes}")
+    return found
+
+
+def held_by_the_backfill_then_kept_or_released(checker: Checker, outcome: Outcome) -> list[str]:
+    """The backfill's failed keep left its live `hold` row, and the end state is kept or holds
+    nothing (`kept_or_released`)."""
+    retention = _retention(outcome, "target_retention#4")
+    found = [] if "pin:cited-frames" in retention.holds else [f"control: {retention}"]
+    return found + kept_or_released(checker, outcome)
 
 
 def mapped_and_revoked(checker: Checker, outcome: Outcome) -> list[str]:
@@ -168,12 +191,15 @@ def no_hold_ended(checker: Checker, outcome: Outcome) -> list[str]:
     return found
 
 
-def kept_with_every_file(checker: Checker, outcome: Outcome) -> list[str]:
+def deleted_then_kept_with_every_file(checker: Checker, outcome: Outcome) -> list[str]:
+    """The delete of marked versions removed the target's old pinned objects before the keep's
+    `hold`, and the keep then left the target kept with every file it records."""
     target = checker.world.target
+    found = [] if _deletes(outcome) else ["control: the pinned delete deleted nothing"]
     if not _kept(checker, target):
-        return [f"end: {target} is not kept"]
+        return [*found, f"end: {target} is not kept"]
     (files,) = checker.rows("SELECT files FROM datasets.v2_version WHERE id = %s", target)[0]
-    return [
+    return found + [
         f"end: kept {target} lacks pinned {recorded['object']}"
         for recorded in files.values()
         if not checker.pinned.exists(recorded["object"])
@@ -268,12 +294,12 @@ NAMED = [
     ),
     _named(
         Named(
-            "s3-migrate-paused-during-copy-then-pinned-delete",
+            "s3-migrate-paused-during-copy-then-references-removed-and-pinned-delete",
             "pin_kept_expired_marked",
             "migrate",
-            "pinned_expiry",
+            ("remove_references", "target_retention", "pinned_expiry"),
             park=_steps(first_pinned_write),
-            expect=delete_skipped,
+            expect=delete_skipped_for_the_hold,
         )
     ),
     _named(
@@ -298,12 +324,12 @@ NAMED = [
     ),
     _named(
         Named(
-            "s7-kept-expired-marked-migrate-paused-after-store-then-pinned-delete",
+            "s7-kept-expired-marked-migrate-paused-after-store-then-references-removed-and-pinned-delete",
             "pin_kept_expired_marked",
             "migrate",
-            "pinned_expiry",
+            ("remove_references", "pinned_expiry"),
             park=stored_and_mapped,
-            expect=kept_with_every_file,
+            expect=deleted_then_kept_with_every_file,
         )
     ),
 ]
@@ -349,10 +375,11 @@ def test_s6_a_keep_failed_for_differing_bytes_then_a_backfill_keep_failed_once_t
             "migrate",
             "remove_references",
             "backfill_keep_fails_once",
+            "target_retention",
             "expire_target",
         ),
         schedule="s6-keep-failed-differing-then-backfill-keep-failed-once-then-expired-recover",
-        expect=kept_or_released,
+        expect=held_by_the_backfill_then_kept_or_released,
     )
 
     assert outcome.violations == [], outcome.trace()

@@ -572,10 +572,10 @@ def _mapped(
     the holders of its live `hold` rows and the holders the pair's citers need.
     An unkept servable version is `unkept`: `imported` for a pinned map row's target,
     `v2_version` for the pair's own version."""
-    if row is None:
-        return GateClass.MAPPING_CONFLICT, f"the pinned map names {version_id}, which has no row"
     if withdrawal is not None:
         return GateClass.WITHDRAWN, f"{version_id} is withdrawn"
+    if row is None:
+        return GateClass.MAPPING_CONFLICT, f"the pinned map names {version_id}, which has no row"
     if not v2_versions.serves_cited(row, withdrawn=False, held=bool(holds), now=now):
         if row.kept_at is not None:
             return (

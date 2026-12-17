@@ -216,6 +216,28 @@ def _state() -> list[list[tuple]]:
     ]
 
 
+def staged_name(store: LiveDatasetStore, rig: _Rig, old: str, kept: str) -> str:
+    """The name a migration of the pinned `old` stages and keeps the CSV under as `kept`,
+    from the rows of the rig's first build. Call it while that build is unexpired."""
+    response = rig.post()
+    assert response.status_code in (200, 201), response.text
+    with store.transaction() as tx:
+        built = v2.get_version(tx, response.json()["id"])
+    assert built is not None
+    data = (rig.files.objects.root / built.files["parquet"].object_name).read_bytes()
+    frame, _ = pin_migration.proven_rows(data, old_id=old, source="the rig's build")
+    encoded = pin_migration.kept_files(frame)
+    return pin_migration.recorded_kept_files(kept, encoded)["csv"].object_name
+
+
+def kept_name(store: LiveDatasetStore, kept: str) -> str:
+    """The object name of the CSV the row of `kept` records."""
+    with store.transaction() as tx:
+        version = v2.get_version(tx, kept)
+    assert version is not None
+    return version.files["csv"].object_name
+
+
 def _other_dataset(rig: _Rig) -> str:
     return register_definition(rig.deps, window={"kind": "latest"})
 
@@ -238,8 +260,8 @@ def test_a_pin_becomes_a_kept_version_with_its_holds_and_a_map_row(store, tmp_pa
     assert version.kept_at is not None and version.expires_at is None
     assert version.release is None
     assert {f: r.object_name for f, r in version.files.items()} == {
-        "parquet": f"{kept}/kept/canonical.parquet",
-        "csv": f"{kept}/kept/data.csv",
+        "parquet": f"{kept}/kept/{version.files['parquet'].sha256[:16]}/canonical.parquet",
+        "csv": f"{kept}/kept/{version.files['csv'].sha256[:16]}/data.csv",
     }
     for recorded in version.files.values():
         data = (rig.files.pinned.root / recorded.object_name).read_bytes()
@@ -993,8 +1015,8 @@ def test_a_built_version_past_its_expiry_or_missing_its_objects_takes_the_proven
     assert version.kept_at is not None and version.expires_at is None
     assert version.release is None and sources == []
     assert {f: r.object_name for f, r in version.files.items()} == {
-        "parquet": f"{kept}/kept/canonical.parquet",
-        "csv": f"{kept}/kept/data.csv",
+        "parquet": f"{kept}/kept/{version.files['parquet'].sha256[:16]}/canonical.parquet",
+        "csv": f"{kept}/kept/{version.files['csv'].sha256[:16]}/data.csv",
     }
     for recorded in version.files.values():
         data = (rig.files.pinned.root / recorded.object_name).read_bytes()
@@ -1014,12 +1036,12 @@ def test_a_built_version_past_its_expiry_or_missing_its_objects_takes_the_proven
 
 def test_an_expired_row_with_other_bytes_at_the_destination_is_a_failed_keep(store, tmp_path: Path):
     rig = _rig(store, tmp_path)
-    _, kept = _pin(store, rig, target=rig.dataset)
+    old, kept = _pin(store, rig, target=rig.dataset)
+    taken = rig.files.pinned.root / staged_name(store, rig, old, kept)
     _sql(
         "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
         kept,
     )
-    taken = rig.files.pinned.root / kept / "kept" / "data.csv"
     taken.parent.mkdir(parents=True)
     taken.write_bytes(b"other bytes")
     before = _state()
@@ -1077,7 +1099,7 @@ def test_a_failed_staged_keep_leaves_no_map_row_to_a_missing_row_and_a_rerun_kee
     rig = _rig(store, tmp_path)
     old, kept = _pin(store, rig, target=_other_dataset(rig))
     before = _gate_class(store, rig, old)
-    taken = rig.files.pinned.root / kept / "kept" / "data.csv"
+    taken = rig.files.pinned.root / staged_name(store, rig, old, kept)
     if failure == "unregistered":
         monkeypatch.setattr(keeping.v2_versions, "registered_identity_version", lambda tx, d: None)
     elif failure == "other_bytes":
@@ -1156,6 +1178,47 @@ def test_a_rerun_over_a_kept_row_whose_holds_ended_keeps_it_with_no_byte_moved(
     else:
         assert (_counts(rerun), held) == ({"mapping_conflict": 1}, [])
         assert row == [(True, False, True)]
+
+
+def test_a_rerun_over_an_expired_kept_row_with_reencoded_bytes_keeps_it_under_new_names(
+    store, tmp_path: Path, monkeypatch
+):
+    """A kept version past its expiry, whose `hold` rows ended, is staged again by a rerun
+    whose encoder writes other bytes, as a writer upgrade does. The staged names carry the
+    content hash, so the new files go under new names beside the old pinned copies, and the
+    version is kept again with a new `build_token`."""
+    rig = _rig(store, tmp_path)
+    _, kept = _pin(store, rig, target=_other_dataset(rig))
+    assert _counts(_migrate(store, rig)) == {"migrated": 1}
+    with store.transaction() as tx:
+        before = v2.get_version(tx, kept)
+    assert before is not None
+    _sql("UPDATE datasets.hold SET released_at = now() WHERE version_id = %s", kept)
+    _sql(
+        "UPDATE datasets.v2_version SET released_at = now(), expires_at = now() - "
+        "interval '1 day' WHERE id = %s",
+        kept,
+    )
+    encode = pin_migration.kept_files
+
+    def reencoded(frame):
+        # Nothing in the run reads the rows back from the kept files.
+        return {file_format: data + b"\n" for file_format, data in encode(frame).items()}
+
+    monkeypatch.setattr(pin_migration, "kept_files", reencoded)
+
+    rerun = _migrate(store, rig)
+
+    with store.transaction() as tx:
+        after = v2.get_version(tx, kept)
+    assert _counts(rerun) == {"migrated": 1}
+    assert after is not None and after.kept_at is not None and after.expires_at is None
+    for file_format in ("parquet", "csv"):
+        assert after.files[file_format].object_name != before.files[file_format].object_name
+    assert after.build_token != before.build_token
+    for recorded in (*after.files.values(), before.files["parquet"], before.files["csv"]):
+        data = (rig.files.pinned.root / recorded.object_name).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == recorded.sha256
 
 
 def test_a_keep_left_unfinished_after_its_pin_went_is_finished_by_recover(

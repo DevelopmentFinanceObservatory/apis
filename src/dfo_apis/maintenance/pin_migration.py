@@ -18,7 +18,8 @@ when the registry records it at identity version 2, and `rows_sha256`, the hash 
 canonical frame's rows (`dfo_frame_grammar.frame_sha256`). The old `cv_` must be minted from
 that hash (`mint_content_version`), so the bytes are the rows the old id names. Its files are
 the canonical Parquet and the CSV of those rows, written by the writers a v2 build uses
-(`files.encode_version_files`) to the working bucket under `{cv}/kept/` (`files.kept_prefix`),
+(`files.encode_version_files`) to the working bucket under `{cv}/kept/{sha}/`, named by each
+file's content hash (`recorded_kept_files`),
 create-only, under a grant of those names in the working tier (`register_working`); an object
 an earlier run placed there with the same bytes is kept. The keep then copies them to the
 pinned bucket under the same names, as for a build. No graph is read, so the CSV's enrichment
@@ -396,7 +397,7 @@ def _plan(
     gone: Collection[str],
 ) -> tuple[PlannedKeep, dict[FileFormat, bytes]]:
     """The kept version of `pin` over its pinned canonical frame and what keeping it writes,
-    with its files' bytes (`kept_files`) under `{cv}/kept/` (`recorded_kept_files`).
+    with its files' bytes (`kept_files`) under `{cv}/kept/{sha}/` (`recorded_kept_files`).
 
     Raises:
         PinSkipped: the pin is left on the v1 path, with its outcome and evidence.
@@ -421,10 +422,15 @@ def recorded_kept_files(
     version_id: str, encoded: Mapping[FileFormat, bytes]
 ) -> dict[FileFormat, RecordedFile]:
     """The record of each of `encoded` under the version's `{cv}/kept/` prefix
-    (`files.kept_prefix`)."""
+    (`files.kept_prefix`), in a directory named by the first 16 hex digits of its SHA-256
+    (`{cv}/kept/{sha}/data.csv`). Files with other bytes, such as a re-encoding by another
+    writer version, get other names, so a stage never meets an earlier stage's object, and the
+    row's `build_token` changes with every rewrite of its files."""
     prefix = kept_prefix(version_id)
     return {
-        file_format: recorded_file(prefix + FILE_NAMES[file_format], data)
+        file_format: recorded_file(
+            f"{prefix}{hashlib.sha256(data).hexdigest()[:16]}/{FILE_NAMES[file_format]}", data
+        )
         for file_format, data in encoded.items()
     }
 
@@ -906,7 +912,8 @@ def register_working(
     `keeping.store_in_place` gives them a full `expires_at`. No object call runs under the
     retention lock. No tombstone is under such a name, since the version has no withdrawal. A
     version with a live `hold` row has a keep copying its working objects, so nothing is
-    renewed or deleted under it.
+    renewed or deleted under it. A takedown of the version waits on the write lock while the
+    deletes run, and fails at its lock timeout and is rerun when they outlast it.
 
     Raises:
         keeping.VersionWithdrawn: The registration meets the version's withdrawal.

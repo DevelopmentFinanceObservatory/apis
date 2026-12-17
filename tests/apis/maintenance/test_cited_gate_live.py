@@ -30,6 +30,7 @@ from tests.apis.maintenance.test_pin_migration_live import (
     _migrate,
     _other_dataset,
     _pin,
+    kept_name,
 )
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
@@ -94,7 +95,8 @@ def test_a_kept_pin_whose_object_has_gone_fails_the_gate_naming_the_object(store
     old, kept = _pin(store, rig, target=_other_dataset(rig))
     _migrate(store, rig)
     assert _classes(_gate(store, rig)) == {"kept": 1}
-    csv = rig.files.pinned.root / f"{kept}/kept/data.csv"
+    name = kept_name(store, kept)
+    csv = rig.files.pinned.root / name
     csv.unlink()
 
     gate = _gate(store, rig)
@@ -103,17 +105,38 @@ def test_a_kept_pin_whose_object_has_gone_fails_the_gate_naming_the_object(store
     assert gate.failed == 1
     ((failing),) = gate.failing
     assert (failing.content_version, failing.gate_class) == (old, GateClass.OBJECTS_MISSING)
-    assert f"{kept}/kept/data.csv" in failing.detail
+    assert name in failing.detail
 
 
-@pytest.mark.parametrize("withdrawn", ["own", "input"])
+@pytest.mark.parametrize("withdrawn", ["own", "input", "unstored"])
 def test_a_kept_pair_whose_version_or_an_input_is_withdrawn_fails_the_gate(
     store, tmp_path: Path, withdrawn
 ):
     """A withdrawal of the kept version, or one it inherits from its input, makes its reads
-    answer `410` while the v1 record is not revoked: the pair fails as `withdrawn`."""
+    answer `410` while the v1 record is not revoked: the pair fails as `withdrawn`. So does a
+    map row naming a withdrawn version that has no row."""
     rig = _rig(store, tmp_path)
-    old, kept = _pin(store, rig, target=_other_dataset(rig))
+    target = _other_dataset(rig)
+    old, kept = _pin(store, rig, target=target)
+    if withdrawn == "unstored":
+        _sql(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+            "VALUES (%s, 'test', 'licence')",
+            kept,
+        )
+        _sql(
+            "INSERT INTO datasets.pinned_version_map (old_dataset, old_version, dataset_id, "
+            "new_version, support) VALUES (%s, %s, %s, %s, 'rows_equal')",
+            _OLD,
+            old,
+            target,
+            kept,
+        )
+        gate = _gate(store, rig)
+        assert [(j.content_version, j.gate_class) for j in gate.failing] == [
+            (old, GateClass.WITHDRAWN)
+        ]
+        return
     _migrate(store, rig)
     taken = kept
     if withdrawn == "input":
