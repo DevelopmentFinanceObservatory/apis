@@ -27,6 +27,7 @@ from dfo_apis.search.reading.matches.source_spans import unclaimed_stretches
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
+from dfo_apis.search.runtime.degraded_reads import LOST_READ_ERRORS, note_lost_read
 from dfo_apis.search.scope.sources import source_dictionary
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -47,16 +48,19 @@ async def read_parser_parts(
     """`parts`, which the parser service read from `query`, each with its unplaced party
     classes moved into its measure (`_unplaced`). Only entities on a flow side (`role_text`) without a
     pin are read, in one resolver call bounded by `deadline`; a part with none is returned as
-    posted, and when the call fails every part is."""
+    posted. When the call is lost to a read failure or its deadline
+    (`degraded_reads.LOST_READ_ERRORS`) every part is, and the lost read is noted
+    (`note_lost_read`), so no cache stores the answer; any other error raises."""
     names = list(dict.fromkeys(entity.identity for part in parts for entity in _directed(part)))
     if not names:
         return list(parts)
     try:
         resolutions = await _resolve_entities_bounded(names, resolver=resolver, deadline=deadline)
-    except Exception:
+    except LOST_READ_ERRORS as exc:
         logger.warning(
             "parser parts: entity resolution failed; parts read as posted", exc_info=True
         )
+        note_lost_read("parser_parts", exc, cut=True)
         return list(parts)
     return [_read_part(part, query=query, resolutions=resolutions) for part in parts]
 
@@ -138,7 +142,9 @@ async def parser_name_corrections(
     name's entity as a near match: "Germany" corrects "Germny". A translated or national
     name ("Deutschland", "Italian") that the resolver lists as the entity's own name, and a
     name two stretches could stand for, correct nothing. Every text resolves in one resolver
-    call bounded by `deadline`; when it fails, nothing is corrected."""
+    call bounded by `deadline`. When that call is lost to a read failure or its deadline
+    (`degraded_reads.LOST_READ_ERRORS`) nothing is corrected, and the lost read is noted
+    (`note_lost_read`), so no cache stores the answer; any other error raises."""
     names = list(
         dict.fromkeys(
             entity.identity
@@ -173,8 +179,9 @@ async def parser_name_corrections(
                 strict=True,
             )
         )
-    except Exception:
+    except LOST_READ_ERRORS as exc:
         logger.warning("parser parts: name corrections not read", exc_info=True)
+        note_lost_read("parser_name_corrections", exc, cut=True)
         return ()
     corrections: list[NameCorrection] = []
     for name in names:

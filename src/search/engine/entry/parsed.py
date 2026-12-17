@@ -1139,11 +1139,14 @@ async def _answer(
     parser_query = (read_query or None) if params.parser_read_ms is not None else None
     name_corrections: tuple[NameCorrection, ...] = ()
     if parser_query is not None:
-        name_corrections = await parser_name_corrections(
-            parts, query=parser_query, resolver=resolver, deadline=params.deadline
-        )
-        read = await read_parser_parts(
-            parts, query=parser_query, resolver=resolver, deadline=params.deadline
+        # Two independent resolver reads; gather raises a fault in either as itself.
+        name_corrections, read = await asyncio.gather(
+            parser_name_corrections(
+                parts, query=parser_query, resolver=resolver, deadline=params.deadline
+            ),
+            read_parser_parts(
+                parts, query=parser_query, resolver=resolver, deadline=params.deadline
+            ),
         )
         if read != parts:
             parts = read

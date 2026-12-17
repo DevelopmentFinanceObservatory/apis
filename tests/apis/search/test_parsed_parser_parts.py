@@ -14,6 +14,7 @@ import time
 import pytest
 
 from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group, NotFound, Resolved
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.parsed import interpret_parts
@@ -258,3 +259,64 @@ def test_a_name_the_parser_corrected_is_stated(query, answers, corrections) -> N
     )
     assert [(c.asked, c.ref) for c in read] == corrections
     assert bool(resolver.calls) is bool(answers)
+
+
+class _Failing:
+    """Raises `exc` from every resolve."""
+
+    def __init__(self, exc: Exception) -> None:
+        self.exc = exc
+
+    async def resolve(self, texts, **_: object):
+        raise self.exc
+
+
+def _misspelt_and_directed() -> list[ParsedPart]:
+    return _request(
+        "Ghana debt service to multilateral creditors from Germny",
+        {
+            "variable_text": "debt service",
+            "entities": [
+                {"text": "multilateral creditors", "role_text": "origin"},
+                {"text": "Germany"},
+            ],
+        },
+    ).parts
+
+
+def _read_both(resolver: object) -> tuple[list[ParsedPart], tuple]:
+    parts = _misspelt_and_directed()
+    query = "Ghana debt service to multilateral creditors from Germny"
+    deadline = time.monotonic() + 5
+
+    async def both():
+        read = await read_parser_parts(
+            parts,
+            query=query,
+            resolver=resolver,  # ty: ignore[invalid-argument-type]
+            deadline=deadline,
+        )
+        corrections = await parser_name_corrections(
+            parts,
+            query=query,
+            resolver=resolver,  # ty: ignore[invalid-argument-type]
+            deadline=deadline,
+        )
+        return read, corrections
+
+    return asyncio.run(both())
+
+
+def test_a_lost_resolver_read_reads_the_parts_as_posted_and_stores_nothing() -> None:
+    """A resolve lost to its deadline leaves the parts as posted and corrects no name, and
+    each lost read is noted, so no cache stores the answer."""
+    with recording_degraded_reads() as record:
+        read, corrections = _read_both(_Failing(TimeoutError("resolver deadline")))
+    assert (read, corrections) == (_misspelt_and_directed(), ())
+    assert record.cut == ["parser_parts", "parser_name_corrections"]
+    assert not record.storable
+
+
+def test_a_fault_in_the_resolver_read_raises() -> None:
+    with pytest.raises(AttributeError):
+        _read_both(_Failing(AttributeError("resolve")))
