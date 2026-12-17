@@ -893,7 +893,7 @@
 
 - id: population-growth-global
   query: global population growth rate
-  why: Global population growth rate resolves to GrowthRate_Count_Person for the World, which is a place (Earth); the growthRate statType separates it from the plain count.
+  why: Global population growth rate resolves to GrowthRate_Count_Person for the World, a place (Earth) under the parser conventions; the growthRate statType separates it from the plain count.
   tags: {theme: demography, entity: region_group, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:

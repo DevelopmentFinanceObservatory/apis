@@ -570,7 +570,7 @@
 
 - id: tb-incidence-global
   query: global tuberculosis incidence rate
-  why: Global tuberculosis incidence rate resolves to undata/sdg/SH_TBS_INCD for the World, which is a place (Earth).
+  why: Global tuberculosis incidence rate resolves to undata/sdg/SH_TBS_INCD for the World, a place (Earth) under the parser conventions.
   tags: {theme: health, entity: region_group, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:
