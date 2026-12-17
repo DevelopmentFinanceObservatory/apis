@@ -1,0 +1,160 @@
+"""First-party guest moves and account deletions for components."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import cast
+
+from dfo_apis.datasets.serving.builds import component_retention
+from dfo_apis.presentation.components.withdraw import withdraw_component
+from dfo_apis.presentation.components.write import (
+    Edit,
+    EditConflict,
+    cancel_subject_writes,
+    write_component,
+)
+from dfo_apis.presentation.store import v2_components
+from dfo_apis.presentation.store.v2_components import Owner, Row
+from dfo_apis.stores.artifacts.named import NamedCopies
+from dfo_apis.stores.database.store import DatasetStore
+
+_BATCH = 100
+_MOVE_RETRIES = 5
+
+
+@dataclass(frozen=True, slots=True)
+class AccountMove:
+    """Acknowledged component moves and cancelled guest intents."""
+
+    moved: int
+    cancelled: int
+
+
+@dataclass(frozen=True, slots=True)
+class AccountDeletion:
+    """Acknowledged component withdrawals and cancelled account intents."""
+
+    withdrawn: int
+    cancelled: int
+
+
+def move_guest(
+    *,
+    presentation: DatasetStore,
+    datasets: DatasetStore,
+    copies: NamedCopies,
+    guest: str,
+    user: str,
+) -> AccountMove:
+    """Move a guest's components to the user. Retry to resume an interrupted move."""
+    source = Owner(kind="guest", subject=guest)
+    target = Owner(kind="user", subject=user)
+    with presentation.transaction() as tx:
+        v2_components.fence_subject(tx, source, moved_to=target)
+    cancelled = cancel_subject_writes(
+        presentation=presentation, datasets=datasets, owner=source, preserve_moves=True
+    )
+    moved = 0
+    after = ""
+    while batch := _owned(presentation, source, after=after):
+        for row in batch:
+            after = cast(str, row["id"])
+            moved += _move_component(
+                presentation=presentation,
+                datasets=datasets,
+                copies=copies,
+                component_id=after,
+                source=source,
+                target=target,
+            )
+    return AccountMove(moved=moved, cancelled=cancelled)
+
+
+def delete_account(
+    *, presentation: DatasetStore, datasets: DatasetStore, user: str
+) -> AccountDeletion:
+    """Fence the account, withdraw every component, and forget its daily counts."""
+    owner = Owner(kind="user", subject=user)
+    with presentation.transaction() as tx:
+        v2_components.fence_subject(tx, owner)
+    cancelled = cancel_subject_writes(presentation=presentation, datasets=datasets, owner=owner)
+    withdrawn = 0
+    after = ""
+    while batch := _owned(presentation, owner, after=after, include_pending_release=True):
+        for row in batch:
+            after = cast(str, row["id"])
+            withdrawn += withdraw_component(
+                presentation=presentation,
+                datasets=datasets,
+                component_id=after,
+                cause="account_deleted",
+                by=user,
+            )
+    component_retention.forget_caller(datasets, user)
+    return AccountDeletion(withdrawn=withdrawn, cancelled=cancelled)
+
+
+def _owned(
+    presentation: DatasetStore, owner: Owner, *, after: str, include_pending_release: bool = False
+) -> list[Row]:
+    with presentation.transaction() as tx:
+        return tx.fetch_all(
+            """
+            SELECT c.id FROM presentation.v2_component c
+            WHERE owner_kind = %s AND owner = %s AND c.id > %s
+              AND (c.withdrawn_at IS NULL OR (%s AND EXISTS (
+                  SELECT 1 FROM presentation.component_withdrawal w
+                  WHERE w.component_id = c.id AND w.released_at IS NULL
+              )))
+            ORDER BY c.id LIMIT %s
+            """,
+            (owner.kind, owner.subject, after, include_pending_release, _BATCH),
+        )
+
+
+def _move_component(
+    *,
+    presentation: DatasetStore,
+    datasets: DatasetStore,
+    copies: NamedCopies,
+    component_id: str,
+    source: Owner,
+    target: Owner,
+) -> bool:
+    for _ in range(_MOVE_RETRIES):
+        with presentation.transaction() as tx:
+            row = tx.fetch_one(
+                """
+                SELECT c.*, ARRAY(
+                    SELECT DISTINCT version_id FROM presentation.v2_component_version v
+                    WHERE v.comp_id = c.id AND v.revision = c.current_revision AND v.role = 'snapshot'
+                    ORDER BY version_id
+                ) AS snapshots
+                FROM presentation.v2_component c WHERE id = %s AND withdrawn_at IS NULL
+                """,
+                (component_id,),
+            )
+        if row is None or v2_components.owner_of(row) != source:
+            return False
+        seq = cast(int, row["state_seq"])
+        edit = Edit(
+            actor_key="system:guest-move",
+            dedup_key=f"{source.subject}:{target.subject}:{component_id}:{seq}",
+            component_id=component_id,
+            base_seq=seq,
+            operation="move",
+            expected_owner=source,
+            owner=target,
+            drawn_on=cast(str | None, row["drawn_on"]),
+            source_version=cast(str | None, row["source_version"]),
+            source_dataset=cast(str | None, row["source_dataset"]),
+            versions=tuple(cast(list[str], row["snapshots"])),
+        )
+        try:
+            result = write_component(
+                presentation=presentation, datasets=datasets, copies=copies, edit=edit
+            )
+        except EditConflict:
+            continue
+        return not result.replayed
+    raise EditConflict(component_id)

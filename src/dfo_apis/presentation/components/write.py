@@ -353,6 +353,11 @@ def _open_batch(
                 "WHERE batch_id = %s AND dedup_key IS NOT NULL",
                 (old[0].batch_id,),
             )
+        subjects = v2_components.lock_subjects(
+            tx, [owner for edit in edits for owner in (edit.owner, edit.expected_owner)]
+        )
+        for edit in edits:
+            _check_subjects(edit, subjects)
         batch_id = uuid4()
         for ordinal, edit in enumerate(edits):
             component_id = edit.component_id
@@ -506,10 +511,7 @@ def _commit_batch(presentation: DatasetStore, batch_id: UUID) -> tuple[list[_Int
         return _batch(tx, batch_id), True
 
 
-def _check_commit(
-    intent: _Intent, current: Row | None, subjects: dict[tuple[v2_components.OwnerKind, str], Row]
-) -> None:
-    edit = intent.edit
+def _check_subjects(edit: Edit, subjects: dict[tuple[v2_components.OwnerKind, str], Row]) -> None:
     for owner in (edit.expected_owner, edit.owner):
         if owner is None:
             continue
@@ -527,6 +529,13 @@ def _check_commit(
         ):
             continue
         raise SubjectInactive(owner.subject)
+
+
+def _check_commit(
+    intent: _Intent, current: Row | None, subjects: dict[tuple[v2_components.OwnerKind, str], Row]
+) -> None:
+    edit = intent.edit
+    _check_subjects(edit, subjects)
     if edit.base_seq == 0 and current is None:
         return
     if (
@@ -847,6 +856,39 @@ def _close_intent(
             (result.state, intent.intent_key),
         )
     return result
+
+
+def cancel_subject_writes(
+    *,
+    presentation: DatasetStore,
+    datasets: DatasetStore,
+    owner: Owner,
+    preserve_moves: bool = False,
+) -> int:
+    """Cancel and refund pending writes after the subject's fence has committed."""
+    cancelled = 0
+    while True:
+        with presentation.transaction() as tx:
+            rows = tx.fetch_all(
+                """
+                SELECT DISTINCT batch_id FROM presentation.component_write
+                WHERE state IN ('pending', 'lost', 'abandoned')
+                  AND (request -> 'owner' = %s::jsonb OR request -> 'expected_owner' = %s::jsonb)
+                  AND (NOT %s OR request ->> 'operation' <> 'move')
+                ORDER BY batch_id LIMIT 100
+                """,
+                (owner.model_dump_json(), owner.model_dump_json(), preserve_moves),
+            )
+        if not rows:
+            return cancelled
+        for row in rows:
+            intents = _lose_batch(
+                presentation, cast(UUID, row["batch_id"]), reason="subject_inactive"
+            )
+            for intent in intents:
+                if intent.state in {"lost", "abandoned"}:
+                    _close_intent(presentation, datasets, intent)
+                    cancelled += 1
 
 
 def recover_component_writes(
