@@ -444,16 +444,15 @@ A run cut short leaves the versions it reached withdrawn, and `recover` withdraw
 
 ### Identity map
 
-`admin prove-ops SNAPSHOT` proves each stored recipe of an `ops_` reference against the version 2 datasets its roots map to, and needs each root's `spec_` mapping and a head built under the serving release. It writes one `datasets.ops_proof` row per normal form, building nothing. `--dry-run` counts the recipes and writes nothing.
+`admin prove-ops SNAPSHOT --map` proves each stored recipe of an `ops_` reference against the version 2 datasets its roots map to, and needs each root's `spec_` mapping and a head built under the serving release. It checks rows again on every run, writes one `datasets.ops_proof` row per normal form the first time that form is proven, and writes each proven `ops_` id's redirect in the same run, building nothing. It writes a redirect only for an id the rehearsal would map: an `ops_` reference made with an option other than a rendering leaves its id unmapped, and the report names it `held`. When an earlier run's redirect of such an id stands, the run leaves it, names it `held_mapped` and lists its target under `held_mapped`, and exits 1 so an operator decides. The `redirects` member of its report names what each write did: `loaded`, `already_present`, `held`, or `recipes_changed`, `unproven`, `conflicting` or `held_mapped`, which exit 1. Without `--map` the run writes no redirect, and `--dry-run` counts the recipes and writes nothing.
 
-`admin load-id-map REPORT SNAPSHOT` maps only an old id whose every reference the rehearsal report marks `publishable` with one target. It refuses a report whose `snapshot_sha256` differs from the snapshot's SHA-256. A `spec_` id maps once its version 1 definition imports to the target. An `ops_` id maps only from a `datasets.ops_proof` row, and one with no proof counts as `unproven` on the `datasets_id_map_loaded` line, which exits 1. An `ops_` id whose stored recipes changed after `admin prove-ops` ran maps nothing: the line names it in `skipped_recipes_changed` and exits 1, and a fresh `admin prove-ops` run and rehearsal settle it. Before the database opens, the load refuses a report that maps an `ops_` id and was proved on another graph release than the one the job serves (`proof_release_stale`) or under other proof checks (`proof_checks_stale`), with one `datasets_maintenance_failed` line and exit 1; run `admin prove-ops` again on the served release.
+`admin load-id-map REPORT SNAPSHOT` maps only an old id whose every reference the rehearsal report marks `publishable` with one target. It refuses a report whose `snapshot_sha256` differs from the snapshot's SHA-256. A `spec_` id maps once its version 1 definition imports to the target. The load writes no `ops_` mapping: an `ops_` id counts as `already_present` when `admin prove-ops --map` wrote its redirect, and as `unproven` otherwise, which exits 1.
 
-Both commands run with identity version 2 on, and each needs the other's output, so the load runs twice:
+Both commands run with identity version 2 on, in three steps:
 
 1. `admin load-id-map` maps the `spec_` ids. Every `ops_` id counts as `unproven` and the run exits 1; that is expected on this pass.
 1. Build the root heads of the `ops_` recipes under the serving release.
-1. `admin prove-ops` proves the recipes and writes the `ops_proof` rows.
-1. `admin load-id-map` again maps the `ops_` ids from those rows. It writes nothing for an id already mapped, and exits 0 once none is `unproven`.
+1. `admin prove-ops --map` proves the recipes and writes each proven `ops_` id's redirect. A second run writes nothing for an id already mapped.
 
 ### Cited frames
 

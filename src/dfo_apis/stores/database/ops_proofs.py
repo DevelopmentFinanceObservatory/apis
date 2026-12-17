@@ -3,10 +3,12 @@ recipe, by its normal form, computes a version 2 dataset, and the `ops` mappings
 `datasets.id_map` that rest on one.
 
 `datasets-maintenance admin prove-ops` writes the proofs (`analysis.builds.ops_proof`), and
-`admin load-id-map` writes an `ops` mapping only through `insert_proven_mapping`, which selects
-it from a proof. A proof is keyed by normal form, which several stored recipes share, so the
-load reads an `ops_` id's recipes under a lock (`recipes_of` with `lock`), checks each one
-(`ops_proof.ineligible`), and passes the content versions that pass. Rows are kept as written.
+with `--map` writes each `ops` mapping in the run that proved it, only through
+`insert_proven_mapping`, which selects it from a proof row. A row is keyed by normal form, which
+several stored recipes share, and records the first proof of it: a later run proves its
+recipes again and leaves the row as it is. The run reads an `ops_` id's recipes under a lock
+(`recipes_of` with `lock`) and writes the mapping only for the recipes it proved. Rows are kept
+as written.
 
 Every function runs inside a caller's `Transaction`.
 """
@@ -90,19 +92,22 @@ def recipes_of(
 
 
 def insert_proven_mapping(
-    tx: Transaction, *, old_id: str, new_id: str, eligible: Collection[str]
+    tx: Transaction, *, old_id: str, new_id: str, proven: Collection[str]
 ) -> bool:
     """Write the `ops` mapping from the `ops_` id `old_id` to the dataset `new_id`, with
     support `rows_equal`, when every stored recipe of `old_id`'s frames has its content
-    version in `eligible` and a proof ties it, by its normal form, to `new_id`, `new_id` is
-    not quarantined, and `new_id` has its `v2_dataset` row, which a redirect routes to. Return
+    version in `proven` and a proof ties it, by its normal form, to `new_id`, `new_id` is not
+    quarantined, and `new_id` has its `v2_dataset` row, which a redirect routes to. Return
     whether this call wrote it.
 
-    The caller reads `old_id`'s recipes with `recipes_of(lock=True)` in `tx` and passes the
-    content versions of those that pass `ops_proof.ineligible`. The dataset row is locked
-    `FOR SHARE` first, so the daily delete (`v2_versions.delete_definition`, which locks it
-    `FOR UPDATE` and keeps a dataset an `id_map` row names) either removed it before, and the
-    mapping is refused, or waits and finds the mapping. One statement then reads the proofs
+    The caller proved `old_id`'s recipes in this run, reads them with `recipes_of(lock=True)`
+    in `tx` to confirm they are the ones it proved, and passes their content versions as
+    `proven` (`ops_proof.write_redirects`). A lock `FOR SHARE` does not stop a new recipe row
+    of `old_id` committing before the statement below reads, so the statement refuses any
+    recipe outside `proven`. The dataset
+    row is locked `FOR SHARE` first, so the daily delete (`v2_versions.delete_definition`, which
+    locks it `FOR UPDATE` and keeps a dataset an `id_map` row names) either removed it before,
+    and the mapping is refused, or waits and finds the mapping. One statement then reads the proofs
     and writes the row, so no `ops_` id maps without a proof. An existing row stays as it
     was."""
     target = tx.fetch_one(
@@ -123,7 +128,7 @@ def insert_proven_mapping(
         "AND NOT EXISTS (SELECT 1 FROM datasets.identity_quarantine x "
         "WHERE x.subject_id = p.dataset_id) "
         "ON CONFLICT (old_id) DO NOTHING RETURNING old_id",
-        (old_id, new_id, sorted(eligible)),
+        (old_id, new_id, sorted(proven)),
     )
     return row is not None
 

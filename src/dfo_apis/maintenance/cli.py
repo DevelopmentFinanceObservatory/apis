@@ -88,13 +88,12 @@ import hashes to the target, registers the target and writes its dataset row
 dataset, and a second run writes nothing. It writes one `datasets_id_map_loaded` line with the
 `IdMapLoad` counts, and exits 1 for a report or snapshot it cannot read, a report naming
 another snapshot by SHA-256 (`snapshot_sha256`), two that name different releases, identity
-version 2 off, or any refused mapping. An `ops_` id has no version 1 definition to import: its
-mapping is written with kind `ops` and support `rows_equal` by one statement that selects it
-from the `datasets.ops_proof` rows tying every stored recipe of its frames to the target
-(`ops_proofs.insert_proven_mapping`), and is refused as `unproven` when there is none.
+version 2 off, or any refused mapping. The load writes no `ops_` mapping: `admin prove-ops
+--map` writes it in the run that proved it. An `ops_` id counts as `already_present` when the
+map has that redirect, `conflicting` when it has another, and `unproven` when it has none.
 
-`admin prove-ops SNAPSHOT [--dry-run]` runs by hand, before `admin load-id-map`, with identity
-version 2 on. For each `ops_` reference of the snapshot made with no rendering option, it
+`admin prove-ops SNAPSHOT [--dry-run | --map]` runs by hand, after `admin load-id-map` and the
+builds of the recipes' root heads, with identity version 2 on. For each `ops_` reference of the snapshot made with no rendering option, it
 proves every stored recipe of the id's frames (`analysis.builds.ops_proof`): the recipe must be
 `Replayable`, each root's dataset must map to a version 2 dataset (its `spec_v1` mapping, or
 itself) whose head is fresh under the release the process serves, the decompiled definition
@@ -102,7 +101,13 @@ must compile to the recipe's normal form (check 1), and the two trees, computed 
 head versions, must give one output digest (check 2). It registers each proven definition and
 writes one `datasets.ops_proof` row per normal form, building and publishing nothing, prints
 the outcomes as a rehearsal report for `scripts/identity_pilot.py --ops-outcomes`, and writes
-one `datasets_ops_proved` line with the count of each outcome. `--dry-run` reads recipes only,
+one `datasets_ops_proved` line with the count of each outcome. No proof is reused from an
+earlier run. `--map` also writes the `ops` mapping of each proven `ops_` id whose every reference
+has no option or a rendering, kind `ops` and support
+`rows_equal`, in a transaction that locks its recipes and confirms they are the ones the run
+proved (`ops_proof.write_redirects`). It names what each write did, or `held`, in the
+report's `redirects` and the line's counts, and exits 1 when a write is refused.
+`--dry-run` reads recipes only,
 writes nothing, and writes one `datasets_ops_counted` line: the referenced `ops_` ids, how many
 have a `Replayable` recipe, how many of those decompile, and the reasons of the rest. It reads
 the settings `sweep` reads and the graph release settings.
@@ -1063,10 +1068,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     ).set_defaults(run=delete_expired_pinned_command)
     load_id_map = admin_tasks.add_parser(
         "load-id-map",
-        help="load an identity rehearsal's publishable bare-id mappings into the id map; "
-        "refuses a report proved on another graph release or under other proof checks, and "
-        "exits 1 for an ops_ id whose recipes changed after prove-ops, which a fresh "
-        "prove-ops run settles",
+        help="load an identity rehearsal's publishable spec_ mappings into the id map; an "
+        "ops_ id counts as already_present when prove-ops --map wrote its redirect, else "
+        "unproven, and the load writes no ops_ mapping",
     )
     load_id_map.add_argument("report", type=Path, metavar="pilot-report.json")
     load_id_map.add_argument("snapshot", type=Path, metavar="snapshot.json")
@@ -1074,10 +1078,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     prove_ops = admin_tasks.add_parser(
         "prove-ops",
         help="prove that the legacy ops_ recipes a rehearsal snapshot references compute "
-        "version 2 datasets, storing a proof per recipe; builds and publishes nothing",
+        "version 2 datasets, storing a proof per normal form; with --map, write each proven "
+        "ops_ id's redirect in the same run; builds and publishes nothing",
     )
     prove_ops.add_argument("snapshot", type=Path, metavar="snapshot.json")
-    prove_ops.add_argument("--dry-run", action="store_true")
+    prove_mode = prove_ops.add_mutually_exclusive_group()
+    prove_mode.add_argument("--dry-run", action="store_true")
+    prove_mode.add_argument("--map", dest="map_redirects", action="store_true")
     prove_ops.set_defaults(run=prove_ops_command)
     migrate_pins = admin_tasks.add_parser(
         "migrate-pins",
