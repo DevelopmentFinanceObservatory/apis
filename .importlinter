@@ -938,3 +938,550 @@ forbidden_modules =
     dfo_apis.search.reading
     dfo_apis.search.binding
     dfo_apis.search.retrieval
+    dfo_apis.search.resolve
+    dfo_apis.search.service
+    dfo_apis.search.eval
+
+[importlinter:contract:search-eval-layers]
+name = Search eval: bank_cli, coverage, summary, sync on top, corpus at the bottom
+type = layers
+containers = dfo_apis.search.eval
+exhaustive = True
+layers =
+    bank_cli | coverage | summary | sync
+    gate | run
+    assertable_warnings | checks | record_upload
+    corpus
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.eval.checks.base -> dfo_apis.search.eval.run.graph
+
+[importlinter:contract:search-eval-checks-layers]
+name = Search eval.checks: per_case, per_part on top, base at the bottom
+type = layers
+containers = dfo_apis.search.eval.checks
+exhaustive = True
+layers =
+    per_case | per_part
+    answers | specs
+    base
+
+[importlinter:contract:search-eval-checks-per_case-layers]
+name = Search eval.checks.per_case: agreement, disposition, entry_path, groundedness, materialisation, parts, refusal, structural, task_outcome import none of each other
+type = layers
+containers = dfo_apis.search.eval.checks.per_case
+exhaustive = True
+layers =
+    agreement | disposition | entry_path | groundedness | materialisation | parts | refusal | structural | task_outcome
+
+[importlinter:contract:search-eval-checks-per_part-layers]
+name = Search eval.checks.per_part: candidates on top, assumptions, departures, entities, exclusions, measure, operations, request, skills, total, warnings at the bottom
+type = layers
+containers = dfo_apis.search.eval.checks.per_part
+exhaustive = True
+layers =
+    candidates
+    provenance
+    assumptions | departures | entities | exclusions | measure | operations | request | skills | total | warnings
+
+[importlinter:contract:search-eval-corpus-layers]
+name = Search eval.corpus: corpus_dataset, dataset on top, cases at the bottom
+type = layers
+containers = dfo_apis.search.eval.corpus
+exhaustive = True
+layers =
+    corpus_dataset | dataset
+    cases
+
+[importlinter:contract:search-eval-run-layers]
+name = Search eval.run: bank_model, run_record, runner on top, apis_auth, bank, degradation, evaluate, evaluator, graph, live_clients at the bottom
+type = layers
+containers = dfo_apis.search.eval.run
+exhaustive = True
+layers =
+    bank_model | run_record | runner
+    apis_auth | bank | degradation | evaluate | evaluator | graph | live_clients
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.eval.checks.base -> dfo_apis.search.eval.run.graph
+
+[importlinter:contract:search-resolve-layers]
+name = Search resolve: parts on top, records at the bottom
+type = layers
+containers = dfo_apis.search.resolve
+exhaustive = True
+layers =
+    parts
+    answer
+    resubmit
+    election | options
+    grounding
+    places
+    facets | readings
+    records
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.reading.frame -> dfo_apis.search.resolve.places.place_set
+    dfo_apis.search.resolve.answer.composite_answer -> dfo_apis.search.service.cache_flow.flow
+    dfo_apis.search.resolve.election.requirements -> dfo_apis.search.resolve.resubmit.steps.state
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.alternate_plans
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.build.alternates
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.reading
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.election.alternate_guard
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.election.requirements
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.election.vetted_reply
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.options.place_options
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.options.population_memo
+    dfo_apis.search.resolve.grounding.state_records -> dfo_apis.search.resolve.election.requirements
+    dfo_apis.search.resolve.grounding.state_records -> dfo_apis.search.resolve.options.place_options
+    dfo_apis.search.resolve.grounding.state_records -> dfo_apis.search.resolve.options.population_memo
+    dfo_apis.search.resolve.places.place_assignment -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.places.place_roles -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.places.wholes.coverage_series -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.readings.place_spans -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.readings.value_labels -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.facets.scope_decision
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.grounding.observations.dispatch
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.options.coverage
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.resubmit.relaunch
+
+[importlinter:contract:search-resolve-answer-layers]
+name = Search resolve.answer: phase_answer on top, asked, composite_answer, reading, refusals, withheld at the bottom
+type = layers
+containers = dfo_apis.search.resolve.answer
+exhaustive = True
+layers =
+    phase_answer
+    candidates | definite_answer
+    phase_shared
+    closing
+    asked | composite_answer | reading | refusals | withheld
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.resolve.answer.asked -> dfo_apis.search.resolve.records.result
+    dfo_apis.search.resolve.answer.closing -> dfo_apis.search.resolve.answer.candidates.build.alternates
+    dfo_apis.search.resolve.answer.composite_answer -> dfo_apis.search.service.cache_flow.flow
+    dfo_apis.search.resolve.answer.phase_shared -> dfo_apis.search.resolve.answer.candidates.build.alternates
+    dfo_apis.search.resolve.answer.reading -> dfo_apis.search.resolve.places.place_context
+    dfo_apis.search.resolve.answer.refusals -> dfo_apis.search.resolve.answer.candidates.build.alternates
+    dfo_apis.search.resolve.grounding.observations.bulk_scope -> dfo_apis.search.resolve.places.place_context
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.alternate_plans
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.build.alternates
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.reading
+    dfo_apis.search.resolve.grounding.state_records -> dfo_apis.search.resolve.election.requirements
+    dfo_apis.search.resolve.places.place_assignment -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.places.place_roles -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.places.wholes.coverage_series -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.grounding.observations.dispatch
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.resubmit.relaunch
+
+[importlinter:contract:search-resolve-answer-candidates-layers]
+name = Search resolve.answer.candidates: resolution on top, build at the bottom
+type = layers
+containers = dfo_apis.search.resolve.answer.candidates
+exhaustive = True
+layers =
+    resolution
+    collapse
+    admission | phase_place_materialise
+    place_bindings
+    alternate_plans
+    build
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.alternate_plans
+
+[importlinter:contract:search-resolve-answer-candidates-build-layers]
+name = Search resolve.answer.candidates.build: options on top, alternates, measure_fold, nearest_real, unit_election at the bottom
+type = layers
+containers = dfo_apis.search.resolve.answer.candidates.build
+exhaustive = True
+layers =
+    options
+    grounding
+    alternates | measure_fold | nearest_real | unit_election
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.resolve.answer.closing -> dfo_apis.search.resolve.answer.candidates.build.alternates
+    dfo_apis.search.resolve.answer.phase_shared -> dfo_apis.search.resolve.answer.candidates.build.alternates
+    dfo_apis.search.resolve.answer.refusals -> dfo_apis.search.resolve.answer.candidates.build.alternates
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.alternate_plans
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.build.alternates
+    dfo_apis.search.resolve.grounding.state_records -> dfo_apis.search.resolve.election.requirements
+    dfo_apis.search.resolve.places.place_roles -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.resubmit.relaunch
+
+[importlinter:contract:search-resolve-election-layers]
+name = Search resolve.election: phase_election on top, sampled_claims, source_choice at the bottom
+type = layers
+containers = dfo_apis.search.resolve.election
+exhaustive = True
+layers =
+    phase_election
+    requirements | vetted_reply
+    rank_bind
+    admissibility
+    alternate_guard | phase_intake
+    sampled_claims | source_choice
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.resolve.election.requirements -> dfo_apis.search.resolve.resubmit.steps.state
+    dfo_apis.search.resolve.grounding.observations.bulk_scope -> dfo_apis.search.resolve.places.place_context
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.alternate_plans
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.build.alternates
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.reading
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.election.alternate_guard
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.election.requirements
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.election.vetted_reply
+    dfo_apis.search.resolve.grounding.state_records -> dfo_apis.search.resolve.election.requirements
+    dfo_apis.search.resolve.places.place_assignment -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.places.place_roles -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.readings.place_spans -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.grounding.observations.dispatch
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.resubmit.relaunch
+    dfo_apis.search.resolve.resubmit.steps.state -> dfo_apis.search.resolve.grounding.related_read
+
+[importlinter:contract:search-resolve-election-rank_bind-layers]
+name = Search resolve.election.rank_bind: phase on top, quantity_reads, seating at the bottom
+type = layers
+containers = dfo_apis.search.resolve.election.rank_bind
+exhaustive = True
+layers =
+    phase
+    house_moves
+    query_records
+    menus
+    qualifier_admission
+    house_shapes
+    house_policy_step
+    quantity_reads | seating
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.alternate_plans
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.build.alternates
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.reading
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.election.requirements
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.election.vetted_reply
+    dfo_apis.search.resolve.grounding.state_records -> dfo_apis.search.resolve.election.requirements
+    dfo_apis.search.resolve.places.place_assignment -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.places.place_roles -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.places.wholes.coverage_series -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.readings.place_spans -> dfo_apis.search.resolve.grounding.state
+
+[importlinter:contract:search-resolve-facets-layers]
+name = Search resolve.facets: convertibility, facet_refusals, trailing on top, arcs, bound_unit_gate, filters, flow_governance, scope, scope_decision, un_system at the bottom
+type = layers
+containers = dfo_apis.search.resolve.facets
+exhaustive = True
+layers =
+    convertibility | facet_refusals | trailing
+    arcs | bound_unit_gate | filters | flow_governance | scope | scope_decision | un_system
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.alternate_plans
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.reading
+    dfo_apis.search.resolve.grounding.state_records -> dfo_apis.search.resolve.election.requirements
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.facets.scope_decision
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.grounding.observations.dispatch
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.options.coverage
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.resubmit.relaunch
+
+[importlinter:contract:search-resolve-grounding-layers]
+name = Search resolve.grounding: undirected on top, ground, observations at the bottom
+type = layers
+containers = dfo_apis.search.resolve.grounding
+exhaustive = True
+layers =
+    undirected
+    availability | related_read
+    state
+    state_records
+    materialise_step | resubmit_request
+    ground | observations
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.resolve.election.requirements -> dfo_apis.search.resolve.resubmit.steps.state
+    dfo_apis.search.resolve.grounding.observations.bulk_scope -> dfo_apis.search.resolve.places.place_context
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.alternate_plans
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.build.alternates
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.reading
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.election.requirements
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.election.vetted_reply
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.grounding.related_read
+    dfo_apis.search.resolve.grounding.state_records -> dfo_apis.search.resolve.election.requirements
+    dfo_apis.search.resolve.places.place_assignment -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.places.place_roles -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.places.wholes.coverage_series -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.grounding.observations.dispatch
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.resubmit.relaunch
+    dfo_apis.search.resolve.resubmit.steps.state -> dfo_apis.search.resolve.grounding.related_read
+
+[importlinter:contract:search-resolve-grounding-observations-layers]
+name = Search resolve.grounding.observations: dispatch on top, bulk_conversion, bulk_pair_reads, entities, served_years at the bottom
+type = layers
+containers = dfo_apis.search.resolve.grounding.observations
+exhaustive = True
+layers =
+    dispatch
+    fetch
+    fetch_dispatch
+    bulk_role_series | bulk_scope
+    bulk_conversion | bulk_pair_reads | entities | served_years
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.resolve.grounding.observations.bulk_scope -> dfo_apis.search.resolve.places.place_context
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.reading
+    dfo_apis.search.resolve.grounding.state_records -> dfo_apis.search.resolve.election.requirements
+    dfo_apis.search.resolve.places.place_roles -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.grounding.observations.dispatch
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.resubmit.relaunch
+
+[importlinter:contract:search-resolve-options-layers]
+name = Search resolve.options: relaunch on top, counts, population at the bottom
+type = layers
+containers = dfo_apis.search.resolve.options
+exhaustive = True
+layers =
+    relaunch
+    place_options
+    options_response_cache
+    surface
+    resolve
+    coverage | population_memo
+    counts | population
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.resolve.grounding.observations.bulk_scope -> dfo_apis.search.resolve.places.place_context
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.options.place_options
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.options.population_memo
+    dfo_apis.search.resolve.grounding.state_records -> dfo_apis.search.resolve.options.place_options
+    dfo_apis.search.resolve.grounding.state_records -> dfo_apis.search.resolve.options.population_memo
+    dfo_apis.search.resolve.places.place_roles -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.places.wholes.coverage_series -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.grounding.observations.dispatch
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.resubmit.relaunch
+
+[importlinter:contract:search-resolve-parts-layers]
+name = Search resolve.parts: enrichment on top, artifact_checks, asked_form, assemble, merged_parts, pipeline_phases at the bottom
+type = layers
+containers = dfo_apis.search.resolve.parts
+exhaustive = True
+layers =
+    enrichment
+    conjoin
+    pipeline | same_shape | sources
+    artifact_checks | asked_form | assemble | merged_parts | pipeline_phases
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.resolve.answer.composite_answer -> dfo_apis.search.service.cache_flow.flow
+    dfo_apis.search.resolve.parts.conjoin -> dfo_apis.search.resolve.answer.composite_answer
+
+[importlinter:contract:search-resolve-parts-sources-layers]
+name = Search resolve.parts.sources: wire on top, mint at the bottom
+type = layers
+containers = dfo_apis.search.resolve.parts.sources
+exhaustive = True
+layers =
+    wire
+    mint
+
+[importlinter:contract:search-resolve-places-layers]
+name = Search resolve.places: place_context on top, place_set at the bottom
+type = layers
+containers = dfo_apis.search.resolve.places
+exhaustive = True
+layers =
+    place_context
+    place_roles
+    place_assignment
+    decisions | wholes
+    place_set
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.alternate_plans
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.build.alternates
+    dfo_apis.search.resolve.grounding.state_records -> dfo_apis.search.resolve.election.requirements
+    dfo_apis.search.resolve.places.place_assignment -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.places.place_roles -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.places.wholes.coverage_series -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.places.wholes.whole_totals -> dfo_apis.search.resolve.records.result
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.resubmit.relaunch
+
+[importlinter:contract:search-resolve-places-wholes-layers]
+name = Search resolve.places.wholes: whole on top, coverage_series at the bottom
+type = layers
+containers = dfo_apis.search.resolve.places.wholes
+exhaustive = True
+layers =
+    whole
+    side
+    whole_totals
+    coverage_series
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.resolve.places.wholes.coverage_series -> dfo_apis.search.resolve.grounding.state
+
+[importlinter:contract:search-resolve-readings-layers]
+name = Search resolve.readings: qualifier_readings, value_labels on top, closest_match, named_source, party_aliases, place_spans, rate_head, status_rule, storable, weak_score at the bottom
+type = layers
+containers = dfo_apis.search.resolve.readings
+exhaustive = True
+layers =
+    qualifier_readings | value_labels
+    closest_match | named_source | party_aliases | place_spans | rate_head | status_rule | storable | weak_score
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.resolve.grounding.observations.bulk_scope -> dfo_apis.search.resolve.places.place_context
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.alternate_plans
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.build.alternates
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.election.requirements
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.election.vetted_reply
+    dfo_apis.search.resolve.grounding.state_records -> dfo_apis.search.resolve.election.requirements
+    dfo_apis.search.resolve.places.place_roles -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.readings.place_spans -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.readings.value_labels -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.grounding.observations.dispatch
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.resubmit.relaunch
+
+[importlinter:contract:search-resolve-records-layers]
+name = Search resolve.records: phase_timing, result on top, events, facet_probe, nested_steps, refs, spec at the bottom
+type = layers
+containers = dfo_apis.search.resolve.records
+exhaustive = True
+layers =
+    phase_timing | result
+    envelope | probe_results | sentence_events
+    events | facet_probe | nested_steps | refs | spec
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.resolve.grounding.observations.bulk_scope -> dfo_apis.search.resolve.places.place_context
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.reading
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.election.vetted_reply
+    dfo_apis.search.resolve.grounding.state_records -> dfo_apis.search.resolve.election.requirements
+    dfo_apis.search.resolve.places.place_roles -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.grounding.observations.dispatch
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.resubmit.relaunch
+
+[importlinter:contract:search-resolve-records-spec-layers]
+name = Search resolve.records.spec: spec_build on top, spec_parts at the bottom
+type = layers
+containers = dfo_apis.search.resolve.records.spec
+exhaustive = True
+layers =
+    spec_build
+    spec_parts
+
+[importlinter:contract:search-resolve-resubmit-layers]
+name = Search resolve.resubmit: flow on top, relaunch, steps at the bottom
+type = layers
+containers = dfo_apis.search.resolve.resubmit
+exhaustive = True
+layers =
+    flow
+    promote
+    finalize
+    ground
+    materialise
+    relaunch | steps
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.resolve.election.requirements -> dfo_apis.search.resolve.resubmit.steps.state
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.alternate_plans
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.build.alternates
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.reading
+    dfo_apis.search.resolve.grounding.state_records -> dfo_apis.search.resolve.election.requirements
+    dfo_apis.search.resolve.places.place_assignment -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.places.place_roles -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.places.wholes.coverage_series -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.resubmit.relaunch
+
+[importlinter:contract:search-resolve-resubmit-steps-layers]
+name = Search resolve.resubmit.steps: bindings on top, results, state at the bottom
+type = layers
+containers = dfo_apis.search.resolve.resubmit.steps
+exhaustive = True
+layers =
+    bindings
+    edits | places | reread | shape | survivors | unrealisable | validate
+    results | state
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.resolve.election.requirements -> dfo_apis.search.resolve.resubmit.steps.state
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.alternate_plans
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.candidates.build.alternates
+    dfo_apis.search.resolve.grounding.state -> dfo_apis.search.resolve.answer.reading
+    dfo_apis.search.resolve.grounding.state_records -> dfo_apis.search.resolve.election.requirements
+    dfo_apis.search.resolve.places.place_assignment -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.places.place_roles -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.places.wholes.coverage_series -> dfo_apis.search.resolve.grounding.state
+    dfo_apis.search.resolve.records.result -> dfo_apis.search.resolve.resubmit.relaunch
+    dfo_apis.search.resolve.resubmit.steps.state -> dfo_apis.search.resolve.election.requirements
+    dfo_apis.search.resolve.resubmit.steps.state -> dfo_apis.search.resolve.grounding.related_read
+
+[importlinter:contract:search-service-layers]
+name = Search service: surface on top, cache_flow, codes, fanout, traces at the bottom
+type = layers
+containers = dfo_apis.search.service
+exhaustive = True
+layers =
+    surface
+    catalogue
+    core
+    entry
+    cache_flow | codes | fanout | traces
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.search.resolve.answer.composite_answer -> dfo_apis.search.service.cache_flow.flow
+    dfo_apis.search.resolve.grounding.state_records -> dfo_apis.search.reading.model_reads.exclusion_read
+    dfo_apis.search.runtime.clients.llm -> dfo_apis.search.service.traces.parser_replay
+
+[importlinter:contract:search-service-cache_flow-layers]
+name = Search service.cache_flow: flow on top, keys, memo at the bottom
+type = layers
+containers = dfo_apis.search.service.cache_flow
+exhaustive = True
+layers =
+    flow
+    keys | memo
+
+[importlinter:contract:search-service-catalogue-layers]
+name = Search service.catalogue: verify on top, artifact, examples at the bottom
+type = layers
+containers = dfo_apis.search.service.catalogue
+exhaustive = True
+layers =
+    verify
+    job
+    check | counts | presence | response | service
+    artifact | examples
+
+[importlinter:contract:search-service-entry-layers]
+name = Search service.entry: dataset_resubmit on top, params at the bottom
+type = layers
+containers = dfo_apis.search.service.entry
+exhaustive = True
+layers =
+    dataset_resubmit
+    placeholder_replay
+    dataset_entries
+    parsed | raw_text
+    extraction_prep | multi
+    params
+
+[importlinter:contract:search-service-surface-layers]
+name = Search service.surface: app on top, capabilities, deps at the bottom
+type = layers
+containers = dfo_apis.search.service.surface
+exhaustive = True
+layers =
+    app
+    request_helpers
+    capabilities | deps
+
+[importlinter:contract:search-service-traces-layers]
+name = Search service.traces: parser_replay, resolve_trace import none of each other
+type = layers
+containers = dfo_apis.search.service.traces
+exhaustive = True
+layers =
+    parser_replay | resolve_trace
