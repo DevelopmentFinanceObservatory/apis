@@ -20,7 +20,7 @@ from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.clients.parser_contract import PROMPT_DIGEST, Target, to_parsed
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMinter
-from search.engine.core import ResolveRecord, resolve_async
+from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry import raw_text
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -539,3 +539,33 @@ def test_a_reading_past_the_caps_degrades_with_a_warning(monkeypatch, caplog, pa
         response = _resolve()
     assert any(f"read by {_PARSER_READER}" in r.getMessage() for r in caplog.records)
     assert code in {warning.code for warning in response.diagnostics.warnings}
+
+
+def test_a_layer1_hit_on_a_reader_route_streams_as_the_fresh_answer(monkeypatch) -> None:
+    """A reader's Studio offer states no probability, so neither a fresh answer nor a
+    layer-1 hit on it sends a `route` frame; both responses carry the offer."""
+    _serve(monkeypatch, _ok(_target(analysis="needed")), _ok(_target(analysis="needed")))
+    cache = ResponseCache()
+
+    async def run(record: ResolveRecord) -> list:
+        request = ResolveRequest(input=RawTextInput(query=_QUERY, studio_routing=True))
+        graph = FakeGraph()
+        events = resolve_events(
+            request,
+            graph=graph,
+            llm=_ReadingLLM(),
+            sdmx=FakeSdmxClient(),
+            response_cache=cache,
+            materialise_graph=member_walk_reader(graph),
+            record=record,
+        )
+        return [event async for event in events]
+
+    records = [ResolveRecord(), ResolveRecord()]
+    runs = [asyncio.run(run(record)) for record in records]
+    assert [record.cache for record in records] == ["miss", "hit layer1"]
+    for events in runs:
+        assert "route" not in [event.kind for event in events]
+        (response,) = [event.response for event in events if event.kind == "response"]
+        assert response.route is not None
+        assert (response.route.mode, response.route.probability) == ("offer", None)
