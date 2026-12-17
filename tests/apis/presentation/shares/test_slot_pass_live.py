@@ -683,9 +683,9 @@ _RECORDED = ("claim_slot_check", "record_slot_check", "record_served", "slot_che
 @pytest.fixture
 def reads(release_registry: FakeReleaseRegistry, monkeypatch) -> Iterator[Door]:
     """The shares door with the slot pass's deps over the dataset store clone, and a v2
-    version of another dataset in it. The pool has room for a write's slot locks, its keep and
-    a racing settle."""
-    datasets = ConnectionPool(connect=connect_live, size=3)
+    version of another dataset in it. The pool has room for a write's slot locks, its keep or
+    its fence, a read beside the fence and a racing settle."""
+    datasets = ConnectionPool(connect=connect_live, size=4)
     try:
         store = LiveDatasetStore(connections=datasets)
         _insert_version(store, dataset_id="spec_" + "e" * 32, version_id="cv_" + "e" * 32)
@@ -1390,7 +1390,9 @@ def test_a_settle_racing_a_create_leaves_the_new_share_its_hold(reads, slot_pins
         thread.start()
         _waits_on_a_row_lock(thread)
         written = real(**kwargs)
-        at_commit.extend(_all_holds(deps.slot_pass.keeping.store))
+        # The kept write runs this inside its fence transaction on the keeping store.
+        beside = LiveDatasetStore(connections=deps.slot_pass.keeping.store.connections)
+        at_commit.extend(_all_holds(beside))
         return written
 
     at_commit: list[tuple[str, str, str]] = []
@@ -1583,7 +1585,11 @@ def test_a_replace_keeps_the_cards_frame_when_the_frame_the_slot_serves_has_expi
     )
 
     assert resp.status_code == 200, resp.json()
-    assert ("share", f"{share['id']}:1", _O) in _all_holds(store)
+    held = [hold for hold in _all_holds(store) if hold[1] == f"{share['id']}:1"]
+    card = deps.share_store.read_share(share_id=share["id"]).slots[0].card
+    check = deps.share_store.slot_check(share_id=share["id"], slot=1, card=card)
+    assert held == [("share", f"{share['id']}:1", _O)]
+    assert check is not None and (check.frame, check.freshness) == (STORED, "stale")
 
 
 def test_a_replace_keeps_the_frame_a_switch_moved_the_slot_to_before_it_took_the_lock(

@@ -866,8 +866,8 @@ def test_the_bundle_reads_the_parquet_footer_and_streams_the_csv(
 def test_recover_inserts_no_file_job_for_a_withdrawn_version(
     store, jobs, objects, services, withdrawn: str
 ):
-    """A version withdrawn itself, or through an input whose withdrawal the takedown walk has
-    not carried to it yet, wants no file: recover inserts no job for it."""
+    """A version withdrawn itself, or inheriting the withdrawal of its input, as the takedown
+    of the input writes it, wants no file: recover inserts no job for it."""
     dataset, version_id = _published(store, jobs, services)
     _sql("DELETE FROM datasets.operation WHERE dataset = %s AND kind <> 'build'", dataset)
     with store.transaction() as tx:
@@ -880,11 +880,19 @@ def test_recover_inserts_no_file_job_for_a_withdrawn_version(
             f'{{"x": "{root}"}}',
             version_id,
         )
-    _sql(
-        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
-        "VALUES (%s, 'ops', 'licence')",
-        version_id if withdrawn == "version" else root,
-    )
+        _sql(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+            "VALUES (%s, 'ops', 'licence'), (%s, %s, 'licence')",
+            root,
+            version_id,
+            f"lineage:{root}",
+        )
+    else:
+        _sql(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+            "VALUES (%s, 'ops', 'licence')",
+            version_id,
+        )
 
     with store.transaction() as tx:
         missing = insert_missing_file_jobs(tx, limit=10)
