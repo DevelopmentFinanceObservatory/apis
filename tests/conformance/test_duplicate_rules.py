@@ -91,10 +91,8 @@ _RULES = (
     Rule(
         "capability refusal exemplars",
         "dfo_data_tools.platform.web.version:_render_body_exemplars",
-        4,
+        2,
         (
-            "dfo_apis.datasets.wire.version:_render_body_exemplars",
-            "dfo_apis.graph.capability.version:_render_body_exemplars",
             "dfo_apis.presentation.version:render_refusal_exemplars",
             "dfo_apis.skills.version:_render_body_exemplars",
         ),
