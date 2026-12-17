@@ -650,8 +650,9 @@ class StudioRoute(StrictModel):
         ge=0.0,
         le=1.0,
         description=(
-            "the router's probability that the question belongs in Studio, null when the "
-            "first parse itself read the question as requiring analysis"
+            "the router's probability that the question belongs in Studio, present only "
+            "when one exists; a route read by the parser service or its fallback, offer or "
+            "auto, carries none"
         ),
     )
 

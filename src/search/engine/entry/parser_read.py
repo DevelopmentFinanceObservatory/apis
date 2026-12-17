@@ -3,15 +3,18 @@
 The parser service reads the query into the parser contract's `Target`
 (`clients.parser_service.parse`). When it cannot, Gemini reads it on the same contract
 (`clients.parser_fallback.read_with_gemini`): no service is configured
-(`Settings.parser_service_url`), the breaker is open, the call times out, fails to connect,
-gets a 5xx, a 422 or a reply from another model, or its reading is one the parsed door
-refuses before any read (`parsed.refuse_unanswerable`). Either reading reaches the parsed
+(`Settings.parser_service_url`), the breaker is open, the call times out or the request's
+deadline cuts it, it fails to connect, gets a 5xx, a 429, a 422, a body it cannot read or a
+reply from another model, or its reading is one the parsed door refuses before any read
+(`parsed.refuse_unanswerable`). Either reading reaches the parsed
 door through `parser_contract.to_parsed`, so both take one path from there.
 
 Each reading names its reader (`ReadRecord.reader`): ``parser:<model>`` for the service on
 `Settings.parser_service_model`, ``fallback:<model>@<prompt digest>`` for Gemini on
 `Settings.parser_fallback_model`. The response cache keys on it, and each query logs one line
-naming it and, for a fallback, the reason the parser did not read it. A reading with more
+naming it and, for a fallback, the reason the parser did not read it. A reading the door
+refuses logs where and how it failed (`_refusal`), never the values in it, which are the
+user's words. A reading with more
 parts, or a part with more entries in a capped list, than a request admits keeps the first
 ones and warns, as the raw-text door clamps its extraction (`clamped`).
 """
@@ -222,7 +225,7 @@ async def read_query(
                 )
             except (ValidationError, EngineInputError) as exc:
                 reason = REFUSED
-                logger.info("parser reading refused by the parsed door: %s", exc)
+                logger.info("parser reading refused by the parsed door: %s", _refusal(exc))
             else:
                 ms = _elapsed_ms(t0)
                 reader = parser_reader()
@@ -246,7 +249,7 @@ async def read_query(
         )
     except (ValidationError, EngineInputError) as exc:
         fallback_request, warnings = None, ()
-        logger.warning("fallback reading refused by the parsed door: %s", exc)
+        logger.warning("fallback reading refused by the parsed door: %s", _refusal(exc))
     ms = _elapsed_ms(t0)
     logger.info(
         "raw_text read by %s (parser %s): %d ms, %s",
@@ -257,6 +260,18 @@ async def read_query(
     )
     by = ReadRecord(reader=reader, step="fallback_read", ms=ms, warnings=warnings, usage=read.usage)
     return QueryRead(request=fallback_request, by=by, fallback_reason=reason)
+
+
+def _refusal(exc: ValidationError | EngineInputError) -> str:
+    """Where and how the parsed door refused a reading: each validation error's location
+    and type, or the refusal's code and pointer. Error messages quote the input, the user's
+    words, so they stay out of logs."""
+    if isinstance(exc, ValidationError):
+        return "; ".join(
+            f"{'.'.join(str(step) for step in error['loc'])}: {error['type']}"
+            for error in exc.errors()
+        )
+    return f"{exc.code or 'request_invalid'} at {exc.pointer or '/input'}"
 
 
 def _elapsed_ms(t0: float) -> int:

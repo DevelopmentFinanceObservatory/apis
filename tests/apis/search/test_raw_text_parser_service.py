@@ -5,6 +5,7 @@ reads every query the service does not answer, through the same door."""
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 
 import httpx
@@ -19,6 +20,7 @@ from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMinter
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.entry import parsed as parsed_entry
+from search.engine.events import serialize_sse
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader
 from tests.fixtures import FakeGraph, FakeLLM
@@ -194,6 +196,8 @@ def _open_breaker() -> None:
             "too_long",
         ),
         ("http://parser.test", [httpx.Response(503)], 1, "server"),
+        ("http://parser.test", [httpx.Response(429)], 1, "overloaded"),
+        ("http://parser.test", [httpx.Response(200, content=b"\x80\x81")], 1, "invalid_response"),
         ("http://parser.test", [httpx.ConnectError], 1, "connection"),
         ("http://parser.test", [None], 1, "timeout"),
         ("http://parser.test", [_ok(_target(), model="another-model")], 1, "model_mismatch"),
@@ -223,6 +227,8 @@ def _open_breaker() -> None:
         "422",
         "422-too-long",
         "5xx-no-retry",
+        "429",
+        "not-utf8",
         "connection",
         "timeout",
         "model-mismatch",
@@ -259,9 +265,13 @@ def test_the_fallback_reads_what_the_service_does_not(
     logged = [r.getMessage() for r in caplog.records]
     assert any(f"read by {_FALLBACK_READER} (parser {reason})" in m for m in logged)
     assert not any(f"read by {_PARSER_READER}" in m for m in logged)
+    # A refusal logs where the reading failed and how, never the user's words in it.
+    assert not any("European Union" in m for m in logged)
 
 
-def test_a_fallback_reading_the_door_refuses_answers_as_naming_no_measure(monkeypatch) -> None:
+def test_a_fallback_reading_the_door_refuses_answers_as_naming_no_measure(
+    monkeypatch, caplog
+) -> None:
     sent = _serve(monkeypatch, url="")
     llm = _ReadingLLM(
         {
@@ -273,8 +283,12 @@ def test_a_fallback_reading_the_door_refuses_answers_as_naming_no_measure(monkey
             ],
         }
     )
-    response = _resolve(llm=llm)
+    with caplog.at_level(logging.INFO, logger=_LOGGER):
+        response = _resolve(llm=llm)
     assert sent == []
+    logged = [r.getMessage() for r in caplog.records]
+    assert any("fallback reading refused by the parsed door" in m for m in logged)
+    assert not any("European Union" in m for m in logged)
     (part,) = response.parts
     assert part.status == "no_data"
     assert part.no_data.reason == "variable_not_resolved"
@@ -506,9 +520,11 @@ def test_a_reading_past_the_caps_degrades_with_a_warning(monkeypatch, caplog, pa
     assert code in {warning.code for warning in response.diagnostics.warnings}
 
 
-def test_a_layer1_hit_on_a_reader_route_streams_as_the_fresh_answer(monkeypatch) -> None:
-    """A reader's Studio offer states no probability, so neither a fresh answer nor a
-    layer-1 hit on it sends a `route` frame; both responses carry the offer."""
+def test_a_reader_route_streams_its_frame_fresh_and_on_a_layer1_hit(monkeypatch) -> None:
+    """A reader's Studio offer sends the `route` frame after the extract step and before
+    `interpretation` on a fresh run, and before `response` on a layer-1 hit, each with its
+    own request's trace id. The reader states no probability, so the frame and the response
+    carry none, and the wire frame omits the field."""
     _serve(monkeypatch, _ok(_target(analysis="needed")), _ok(_target(analysis="needed")))
     cache = ResponseCache()
 
@@ -527,10 +543,25 @@ def test_a_layer1_hit_on_a_reader_route_streams_as_the_fresh_answer(monkeypatch)
         return [event async for event in events]
 
     records = [ResolveRecord(), ResolveRecord()]
-    runs = [asyncio.run(run(record)) for record in records]
+    fresh, hit = [asyncio.run(run(record)) for record in records]
     assert [record.cache for record in records] == ["miss", "hit layer1"]
-    for events in runs:
-        assert "route" not in [event.kind for event in events]
+    kinds = [event.kind for event in fresh]
+    at = kinds.index("route")
+    assert (fresh[at - 1].kind, fresh[at - 1].step) == ("step", "extract")
+    assert kinds[at + 1] == "interpretation"
+    assert [event.kind for event in hit][:2] == ["route", "response"]
+    for events in (fresh, hit):
+        (frame,) = [event for event in events if event.kind == "route"]
         (response,) = [event.response for event in events if event.kind == "response"]
         assert response.route is not None
         assert (response.route.mode, response.route.probability) == ("offer", None)
+        assert (frame.mode, frame.probability) == ("offer", None)
+        assert frame.trace_id == response.diagnostics.trace_id
+        payload = json.loads(serialize_sse(frame).split("data: ", 1)[1])
+        assert payload == {
+            "kind": "route",
+            "target": "studio",
+            "mode": "offer",
+            "trace_id": frame.trace_id,
+        }
+    assert fresh[at].trace_id != hit[0].trace_id

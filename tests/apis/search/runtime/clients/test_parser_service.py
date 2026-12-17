@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+from typing import get_args
 
 import httpx
 import pytest
@@ -14,7 +15,9 @@ import pytest
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.clients.parser_service import (
+    _HEALTH,
     ParserBreaker,
+    ParserErrorKind,
     ParserReply,
     ParserUnavailable,
     _client,
@@ -51,6 +54,7 @@ def _parse(
     minter: IdTokenMinter | None = None,
     calls: int = 1,
     breaker: ParserBreaker | None = None,
+    ceiling_s: float | None = None,
 ) -> ParserReply:
     """Run `parse` against a service answering `replies` in turn: a response, a transport
     error class it raises, or None to hang past the ceiling."""
@@ -77,6 +81,7 @@ def _parse(
                     client=client,
                     minter=minter,
                     breaker=breaker or ParserBreaker(),
+                    ceiling_s=ceiling_s,
                 )
             assert reply is not None
             return reply
@@ -108,6 +113,15 @@ def test_a_reading_returns_the_target_and_sends_query_and_year() -> None:
         (httpx.Response(200, json={**_OK, "target": None}), "invalid_response"),
         (httpx.Response(200, json={**_OK, "target": {"kind": "resolution"}}), "invalid_response"),
         (httpx.Response(200, text="not json"), "invalid_response"),
+        (httpx.Response(200, content=b'{"target": "\xff"}'), "invalid_response"),
+        (httpx.Response(422, content=b'{"error": "\xff"}'), "invalid_response"),
+        (
+            httpx.Response(
+                200, headers={"content-encoding": "gzip"}, stream=httpx.ByteStream(b"junk")
+            ),
+            "invalid_response",
+        ),
+        (httpx.Response(429), "overloaded"),
         (httpx.Response(200, json={**_OK, "model": "another-model"}), "model_mismatch"),
         (
             httpx.Response(200, json={k: v for k, v in _OK.items() if k != "model"}),
@@ -128,6 +142,10 @@ def test_a_reading_returns_the_target_and_sends_query_and_year() -> None:
         "no-target",
         "invalid-target",
         "not-json",
+        "200-not-utf8",
+        "422-not-utf8",
+        "corrupt-gzip",
+        "429",
         "another-model",
         "no-model",
         "ceiling",
@@ -200,6 +218,53 @@ def test_a_refusal_of_one_query_does_not_count_toward_the_breaker() -> None:
     unparsable = httpx.Response(422, json={"error": "unparsable"})
     _outcomes(breaker, down, down, unparsable, down, down, httpx.Response(404), down, down)
     assert breaker.admits()
+
+
+@pytest.mark.parametrize(
+    "replies",
+    [
+        (httpx.Response(503), httpx.Response(429), httpx.Response(503)),
+        (httpx.Response(429),) * 3,
+        (httpx.Response(200, content=b"\x80\x81"),) * 3,
+        (httpx.Response(422, content=b"\x80\x81"),) * 3,
+    ],
+    ids=["503-429-503", "429", "200-not-utf8", "422-not-utf8"],
+)
+def test_capacity_rejections_and_unreadable_bodies_open_the_breaker(replies) -> None:
+    """Cloud Run answers 429 when no instance can take the request, so it counts with the
+    5xx; a body that is not UTF-8 JSON is a service fault, whatever its status."""
+    breaker = ParserBreaker(clock=_Clock())
+    _outcomes(breaker, *replies)
+    assert not breaker.admits()
+
+
+@pytest.mark.parametrize(
+    ("reply", "ceiling_s", "calls"),
+    [(httpx.Response(200, json=_OK), 0.0, 0), (None, 0.05, 1)],
+    ids=["spent-before", "spent-during"],
+)
+def test_a_spent_caller_budget_fails_without_counting_toward_the_breaker(
+    reply, ceiling_s, calls
+) -> None:
+    """The caller's deadline says nothing about the service's health: a call it cuts fails
+    as deadline_cut, and a run of them leaves the breaker closed and its count unchanged."""
+    breaker = ParserBreaker(clock=_Clock())
+    down = httpx.Response(503)
+    _outcomes(breaker, down, down)
+    for _ in range(3):
+        sent: list[httpx.Request] = []
+        with pytest.raises(ParserUnavailable) as raised:
+            _parse(reply, sent=sent, breaker=breaker, ceiling_s=ceiling_s)
+        assert (raised.value.kind, len(sent)) == ("deadline_cut", calls)
+    assert breaker.admits()
+    assert _outcomes(breaker, down) == ["server"]
+    assert not breaker.admits()
+
+
+def test_every_failure_kind_says_what_it_means_for_the_breaker() -> None:
+    """`parse` looks each failure up in `_HEALTH`; a kind left out would escape as KeyError
+    and skip the fallback."""
+    assert set(_HEALTH) == set(get_args(ParserErrorKind.__value__))
 
 
 def test_only_one_probe_runs_while_the_breaker_is_open() -> None:
