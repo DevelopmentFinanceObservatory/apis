@@ -440,9 +440,7 @@ class RoleServedFilter:
                 served.setdefault(sv, {})[(sv, f"{recipient}|{donor}")] = SeriesRows(
                     rows=years.bit_count(),
                     exact=counted_exact(
-                        bool(retained.group_exact[at])
-                        and kept.groups == 1
-                        and not self.facets_pinned,
+                        bool(retained.group_exact[at]) and not self.facets_pinned,
                         conversion,
                         units=(
                             found_facet.unit if (found_facet := metadata.get(f)) else None

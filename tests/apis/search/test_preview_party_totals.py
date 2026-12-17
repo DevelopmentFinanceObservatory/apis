@@ -626,8 +626,8 @@ def _assert_counts_match(rows: list[_PinRow], bound: list[str], *, exact: bool |
     """Each count equals the years the build keeps of its (variable, recipient, provider)
     key where it is exact and is at least those years where not, and each key the build keeps
     rows of counts above zero. `exact` states whether every count is exact, None leaving it
-    open. The download states the rows the build keeps, counted per key and year as a
-    download counts them, where its count is exact, and at least those where not."""
+    open. The download states the rows of the built frame where its count is exact, and at
+    least the build's (variable, recipient, provider) years where not."""
     roles = ("provider",) if bound else ("provider", "recipient")
     built: dict[tuple, set[int]] = {}
     for (sv, _facet, provider, recipient), years in _built_years(rows, roles=roles).items():
@@ -642,12 +642,12 @@ def _assert_counts_match(rows: list[_PinRow], bound: list[str], *, exact: bool |
     if exact is not None:
         assert all(is_exact for _count, is_exact in counted.values()) is exact
     download = _download(rows, bound, variables)
-    built_rows = sum(len(years) for years in built.values())
     assert download.rows is not None
     if download.rows_exact:
-        assert download.rows == built_rows
+        frame_rows = sum(len(years) for years in _built_years(rows, roles=roles).values())
+        assert download.rows == frame_rows
     else:
-        assert download.rows >= built_rows
+        assert download.rows >= sum(len(years) for years in built.values())
 
 
 @pytest.mark.parametrize(
@@ -760,6 +760,14 @@ def _assert_counts_match(rows: list[_PinRow], bound: list[str], *, exact: bool |
             [_KENYA],
             True,
             id="null-unit-facet",
+        ),
+        # One group in two datasets in one year: two rows of the built frame, one year of
+        # the group.
+        pytest.param(
+            [(_FRANCE, _KENYA, "p", [2021]), (_FRANCE, _KENYA, "q", [2021])],
+            [_KENYA],
+            False,
+            id="one-group-in-two-datasets-in-a-year",
         ),
     ],
 )

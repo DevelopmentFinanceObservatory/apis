@@ -684,8 +684,11 @@ class Retained:
     party-totals cut runs, read from coverage (`retain`): the read (`found`, its groups in
     `SeriesYears.keys` order, None where nothing survives), each group's kept years
     (`masks`, a group of an `undecided` variable keeping its uncut years), and whether each
-    group's count is exact (`group_exact`): a cut group's is, and an undecided group's is
-    where no party of it on an open party role is a declared total of its facets' datasets
+    group's count is exact (`group_exact`). A count is of the group's years, and a build
+    writes one row per year of each facet collapse group (provenance, method and unit), so
+    a group is exact only where its variable's rows sit in one facet collapse group
+    (`KeptFacets.groups`): a cut group then, and an undecided group where also no party of it
+    on an open party role is a declared total of its facets' datasets
     (`holds_declared_total`), so its uncut count is what a build keeps."""
 
     found: SeriesYears | None
@@ -741,7 +744,8 @@ def retain(
             horizon=horizon,
         )
     masks = found.masks
-    exact = np.ones(found.series, dtype=bool)
+    keys = found.keys()
+    exact = np.array([found.variables[sv].groups == 1 for sv, _r, _d in keys], dtype=bool)
     undecided: frozenset[str] = frozenset()
     if cut is not None:
         cut_years = cut_groups(
@@ -758,11 +762,11 @@ def retain(
         if decided is not None:
             masks = decided.copy()
         recipient, donor = role_names.get("recipient"), role_names.get("donor")
-        for at, (sv, recipient_dcid, donor_dcid) in enumerate(found.keys()):
+        for at, (sv, recipient_dcid, donor_dcid) in enumerate(keys):
             if sv not in undecided:
                 continue
             masks[at] = found.masks[at]
-            exact[at] = not holds_declared_total(
+            exact[at] &= not holds_declared_total(
                 tuple(
                     (name, dcid)
                     for name, dcid in ((recipient, recipient_dcid), (donor, donor_dcid))
