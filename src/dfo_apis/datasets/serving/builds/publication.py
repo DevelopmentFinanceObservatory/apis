@@ -505,7 +505,9 @@ def _withdrawn(
     version rows, or `None` when neither is withdrawn, and the version's own withdrawal,
     `None` when only an input is withdrawn."""
     input_ids = sorted(set(built.inputs.values()))
-    v2_versions.lock_input_versions(tx, input_ids)
+    # A component can settle or release the output and its inputs in one transaction.
+    # Lock them in the same order before writing the output's version row.
+    v2_versions.lock_versions(tx, [built.version_id, *input_ids])
     own = v2_versions.get_withdrawal(tx, built.version_id)
     if own is not None:
         return job_withdrawal_problem(tx, own, subject=built.version_id), own

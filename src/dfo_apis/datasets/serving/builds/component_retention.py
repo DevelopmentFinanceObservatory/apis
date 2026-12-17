@@ -1,0 +1,401 @@
+"""Protect component sources across the two-store write protocol.
+
+The lock order is shared retention fence, component row, settlement row, version rows
+in id order, then dependent rows. Release candidates join that same version lock set.
+Copies run outside the locks. Immediately before placing a hold, keep reacquires the
+fence and checks the reserved attempt and active component in the hold transaction.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date
+from functools import partial
+from typing import Literal, cast
+
+from dfo_apis.datasets.serving.builds import keeping, permanent_bytes
+from dfo_apis.stores.artifacts.named import NamedCopies
+from dfo_apis.stores.database import component_counts, v2_versions
+from dfo_apis.stores.database.component_counts import Count
+from dfo_apis.stores.database.component_counts import CountRefused as CountRefused
+from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.database.v2_versions import Withdrawal
+
+type SettlementState = Literal["settled", "refunded", "withdrawn"]
+
+
+class ComponentWithdrawn(Exception):
+    """The component has been withdrawn and cannot reserve or place holds."""
+
+    def __init__(self, component_id: str) -> None:
+        self.component_id = component_id
+        super().__init__(f"component {component_id} has been withdrawn")
+
+
+class ReservationCancelled(Exception):
+    """A writer tried to continue after its attempt was cancelled."""
+
+    def __init__(self, intent_key: str) -> None:
+        self.intent_key = intent_key
+        super().__init__(f"reservation {intent_key} is closed")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Write:
+    """The Dataset effects of one Presentation intent.
+
+    `versions` names the drawn sources. A citation names a fixed source among them.
+    `counts` comes from the caller's policy at admission. A withdrawal has no
+    sources or counts.
+    """
+
+    intent_key: str
+    component_id: str
+    state_seq: int
+    versions: tuple[str, ...]
+    keep: bool
+    cite: str | None = None
+    counts: tuple[Count, ...] = ()
+    withdraw: bool = False
+
+    def __post_init__(self) -> None:
+        if self.cite is not None and (not self.keep or self.cite not in self.versions):
+            raise ValueError("a citation must name a kept source")
+        if self.withdraw and (self.versions or self.counts):
+            raise ValueError("a withdrawal has no sources or daily counts")
+
+
+@dataclass(frozen=True, slots=True)
+class Settlement:
+    """The terminal result to record in Presentation."""
+
+    state: SettlementState
+    withdrawal: Withdrawal | None = None
+
+
+def check_sources(store: DatasetStore, versions: Sequence[str]) -> None:
+    """Check that sources exist and are available without placing a hold."""
+    with store.transaction() as tx:
+        v2_versions.lock_retention(tx)
+        v2_versions.lock_input_versions(tx, versions)
+        _check_sources(tx, versions)
+
+
+def reserve(store: DatasetStore, copies: NamedCopies, *, write: Write) -> None:
+    """Charge and record the full hold plan, then copy and keep its versions.
+
+    Retry the same intent after an unfinished keep. After cancellation the same
+    intent can neither charge nor place another hold.
+    """
+    with store.transaction() as tx:
+        component = _lock_component(tx, write.component_id)
+        row = _lock_settlement(tx, write.component_id, write.intent_key)
+        if component["withdrawn_at"] is not None:
+            raise ComponentWithdrawn(write.component_id)
+        if row is None:
+            versions = (
+                v2_versions.input_closure(tx, write.versions)
+                if write.keep
+                else list(write.versions)
+            )
+            kept = versions if write.keep else []
+            cited = v2_versions.input_closure(tx, [write.cite]) if write.cite is not None else []
+            v2_versions.lock_input_versions(tx, versions)
+            _check_sources(tx, versions)
+            _insert_reservation(tx, write, versions=versions, kept=kept, cited=cited)
+        elif row["state"] == "reserved":
+            kept = cast(list[str], row["kept_versions"])
+        elif row["state"] == "settled":
+            return
+        else:
+            raise ReservationCancelled(write.intent_key)
+
+    for version_id in kept:
+        keeping.keep(
+            store,
+            copies,
+            version_id=version_id,
+            holder=keeping.Holder("component_attempt", write.intent_key),
+            before_hold=partial(_require_active_reservation, write=write),
+        )
+
+
+def settle(
+    store: DatasetStore,
+    *,
+    intent_key: str,
+    component_id: str,
+    outcome: Literal["committed", "lost"],
+) -> Settlement:
+    """Record the Presentation outcome once and release superseded or provisional holds.
+
+    A lost outcome creates a tombstone even if reserve has never run. A committed
+    outcome checks for takedowns before updating the newest drawn state or citing.
+    """
+    total = None
+    with store.transaction() as tx:
+        component = _lock_component(tx, component_id)
+        row = _lock_settlement(tx, component_id, intent_key)
+        holds = _hold_rows(tx, component_id)
+        candidate_ids = {version for version, _ in holds}
+        if row is not None and outcome == "committed" and row["state"] == "reserved":
+            candidate_ids.update(cast(list[str], row["versions"]))
+        v2_versions.lock_versions(tx, sorted(candidate_ids))
+        if row is None:
+            if outcome == "committed":
+                raise LookupError(f"committed intent {intent_key} has no reservation")
+            tx.execute(
+                "INSERT INTO datasets.component_settlement (intent_key, component_id, state) "
+                "VALUES (%s, %s, 'refunded')",
+                (intent_key, component_id),
+            )
+            result = Settlement("refunded")
+        elif row["state"] != "reserved":
+            withdrawal_id = cast(str | None, row["withdrawn_version"])
+            withdrawal = v2_versions.get_withdrawal(tx, withdrawal_id) if withdrawal_id else None
+            result = Settlement(cast(SettlementState, row["state"]), withdrawal)
+        else:
+            result, total = _finish_reservation(tx, component, row, outcome=outcome)
+            tx.execute(
+                "UPDATE datasets.component_settlement SET state = %s, withdrawn_version = %s "
+                "WHERE intent_key = %s",
+                (
+                    result.state,
+                    result.withdrawal.version_id if result.withdrawal else None,
+                    intent_key,
+                ),
+            )
+        _release_unneeded(tx, component_id, holds)
+
+    if total is not None:
+        permanent_bytes.report(total)
+    return result
+
+
+def release_unneeded(store: DatasetStore, *, component_id: str) -> None:
+    """Reconcile the component's holds against its settled draw and pending attempts."""
+    with store.transaction() as tx:
+        _lock_component(tx, component_id)
+        holds = _hold_rows(tx, component_id)
+        v2_versions.lock_versions(tx, [version for version, _ in holds])
+        _release_unneeded(tx, component_id, holds)
+
+
+def release_withdrawn(store: DatasetStore, *, component_id: str, state_seq: int) -> None:
+    """Permanently stop new holds and release existing holds, including pending attempts."""
+    with store.transaction() as tx:
+        _lock_component(tx, component_id)
+        holds = _hold_rows(tx, component_id)
+        v2_versions.lock_versions(tx, [version for version, _ in holds])
+        _mark_withdrawn(tx, component_id, state_seq=state_seq)
+        _release_unneeded(tx, component_id, holds)
+
+
+def forget_caller(store: DatasetStore, caller_key: str) -> None:
+    """Remove a deleted caller's daily counts and stored charge keys."""
+    with store.transaction() as tx:
+        tx.execute(
+            """
+            WITH affected AS (
+                SELECT intent_key FROM datasets.component_settlement
+                WHERE counts ? %s ORDER BY intent_key FOR UPDATE
+            )
+            UPDATE datasets.component_settlement AS s SET counts = s.counts - %s::text
+            FROM affected WHERE s.intent_key = affected.intent_key
+            """,
+            (caller_key, caller_key),
+        )
+        tx.execute("DELETE FROM datasets.daily_count WHERE caller_key = %s", (caller_key,))
+
+
+def _lock_component(tx: Transaction, component_id: str) -> Mapping[str, object]:
+    v2_versions.lock_retention(tx)
+    tx.execute(
+        "INSERT INTO datasets.component_hold (component_id) VALUES (%s) ON CONFLICT DO NOTHING",
+        (component_id,),
+    )
+    row = tx.fetch_one(
+        "SELECT * FROM datasets.component_hold WHERE component_id = %s FOR UPDATE",
+        (component_id,),
+    )
+    assert row is not None
+    return row
+
+
+def _lock_settlement(
+    tx: Transaction, component_id: str, intent_key: str
+) -> Mapping[str, object] | None:
+    row = tx.fetch_one(
+        "SELECT * FROM datasets.component_settlement WHERE intent_key = %s FOR UPDATE",
+        (intent_key,),
+    )
+    if row is not None and row["component_id"] != component_id:
+        raise ValueError(f"intent {intent_key} belongs to another component")
+    return row
+
+
+def _require_active_reservation(tx: Transaction, *, write: Write) -> None:
+    component = _lock_component(tx, write.component_id)
+    row = _lock_settlement(tx, write.component_id, write.intent_key)
+    if component["withdrawn_at"] is not None:
+        raise ComponentWithdrawn(write.component_id)
+    if row is None or row["state"] != "reserved":
+        raise ReservationCancelled(write.intent_key)
+
+
+def _check_sources(tx: Transaction, versions: Sequence[str]) -> None:
+    if withdrawals := v2_versions.withdrawals_of(tx, versions):
+        withdrawal = withdrawals[0]
+        raise keeping.VersionWithdrawn(
+            withdrawal.version_id, withdrawal.replaced_by, reason=withdrawal.reason
+        )
+    now = v2_versions.database_now(tx)
+    for version in versions:
+        row = v2_versions.get_version(tx, version)
+        if row is None:
+            raise keeping.VersionUnknown(version)
+        if row.expires_at is not None and row.expires_at <= now:
+            raise keeping.VersionExpired(version, detail=f"it expired at {row.expires_at}")
+
+
+def _insert_reservation(
+    tx: Transaction, write: Write, *, versions: list[str], kept: list[str], cited: list[str]
+) -> None:
+    now = v2_versions.database_now(tx)
+    day = now.astimezone(UTC).date()
+    counts: dict[str, dict[str, int]] = {}
+    for caller, metered_class, limit in write.counts:
+        classes = counts.setdefault(caller, {})
+        if metered_class in classes:
+            raise ValueError("a daily count can be charged only once per write")
+        classes[metered_class] = limit
+    tx.execute(
+        """
+        INSERT INTO datasets.component_settlement
+            (intent_key, component_id, state, state_seq, versions, kept_versions,
+             cited_versions, withdraw, day, counts)
+        VALUES (%s, %s, 'reserved', %s, %s, %s, %s, %s, %s, %s::jsonb)
+        """,
+        (
+            write.intent_key,
+            write.component_id,
+            write.state_seq,
+            versions,
+            kept,
+            cited,
+            write.withdraw,
+            day,
+            json.dumps(counts),
+        ),
+    )
+    component_counts.charge(tx, write.counts, day=day, now=now)
+
+
+def _finish_reservation(
+    tx: Transaction,
+    component: Mapping[str, object],
+    row: Mapping[str, object],
+    *,
+    outcome: Literal["committed", "lost"],
+) -> tuple[Settlement, int | None]:
+    if outcome == "lost":
+        recorded = cast(dict[str, dict[str, int]], row["counts"])
+        counts = [
+            (caller, metered_class, limit)
+            for caller, classes in recorded.items()
+            for metered_class, limit in classes.items()
+        ]
+        component_counts.refund(tx, counts, day=cast(date, row["day"]))
+        return Settlement("refunded"), None
+
+    versions = cast(list[str], row["versions"])
+    if withdrawals := v2_versions.withdrawals_of(tx, versions):
+        return Settlement("withdrawn", withdrawals[0]), None
+
+    cited = cast(list[str], row["cited_versions"])
+    total = permanent_bytes.add(tx, v2_versions.cite(tx, cited)) if cited else None
+    component_id = cast(str, row["component_id"])
+    seq = cast(int, row["state_seq"])
+    if row["withdraw"]:
+        _mark_withdrawn(tx, component_id, state_seq=seq)
+    elif component["withdrawn_at"] is None and seq > cast(int, component["drawn_seq"]):
+        kept = cast(list[str], row["kept_versions"])
+        for version in kept:
+            v2_versions.insert_hold(
+                tx, version_id=version, holder_kind="component", holder_id=component_id
+            )
+        tx.execute(
+            "UPDATE datasets.component_hold SET drawn_seq = %s, drawn = %s WHERE component_id = %s",
+            (seq, kept, component_id),
+        )
+    return Settlement("settled"), total
+
+
+def _mark_withdrawn(tx: Transaction, component_id: str, *, state_seq: int) -> None:
+    tx.execute(
+        "UPDATE datasets.component_hold SET withdrawn_at = COALESCE(withdrawn_at, now()), "
+        "drawn_seq = GREATEST(drawn_seq, %s), drawn = '{}' WHERE component_id = %s",
+        (state_seq, component_id),
+    )
+
+
+def _hold_rows(tx: Transaction, component_id: str) -> list[tuple[str, keeping.Holder]]:
+    rows = tx.fetch_all(
+        """
+        SELECT version_id, holder_kind, holder_id FROM datasets.hold
+        WHERE holder_kind = 'component' AND holder_id = %s AND released_at IS NULL
+        UNION ALL
+        SELECT h.version_id, h.holder_kind, h.holder_id
+        FROM datasets.component_settlement s JOIN datasets.hold h
+          ON h.holder_kind = 'component_attempt' AND h.holder_id = s.intent_key
+        WHERE s.component_id = %s AND h.released_at IS NULL
+        ORDER BY version_id, holder_kind, holder_id
+        """,
+        (component_id, component_id),
+    )
+    return [
+        (
+            cast(str, row["version_id"]),
+            keeping.Holder(
+                cast(v2_versions.HolderKind, row["holder_kind"]), cast(str, row["holder_id"])
+            ),
+        )
+        for row in rows
+    ]
+
+
+def _release_unneeded(
+    tx: Transaction, component_id: str, holds: Sequence[tuple[str, keeping.Holder]]
+) -> None:
+    if not holds:
+        return
+    component = tx.fetch_one(
+        "SELECT drawn, withdrawn_at FROM datasets.component_hold WHERE component_id = %s",
+        (component_id,),
+    )
+    assert component is not None
+    drawn: set[str] = set()
+    reserved: set[str] = set()
+    if component["withdrawn_at"] is None:
+        drawn.update(cast(list[str], component["drawn"]))
+        reserved.update(
+            cast(str, row["intent_key"])
+            for row in tx.fetch_all(
+                "SELECT intent_key FROM datasets.component_settlement "
+                "WHERE component_id = %s AND state = 'reserved'",
+                (component_id,),
+            )
+        )
+
+    released: set[str] = set()
+    for version, holder in holds:
+        keep = version in drawn if holder.kind == "component" else holder.id in reserved
+        if keep:
+            continue
+        if v2_versions.release_hold(
+            tx, version_id=version, holder_kind=holder.kind, holder_id=holder.id
+        ):
+            released.add(version)
+    v2_versions.end_keeps(tx, sorted(released), lifetime=keeping.VERSION_LIFETIME)

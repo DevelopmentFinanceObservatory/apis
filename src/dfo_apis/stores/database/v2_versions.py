@@ -27,7 +27,7 @@ from dfo_apis.stores.database.allowance_units import refund_units
 from dfo_apis.stores.database.store import Transaction
 
 type FileFormat = Literal["parquet", "csv", "codes", "xlsx", "bundle"]
-type HolderKind = Literal["component", "page", "share", "version", "pin"]
+type HolderKind = Literal["component", "component_attempt", "page", "share", "version", "pin"]
 type KnownBy = Literal["release", "refresh_date", "age"]
 type MappingKind = Literal["spec_v1", "ops"]
 type MappingSupport = Literal["single", "bytes_equal", "rows_equal"]
@@ -663,6 +663,25 @@ def derived_closure(tx: Transaction, version_id: str) -> list[str]:
     return [cast(str, row["id"]) for row in rows]
 
 
+def input_closure(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
+    """The supplied ids and their transitive input ids, in id order."""
+    if not version_ids:
+        return []
+    rows = tx.fetch_all(
+        """
+        WITH RECURSIVE inputs(id) AS (
+            SELECT unnest(%s::text[])
+            UNION
+            SELECT i.value FROM inputs JOIN datasets.v2_version v ON v.id = inputs.id
+            CROSS JOIN LATERAL jsonb_each_text(v.inputs) i
+        )
+        SELECT id FROM inputs ORDER BY id
+        """,
+        (list(version_ids),),
+    )
+    return [cast(str, row["id"]) for row in rows]
+
+
 def lock_versions(tx: Transaction, version_ids: Sequence[str]) -> list[str]:
     """Lock the rows of `version_ids` as `lock_version` locks one, in id order, until the
     transaction ends, and return the ids that have a row."""
@@ -1109,6 +1128,27 @@ def held_or_kept_versions(tx: Transaction, *, limit: int) -> tuple[int, list[str
     return total, [cast(str, row["id"]) for row in rows]
 
 
+def cite(tx: Transaction, version_ids: Sequence[str]) -> int:
+    """Make locked, available versions permanent and return their newly cited bytes."""
+    if not version_ids:
+        return 0
+    row = tx.fetch_one(
+        """
+        WITH newly_cited AS (
+            UPDATE datasets.v2_version
+            SET cited_at = now(), expires_at = NULL, delete_marked_at = NULL
+            WHERE id = ANY(%s) AND cited_at IS NULL
+            RETURNING files
+        )
+        SELECT COALESCE(sum((f.value ->> 'bytes')::bigint), 0)::bigint AS bytes
+        FROM newly_cited CROSS JOIN LATERAL jsonb_each(files) f
+        """,
+        (list(version_ids),),
+    )
+    assert row is not None
+    return cast(int, row["bytes"])
+
+
 def mark_kept(tx: Transaction, version_id: str) -> bool:
     """Set the version's `kept_at` to now, keeping an earlier instant, clear its
     `delete_marked_at`, since its pinned objects are wanted again, and, while the version has a
@@ -1137,18 +1177,32 @@ def end_keep(tx: Transaction, version_id: str, *, lifetime: timedelta) -> bool:
     `lifetime` later unless it is cited, and its dataset's `last_used_at` to now. Return
     whether it did. A version never kept, or with a live `hold` row, stays as it was. The caller locks the
     version row first (`lock_version`)."""
-    row = tx.fetch_one(
+    return end_keeps(tx, [version_id], lifetime=lifetime)
+
+
+def end_keeps(tx: Transaction, version_ids: Sequence[str], *, lifetime: timedelta) -> bool:
+    """Start last-hold expiry on versions already locked in id order."""
+    if not version_ids:
+        return False
+    rows = tx.fetch_all(
         "UPDATE datasets.v2_version v SET released_at = now(), "
         "expires_at = CASE WHEN v.cited_at IS NULL THEN now() + %s::interval ELSE NULL END "
-        f"WHERE v.id = %s AND v.kept_at IS NOT NULL AND NOT {_LIVE_HOLD} "
+        f"WHERE v.id = ANY(%s) AND v.kept_at IS NOT NULL AND NOT {_LIVE_HOLD} "
+        "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id) "
         "RETURNING v.dataset_id",
-        (lifetime, version_id),
+        (lifetime, list(version_ids)),
     )
-    if row is None:
+    if not rows:
         return False
+    datasets = sorted({cast(str, row["dataset_id"]) for row in rows})
     tx.execute(
-        "UPDATE datasets.v2_dataset SET last_used_at = now() WHERE dataset_id = %s",
-        (row["dataset_id"],),
+        "SELECT dataset_id FROM datasets.v2_dataset WHERE dataset_id = ANY(%s) "
+        "ORDER BY dataset_id FOR NO KEY UPDATE",
+        (datasets,),
+    )
+    tx.execute(
+        "UPDATE datasets.v2_dataset SET last_used_at = now() WHERE dataset_id = ANY(%s)",
+        (datasets,),
     )
     return True
 

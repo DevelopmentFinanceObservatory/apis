@@ -22,6 +22,7 @@ from dfo_apis.datasets.runtime.config import (
     DEFAULT_OPERATION_DEADLINE_SECONDS,
     DatasetsConfigError,
 )
+from dfo_apis.datasets.serving.builds import permanent_bytes
 from dfo_apis.datasets.serving.builds.expiry import (
     delete_marked,
     delete_orphaned_registrations,
@@ -585,6 +586,7 @@ def run_delete_expired_pinned(*, store: DatasetStore, artifact_store: ArtifactSt
     how many listings or deletes failed."""
     assert isinstance(artifact_store, LiveArtifactStore)
     outcome = delete_marked(store, artifact_store.named_objects(Tier.pinned))
+    permanent_bytes.reconcile(store)
     emit(
         "datasets_expired_pinned_deleted",
         severity="ERROR" if outcome.failed else "INFO",
