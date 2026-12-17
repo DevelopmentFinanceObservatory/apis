@@ -62,11 +62,15 @@ async def read_parser_parts(
 
 
 def _directed(part: ParsedPart) -> list[ParsedEntity]:
-    """The part's entities on a flow side with no pin."""
+    """The part's entities on a flow side with no pin. An entity the part leaves out
+    (`ParsedEntity.excluded`) is none of them: its words are an exclusion's stretch
+    (`parsed_fields.parsed_exclusions`), which as a measure word would ask for it."""
     return [
         entity
         for entity in part.entities or ()
-        if entity.dcid is None and role_axis_for_text(entity.role_text) is not None
+        if entity.dcid is None
+        and not entity.excluded
+        and role_axis_for_text(entity.role_text) is not None
     ]
 
 

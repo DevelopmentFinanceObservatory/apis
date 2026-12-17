@@ -96,6 +96,24 @@ def test_a_party_class_with_no_place_stays_in_the_measure(query, words, measure)
     assert [(e.text, e.role_text) for e in part.entities or ()] == [("Ghana", "destination")]
 
 
+def test_an_excluded_party_class_stays_an_entity() -> None:
+    """A party class the query leaves out keeps its row, so the exclusion reads it as a
+    stretch (`parsed_fields.parsed_exclusions`); it never joins the measure as a term."""
+    words = "multilateral creditors"
+    request = _request(
+        f"Ghana debt service excluding {words}",
+        {
+            "variable_text": "debt service",
+            "entities": [
+                {"text": "Ghana", "role_text": "destination"},
+                {"text": words, "role_text": "origin", "excluded": True},
+            ],
+        },
+    )
+    (part,) = _read(request, _Resolver({"Ghana": Resolved(_COUNTRY), words: NotFound()}))
+    assert part == request.parts[0]
+
+
 def test_a_misspelt_place_stays_an_entity() -> None:
     """A name the resolver offers a near match for is a place, and refuses as one."""
     request = _request(
