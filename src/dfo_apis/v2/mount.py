@@ -260,6 +260,18 @@ def build_v2_app(
                 presentation=presentation, datasets=cell.get, legacy_frames=saved_frames
             ),
         )
+        if component_writes:
+            from dfo_apis.v2.component_writes import component_writes_router
+
+            include_routes(
+                app,
+                component_writes_router(
+                    presentation=presentation,
+                    datasets=cell.get,
+                    legacy_frames=saved_frames,
+                    allowed_origins=origins,
+                ),
+            )
     app.state.route_groups = frozenset(groups)
     return app
 

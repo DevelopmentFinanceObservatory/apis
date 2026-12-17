@@ -58,6 +58,7 @@ class ProblemError(Exception):
         retry_after: int | None = None,
         pointer: str | None = None,
         cause: str | None = None,
+        current: str | None = None,
         next_requests: Sequence[Mapping[str, Any]] | None = None,
         alternatives: Sequence[Mapping[str, Any]] | None = None,
         headers: Mapping[str, str] | None = None,
@@ -68,6 +69,7 @@ class ProblemError(Exception):
         self.retry_after = retry_after
         self.pointer = pointer
         self.cause = cause
+        self.current = current
         self.next_requests = next_requests
         self.alternatives = alternatives
         self.headers = headers
@@ -80,6 +82,7 @@ def problem_body(
     retry_after: int | None = None,
     pointer: str | None = None,
     cause: str | None = None,
+    current: str | None = None,
     next_requests: Sequence[Mapping[str, Any]] | None = None,
     alternatives: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
@@ -103,6 +106,8 @@ def problem_body(
         body["retry_after"] = DEFAULT_RETRY_AFTER_SECONDS if retry_after is None else retry_after
     if cause is not None:
         body["cause"] = cause
+    if current is not None:
+        body["current"] = current
     if pointer is not None:
         body["pointer"] = pointer
     if alternatives:
@@ -120,6 +125,7 @@ def problem_response(
     retry_after: int | None = None,
     pointer: str | None = None,
     cause: str | None = None,
+    current: str | None = None,
     next_requests: Sequence[Mapping[str, Any]] | None = None,
     alternatives: Sequence[Mapping[str, Any]] | None = None,
     headers: Mapping[str, str] | None = None,
@@ -136,6 +142,7 @@ def problem_response(
         retry_after=retry_after,
         pointer=pointer,
         cause=cause,
+        current=current,
         next_requests=next_requests,
         alternatives=alternatives,
     )
@@ -200,6 +207,7 @@ async def _on_problem(request: Request, exc: Exception) -> Response:
         retry_after=exc.retry_after,
         pointer=exc.pointer,
         cause=exc.cause,
+        current=exc.current,
         next_requests=exc.next_requests,
         alternatives=exc.alternatives,
         headers={**_rate_headers(request), **(exc.headers or {})},

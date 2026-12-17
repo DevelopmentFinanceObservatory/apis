@@ -81,6 +81,7 @@ class _SurfaceFlags(BaseSettings):
     v2_mount_search: bool = False
     v2_mount_graph: bool = False
     v2_mount_components: bool = False
+    v2_component_writes: bool = False
 
     @field_validator(
         "datasets_surface",
@@ -98,6 +99,7 @@ class _SurfaceFlags(BaseSettings):
         "v2_mount_search",
         "v2_mount_graph",
         "v2_mount_components",
+        "v2_component_writes",
         mode="before",
     )
     @classmethod
@@ -441,6 +443,7 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
             v2 = build_v2_app(
                 [RouteGroup(group) for group in groups],
                 datasets_deps=link.cell if link is not None else None,
+                component_writes=flags.v2_component_writes,
                 search_deps=search_deps,
                 graph_deps=graph_deps,
                 allowed_origins=parse_cors_origins(),
