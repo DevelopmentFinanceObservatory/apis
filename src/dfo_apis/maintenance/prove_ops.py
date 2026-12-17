@@ -1,8 +1,9 @@
-"""`datasets-maintenance admin prove-ops SNAPSHOT [--dry-run]`: prove the legacy `ops_`
-recipes an identity rehearsal's snapshot references (`analysis.builds.ops_proof`).
+"""`datasets-maintenance admin prove-ops SNAPSHOT [--dry-run | --map]`: prove the legacy `ops_`
+recipes an identity rehearsal's snapshot references (`analysis.builds.ops_proof`), and with
+`--map` write the `ops` redirect of each proven id in the same run.
 
 The snapshot is the one `scripts/identity_pilot.py` rehearses. Its `ops_` references made with
-no rendering option are the bare ids `admin load-id-map` maps.
+no rendering option are the bare ids a redirect names.
 """
 
 from __future__ import annotations
@@ -11,7 +12,9 @@ import hashlib
 import json
 import logging
 import sys
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
@@ -20,17 +23,23 @@ from dfo_apis.datasets.analysis.builds.build import StoredVersions
 from dfo_apis.datasets.analysis.builds.ops_decompile import classify
 from dfo_apis.datasets.analysis.builds.ops_proof import (
     PROOF_CHECKS,
+    REFUSED,
+    OpsOutcome,
     OpsProver,
+    Redirect,
     rehearsal_outcome,
     stored_bodies,
+    write_redirects,
 )
 from dfo_apis.datasets.analysis.recipes.replay_verdict import replay_verdict
+from dfo_apis.datasets.identities.id_map import reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Reference
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
+from dfo_apis.stores.database.v2_versions import get_id_mapping
 from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
 from dfo_data_tools.indexes.binding.release import bound_served_release, current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -43,8 +52,9 @@ _REFERENCES = TypeAdapter(list[Reference])
 
 
 def ops_references(snapshot: bytes) -> tuple[str, list[Reference]]:
-    """The release the snapshot `snapshot` rehearses, and its `ops_` references made with no
-    rendering option.
+    """The release the snapshot `snapshot` rehearses, and its `ops_` references. Those made with
+    no option are the bare ids a run proves. The rest decide which proven ids a redirect may
+    name (`redirectable`).
 
     Raises:
         ValueError: The snapshot is not JSON with a `release` and a `references` list of the
@@ -58,11 +68,37 @@ def ops_references(snapshot: bytes) -> tuple[str, list[Reference]]:
             raise TypeError("the release is not a string")
     except (KeyError, TypeError, ValidationError, json.JSONDecodeError) as exc:
         raise ValueError(f"unreadable snapshot: {type(exc).__name__}: {exc}") from exc
-    return release, [
-        reference
-        for reference in references
-        if reference.spec_id.startswith("ops_") and not reference.options
-    ]
+    return release, [reference for reference in references if reference.spec_id.startswith("ops_")]
+
+
+_UNPROVEN_OPTIONS = {"status": "held", "reason": "options_unproven"}
+"""The outcome of an `ops_` reference made with an option: a run proves only the bare id, so
+the rehearsal holds it (`scripts/identity_pilot.py`)."""
+
+
+def redirectable(
+    references: Sequence[Reference], outcomes: Mapping[str, Mapping[str, str]]
+) -> frozenset[str]:
+    """The `ops_` ids the rehearsal maps (`id_map.reduce_outcomes`) over every `ops_` reference
+    of the snapshot, `references`, given the run's `outcomes` of the bare ones by key. A
+    reference with an option that is no rendering, which a bare id cannot name, leaves its id
+    unmapped, as it does in the rehearsal."""
+    reduction = reduce_outcomes(
+        references,
+        {reference.key: outcomes.get(reference.key, _UNPROVEN_OPTIONS) for reference in references},
+    )
+    return frozenset(reduction.mapped)
+
+
+def held_redirects(store: DatasetStore, ops_ids: Sequence[str]) -> dict[str, str]:
+    """The target of each of `ops_ids` the map already redirects with kind `ops`."""
+    targets: dict[str, str] = {}
+    with store.transaction() as tx:
+        for ops_id in ops_ids:
+            mapping = get_id_mapping(tx, ops_id)
+            if mapping is not None and mapping.kind == "ops":
+                targets[ops_id] = mapping.new_id
+    return targets
 
 
 def count_ops(store: DatasetStore, references: Sequence[Reference]) -> dict[str, object]:
@@ -82,27 +118,65 @@ def count_ops(store: DatasetStore, references: Sequence[Reference]) -> dict[str,
 def prove_ops(prover: OpsProver, references: Sequence[Reference]) -> dict[str, dict[str, str]]:
     """The outcome of each of `references` in the rehearsal's form, by its key, proving the
     recipes of the `ops_` ids they name (`OpsProver.prove`)."""
-    outcomes = {
-        outcome.ops_id: rehearsal_outcome(outcome)
-        for outcome in prover.prove(reference.spec_id for reference in references)
-    }
-    return {reference.key: outcomes[reference.spec_id] for reference in references}
+    return by_reference(references, prover.prove(reference.spec_id for reference in references))
 
 
-def prove_ops_command(*, snapshot: Path, dry_run: bool) -> int:
+def by_reference(
+    references: Sequence[Reference], outcomes: Sequence[OpsOutcome]
+) -> dict[str, dict[str, str]]:
+    """Each of `references`' outcome among `outcomes` in the rehearsal's form, by its key."""
+    by_id = {outcome.ops_id: rehearsal_outcome(outcome) for outcome in outcomes}
+    return {reference.key: by_id[reference.spec_id] for reference in references}
+
+
+@contextmanager
+def _live_prover(store: DatasetStore, settings: MaintenanceSettings) -> Generator[OpsProver]:
+    """The prover over `store` and the datasets buckets `settings` names, on the graph release
+    the process serves, bound for the length of the block."""
+    artifacts = LiveArtifactStore(
+        buckets={
+            Tier.working: settings.artifact_bucket_working,
+            Tier.pinned: settings.artifact_bucket_pinned,
+        },
+        inventory=LiveArtifactInventory(store=store),
+    )
+    with bound_served_release(get_release_service()):
+        yield OpsProver(
+            store=store,
+            source=StoredVersions(
+                store=store,
+                reads={tier: artifacts.named_objects(tier) for tier in Tier},
+                groupby_index=get_index(),
+            ),
+            release=current_release().release_id,
+            rules=enabled_rules(),
+        )
+
+
+def prove_ops_command(*, snapshot: Path, dry_run: bool, map_redirects: bool = False) -> int:
     """Prove the snapshot's `ops_` references on the graph release the process serves. Prints
     the outcomes as a rehearsal report (`{"release", "snapshot_sha256", "graph_release",
     "proof_checks", "references"}`, `release` being the snapshot's, `proof_checks` the version
     of the checks run, `ops_proof.PROOF_CHECKS`), whose entries `scripts/identity_pilot.py`
     merges into its report, and writes one `datasets_ops_proved` line with the count of each
-    outcome. `--dry-run` runs check 1 alone, writes nothing, and writes the counts on one
-    `datasets_ops_counted` line. A recipe the runner or the grouping refuses is an unproven
-    outcome (`ops_proof.ProofReason`). Exits 1 for a snapshot it cannot read, identity version 2
-    off, or any other failure of the run, with one `datasets_maintenance_failed` line and no
-    report."""
+    outcome. A recipe the runner or the grouping refuses is an unproven outcome
+    (`ops_proof.ProofReason`).
+
+    `--map` also writes the `ops` redirect of each proven `ops_` id the rehearsal maps
+    (`redirectable`) in this run (`ops_proof.write_redirects`), names `held` each proven id
+    the rehearsal leaves unmapped, or `held_mapped` when an earlier run's redirect of it
+    stands, which the run leaves as it is and names with its target in the report
+    (`held_mapped`, by `ops_` id), adds what each write did to the report (`redirects`, by
+    `ops_` id) and the counts to the line, and exits 1 when a write is refused
+    (`ops_proof.REFUSED`). `--dry-run` runs check 1 alone,
+    writes nothing, and writes the counts on one `datasets_ops_counted` line.
+
+    Exits 1 for a snapshot it cannot read, identity version 2 off, or any other failure of the
+    run, with one `datasets_maintenance_failed` line and no report."""
     try:
         data = snapshot.read_bytes()
-        rehearsed, references = ops_references(data)
+        rehearsed, snapshot_references = ops_references(data)
+        references = [reference for reference in snapshot_references if not reference.options]
         settings = MaintenanceSettings()
         if not dry_run and mint_version() != 2:
             raise ValueError("identity version 2 is off, so no proven dataset can be stored")
@@ -110,30 +184,31 @@ def prove_ops_command(*, snapshot: Path, dry_run: bool) -> int:
         emit("datasets_maintenance_failed", severity="ERROR", task="prove-ops", error=str(exc))
         return 1
     store = LiveDatasetStore(connections=shared_pool())
+    redirects: dict[str, Redirect] = {}
+    held_mapped: dict[str, str] = {}
     try:
         if dry_run:
             emit("datasets_ops_counted", severity="INFO", **count_ops(store, references))
             return 0
-        artifacts = LiveArtifactStore(
-            buckets={
-                Tier.working: settings.artifact_bucket_working,
-                Tier.pinned: settings.artifact_bucket_pinned,
-            },
-            inventory=LiveArtifactInventory(store=store),
-        )
-        with bound_served_release(get_release_service()):
-            release = current_release().release_id
-            prover = OpsProver(
-                store=store,
-                source=StoredVersions(
-                    store=store,
-                    reads={tier: artifacts.named_objects(tier) for tier in Tier},
-                    groupby_index=get_index(),
-                ),
-                release=release,
-                rules=enabled_rules(),
-            )
-            outcomes = prove_ops(prover, references)
+        with _live_prover(store, settings) as prover:
+            proved = prover.prove(reference.spec_id for reference in references)
+            release = prover.release
+            outcomes = by_reference(references, proved)
+            if map_redirects:
+                mapped = redirectable(snapshot_references, outcomes)
+                redirects = write_redirects(
+                    store, [outcome for outcome in proved if outcome.ops_id in mapped]
+                )
+                held = [
+                    outcome.ops_id
+                    for outcome in proved
+                    if outcome.dataset_id is not None and outcome.ops_id not in mapped
+                ]
+                held_mapped = held_redirects(store, held)
+                for ops_id in held:
+                    redirects[ops_id] = (
+                        Redirect.HELD_MAPPED if ops_id in held_mapped else Redirect.HELD
+                    )
     except Exception as exc:
         logger.exception("proving the ops_ references failed")
         emit(
@@ -145,25 +220,35 @@ def prove_ops_command(*, snapshot: Path, dry_run: bool) -> int:
         return 1
     finally:
         close_shared_pool()
-    sys.stdout.write(
-        json.dumps(
-            {
-                "release": rehearsed,
-                "graph_release": release,
-                "proof_checks": PROOF_CHECKS,
-                "snapshot_sha256": hashlib.sha256(data).hexdigest(),
-                "references": outcomes,
-            },
-            sort_keys=True,
-        )
-        + "\n"
-    )
+    report: dict[str, object] = {
+        "release": rehearsed,
+        "graph_release": release,
+        "proof_checks": PROOF_CHECKS,
+        "snapshot_sha256": hashlib.sha256(data).hexdigest(),
+        "references": outcomes,
+    }
+    if map_redirects:
+        report["redirects"] = {ops_id: str(written) for ops_id, written in redirects.items()}
+        report["held_mapped"] = held_mapped
+    sys.stdout.write(json.dumps(report, sort_keys=True) + "\n")
     counts: dict[str, int] = {}
     for outcome in outcomes.values():
         key = outcome["status"] if outcome["status"] == "publishable" else outcome["reason"]
         counts[key] = counts.get(key, 0) + 1
-    emit("datasets_ops_proved", severity="INFO", references=len(outcomes), outcomes=counts)
-    return 0
+    unwritten = [written for written in redirects.values() if written in REFUSED]
+    fields: dict[str, object] = {"references": len(outcomes), "outcomes": counts}
+    if map_redirects:
+        fields["redirects"] = dict(sorted(Counter(map(str, redirects.values())).items()))
+    emit("datasets_ops_proved", severity="ERROR" if unwritten else "INFO", **fields)
+    return 1 if unwritten else 0
 
 
-__all__ = ["count_ops", "ops_references", "prove_ops", "prove_ops_command"]
+__all__ = [
+    "by_reference",
+    "count_ops",
+    "held_redirects",
+    "ops_references",
+    "prove_ops",
+    "prove_ops_command",
+    "redirectable",
+]

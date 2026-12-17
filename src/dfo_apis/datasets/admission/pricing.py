@@ -266,6 +266,13 @@ def stored_render_charge(
     return charge
 
 
+def grouped_read_bytes(rows: int, *, groups: int | None) -> int:
+    """The bytes a summed read of a stored canonical frame of `rows` rows needs: a render
+    that folds every row (`config.stored_render_bytes`) and keeps `groups` groups, one a row
+    when `groups` is `None`."""
+    return stored_render_bytes(rows, folds=True, fold_max_rows=rows, groups=groups)
+
+
 def render(
     location: StoredArtifactLocation,
     *,

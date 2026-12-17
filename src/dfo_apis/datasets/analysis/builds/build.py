@@ -89,6 +89,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     ResolvedRoot,
     SpecRoot,
 )
+from dfo_apis.datasets.frames.groupby import recorded_fold_groups
 from dfo_apis.datasets.render.reshape import RenderReads, entity_roles, reshape_frame
 from dfo_apis.datasets.serving.builds.build import (
     BuildServices,
@@ -128,7 +129,13 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions, write_grants
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, Version, VersionSource
+from dfo_apis.stores.database.v2_versions import (
+    FileFormat,
+    Lineage,
+    RecordedFile,
+    Version,
+    VersionSource,
+)
 from dfo_apis.stores.specs.derived import column_name
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
@@ -143,6 +150,7 @@ from dfo_data_tools.materialise.output.formats import (
     frame_entity_columns,
     read_canonical_frame,
 )
+from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
 from dfo_data_tools.materialise.vocabulary.continued_series import (
     ContinuedSeries,
@@ -316,9 +324,50 @@ class StoredVersions:
         """`root` with the rows of its version (`rows`), which price its read and the tree's
         work over it (`computing.run_price`). The resolved root carries none, so the row cap
         `computing.locate_roots` applies to recorded rows stays off, as for any root whose
-        reader records none, and `computing.read_roots` caps the rows read."""
+        reader records none, and `computing.read_roots` caps the rows read.
+
+        A root with a `groupby` is read summed (`read`, `grouped_frame`), which folds every
+        row before the first engine step, so its read is priced as a stored frame's render
+        that folds them all (`pricing.grouped_read_bytes`), keeping the groups its version's
+        records bound (`fold_groups`), one a row where they bound none."""
         version = self.version(str(root.source))
-        return replace(LocatedRoot.of(root), rows=self.rows(version))
+        rows = self.rows(version)
+        located = replace(LocatedRoot.of(root), rows=rows)
+        groupby = root.rendering.get("groupby")
+        if groupby is None:
+            return located
+        groups = self.fold_groups(version, groupby, rows=rows)
+        return replace(
+            located,
+            read_bytes=pricing.grouped_read_bytes(rows, groups=groups),
+        )
+
+    def fold_groups(self, version: Version, groupby: Mapping[str, Any], *, rows: int) -> int | None:
+        """The most groups `groupby` keeps of `version`'s frame of `rows` rows, from the stored
+        output profile and the trace its manifest records (`groupby.recorded_fold_groups`), as
+        v1's stored read bounds them. Only a base version's manifest describes the frame read:
+        a derived version names the versions it read (`Version.inputs`, `{}` on every base
+        version) and stores no manifest, and every manifest written is a base build's or a v1
+        base version's kept as it was (`pin_migration.record_basis` refuses a rendering). `None`
+        for a derived version, without the code index, and for a version recording no profile
+        or no traced statistical variables."""
+        manifest = version.manifest
+        if self.groupby_index is None or version.inputs or manifest is None:
+            return None
+        profile, trace = manifest.get("output_profile"), manifest.get("trace")
+        if not isinstance(profile, Mapping) or not isinstance(trace, Mapping):
+            return None
+        resolved = trace.get("resolved_stat_vars")
+        if not isinstance(resolved, list):
+            return None
+        return recorded_fold_groups(
+            by=groupby["by"],
+            levels=groupby.get("levels"),
+            rows=rows,
+            profile=OutputProfile.from_json(profile),
+            resolved_stat_var_refs=[entry["ref"] for entry in resolved],
+            index=self.groupby_index,
+        )
 
     def stored_frame(self, version: Version) -> Frame:
         """The canonical frame `version` stored (`read_version_frame`)."""
@@ -494,7 +543,7 @@ def build_derived(
             )
             sources = _input_sources(tx, inputs.values())
             continuing = input_continuations(
-                inputs.values(), read=lambda ids: v2_versions.get_versions(tx, ids)
+                inputs.values(), read=lambda ids: v2_versions.get_lineages(tx, ids)
             )
         if isinstance(grant, v2_versions.Withdrawal):
             return _Withdrawn(version_id=version_id, sources=sources)
@@ -701,13 +750,14 @@ def _input_sources(tx: Transaction, version_ids: Iterator[str] | Any) -> tuple[V
 
 
 def input_continuations(
-    version_ids: Iterable[str], *, read: Callable[[Sequence[str]], Mapping[str, Version]]
+    version_ids: Iterable[str], *, read: Callable[[Sequence[str]], Mapping[str, Lineage]]
 ) -> tuple[ContinuedSeries, ...]:
     """The continuations the base versions under `version_ids` recorded, each once, in input
     order: a version with a manifest by its trace (`continued_series_of_trace`), a derived one by
-    the versions it read. `read` gives the rows of a list of versions, and is called once per
-    depth with every version first met there, so a tree of derived inputs costs one read per
-    level. A version with no row adds none."""
+    the versions it read. `read` gives the lineages of a list of versions
+    (`v2_versions.get_lineages`), and is called once per depth with every version first met
+    there, so a tree of derived inputs costs one read per level and holds only lineages. A
+    version with no row adds none."""
     found: dict[ContinuedSeries, None] = {}
     level, seen = list(dict.fromkeys(version_ids)), set[str]()
     while level:
@@ -715,14 +765,13 @@ def input_continuations(
         rows = read(level)
         below: list[str] = []
         for version_id in level:
-            if (version := rows.get(version_id)) is None:
+            if (lineage := rows.get(version_id)) is None:
                 continue
-            if version.manifest is not None:
-                trace = version.manifest.get("trace")
-                if isinstance(trace, Mapping):
-                    found.update(dict.fromkeys(continued_series_of_trace(trace)))
+            if lineage.has_manifest:
+                if isinstance(lineage.trace, Mapping):
+                    found.update(dict.fromkeys(continued_series_of_trace(lineage.trace)))
             else:
-                below.extend(version.inputs[name] for name in sorted(version.inputs))
+                below.extend(lineage.inputs[name] for name in sorted(lineage.inputs))
         level = [version_id for version_id in dict.fromkeys(below) if version_id not in seen]
     return tuple(found)
 
