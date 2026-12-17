@@ -501,6 +501,7 @@ def test_only_the_parser_path_reads_its_parts_against_the_query(monkeypatch) -> 
             for field, entries in (
                 ("breakdowns", [f"by axis {i}" for i in range(9)]),
                 ("sources", [{"name": f"source {i}"} for i in range(9)]),
+                ("purpose", [f"{110 + i}" for i in range(9)]),
             )
         ),
         (
@@ -508,7 +509,7 @@ def test_only_the_parser_path_reads_its_parts_against_the_query(monkeypatch) -> 
             "query_qualifier_dropped",
         ),
     ],
-    ids=["parts", "qualifiers", "breakdowns", "sources", "entities"],
+    ids=["parts", "qualifiers", "breakdowns", "sources", "purpose", "entities"],
 )
 def test_a_reading_past_the_caps_degrades_with_a_warning(monkeypatch, caplog, parts, code) -> None:
     """The parsed door answers the first parts and qualifiers a request admits and warns

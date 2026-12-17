@@ -166,35 +166,32 @@ def test_wording_that_names_a_groups_members_binds_them_without_the_flag(doors: 
 
 
 def test_raw_text_that_asks_for_africas_members_binds_them(doors: Doors) -> None:
-    """ "how much do African countries spend on their own health care?" The reader
-    states `members` on Africa, so the Spec binds Africa's members though the node holds
-    the series, and the part's restatement states the reading. The same reading
-    without the flag binds the node, and its restatement carries no `members`. Two mentions
-    of Africa fold to one reading, and the one that asks for the members decides it, under
-    the same spelling or another."""
+    """ "how much do African countries spend on their own health care?" The reader's part
+    lists the place axis among its `members`, so the Spec binds Africa's members though the
+    node holds the series, and the part's restatement states the reading. The same reading
+    listing no axis binds the node, and its restatement carries no `members`. Two mentions
+    of Africa fold to one reading of its members, under the same spelling or another."""
     query = "how much do African countries spend on their own health care?"
-    as_members = entity("Africa", members=True)
-    as_one_place = entity("Africa")
-    respelled = entity("africa", members=True)
+    africa = entity("Africa")
+    respelled = entity("africa")
 
-    asked = doors.raw_text(query, WHO, as_members)
+    asked = doors.raw_text(query, WHO, africa, members=["place"])
     spec = the_spec(asked)
 
     assert bound(spec) == {_SUBJECT: members_reading(AFRICA)} == {_SUBJECT: _AFRICAS_MEMBERS}
     check_first_answer(doors, WHO, spec)
     assert _restated_entities(asked) == [{"text": "Africa", "members": True}]
 
-    unasked = doors.raw_text(query, WHO, as_one_place)
+    unasked = doors.raw_text(query, WHO, africa)
     assert bound(the_spec(unasked)) == {_SUBJECT: [AFRICA]}
     assert _restated_entities(unasked) == [{"text": "Africa"}]
 
-    for mentions in ((as_one_place, as_members), (as_members, as_one_place)):
-        folded = doors.raw_text(query, WHO, *mentions)
-        assert bound(the_spec(folded)) == {_SUBJECT: _AFRICAS_MEMBERS}
-        assert _restated_entities(folded) == [{"text": "Africa", "members": True}]
+    folded = doors.raw_text(query, WHO, africa, africa, members=["place"])
+    assert bound(the_spec(folded)) == {_SUBJECT: _AFRICAS_MEMBERS}
+    assert _restated_entities(folded) == [{"text": "Africa", "members": True}]
 
-    for mentions in ((as_one_place, respelled), (respelled, as_one_place)):
-        merged = the_spec(doors.raw_text(query, WHO, *mentions))
+    for mentions in ((africa, respelled), (respelled, africa)):
+        merged = the_spec(doors.raw_text(query, WHO, *mentions, members=["place"]))
         assert bound(merged) == {_SUBJECT: _AFRICAS_MEMBERS}
         assert merged.spec_id == spec.spec_id
 
@@ -203,16 +200,16 @@ def test_raw_text_asking_for_a_regions_members_on_one_end_reads_it_whole_on_the_
     doors: Doors,
 ) -> None:
     """ "aid from Sub-Saharan African countries to Sub-Saharan Africa" names one place on
-    both ends, and the reader states `members` on the provider's mention alone. The Spec
+    both ends, and the reader's part lists the origin axis alone among its `members`. The Spec
     binds the region's members as the providers and its node as the recipient, the
     restatement asks for the members on the provider's end alone, and posted back it
     answers with the same Spec."""
     query = "aid from Sub-Saharan African countries to Sub-Saharan Africa"
     name = LABEL[SUB_SAHARAN]
-    providers = entity(name, "origin", members=True)
+    providers = entity(name, "origin")
     recipient = entity(name, "destination")
 
-    response = doors.raw_text(query, AID, providers, recipient)
+    response = doors.raw_text(query, AID, providers, recipient, members=["origin"])
 
     spec = the_spec(response)
     assert bound(spec) == {"origin": sorted(EXPANSION[SUB_SAHARAN]), "destination": [SUB_SAHARAN]}

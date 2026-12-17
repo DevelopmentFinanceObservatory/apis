@@ -3098,11 +3098,17 @@ def _raw(
     dropped: tuple[str, ...] = (),
     breakdowns: tuple[str, ...] = (),
     entities: tuple[dict, ...] = (),
+    members: tuple[str, ...] = (),
 ) -> DefinitePart:
     """The one part the raw-text door answers `query` with, the reading posting the
-    variable with the `dropped` qualifiers and `breakdowns`, and Ethiopia as recipient and
-    `entities`."""
-    part = {"measure": VARIABLE, "qualifiers": list(dropped), "breakdowns": list(breakdowns)}
+    variable with the `dropped` qualifiers, `breakdowns` and `members` axes, and Ethiopia as
+    recipient and `entities`."""
+    part = {
+        "measure": VARIABLE,
+        "qualifiers": list(dropped),
+        "breakdowns": list(breakdowns),
+        "members": list(members),
+    }
     return _part(
         offline_resolve(
             ResolveRequest(input=RawTextInput(query=query)),
@@ -3138,7 +3144,7 @@ def _raw(
         ),
         pytest.param(
             "official development assistance to Ethiopia from every donor",
-            {"entities": (entity("every donor", "origin", members=True),)},
+            {"entities": (entity("every donor", "origin"),), "members": ("origin",)},
             id="every-donor-read-as-a-place",
         ),
     ],
@@ -4573,20 +4579,21 @@ def test_developing_countries_listed_under_total_oda_list_off_dac2a(
 def test_developing_countries_on_the_raw_door_name_one_population_read_whole_or_listed(
     monkeypatch: pytest.MonkeyPatch, text: str
 ):
-    """The reading marks "developing countries" with `members` true or false. Either way the
-    text states the developing countries' total as its ref; read whole DAC2a binds that total
-    as the recipient, and read as its members the recipient side opens on the listing
-    gate's shape."""
+    """The reading's part lists the destination axis among its `members` or lists none.
+    Either way the text states the developing countries' total as its ref; read whole DAC2a
+    binds that total as the recipient, and read as its members the recipient side opens on
+    the listing gate's shape."""
     _developing_coverage(monkeypatch)
     france = entity("France", "origin")
+    recipient = entity(text, "destination")
 
     def answer(members: bool) -> DefinitePart:
-        listed = entity(text, "destination", members=members)
+        part = {"measure": VARIABLE, "members": ["destination"] if members else []}
         return _part(
             offline_resolve(
                 ResolveRequest(input=RawTextInput(query=f"{VARIABLE} from France to {text}")),
                 graph=whole_total_graph(variable=VARIABLE),
-                llm=ScriptedLLM(VARIABLE, entities=(france, listed)),
+                llm=ScriptedLLM(parts=[part], entities=(france, recipient)),
                 sdmx=FakeSdmxClient(observations={}, availability={}),
             )
         )

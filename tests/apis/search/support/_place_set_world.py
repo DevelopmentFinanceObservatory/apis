@@ -744,13 +744,17 @@ class Doors:
         stat_var: str,
         *entities: Mapping[str, Any],
         qualifiers: Sequence[str] = (),
+        members: Sequence[str] = (),
     ) -> ResolveResponse:
         """The raw-text door's answer to `query`, read as `stat_var`'s measure with
-        `qualifiers` at `entities` (`TargetEntity` fields), with its observations."""
-        reading = target(
-            measures=[{"measure": VARIABLE_TEXT[stat_var], "qualifiers": list(qualifiers)}],
-            entities=entities,
-        )
+        `qualifiers` at `entities` (`TargetEntity` fields), asking member by member on the
+        `members` axes (`TargetPart.members`), with its observations."""
+        part = {
+            "measure": VARIABLE_TEXT[stat_var],
+            "qualifiers": list(qualifiers),
+            "members": list(members),
+        }
+        reading = target(measures=[part], entities=entities)
         return self._resolve(
             "first_answer",
             ResolveRequest(
