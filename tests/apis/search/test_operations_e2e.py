@@ -112,6 +112,10 @@ class ScriptedLLM:
         return elected_reply(0, bindings=bindings, also_plausible=[]), None
 
 
+# The query a reader read the parts of `interpret_parts` from (`parser_query`).
+_READER_QUERY = "standard grants in Kenya in 2050"
+
+
 def extraction(**fields) -> Extraction:
     return Extraction(
         kind="resolution",
@@ -818,7 +822,9 @@ def test_a_reposted_reader_forecast_keeps_its_target_year(door):
         entities=[ParsedEntity(text="Kenya")],
         dates=[ParsedDate(kind="point", start=2050)],
     )
-    reading = interpret_parts([posted], pointer_prefixes=["/input/parts/0"], forecasts=True)
+    reading = interpret_parts(
+        [posted], pointer_prefixes=["/input/parts/0"], parser_query=_READER_QUERY
+    )
     forecast = Operation(verb="forecast", phrase="2050", target_year=2050)
     (restatement,) = reading.restatements
     assert restatement is not None

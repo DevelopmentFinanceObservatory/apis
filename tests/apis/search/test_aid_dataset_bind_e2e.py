@@ -67,6 +67,7 @@ from dfo_apis.search.reading.model_reads.extracted import (
 )
 from dfo_apis.search.runtime import degraded_reads as degraded_reads_module
 from dfo_apis.search.runtime.clients.llm_clients import AnyAgreement, FixedAgreement
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, note_unsettled_scope
 from dfo_apis.search.runtime.errors import (
     DefaultScopeIndexSourcedError,
@@ -2231,20 +2232,42 @@ _OECD_OUT_CRS_IN = (
 )
 
 
+# The parser contract's reading of `_NOT_OECD_BUT_CRS`: the OECD left out, the CRS named.
+_OECD_OUT_CRS_IN_TARGET = {
+    "kind": "resolution",
+    "parts": [{"measure": "aid", "sources": [{"name": "OECD", "exclude": True}, {"name": "CRS"}]}],
+    "entities": [{"text": "Kenya", "role": "destination"}],
+}
+
+
+class _FallbackScriptedLLM(ScriptedLLM):
+    """`ScriptedLLM`, with the Gemini fallback's contract read answered by `target`."""
+
+    def __init__(self, *variables: str, target: dict) -> None:
+        super().__init__(*variables)
+        self._target = target
+
+    async def generate_structured(self, *, prompt, system, schema):
+        if schema is Target:
+            self.calls[schema.__name__] += 1
+            return Target.model_validate(self._target), None
+        return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+
+
+@pytest.mark.parametrize("reader", ["parser", "fallback"])
 def test_a_reader_posted_source_that_leaves_a_part_no_source_refuses_that_part_alone(
-    monkeypatch: pytest.MonkeyPatch, source_catalogue: None
+    monkeypatch: pytest.MonkeyPatch, source_catalogue: None, reader: str
 ):
-    """The parser reads "not from the OECD but from the CRS" as the OECD excluded and the
-    CRS included. A reader's sources are soft, as the raw-text door's scan is, so the part
-    answers `qualifier_not_bound` naming the CRS and runs no bind, and the request stands."""
-    reply = {
-        "kind": "parsed",
-        "raw_query": _NOT_OECD_BUT_CRS,
-        "user_message": _NOT_OECD_BUT_CRS,
-        "parts": [_posted_sources(*_OECD_OUT_CRS_IN).model_dump(exclude_none=True)],
-    }
-    _serve(monkeypatch, _ok(reply))
-    llm = ScriptedLLM("aid")
+    """The parser service, or its Gemini fallback, reads "not from the OECD but from the
+    CRS" as the OECD excluded and the CRS included. A reader's sources are soft, as the
+    raw-text door's scan is, so the part answers `qualifier_not_bound` naming the CRS and
+    runs no bind, and the request stands."""
+    if reader == "parser":
+        _serve(monkeypatch, _ok(_OECD_OUT_CRS_IN_TARGET))
+        llm = ScriptedLLM("aid")
+    else:
+        _serve(monkeypatch, url="")
+        llm = _FallbackScriptedLLM("aid", target=_OECD_OUT_CRS_IN_TARGET)
 
     response = resolve_scripted(_NOT_OECD_BUT_CRS, llm, graph=aid_graph("aid"))
 

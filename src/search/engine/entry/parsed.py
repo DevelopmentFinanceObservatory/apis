@@ -193,8 +193,8 @@ def _time_for_part(
     part: ParsedPart, *, forecasts: bool
 ) -> tuple[list[ExtractedDate], tuple[Operation, ...], Warning | None]:
     """Read one part's posted dates (`parsed_fields.extracted_dates`), else parse its time
-    text, warning when both are absent. Under `forecasts`, a part read on the parser
-    contract, also the forecast a future year among them asks for
+    text, warning when both are absent. Under `forecasts`, a part a reader read on the
+    parser contract, also the forecast a future year among them asks for
     (`parsed_fields.forecast_reading`), whose target years leave the dates; a client's posted time is the window it fetches.
 
     Unparsed text gets its parser warning. `current_year()` keeps date parsing
@@ -246,8 +246,8 @@ def _entity_roles_for_part(
     the entity's text as its verbatim span and whether the row requests its members
     (`DoorRole.members`), for one part.
 
-    A client's role text states its direction. A part the parser service read from
-    `parser_query` states it only where the query has a direction word beside the entity's
+    A client's role text states its direction. A part a reader read from `parser_query`
+    states it only where the query has a direction word beside the entity's
     words (`role_text.states_direction`); otherwise the direction is inferred, as the
     raw-text door reads a role whose cue states none (`DoorRole.stated`). Its roles carry
     the word before each occurrence of the entity's words in `parser_query`
@@ -523,7 +523,6 @@ def interpret_parts(
     exclusions: ParsedExclusions | None = None,
     parser_query: str | None = None,
     unclaimed: Sequence[str] = (),
-    forecasts: bool = False,
     scope_intakes: Sequence[ScopeIntake] | None = None,
 ) -> PartsInterpretation:
     """Interpret posted parts for the parsed door and for `dataset_resubmit`'s parsed
@@ -551,16 +550,16 @@ def interpret_parts(
     names, and a negated qualifier a label of the query holds with the measure joins the
     measure's words. A request with no query reads none of them: a negated qualifier and an
     excluded entity each warn `query_qualifier_dropped`, and neither reaches the bind.
-    `parser_query` is the query the parser service read the parts from, `None` for a
-    client's post: its parts state a role only where the query words one
+    `parser_query` is the query a reader on the parser contract read the parts from, the
+    parser service or its Gemini fallback (`EntryParams.read_by`), `None` for a client's
+    post, a dataset resubmit or a replay: its parts state a role only where the query words one
     (`_entity_roles_for_part`), and each part takes, among its dropped phrases, the words
     of each source the query, with each admitted stretch blanked, writes that no part reads
     (`_unread_sources`), which its answer warns for as not applied. `unclaimed` are the
     stretches of `parser_query` no field claims, from which a posted currency the query
     writes as the measure's qualifier joins its part's qualifiers
-    (`parsed_fields.with_currency_qualifier`).
-    `forecasts` reads a wholly future year as a forecast, as the raw-text door does
-    (`_time_for_part`); only parts read on the parser contract set it. `scope_intakes`, each
+    (`parsed_fields.with_currency_qualifier`). A reader's wholly future year reads as a
+    forecast, as the raw-text door reads it (`_time_for_part`). `scope_intakes`, each
     part's stated scope, takes the phrases stating a provider scope out of the words judged
     as narrowing its measure (`PartsInterpretation.measure_qualifiers`).
     """
@@ -649,7 +648,7 @@ def interpret_parts(
         if parser_query is not None
         else ()
     )
-    times = [_time_for_part(p, forecasts=forecasts) for p in parts]
+    times = [_time_for_part(p, forecasts=parser_query is not None) for p in parts]
     role_queries_and_warnings = [_role_query_for_part(p) for p in parts]
     warnings = _per_part_warnings(parts, times, role_queries_and_warnings)
     for i, part_warnings in enumerate(exclusion_warnings):
@@ -971,15 +970,13 @@ async def confirm_and_interpret(
     exclusions: ParsedExclusions | None = None,
     parser_query: str | None = None,
     unclaimed: Sequence[str] = (),
-    forecasts: bool = False,
     scope_intakes: Sequence[ScopeIntake] | None = None,
 ) -> ConfirmedParts:
     """`parts` with their pins confirmed and their inputs interpreted, each step timed, a
     refusal pointing into its part's entry of `pointer_prefixes`. `query` is the request's
     text, `exclusions` what it leaves out, read from `parts` when None, `parser_query`
-    the query the parser service read, `unclaimed` the stretches of it no field claims,
-    `forecasts` whether a future year reads as a forecast, and `scope_intakes` each part's
-    stated scope (`interpret_parts`)."""
+    the query a reader read, `unclaimed` the stretches of it no field claims, and
+    `scope_intakes` each part's stated scope (`interpret_parts`)."""
     pins_t0 = now_ms()
     pins = await confirm_part_pins(
         parts, graph=graph, resolver=resolver, pointer_prefixes=pointer_prefixes
@@ -992,7 +989,6 @@ async def confirm_and_interpret(
         exclusions=exclusions,
         parser_query=parser_query,
         unclaimed=unclaimed,
-        forecasts=forecasts,
         scope_intakes=scope_intakes,
     )
     timing = {"confirm_pins": interpret_t0 - pins_t0, "interpret_parts": now_ms() - interpret_t0}
@@ -1174,9 +1170,10 @@ async def handle(
     """Answer a parsed request (`_answer`), its response carrying the Studio route its
     `analysis` reads as (`studio_route`), whatever a layer-2 entry stored.
 
-    A raw_text query the parser service read passes its text as `read_query` and
-    `door="raw_text"`, so the fan-out reads the query and labels the fields as the raw_text
-    door does. A request a client posts to the parsed door leaves both at their defaults."""
+    A raw_text query a reader read on the parser contract passes its text as `read_query`
+    with `door="raw_text"`, so the fan-out reads the query and labels the fields as the
+    raw_text door does. A request a client posts to the parsed door leaves both at their
+    defaults."""
     route = studio_route(inp)
     async with aclosing(
         _answer(
@@ -1339,7 +1336,6 @@ async def _answer(
         exclusions=exclusions,
         parser_query=parser_query,
         unclaimed=unclaimed,
-        forecasts=params.read_by is not None,
         scope_intakes=scope_intakes,
     )
     pins, interpretation = confirmed.pins, confirmed.interpretation

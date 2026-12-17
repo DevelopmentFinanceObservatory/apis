@@ -35,6 +35,10 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
+# The query a reader read the parts of `interpret_parts` from (`parser_query`).
+_READER_QUERY = "aid in the years posted"
+
+
 def _body(query: str, part: dict) -> dict:
     return {"kind": "parsed", "raw_query": query, "user_message": query, "parts": [part]}
 
@@ -314,7 +318,9 @@ def test_only_a_wholly_future_date_asks_for_a_forecast(part, window, operations)
     """A date reaching back to the current year keeps the window, and a posted forecast is
     taken as given with its dates."""
     posted = ParsedPart.model_validate({"variable_text": "aid", **part})
-    reading = interpret_parts([posted], pointer_prefixes=["/input/parts/0"], forecasts=True)
+    reading = interpret_parts(
+        [posted], pointer_prefixes=["/input/parts/0"], parser_query=_READER_QUERY
+    )
     request = reading.date_requests[0]
     got = None if request is None or request.window is None else request.window
     assert (None if got is None else (got.start_year, got.end_year)) == window
