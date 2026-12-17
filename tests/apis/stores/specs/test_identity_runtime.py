@@ -14,6 +14,7 @@ import pytest
 from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.stores.specs import runtime
+from dfo_apis.stores.specs.v2 import select_family
 
 CONTRACT = Path(__file__).resolve().parents[4] / "contract" / "identity-v2"
 
@@ -71,6 +72,13 @@ def test_packaged_taxonomy_names_its_release_and_covers_served_five_tuples():
         "stat_type": "measuredValue",
     }
     assert rules.working.families_for(shape)
+    # Every UN family lists the provenances publishing it, so a definition pinned to one
+    # selects it.
+    un = [f for f in rules.baseline.families if f.five_tuple.startswith("undata/")]
+    assert un and all(f.datasets for f in un)
+    pinned = {"shape": shape, "facets": {"provenance": {"state": "value", "ref": "undata/p/SDG"}}}
+    selected = select_family(pinned, rules.baseline.families_for(shape))
+    assert selected.id == "@undata/sdg/SERIES-SP_DYN_ADKL|value|measuredValue||"
     # Base and UN variables form one family per five-tuple, whatever their provenances.
     people = {**shape, "population_type": "Person", "measured_property": "count"}
     (family,) = rules.working.families_for(people)
