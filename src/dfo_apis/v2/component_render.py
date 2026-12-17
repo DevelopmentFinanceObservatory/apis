@@ -17,7 +17,7 @@ from dfo_apis.presentation.store.v2_component_reads import ComponentRevision, Re
 from dfo_apis.stores.artifacts.named import ObjectMissing
 from dfo_apis.stores.database.pinned_map import pinned_version_under
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.stores.database.v2_versions import Version
+from dfo_apis.stores.database.v2_versions import Version, get_version
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import (
@@ -205,9 +205,25 @@ def attach_drawing(
     if frame is not None:
         with runtime.store.transaction() as tx:
             mapping = pinned_version_under(tx, frame.spec_id, frame.content_version)
-            if mapping is not None:
+            recorded = get_version(tx, frame.content_version)
+            equivalent = mapping.new_version if mapping is not None else frame.content_version
+            drawn = component.drawn_on
+            live = saved is None and source.get("version") is None
+            if (
+                live
+                and drawn is not None
+                and drawn != equivalent
+                and isinstance(source.get("dataset"), str)
+            ):
+                version = available_version(tx, dataset_id=source["dataset"], version_id=drawn)
+                frame = FrameRef(spec_id=version.dataset_id, content_version=version.version_id)
+            elif mapping is not None:
                 version = available_version(
                     tx, dataset_id=mapping.dataset_id, version_id=mapping.new_version
+                )
+            elif recorded is not None and recorded.dataset_id == frame.spec_id:
+                version = available_version(
+                    tx, dataset_id=recorded.dataset_id, version_id=recorded.version_id
                 )
         if component.kind in _ROWS_KINDS:
             legacy = legacy_frames()

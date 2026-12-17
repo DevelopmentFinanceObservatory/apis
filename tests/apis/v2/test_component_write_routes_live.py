@@ -250,3 +250,161 @@ def test_a_citation_requires_a_fixed_public_source_and_an_eligible_owner(
     edited = _patch(client, path, {"title": "Retitle"}, owner, etag=cited.headers["etag"])
     assert edited.status_code == 200 and edited.json()["cite"] is True
     assert _sql("SELECT count FROM datasets.daily_count WHERE class = 'cite'") == [(1,)]
+
+
+def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
+    store, presentation, tmp_path
+):
+    from dfo_apis.presentation.components.mapping import map_components, mapped_component_id
+    from dfo_apis.presentation.store.revisions import LivePresentationStore
+    from dfo_apis.v2.component_render import LegacyFrames
+    from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
+    from dfo_data_tools.assembler.core.ports import FrameRef
+    from dfo_data_tools.assembler.pipeline.write import write_component
+    from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
+    from dfo_data_tools.platform.runtime.config import PublicSiteSettings
+    from tests.apis.datasets import test_component_retention_live as dataset_fixtures
+    from tests.data_tools.assembler.pipeline import test_export_component as exports
+
+    fixture_copies = dataset_fixtures.copies.__wrapped__(store, tmp_path)
+    reads: list[FrameRef] = []
+
+    class RecordingFrames(FakeFrameStore):
+        def load(self, *, frame_ref: FrameRef):
+            reads.append(frame_ref)
+            return super().load(frame_ref=frame_ref)
+
+    frames = RecordingFrames()
+    revisions = LivePresentationStore(store=presentation)
+    registry = BakedReleaseRegistry()
+    first_ref = FrameRef(dataset_fixtures._DATASET, dataset_fixtures._DERIVED)
+    second_ref = FrameRef(dataset_fixtures._DATASET, dataset_fixtures._OTHER)
+    first = exports._create(
+        member="bar_chart",
+        frame_store=frames,
+        revision_store=revisions,
+        release_registry=registry,
+        frame_ref=first_ref,
+    )
+    old_share = "OldPage1"
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share (id, kind, mode, owner) VALUES (%s, 'card', 'snapshot', 'website-user')",
+            (old_share,),
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_revision (share_id, revision) VALUES (%s, 1)",
+            (old_share,),
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_slot (share_id, revision, slot, component_id, "
+            "component_revision, frame_spec_id, frame_content_version) VALUES (%s, 1, 1, %s, 1, %s, %s)",
+            (old_share, first.component_id, first_ref.spec_id, first_ref.content_version),
+        )
+    assert (
+        map_components(presentation=presentation, datasets=store, copies=fixture_copies).deferred
+        == 0
+    )
+    assert mapped_component_id(presentation, first.component_id) is not None
+    old_page = mapped_component_id(presentation, old_share)
+    assert old_page is not None
+
+    rig = _rig(store, tmp_path)
+    legacy = LegacyFrames(frames, presentation, PublicSiteSettings.from_env())
+    client = TestClient(
+        build_v2_app(
+            [RouteGroup.COMPONENTS],
+            datasets=rig.runtime,
+            component_store=presentation,
+            legacy_frames=legacy,
+        )
+    )
+    initial = client.get(f"{_PATH}/{old_page}?expand=items")
+    assert initial.status_code == 200 and initial.json()["items"][0]["revision"] == 1, initial.text
+    first_rows = initial.json()["items"][0]["payload"]["rows"]
+    assert (
+        first_rows
+        and initial.json()["items"][0]["drawn_on"]["version"] == first_ref.content_version
+    )
+
+    frames.put(resolved_frame=exports._frame(second_ref))
+    second_intent = {
+        **exports._INTENTS["bar_chart"],
+        "frame_ref": exports._frame_ref_body(second_ref),
+    }
+    second_intent.pop("type")
+    second_intent.pop("frame_ref")
+    second_intent["select"] = {**second_intent["select"], "recipient": ["country/KEN"]}
+    revised = write_component(
+        intent=second_intent,
+        component_id=first.component_id,
+        write_token=first.write_token,
+        frame_store=frames,
+        revision_store=revisions,
+        release_registry=registry,
+    )
+    assert revised.revision == 2
+    assert client.get(f"{_PATH}/{first.component_id}", follow_redirects=False).status_code == 404
+    new_share = "NewPage2"
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share (id, kind, mode, owner) VALUES (%s, 'card', 'snapshot', 'website-user')",
+            (new_share,),
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_revision (share_id, revision) VALUES (%s, 1)",
+            (new_share,),
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_slot (share_id, revision, slot, component_id, "
+            "component_revision, frame_spec_id, frame_content_version) VALUES (%s, 1, 1, %s, 2, %s, %s)",
+            (new_share, first.component_id, second_ref.spec_id, second_ref.content_version),
+        )
+    assert (
+        map_components(presentation=presentation, datasets=store, copies=fixture_copies).deferred
+        == 0
+    )
+    after = client.get(f"{_PATH}/{old_page}?expand=items")
+    assert after.json()["items"][0]["payload"]["rows"] == first_rows
+    mapped = mapped_component_id(presentation, new_share)
+    assert mapped is not None
+    newest = client.get(f"{_PATH}/{mapped}?expand=items")
+    item = newest.json()["items"][0]
+    assert (item["revision"], item["drawn_on"]["version"]) == (2, second_ref.content_version)
+    assert item["payload"]["rows"] != first_rows
+
+    assert reads[-1] == second_ref
+
+    live_share = "LivePage"
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share (id, kind, mode, owner) VALUES (%s, 'card', 'live', 'website-user')",
+            (live_share,),
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_revision (share_id, revision) VALUES (%s, 1)",
+            (live_share,),
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_slot (share_id, revision, slot, component_id, "
+            "component_revision, frame_spec_id, frame_content_version) VALUES (%s, 1, 1, %s, 2, %s, %s)",
+            (live_share, first.component_id, first_ref.spec_id, first_ref.content_version),
+        )
+    assert (
+        map_components(presentation=presentation, datasets=store, copies=fixture_copies).deferred
+        == 0
+    )
+    live_page = mapped_component_id(presentation, live_share)
+    assert live_page is not None
+    live_before = client.get(f"{_PATH}/{live_page}?expand=items").json()["items"][0]
+    assert reads[-1] == first_ref
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.v2_component SET drawn_on = %s, drawn_since = now(), "
+            "state_seq = state_seq + 1 WHERE id = %s",
+            (second_ref.content_version, live_before["id"]),
+        )
+    live_after = client.get(f"{_PATH}/{live_page}?expand=items")
+    assert live_after.status_code == 200, live_after.text
+    assert live_after.json()["items"][0]["drawn_on"]["version"] == second_ref.content_version
+    assert reads[-1] == second_ref

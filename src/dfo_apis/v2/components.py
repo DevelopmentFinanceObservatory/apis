@@ -265,7 +265,9 @@ def _get(
             item_id=selected.id,
             item_revision=selected.revision,
             frame_spec_id=None,
-            frame_content_version=selected.drawn_version,
+            frame_content_version=(
+                None if "legacy_component_id" in selected.editing_state else selected.drawn_version
+            ),
         )
     if tag := attach_drawing(
         body, selected, runtime=runtime, legacy_frames=legacy_frames, saved=saved
