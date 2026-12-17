@@ -74,13 +74,9 @@ _RULES = (
     ),
     Rule(
         "representation validators",
-        "dfo_data_tools.platform.web.static_response:_strong_etag",
-        3,
-        (
-            "dfo_apis.datasets.doors.headers:head_answer_etag",
-            "dfo_apis.v2.caching:strong_etag",
-            "dfo_apis.presentation.shares.door:_slot_etag",
-        ),
+        "dfo_data_tools.platform.web.static_response:strong_etag",
+        1,
+        ("dfo_apis.presentation.shares.door:_slot_etag",),
     ),
     Rule(
         "caller class",
