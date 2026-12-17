@@ -1143,13 +1143,25 @@ def test_a_quarantine_read_past_the_hard_deadline_ends_the_answer_there(monkeypa
     assert 0 < definitions.read_timeouts[0] <= 500
 
 
-def test_a_base_refused_at_capacity_is_charged_no_daily_count():
+@pytest.mark.parametrize("sse", [False, True])
+def test_a_request_refused_at_capacity_is_charged_nothing(sse):
+    """A capacity refusal takes neither the daily count nor the per-minute token, so a caller
+    retrying at capacity past its per-minute allowance (20) is never `rate_limited`."""
     ledger = Ledger()
-    services = _services(Definitions(), ledger, answers=route.ActiveAnswers(instance_limit=0))
-    with _recorded({}):
-        reply = asyncio.run(call(_app(services), {"base": "spec_" + "a" * 32}))
-    assert (reply.status, reply.json()["code"]) == (503, "capacity_exhausted")
-    assert ledger.daily == {}
+    if sse:
+        full = {"streams": route.OpenStreams(instance_limit=0)}
+    else:
+        full = {"answers": route.ActiveAnswers(instance_limit=0)}
+    services = _services(Definitions(), ledger, **full)
+
+    async def run() -> list[Reply]:
+        app = _app(services)
+        return [await call(app, {"question": "q"}, sse=sse) for _ in range(21)]
+
+    with _recorded({"main": _PANEL["crs-001"]}):
+        replies = asyncio.run(run())
+    assert {(r.status, r.json()["code"]) for r in replies} == {(503, "capacity_exhausted")}
+    assert (ledger.daily, ledger.counted, ledger.reserved) == ({}, [], 0)
     assert services.answers.active == 0
 
 

@@ -45,11 +45,10 @@ included, and until every worker thread the run started has ended, one cut at a 
 included (`executor.holding_threads`). The other is the open answer streams (`OpenStreams`),
 each holding its slot until its socket closes.
 
-Before any work the route admits the request (`admission.Admission.admit`) as its metered
-class: `answer` for a question or parts, `read-heavy` for a base. Admission takes the
-per-minute token before the body is parsed. The route then takes its place in the instance, a
-work permit and, for a stream, a socket slot, so a `503 capacity_exhausted` charges no daily
-count. A base adds one to the caller's daily `read-heavy`
+Before any work the route takes its place in the instance, a work permit and, for a stream, a
+socket slot, so a `503 capacity_exhausted` charges nothing. It then admits the request
+(`admission.Admission.admit`) as its metered class: `answer` for a question or parts,
+`read-heavy` for a base. Admission takes the per-minute token before the body is parsed. A base adds one to the caller's daily `read-heavy`
 count once its body passes the schema, so a malformed body is not counted. It then
 refuses `skip_cache` from a caller without the Datasets publish principal with `403
 forbidden`, and maps the body to the engine's request
@@ -57,8 +56,8 @@ forbidden`, and maps the body to the engine's request
 refuse). The parts an answer asks are counted in the caller's daily `answer` count by the
 answer's first reservation, in the same statement (`RequestSpend`). Parts no reservation
 counted, those of an answer that did not call a model and a question's parts past its first,
-are counted once the run ends, before the first `part` event. Every response has the bucket's
-`X-RateLimit-*` headers.
+are counted once the run ends, before the first `part` event. Every admitted response has the
+bucket's `X-RateLimit-*` headers; a capacity refusal takes no token and has none.
 """
 
 from __future__ import annotations
@@ -843,20 +842,15 @@ def answer_router(
         body: object = Depends(checked_body),
     ) -> Response:
         metered = READ_HEAVY_CLASS if isinstance(body, Mapping) and "base" in body else ANSWER_CLASS
-        try:
-            admitted = await services.admission.admit(request, metered, count_daily=False)
-        except ProblemError as refused:
-            return _problem(refused, _headers({}))
-        caller = admitted.caller
-        headers = _headers(admitted.window.headers())
         streamed = _accepts_sse(request)
-        # Capacity first, so a refusal at capacity charges no daily count.
+        # Capacity first, so a refusal at capacity charges nothing: no per-minute token and
+        # no daily count.
         slot: _Slot | None = None
         if streamed:
             if not services.streams.try_open():
                 return _problem(
                     ProblemError("capacity_exhausted", detail="Too many answers are streaming."),
-                    headers,
+                    _headers({}),
                 )
             slot = _Slot(services.streams)
         permit = services.answers.try_acquire()
@@ -864,8 +858,14 @@ def answer_router(
             if permit is None:
                 return _problem(
                     ProblemError("capacity_exhausted", detail="Too many answers are running."),
-                    headers,
+                    _headers({}),
                 )
+            try:
+                admitted = await services.admission.admit(request, metered, count_daily=False)
+            except ProblemError as refused:
+                return _problem(refused, _headers({}))
+            caller = admitted.caller
+            headers = _headers(admitted.window.headers())
             try:
                 checked = _check_schema(body)
                 await services.admission.count_daily_request(caller, metered)
