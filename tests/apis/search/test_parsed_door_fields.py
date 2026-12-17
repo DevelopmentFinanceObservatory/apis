@@ -134,7 +134,14 @@ def test_a_body_without_the_new_fields_dumps_as_before() -> None:
         "dcid",
         "members",
     }
-    assert not {"dates", "unit", "quantity", "qualifiers", "breakdowns"} & set(dumped["parts"][0])
+    assert not {
+        "dates",
+        "unit",
+        "quantity",
+        "qualifiers",
+        "breakdowns",
+        "purpose_codes",
+    } & set(dumped["parts"][0])
 
 
 _Q = "infant deaths per 1,000 births by sex in Kenya and Uganda except Nigeria"
@@ -164,6 +171,8 @@ _Q = "infant deaths per 1,000 births by sex in Kenya and Uganda except Nigeria"
                     ],
                     "qualifiers": ["excluding loans"],
                     "breakdowns": ["sex", "wealth quintile"],
+                    "purpose_codes": ["151", "15110"],
+                    "open_roles": ["origin"],
                 }
             ],
         },

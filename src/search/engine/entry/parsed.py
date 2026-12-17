@@ -820,6 +820,7 @@ def _part_restatement(part: ParsedPart, *, variable_text: str) -> ParsedPart | N
             quantity=part.quantity,
             qualifiers=part.qualifiers,
             breakdowns=part.breakdowns,
+            purpose_codes=part.purpose_codes,
         )
     except ValidationError:
         return None
@@ -831,7 +832,7 @@ def _dedupe_parts_with_indices(parts: list[ParsedPart]) -> list[tuple[int, Parse
     Equality includes variable text, entities with name, role text, dcid pins and the
     members and excluded flags, time, unit, source mentions (the deprecated `provenance` and
     `source_text` folded in), variable code, operations, open roles, `separate`, and the
-    structured dates, unit, quantity, qualifiers and breakdowns. Parts sharing only variable text
+    structured dates, unit, quantity, qualifiers, breakdowns and purpose codes. Parts sharing only variable text
     remain distinct. Original indices keep refusal pointers aligned with the client's
     posted `/input/parts/{i}`.
     """
@@ -855,6 +856,7 @@ def _dedupe_parts_with_indices(parts: list[ParsedPart]) -> list[tuple[int, Parse
             None if part.quantity is None else part.quantity.model_dump_json(),
             tuple(part.qualifiers),
             tuple(part.breakdowns),
+            tuple(part.purpose_codes),
         )
         seen.setdefault(key, (i, part))
     return list(seen.values())

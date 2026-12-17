@@ -155,7 +155,7 @@ def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQuery
 
 def _claimed(parts: Sequence[ParsedPart]) -> list[str]:
     """The query words the parts' fields claim: each measure, entity, source mention,
-    code, qualifier, breakdown, operation phrase, time and unit text, and each year a date
+    code, qualifier, breakdown, purpose code, operation phrase, time and unit text, and each year a date
     gives, as the raw-text door lists its extraction's."""
     return [
         text
@@ -167,6 +167,7 @@ def _claimed(parts: Sequence[ParsedPart]) -> list[str]:
             part.source_code or "",
             *part.qualifiers,
             *part.breakdowns,
+            *part.purpose_codes,
             *(operation.phrase for operation in part.operations),
             part.time_text or "",
             part.unit_text or "",

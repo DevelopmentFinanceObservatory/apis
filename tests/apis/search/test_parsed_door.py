@@ -907,6 +907,7 @@ class TestSchemaReflectsPartsShape:
             "quantity",
             "qualifiers",
             "breakdowns",
+            "purpose_codes",
         }
         assert defs["ParsedInput"]["additionalProperties"] is False
         assert defs["ParsedPart"]["additionalProperties"] is False
