@@ -1,0 +1,255 @@
+"""Verify website-issued visitor tokens with the environment's pinned public keys."""
+
+from __future__ import annotations
+
+import hmac
+import json
+import re
+import threading
+import time
+from collections.abc import Callable, Collection
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, NoReturn
+
+import jwt
+from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from starlette.requests import Request
+
+from dfo_apis.v2.problems import ProblemError
+from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.wire.caller import (
+    CALLER_KEY_DIGEST_LENGTH,
+    CALLER_KEY_PREFIXES,
+    CALLER_PRINCIPAL_HEADER,
+)
+
+_KEY_RELOAD_SECONDS = 60
+_LEEWAY_SECONDS = 60
+_TOKEN_SECONDS = 600
+_COMPACT_JWS = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2}")
+ADDRESS_KEY = re.compile(rf"{CALLER_KEY_PREFIXES['address']}[0-9a-f]{{{CALLER_KEY_DIGEST_LENGTH}}}")
+_GUEST_SUB = re.compile(r"guest_[a-zA-Z2-7]{26}")
+_SUB = re.compile(r"[^\s\x00-\x1f\x7f]{1,256}")
+_KID = re.compile(r"[\x21-\x7e]{1,128}")
+_JTI = re.compile(r"[A-Za-z0-9_-]{21}[AQgw]")
+_SCOPES = {
+    "user": frozenset({"builds", "components"}),
+    "guest": frozenset({"components"}),
+    "first-party": frozenset({"builds", "components", "listed"}),
+}
+
+
+class TokenSettings(BaseSettings):
+    """The issuer, audience and mounted key set of this API environment."""
+
+    model_config = SettingsConfigDict(env_prefix="DFO_TOKEN_")
+
+    issuer: str = ""
+    audience: str = "api.developmentfinance.org"
+    keys_file: str = ""
+
+
+class TokenKeys:
+    """The pinned key set. An unknown key can trigger one reload per minute."""
+
+    def __init__(self, path: str, *, clock: Callable[[], float] = time.monotonic) -> None:
+        self._path = path
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._keys = self._load()
+        self._reload_at = self._clock()
+
+    def get(self, kid: str) -> EllipticCurvePublicKey | None:
+        """Look up `kid` in the mounted set and reload once on a miss when due."""
+        with self._lock:
+            if kid not in self._keys and self._clock() >= self._reload_at:
+                self._reload_at = self._clock() + _KEY_RELOAD_SECONDS
+                self._keys = self._load()
+            return self._keys.get(kid)
+
+    def _load(self) -> dict[str, EllipticCurvePublicKey]:
+        if not self._path:
+            return {}
+        try:
+            jwks = json.loads(Path(self._path).read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError):
+            return {}
+        if not isinstance(jwks, dict) or not isinstance(entries := jwks.get("keys"), list):
+            return {}
+        keys: dict[str, EllipticCurvePublicKey] = {}
+        for entry in entries:
+            if not isinstance(entry, dict):
+                return {}
+            kid = entry.get("kid")
+            if (
+                not isinstance(kid, str)
+                or _KID.fullmatch(kid) is None
+                or kid in keys
+                or entry.get("kty") != "EC"
+                or entry.get("crv") != "P-256"
+                or entry.get("alg", "ES256") != "ES256"
+                or entry.get("use", "sig") != "sig"
+                or "d" in entry
+            ):
+                return {}
+            try:
+                key = jwt.PyJWK(entry, algorithm="ES256").key
+            except (jwt.PyJWTError, ValueError, TypeError):
+                return {}
+            if not isinstance(key, EllipticCurvePublicKey):
+                return {}
+            keys[kid] = key
+        return keys
+
+
+@lru_cache(maxsize=1)
+def token_verifier() -> tuple[TokenKeys, TokenSettings]:
+    """Load settings and public keys once per process, during `/v2` startup."""
+    settings = TokenSettings()
+    return TokenKeys(settings.keys_file), settings
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Visitor:
+    """The authenticated identity, grants and log fields of a visitor token."""
+
+    tier: str
+    sub: str
+    scopes: frozenset[str]
+    adr: str | None
+    kid: str
+    jti: str
+
+
+class BearerRefused(ProblemError):
+    """A 401 that a counted route reports with the anonymous address window."""
+
+
+def _unauthenticated(detail: str) -> NoReturn:
+    raise BearerRefused("unauthenticated", detail=detail) from None
+
+
+def _bearer(value: str) -> str | None:
+    scheme, space, credential = value.partition(" ")
+    return credential.strip() if space and scheme.lower() == "bearer" else None
+
+
+def verify_bearer(request: Request, keys: TokenKeys, settings: TokenSettings) -> Visitor | None:
+    """Read and verify a single visitor credential. No headers means a tokenless request.
+
+    Raises:
+        ProblemError: the credential is ambiguous, unsupported, or invalid.
+    """
+    authorization = request.headers.getlist("authorization")
+    api_keys = request.headers.getlist("x-api-key")
+    if len(authorization) > 1 or len(api_keys) > 1:
+        raise ProblemError("request_invalid", detail="Send one value per credential header.")
+    if not authorization and not api_keys:
+        return None
+    auth = authorization[0].strip() if authorization else ""
+    bearer = _bearer(auth)
+    api_key = api_keys[0].strip() if api_keys else ""
+    if authorization and api_keys and (bearer if bearer is not None else auth) != api_key:
+        raise ProblemError("request_invalid", detail="The credential headers disagree.")
+    if any(v.startswith("dfo_") for v in (auth, bearer or "", api_key)):
+        raise BearerRefused("invalid_api_key", detail="API keys must go through the website.")
+    if bearer is None or api_keys or not _COMPACT_JWS.fullmatch(bearer):
+        _unauthenticated("Authorization must contain a compact Bearer token.")
+    try:
+        header = jwt.get_unverified_header(bearer)
+    except (jwt.PyJWTError, ValueError, RecursionError):
+        _unauthenticated("The token header could not be decoded.")
+    kid = header.get("kid")
+    if header.get("alg") != "ES256" or header.get("typ") != "JWT":
+        _unauthenticated("The token header must specify an ES256 JWT.")
+    if not isinstance(kid, str) or not _KID.fullmatch(kid):
+        _unauthenticated("The token header needs a valid key ID.")
+    key = keys.get(kid)
+    if key is None:
+        _unauthenticated("The token key ID is unknown.")
+    try:
+        # Validate issuer, audience and NumericDate shape after signature verification so the
+        # order is stable and strings and booleans cannot be coerced to timestamps.
+        claims = jwt.decode(
+            bearer,
+            key=key,
+            algorithms=["ES256"],
+            leeway=_LEEWAY_SECONDS,
+            options={
+                "require": ["iss", "aud", "sub", "exp", "iat"],
+                "verify_iss": False,
+                "verify_aud": False,
+                "verify_iat": False,
+                "verify_exp": False,
+                "verify_nbf": False,
+                "verify_sub": False,
+                "verify_jti": False,
+            },
+        )
+    except jwt.InvalidSignatureError:
+        _unauthenticated("The token signature is invalid.")
+    except (jwt.PyJWTError, ValueError, RecursionError):
+        _unauthenticated("The token claims could not be decoded.")
+    aud = claims["aud"]
+    audiences = [aud] if isinstance(aud, str) else aud
+    if not settings.issuer or claims["iss"] != settings.issuer:
+        _unauthenticated("The token issuer does not match this environment.")
+    if (
+        not settings.audience
+        or not isinstance(audiences, list)
+        or any(not isinstance(value, str) for value in audiences)
+        or settings.audience not in audiences
+    ):
+        _unauthenticated("The token audience is not accepted.")
+    iat, exp = claims["iat"], claims["exp"]
+    now = time.time()
+    if (
+        type(iat) is not int
+        or type(exp) is not int
+        or not 0 < exp - iat <= _TOKEN_SECONDS
+        or iat > now + _LEEWAY_SECONDS
+        or exp < now - _LEEWAY_SECONDS
+    ):
+        _unauthenticated("The token times are outside the allowed lifetime or clock skew.")
+    return _visitor(claims, kid=kid)
+
+
+def _visitor(claims: dict[str, Any], *, kid: str) -> Visitor:
+    tier = claims.get("tier")
+    if not isinstance(tier, str) or tier not in _SCOPES:
+        _unauthenticated("The token tier is invalid.")
+    scope = claims.get("scope")
+    if not isinstance(scope, str):
+        _unauthenticated("The token needs a space-separated scope claim.")
+    scopes = frozenset(scope.split(" "))
+    if not scopes <= _SCOPES[tier]:
+        _unauthenticated("The token scope is invalid for its tier.")
+    sub = claims["sub"]
+    if not isinstance(sub, str) or not sub.isprintable() or not _SUB.fullmatch(sub):
+        _unauthenticated("The token subject is invalid.")
+    guest = tier == "guest"
+    if bool(_GUEST_SUB.fullmatch(sub)) != guest or (sub == "website" and tier == "user"):
+        _unauthenticated("The token subject is invalid for its tier.")
+    adr = claims.get("adr")
+    if (guest and (not isinstance(adr, str) or not ADDRESS_KEY.fullmatch(adr))) or (
+        not guest and "adr" in claims
+    ):
+        _unauthenticated("The token address claim is invalid for its tier.")
+    jti = claims.get("jti")
+    if not isinstance(jti, str) or not _JTI.fullmatch(jti):
+        _unauthenticated("The token ID is invalid.")
+    return Visitor(tier=tier, sub=sub, scopes=scopes, adr=adr, kid=kid, jti=jti)
+
+
+def relayed(request: Request, *, caller: CallerSettings, grants: Collection[object]) -> bool:
+    """Whether a trusted caller or a Datasets principal vouched for the request."""
+    values = request.headers.getlist(CALLER_PRINCIPAL_HEADER)
+    secret = caller.caller_principal.get_secret_value()
+    return bool(grants) or (
+        bool(secret)
+        and len(values) == 1
+        and hmac.compare_digest(values[0].encode(), secret.encode())
+    )

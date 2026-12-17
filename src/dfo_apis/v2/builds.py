@@ -132,7 +132,7 @@ from dfo_apis.stores.specs.registry import (
 )
 from dfo_apis.stores.specs.runtime import enabled_rules, mint_version
 from dfo_apis.stores.specs.v2 import prepare_definition
-from dfo_apis.v2.callers import V2Caller
+from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.codes import DEFINITION_POST, stored_problem
 from dfo_apis.v2.known import KnownDataset, dataset_stands, dataset_unknown, registered_dataset
 from dfo_apis.v2.problems import DEFAULT_RETRY_AFTER_SECONDS, ProblemError
@@ -190,10 +190,15 @@ def _estimate(runtime: DatasetsRuntime, dataset_id: str, recorded: Version | Non
 def admit(estimate: Estimate, *, caller: V2Caller, priority: Priority) -> None:
     """The limits of the caller's tier (`v2_jobs.limit_problem`), then the anonymous
     background refusal."""
-    if (refused := limit_problem(estimate, tier=caller.tier.value)) is not None:
+    tier = _build_tier(caller)
+    if (refused := limit_problem(estimate, tier=tier.value)) is not None:
         raise stored_problem(refused)
-    if caller.anonymous and priority == "background":
+    if tier is Tier.ANONYMOUS and priority == "background":
         raise ProblemError("unauthenticated", detail="A background build needs a signed-in caller.")
+
+
+def _build_tier(caller: V2Caller) -> Tier:
+    return caller.tier if caller.may("builds") else Tier.ANONYMOUS
 
 
 def _refuse_cut_over_cap(
@@ -269,11 +274,12 @@ def _job_for(
         sync_budget_rows=runtime.settings.sync_budget_rows,
         sync_budget_requests=runtime.settings.sync_budget_requests,
     )
-    slot = budget and priority == "foreground" and runtime.slots.try_acquire(caller.tier)
+    tier = _build_tier(caller)
+    slot = budget and priority == "foreground" and runtime.slots.try_acquire(tier)
     inline = slot
     try:
         _refuse_cut_over_cap(runtime, dataset_id, rows=cost.estimate.rows, inline=inline)
-        if caller.anonymous and not inline:
+        if tier is Tier.ANONYMOUS and not inline:
             return _joined_only(runtime, dataset_id=dataset_id, mode=mode, budget=budget)
         try:
             job, inserted = runtime.job_store.create_or_join(

@@ -57,6 +57,18 @@ def test_v2_route_groups_mount_only_when_set(
     assert v2_route_groups() == (group,)
 
 
+def test_visitor_token_verification_defaults_to_no_trusted_issuer_or_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dfo_apis.v2.access import TokenSettings
+
+    for name in ("ISSUER", "AUDIENCE", "KEYS_FILE"):
+        monkeypatch.delenv(f"DFO_TOKEN_{name}", raising=False)
+    settings = TokenSettings()
+    assert settings.issuer == settings.keys_file == ""
+    assert settings.audience == "api.developmentfinance.org"
+
+
 def test_migration_numbers_advance_in_separate_blocks() -> None:
     base = {"0065_existing.sql", "1001_existing.sql"}
     check(base, base | {"0066_dev.sql", "1002_v2.sql"})

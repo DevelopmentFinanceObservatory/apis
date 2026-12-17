@@ -1,14 +1,6 @@
 """Who calls a `/v2` route, and in which tier of the contract's limits (`x-limits`).
 
-Until `/v2` verifies tokens, the tier comes from what v1 already recognises:
-
-- `first-party`: the request has a Datasets principal header with any grant
-  (`dfo_apis.datasets.admission.principals.Principals.parse`), the shared secret `ai`, the
-  website and the replay probe send.
-- `signed-in`: an upstream that has `DFO_CALLER_PRINCIPAL` vouches for an account caller
-  (`user:`), the key the website derives for a request made with an API key
-  (`dfo_data_tools.platform.wire.caller.resolve_caller`).
-- `anonymous`: everything else, a vouched Studio conversation (`conversation:`) included.
+A verified website visitor takes precedence over Datasets grants and vouched caller keys.
 
 A vouched Studio conversation counts under the caller it serves, which the harness names in
 `x-dfo-end-caller` (`END_CALLER_HEADER`): the `user:` account or `ip:` visitor the website
@@ -33,18 +25,22 @@ answers it, and so does a conversation whose `x-dfo-end-caller` is repeated or i
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from enum import StrEnum
 
 from fastapi import Request
 
 from dfo_apis.datasets.admission.principals import Principals
+from dfo_apis.v2.access import ADDRESS_KEY, Visitor, relayed, token_verifier, verify_bearer
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.wire.caller import (
+    CALLER_HEADER,
     CALLER_KEY_DIGEST_LENGTH,
     CALLER_KEY_PREFIXES,
     CALLER_PRINCIPAL_HEADER,
+    VERIFIED_VISITOR_LOG_FIELDS,
     CallerHeaderInvalid,
     CallerUnresolved,
     resolve_caller,
@@ -72,6 +68,23 @@ class V2Caller:
 
     tier: Tier
     key: str
+    subject: str | None = None
+    address_key: str | None = None
+    scopes: frozenset[str] = frozenset()
+    token: bool = False
+
+    @property
+    def count_keys(self) -> tuple[str, ...]:
+        """The distinct subject and address buckets that must both admit the request."""
+        if self.address_key is None or self.address_key == self.key:
+            return (self.key,)
+        return self.key, self.address_key
+
+    def may(self, scope: str) -> bool:
+        """Whether the visitor or legacy tier grants this scope."""
+        if self.token:
+            return scope in self.scopes
+        return not self.anonymous and scope in {"builds", "components"}
 
     @property
     def anonymous(self) -> bool:
@@ -85,6 +98,8 @@ def v2_caller(request: Request, *, principals: Principals, caller: CallerSetting
         ProblemError: `401 unauthenticated` for a caller principal that fails its check, and
             `400 request_invalid` for a vouched request with no well-formed caller.
     """
+    if visitor := _verified_visitor(request):
+        return _visitor_caller(request, visitor, principals=principals, caller=caller)
     principal = principals.parse(request)
     if principal.grants and principal.label is not None:
         return V2Caller(tier=Tier.FIRST_PARTY, key=principal.label)
@@ -107,6 +122,88 @@ def v2_caller(request: Request, *, principals: Principals, caller: CallerSetting
     return V2Caller(tier=tier, key=resolved.key)
 
 
+def _verified_visitor(request: Request) -> Visitor | None:
+    visitor = verify_bearer(request, *token_verifier())
+    if visitor is not None:
+        setattr(
+            request.state,
+            VERIFIED_VISITOR_LOG_FIELDS,
+            {
+                "token_tier": visitor.tier,
+                "token_kid": visitor.kid,
+                "token_jti": visitor.jti,
+                "sub": visitor.sub,
+            },
+        )
+    return visitor
+
+
+def _visitor_caller(
+    request: Request, visitor: Visitor, *, principals: Principals, caller: CallerSettings
+) -> V2Caller:
+    tier = {
+        "guest": Tier.ANONYMOUS,
+        "user": Tier.SIGNED_IN,
+        "first-party": Tier.FIRST_PARTY,
+    }[visitor.tier]
+    address = None
+    if tier is Tier.ANONYMOUS:
+        if relayed(request, caller=caller, grants=principals.parse(request).grants):
+            address = visitor.adr
+        else:
+            address = address_caller(request, caller).key
+    return V2Caller(
+        tier=tier,
+        key=visitor.sub,
+        subject=visitor.sub,
+        scopes=visitor.scopes,
+        address_key=address,
+        token=True,
+    )
+
+
+def address_caller(
+    request: Request, settings: CallerSettings, *, grants: Collection[object] = ()
+) -> V2Caller:
+    """Resolve the anonymous address window without consulting the visitor credential."""
+    if relayed(request, caller=settings, grants=grants):
+        for header in (END_CALLER_HEADER, CALLER_HEADER):
+            if address := _named_address(request, header):
+                return V2Caller(Tier.ANONYMOUS, address)
+    try:
+        resolved = resolve_caller(request, settings, ipv6_prefix=IPV6_PREFIX)
+    except (CallerHeaderInvalid, CallerUnresolved):
+        return V2Caller(Tier.ANONYMOUS, UNRESOLVED_CALLER)
+    return V2Caller(
+        Tier.ANONYMOUS, resolved.key if resolved.kind == "address" else UNRESOLVED_CALLER
+    )
+
+
+def _named_address(request: Request, header: str) -> str | None:
+    values = request.headers.getlist(header)
+    return values[0] if len(values) == 1 and ADDRESS_KEY.fullmatch(values[0]) else None
+
+
+def component_caller(
+    request: Request, *, principals: Principals, caller: CallerSettings
+) -> V2Caller:
+    """Identify a component writer, including a tokenless request vouched for by a relay.
+
+    A tokenless writer is anonymous and ownerless even when its relay holds a Datasets grant.
+    """
+    if visitor := _verified_visitor(request):
+        return _visitor_caller(request, visitor, principals=principals, caller=caller)
+    if not relayed(request, caller=caller, grants=principals.parse(request).grants):
+        raise ProblemError("unauthenticated", detail="A component write needs a visitor token.")
+    end_callers = request.headers.getlist(END_CALLER_HEADER)
+    address = _named_address(request, END_CALLER_HEADER if end_callers else CALLER_HEADER)
+    if address is None:
+        raise ProblemError(
+            "request_invalid", detail="A tokenless component write needs the end caller's address."
+        )
+    return V2Caller(Tier.ANONYMOUS, address)
+
+
 def _end_caller(request: Request) -> V2Caller | None:
     """The caller a vouched conversation serves (`END_CALLER_HEADER`), or `None` when it
     names none.
@@ -127,4 +224,13 @@ def _end_caller(request: Request) -> V2Caller | None:
     return V2Caller(tier=tier, key=values[0])
 
 
-__all__ = ["END_CALLER_HEADER", "IPV6_PREFIX", "UNRESOLVED_CALLER", "Tier", "V2Caller", "v2_caller"]
+__all__ = [
+    "END_CALLER_HEADER",
+    "IPV6_PREFIX",
+    "UNRESOLVED_CALLER",
+    "Tier",
+    "V2Caller",
+    "address_caller",
+    "component_caller",
+    "v2_caller",
+]

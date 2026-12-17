@@ -210,7 +210,18 @@ def log_request_received(*, trace_id: str, method: str, path: str, in_flight: in
     )
 
 
-def log_request(*, method: str, path: str, status: int | None, headers: Mapping[str, str]) -> None:
+VERIFIED_VISITOR_LOG_FIELDS = "verified_visitor_log_fields"
+"""Request state set by the visitor verifier after authenticating the token."""
+
+
+def log_request(
+    *,
+    method: str,
+    path: str,
+    status: int | None,
+    headers: Mapping[str, str],
+    verified_visitor: Mapping[str, str] | None = None,
+) -> None:
     """Log one line for a finished request with the caller's claimed identity and the
     SDK client its `X-DFO-Client` header names.
 
@@ -230,6 +241,7 @@ def log_request(*, method: str, path: str, status: int | None, headers: Mapping[
                 "caller_email": caller.email,
                 "caller_aud": caller.aud,
                 **client_fields_from_headers(headers),
+                **(verified_visitor or {}),
             }
         },
     )
