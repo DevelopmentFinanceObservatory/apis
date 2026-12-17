@@ -1,0 +1,273 @@
+"""The legacy mapper preserves the original card revision and saved frame."""
+
+from __future__ import annotations
+
+import os
+
+import pytest
+
+from dfo_apis.presentation.components import mapping
+from dfo_apis.presentation.components.write import Edit, write_component
+from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard
+from dfo_apis.presentation.store.v2_components import Owner
+from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef
+from tests.apis.datasets import test_component_retention_live as dataset_fixtures
+from tests.apis.datasets.test_component_retention_live import _DATASET, _DERIVED, _OTHER, _holders
+from tests.apis.presentation.components import test_component_write_crash_live as writer_fixtures
+from tests.apis.stores.database.live_database import (
+    SERVER_DSN,
+    live_database,  # noqa: F401 (fixture)
+)
+
+copies = dataset_fixtures.copies
+store = dataset_fixtures.store
+presentation = writer_fixtures.presentation
+
+pg = pytest.mark.skipif(
+    not SERVER_DSN or not os.environ.get("DFO_PRESENTATION_STORE_LIVE_DSN"),
+    reason="set both live store DSNs",
+)
+_CARD = "cmp_legacy"
+
+
+def test_periodic_mapping_is_off_by_default(monkeypatch):
+    monkeypatch.delenv("DFO_V2_MOUNT_COMPONENTS", raising=False)
+    assert not mapping.mapping_enabled()
+    monkeypatch.setenv("DFO_V2_MOUNT_COMPONENTS", "true")
+    assert mapping.mapping_enabled()
+
+
+def _card_revision(presentation, revision, version):
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.component (component_id) VALUES (%s) ON CONFLICT DO NOTHING",
+            (_CARD,),
+        )
+        tx.execute(
+            "INSERT INTO presentation.component_revision "
+            "(component_id, revision, stored_intent, resolved_payload, schema_version, catalog_version, formatter_profile) "
+            "VALUES (%s, %s, %s, %s, 1, 'legacy', '{}')",
+            (
+                _CARD,
+                revision,
+                {
+                    "type": "bar_chart",
+                    "frame_ref": {"spec_id": _DATASET, "content_version": version},
+                },
+                {"component": {"type": "bar_chart", "chart_data": [revision]}},
+            ),
+        )
+
+
+def _share(
+    presentation,
+    old_id,
+    *,
+    revision=1,
+    card_revision=1,
+    version=_DERIVED,
+    mode="snapshot",
+    owner="account",
+    kind="card",
+):
+    with presentation.transaction() as tx:
+        tx.execute(
+            "INSERT INTO presentation.share (id, kind, mode, owner) VALUES (%s, %s, %s, %s) "
+            "ON CONFLICT DO NOTHING",
+            (old_id, kind, mode, owner),
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_revision (share_id, revision) VALUES (%s, %s)",
+            (old_id, revision),
+        )
+        tx.execute(
+            "INSERT INTO presentation.share_slot "
+            "(share_id, revision, slot, component_id, component_revision, frame_spec_id, frame_content_version) "
+            "VALUES (%s, %s, 1, %s, %s, %s, %s)",
+            (
+                old_id,
+                revision,
+                _CARD if card_revision else None,
+                card_revision,
+                _DATASET if card_revision else None,
+                version if card_revision else None,
+            ),
+        )
+
+
+def _map(presentation, store, copies):
+    return mapping.map_components(presentation=presentation, datasets=store, copies=copies)
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_saved_pages_keep_two_exact_revisions_and_frames(presentation, store, copies):
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "oldOneAb")
+    assert _map(presentation, store, copies).deferred == 0
+    first = mapping.mapped_component_id(presentation, "oldOneAb")
+    assert first
+
+    _card_revision(presentation, 2, _OTHER)
+    _share(presentation, "oldTwoAb", card_revision=2, version=_OTHER)
+    assert mapping.mapped_component_id(presentation, _CARD) is None
+    assert _map(presentation, store, copies).deferred == 0
+    second = mapping.mapped_component_id(presentation, "oldTwoAb")
+    assert second
+    mapped_card = mapping.mapped_component_id(presentation, _CARD)
+    assert mapped_card
+
+    with presentation.transaction() as tx:
+        items = tx.fetch_all(
+            "SELECT page_id, item_id, item_revision, frame_content_version FROM presentation.v2_page_item "
+            "ORDER BY item_revision"
+        )
+        stored = tx.fetch_all(
+            "SELECT editing_state, drawn_version FROM presentation.v2_component_revision "
+            "WHERE component_id = %s ORDER BY revision",
+            (mapped_card,),
+        )
+    assert items == [
+        {
+            "page_id": first,
+            "item_id": mapped_card,
+            "item_revision": 1,
+            "frame_content_version": _DERIVED,
+        },
+        {
+            "page_id": second,
+            "item_id": mapped_card,
+            "item_revision": 2,
+            "frame_content_version": _OTHER,
+        },
+    ]
+    assert [
+        row["editing_state"]["legacy_payload"]["component"]["chart_data"] for row in stored
+    ] == [[1], [2]]
+    assert [row["drawn_version"] for row in stored] == [_DERIVED, _OTHER]
+    assert ("component", first) in _holders(store, _DERIVED)
+    assert ("component", second) in _holders(store, _OTHER)
+    assert _map(presentation, store, copies).mapped == 0
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_v1_replace_is_reconciled_before_handoff_and_delete_is_fenced(presentation, store, copies):
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "oldOneAb", mode="live")
+    assert _map(presentation, store, copies).deferred == 0
+    first = mapping.mapped_component_id(presentation, "oldOneAb")
+    assert first
+    legacy = LiveShareStore(store=presentation)
+    legacy.replace_share(
+        share_id="oldOneAb",
+        revision=1,
+        cards=[ShareCard(component_id=_CARD, revision=1, frame=FrameRef(_DATASET, _DERIVED))],
+        renderings={},
+    )
+    assert mapping.mapped_component_id(presentation, "oldOneAb") is None
+    assert _map(presentation, store, copies).deferred == 0
+    assert mapping.mapped_component_id(presentation, "oldOneAb") == first
+    with presentation.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT state_seq FROM presentation.v2_component WHERE id = %s", (first,)
+        )
+    owner = Owner(kind="user", subject="account")
+    write_component(
+        presentation=presentation,
+        datasets=store,
+        copies=copies,
+        edit=Edit(
+            actor_key="user:account",
+            dedup_key="take-authority",
+            component_id=first,
+            base_seq=row["state_seq"],
+            owner=owner,
+            expected_owner=owner,
+            editing_state={"kind": "page", "published": True},
+        ),
+    )
+    with pytest.raises(EditConflict, match=first):
+        legacy.delete_share(share_id="oldOneAb")
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_legacy_store_deletion_updates_the_map_and_releases_the_page(presentation, store, copies):
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "oldOneAb")
+    assert _map(presentation, store, copies).deferred == 0
+    first = mapping.mapped_component_id(presentation, "oldOneAb")
+    LiveShareStore(store=presentation).delete_share(share_id="oldOneAb")
+    assert mapping.mapped_component_id(presentation, "oldOneAb") is None
+    assert _map(presentation, store, copies).deferred == 0
+    assert mapping.mapped_component_id(presentation, "oldOneAb") == first
+    with presentation.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT released_at FROM presentation.component_withdrawal WHERE component_id = %s",
+            (first,),
+        )
+    assert row["released_at"] is not None
+    assert ("component", first) not in _holders(store, _DERIVED)
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_a_refilled_v1_slot_keeps_the_new_component_and_leaves_the_old_one_withdrawn(
+    presentation, store, copies
+):
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "oldOneAb", mode="live")
+    assert _map(presentation, store, copies).deferred == 0
+    old_slot = mapping.mapped_component_id(presentation, "oldOneAb:1")
+    assert old_slot
+    _share(presentation, "oldOneAb", revision=2, card_revision=None)
+    assert _map(presentation, store, copies).deferred == 0
+    assert mapping.mapped_component_id(presentation, "oldOneAb:1") is None
+    assert ("component", old_slot) not in _holders(store, _DERIVED)
+
+    _share(presentation, "oldOneAb", revision=3)
+    assert _map(presentation, store, copies).deferred == 0
+    new_slot = mapping.mapped_component_id(presentation, "oldOneAb:1")
+    assert new_slot and new_slot != old_slot
+    assert ("component", new_slot) in _holders(store, _DERIVED)
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_owner_export_advances_the_current_mapping_without_replacing_its_revision(
+    presentation, store, copies
+):
+    _card_revision(presentation, 1, _DERIVED)
+    _share(presentation, "oldOneAb", owner=None)
+    assert _map(presentation, store, copies).deferred == 0
+    page = mapping.mapped_component_id(presentation, "oldOneAb")
+    assert mapping.reconcile_owners(presentation, {"oldOneAb": "account"}) == 1
+    assert _map(presentation, store, copies).deferred == 0
+    with presentation.transaction() as tx:
+        assert tx.fetch_one(
+            "SELECT owner, current_revision FROM presentation.v2_component WHERE id = %s", (page,)
+        ) == {"owner": "account", "current_revision": 1}
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+def test_unmapped_legacy_frames_and_search_shares_keep_the_legacy_reader(
+    presentation, store, copies
+):
+    missing = "cv_" + "9" * 32
+    _card_revision(presentation, 1, missing)
+    _share(presentation, "oldOneAb", version=missing)
+    _share(presentation, "searchAb", card_revision=None, kind="search")
+    result = _map(presentation, store, copies)
+    assert result.mapped == 0
+    assert result.deferred == 2
+    assert mapping.mapped_component_id(presentation, _CARD) is None
+    assert mapping.mapped_component_id(presentation, "oldOneAb") is None
+    assert mapping.mapped_component_id(presentation, "searchAb") is None
