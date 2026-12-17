@@ -251,11 +251,12 @@ def test_a_posted_unit_reads_back_as_its_members(prices, base_year, read_prices)
     exactly the posted members, so no member is lost or added on the way through text."""
     failures = []
     for code in sorted(ISO_4217_CODES):
-        text, dropped = unit_text(ParsedUnit(currency=code, prices=prices, base_year=base_year))
+        read = unit_text(ParsedUnit(currency=code, prices=prices, base_year=base_year))
+        text, left = read.text, [*read.measure_words, *read.dropped]
         expected = _Assembled(currency=code, prices=read_prices, base_year=base_year)
-        if text is None and code in AMBIGUOUS_ISO_CODES and dropped == [code]:
+        if text is None and code in AMBIGUOUS_ISO_CODES and left == [code]:
             continue  # a colliding code with no registered name cannot be written
-        if dropped or text is None or _parse(text, bound_roles=frozenset()) != expected:
+        if left or text is None or _parse(text, bound_roles=frozenset()) != expected:
             failures.append(code)
     assert failures == []
 

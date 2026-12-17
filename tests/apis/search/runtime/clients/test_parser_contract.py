@@ -22,7 +22,7 @@ from dfo_apis.search.runtime.clients.parser_contract import (
     fallback_message,
     to_parsed,
 )
-from search.engine.entry.parsed_fields import extracted_dates
+from search.engine.entry.parsed_fields import extracted_dates, forecast_reading
 
 AID = TargetPart(measure="aid")
 
@@ -149,6 +149,30 @@ def test_to_parsed_posts_roles_members_exclusions_sources_and_scale():
 
 
 @pytest.mark.parametrize(
+    ("entities", "posted"),
+    [
+        (
+            [
+                TargetEntity(text="Africa", role="destination"),
+                TargetEntity(text="Africa", role="destination", members=True),
+            ],
+            [{"text": "Africa", "role_text": "destination", "members": True}],
+        ),
+        (
+            [TargetEntity(text="Africa", role="destination"), TargetEntity(text="Africa")],
+            [{"text": "Africa", "role_text": "destination"}, {"text": "Africa"}],
+        ),
+    ],
+    ids=["same-side-folds", "other-side-stays"],
+)
+def test_to_parsed_folds_a_place_mentioned_twice_on_one_side(entities, posted):
+    """A place mentioned twice on one side posts once, asking for its members when any
+    mention does, since the door refuses one end that both asks and does not ask for them."""
+    (part,) = _parts(Target(kind="resolution", parts=[AID], entities=entities))
+    assert part == ParsedPart.model_validate({"variable_text": "aid", "entities": posted})
+
+
+@pytest.mark.parametrize(
     ("unit", "dates", "posted"),
     [
         (TargetUnit(), [], {"variable_text": "aid"}),
@@ -216,15 +240,21 @@ def test_to_parsed_posts_breakdowns_and_catalogue_topics():
             *(TargetDate(kind="point", start=str(year)) for year in range(2010, 2018)),
             TargetDate(kind="recent", years=3),
         ],
+        [TargetDate(kind="point", start=str(year)) for year in range(2020, 2031)],
     ],
-    ids=["eleven-points", "points-ranges-latest-recent"],
+    ids=["eleven-points", "points-ranges-latest-recent", "past-and-future-points"],
 )
 def test_to_parsed_folds_dates_past_the_door_cap_into_the_window_they_read(dates):
-    """Past the door's cap the points and ranges post as the one range the door reads from
-    them, so the request is accepted and reads the same window."""
+    """Past the door's cap the earliest points and ranges post as one range, so the request
+    is accepted, reads the same window, and asks for the same forecast with the same years
+    left to fetch."""
     (posted,) = _parts(Target(kind="resolution", parts=[TargetPart(measure="aid", dates=dates)]))
     assert posted.dates is not None and len(posted.dates) <= PARSED_MAX_PART_DATES
     unfolded = [entry for entry in map(door_date, dates) if entry]
-    assert dates_to_request(extracted_dates(posted.dates, current_year=2026)) == dates_to_request(
-        extracted_dates([ParsedDate.model_validate(e) for e in unfolded], current_year=2026)
-    )
+    read = extracted_dates(posted.dates, current_year=2026)
+    asked = extracted_dates([ParsedDate.model_validate(e) for e in unfolded], current_year=2026)
+    assert dates_to_request(read) == dates_to_request(asked)
+    read_dates, read_forecast = forecast_reading(read, (), today_year=2026)
+    asked_dates, asked_forecast = forecast_reading(asked, (), today_year=2026)
+    assert read_forecast == asked_forecast
+    assert dates_to_request(read_dates) == dates_to_request(asked_dates)

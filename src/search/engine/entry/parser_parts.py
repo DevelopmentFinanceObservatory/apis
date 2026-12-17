@@ -19,14 +19,17 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart
 from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, SourceRequest
 from dfo_apis.search.reading.matches.source_scan import SourcesAlone, sources_alone
-from dfo_apis.search.reading.matches.source_spans import unclaimed_stretches
+from dfo_apis.search.reading.matches.source_spans import read_sources, unclaimed_stretches
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
+from dfo_apis.search.reading.words.word_runs import folded_words, run_starts, writes_words
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
+from dfo_apis.search.runtime.degraded_reads import LOST_READ_ERRORS, note_lost_read
 from dfo_apis.search.scope.sources import source_dictionary
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -47,26 +50,33 @@ async def read_parser_parts(
     """`parts`, which the parser service read from `query`, each with its unplaced party
     classes moved into its measure (`_unplaced`). Only entities on a flow side (`role_text`) without a
     pin are read, in one resolver call bounded by `deadline`; a part with none is returned as
-    posted, and when the call fails every part is."""
+    posted. When the call is lost to a read failure or its deadline
+    (`degraded_reads.LOST_READ_ERRORS`) every part is, and the lost read is noted
+    (`note_lost_read`), so no cache stores the answer; any other error raises."""
     names = list(dict.fromkeys(entity.identity for part in parts for entity in _directed(part)))
     if not names:
         return list(parts)
     try:
         resolutions = await _resolve_entities_bounded(names, resolver=resolver, deadline=deadline)
-    except Exception:
+    except LOST_READ_ERRORS as exc:
         logger.warning(
             "parser parts: entity resolution failed; parts read as posted", exc_info=True
         )
+        note_lost_read("parser_parts", exc, cut=True)
         return list(parts)
     return [_read_part(part, query=query, resolutions=resolutions) for part in parts]
 
 
 def _directed(part: ParsedPart) -> list[ParsedEntity]:
-    """The part's entities on a flow side with no pin."""
+    """The part's entities on a flow side with no pin. An entity the part leaves out
+    (`ParsedEntity.excluded`) is none of them: its words are an exclusion's stretch
+    (`parsed_fields.parsed_exclusions`), which as a measure word would ask for it."""
     return [
         entity
         for entity in part.entities or ()
-        if entity.dcid is None and role_axis_for_text(entity.role_text) is not None
+        if entity.dcid is None
+        and not entity.excluded
+        and role_axis_for_text(entity.role_text) is not None
     ]
 
 
@@ -107,58 +117,92 @@ def _with_words(measure: str, words: str, *, query: str) -> str:
     stand between them, else the two joined by a space."""
     tokens = word_tokens(query)
     folded = [token.text.casefold() for token in tokens]
-    measure_run = [token.text.casefold() for token in word_tokens(measure)]
-    words_run = [token.text.casefold() for token in word_tokens(words)]
-    for start in _runs(folded, measure_run):
+    measure_run, words_run = folded_words(measure), folded_words(words)
+    for start in run_starts(folded, measure_run):
         end = start + len(measure_run)
-        for at in _runs(folded, words_run):
+        for at in run_starts(folded, words_run):
             if at >= end and all(word in FUNCTION_WORDS for word in folded[end:at]):
                 return query[tokens[start].start : tokens[at + len(words_run) - 1].end]
     return f"{measure} {words}"
 
 
-def _runs(words: Sequence[str], run: Sequence[str]) -> list[int]:
-    """The start of each occurrence of `run` in `words`."""
-    if not run:
-        return []
-    width = len(run)
-    return [i for i in range(len(words) - width + 1) if list(words[i : i + width]) == list(run)]
+@dataclass(frozen=True, slots=True)
+class ParserQueryReading:
+    """What a query's words say about the parts the parser service read from it, as the
+    raw-text door reads them about its extraction. `parts` are the parts, each one the query
+    compares with another marked `separate` (`source_spans.read_sources`), so "health ODA
+    versus education ODA" answers as two compared parts. `unclaimed` are the stretches of
+    the query with a word no part's field claims, less the comparison connectives that
+    marked a part (`source_spans.unclaimed_stretches`)."""
+
+    parts: list[ParsedPart]
+    unclaimed: tuple[str, ...]
 
 
-async def parser_name_corrections(
-    parts: Sequence[ParsedPart], *, query: str, resolver: EntityResolver, deadline: float
-) -> tuple[NameCorrection, ...]:
-    """The names the parser wrote in place of the query's words for them, in first-seen
-    order. A name the query does not write (`_written`) corrects the one stretch of words no
-    part claims (`source_spans.unclaimed_stretches`) that resolves to nothing but offers the
-    name's entity as a near match: "Germany" corrects "Germny". A translated or national
-    name ("Deutschland", "Italian") that the resolver lists as the entity's own name, and a
-    name two stretches could stand for, correct nothing. Every text resolves in one resolver
-    call bounded by `deadline`; when it fails, nothing is corrected."""
-    names = list(
-        dict.fromkeys(
-            entity.identity
-            for part in parts
-            for entity in part.entities or ()
-            if entity.dcid is None and not _written(entity.text, query)
-        )
+def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQueryReading:
+    """`parts`, which the parser service read from `query`, read against its words
+    (`ParserQueryReading`). A part posted `separate` stays so."""
+    reading = read_sources(query, [part.variable_text for part in parts])
+    compared = [
+        part.model_copy(update={"separate": True}) if marked and not part.separate else part
+        for part, marked in zip(parts, reading.separate, strict=True)
+    ]
+    unclaimed = unclaimed_stretches(
+        query, claimed=_claimed(parts), read_connectives=reading.read_connectives
     )
-    if not names:
-        return ()
-    claimed = [
+    return ParserQueryReading(parts=compared, unclaimed=unclaimed)
+
+
+def _claimed(parts: Sequence[ParsedPart]) -> list[str]:
+    """The query words the parts' fields claim: each measure, entity, source mention,
+    code, qualifier, breakdown, operation phrase, time and unit text, and each year a date
+    gives, as the raw-text door lists its extraction's."""
+    return [
         text
         for part in parts
         for text in (
             part.variable_text,
             *(entity.text for entity in part.entities or ()),
             *(mention.text or "" for mention in part.sources),
+            part.source_code or "",
             *part.qualifiers,
             *part.breakdowns,
+            *(operation.phrase for operation in part.operations),
+            part.time_text or "",
+            part.unit_text or "",
             *(str(year) for date in part.dates or () for year in (date.start, date.end) if year),
         )
     ]
-    stretches = list(unclaimed_stretches(query, claimed=claimed))
-    if not stretches:
+
+
+async def parser_name_corrections(
+    parts: Sequence[ParsedPart],
+    *,
+    query: str,
+    unclaimed: Sequence[str],
+    resolver: EntityResolver,
+    deadline: float,
+) -> tuple[NameCorrection, ...]:
+    """The names the parser wrote in place of the query's words for them, in first-seen
+    order. A name the query does not write as whole words (`word_runs.writes_words`)
+    corrects the one stretch of words no
+    part claims (`unclaimed`, `ParserQueryReading.unclaimed`) that resolves to nothing but
+    offers the name's entity as a near match: "Germany" corrects "Germny". A translated or
+    national name ("Deutschland", "Italian") that the resolver lists as the entity's own
+    name, and a name two stretches could stand for, correct nothing. Every text resolves in
+    one resolver call bounded by `deadline`. When that call is lost to a read failure or its
+    deadline (`degraded_reads.LOST_READ_ERRORS`) nothing is corrected, and the lost read is
+    noted (`note_lost_read`), so no cache stores the answer; any other error raises."""
+    names = list(
+        dict.fromkeys(
+            entity.identity
+            for part in parts
+            for entity in part.entities or ()
+            if entity.dcid is None and not writes_words(query, entity.text)
+        )
+    )
+    stretches = list(unclaimed)
+    if not names or not stretches:
         return ()
     texts = list(dict.fromkeys([*names, *stretches]))
     try:
@@ -169,8 +213,9 @@ async def parser_name_corrections(
                 strict=True,
             )
         )
-    except Exception:
+    except LOST_READ_ERRORS as exc:
         logger.warning("parser parts: name corrections not read", exc_info=True)
+        note_lost_read("parser_name_corrections", exc, cut=True)
         return ()
     corrections: list[NameCorrection] = []
     for name in names:
@@ -186,12 +231,6 @@ async def parser_name_corrections(
         if len(asked) == 1:
             corrections.append(NameCorrection(asked=asked[0], ref=named.entity.dcid))
     return tuple(corrections)
-
-
-def _written(words: str, query: str) -> bool:
-    """Whether `query` writes `words`, casefolded, as whole words."""
-    folded = [token.text.casefold() for token in word_tokens(query)]
-    return bool(_runs(folded, [token.text.casefold() for token in word_tokens(words)]))
 
 
 def parser_source_requests(parts: Sequence[ParsedPart]) -> list[SourceRequest]:

@@ -738,13 +738,13 @@ layers =
     extracted | quantity_read | studio_router
 
 [importlinter:contract:search-reading-words-layers]
-name = Search reading.words: dates, negation, time_bind, unit_text on top, entity_text, extracted_date, function_words, normalise, role_text, unit_lexicon, written_phrase at the bottom
+name = Search reading.words: dates, negation, time_bind, unit_text on top, entity_text, extracted_date, function_words, normalise, role_text, unit_lexicon, word_runs, written_phrase at the bottom
 type = layers
 containers = dfo_apis.search.reading.words
 exhaustive = True
 layers =
     dates | negation | time_bind | unit_text
-    entity_text | extracted_date | function_words | normalise | role_text | unit_lexicon | written_phrase
+    entity_text | extracted_date | function_words | normalise | role_text | unit_lexicon | word_runs | written_phrase
 
 [importlinter:contract:search-render-layers]
 name = Search render: parts on top, facts at the bottom

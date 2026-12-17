@@ -70,8 +70,10 @@ from dfo_apis.search.runtime.clients.llm_clients import AnyAgreement, FixedAgree
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, note_unsettled_scope
 from dfo_apis.search.runtime.errors import (
     DefaultScopeIndexSourcedError,
+    EngineInputError,
     GraphInfraError,
 )
+from dfo_apis.search.scope.sources import SourceRefusal
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -92,6 +94,7 @@ from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from search.engine.entry import raw_text
+from search.engine.entry.parsed import interpret_parts
 from search.engine.region import phase_rank_bind as rank_bind_module
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region.decisions import PartyReadingWithdrawn
@@ -106,6 +109,7 @@ from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_events, offline_resolve
 from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.apis.search.support._source_scopes import part_scope
+from tests.apis.search.test_raw_text_parser_service import _ok, _serve
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,
@@ -2205,6 +2209,82 @@ def test_a_raw_text_part_its_source_words_leave_no_source_calls_no_resolver(
         [CRS_PROVENANCE]
     ]
     assert llm.bind_prompts == []
+
+
+_NOT_OECD_BUT_CRS = "aid to Kenya, not from the OECD but from the CRS"
+
+
+def _posted_sources(*sources: dict) -> ParsedPart:
+    """The part a reader posts for aid to Kenya with `sources`."""
+    return ParsedPart.model_validate(
+        {
+            "variable_text": "aid",
+            "entities": [{"text": "Kenya", "role_text": "destination"}],
+            "sources": list(sources),
+        }
+    )
+
+
+_OECD_OUT_CRS_IN = (
+    {"text": "OECD", "polarity": "exclude"},
+    {"text": "CRS", "polarity": "include"},
+)
+
+
+def test_a_reader_posted_source_that_leaves_a_part_no_source_refuses_that_part_alone(
+    monkeypatch: pytest.MonkeyPatch, source_catalogue: None
+):
+    """The parser reads "not from the OECD but from the CRS" as the OECD excluded and the
+    CRS included. A reader's sources are soft, as the raw-text door's scan is, so the part
+    answers `qualifier_not_bound` naming the CRS and runs no bind, and the request stands."""
+    reply = {
+        "kind": "parsed",
+        "raw_query": _NOT_OECD_BUT_CRS,
+        "user_message": _NOT_OECD_BUT_CRS,
+        "parts": [_posted_sources(*_OECD_OUT_CRS_IN).model_dump(exclude_none=True)],
+    }
+    _serve(monkeypatch, _ok(reply))
+    llm = ScriptedLLM("aid")
+
+    response = resolve_scripted(_NOT_OECD_BUT_CRS, llm, graph=aid_graph("aid"))
+
+    (part,) = response.parts
+    assert isinstance(part, NoDataPart)
+    assert part.no_data.reason == "qualifier_not_bound"
+    assert [[ref.ref for ref in unbound.named] for unbound in part.no_data.unbound_qualifiers] == [
+        [CRS_PROVENANCE]
+    ]
+    assert llm.bind_prompts == []
+
+
+def test_a_client_posted_source_that_leaves_a_part_no_source_refuses_the_request(
+    source_catalogue: None,
+):
+    """A client can correct its post, so the same sources posted by a client refuse
+    `request_invalid` at the excluded mention."""
+    with pytest.raises(EngineInputError) as refused:
+        interpret_parts([_posted_sources(*_OECD_OUT_CRS_IN)], pointer_prefixes=["/input/parts/0"])
+    assert refused.value.code == "request_invalid"
+
+
+@pytest.mark.parametrize("reader", [True, False], ids=["reader", "client"])
+def test_posted_source_words_that_name_no_source(source_catalogue: None, reader: bool):
+    """Words that name no admitted source are no mention for a reader's post: the part
+    answers unscoped and warns for them as a dropped phrase, as the raw-text door's scan
+    reads them. A client's post refuses the part `source_not_resolved`."""
+    part = _posted_sources({"text": "XYZ statistics", "polarity": "include"})
+    reading = interpret_parts(
+        [part],
+        pointer_prefixes=["/input/parts/0"],
+        parser_query="aid to Kenya from XYZ statistics" if reader else None,
+    )
+    (scope,) = reading.source_scopes
+    if reader:
+        assert scope is None
+        assert "XYZ statistics" in reading.dropped_phrases[0]
+    else:
+        assert isinstance(scope, SourceRefusal)
+        assert scope.reason == "source_not_resolved"
 
 
 # The UN System Data Commons' official development assistance series, derived from the CRS.

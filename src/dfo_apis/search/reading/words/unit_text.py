@@ -680,6 +680,12 @@ def names_price_basis(text: str) -> bool:
     return bool(classify(tokenise(normalise(text))).price_bases)
 
 
+def currencies_named(text: str) -> tuple[str, ...]:
+    """The ISO codes of the currencies the binder's lexicon reads in `text`, in order, as
+    "denominated in US dollars" gives ("USD",). An ambiguous name gives none."""
+    return classify(tokenise(normalise(text))).currencies
+
+
 def names_unit_request(text: str) -> bool:
     """Whether `bind_unit_text` binds `text` with no entity roles bound: it names a
     currency, a price basis, or a year beside a currency or "prices", and nothing the

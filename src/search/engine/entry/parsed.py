@@ -48,8 +48,17 @@ from dfo_apis.search.reading.matches.source_scan import (
     scan_sources,
     unread_posted_sources,
 )
-from dfo_apis.search.reading.matches.stated_scope import part_scope_intakes
-from dfo_apis.search.reading.words.dates import DateRequest, dates_to_request
+from dfo_apis.search.reading.matches.stated_scope import (
+    ScopeIntake,
+    part_scope_intakes,
+    without_scope_phrases,
+)
+from dfo_apis.search.reading.model_reads.extracted import uncued_veto_words
+from dfo_apis.search.reading.words.dates import (
+    DateRequest,
+    dates_to_request,
+    is_forecast_target,
+)
 from dfo_apis.search.reading.words.entity_text import (
     ENTITY_LIKE_PHRASING,
     detect_entity_like_phrasing,
@@ -63,6 +72,7 @@ from dfo_apis.search.reading.words.role_text import (
     states_direction,
 )
 from dfo_apis.search.reading.words.time_bind import parse_time_text, time_window_defaulted_warning
+from dfo_apis.search.reading.words.word_runs import writes_words
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
@@ -106,6 +116,12 @@ from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from search.engine.conjoin import assemble_region
 from search.engine.enrichment import _stream_slot_options
+from search.engine.entry.dropped_phrases import (
+    NARROWING_WORDS,
+    binds_value_named,
+    dropped_phrase_fact,
+    narrowing_words,
+)
 from search.engine.entry.exclusions import (
     OrganisationExclusion,
     exclusion_fact,
@@ -116,6 +132,7 @@ from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
 from search.engine.entry.parsed_fields import (
     ParsedExclusions,
+    UnitReading,
     extracted_dates,
     forecast_reading,
     measure_text,
@@ -123,16 +140,18 @@ from search.engine.entry.parsed_fields import (
     qualifier_phrases,
     read_qualifiers,
     sibling_share_operations,
-    unapplied_qualifiers,
     unit_text,
+    with_currency_qualifier,
     with_excluded_sources,
     with_posted_quantities,
     without_excluded,
+    without_unmatched_sources,
 )
 from search.engine.entry.parser_parts import (
     parsed_sources_alone,
     parser_name_corrections,
     read_parser_parts,
+    read_parser_query,
 )
 from search.engine.envelope import _terminal_events, make_diagnostics, make_query_echo, now_ms
 from search.engine.events import (
@@ -163,7 +182,7 @@ from search.engine.region.result import (
     with_entity_words,
 )
 from search.engine.region.sentence_events import answer_events
-from search.engine.region.state import PartExclusions
+from search.engine.region.state import PartExclusions, qualifier_dropped_warning
 from search.engine.response_cache_flow import CacheScope
 from search.engine.sources.wire import listed_sources
 
@@ -175,8 +194,8 @@ def _time_for_part(
 ) -> tuple[list[ExtractedDate], tuple[Operation, ...], Warning | None]:
     """Read one part's posted dates (`parsed_fields.extracted_dates`), else parse its time
     text, warning when both are absent. Under `forecasts`, a part read on the parser
-    contract, also the forecast a future year among them asks for (`parsed_fields.forecast_reading`),
-    whose target years leave the dates; a client's posted time is the window it fetches.
+    contract, also the forecast a future year among them asks for
+    (`parsed_fields.forecast_reading`), whose target years leave the dates; a client's posted time is the window it fetches.
 
     Unparsed text gets its parser warning. `current_year()` keeps date parsing
     pure and testable.
@@ -230,13 +249,28 @@ def _entity_roles_for_part(
     A client's role text states its direction. A part the parser service read from
     `parser_query` states it only where the query has a direction word beside the entity's
     words (`role_text.states_direction`); otherwise the direction is inferred, as the
-    raw-text door reads a role whose cue states none (`DoorRole.stated`).
+    raw-text door reads a role whose cue states none (`DoorRole.stated`). Its roles carry
+    the word before each occurrence of the entity's words in `parser_query`
+    (`extracted.uncued_veto_words`), which the direction veto reads
+    (`role_text.role_contradicted`), as the raw-text door's roles do.
 
     Preserve distinct mentions in order, including a repeated name on opposite
     axes. Missing or unrecognised role text leaves the entity undirected.
     """
     roles: dict[str, list[DoorRole]] = {}
-    for entity in part.entities or ():
+    entities = part.entities or []
+    preceding = (
+        uncued_veto_words(
+            [
+                entity.text if role_axis_for_text(entity.role_text) is not None else None
+                for entity in entities
+            ],
+            query=parser_query,
+        )
+        if parser_query is not None
+        else [None] * len(entities)
+    )
+    for entity, words in zip(entities, preceding, strict=True):
         axis = role_axis_for_text(entity.role_text)
         if axis is None:
             continue
@@ -247,6 +281,7 @@ def _entity_roles_for_part(
             stated=parser_query is None or states_direction(parser_query, span=entity.text),
             members=bool(entity.members),
             party=party_for_text(entity.role_text),
+            preceding=words,
         )
         if role not in occurrences:
             occurrences.append(role)
@@ -344,13 +379,15 @@ class PartsInterpretation:
     `qualifiers` and `dropped_phrases` are its posted qualifiers as coded qualifiers and
     dropped phrases (`parsed_fields.read_qualifiers`), and its `quantities` its posted
     quantity. Its `operations` are its posted ones, then on a part read on the parser
-    contract the forecast a future year asks for (`parsed_fields.forecast_reading`), whose
-    years leave its `dates`, then those its qualifiers read as, then the share of another
-    part its quantity asks for (`parsed_fields.sibling_share_operations`). Its `exclusions`
-    are the stretches of the query it discloses with the requirements judging its answers
-    on them, and its `organisation_exclusions` those leaving out an organisation by its
-    bare name (`parsed_fields.parsed_exclusions`). `query_text` is the request's query with
-    each admitted stretch blanked.
+    contract the forecast a future year asks for (`parsed_fields.forecast_reading`), whose years leave its
+    `dates`, then those its qualifiers read as, then the share of another part its quantity
+    asks for (`parsed_fields.sibling_share_operations`). Its `exclusions` are the stretches
+    of the query it discloses with the requirements judging its answers on them, and its
+    `organisation_exclusions` those leaving out an organisation by its bare name
+    (`parsed_fields.parsed_exclusions`). Its `measure_qualifiers` are the words narrowing
+    its measure (`dropped_phrases.narrowing_words`) that no posted qualifier states, less
+    the phrases stating its provider scope (`stated_scope.without_scope_phrases`), as on the
+    raw-text door. `query_text` is the request's query with each admitted stretch blanked.
     """
 
     variable_texts: list[str]
@@ -375,6 +412,7 @@ class PartsInterpretation:
     restatements: list[ParsedPart | None]
     exclusions: list[PartExclusions]
     organisation_exclusions: list[tuple[OrganisationExclusion, ...]]
+    measure_qualifiers: list[tuple[str, ...]]
     query_text: str = ""
 
     def interpreted(
@@ -383,9 +421,10 @@ class PartsInterpretation:
         """`region`, the fan-out leg of part `position`, including the part's warnings after the region's warnings, the words of each entity (`with_entity_words`), and its
         restatement including the part's source mentions with their resolved references, or
         for a part naming none the dataset the leg's answer binds
-        (`fanout.restated_sources`). A posted qualifier the leg's answer did not admit adds
-        a `query_qualifier_dropped` warning (`parsed_fields.unapplied_qualifiers`), and so
-        does each stretch of `exclusions` the answer does not leave out, with its
+        (`fanout.restated_sources`). Each phrase the answer leaves unapplied
+        (`_unapplied_phrases`) adds a `query_qualifier_dropped` warning, with the departure
+        a dropped phrase asks for (`dropped_phrases.dropped_phrase_fact`), and so does each
+        stretch of `exclusions` the answer does not leave out, with its
         `measure_not_applied` departure (`exclusions.exclusion_fact`), as on the raw-text
         door. Each reading the part shows warns for an organisation a stretch left out as a
         source that it still counts as a party (`exclusions.OrganisationExclusion`), which
@@ -413,6 +452,11 @@ class PartsInterpretation:
             warning_key(warning): exclusion_fact(stretch)
             for warning, stretch in zip(unmet_warnings, unmet, strict=True)
         }
+        unapplied = self._unapplied_phrases(region, position)
+        unapplied_warnings = [qualifier_dropped_warning(phrase) for phrase in unapplied]
+        for warning, phrase in zip(unapplied_warnings, unapplied, strict=True):
+            if (fact := dropped_phrase_fact(phrase)) is not None:
+                facts[warning_key(warning)] = fact
         # A stretch the part already reports as not applied raises no organisation warning.
         stated = [
             exclusion
@@ -437,13 +481,7 @@ class PartsInterpretation:
             warnings=(
                 *region.warnings,
                 *self.warnings[position],
-                *unapplied_qualifiers(
-                    [
-                        *(q.phrase for q in self.qualifiers[position]),
-                        *self.dropped_phrases[position],
-                    ],
-                    admitted=region.admitted_qualifier_phrases,
-                ),
+                *unapplied_warnings,
                 *unmet_warnings,
                 *organisation_warnings,
             ),
@@ -451,6 +489,30 @@ class PartsInterpretation:
             restatement=restatement,
             parsed_form=restatement,
         )
+
+    def _unapplied_phrases(self, region: RegionResult, position: int) -> list[str]:
+        """The phrases of part `position` its answer, `region`, leaves unapplied: each posted
+        qualifier and dropped phrase, and on an answer with Specs each of its
+        `measure_qualifiers`, that the region did not admit
+        (`RegionResult.admitted_qualifier_phrases`), compared stripped and case-folded. A
+        narrowing word is applied when every Spec binds a value or party it names
+        (`dropped_phrases.binds_value_named`): "concessional" on a part that binds IDS
+        Concessional."""
+        judged = [
+            *(qualifier.phrase for qualifier in self.qualifiers[position]),
+            *self.dropped_phrases[position],
+            *(self.measure_qualifiers[position] if region.specs else ()),
+        ]
+        return [
+            phrase
+            for phrase in judged
+            if normalize(phrase) not in region.admitted_qualifier_phrases
+            and not (
+                region.specs
+                and phrase.casefold() in NARROWING_WORDS
+                and all(binds_value_named(phrase, spec) for spec in region.specs)
+            )
+        ]
 
 
 def interpret_parts(
@@ -460,7 +522,9 @@ def interpret_parts(
     query: str = "",
     exclusions: ParsedExclusions | None = None,
     parser_query: str | None = None,
+    unclaimed: Sequence[str] = (),
     forecasts: bool = False,
+    scope_intakes: Sequence[ScopeIntake] | None = None,
 ) -> PartsInterpretation:
     """Interpret posted parts for the parsed door and for `dataset_resubmit`'s parsed
     entries, so identical parts include the same inputs and warnings on either door.
@@ -491,10 +555,19 @@ def interpret_parts(
     client's post: its parts state a role only where the query words one
     (`_entity_roles_for_part`), and each part takes, among its dropped phrases, the words
     of each source the query, with each admitted stretch blanked, writes that no part reads
-    (`_unread_sources`), which its answer warns for as not applied.
+    (`_unread_sources`), which its answer warns for as not applied. `unclaimed` are the
+    stretches of `parser_query` no field claims, from which a posted currency the query
+    writes as the measure's qualifier joins its part's qualifiers
+    (`parsed_fields.with_currency_qualifier`).
     `forecasts` reads a wholly future year as a forecast, as the raw-text door does
-    (`_time_for_part`); only parts read on the parser contract set it.
+    (`_time_for_part`); only parts read on the parser contract set it. `scope_intakes`, each
+    part's stated scope, takes the phrases stating a provider scope out of the words judged
+    as narrowing its measure (`PartsInterpretation.measure_qualifiers`).
     """
+    if parser_query is not None:
+        # A reader's currency the query writes as a measure's qualifier is that qualifier,
+        # in the answer and in its restatement.
+        posted = [with_currency_qualifier(part, unclaimed=unclaimed) for part in posted]
     if exclusions is None:
         exclusions = parsed_exclusions(posted, query=query)
     parts: list[ParsedPart] = []
@@ -505,19 +578,29 @@ def interpret_parts(
             resolvable = resolvable.model_copy(update={"variable_text": measure})
         parts.append(with_excluded_sources(resolvable, exclusions.sources[i]))
         exclusion_warnings.append([] if exclusions.read else warnings)
+    # A reader's posted sources are soft, as the raw-text door's scan is: words naming no
+    # source drop with a warning, and a scope they leave empty refuses its part alone.
+    read_by_parser = parser_query is not None
+    unmatched_sources: list[tuple[str, ...]] = [() for _ in parts]
+    if read_by_parser:
+        for i, part in enumerate(parts):
+            parts[i], unmatched_sources[i] = without_unmatched_sources(part)
     index, measure_index = get_index(), get_measure_index()
     qualifier_readings = [
         read_qualifiers(p, query=query, index=index, measure_index=measure_index) for p in parts
     ]
-    unit_readings = [unit_text(p.unit) if p.unit is not None else (p.unit_text, []) for p in parts]
+    unit_readings = [
+        unit_text(p.unit) if p.unit is not None else UnitReading(p.unit_text) for p in parts
+    ]
     # A source the query's exclusions leave out is the door's reading, as on the raw-text
-    # door, so one that leaves the part no source refuses the part, not the request.
+    # door, and so is every source a reader posts, so one that leaves the part no source
+    # refuses the part, not the request.
     source_scopes = [
         compile_part_sources(
             p,
             catalogue=current_catalogue(),
             pointer_prefix=prefix,
-            refuse_empty=not left_out,
+            refuse_empty=not (left_out or read_by_parser),
         )
         if p.sources
         else None
@@ -570,16 +653,28 @@ def interpret_parts(
     role_queries_and_warnings = [_role_query_for_part(p) for p in parts]
     warnings = _per_part_warnings(parts, times, role_queries_and_warnings)
     for i, part_warnings in enumerate(exclusion_warnings):
+        warnings[i].extend(qualifier_dropped_warning(member) for member in unit_readings[i].dropped)
         warnings[i].extend(part_warnings)
         if not exclusions.read:
             warnings[i].extend(
                 exclusion_warning(phrase) for phrase in qualifier_readings[i].negated
             )
+    measures = [
+        measure_text(text, unit.measure_words)
+        for text, unit in zip(variable_texts, unit_readings, strict=True)
+    ]
+    intakes = scope_intakes if scope_intakes is not None else [None] * len(parts)
+    measure_qualifiers = [
+        tuple(
+            word
+            for word in narrowing_words(without_scope_phrases(measure, intake))
+            if normalize(word) not in {normalize(q.phrase) for q in reading.coded}
+            and normalize(word) not in {normalize(phrase) for phrase in reading.dropped}
+        )
+        for measure, intake, reading in zip(measures, intakes, qualifier_readings, strict=True)
+    ]
     return PartsInterpretation(
-        variable_texts=[
-            measure_text(text, unit_words)
-            for text, (_, unit_words) in zip(variable_texts, unit_readings, strict=True)
-        ],
+        variable_texts=measures,
         entities=[[e.identity for e in (p.entities or [])] for p in parts],
         entity_surfaces=[e.surfaces for e in entities],
         entity_words=[e.words for e in entities],
@@ -588,9 +683,14 @@ def interpret_parts(
         role_queries=[rq for rq, _ in role_queries_and_warnings],
         entity_roles=[_entity_roles_for_part(p, parser_query=parser_query) for p in parts],
         member_entities=[e.member_entities for e in entities],
-        unit_texts=[text for text, _ in unit_readings],
+        unit_texts=[unit.text for unit in unit_readings],
         qualifiers=[reading.coded for reading in qualifier_readings],
-        dropped_phrases=[[*reading.dropped, *unread] for reading in qualifier_readings],
+        dropped_phrases=[
+            [*_unscoped(reading.dropped, intake), *unmatched, *unread]
+            for reading, unmatched, intake in zip(
+                qualifier_readings, unmatched_sources, intakes, strict=True
+            )
+        ],
         quantities=[p.quantity for p in parts],
         operations=[
             (*p.operations, *forecasts, *reading.operations, *shares)
@@ -604,12 +704,25 @@ def interpret_parts(
         source_codes=source_codes,
         warnings=warnings,
         restatements=[
-            _part_restatement(p, variable_text=v)
-            for p, v in zip(posted, variable_texts, strict=True)
+            _part_restatement(_with_read_forecast(p, forecast), variable_text=v)
+            for p, v, (_, forecast, _) in zip(posted, variable_texts, times, strict=True)
         ],
         exclusions=exclusions.per_part,
         organisation_exclusions=exclusions.organisations,
+        measure_qualifiers=measure_qualifiers,
         query_text=exclusions.text,
+    )
+
+
+def _unscoped(phrases: Sequence[str], intake: ScopeIntake | None) -> tuple[str, ...]:
+    """`phrases`, a part's dropped qualifiers, without the words stating its provider scope
+    entry (`stated_scope.without_scope_phrases`), as the raw-text door reads its dropped
+    phrases: "including imputed multilateral" is the inclusive scope the part's intake
+    reads, so it leaves the phrases the bind reads and warns for."""
+    return tuple(
+        unscoped
+        for phrase in phrases
+        if (unscoped := without_scope_phrases(phrase.strip(), intake))
     )
 
 
@@ -624,7 +737,7 @@ def _unread_sources(
     """The words of each source `query` writes that no part reads: no part posts it, none of
     the parts' mentions resolved to it, and no entity, measure or code label holds its words
     (`source_scan.unread_posted_sources`). A phrase a part already drops that holds the
-    words reports them. "Kenya census 2019" read as the population of Kenya with no source
+    words as whole words (`word_runs.writes_words`) reports them, so "AIDS" holds no "IDS". "Kenya census 2019" read as the population of Kenya with no source
     gives "Kenya census", as the raw-text door's scan does (`SourceScan.unread`)."""
     posted = [
         (mention.text, reference)
@@ -641,8 +754,35 @@ def _unread_sources(
         measures=variable_texts,
         index=index,
     )
-    phrases = [normalize(phrase) for part in parts for phrase in qualifier_phrases(part)]
-    return tuple(words for words in unread if not any(normalize(words) in p for p in phrases))
+    phrases = [phrase for part in parts for phrase in qualifier_phrases(part)]
+    return tuple(
+        words for words in unread if not any(writes_words(phrase, words) for phrase in phrases)
+    )
+
+
+def _with_read_forecast(part: ParsedPart, forecast: tuple[Operation, ...]) -> ParsedPart:
+    """`part` stating the forecast its future year read as (`_time_for_part`), as the
+    raw-text door's restatement states its extraction's forecast: the forecast joins its
+    operations and the dates it targets leave its dates and time text. Posted back on
+    either door, a posted forecast is read as given (`parsed_fields.forecast_reading`),
+    so the repost asks for the same forecast over the same years without the reader's
+    forecast reading. `part` itself when it read no forecast."""
+    if not forecast:
+        return part
+    year = current_year()
+
+    def targeted(dates: Sequence[ExtractedDate]) -> bool:
+        return bool(dates) and all(is_forecast_target(date, today_year=year) for date in dates)
+
+    update: dict[str, object] = {"operations": [*part.operations, *forecast]}
+    if part.dates:
+        kept = [
+            date for date in part.dates if not targeted(extracted_dates([date], current_year=year))
+        ]
+        update["dates"] = kept or None
+    elif part.time_text and targeted(parse_time_text(part.time_text, current_year=year)[0]):
+        update["time_text"] = None
+    return part.model_copy(update=update)
 
 
 def _part_restatement(part: ParsedPart, *, variable_text: str) -> ParsedPart | None:
@@ -830,13 +970,16 @@ async def confirm_and_interpret(
     query: str = "",
     exclusions: ParsedExclusions | None = None,
     parser_query: str | None = None,
+    unclaimed: Sequence[str] = (),
     forecasts: bool = False,
+    scope_intakes: Sequence[ScopeIntake] | None = None,
 ) -> ConfirmedParts:
     """`parts` with their pins confirmed and their inputs interpreted, each step timed, a
     refusal pointing into its part's entry of `pointer_prefixes`. `query` is the request's
     text, `exclusions` what it leaves out, read from `parts` when None, `parser_query`
-    the query the parser service read, and `forecasts` whether a future year reads as a
-    forecast (`interpret_parts`)."""
+    the query the parser service read, `unclaimed` the stretches of it no field claims,
+    `forecasts` whether a future year reads as a forecast, and `scope_intakes` each part's
+    stated scope (`interpret_parts`)."""
     pins_t0 = now_ms()
     pins = await confirm_part_pins(
         parts, graph=graph, resolver=resolver, pointer_prefixes=pointer_prefixes
@@ -848,7 +991,9 @@ async def confirm_and_interpret(
         query=query,
         exclusions=exclusions,
         parser_query=parser_query,
+        unclaimed=unclaimed,
         forecasts=forecasts,
+        scope_intakes=scope_intakes,
     )
     timing = {"confirm_pins": interpret_t0 - pins_t0, "interpret_parts": now_ms() - interpret_t0}
     return ConfirmedParts(pins=pins, interpretation=interpretation, timing=timing)
@@ -1151,12 +1296,27 @@ async def _answer(
     # read the query (`parser_parts.read_parser_parts`), and its stated scope from them.
     parser_query = (read_query or None) if params.read_by is not None else None
     name_corrections: tuple[NameCorrection, ...] = ()
+    unclaimed: tuple[str, ...] = ()
     if parser_query is not None:
-        name_corrections = await parser_name_corrections(
-            parts, query=parser_query, resolver=resolver, deadline=params.deadline
+        # The query's words are read as the raw-text door reads them, with each admitted
+        # stretch blanked: compared measures stay separate parts, and the stretches no
+        # field claims reach the bind of a one-part request.
+        query_reading = read_parser_query(
+            parts, query=exclusions.text if exclusions.read else parser_query
         )
-        read = await read_parser_parts(
-            parts, query=parser_query, resolver=resolver, deadline=params.deadline
+        parts, unclaimed = query_reading.parts, query_reading.unclaimed
+        # Two independent resolver reads; gather raises a fault in either as itself.
+        name_corrections, read = await asyncio.gather(
+            parser_name_corrections(
+                parts,
+                query=parser_query,
+                unclaimed=unclaimed,
+                resolver=resolver,
+                deadline=params.deadline,
+            ),
+            read_parser_parts(
+                parts, query=parser_query, resolver=resolver, deadline=params.deadline
+            ),
         )
         if read != parts:
             parts = read
@@ -1178,7 +1338,9 @@ async def _answer(
         query=inp.raw_query or "",
         exclusions=exclusions,
         parser_query=parser_query,
+        unclaimed=unclaimed,
         forecasts=params.read_by is not None,
+        scope_intakes=scope_intakes,
     )
     pins, interpretation = confirmed.pins, confirmed.interpretation
     alone = parsed_sources_alone(parts, query=parser_query) if parser_query is not None else None
@@ -1220,6 +1382,7 @@ async def _answer(
                 date_request=interpretation.date_requests[0],
                 query=interpretation.query_text if read_query else "",
                 query_text=(interpretation.query_text or None) if read_query else None,
+                unclaimed=unclaimed,
                 door=door,
                 pac=params.pac,
                 graph=graph,

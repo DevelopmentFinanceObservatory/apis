@@ -14,10 +14,16 @@ import time
 import pytest
 
 from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart
+from dfo_apis.search.reading.words.role_text import parsed_role_query, role_contradicted
+from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group, NotFound, Resolved
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.parsed import interpret_parts
-from search.engine.entry.parser_parts import parser_name_corrections, read_parser_parts
+from search.engine.entry.parser_parts import (
+    parser_name_corrections,
+    read_parser_parts,
+    read_parser_query,
+)
 
 _COUNTRY = Entity(dcid="country/GHA", name="Ghana", kind="country", graph_types=("Country",))
 _KENYA = Entity(dcid="country/KEN", name="Kenya", kind="country", graph_types=("Country",))
@@ -96,6 +102,24 @@ def test_a_party_class_with_no_place_stays_in_the_measure(query, words, measure)
     assert [(e.text, e.role_text) for e in part.entities or ()] == [("Ghana", "destination")]
 
 
+def test_an_excluded_party_class_stays_an_entity() -> None:
+    """A party class the query leaves out keeps its row, so the exclusion reads it as a
+    stretch (`parsed_fields.parsed_exclusions`); it never joins the measure as a term."""
+    words = "multilateral creditors"
+    request = _request(
+        f"Ghana debt service excluding {words}",
+        {
+            "variable_text": "debt service",
+            "entities": [
+                {"text": "Ghana", "role_text": "destination"},
+                {"text": words, "role_text": "origin", "excluded": True},
+            ],
+        },
+    )
+    (part,) = _read(request, _Resolver({"Ghana": Resolved(_COUNTRY), words: NotFound()}))
+    assert part == request.parts[0]
+
+
 def test_a_misspelt_place_stays_an_entity() -> None:
     """A name the resolver offers a near match for is a place, and refuses as one."""
     request = _request(
@@ -171,8 +195,32 @@ def test_a_group_a_member_noun_names_lists_its_members(query, text, group) -> No
             },
             {"Kenya": True, "IMF": True},
         ),
+        (
+            "net flows on external debt for Kenya",
+            {
+                "variable_text": "net flows on external debt",
+                "entities": [{"text": "Kenya", "role_text": "destination"}],
+            },
+            {"Kenya": True},
+        ),
+        (
+            "ODA received by the Malawi government",
+            {
+                "variable_text": "ODA",
+                "entities": [{"text": "Malawi", "role_text": "destination"}],
+            },
+            {"Malawi": True},
+        ),
+        (
+            "external debt of Kenya",
+            {
+                "variable_text": "external debt",
+                "entities": [{"text": "Kenya", "role_text": "destination"}],
+            },
+            {"Kenya": False},
+        ),
     ],
-    ids=["dq-crs-008", "dq-ids-009", "dq-mls-006", "dq-ids-066"],
+    ids=["dq-crs-008", "dq-ids-009", "dq-mls-006", "dq-ids-066", "dq-ids-062", "by", "of"],
 )
 def test_a_parser_role_is_stated_only_where_the_query_words_it(query, part, stated) -> None:
     """A client's role text always states its direction; a role the parser read is stated
@@ -186,15 +234,21 @@ def test_a_parser_role_is_stated_only_where_the_query_words_it(query, part, stat
 
 
 @pytest.mark.parametrize(
-    ("qualifiers", "dropped"),
-    [([], ["Kenya census"]), (["Kenya census 2019"], ["Kenya census 2019"])],
-    ids=["disclosed", "held-by-a-qualifier"],
+    ("unread", "qualifiers", "dropped"),
+    [
+        ("Kenya census", [], ["Kenya census"]),
+        ("Kenya census", ["Kenya census 2019"], ["Kenya census 2019"]),
+        ("IDS", ["AIDS programmes"], ["AIDS programmes", "IDS"]),
+    ],
+    ids=["disclosed", "held-by-a-qualifier", "inside-a-word"],
 )
-def test_a_source_the_parser_read_drops_is_disclosed(monkeypatch, qualifiers, dropped) -> None:
+def test_a_source_the_parser_read_drops_is_disclosed(
+    monkeypatch, unread, qualifiers, dropped
+) -> None:
     """A source the query writes that no part reads (`source_scan.unread_posted_sources`)
     joins a parser-read part's dropped phrases, which warn as not applied, unless a phrase
-    the part drops holds its words; a client's post scans nothing."""
-    monkeypatch.setattr(parsed_entry, "unread_posted_sources", lambda *_, **__: ("Kenya census",))
+    the part drops holds its words as whole words; a client's post scans nothing."""
+    monkeypatch.setattr(parsed_entry, "unread_posted_sources", lambda *_, **__: (unread,))
     (part,) = _request(
         "Kenya census 2019",
         {"variable_text": "population", "entities": [{"text": "Kenya"}], "qualifiers": qualifiers},
@@ -234,9 +288,117 @@ def test_a_name_the_parser_corrected_is_stated(query, answers, corrections) -> N
         parser_name_corrections(
             [part],
             query=query,
+            unclaimed=read_parser_query([part], query=query).unclaimed,
             resolver=resolver,  # ty: ignore[invalid-argument-type]
             deadline=time.monotonic() + 5,
         )
     )
     assert [(c.asked, c.ref) for c in read] == corrections
     assert bool(resolver.calls) is bool(answers)
+
+
+class _Failing:
+    """Raises `exc` from every resolve."""
+
+    def __init__(self, exc: Exception) -> None:
+        self.exc = exc
+
+    async def resolve(self, texts, **_: object):
+        raise self.exc
+
+
+def _misspelt_and_directed() -> list[ParsedPart]:
+    return _request(
+        "Ghana debt service to multilateral creditors from Germny",
+        {
+            "variable_text": "debt service",
+            "entities": [
+                {"text": "multilateral creditors", "role_text": "origin"},
+                {"text": "Germany"},
+            ],
+        },
+    ).parts
+
+
+def _read_both(resolver: object) -> tuple[list[ParsedPart], tuple]:
+    parts = _misspelt_and_directed()
+    query = "Ghana debt service to multilateral creditors from Germny"
+    deadline = time.monotonic() + 5
+
+    async def both():
+        read = await read_parser_parts(
+            parts,
+            query=query,
+            resolver=resolver,  # ty: ignore[invalid-argument-type]
+            deadline=deadline,
+        )
+        corrections = await parser_name_corrections(
+            parts,
+            query=query,
+            unclaimed=read_parser_query(parts, query=query).unclaimed,
+            resolver=resolver,  # ty: ignore[invalid-argument-type]
+            deadline=deadline,
+        )
+        return read, corrections
+
+    return asyncio.run(both())
+
+
+def test_a_lost_resolver_read_reads_the_parts_as_posted_and_stores_nothing() -> None:
+    """A resolve lost to its deadline leaves the parts as posted and corrects no name, and
+    each lost read is noted, so no cache stores the answer."""
+    with recording_degraded_reads() as record:
+        read, corrections = _read_both(_Failing(TimeoutError("resolver deadline")))
+    assert (read, corrections) == (_misspelt_and_directed(), ())
+    assert record.cut == ["parser_parts", "parser_name_corrections"]
+    assert not record.storable
+
+
+def test_a_fault_in_the_resolver_read_raises() -> None:
+    with pytest.raises(AttributeError):
+        _read_both(_Failing(AttributeError("resolve")))
+
+
+@pytest.mark.parametrize(
+    ("query", "separate", "unclaimed"),
+    [
+        ("health ODA versus education ODA to Kenya", [True, True], ()),
+        ("health ODA and education ODA to Kenya", [False, False], ()),
+        ("net health ODA and education ODA to Kenya", [False, False], ("net",)),
+    ],
+    ids=["compared", "joined", "unclaimed-word"],
+)
+def test_the_query_marks_compared_parts_and_leaves_unclaimed_words(
+    query, separate, unclaimed
+) -> None:
+    """Parts the query compares are marked separate (`source_spans.read_sources`), so they
+    never fold into one set answer, and the query's words no field claims are read, less the
+    connective that marked a comparison, as the raw-text door reads its extraction."""
+    parts = [
+        ParsedPart.model_validate({"variable_text": text, "entities": [{"text": "Kenya"}]})
+        for text in ("health ODA", "education ODA")
+    ]
+    reading = read_parser_query(parts, query=query)
+    assert [part.separate for part in reading.parts] == separate
+    assert reading.unclaimed == unclaimed
+
+
+@pytest.mark.parametrize(
+    ("query", "contradicted"),
+    [("debt service from Kenya", True), ("debt service to Kenya", False)],
+    ids=["contradicting", "agreeing"],
+)
+def test_a_parser_role_the_query_words_against_is_vetoed(query, contradicted) -> None:
+    """A parser-read role carries the word before each occurrence of its place, so the
+    direction veto (`role_text.role_contradicted`) reads the query's own wording: "from
+    Kenya" contradicts Kenya posted as the destination."""
+    (posted,) = _request(
+        query,
+        {
+            "variable_text": "debt service",
+            "entities": [{"text": "Kenya", "role_text": "destination"}],
+        },
+    ).parts
+    read = interpret_parts([posted], pointer_prefixes=["/input/parts/0"], parser_query=query)
+    (role,) = read.entity_roles[0]["Kenya"]
+    assert role_contradicted(role, query=parsed_role_query(posted)) is contradicted
