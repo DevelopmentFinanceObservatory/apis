@@ -6,7 +6,9 @@ The door supplies each axis. This module checks it against query text (`contradi
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+import unicodedata
+from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from typing import Literal, get_args
 
@@ -14,6 +16,7 @@ from dfo_apis.search.models.doors.request import ParsedPart
 from dfo_data_tools.platform.vocabulary.roles import (
     ROLE_PREPOSITIONS,
     ROLE_TEXT_AXES,
+    FlowFamily,
     RoleAxis,
     role_axis_for_text,
 )
@@ -144,14 +147,51 @@ def _preceding_contradicts(
     return any(word in _OPPOSITE_PREPS[axis] for word in preceding)
 
 
-def role_contradicted(role: DoorRole, *, query: str) -> bool:
+# The party a measure of each flow family places on each axis, read off the family's
+# declaration (`dfo_data_tools.platform.vocabulary.roles.ROLE_WORDING`): a debt's origin is
+# its creditor and its destination its debtor, aid's are its source and recipient.
+_DEBT_AXES: Mapping[RoleAxis, Party] = {"origin": "creditor", "destination": "debtor"}
+_FAMILY_PARTIES: Mapping[FlowFamily, Mapping[RoleAxis, Party]] = {
+    "aid": {"origin": "source", "destination": "recipient"},
+    "debt_service": _DEBT_AXES,
+    "debt_stock": _DEBT_AXES,
+    "debt_lending": _DEBT_AXES,
+}
+assert set(_FAMILY_PARTIES) == set(get_args(FlowFamily.__value__)), "a flow family has no parties"
+
+
+def axis_parties(family: FlowFamily | None, axis: RoleAxis) -> frozenset[Party]:
+    """The parties a measure of flow `family` allows on `axis`: a debt's creditor on the
+    origin and debtor on the destination, aid's source and recipient. Empty where the
+    family is unknown, so no party is known and the wording contradicts none."""
+    if family is None:
+        return frozenset()
+    return frozenset({_FAMILY_PARTIES[family][axis]})
+
+
+def role_contradicted(
+    role: DoorRole, *, query: str, parties: AbstractSet[Party] | None = None
+) -> bool:
     """Whether the query's wording contradicts a door-supplied `role`: the words before the
     occurrences the door tied it to (`DoorRole.preceding`), else every occurrence of its
     span in `query` (`contradicts`). The pipeline's veto and the layer-2 cache signal both
-    read it."""
+    read it.
+
+    A role whose door named no party is read against `parties`, those the answer's flow
+    family allows on its axis (`axis_parties`), where given: the wording contradicts it only when
+    it contradicts every one of them, and none where the measure allows none. "debt owed to
+    China" reads China, posted as the origin with no party, against a debt's creditor, whom
+    "to" can name, so it vetoes nothing."""
+    candidates = (role.party,) if role.party is not None or parties is None else tuple(parties)
+    if not candidates:
+        return False
     if role.preceding is None:
-        return contradicts(query, span=role.span, axis=role.axis, party=role.party)
-    return _preceding_contradicts(role.preceding, axis=role.axis, party=role.party)
+        return all(
+            contradicts(query, span=role.span, axis=role.axis, party=party) for party in candidates
+        )
+    return all(
+        _preceding_contradicts(role.preceding, axis=role.axis, party=party) for party in candidates
+    )
 
 
 def _occurrence_neighbours(query: str, span: str) -> list[tuple[str | None, str | None]]:
@@ -256,12 +296,77 @@ _ROLE_PREP_AXES: dict[str, RoleAxis] = {
 }
 
 
+def fold_word(word: str) -> str:
+    """`word` casefolded with its accents stripped, the form the party nouns of the other
+    languages the parser serves are kept in (`_FOREIGN_PARTY_NOUNS`): "Gläubiger" reads
+    "glaubiger", "beneficiário" "beneficiario"."""
+    decomposed = unicodedata.normalize("NFKD", word.casefold())
+    return "".join(char for char in decomposed if not unicodedata.combining(char))
+
+
+# The party nouns of the languages the parser serves besides English, singular and plural,
+# by the side they name: a giver, lender or creditor on the origin, a receiver, borrower or
+# debtor on the destination. Kept folded (`fold_word`).
+_FOREIGN_PARTY_NOUNS: Mapping[str, RoleAxis] = {
+    fold_word(noun): axis
+    for axis, nouns in (
+        (
+            "origin",
+            (
+                # Spanish
+                "donante", "donantes", "donador", "donadores", "proveedor", "proveedores",
+                "acreedor", "acreedores", "prestamista", "prestamistas",
+                # French
+                "donateur", "donateurs", "donneur", "donneurs", "bailleur", "bailleurs",
+                "fournisseur", "fournisseurs", "créancier", "créanciers", "prêteur",
+                "prêteurs",
+                # Portuguese
+                "doador", "doadores", "financiador", "financiadores", "provedor",
+                "provedores", "credor", "credores",
+                # German
+                "Geber", "Geberland", "Geberländer", "Geldgeber", "Spender", "Gläubiger",
+                "Kreditgeber",
+                # Swahili
+                "mfadhili", "wafadhili", "mkopeshaji", "wakopeshaji", "mdai", "wadai",
+            ),
+        ),
+        (
+            "destination",
+            (
+                # Spanish
+                "receptor", "receptores", "beneficiario", "beneficiarios", "destinatario",
+                "destinatarios", "deudor", "deudores", "prestatario", "prestatarios",
+                # French
+                "bénéficiaire", "bénéficiaires", "destinataire", "destinataires",
+                "récipiendaire", "récipiendaires", "débiteur", "débiteurs", "emprunteur",
+                "emprunteurs",
+                # Portuguese
+                "beneficiário", "beneficiários", "recetor", "recetores", "destinatário",
+                "destinatários", "devedor", "devedores", "mutuário", "mutuários",
+                # German
+                "Empfänger", "Empfängerland", "Empfängerländer", "Nehmerland",
+                "Nehmerländer", "Schuldner", "Kreditnehmer",
+                # Swahili
+                "mpokeaji", "wapokeaji", "mdaiwa", "wadaiwa", "mkopaji", "wakopaji",
+            ),
+        ),
+    )
+    for noun in nouns
+}  # fmt: skip
+
+
 def _noun_axis(token: str) -> RoleAxis | None:
-    """The axis a role noun names, singular or plural (`"donor"`, "beneficiaries"). A
-    preposition names none here, since it governs the phrase and is no noun of it."""
+    """The axis a role noun names, singular or plural (`"donor"`, "beneficiaries"), in
+    English or another language the parser serves ("donantes", "Geber",
+    `_FOREIGN_PARTY_NOUNS`). A preposition names none here, since it governs the phrase and
+    is no noun of it."""
     if token in _ROLE_PREP_AXES:
         return None
-    return role_axis_for_text(token) or role_axis_for_text(_singular(token))
+    return (
+        role_axis_for_text(token)
+        or role_axis_for_text(_singular(token))
+        or _FOREIGN_PARTY_NOUNS.get(fold_word(token))
+    )
 
 
 def _singular(token: str) -> str:

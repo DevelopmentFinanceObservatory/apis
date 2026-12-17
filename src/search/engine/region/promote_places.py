@@ -3,18 +3,14 @@
 from __future__ import annotations
 
 from dfo_apis.search.families.places.place import read_default_presence
-from dfo_apis.search.families.series.facts import read_constraints
-from dfo_apis.search.families.shape import ShapeDraft, entities_by_role, is_role_bearing
+from dfo_apis.search.families.shape import entities_by_role, is_role_bearing
 from dfo_apis.search.families.values.measure_election import RoleKeys
 from dfo_apis.search.models.terms.role_kinds import graph_types
 from dfo_apis.search.runtime.errors import EngineInputError, RoleEntityUnplaced
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
-from dfo_data_tools.platform.vocabulary.roles import FlowFamily
 from dfo_data_tools.platform.wire.named import named_capped
 from search.engine.envelope import now_ms
 from search.engine.region.place_context import place_context
-from search.engine.region.place_roles import PlaceRoles
+from search.engine.region.place_roles import PlaceRoles, shape_flow_family
 from search.engine.region.promote_results import _no_data_region
 from search.engine.region.promote_state import _PromoteState
 from search.engine.region.refs import confirm_dcids_present, refuse_wrong_kind
@@ -106,18 +102,6 @@ def _posted_place_roles(
     )
 
 
-def _shape_family(shape: ShapeDraft) -> FlowFamily | None:
-    """The flow family of `shape`'s members (`dfo_data_tools.indexes.code_index.views.flow_family.flow_family`), read from
-    their recalled arcs, which a refusal's role wording reads."""
-    arcs = shape.sv_arc_facts or {}
-    return flow_family(
-        index=get_index(),
-        population_type=shape.pop_type_dcid or None,
-        stat_vars=list(arcs),
-        members=[read_constraints(member_arcs) for member_arcs in arcs.values()],
-    )
-
-
 def _phase_where_places(state: _PromoteState) -> RegionResult | None:
     """Bind the posted places to the shape and derive its place context (`place_context`).
 
@@ -151,7 +135,7 @@ def _phase_where_places(state: _PromoteState) -> RegionResult | None:
             refuse_wrong_kind(
                 role_dcids,
                 read_types=graph_types(state.graph),
-                family=_shape_family(state.shape_draft),
+                family=shape_flow_family(state.shape_draft),
                 pointer_prefix="/input/identity",
             )
 

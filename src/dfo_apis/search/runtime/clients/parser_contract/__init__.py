@@ -544,10 +544,16 @@ def _folded(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [folded]
 
 
+# The role word the door's lexicon reads back to each side
+# (`dfo_data_tools.platform.vocabulary.roles.ROLE_TEXT_AXES`), which a part's restatement
+# echoes as the query could write it.
+SIDE_ROLE_TEXT: dict[Side, str] = {"origin": "from", "destination": "to"}
+
+
 def _door_entity(entity: TargetEntity) -> dict[str, Any]:
     posted: dict[str, Any] = {"text": entity.text}
     if entity.role is not None:
-        posted["role_text"] = entity.role
+        posted["role_text"] = SIDE_ROLE_TEXT[entity.role]
     if entity.members:
         posted["members"] = True
     if entity.excluded:
@@ -592,7 +598,8 @@ def door_request(target: Target, *, query: str) -> dict[str, Any]:
     request carries only what the target states. `analysis` goes at the top as its Studio
     routing value (`STUDIO_ROUTES`), left out at none. A part's code goes to `source_code`,
     and to `variable_text` as well when the part has no measure. A part's mentions of one
-    place on one side post as one entity (`_folded_entities`).
+    place on one side post as one entity (`_folded_entities`), each side as the role
+    word the door reads back to it, "from" or "to" (`SIDE_ROLE_TEXT`).
     """
     body: dict[str, Any] = {"kind": "parsed", "raw_query": query, "user_message": query}
     if target.analysis != "none":
