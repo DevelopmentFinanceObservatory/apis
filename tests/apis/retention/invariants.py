@@ -1,6 +1,11 @@
-"""The invariant checker: invariants 1 to 8, 11 and 13 of the retention design, read by SQL,
-bucket listing and the v1 snapshot read, after every commit, before every object call, and
-once the schedule and `recover` have run.
+"""The invariant checker: invariants 1 to 8, 11, 13 and 14 of the retention design, read by
+SQL, bucket listing and the v1 snapshot read, after every commit, before every object call,
+and once the schedule and `recover` have run.
+
+Invariant 14 says every pending keep has an owner: after `recover` runs with its retry age
+elapsed, no unkept version without a withdrawal has a live `hold` row older than that age.
+`recover` finishes such a keep from its working objects, or ends its `hold` rows with a
+refund when they have gone.
 
 Each violation is a string that starts with its code, `inv<N>` and a qualifier where one
 invariant has two readings, so a schedule's expected failures name the invariant they break.
@@ -44,6 +49,10 @@ class Checker:
 
     def close(self) -> None:
         self._connection.close()
+
+    def rows(self, statement: str, *params: object) -> list[tuple]:
+        """The rows `statement` reads from the schedule's database."""
+        return self._sql(statement, *params)
 
     def _sql(self, statement: str, *params: object) -> list[tuple]:
         cursor = self._connection.cursor()
@@ -174,6 +183,15 @@ class Checker:
                     f"inv3-read: v1 serves {subject}@{content_version}, whose version is withdrawn",
                     "final",
                 )
+        # 14, owned pending keeps: the harness's `recover` retries every keep (`older_than`
+        # zero), and this runs after it, so no unkept, unwithdrawn version has a live hold.
+        for version_id, holds in self._sql(
+            "SELECT v.id, count(*) FROM datasets.v2_version v JOIN datasets.hold h "
+            "ON h.version_id = v.id AND h.released_at IS NULL WHERE v.kept_at IS NULL "
+            "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id) "
+            "GROUP BY v.id"
+        ):
+            self._add(f"inv14: unkept {version_id} keeps {holds} live holds after recover", "final")
         # 11, purge: a purge row means every registered and listed name is a tombstone.
         for (version_id,) in self._sql("SELECT version_id FROM datasets.withdrawal_purge"):
             registered = self._sql(

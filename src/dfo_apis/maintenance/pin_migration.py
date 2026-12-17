@@ -3,11 +3,11 @@ once, when Presentation switches to v2 ids and stops writing v1 pins.
 
 A pin is a version record's set of live `artifact_reference` rows of kind `pin` (the datasets
 pin door's) or `presentation_draft` (a Presentation component's, whose principal is
-`presentation:<component_id>`). Each pinned version gets, through an in-place keep
-(`keeping.claim_in_place`, then `keeping.keep_in_place`), a v2 version row kept in place with a
-file job for its xlsx and its bundle, a `hold` row for each holder that made a pin, `pin` with
-the reference's
-principal or `component` with the component id, and a `pinned_version_map` row with support
+`presentation:<component_id>`). Each pinned version gets a v2 version row, staged in the
+working bucket and stored unkept with its map row (`keeping.store_in_place`), then kept
+(`keeping.keep`), with a file job for its xlsx and its bundle, a `hold` row for each holder
+that made a pin, `pin` with the reference's principal or `component` with the component id,
+and a `pinned_version_map` row with support
 `rows_equal` from the v1 pair (old dataset, old `cv_`) to the kept one, which `/v2` answers
 with a `308` (`dfo_apis.v2.known.resolve_version`). Two v1 datasets with the same rows share
 an old `cv_`, and each pair maps to a kept version of that pair's dataset.
@@ -18,19 +18,28 @@ when the registry records it at identity version 2, and `rows_sha256`, the hash 
 canonical frame's rows (`dfo_frame_grammar.frame_sha256`). The old `cv_` must be minted from
 that hash (`mint_content_version`), so the bytes are the rows the old id names. Its files are
 the canonical Parquet and the CSV of those rows, written by the writers a v2 build uses
-(`files.encode_version_files`) to the pinned bucket under `{cv}/kept/` (`files.kept_prefix`),
-create-only, after the claim's `hold` rows commit and before `kept_at` is set; an object an
-earlier run placed there with the same bytes is kept. No graph is read, so the CSV's enrichment columns are empty (`files.NO_ENRICHMENT`). The
+(`files.encode_version_files`) to the working bucket under `{cv}/kept/` (`files.kept_prefix`),
+create-only, under a grant of those names in the working tier (`register_working`); an object
+an earlier run placed there with the same bytes is kept. The keep then copies them to the
+pinned bucket under the same names, as for a build. No graph is read, so the CSV's enrichment
+columns are empty (`files.NO_ENRICHMENT`). The
 v1 pinned object and its `artifact_location` row stay with v1. Its facts are those the pinned rows and the v1 record
 give without a graph read: `rows_sha256`, `coverage`, `series` (each labelled by its node ids),
 `series_total`, `citation`, `dimensions` and `warnings`. Its `manifest` is the v1 record's
 facts, its `built_at`, `read_at` and `release_read_at` the record's `prepared_at`, and its
 `release` `None`, since no graph release built it. The first build whose rows mint the same
 `cv_` completes the row with its release, files, facts and sources
-(`publication.publish_version`). A v2 version of the same `cv_` built already keeps its
-files through `keeping.keep`. The pair's map row precedes every object of a keep (`map_pair`), and follows an in-place keep's claim, so it always names a version row. A built version past its
-expiry, or whose objects have gone, takes the proven files in place of its build
-(`keeping.claim_in_place`), so it does not block the pin.
+(`publication.publish_version`). A v2 version of the same `cv_` built already, or kept and
+unexpired, keeps its files through `keeping.keep`. The pair's map row precedes every `hold`
+and pinned object of a keep: `map_pair` writes it first for a built version, and
+`keeping.store_in_place` writes it with the version row, so it always names a version row. A
+version past its expiry, or whose working objects have gone, takes the proven files in place of
+its build (`keeping.store_in_place`), so it does not block the pin.
+
+A run that dies part way leaves a state with an owner. Staged objects with no row are
+registrations `write_grants.delete_orphaned` removes. A stored, unkept row expires like any
+other. A `hold` on that row is a pending keep the `recover` task finishes from the staged
+objects, or ends with a refund once they have gone.
 
 After the run the two ledgers have the same rows. A Presentation component's v1 release of a
 pin ends the component's `hold` row on the kept version too, through the pair's map row
@@ -54,14 +63,14 @@ a pin whose holders are all gone (no `presentation.component` row) or that has n
 canonical frame missing from the pinned bucket or with other bytes than its digest, a
 pinned frame1 document with no canonical frame (`backfill-frame1` converts it), rows that do
 not mint the old `cv_` or do not read as a canonical frame, a map row of the pair naming
-another target, an object under a kept file's name with other bytes, and a keep of a built
-version that failed. A pin of a withdrawn kept `cv_` is counted and skipped as `withdrawn` with
+another target, an object under a kept file's name with other bytes, a version another keep is
+copying (`keep_in_flight`), and a keep that failed. A pin of a withdrawn kept `cv_` is counted and skipped as `withdrawn` with
 no `hold` row and no keep, and a run that is not a dry run writes the pair's map row and its v1 revocation, so v1 stops serving the pair. A
 holder that is gone beside a live one does not get a
 `hold` row and is counted in `holders_gone`. A pin whose migration raises anything else is
 logged with its traceback and counted as `error`, and the run goes on to the next pin; a
-rerun takes it again. A map row naming another target, a failed keep and an error are
-failures (`PinMigration.failed`), and the command exits 1 for any.
+rerun takes it again. A map row naming another target, a keep in flight, a failed keep and
+an error are failures (`PinMigration.failed`), and the command exits 1 for any.
 
 `--dry-run` reads the same rows and objects, writes nothing and counts the same outcomes, with
 `already_migrated` for a pin whose version, `hold` rows and map row are all present. A rerun writes
@@ -77,7 +86,7 @@ from contextlib import ExitStack, suppress
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from functools import partial
-from typing import cast
+from typing import Protocol, cast
 
 from dfo_frame_grammar import Frame, frame_sha256, mint_content_version
 from dfo_frame_grammar.grammar import FrameError
@@ -118,6 +127,7 @@ from dfo_apis.presentation.frames.pins import (
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import (
     NamedCopies,
+    NamedDeletes,
     NamedObjects,
     NamedReads,
     ObjectMissing,
@@ -171,6 +181,7 @@ class Outcome(StrEnum):
     ROWS_UNPROVEN = "rows_unproven"
     WITHDRAWN = "withdrawn"
     MAPPING_CONFLICT = "mapping_conflict"
+    KEEP_IN_FLIGHT = "keep_in_flight"
     KEEP_FAILED = "keep_failed"
     ERROR = "error"
 
@@ -179,9 +190,12 @@ SKIPPED = frozenset(Outcome) - {Outcome.MIGRATED, Outcome.ALREADY_MIGRATED}
 """The outcomes that leave a pin on the v1 path, with nothing kept. Each writes nothing but
 `WITHDRAWN`, whose pair gets its map row and v1 revocation outside a dry run."""
 
-FAILED = frozenset({Outcome.MAPPING_CONFLICT, Outcome.KEEP_FAILED, Outcome.ERROR})
+FAILED = frozenset(
+    {Outcome.MAPPING_CONFLICT, Outcome.KEEP_IN_FLIGHT, Outcome.KEEP_FAILED, Outcome.ERROR}
+)
 """The outcomes a run counts as failures: a map row naming another target is an
-inconsistency in the store, since one v1 pair keeps one version."""
+inconsistency in the store, since one v1 pair keeps one version, and a keep in flight leaves
+the pin for a rerun."""
 
 
 CITED_FRAMES_HOLDER = Holder(kind="pin", id="cited-frames")
@@ -212,19 +226,18 @@ class Skipped:
 @dataclass
 class PinMigration:
     """What one run did: the pins per outcome, the `hold` rows it placed, the holders it found
-    gone beside a live one, the claim `hold` rows it ended for pins that went
-    (`_end_vanished_claims`), and each skipped pin."""
+    gone beside a live one, and each skipped pin."""
 
     outcomes: dict[Outcome, int] = field(default_factory=lambda: dict.fromkeys(Outcome, 0))
     holds_placed: int = 0
     holders_gone: int = 0
-    claims_ended: int = 0
     skipped: list[Skipped] = field(default_factory=list)
 
     @property
     def failed(self) -> int:
         """The pins a run should have migrated and did not: a map row of the pair naming
-        another target, a keep that failed, and a pin whose migration raised."""
+        another target, a keep in flight, a keep that failed, and a pin whose migration
+        raised."""
         return sum(self.outcomes[outcome] for outcome in FAILED)
 
 
@@ -300,17 +313,19 @@ def migrate_pins(
     *,
     snapshots: SnapshotReader,
     pinned: NamedReads,
-    pinned_writes: NamedObjects,
+    working: NamedReads,
+    working_writes: WorkingWrites,
     copies: NamedCopies,
     missing_components: Callable[[Sequence[str]], Collection[str]],
     dry_run: bool = False,
 ) -> PinMigration:
-    """Keep every live pin as a v2 version, as the module docstring states, one transaction
-    per pin, and count each pin's outcome. A pin whose migration raises anything but a skip is
-    logged with its traceback, counted as `error`, and the run goes on to the next pin.
-    `snapshots` reads the v1 records, `pinned` and `pinned_writes` read and write the pinned
-    bucket's objects, `copies` copies a built version's objects for `keep`, and
-    `missing_components` names the component ids Presentation has no row of. With `dry_run`
+    """Keep every live pin as a v2 version, as the module docstring states, and count each
+    pin's outcome. A pin whose migration raises anything but a skip is logged with its
+    traceback, counted as `error`, and the run goes on to the next pin. `snapshots` reads the
+    v1 records, `pinned` reads the pinned bucket's objects, `working` and `working_writes` read,
+    write and delete the working bucket's, `copies` copies a version's objects to the pinned
+    bucket for `keep`, and `missing_components` names the component ids Presentation has no row
+    of. With `dry_run`
     nothing is written. A pin whose version a takedown withdrew after its keep finished is
     counted `withdrawn`: the takedown revoked the pair through its map row."""
     pins = live_pins(store)
@@ -324,8 +339,9 @@ def migrate_pins(
                 planned,
                 copies=copies,
                 dry_run=dry_run,
-                place_files=partial(
-                    place_kept_files, pinned, pinned_writes, planned.version.files, encoded
+                working_writes=working_writes,
+                stage_files=partial(
+                    place_kept_files, working, working_writes, planned.version.files, encoded
                 ),
             )
         except PinSkipped as skip:
@@ -362,36 +378,7 @@ def migrate_pins(
         migration.outcomes[outcome] += 1
         if outcome is Outcome.MIGRATED:
             migration.holders_gone += planned.holders_gone
-    if not dry_run:
-        migration.claims_ended = _end_vanished_claims(store, pins)
     return migration
-
-
-def _end_vanished_claims(store: DatasetStore, pins: Sequence[Pin]) -> int:
-    """End the claim `hold` rows no live pin needs, and return how many it ended. An in-place
-    keep interrupted after its claim leaves `hold` rows on an unkept row that `recover` leaves
-    to the rerun (`v2_versions.claimed_pairs`). When the pins of every pair mapped to that
-    version have lost a holder, or gone, the rerun never takes the pair again, so the `hold`
-    rows of holders no live pin of those pairs has end here (`keeping.release_claims`), and
-    the delete removes what was placed. `CITED_FRAMES_HOLDER`, which the cited
-    frames backfill places for citers other than pins, stays."""
-    wanted = {(pin.subject_id, pin.content_version): pin_holders(pin, gone=())[0] for pin in pins}
-    with store.transaction() as tx:
-        claimed = v2_versions.claimed_pairs(tx)
-    needed: dict[str, set[Holder]] = {}
-    for old_dataset, old_version, version_id in claimed:
-        needed.setdefault(version_id, set()).update(wanted.get((old_dataset, old_version), ()))
-    ended = 0
-    for version_id, holders in needed.items():
-        with store.transaction() as tx:
-            live = {
-                Holder(kind=hold.holder_kind, id=hold.holder_id)
-                for hold in v2_versions.live_holds(tx, version_id)
-            }
-        vanished = live - holders - {CITED_FRAMES_HOLDER}
-        if vanished:
-            ended += keeping.release_claims(store, version_id, vanished)
-    return ended
 
 
 def _withdrawn_since(store: DatasetStore, version_id: str) -> bool:
@@ -449,11 +436,11 @@ def place_kept_files(
     encoded: Mapping[FileFormat, bytes],
     grant: WriteGrant,
 ) -> None:
-    """Write each of `encoded` to the bucket of `reads` and `writes` (the pinned bucket for a
-    kept version, the working bucket for a stored one) under the name `files` records for it,
-    create-only, through `grant`, which registered the names in that tier. An object an earlier
-    run placed under the name is kept when it has the recorded SHA-256, so a run that stopped
-    between the writes and the rows is finished by the next.
+    """Write each of `encoded` to the bucket of `reads` and `writes`, the working bucket,
+    under the name `files` records for it, create-only, through `grant`, which registered the
+    names in the working tier (`register_working`). An object an earlier run placed under the
+    name is kept when it has the recorded SHA-256, so a run that stopped between the writes and
+    the rows is finished by the next.
 
     Raises:
         KeptFileDiffers: An object under the name has other bytes, or is a takedown's
@@ -476,9 +463,8 @@ def place_kept_files(
 
 
 class KeptFileDiffers(Exception):
-    """An object under a kept file's name has other bytes than the file. A live v1 reference
-    keeps the version's pinned prefix from the delete pass, so the object stays until an
-    operator deletes it, and every rerun until then fails the same way."""
+    """An object under a staged file's name has other bytes than the file, so every rerun
+    fails the same way until an operator deletes it."""
 
     def __init__(self, bucket: str, object_name: str) -> None:
         super().__init__(
@@ -717,28 +703,28 @@ def keep_planned(
     *,
     copies: NamedCopies,
     dry_run: bool,
-    place_files: Callable[[WriteGrant], None] | None = None,
+    working_writes: WorkingWrites,
+    stage_files: Callable[[WriteGrant], None],
 ) -> tuple[Outcome, int]:
     """Keep `planned`, or with `dry_run` only judge it, and return the pin's outcome and how
     many `hold` rows the keep placed. The pinned map row of the pair is written before any
-    registration or object of the keep (`map_pair`), so a takedown that commits at any point
-    of the keep finds the row and revokes the pair, and one that committed before is read
-    there: first for a keep of a built version, and right after the claim for an in-place keep
-    (`_keep_in_place`), so the row never names a `cv_` with no row. A version kept in place is claimed first
-    (`keeping.claim_in_place`), then gets its files in the pinned bucket from `place_files`,
-    through the grant the registration of their names gives (`write_grants.register`), and is
-    marked kept last (`keeping.keep_in_place`). A built version of the same `cv_` is kept from
-    its files through `keeping.keep`. A built version past its expiry, or one whose objects the
-    keep finds gone, is kept in place from the proven files instead (`keeping.keep_in_place`),
-    and a dry run judges it the same way.
+    `hold` or pinned object of the keep, so a takedown that commits at any point of the keep
+    finds the row and revokes the pair, and one that committed before is read there. A
+    version with no row, or past its expiry, is staged and stored first (`_stage_and_keep`),
+    and `stage_files` writes its files to the working bucket through the grant the
+    registration of their names gives (`register_working`), which `working_writes` renews. A
+    built or kept version of the same `cv_` gets the map row (`map_pair`) and is kept from its
+    files through `keeping.keep`. One whose working objects the keep finds gone, or that
+    expired since it was read, is staged and stored from the proven files instead, and a dry
+    run judges it the same way.
 
     Raises:
         PinSkipped: the kept `cv_` is withdrawn, and the map row and the v1 revocation of the
             pair are written unless `dry_run` is set or the map already has the pair under
             another version, which writes nothing and leaves that version's mapping to govern
-            the pair. The pinned map has the pair
-            elsewhere. An object under a kept file's name has other bytes. The keep of a built
-            version failed.
+            the pair. The pinned map has the pair elsewhere. Another keep is copying the
+            version's working objects. An object under a kept file's name has other bytes. The
+            keep failed.
     """
     version, mapping = planned.version, planned.mapping
     with store.transaction() as tx:
@@ -772,15 +758,17 @@ def keep_planned(
         return Outcome.ALREADY_MIGRATED, 0
     if dry_run:
         return Outcome.MIGRATED, 0
-    in_place = (
-        row is None
-        or (row.expires_at is not None and row.expires_at <= now)
-        or (row.kept_at is not None and row.files == version.files)
+    stage_and_keep = partial(
+        _stage_and_keep,
+        store,
+        planned,
+        copies=copies,
+        working_writes=working_writes,
+        stage_files=stage_files,
     )
     try:
-        if in_place:
-            return Outcome.MIGRATED, _keep_in_place(store, planned, place_files=place_files)
-        assert row is not None
+        if row is None or (row.expires_at is not None and row.expires_at <= now):
+            return Outcome.MIGRATED, stage_and_keep()
         map_pair(store, mapping)
         placed = 0
         try:
@@ -790,11 +778,9 @@ def keep_planned(
                 )
                 placed += kept_built.placed
         except keeping.VersionExpired:
-            # The built row expired, or an object of its files has gone, since it was read:
-            # the proven files replace its build.
-            return Outcome.MIGRATED, _keep_in_place(
-                store, planned, place_files=place_files, lost=row.files
-            )
+            # The row expired, or an object of its files has gone from the working bucket,
+            # since it was read: the proven files replace its build.
+            return Outcome.MIGRATED, stage_and_keep(lost=row.files)
     except keeping.VersionWithdrawn:
         raise PinSkipped(Outcome.WITHDRAWN, f"{version.version_id} is withdrawn") from None
     except keeping.MappingConflict:
@@ -802,10 +788,11 @@ def keep_planned(
             Outcome.MAPPING_CONFLICT,
             f"the pinned map has {mapping.old_dataset}@{mapping.old_version} elsewhere",
         ) from None
+    except KeepInFlight as exc:
+        raise PinSkipped(Outcome.KEEP_IN_FLIGHT, str(exc)) from None
     except (
         keeping.VersionExpired,
         keeping.KeepUnfinished,
-        keeping.VersionStoredOtherwise,
         keeping.DatasetUnregistered,
         KeptFileDiffers,
     ) as exc:
@@ -844,65 +831,106 @@ def map_pair(store: DatasetStore, mapping: PinnedMapping) -> None:
         raise keeping.VersionWithdrawn(version_id, withdrawal.replaced_by, reason=withdrawal.reason)
 
 
-def _keep_in_place(
+def _stage_and_keep(
     store: DatasetStore,
     planned: PlannedKeep,
     *,
-    place_files: Callable[[WriteGrant], None] | None,
+    copies: NamedCopies,
+    working_writes: WorkingWrites,
+    stage_files: Callable[[WriteGrant], None],
     lost: Mapping[FileFormat, RecordedFile] | None = None,
 ) -> int:
-    """Claim `planned` (`keeping.claim_in_place`), write the pair's map row (`map_pair`),
-    register its file names in the pinned tier, place its files, then keep it in place
-    (`keeping.keep_in_place`), and return how many `hold` rows the keep placed. The claim's
-    `hold` rows commit before any file is placed, so the delete of the version's pinned prefix
-    waits for them to end. The map row follows the claim, so it never names a `cv_` with no
-    row: a claim refused for an unregistered dataset writes nothing, and the pair is judged by
-    its own record as before. A claim refused for a withdrawal writes the map row with its v1
-    revocation. A takedown between the claim and the map row is read there, and one after it
-    finds the row. A placement that fails for
-    good ends the `hold` rows the claim placed (`keeping.end_claim`); one interrupted otherwise
-    leaves them for a rerun, which claims and places again.
+    """Register the working-tier names of `planned`'s files (`register_working`), write them
+    to the working bucket (`stage_files`), store the version unkept with the pair's map row
+    (`keeping.store_in_place`, with `lost` the files of the row in which an object had gone),
+    then keep it for each holder (`keeping.keep`), and return how many `hold` rows the keeps
+    placed. No `hold` or pinned object exists before the version row and its map row commit
+    together. A withdrawal met at the registration or as a tombstone under a staged name
+    writes the map row and the pair's v1 revocation (`map_pair`).
 
     Raises:
-        keeping.VersionWithdrawn: The claim or the registration met the version's withdrawal,
-            or a placement found a name taken and the version is withdrawn: a takedown's
-            tombstone took it.
+        keeping.VersionWithdrawn: The version is withdrawn.
+        KeepInFlight: A keep of the version is copying its working objects.
+        KeptFileDiffers: A staged name holds other bytes.
     """
+    version = planned.version
     try:
-        claim = keeping.claim_in_place(
-            store, version=planned.version, holders=planned.holders, lost=lost
-        )
+        grant = register_working(store, working_writes, version.version_id, version.files)
+        try:
+            stage_files(grant)
+        except KeptFileDiffers:
+            withdrawal = fenced_withdrawal(store, version.version_id)
+            if withdrawal is None:
+                raise
+            raise keeping.VersionWithdrawn(
+                version.version_id, withdrawal.replaced_by, reason=withdrawal.reason
+            ) from None
     except keeping.VersionWithdrawn:
         # The pair maps to a withdrawn version, so v1 stops serving it (`map_pair`).
         with suppress(keeping.MappingConflict, keeping.VersionWithdrawn):
             map_pair(store, planned.mapping)
         raise
-    try:
-        map_pair(store, planned.mapping)
-    except keeping.MappingConflict:
-        keeping.end_claim(store, claim)
-        raise
-    if place_files is not None:
-        version = planned.version
-        names = [recorded.object_name for recorded in version.files.values()]
-        with store.transaction() as tx:
-            grant = write_grants.register(tx, version.version_id, "pinned", names)
-        if isinstance(grant, v2_versions.Withdrawal):
+    keeping.store_in_place(store, version=version, mapping=planned.mapping, lost=lost)
+    placed = 0
+    for holder in planned.holders:
+        placed += keeping.keep(store, copies, version_id=version.version_id, holder=holder).placed
+    return placed
+
+
+class WorkingWrites(NamedObjects, NamedDeletes, Protocol):
+    """The working bucket's creates and deletes."""
+
+
+class KeepInFlight(Exception):
+    """A keep of the version is copying its working objects, so they are neither renewed nor
+    written again. A rerun takes the version once the keep finished or ended."""
+
+    def __init__(self, version_id: str) -> None:
+        super().__init__(f"a keep of {version_id} is copying its working objects; a rerun takes it")
+        self.version_id = version_id
+
+
+def register_working(
+    store: DatasetStore,
+    working_writes: WorkingWrites,
+    version_id: str,
+    files: Mapping[FileFormat, RecordedFile],
+) -> WriteGrant:
+    """Register the working-tier names of `files` and return the grant, the one registration
+    of a staged or imported version's names. The registration commits in a transaction of its
+    own, which takes the retention lock shared. A second transaction takes only the version's
+    write lock (`write_grants.lock_version_writes`), which a takedown takes before it writes a
+    withdrawal, reads the withdrawal again, and deletes the objects under each name registered
+    `keeping.IMPORTED_OBJECT_LIFETIME` or more ago and renews its registration
+    (`write_grants.renew_stale`), so the next placement creates them afresh and
+    `keeping.store_in_place` gives them a full `expires_at`. No object call runs under the
+    retention lock. No tombstone is under such a name, since the version has no withdrawal. A
+    version with a live `hold` row has a keep copying its working objects, so nothing is
+    renewed or deleted under it.
+
+    Raises:
+        keeping.VersionWithdrawn: The registration meets the version's withdrawal.
+        KeepInFlight: The version has a live `hold` row.
+    """
+    names = [recorded.object_name for recorded in files.values()]
+    with store.transaction() as tx:
+        grant = write_grants.register(tx, version_id, "working", names)
+    if isinstance(grant, v2_versions.Withdrawal):
+        raise keeping.VersionWithdrawn(version_id, grant.replaced_by, reason=grant.reason)
+    with store.transaction() as tx:
+        write_grants.lock_version_writes(tx, [version_id])
+        withdrawal = v2_versions.get_withdrawal(tx, version_id)
+        if withdrawal is not None:
             raise keeping.VersionWithdrawn(
-                version.version_id, grant.replaced_by, reason=grant.reason
+                version_id, withdrawal.replaced_by, reason=withdrawal.reason
             )
-        try:
-            place_files(grant)
-        except KeptFileDiffers:
-            withdrawal = fenced_withdrawal(store, version.version_id)
-            if withdrawal is None:
-                keeping.end_claim(store, claim)
-                raise
-            raise keeping.VersionWithdrawn(
-                version.version_id, withdrawal.replaced_by, reason=withdrawal.reason
-            ) from None
-    kept = keeping.keep_in_place(store, claim=claim, mapping=planned.mapping)
-    return kept.placed
+        if v2_versions.live_holds(tx, version_id):
+            raise KeepInFlight(version_id)
+        for name in write_grants.renew_stale(
+            tx, version_id, "working", names, older_than=keeping.IMPORTED_OBJECT_LIFETIME
+        ):
+            working_writes.delete(name)
+    return grant
 
 
 def migrate_pins_command(*, dry_run: bool) -> int:
@@ -941,7 +969,8 @@ def migrate_pins_command(*, dry_run: bool) -> int:
             store,
             snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
             pinned=artifacts.named_objects(Tier.pinned),
-            pinned_writes=artifacts.named_objects(Tier.pinned),
+            working=artifacts.named_objects(Tier.working),
+            working_writes=artifacts.named_objects(Tier.working),
             copies=artifacts.named_copies(source=Tier.working, target=Tier.pinned),
             missing_components=lambda ids: presentation.list_orphaned_presentation_references(
                 referenced_component_ids=ids
@@ -973,6 +1002,7 @@ __all__ = [
     "FAILED",
     "MIGRATED_REFERENCE_KINDS",
     "SKIPPED",
+    "KeepInFlight",
     "KeptFileDiffers",
     "Outcome",
     "Pin",
@@ -981,6 +1011,7 @@ __all__ = [
     "PinSkipped",
     "PlannedKeep",
     "Skipped",
+    "WorkingWrites",
     "component_ids",
     "keep_planned",
     "kept_files",
@@ -997,4 +1028,5 @@ __all__ = [
     "proven_rows",
     "record_basis",
     "recorded_kept_files",
+    "register_working",
 ]

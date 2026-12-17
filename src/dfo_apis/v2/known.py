@@ -181,8 +181,7 @@ def resolve_version(tx: Transaction, *, dataset_id: str, version_id: str) -> Ver
             `next` naming the moved-to dataset when the id map has `dataset_id` and not the
             version, and `404 not_found` for any other id with no row of this dataset. A
             mapped version its own route does not serve answers that route's refusal: `410`
-            for one withdrawn or expired, an in-place keep's claim included, and `404
-            not_found` for one with no row yet.
+            for one withdrawn or expired, and `404 not_found` for one with no row yet.
     """
     version = v2_versions.get_version(tx, version_id)
     if version is None or version.dataset_id != dataset_id:

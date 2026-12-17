@@ -52,14 +52,15 @@ facts from the rows and the v1 record, a `hold` row for each holder, a `pinned_v
 with support `rows_equal` from the v1 pair, and a file job for its xlsx and its bundle. Its files
 are the ones `migrate-pins` writes for the same rows (`pin_migration.kept_files`): the canonical
 Parquet and the CSV, by the writers a v2 build uses, under `{cv}/kept/`
-(`pin_migration.recorded_kept_files`), written create-only to the pinned bucket after
-`keeping.claim_in_place` commits the version's `hold` rows and before `keeping.keep_in_place`
-sets `kept_at` (`pin_migration.place_kept_files`). An object an earlier run placed there with
-the same bytes is kept, so a run that stopped between the claim and the keep is finished by the
-next, and one with other bytes refuses the action as `keep_failed`. A v2
-build of the same `cv_` is kept from its files through `keeping.keep`, and nothing is written
-from `ai`'s copy, unless the build is past its expiry or its objects have gone: then `ai`'s
-proven copy replaces its build (`pin_migration.keep_planned`). The action is `backfilled`.
+(`pin_migration.recorded_kept_files`), staged create-only in the working bucket
+(`pin_migration.place_kept_files`), stored unkept with the map row (`keeping.store_in_place`),
+then copied to the pinned bucket by `keeping.keep` for each holder. An object an earlier run
+staged with the same bytes is kept, and one with other bytes refuses the action as
+`keep_failed`. A run that stopped between the steps leaves a stored row that expires, or a
+pending keep the `recover` task finishes. A v2 build of the same `cv_` is kept from its files
+through `keeping.keep`, and nothing is written from `ai`'s copy, unless the build is past its
+expiry or its working objects have gone: then `ai`'s proven copy replaces its build
+(`pin_migration.keep_planned`). The action is `backfilled`.
 
 Any other pair (one only the export, a live reference or a pin with no live holder cites) whose
 class is `kept_expired` is kept the same way, for the holders its live citers need, from `ai`'s
@@ -104,13 +105,12 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
-from typing import Protocol
 
 from google.cloud import storage
 from pydantic import ValidationError
@@ -151,10 +151,12 @@ from dfo_apis.maintenance.conversation_export import (
     read_conversation_export,
 )
 from dfo_apis.maintenance.pin_migration import (
+    KeepInFlight,
     KeptFileDiffers,
     Pin,
     PinBasis,
     PinSkipped,
+    WorkingWrites,
     component_ids,
     keep_planned,
     kept_files,
@@ -166,23 +168,21 @@ from dfo_apis.maintenance.pin_migration import (
     proven_rows,
     record_basis,
     recorded_kept_files,
+    register_working,
 )
 from dfo_apis.maintenance.upkeep import MaintenanceSettings
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import (
     GcsNamedObjects,
     NamedCopies,
-    NamedDeletes,
     NamedObjects,
     NamedReads,
     ObjectMissing,
 )
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
-from dfo_apis.stores.database import pinned_map, v2_versions, write_grants
+from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
-from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile
-from dfo_apis.stores.database.write_grants import WriteGrant
 from dfo_apis.stores.dataset_records.snapshot import (
     NO_FACTS,
     LiveSnapshotReader,
@@ -374,7 +374,8 @@ def backfill_cited_frames(
                     basis,
                     snapshots=snapshots,
                     pinned=pinned,
-                    pinned_writes=pinned_writes,
+                    working=working,
+                    working_writes=working_writes,
                     ai_frames=ai_frames,
                     copies=copies,
                     dry_run=dry_run,
@@ -397,7 +398,8 @@ def backfill_cited_frames(
                     basis,
                     snapshots=snapshots,
                     pinned=pinned,
-                    pinned_writes=pinned_writes,
+                    working=working,
+                    working_writes=working_writes,
                     ai_frames=ai_frames,
                     copies=copies,
                     dry_run=dry_run,
@@ -571,7 +573,7 @@ def _import(
         return action, detail, version_id
     try:
         if not complete:
-            grant = _register_fresh(store, working_writes, version_id, files)
+            grant = register_working(store, working_writes, version_id, files)
             place_kept_files(working, working_writes, files, encoded, grant)
         keeping.store_in_place(store, version=version, mapping=mapping)
         with store.transaction() as tx:
@@ -587,58 +589,14 @@ def _import(
         raise _Refused(
             Action.MAPPING_CONFLICT, f"the pinned map has {spec_id}@{old_id} elsewhere"
         ) from None
+    except KeepInFlight as exc:
+        raise _Refused(Action.KEEP_IN_FLIGHT, str(exc)) from None
     except (keeping.VersionExpired, keeping.DatasetUnregistered, KeptFileDiffers) as exc:
         if isinstance(exc, KeptFileDiffers) and fenced_withdrawal(store, version_id) is not None:
             raise _Refused(Action.WITHDRAWN, f"{version_id} is withdrawn") from None
         logger.warning("importing %s failed", version_id, exc_info=True)
         raise _Refused(Action.KEEP_FAILED, f"{type(exc).__name__}: {exc}") from None
     return action, detail, version_id
-
-
-class WorkingWrites(NamedObjects, NamedDeletes, Protocol):
-    """The working bucket's creates and deletes."""
-
-
-def _register_fresh(
-    store: DatasetStore,
-    working_writes: WorkingWrites,
-    version_id: str,
-    files: Mapping[FileFormat, RecordedFile],
-) -> WriteGrant:
-    """Register the working-tier names of `files` and return the grant. The registration
-    commits in a transaction of its own, which takes the retention lock shared. A second
-    transaction takes only the version's write lock (`write_grants.lock_version_writes`),
-    which a takedown takes before it writes a withdrawal, reads the withdrawal again, and
-    deletes the objects under each name registered `keeping.IMPORTED_OBJECT_LIFETIME` or more
-    ago and renews its registration (`write_grants.renew_stale`), so the next placement creates
-    them afresh and `keeping.store_in_place` gives them a full `expires_at`. No object call runs
-    under the retention lock. No tombstone is under such a name, since the version has no
-    withdrawal. A version with a live `hold` row has a keep copying its working objects, so
-    nothing is renewed or deleted under it.
-
-    Raises:
-        _Refused: `withdrawn`, when the registration meets the version's withdrawal, and
-            `keep_in_flight`, when the version has a live `hold` row.
-    """
-    names = [recorded.object_name for recorded in files.values()]
-    with store.transaction() as tx:
-        grant = write_grants.register(tx, version_id, "working", names)
-    if isinstance(grant, v2_versions.Withdrawal):
-        raise _Refused(Action.WITHDRAWN, f"{version_id} is withdrawn")
-    with store.transaction() as tx:
-        write_grants.lock_version_writes(tx, [version_id])
-        if v2_versions.get_withdrawal(tx, version_id) is not None:
-            raise _Refused(Action.WITHDRAWN, f"{version_id} is withdrawn")
-        if v2_versions.live_holds(tx, version_id):
-            raise _Refused(
-                Action.KEEP_IN_FLIGHT,
-                f"a keep of {version_id} is copying its working objects; a rerun takes it",
-            )
-        for name in write_grants.renew_stale(
-            tx, version_id, "working", names, older_than=keeping.IMPORTED_OBJECT_LIFETIME
-        ):
-            working_writes.delete(name)
-    return grant
 
 
 def _missing(working: NamedReads, row: v2_versions.Version) -> list[str]:
@@ -702,14 +660,16 @@ def _backfill(
     *,
     snapshots: SnapshotReader,
     pinned: NamedReads,
-    pinned_writes: NamedObjects,
+    working: NamedReads,
+    working_writes: WorkingWrites,
     ai_frames: NamedReads,
     copies: NamedCopies,
     dry_run: bool,
     from_apis: bool = False,
 ) -> tuple[Action, int, str]:
-    """Keep `pin`'s frame from `ai`'s copy, or with `dry_run` only judge it, and return the
-    action, how many `hold` rows the keep placed, and the frame's source. A frame apis' pinned
+    """Keep `pin`'s frame from `ai`'s copy, staged in the working bucket through `working` and
+    `working_writes`, or with `dry_run` only judge it, and return the action, how many `hold`
+    rows the keep placed, and the frame's source. A frame apis' pinned
     bucket holds is left to `migrate-pins` (`pinned_in_apis`), unless `from_apis`: then it is
     read when `ai`'s bucket has no copy or its copy's rows do not mint the old `cv_`, so a pair
     no live-holder pin cites, which `migrate-pins` never keeps, is kept from it.
@@ -762,13 +722,13 @@ def _backfill(
     encoded = kept_files(frame)
     files = recorded_kept_files(version_id, encoded)
     planned = planned_keep(pin, basis, frame, rows_sha256=rows_sha256, files=files)
-    place = partial(place_kept_files, pinned, pinned_writes, files, encoded)
     outcome, placed = keep_planned(
         store,
         planned,
         copies=copies,
         dry_run=dry_run,
-        place_files=place,
+        working_writes=working_writes,
+        stage_files=partial(place_kept_files, working, working_writes, files, encoded),
     )
     return _action(outcome), placed, source
 

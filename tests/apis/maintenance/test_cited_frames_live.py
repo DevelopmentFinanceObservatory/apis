@@ -80,7 +80,10 @@ def store() -> Iterator[LiveDatasetStore]:
 def _ai_copy(rig: _Rig, old: str, *, drop_rows: int = 0) -> DirectoryObjects:
     """`ai`'s frame bucket holding the pinned rows under `frames/v5/{_OLD}/{old}.parquet` as
     `ai` writes a frame, less the last `drop_rows` rows."""
-    (built,) = rig.files.objects.root.rglob("*.parquet")
+    # A migration's staged copy under `{cv}/kept/` has the same rows; the build's is read.
+    (built,) = [
+        path for path in rig.files.objects.root.rglob("*.parquet") if "kept" not in path.parts
+    ]
     table = read_canonical_frame(built.read_bytes()).table
     table = table.slice(0, table.num_rows - drop_rows)
     sink = io.BytesIO()

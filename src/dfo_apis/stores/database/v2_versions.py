@@ -18,7 +18,7 @@ them.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal, NamedTuple, cast
@@ -508,8 +508,12 @@ def lock_built(tx: Transaction, version_id: str, token: str | None) -> LockedVer
     return locked
 
 
-def refresh_expired_version(tx: Transaction, version: Version) -> bool:
-    """Rewrite a version that expired at or before `version.built_at` with every column the
+def refresh_expired_version(
+    tx: Transaction, version: Version, *, expired_by: datetime | None = None
+) -> bool:
+    """Rewrite a version that expired at or before `expired_by`, by default `version.built_at`
+    (`keeping.store_in_place` passes the database clock, since a build kept from a v1 pin
+    carries the pin's preparation time), with every column the
     new build wrote (`_BUILD_COLUMNS`): its files, facts, release, reads, window, periods,
     inputs, manifest, `built_at` and `expires_at`, and clear its `kept_at` and `released_at`,
     since the new files are unkept working objects. A version kept before still has its old
@@ -525,18 +529,7 @@ def refresh_expired_version(tx: Transaction, version: Version) -> bool:
         "kept_at = NULL, released_at = NULL, "
         "delete_marked_at = COALESCE(delete_marked_at, CASE WHEN kept_at IS NOT NULL THEN now() END) "
         "WHERE id = %s AND expires_at IS NOT NULL AND expires_at <= %s RETURNING id",
-        (*values, version.version_id, version.built_at),
-    )
-    return row is not None
-
-
-def set_unkept_expiry(tx: Transaction, version_id: str, expires_at: datetime) -> bool:
-    """Set the `expires_at` of the unkept row of `version_id`, and return whether it did. A
-    kept row stays as it was."""
-    row = tx.fetch_one(
-        "UPDATE datasets.v2_version SET expires_at = %s "
-        "WHERE id = %s AND kept_at IS NULL RETURNING id",
-        (expires_at, version_id),
+        (*values, version.version_id, version.built_at if expired_by is None else expired_by),
     )
     return row is not None
 
@@ -563,24 +556,21 @@ def replace_build(
     version: Version,
     *,
     expected: Mapping[FileFormat, RecordedFile],
-    expired: bool = False,
 ) -> bool:
     """Write the build `version` onto the unexpired row of the same `cv_` whose `files` are
     still `expected`, the files a repair found an object of missing: every column the build
     wrote (`_BUILD_COLUMNS`) but `expires_at`, the files whole, so an xlsx or bundle written
     from the old CSV goes with it. The row keeps its `kept_at`, `released_at`, `cited_at`,
     `delete_marked_at`, `expires_at` and `hold` rows. Return whether it did. A row whose
-    `files` moved since stays as it was, and so does an expired one unless `expired` is set,
-    as when proven kept files replace an expired row (`keeping.keep_in_place`). The caller
-    locks the row first (`lock_version`) and replaces the version's sources with the same
+    `files` moved since stays as it was, and so does an expired one. The caller locks the row first (`lock_version`) and replaces the version's sources with the same
     build's (`record_version_sources`)."""
     columns = _BUILD_COLUMNS.removesuffix(", expires_at")
     values = _build_values(version)[:-1]
     row = tx.fetch_one(
         f"UPDATE datasets.v2_version SET ({columns}) = ROW({', '.join(['%s'] * len(values))}) "
         "WHERE id = %s AND files = %s::jsonb "
-        "AND (%s OR expires_at IS NULL OR expires_at > %s) RETURNING id",
-        (*values, version.version_id, _files_json(expected), expired, version.built_at),
+        "AND (expires_at IS NULL OR expires_at > %s) RETURNING id",
+        (*values, version.version_id, _files_json(expected), version.built_at),
     )
     return row is not None
 
@@ -1111,76 +1101,16 @@ def release_unkept_holds(tx: Transaction, version_id: str) -> int:
     return _end_holds(tx, "h.version_id = %s AND v.kept_at IS NULL", (version_id,))
 
 
-# A version, as `v`, an in-place claim holds (`claim_unkept`): unkept and marked, with no
-# `release`. An in-place keep writes a build no graph release made (`pin_migration.planned_keep`)
-# and marks it unkept; every build records its release, and a keep refuses the expired row a
-# mark stands on, so no other keep leaves a live `hold` on such a row.
-_CLAIMED = "v.kept_at IS NULL AND v.delete_marked_at IS NOT NULL AND v.release IS NULL"
-
-
-def claim_unkept(tx: Transaction, version_id: str) -> bool:
-    """Record an in-place claim on the version (`keeping.claim_in_place`): clear its `kept_at`,
-    since its pinned files are not yet verified, set `delete_marked_at` to now unless it has
-    one, and bring an `expires_at` that is later or absent back to now, so the row is unkept,
-    marked and expired until the claim's placement sets `kept_at` (`mark_kept`). A claim that
-    dies leaves its `hold` rows, which keep every delete off the prefix, and once they end the
-    second expiry pass deletes what the placement wrote. A cited row keeps no `expires_at`.
-    Return whether the version exists. The caller locks the version row first."""
-    row = tx.fetch_one(
-        "UPDATE datasets.v2_version SET kept_at = NULL, "
-        "delete_marked_at = COALESCE(delete_marked_at, now()), "
-        "expires_at = CASE WHEN cited_at IS NULL "
-        "THEN LEAST(COALESCE(expires_at, now()), now()) END "
-        "WHERE id = %s RETURNING id",
-        (version_id,),
-    )
-    return row is not None
-
-
-def is_claimed(tx: Transaction, version_id: str) -> bool:
-    """Whether an in-place claim holds the version (`_CLAIMED`). The caller locks the version
-    row first."""
-    row = tx.fetch_one(
-        f"SELECT 1 FROM datasets.v2_version v WHERE v.id = %s AND {_CLAIMED}", (version_id,)
-    )
-    return row is not None
-
-
-def claimed_pairs(tx: Transaction) -> list[tuple[str, str, str]]:
-    """Each v1 pair the pinned map maps to a version an in-place claim holds (`_CLAIMED`) with
-    a live `hold` row, as (old dataset, old `cv_`, version), in order."""
-    rows = tx.fetch_all(
-        "SELECT m.old_dataset, m.old_version, v.id FROM datasets.pinned_version_map m "
-        f"JOIN datasets.v2_version v ON v.id = m.new_version WHERE {_CLAIMED} AND {_LIVE_HOLD} "
-        "ORDER BY 3, 1, 2"
-    )
-    return [
-        (cast(str, row["old_dataset"]), cast(str, row["old_version"]), cast(str, row["id"]))
-        for row in rows
-    ]
-
-
-def release_holds(tx: Transaction, hold_ids: Collection[int]) -> int:
-    """End the live `hold` rows among `hold_ids`, refunding the charge of each on a version
-    with no `kept_at` (`_end_holds`), and return how many. The caller locks the version row
-    first (`lock_version`)."""
-    if not hold_ids:
-        return 0
-    return _end_holds(tx, "h.id = ANY(%s)", (sorted(hold_ids),))
-
-
 def unkept_versions(tx: Transaction, *, older_than: timedelta, limit: int) -> list[str]:
     """Up to `limit` versions with no `kept_at` and no withdrawal that have a live `hold` row placed
-    more than `older_than` ago, the oldest such `hold` row first. A row an in-place claim holds
-    (`_CLAIMED`) is left out: its files come from the claimer, not the working bucket, so it is
-    left to the claimer and to a rerun of the command that claimed it. A row past its
+    more than `older_than` ago, the oldest such `hold` row first. Every such row's files are
+    working objects, so `recover` finishes the keep or ends its `hold` rows. A row past its
     `expires_at` is listed like any other, so a keep that started before the row expired is
     finished or ended."""
     rows = tx.fetch_all(
         "SELECT h.version_id FROM datasets.hold h "
         "JOIN datasets.v2_version v ON v.id = h.version_id "
         "WHERE h.released_at IS NULL AND v.kept_at IS NULL AND h.created_at < now() - %s::interval "
-        f"AND NOT ({_CLAIMED}) "
         "AND NOT EXISTS (SELECT 1 FROM datasets.withdrawal w WHERE w.version_id = v.id) "
         "GROUP BY h.version_id ORDER BY min(h.created_at), h.version_id LIMIT %s",
         (older_than, limit),
@@ -1247,7 +1177,7 @@ def mark_expired_kept(tx: Transaction, *, limit: int) -> list[str]:
 # A marked version whose pinned objects may go: marked at least the given interval ago, not
 # cited, not withdrawn, with no live `hold` and no live v1 reference (`_V1_REFERENCED`). A keep
 # clears the mark (`mark_kept`), so a keep placed after the mark wins, and a live `hold` keeps
-# the prefix while a keep or an in-place claim writes under it. The delete reads it twice under
+# the prefix while a keep copies under it. The delete reads it twice under
 # the version's row lock: before it clears `kept_at`, and again before its first object delete.
 # A withdrawal voids a mark made before it: the pinned names of a withdrawn version have its
 # tombstones, and a delete would let a create-only write still in flight land under the
