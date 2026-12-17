@@ -171,6 +171,7 @@ RETIRED_V1_CODES: frozenset[str] = frozenset(
         "shape_mismatch",
         "share_id_taken",
         "share_import_not_permitted",
+        "share_not_convertible",
         "share_not_replaceable",
         "skill_not_found",
         "skill_resource_not_found",

@@ -27,7 +27,7 @@ from dfo_apis.datasets.doors.deps import Deps, DepsCell
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
 from dfo_apis.datasets.serving.builds.publication import Published
-from dfo_apis.datasets.serving.builds.share_holds import slot_holder
+from dfo_apis.datasets.serving.builds.share_holds import answer_holder, slot_holder
 from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch_job
 from dfo_apis.datasets.serving.operations.jobs import Job, LiveJobStore, insert_pass_job
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
@@ -936,6 +936,71 @@ def test_reconcile_with_the_setting_off_leaves_a_slots_holds_whose_pin_fails(wor
 
     assert done.failed == 1
     assert world.holds() == {holder: [_O]}
+
+
+def test_reconcile_ends_the_answer_keeps_of_a_share_that_is_gone_and_past_the_grace(world):
+    """A snapshot answer share's keep (`answer_holder`) outlives no share: a run ends the keeps
+    whose share was never stored or was taken down, and leaves a standing share's and one
+    placed within `ANSWER_HOLD_GRACE`."""
+    card = world.card("Answer")
+    standing = world.shares.create_share(
+        kind="card",
+        mode="snapshot",
+        title=None,
+        write_token_sha256=None,
+        cards=[card],
+        renderings={},
+    )
+    taken_down = world.shares.create_share(
+        kind="card",
+        mode="snapshot",
+        title=None,
+        write_token_sha256=None,
+        cards=[card],
+        renderings={},
+    )
+    world.shares.delete_share(share_id=taken_down.id)
+    never_stored = world.shares.mint_share_id()
+    holders = {
+        name: answer_holder(share_id).id
+        for name, share_id in (
+            ("standing", standing.id),
+            ("taken-down", taken_down.id),
+            ("never-stored", never_stored),
+        )
+    }
+    with world.store.transaction() as tx:
+        for holder in holders.values():
+            v2.insert_hold(tx, version_id=_O, holder_kind="pin", holder_id=holder)
+        tx.execute(
+            "UPDATE datasets.hold SET created_at = now() - make_interval(secs => %s) "
+            "WHERE holder_kind = 'pin'",
+            ((slot_holds.ANSWER_HOLD_GRACE + timedelta(minutes=1)).total_seconds(),),
+        )
+        # A create still keeping its versions placed this one a moment ago.
+        recent = answer_holder(world.shares.mint_share_id()).id
+        v2.insert_hold(tx, version_id=_O, holder_kind="pin", holder_id=recent)
+    holders["recent"] = recent
+
+    done = run_reconcile_slot_holds(
+        store=world.store,
+        copies=world.copies,
+        task_client=FakeTaskClient(),
+        presentation=world.presentation,
+        pins=None,
+        job_store=world.jobs,
+    )
+
+    with world.store.transaction() as tx:
+        held = {
+            row["holder_id"]
+            for row in tx.fetch_all(
+                "SELECT holder_id FROM datasets.hold WHERE holder_kind = 'pin' "
+                "AND released_at IS NULL"
+            )
+        }
+    assert {name for name, holder in holders.items() if holder in held} == {"standing", "recent"}
+    assert (done.released, done.failed) == (2, 0)
 
 
 def test_the_reconcile_command_builds_the_frame_store_only_for_a_slot_with_a_version_to_pin(

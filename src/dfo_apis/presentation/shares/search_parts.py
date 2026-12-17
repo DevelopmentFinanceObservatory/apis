@@ -11,8 +11,8 @@ stored definition (`datasets.spec_registry`) and:
 
 - for a snapshot, each named version's `datasets.v2_version` row. A version that is not a
   version of its part's dataset refuses 400 `request_invalid` at the part's `version`, and one
-  withdrawn, past its expiry or without a CSV refuses `frame_unavailable` with cause `revoked`,
-  `expired` or `missing_rendering`. Whether its objects are still stored is the keep's check
+  withdrawn refuses `frame_unavailable` with cause `revoked`, and one past its expiry or without a
+  CSV with cause `expired`, whose remedy is the same: a new version. Whether its objects are still stored is the keep's check
   (`keeping.keep`), which refuses `expired` when one has gone. A newer version published since
   changes nothing.
 - for a live share, the version a part names, checked as a snapshot's is, else each dataset's
@@ -46,12 +46,9 @@ calls no model.
 from __future__ import annotations
 
 import json
-import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
-
-from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.presentation.shares.models import SearchAnswerBody
 from dfo_apis.stores.database import v2_versions
@@ -69,8 +66,6 @@ __all__ = [
     "read_answer",
     "version_request",
 ]
-
-logger = logging.getLogger(__name__)
 
 # The `identity_version` a v2 answer's share payload states (the website's `VERSION_SHARE`).
 _VERSION_SHARE = 2
@@ -124,13 +119,11 @@ def _definition(stored: StoredDefinition) -> Mapping[str, Any]:
 
 
 def _query(stored: StoredDefinition) -> Mapping[str, Any] | None:
-    try:
-        return definition_plan(stored.identity).query
-    except (IdentityError, KeyError, TypeError) as exc:
-        logger.warning(
-            "dataset %s has no legacy query for a v1 share part: %r", stored.spec_id, exc
-        )
+    """The legacy member query of `stored`, `None` for a derived definition, which names
+    inputs and steps and has none."""
+    if "inputs" in stored.identity or "steps" in stored.identity:
         return None
+    return definition_plan(stored.identity).query
 
 
 def _servable(
@@ -152,8 +145,9 @@ def _servable(
         )
     csv = version.files.get("csv")
     if csv is None:
+        # A share cannot open a version without its CSV; the remedy is an expired one's.
         return None, FrameUnavailable(
-            reason="missing_rendering",
+            reason="expired",
             detail=f"{ref} has no CSV; request a new version with "
             f"{version_request(version.dataset_id)}",
         )

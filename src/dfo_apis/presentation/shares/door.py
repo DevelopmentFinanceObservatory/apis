@@ -36,7 +36,10 @@ holder is of kind `pin`, not `share`: a `share` holder names a live slot (`share
 the slot pass and `reconcile-slot-holds` settle and would log as broken for any other id, while a
 snapshot's keep lasts as a pin's does. A
 snapshot on a door that keeps no v2 version refuses `frame_unavailable` with cause `unknown`. A
-keep or write that fails gives the unit back and releases the keeps made. A live share keeps
+keep or write that fails gives the unit back and releases the keeps made, the one whose pin
+raised included. A `DELETE` releases the share's keeps once the share is down, and
+`datasets-maintenance reconcile-slot-holds` ends any `share:` holder's keeps whose share does not
+exist or was taken down, so a release that failed is not left for good. A live share keeps
 nothing. The payload is `search_parts.answer_payload`'s. `title` defaults to the query.
 
 A create may include its `shw_` token in `write_token`, in the form the server mints
@@ -63,7 +66,9 @@ whose first 204 was lost can retry it, and 404 `not_found` to any other caller.
 under the same URLs, with the share's token. Each slot keeps the frame it serves now (its last
 newest-data check, else its card's frame). The door pins those frames, then writes the
 share's next revision with them and the snapshot mode. A snapshot answers as it is, and a share
-replaced meanwhile refuses 409 `edit_conflict`. No route turns a snapshot live.
+replaced meanwhile refuses 409 `edit_conflict`. No route turns a snapshot live. A live share of
+a v2 answer refuses 409 `share_not_convertible`, since its parts keep no version: a snapshot of
+the answer is a new create naming each part's version.
 
 The create, replace and snapshot conversion pin as the pin door does for a caller without the
 pin grant: each new pinned copy, a card's frame or a derived frame's root, spends one unit of the
@@ -271,6 +276,7 @@ from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.share_holds import (
+    answer_holder,
     live_slot_pass_enabled,
     lock_slot,
     slot_holder,
@@ -506,6 +512,18 @@ _EXEMPLAR_FRAME = FrameRef(spec_id="spec_" + "0" * 32, content_version="cv_" + "
 
 class SharePayloadTooLarge(Exception):
     """A create's payload is over `MAX_SHARE_PAYLOAD_BYTES`. Maps to 413 `payload_too_large`."""
+
+
+class ShareNotConvertible(Exception):
+    """A snapshot conversion names a live share of a v2 answer. Maps to 409
+    `share_not_convertible`."""
+
+    def __init__(self, share_id: str) -> None:
+        self.share_id = share_id
+        super().__init__(
+            f"share {share_id!r} is a live share of a v2 answer, whose parts keep no version; "
+            "create a snapshot share of the answer, naming the version each part was drawn from"
+        )
 
 
 # How long a request waits for a thread of the shares executor before it answers 503.
@@ -848,22 +866,35 @@ def _created_share(
     raise GeneratedIdCollision(subject_kind="share")
 
 
-def answer_holder(share_id: str) -> Holder:
-    """The holder that keeps the versions a snapshot of a v2 answer, share `share_id`, names.
-    Its kind is `pin`, which the slot pass does not settle, so the keep lasts as a pin's
-    does."""
-    return Holder(kind="pin", id=f"share:{share_id}")
-
-
 def _release_answer_keeps(versions: Iterable[str], holder: Holder, *, deps: SharesDeps) -> None:
-    """End `holder`'s `hold` rows on `versions`, for a create that did not commit. A release
-    that fails is logged, and the hold stays as a pin's does."""
-    assert deps.dataset_store is not None
+    """End `holder`'s `hold` rows on `versions`, for a create that did not commit or a share
+    taken down. Releasing a version the holder does not hold changes nothing. A release that
+    fails is logged, and `reconcile-slot-holds` ends the hold once its share is gone."""
+    if deps.dataset_store is None:
+        return
     for version_id in versions:
         try:
             keeping.release(deps.dataset_store, version_id=version_id, holder=holder)
         except Exception:
             logger.exception("releasing %s for %s failed", version_id, holder.id)
+
+
+def _answer_parts(share: ShareRecord) -> list[Mapping[str, object]] | None:
+    """The `version_parts` of a share of a v2 answer, `None` for any other share."""
+    payload = share.payload
+    if share.kind != "search" or not isinstance(payload, Mapping):
+        return None
+    parts = payload.get("version_parts")
+    if payload.get("identity_version") != 2 or not isinstance(parts, list):
+        return None
+    return [part for part in parts if isinstance(part, Mapping)]
+
+
+def _answer_keeps(share: ShareRecord) -> list[str]:
+    """The versions a snapshot of a v2 answer keeps: each part's `version`."""
+    parts = _answer_parts(share) or []
+    versions = (part.get("version") for part in parts)
+    return list(dict.fromkeys(v for v in versions if isinstance(v, str)))
 
 
 def _answer_share(
@@ -878,6 +909,9 @@ def _answer_share(
     """Keep the version each part of `answer` names for a snapshot, and store the share through
     `create`, given the share id the door minted or `None` and the payload, by the rules of the
     module docstring. `read` is `search_parts.read_answer`'s.
+
+    A minted id another share took (`ShareIdTaken`) releases the keeps and pins every version
+    again under the next id, so that retry can spend pin budget twice for one version.
 
     Raises:
         FrameUnavailable: A snapshot cannot keep a version.
@@ -896,9 +930,11 @@ def _answer_share(
     for _ in range(MINT_ATTEMPTS):
         share_id = deps.share_store.mint_share_id()
         holder = answer_holder(share_id)
+        # Each version whose keep started, the one whose pin raised included.
         kept: list[str] = []
         try:
             for version in versions:
+                kept.append(version.version_id)
                 pins.pin(
                     frame_ref=FrameRef(
                         spec_id=version.dataset_id, content_version=version.version_id
@@ -907,7 +943,6 @@ def _answer_share(
                     caller=caller,
                     holder=holder,
                 )
-                kept.append(version.version_id)
             return create(share_id, payload)
         except ShareIdTaken:
             _release_answer_keeps(kept, holder, deps=deps)
@@ -1170,6 +1205,7 @@ async def delete_share(
         with contextlib.suppress(ShareNotFound):
             deps.share_store.delete_share(share_id=share_id)
         _settle_slots(share_id, len(current.slots), deps=deps)
+        _release_answer_keeps(_answer_keeps(current), answer_holder(share_id), deps=deps)
         return Response(status_code=204)
 
     return await _run(deps, job)
@@ -1196,6 +1232,8 @@ async def post_share_snapshot(
     def job() -> Response:
         current = deps.share_store.read_share(share_id=share_id)
         authorise_share_write(current, presented=write_token)
+        if current.mode == "live" and _answer_parts(current) is not None:
+            raise ShareNotConvertible(share_id)
         if current.mode == "live":
             caller = resolve_caller(request, deps.caller)
             frames: dict[int, FrameRef] = {}
@@ -1562,6 +1600,12 @@ def classify_shares_exception(exc: BaseException) -> ProblemSpec | None:
             detail=str(exc),
             retryable=False,
         )
+    if isinstance(exc, ShareNotConvertible):
+        return refused(
+            "share_not_convertible",
+            detail=str(exc),
+            retryable=False,
+        )
     if isinstance(exc, VersionRequired):
         return refused(
             "version_required",
@@ -1822,7 +1866,8 @@ def build_shares_door(
         response_model=ShareWriteResponse,
         description="Turn a live share into a snapshot under the same URLs. Each slot keeps "
         "the frame it serves now, pinned. Needs the share's write token in x-dfo-write-token. "
-        "A snapshot answers as it is. No route turns a snapshot live. Each new pinned copy "
+        "A snapshot answers as it is. No route turns a snapshot live. A live share of a v2 "
+        "answer refuses share_not_convertible. Each new pinned copy "
         "spends one unit of the caller's daily pin allowance and of the shared pin budgets.",
     )
     router.add_api_route(
@@ -1931,6 +1976,7 @@ def build_shares_door(
             WriteTokenRequired,
             WriteTokenInvalid,
             ShareNotReplaceable,
+            ShareNotConvertible,
             VersionRequired,
             ShareIdTaken,
             ShareImportNotPermitted,
@@ -1990,6 +2036,7 @@ def build_shares_door(
                 WriteTokenRequired("Ab3dEf7h"),
                 WriteTokenInvalid("Ab3dEf7h"),
                 ShareNotReplaceable("Ab3dEf7h"),
+                ShareNotConvertible("Ab3dEf7h"),
                 VersionRequired(index=0, dataset_id="spec_" + "0" * 32),
                 ShareIdTaken("Ab3dEf7h"),
                 ShareImportNotPermitted(presented=False),

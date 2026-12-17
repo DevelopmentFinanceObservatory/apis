@@ -120,6 +120,11 @@ SHARE_CODE_CATALOGUE: dict[str, tuple[str, str]] = {
         "The x-dfo-write-token sent is not the share's, or the share was made without one, "
         "which no token can change.",
     ),
+    "share_not_convertible": (
+        "Share Not Convertible",
+        "A snapshot conversion names a live share of a v2 answer, whose parts keep no version. "
+        "A snapshot of the answer is a new create naming each part's version.",
+    ),
     "share_not_replaceable": (
         "Share Not Replaceable",
         "The share is a snapshot, whose cards are fixed for good. Only a live share takes new "

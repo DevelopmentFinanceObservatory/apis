@@ -500,6 +500,10 @@
       "action": "request_scope"
     },
     {
+      "code": "share_not_convertible",
+      "action": "fix_request"
+    },
+    {
       "code": "share_not_replaceable",
       "action": "fix_request"
     },

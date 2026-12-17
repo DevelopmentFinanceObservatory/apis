@@ -18,6 +18,10 @@ The reads here are SQL alone: the `hold` rows a pass visits in id order (`pass_b
 holder's live `hold` rows (`holder_holds`), the holders a stopped switch left two or more
 (`holders_to_repair`), every holder with a live `hold` row (`share_holders`), and the datasets
 those rows keep versions of (`held_datasets`).
+
+A snapshot share of a v2 answer keeps each version its parts name through a `hold` row of kind
+`pin` whose holder id is `share:` and the share id (`answer_holder`). `answer_holds` reads those
+rows, for `reconcile-slot-holds` to end the ones whose share is gone.
 """
 
 from __future__ import annotations
@@ -35,6 +39,9 @@ from dfo_data_tools.platform.runtime.flags import lenient_bool
 
 # The `hold` rows one batch of a pass reads.
 PASS_BATCH = 100
+
+# The start of the holder id of a snapshot answer share's keeps (`answer_holder`).
+_ANSWER_HOLDER_PREFIX = "share:"
 
 
 class ShareHold(NamedTuple):
@@ -87,6 +94,31 @@ def holder_slot(holder_id: str) -> tuple[str, int] | None:
     if not share_id or not slot.isdigit():
         return None
     return share_id, int(slot)
+
+
+def answer_holder(share_id: str) -> Holder:
+    """The holder that keeps the versions a snapshot of a v2 answer, share `share_id`, names.
+    Its kind is `pin`, which the slot pass does not settle, so the keep lasts as a pin's
+    does."""
+    return Holder(kind="pin", id=f"{_ANSWER_HOLDER_PREFIX}{share_id}")
+
+
+def answer_holds(tx: Transaction, *, older_than: timedelta) -> list[tuple[str, str]]:
+    """The share id and version of each live `hold` row an `answer_holder` placed more than
+    `older_than` ago, in share id then version order."""
+    rows = tx.fetch_all(
+        "SELECT holder_id, version_id FROM datasets.hold "
+        "WHERE holder_kind = 'pin' AND starts_with(holder_id, %s) AND released_at IS NULL "
+        "AND created_at <= now() - make_interval(secs => %s) ORDER BY holder_id, version_id",
+        (_ANSWER_HOLDER_PREFIX, older_than.total_seconds()),
+    )
+    return [
+        (
+            cast(str, row["holder_id"]).removeprefix(_ANSWER_HOLDER_PREFIX),
+            cast(str, row["version_id"]),
+        )
+        for row in rows
+    ]
 
 
 def lock_slot(tx: Transaction, holder_id: str) -> None:
@@ -173,6 +205,8 @@ def held_datasets(tx: Transaction) -> list[str]:
 __all__ = [
     "PASS_BATCH",
     "ShareHold",
+    "answer_holder",
+    "answer_holds",
     "held_datasets",
     "holder_holds",
     "holder_slot",

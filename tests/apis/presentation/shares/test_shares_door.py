@@ -1556,15 +1556,31 @@ class _CountingDatasetStore:
 
 
 class _AnswerPins:
-    """The frame store a snapshot of a v2 answer keeps its versions through."""
+    """The frame store a snapshot of a v2 answer keeps its versions through. A pin of a
+    version in `fails` keeps it, then raises."""
 
-    def __init__(self) -> None:
+    def __init__(self, fails: frozenset[str] = frozenset()) -> None:
         self.kept: list[tuple[str, str, str]] = []
+        self.fails = fails
 
     def pin(self, *, frame_ref, component_id, caller=None, holder=None):
         assert holder is not None
         self.kept.append((frame_ref.spec_id, frame_ref.content_version, holder.id))
+        if frame_ref.content_version in self.fails:
+            raise RuntimeError("the keep failed after its hold row")
         return True
+
+
+def _record_releases(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """The (version, holder id) of each `keeping.release` the door makes."""
+    released: list[tuple[str, str]] = []
+
+    def release(store, *, version_id, holder):
+        released.append((version_id, holder.id))
+        return True
+
+    monkeypatch.setattr(shares_door.keeping, "release", release)
+    return released
 
 
 def _install_answer_reads(monkeypatch: pytest.MonkeyPatch, *, latest: dict[str, str]) -> None:
@@ -1804,3 +1820,107 @@ def test_an_answer_outside_a_search_share_without_payload_is_refused(door: _Door
     resp = door.client.post("/api/presentation/shares", json=body, headers=_HEADERS)
 
     _assert_refused(resp, status=400, code="request_invalid")
+
+
+def test_a_snapshot_answer_share_whose_keep_fails_part_way_releases_every_keep_it_started(
+    release_registry: FakeReleaseRegistry,
+    frame_store: FakeFrameStore,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("DFO_V2_KEEPING", "1")
+    _install_answer_reads(monkeypatch, latest=_DRAWN)
+    released = _record_releases(monkeypatch)
+    failing = _DRAWN[_ANSWER_DATASETS[1]]
+    with _answer_door(release_registry, frame_store, limit=5) as (door, _, pins):
+        pins.fails = frozenset({failing})
+        resp = _post_answer(door, _answer_body(latest=False))
+
+    assert resp.status_code == 500
+    [holder] = {kept[2] for kept in pins.kept}
+    assert released == [(_DRAWN[d], holder) for d in _ANSWER_DATASETS]
+    assert door.allowances.held == []
+
+
+def test_a_deleted_snapshot_answer_share_releases_its_keeps(
+    release_registry: FakeReleaseRegistry,
+    frame_store: FakeFrameStore,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("DFO_V2_KEEPING", "1")
+    _install_answer_reads(monkeypatch, latest=_DRAWN)
+    released = _record_releases(monkeypatch)
+    with _answer_door(release_registry, frame_store, limit=5) as (door, _, _pins):
+        created = _post_answer(door, _answer_body(latest=False)).json()
+        assert released == []
+        resp = door.client.delete(
+            f"/api/presentation/shares/{created['id']}",
+            headers={_TOKEN_HEADER: created["write_token"]},
+        )
+
+    assert resp.status_code == 204
+    holder = shares_door.answer_holder(created["id"]).id
+    assert released == [(_DRAWN[d], holder) for d in _ANSWER_DATASETS]
+
+
+def test_a_live_answer_share_refuses_a_snapshot_conversion_and_stays_live(
+    release_registry: FakeReleaseRegistry,
+    frame_store: FakeFrameStore,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    _install_answer_reads(monkeypatch, latest=_DRAWN)
+    with _answer_door(release_registry, frame_store, limit=5) as (door, _, pins):
+        created = _post_answer(door, _answer_body(latest=True)).json()
+        resp = door.client.post(
+            f"/api/presentation/shares/{created['id']}/snapshot",
+            headers={**_HEADERS, _TOKEN_HEADER: created["write_token"]},
+        )
+        shared = door.read(created["id"]).json()
+
+    body = _assert_refused(resp, status=409, code="share_not_convertible")
+    assert body["retryable"] is False
+    assert (shared["mode"], shared["revision"], pins.kept) == ("live", 1, [])
+
+
+def test_a_version_without_a_csv_refuses_a_share_as_expired(monkeypatch: pytest.MonkeyPatch):
+    """The remedy is an expired version's, a new version, so the cause is the same."""
+    from types import SimpleNamespace
+
+    from dfo_apis.presentation.shares import search_parts
+
+    _install_answer_reads(monkeypatch, latest=_DRAWN)
+    version = SimpleNamespace(
+        version_id=_DRAWN[_ANSWER_DATASETS[0]],
+        dataset_id=_ANSWER_DATASETS[0],
+        expires_at=None,
+        files={},
+    )
+
+    part, refusal = search_parts._servable(object(), version)
+
+    assert part is None
+    assert refusal is not None and refusal.reason == "expired"
+
+
+def test_only_a_derived_definition_has_no_legacy_query(monkeypatch: pytest.MonkeyPatch):
+    from dfo_apis.presentation.shares import search_parts
+    from dfo_apis.stores.specs.reader import StoredDefinition
+
+    def stored(identity: dict[str, object]) -> StoredDefinition:
+        return StoredDefinition(
+            spec_id=_ANSWER_DATASETS[0],
+            schema_version=1,
+            identity=identity,
+            identity_bytes=b"{}",
+            identity_digest="",
+            identity_version="2",
+        )
+
+    derived = {"identity_version": 2, "inputs": {"a": _ANSWER_DATASETS[1]}, "steps": []}
+    assert search_parts._query(stored(derived)) is None
+
+    def broken(document):
+        raise KeyError("slots")
+
+    monkeypatch.setattr(search_parts, "definition_plan", broken)
+    with pytest.raises(KeyError):
+        search_parts._query(stored({"identity_version": 2, "shape": {"kind": "stat_var"}}))
