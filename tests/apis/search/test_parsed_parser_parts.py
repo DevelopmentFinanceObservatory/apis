@@ -209,15 +209,21 @@ def test_a_parser_role_is_stated_only_where_the_query_words_it(query, part, stat
 
 
 @pytest.mark.parametrize(
-    ("qualifiers", "dropped"),
-    [([], ["Kenya census"]), (["Kenya census 2019"], ["Kenya census 2019"])],
-    ids=["disclosed", "held-by-a-qualifier"],
+    ("unread", "qualifiers", "dropped"),
+    [
+        ("Kenya census", [], ["Kenya census"]),
+        ("Kenya census", ["Kenya census 2019"], ["Kenya census 2019"]),
+        ("IDS", ["AIDS programmes"], ["AIDS programmes", "IDS"]),
+    ],
+    ids=["disclosed", "held-by-a-qualifier", "inside-a-word"],
 )
-def test_a_source_the_parser_read_drops_is_disclosed(monkeypatch, qualifiers, dropped) -> None:
+def test_a_source_the_parser_read_drops_is_disclosed(
+    monkeypatch, unread, qualifiers, dropped
+) -> None:
     """A source the query writes that no part reads (`source_scan.unread_posted_sources`)
     joins a parser-read part's dropped phrases, which warn as not applied, unless a phrase
-    the part drops holds its words; a client's post scans nothing."""
-    monkeypatch.setattr(parsed_entry, "unread_posted_sources", lambda *_, **__: ("Kenya census",))
+    the part drops holds its words as whole words; a client's post scans nothing."""
+    monkeypatch.setattr(parsed_entry, "unread_posted_sources", lambda *_, **__: (unread,))
     (part,) = _request(
         "Kenya census 2019",
         {"variable_text": "population", "entities": [{"text": "Kenya"}], "qualifiers": qualifiers},

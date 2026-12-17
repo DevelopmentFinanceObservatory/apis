@@ -26,6 +26,7 @@ from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, So
 from dfo_apis.search.reading.matches.source_scan import SourcesAlone, sources_alone
 from dfo_apis.search.reading.matches.source_spans import read_sources, unclaimed_stretches
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
+from dfo_apis.search.reading.words.word_runs import folded_words, run_starts, writes_words
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.runtime.degraded_reads import LOST_READ_ERRORS, note_lost_read
@@ -116,22 +117,13 @@ def _with_words(measure: str, words: str, *, query: str) -> str:
     stand between them, else the two joined by a space."""
     tokens = word_tokens(query)
     folded = [token.text.casefold() for token in tokens]
-    measure_run = [token.text.casefold() for token in word_tokens(measure)]
-    words_run = [token.text.casefold() for token in word_tokens(words)]
-    for start in _runs(folded, measure_run):
+    measure_run, words_run = folded_words(measure), folded_words(words)
+    for start in run_starts(folded, measure_run):
         end = start + len(measure_run)
-        for at in _runs(folded, words_run):
+        for at in run_starts(folded, words_run):
             if at >= end and all(word in FUNCTION_WORDS for word in folded[end:at]):
                 return query[tokens[start].start : tokens[at + len(words_run) - 1].end]
     return f"{measure} {words}"
-
-
-def _runs(words: Sequence[str], run: Sequence[str]) -> list[int]:
-    """The start of each occurrence of `run` in `words`."""
-    if not run:
-        return []
-    width = len(run)
-    return [i for i in range(len(words) - width + 1) if list(words[i : i + width]) == list(run)]
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,7 +184,8 @@ async def parser_name_corrections(
     deadline: float,
 ) -> tuple[NameCorrection, ...]:
     """The names the parser wrote in place of the query's words for them, in first-seen
-    order. A name the query does not write (`_written`) corrects the one stretch of words no
+    order. A name the query does not write as whole words (`word_runs.writes_words`)
+    corrects the one stretch of words no
     part claims (`unclaimed`, `ParserQueryReading.unclaimed`) that resolves to nothing but
     offers the name's entity as a near match: "Germany" corrects "Germny". A translated or
     national name ("Deutschland", "Italian") that the resolver lists as the entity's own
@@ -205,7 +198,7 @@ async def parser_name_corrections(
             entity.identity
             for part in parts
             for entity in part.entities or ()
-            if entity.dcid is None and not _written(entity.text, query)
+            if entity.dcid is None and not writes_words(query, entity.text)
         )
     )
     stretches = list(unclaimed)
@@ -238,12 +231,6 @@ async def parser_name_corrections(
         if len(asked) == 1:
             corrections.append(NameCorrection(asked=asked[0], ref=named.entity.dcid))
     return tuple(corrections)
-
-
-def _written(words: str, query: str) -> bool:
-    """Whether `query` writes `words`, casefolded, as whole words."""
-    folded = [token.text.casefold() for token in word_tokens(query)]
-    return bool(_runs(folded, [token.text.casefold() for token in word_tokens(words)]))
 
 
 def parser_source_requests(parts: Sequence[ParsedPart]) -> list[SourceRequest]:

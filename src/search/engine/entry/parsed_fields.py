@@ -56,13 +56,13 @@ from dfo_apis.search.reading.words.role_text import breakdown_axis, party_nouns_
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.reading.words.unit_lexicon import AMBIGUOUS_ISO_CODES, CURRENCY_ALIASES
 from dfo_apis.search.reading.words.unit_text import split_unit_phrases
+from dfo_apis.search.reading.words.word_runs import folded_words, holds_run
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.scope.sources import normalise_source_text, source_dictionary
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
-from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.entity_resolution.pack.pack import organisations_named
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
@@ -238,18 +238,6 @@ def negated_words(phrase: str) -> str | None:
     return None if cue is None else phrase[cue.end() :].strip(" ,;:")
 
 
-def _word_run(words: str) -> tuple[str, ...]:
-    return tuple(token.text.casefold() for token in word_tokens(words))
-
-
-def _holds_run(container: Sequence[str], run: Sequence[str]) -> bool:
-    """Whether `run` occurs in `container` as consecutive words."""
-    return bool(run) and any(
-        tuple(container[i : i + len(run)]) == tuple(run)
-        for i in range(len(container) - len(run) + 1)
-    )
-
-
 def _labelled_measure(
     measure: str, phrase: str, *, query: str, runs: Sequence[tuple[int, int]]
 ) -> str | None:
@@ -259,10 +247,10 @@ def _labelled_measure(
     development assistance excluding debt relief" (DAC2a aid type 250) for the measure
     "official development assistance" and "excluding debt relief". None where no run holds
     both."""
-    measure_words, phrase_words = _word_run(measure), _word_run(phrase)
+    measure_words, phrase_words = folded_words(measure), folded_words(phrase)
     for start, end in runs:
-        words = _word_run(query[start:end])
-        if _holds_run(words, measure_words) and _holds_run(words, phrase_words):
+        words = folded_words(query[start:end])
+        if holds_run(words, measure_words) and holds_run(words, phrase_words):
             return query[start:end]
     return None
 

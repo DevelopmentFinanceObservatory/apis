@@ -113,6 +113,7 @@ from dfo_apis.search.reading.words.unit_text import (
     names_unit_request,
     split_unit_phrases,
 )
+from dfo_apis.search.reading.words.word_runs import folded_words, holds_run, writes_words
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -287,16 +288,6 @@ def _whole_word_ranges(words: str, text: str) -> list[tuple[int, int]]:
     ]
 
 
-def _folded_words(text: str) -> list[str]:
-    return [token.text.casefold() for token in word_tokens(text)]
-
-
-def _holds_words(phrase: str, words: str) -> bool:
-    """Whether `phrase` has `words` as consecutive whole words, ignoring case."""
-    held, run = _folded_words(phrase), _folded_words(words)
-    return bool(run) and any(held[i : i + len(run)] == run for i in range(len(held) - len(run) + 1))
-
-
 async def _query_words_of(
     name: str,
     query: str,
@@ -331,12 +322,12 @@ async def _query_words_of(
         for token in tokens
     ]
     folded = [token.text.casefold() for token in tokens]
-    name_words = _folded_words(name)
+    name_words = folded_words(name)
     runs: dict[tuple[str, ...], tuple[int, int]] = {}
     for start in range(len(folded)):
         for end in range(start + 1, len(folded) + 1):
             run = tuple(folded[start:end])
-            if not free[end - 1] or not _holds_run(name_words, run):
+            if not free[end - 1] or not holds_run(name_words, run):
                 break
             if any(word not in FUNCTION_WORDS for word in run):
                 runs.setdefault(run, (start, end))
@@ -375,7 +366,7 @@ async def _query_words_of(
         widest = [(i, j) for i, j in choosing if j - i == width]
         if len(widest) == 1:
             return text(*widest[0])
-    if any(_holds_run(_folded_words(rival), run) for rival in rivals):
+    if any(holds_run(folded_words(rival), run) for rival in rivals):
         return None
     run_names = named_dcids(answers[text(start, end)])
     if run_names and not run_names & named_dcids(named):
@@ -1297,19 +1288,12 @@ def _applied_unplaced(
     The read miswrote the phrase, the extraction dropped the query's words for it, and
     those words leave out what the sources left out: "sans les données du SNPC", read as
     "sans les donn3 du SNPC" leaving out "SNPC", is no qualifier left unapplied."""
-    words = _folded_words(phrase)
+    words = folded_words(phrase)
     return any(
         not stretch.at
         and stretch in applied
-        and all(_holds_run(words, _folded_words(source.span)) for source in stretch.sources)
+        and all(holds_run(words, folded_words(source.span)) for source in stretch.sources)
         for stretch in left_out
-    )
-
-
-def _holds_run(words: Sequence[str], run: Sequence[str]) -> bool:
-    """Whether `run` occurs in `words` as consecutive words."""
-    return bool(run) and any(
-        list(words[i : i + len(run)]) == list(run) for i in range(len(words) - len(run) + 1)
     )
 
 
@@ -1573,7 +1557,7 @@ def _prepare_extraction(
     dropped_qualifier_phrases += [
         words
         for words in scan.unread
-        if not any(_holds_words(phrase, words) for phrase in [*dropped, *dropped_qualifier_phrases])
+        if not any(writes_words(phrase, words) for phrase in [*dropped, *dropped_qualifier_phrases])
     ]
     qualifier_warnings = [
         Warning(

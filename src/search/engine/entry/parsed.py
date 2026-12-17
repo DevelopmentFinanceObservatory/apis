@@ -40,7 +40,6 @@ from dfo_apis.search.reading.matches.entity_checks import (
     part_entities,
     resolver_names,
 )
-from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.matches.source_scan import (
     hit_references,
@@ -63,6 +62,7 @@ from dfo_apis.search.reading.words.role_text import (
     states_direction,
 )
 from dfo_apis.search.reading.words.time_bind import parse_time_text, time_window_defaulted_warning
+from dfo_apis.search.reading.words.word_runs import writes_words
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
@@ -629,7 +629,7 @@ def _unread_sources(
     """The words of each source `query` writes that no part reads: no part posts it, none of
     the parts' mentions resolved to it, and no entity, measure or code label holds its words
     (`source_scan.unread_posted_sources`). A phrase a part already drops that holds the
-    words reports them. "Kenya census 2019" read as the population of Kenya with no source
+    words as whole words (`word_runs.writes_words`) reports them, so "AIDS" holds no "IDS". "Kenya census 2019" read as the population of Kenya with no source
     gives "Kenya census", as the raw-text door's scan does (`SourceScan.unread`)."""
     posted = [
         (mention.text, reference)
@@ -646,8 +646,10 @@ def _unread_sources(
         measures=variable_texts,
         index=index,
     )
-    phrases = [normalize(phrase) for part in parts for phrase in qualifier_phrases(part)]
-    return tuple(words for words in unread if not any(normalize(words) in p for p in phrases))
+    phrases = [phrase for part in parts for phrase in qualifier_phrases(part)]
+    return tuple(
+        words for words in unread if not any(writes_words(phrase, words) for phrase in phrases)
+    )
 
 
 def _part_restatement(part: ParsedPart, *, variable_text: str) -> ParsedPart | None:
