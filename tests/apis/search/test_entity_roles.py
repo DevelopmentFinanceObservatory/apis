@@ -885,6 +885,27 @@ def test_parsed_door_binds_a_declared_creditor_after_to(monkeypatch, variable_te
     _assert_binds_china_as_creditor(monkeypatch, role_query, door_roles)
 
 
+_FINANCING_ROLE_NAMES = RoleNames(donor="financingProvider", recipient="financingRecipient")
+"""The role names the live IDS shapes declare, which name no party."""
+
+
+def _debt_stock_arcs() -> dict:
+    """A World Bank IDS debt stock: a `FinancialPosition` whose `financialPositionType` is
+    `AmountOutstanding`, the `debt_stock` flow family
+    (`dfo_data_tools.indexes.code_index.views.flow_family`), declaring the live IDS role
+    names."""
+    return {
+        "populationType": {"nodes": [{"dcid": "FinancialPosition"}]},
+        "measuredProperty": {"nodes": [{"dcid": "amount"}]},
+        "statType": {"nodes": [{"dcid": "measuredValue"}]},
+        "observationProperties": {
+            "nodes": [{"dcid": p} for p in ("financingProvider", "financingRecipient")]
+        },
+        "constraintProperties": {"nodes": [{"dcid": "financialPositionType"}]},
+        "financialPositionType": {"nodes": [{"dcid": "AmountOutstanding"}]},
+    }
+
+
 @pytest.mark.parametrize(
     "preceding",
     [pytest.param(("to",), id="parser-read-occurrence"), pytest.param(None, id="role-query")],
@@ -893,9 +914,10 @@ def test_a_partyless_origin_after_to_binds_as_a_debts_creditor(
     monkeypatch, preceding: tuple[str, ...] | None
 ):
     """ "debt owed to China by Kenya", the parser posting China as the origin and Kenya as
-    the destination with no party. A debt's origin is its creditor, whom "to" can name, so
-    the veto reads the "to" before China against the parties the shape allows on the origin
-    (`role_text.axis_parties`) and keeps the role."""
+    the destination with no party, on a debt stock declaring the live IDS role names
+    (`financingProvider`, `financingRecipient`), which name no party. The shape's flow
+    family places a debt's creditor on the origin, whom "to" can name, so the veto
+    (`role_text.axis_parties`) keeps the role."""
     door_roles = {
         "China": [DoorRole(axis="origin", span="China", preceding=preceding)],
         "Kenya": [
@@ -904,17 +926,29 @@ def test_a_partyless_origin_after_to_binds_as_a_debts_creditor(
             )
         ],
     }
-    _assert_binds_china_as_creditor(monkeypatch, "debt owed to China by Kenya", door_roles)
+    _assert_binds_china_as_creditor(
+        monkeypatch,
+        "debt owed to China by Kenya",
+        door_roles,
+        role_names=_FINANCING_ROLE_NAMES,
+        arcs=_debt_stock_arcs(),
+    )
 
 
 def _assert_binds_china_as_creditor(
-    monkeypatch, role_query: str, door_roles: dict[str, list[DoorRole]]
+    monkeypatch,
+    role_query: str,
+    door_roles: dict[str, list[DoorRole]],
+    *,
+    role_names: RoleNames = _CREDITOR_DEBTOR_ROLE_NAMES,
+    arcs: dict | None = None,
 ) -> None:
-    """Bind a by-creditor series and assert China on origin and Kenya on destination."""
+    """Bind a by-creditor series, declaring `role_names` with `arcs`, and assert China on
+    origin and Kenya on destination."""
     index = patch_coverage(
         monkeypatch,
         [(SV_DCID, "f1", _CHN, _KEN, [2018, 2019, 2020])],
-        role_names={SV_DCID: _CREDITOR_DEBTOR_ROLE_NAMES},
+        role_names={SV_DCID: role_names},
     )
     graph = FakeGraph(
         nodes={
@@ -922,7 +956,9 @@ def _assert_binds_china_as_creditor(
             _CHN: {"label": "China", "type": "Country"},
             SV_DCID: {
                 "label": "Test debt",
-                "arcs": declaring_arcs(observation_properties=["creditor", "debtor"]),
+                "arcs": arcs
+                if arcs is not None
+                else declaring_arcs(observation_properties=["creditor", "debtor"]),
             },
         },
         detect={"debt": {"svs": [SV_DCID], "cosine_scores": [0.9]}},

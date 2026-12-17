@@ -6,7 +6,7 @@ The door supplies each axis. This module checks it against query text (`contradi
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from typing import Literal, get_args
@@ -15,6 +15,7 @@ from dfo_apis.search.models.doors.request import ParsedPart
 from dfo_data_tools.platform.vocabulary.roles import (
     ROLE_PREPOSITIONS,
     ROLE_TEXT_AXES,
+    FlowFamily,
     RoleAxis,
     role_axis_for_text,
 )
@@ -145,19 +146,26 @@ def _preceding_contradicts(
     return any(word in _OPPOSITE_PREPS[axis] for word in preceding)
 
 
-# The party a role of a flow, not a debt, places on each axis.
-_FLOW_PARTIES: dict[RoleAxis, Party] = {"origin": "source", "destination": "recipient"}
+# The party a measure of each flow family places on each axis, read off the family's
+# declaration (`dfo_data_tools.platform.vocabulary.roles.ROLE_WORDING`): a debt's origin is
+# its creditor and its destination its debtor, aid's are its source and recipient.
+_DEBT_AXES: Mapping[RoleAxis, Party] = {"origin": "creditor", "destination": "debtor"}
+_FAMILY_PARTIES: Mapping[FlowFamily, Mapping[RoleAxis, Party]] = {
+    "aid": {"origin": "source", "destination": "recipient"},
+    "debt_service": _DEBT_AXES,
+    "debt_stock": _DEBT_AXES,
+    "debt_lending": _DEBT_AXES,
+}
+assert set(_FAMILY_PARTIES) == set(get_args(FlowFamily.__value__)), "a flow family has no parties"
 
 
-def axis_parties(role_names: Iterable[str], axis: RoleAxis) -> frozenset[Party]:
-    """The parties a measure declaring `role_names` allows on `axis`: a debt role ("creditor",
-    "debtor") as its party, and any other role on the axis as the flow's party, the source
-    on the origin and the recipient on the destination. Empty where no role is on `axis`."""
-    return frozenset(
-        party_for_text(name) or _FLOW_PARTIES[axis]
-        for name in role_names
-        if role_axis_for_text(name) == axis
-    )
+def axis_parties(family: FlowFamily | None, axis: RoleAxis) -> frozenset[Party]:
+    """The parties a measure of flow `family` allows on `axis`: a debt's creditor on the
+    origin and debtor on the destination, aid's source and recipient. Empty where the
+    family is unknown, so no party is known and the wording contradicts none."""
+    if family is None:
+        return frozenset()
+    return frozenset({_FAMILY_PARTIES[family][axis]})
 
 
 def role_contradicted(
@@ -168,8 +176,8 @@ def role_contradicted(
     span in `query` (`contradicts`). The pipeline's veto and the layer-2 cache signal both
     read it.
 
-    A role whose door named no party is read against `parties`, those the answer's measure
-    allows on its axis (`axis_parties`), where given: the wording contradicts it only when
+    A role whose door named no party is read against `parties`, those the answer's flow
+    family allows on its axis (`axis_parties`), where given: the wording contradicts it only when
     it contradicts every one of them, and none where the measure allows none. "debt owed to
     China" reads China, posted as the origin with no party, against a debt's creditor, whom
     "to" can name, so it vetoes nothing."""

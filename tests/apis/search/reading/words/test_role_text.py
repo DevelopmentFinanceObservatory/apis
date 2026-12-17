@@ -6,13 +6,16 @@ import pytest
 
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart
 from dfo_apis.search.reading.words.role_text import (
+    DoorRole,
     Party,
+    axis_parties,
     breakdown_axis,
     contradicts,
     every_member_axis,
     every_member_breakdown,
     every_member_breakdown_axis,
     parsed_directions_contradicted,
+    role_contradicted,
     span_starts,
 )
 from dfo_data_tools.platform.vocabulary.declared_roles import KNOWN_ROLE_NAMES
@@ -295,3 +298,21 @@ class TestDebtParties:
             entities=[ParsedEntity(text="China", role_text=role_text)],
         )
         assert parsed_directions_contradicted(part) is contradicted
+
+
+@pytest.mark.parametrize(
+    ("family", "contradicted"),
+    [
+        pytest.param("aid", True, id="aid-source"),
+        pytest.param("debt_stock", False, id="debt-creditor"),
+        pytest.param("debt_service", False, id="debt-service-creditor"),
+        pytest.param(None, False, id="unknown-family"),
+    ],
+)
+def test_a_partyless_origin_after_to_is_read_against_its_familys_party(family, contradicted):
+    """A role posted with no party reads the party its flow family places on its axis: "to"
+    before the origin contradicts aid's source but names a debt's creditor, and with the
+    family unknown no party is known, so nothing is contradicted."""
+    role = DoorRole(axis="origin", span="China", preceding=("to",))
+    parties = axis_parties(family, "origin")
+    assert role_contradicted(role, query="debt to China", parties=parties) is contradicted

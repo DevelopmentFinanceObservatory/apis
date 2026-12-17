@@ -38,6 +38,7 @@ from dfo_apis.search.binding.whole_reading import (
     whole_reading,
 )
 from dfo_apis.search.families.places.named_group import NamedGroup
+from dfo_apis.search.families.series.facts import read_constraints
 from dfo_apis.search.families.series_declarations import declared_side
 from dfo_apis.search.families.shape import (
     ShapeDraft,
@@ -104,14 +105,17 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measur
 from dfo_data_tools.indexes.code_index.model.types import PartyRow, PartyWord
 from dfo_data_tools.indexes.code_index.tokens import Token, tokenize, word_tokens
 from dfo_data_tools.indexes.code_index.views.donor_classes import table_exclusions
+from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
 from dfo_data_tools.indexes.code_index.views.members import (
     family_declares_roles,
     reports_overlapping_accounts,
 )
 from dfo_data_tools.indexes.entity_resolution.types import Group, Kind, Resolved, entity_kind
 from dfo_data_tools.platform.vocabulary.roles import (
+    FlowFamily,
     RoleAxis,
     axis_for_role,
+    role_axis_for_text,
 )
 from search.engine.region.coverage_series import holds_series, reporters_at
 from search.engine.region.decisions import PlaceSetNotAdmittedError, PlaceSetTooLargeError
@@ -1992,9 +1996,15 @@ def _contradicted_names(
     """The names in `names`, in order, one of whose stated directions the query's
     wording contradicts (`role_text.role_contradicted`): the occurrences the door tied the
     role to, else every occurrence in the role query. A role whose door named no party is
-    read against the parties `shape`'s declared roles allow on its axis
-    (`role_text.axis_parties`), so "to China" leaves China a debt's creditor."""
-    roles = () if shape is None else declared_role_names(shape)
+    read against the party `shape`'s flow family places on its axis
+    (`shape_flow_family`, `role_text.axis_parties`), none on an axis `shape` declares no
+    role on: "to China" leaves China a debt's creditor."""
+    family = None if shape is None else shape_flow_family(shape)
+    declared = (
+        set()
+        if shape is None
+        else {role_axis_for_text(name) for name in declared_role_names(shape)}
+    )
     return tuple(
         name
         for name in names
@@ -2002,10 +2012,24 @@ def _contradicted_names(
             role_contradicted(
                 role,
                 query=state.role_query,
-                parties=None if shape is None else axis_parties(roles, role.axis),
+                parties=None
+                if shape is None
+                else axis_parties(family if role.axis in declared else None, role.axis),
             )
             for role in state.entity_roles.get(name) or ()
         )
+    )
+
+
+def shape_flow_family(shape: ShapeDraft) -> FlowFamily | None:
+    """The flow family of `shape`'s members (`dfo_data_tools.indexes.code_index.views.flow_family.flow_family`), read from
+    their recalled arcs, which a refusal's role wording and the direction veto read."""
+    arcs = shape.sv_arc_facts or {}
+    return flow_family(
+        index=get_index(),
+        population_type=shape.pop_type_dcid or None,
+        stat_vars=list(arcs),
+        members=[read_constraints(member_arcs) for member_arcs in arcs.values()],
     )
 
 
