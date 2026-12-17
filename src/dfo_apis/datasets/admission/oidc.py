@@ -1,12 +1,20 @@
-"""Verifies the worker route's OIDC token after Cloud Run IAM and internal ingress.
-
-Google's verifier checks signature, expiry, issuer, and audience. `LiveOidcVerifier` checks
-`email_verified` and matches the token's `email` to the configured service account.
-"""
+"""Verify a Google ID token for a Datasets or Cloud Tasks service account."""
 
 from __future__ import annotations
 
+import hashlib
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from functools import partial
 from typing import Protocol
+
+from cachetools import TLRUCache
+
+_VERIFIED_MAX = 1_024
+_VERIFIED_SECONDS = 300
+_CERT_TIMEOUT_SECONDS = 2.0
 
 
 class OidcRejected(Exception):
@@ -44,25 +52,68 @@ class FakeOidcVerifier:
         return verifier
 
 
-class LiveOidcVerifier:
-    """Checks Google's token claims and the configured service-account email."""
+@dataclass(frozen=True, slots=True)
+class _VerifiedEmail:
+    email: str
+    expires: int
 
-    def verify(self, token: str, *, audience: str, expected_email: str) -> None:
+
+class LiveOidcVerifier:
+    """Verify claims with Google and cache only validated email results."""
+
+    def __init__(self, *, clock: Callable[[], float] = time.time) -> None:
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._verified: TLRUCache[tuple[str, bytes], _VerifiedEmail] = TLRUCache(
+            maxsize=_VERIFIED_MAX,
+            ttu=lambda _key, value, now: min(value.expires, now + _VERIFIED_SECONDS),
+            timer=clock,
+        )
+
+    def verified_email(self, token: str, *, audience: str) -> str:
+        """Return the verified email of a Google ID token for `audience`.
+
+        Raises:
+            OidcRejected: The token, audience, issuer, expiry or verified email is invalid.
+        """
+        if not audience:
+            raise OidcRejected(reason="no audience is configured")
+        cache_key = (audience, hashlib.sha256(token.encode()).digest())
+        with self._lock:
+            cached = self._verified.get(cache_key)
+        if cached is not None:
+            return cached.email
+
         from google.auth.exceptions import GoogleAuthError
         from google.auth.transport import requests as google_requests
         from google.oauth2 import id_token as google_id_token
+        from jwt import PyJWTError
 
+        request = partial(google_requests.Request(), timeout=_CERT_TIMEOUT_SECONDS)
         try:
-            claims = google_id_token.verify_oauth2_token(
-                token, google_requests.Request(), audience=audience
-            )
-        except (GoogleAuthError, ValueError) as exc:
-            raise OidcRejected(reason=f"token did not verify: {exc}") from exc
+            claims = google_id_token.verify_oauth2_token(token, request, audience=audience)
+        except (GoogleAuthError, PyJWTError, KeyError, TypeError, ValueError, RecursionError):
+            raise OidcRejected(reason="token did not verify") from None
         email = claims.get("email")
-        if email != expected_email:
-            raise OidcRejected(reason=f"token email {email!r} is not the configured invoker")
-        if not claims.get("email_verified", False):
+        if (
+            not isinstance(email, str)
+            or not email
+            or not email.isascii()
+            or not email.isprintable()
+            or claims.get("email_verified") is not True
+        ):
             raise OidcRejected(reason="token's own email claim is not verified")
+        expiry = claims.get("exp")
+        if type(expiry) is not int or expiry <= self._clock():
+            raise OidcRejected(reason="token is expired")
+        with self._lock:
+            self._verified[cache_key] = _VerifiedEmail(email=email, expires=expiry)
+        return email
+
+    def verify(self, token: str, *, audience: str, expected_email: str) -> None:
+        """Verify the claim and require the account configured for the worker route."""
+        if self.verified_email(token, audience=audience) != expected_email:
+            raise OidcRejected(reason="token email is not the configured invoker")
 
 
 __all__ = ["FakeOidcVerifier", "LiveOidcVerifier", "OidcRejected", "OidcVerifier"]
