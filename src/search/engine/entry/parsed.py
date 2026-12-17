@@ -170,11 +170,12 @@ logger = logging.getLogger(__name__)
 
 
 def _time_for_part(
-    part: ParsedPart,
+    part: ParsedPart, *, forecasts: bool
 ) -> tuple[list[ExtractedDate], tuple[Operation, ...], Warning | None]:
     """Read one part's posted dates (`parsed_fields.extracted_dates`), else parse its time
-    text, warning when both are absent, and the forecast a future year among them asks for
-    (`parsed_fields.forecast_reading`), whose target years leave the dates.
+    text, warning when both are absent. Under `forecasts`, a part the parser service read,
+    also the forecast a future year among them asks for (`parsed_fields.forecast_reading`),
+    whose target years leave the dates; a client's posted time is the window it fetches.
 
     Unparsed text gets its parser warning. `current_year()` keeps date parsing
     pure and testable.
@@ -186,8 +187,10 @@ def _time_for_part(
         dates, warning = parse_time_text(part.time_text, current_year=year)
     else:
         return [], (), time_window_defaulted_warning()
-    dates, forecasts = forecast_reading(dates, part.operations, today_year=year)
-    return dates, forecasts, warning
+    if not forecasts:
+        return dates, (), warning
+    dates, forecast = forecast_reading(dates, part.operations, today_year=year)
+    return dates, forecast, warning
 
 
 def _role_query_for_part(part: ParsedPart) -> tuple[str, list[Warning]]:
@@ -339,12 +342,13 @@ class PartsInterpretation:
     unit member the grammar cannot state ("PPP") joins its `variable_texts`. Its
     `qualifiers` and `dropped_phrases` are its posted qualifiers as coded qualifiers and
     dropped phrases (`parsed_fields.read_qualifiers`), and its `quantities` its posted
-    quantity. Its `operations` are its posted ones, then the forecast a future year asks
-    for (`parsed_fields.forecast_reading`), whose years leave its `dates`, then those its
-    qualifiers read as. Its `exclusions` are the stretches of the query it discloses with
-    the requirements judging its answers on them, and its `organisation_exclusions` those
-    leaving out an organisation by its bare name (`parsed_fields.parsed_exclusions`).
-    `query_text` is the request's query with each admitted stretch blanked.
+    quantity. Its `operations` are its posted ones, then on a parser-read part the forecast
+    a future year asks for (`parsed_fields.forecast_reading`), whose years leave its
+    `dates`, then those its qualifiers read as. Its `exclusions` are the stretches of the
+    query it discloses with the requirements judging its answers on them, and its
+    `organisation_exclusions` those leaving out an organisation by its bare name
+    (`parsed_fields.parsed_exclusions`). `query_text` is the request's query with each
+    admitted stretch blanked.
     """
 
     variable_texts: list[str]
@@ -454,6 +458,7 @@ def interpret_parts(
     query: str = "",
     exclusions: ParsedExclusions | None = None,
     parser_query: str | None = None,
+    forecasts: bool = False,
 ) -> PartsInterpretation:
     """Interpret posted parts for the parsed door and for `dataset_resubmit`'s parsed
     entries, so identical parts include the same inputs and warnings on either door.
@@ -485,6 +490,8 @@ def interpret_parts(
     (`_entity_roles_for_part`), and each part takes, among its dropped phrases, the words
     of each source the query, with each admitted stretch blanked, writes that no part reads
     (`_unread_sources`), which its answer warns for as not applied.
+    `forecasts` reads a wholly future year as a forecast, as the raw-text door does
+    (`_time_for_part`); only parts the parser service read set it.
     """
     if exclusions is None:
         exclusions = parsed_exclusions(posted, query=query)
@@ -557,7 +564,7 @@ def interpret_parts(
         if parser_query is not None
         else ()
     )
-    times = [_time_for_part(p) for p in parts]
+    times = [_time_for_part(p, forecasts=forecasts) for p in parts]
     role_queries_and_warnings = [_role_query_for_part(p) for p in parts]
     warnings = _per_part_warnings(parts, times, role_queries_and_warnings)
     for i, part_warnings in enumerate(exclusion_warnings):
@@ -819,11 +826,13 @@ async def confirm_and_interpret(
     query: str = "",
     exclusions: ParsedExclusions | None = None,
     parser_query: str | None = None,
+    forecasts: bool = False,
 ) -> ConfirmedParts:
     """`parts` with their pins confirmed and their inputs interpreted, each step timed, a
     refusal pointing into its part's entry of `pointer_prefixes`. `query` is the request's
-    text, `exclusions` what it leaves out, read from `parts` when None, and `parser_query`
-    the query the parser service read (`interpret_parts`)."""
+    text, `exclusions` what it leaves out, read from `parts` when None, `parser_query`
+    the query the parser service read, and `forecasts` whether a future year reads as a
+    forecast (`interpret_parts`)."""
     pins_t0 = now_ms()
     pins = await confirm_part_pins(
         parts, graph=graph, resolver=resolver, pointer_prefixes=pointer_prefixes
@@ -835,6 +844,7 @@ async def confirm_and_interpret(
         query=query,
         exclusions=exclusions,
         parser_query=parser_query,
+        forecasts=forecasts,
     )
     timing = {"confirm_pins": interpret_t0 - pins_t0, "interpret_parts": now_ms() - interpret_t0}
     return ConfirmedParts(pins=pins, interpretation=interpretation, timing=timing)
@@ -1164,6 +1174,7 @@ async def _answer(
         query=inp.raw_query or "",
         exclusions=exclusions,
         parser_query=parser_query,
+        forecasts=params.read_by is not None and params.read_by.step == "parser_read",
     )
     pins, interpretation = confirmed.pins, confirmed.interpretation
     alone = parsed_sources_alone(parts, query=parser_query) if parser_query is not None else None
