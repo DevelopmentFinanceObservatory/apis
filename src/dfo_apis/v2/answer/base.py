@@ -132,7 +132,7 @@ async def project_checked(
     checks = edit_checks.edit_checks(code_index=get_index(), graph=graph)
 
     def checked() -> Projected:
-        with edits.option_checks(), edit_checks.checking(checks):
+        with edits.option_checks(), edit_checks.checking(checks, subject="route 4's answer"):
             return project_named(response, context=context, named=named)
 
     return await asyncio.to_thread(checked)

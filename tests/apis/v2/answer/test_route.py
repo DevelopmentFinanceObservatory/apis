@@ -33,7 +33,7 @@ from dfo_apis.search.runtime.clients.spend import active_scope
 from dfo_apis.search.runtime.durable_memo import Memo
 from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
 from dfo_apis.search.runtime.response_cache import ResponseCache
-from dfo_apis.v2 import contract
+from dfo_apis.v2 import contract, edit_checks
 from dfo_apis.v2.answer import route
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
 from dfo_apis.v2.limits.ledger import (
@@ -434,7 +434,8 @@ def _two_parts_apart() -> tuple[Resolution, set[str], set[str]]:
     for _, response in PANEL:
         if len(response.parts) < 2:
             continue
-        projected = project_named(response, context=CONTEXT)
+        with edit_checks.unchecked():
+            projected = project_named(response, context=CONTEXT)
         first, second = (set(projected.named.rows_of(p)) for p in projected.answer["parts"][:2])
         if second - first:
             return response, first, second - first
@@ -876,7 +877,8 @@ def test_a_definite_offline_answer_names_no_id_without_a_row():
 
     response = _offline("cand-r3")
     assert isinstance(response, Resolution)
-    projected = project_named(response, context=CONTEXT)
+    with edit_checks.unchecked():
+        projected = project_named(response, context=CONTEXT)
     written = set(projected.named.rows_of(projected.answer))
     assert written == set(SPEC_ID.findall(json.dumps(projected.answer)))
     assert written == named_ids(projected.answer)
@@ -921,7 +923,8 @@ def test_an_id_in_the_words_of_a_question_names_no_dataset():
     response = _PANEL["crs-001"].model_copy(
         update={"query_echo": _PANEL["crs-001"].query_echo.model_copy(update={"raw_query": words})}
     )
-    projected = projection.project_named(response, context=CONTEXT)
+    with edit_checks.unchecked():
+        projected = projection.project_named(response, context=CONTEXT)
     assert projected.answer["question"] == words
     assert words not in projected.named.rows_of(projected.answer)
 
@@ -1028,6 +1031,32 @@ def test_an_answer_whose_engine_run_ends_past_the_hard_deadline_is_not_projected
     assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
     assert projected == []
     assert services.answers.active == 0
+
+
+def test_the_projections_graph_reads_run_under_the_hard_deadline(monkeypatch):
+    """The projection's edit checks read the graph, so they read under the request's hard
+    deadline (`request_deadline`), as the engine run does."""
+    from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+
+    seen: list[float | None] = []
+
+    async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
+        return _PANEL["crs-001"]
+
+    async def expand(response: ResolveResponse, **_: object) -> ResolveResponse:
+        return response
+
+    async def project(*args: object, **kwargs: object):
+        seen.append(bounded_deadline(None))
+        raise ProblemError("service_unavailable")
+
+    monkeypatch.setattr(route, "expand_candidates", expand)
+    monkeypatch.setattr(route, "project_checked", project)
+    with patch.object(route, "resolve_async", engine):
+        reply = asyncio.run(call(_app(_services(Definitions(), Ledger())), {"question": "q"}))
+    assert reply.status == 503
+    (deadline,) = seen
+    assert deadline is not None
 
 
 @pytest.mark.parametrize("body", [{"question": "q"}, {"base": "spec_" + "a" * 32}])

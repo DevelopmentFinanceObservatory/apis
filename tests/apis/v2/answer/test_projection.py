@@ -63,6 +63,8 @@ from tests.apis.search.support._harness import build_materialise_double, offline
 from tests.apis.v2.answer.conftest import CONTEXT, schema_errors
 from tests.apis.v2.support import contract
 
+pytestmark = pytest.mark.usefixtures("unchecked_edits")
+
 CONGO_CASE = "ent-congo-ambiguous"
 PANEL_DIR = Path(__file__).parents[3] / "fixtures" / "sentence_panel"
 RECORDED_DIR = Path(__file__).parents[3] / "fixtures" / "recorded_answers"

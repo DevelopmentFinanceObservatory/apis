@@ -33,7 +33,7 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.stores.specs.v2 import prepare_definition
-from dfo_apis.v2 import contract
+from dfo_apis.v2 import contract, edit_checks
 from dfo_apis.v2.answer import described
 from dfo_apis.v2.answer.described import PARTS, described_part
 from dfo_apis.v2.answer.identity_entry import base_definition
@@ -44,6 +44,7 @@ from dfo_apis.v2.limits.minute import MinuteBuckets
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_apis.v2.options import currency_items
 from dfo_apis.v2.search import bound_search_deps
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import search_documents
@@ -633,6 +634,33 @@ def test_a_repeat_naming_the_etag_answers_304(rig: Rig):
     assert (again.status_code, again.content, again.headers["ETag"]) == (304, b"", etag)
 
 
+def test_a_page_whose_edit_check_the_graph_did_not_answer_answers_no_store(rig, monkeypatch):
+    """A page listed after the graph failed an edit check's `typeOf` read lists its items
+    without the edits route 5 would store, so it is not cached."""
+    listed = options_module.role_items
+    arcs = rig.graph.node_arcs_many
+
+    def down(dcids, *, properties, deadline=None):
+        if _NOWHERE in dcids:
+            raise GraphReadError("down")
+        return arcs(dcids, properties=properties, deadline=deadline)
+
+    def unanswered(*args, **kwargs):
+        checks = edit_checks.current()
+        assert checks is not None
+        with pytest.raises(GraphReadError):
+            checks.types([_NOWHERE])
+        return listed(*args, **kwargs)
+
+    monkeypatch.setattr(rig.graph, "node_arcs_many", down)
+    monkeypatch.setattr(options_module, "role_items", unanswered)
+    with rig.v2() as v2:
+        response = _options(v2, GERMANY_TO_GUATEMALA, _PURPOSE)
+    _page(response)
+    assert response.headers["Cache-Control"] == "no-store"
+    assert "ETag" not in response.headers
+
+
 def test_a_part_built_from_a_cut_read_answers_no_store_and_is_not_kept(rig, monkeypatch):
     counted = described_module.describe_resolution
 
@@ -1176,8 +1204,9 @@ def test_the_unit_a_base_states_has_no_edit():
     base = base_definition(GERMANY_TO_GUATEMALA)
     assert base is not None
     stating = base | {"unit": {"currency": "EUR", "prices": "current"}}
-    (euros, quetzales) = currency_items(
-        _CONVERSION, base_id=GERMANY_TO_GUATEMALA.spec_id, base=stating
-    )
+    with edit_checks.unchecked():
+        (euros, quetzales) = currency_items(
+            _CONVERSION, base_id=GERMANY_TO_GUATEMALA.spec_id, base=stating
+        )
     assert "edit" not in euros["current"]
     assert "edit" in euros["constant"] and "edit" in quetzales["current"]

@@ -379,8 +379,12 @@ def _checked_edit(
     5's code and cause. Inside `edit_checks.checking`, as routes 4 and 7 run, the edit is
     checked as route 5 checks it (`edit_checks.checked_edit`), its slot codes and graph refs
     included, and one whose check the graph does not answer is not offered
-    (`service_unavailable`). Outside it the edit is applied alone
-    (`v2.edits.edited_definition`)."""
+    (`service_unavailable`; the scope logs the failure once). Inside `edit_checks.unchecked`
+    the edit is applied alone (`v2.edits.edited_definition`).
+
+    Raises:
+        edit_checks.ChecksNotOpen: neither scope is open.
+    """
     if not edit_set and not clear:
         return EditRefused("request_invalid", "no_change")
     edit: dict[str, Any] = {"base": base_id}
@@ -396,7 +400,5 @@ def _checked_edit(
         else:
             edit_checks.checked_edit(checks, base, edit, base_id=base_id, rules=rules)
     except ProblemError as refused:
-        if refused.code == "service_unavailable":
-            logger.warning("the edit %s of %s was not checked: %s", edit, base_id, refused)
         return EditRefused(refused.code, refused.cause)
     return edit

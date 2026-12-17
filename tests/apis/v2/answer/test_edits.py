@@ -4,7 +4,11 @@ an edit."""
 
 from __future__ import annotations
 
+import ast
+import contextvars
 import logging
+import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -12,7 +16,7 @@ import pytest
 from dfo_apis.search.models.doors.request import DatasetResubmitInput, ResolveRequest
 from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope.edits import ScopeTableError
-from dfo_apis.v2 import edit_checks
+from dfo_apis.v2 import contract, edit_checks
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
@@ -24,7 +28,10 @@ from tests.apis.search.support._harness import offline_resolve
 from tests.apis.v2.answer import test_projection as projection
 from tests.fixtures import FakeGraph
 
+pytestmark = pytest.mark.usefixtures("unchecked_edits")
+
 _BASE_ID = "spec_" + "a" * 32
+_REPO = Path(__file__).resolve().parents[4]
 
 
 @pytest.fixture
@@ -282,16 +289,28 @@ def test_an_edit_inside_the_checks_is_checked_as_route_5_checks_it(
     base = {k: v for k, v in projection._FLOW_BASE.items() if k != "roles"}
     base["roles"] = {"recipient": ["country/KEN"], "provider": [_DEU]}
     checks = edit_checks.edit_checks(code_index=get_index(), graph=FakeGraph(nodes=nodes, obs={}))
-    with edit_checks.checking(checks):
+    with edit_checks.checking(checks, subject="a test"):
         toggles = edits.member_toggle_edits(_BASE_ID, base, "provider", _NOWHERE)
     assert ("add" in toggles) is offered
 
 
+def test_an_edit_offered_outside_any_checking_scope_raises(monkeypatch: pytest.MonkeyPatch):
+    """An edit producer called with no `checking` or `unchecked` scope open raises: no path
+    offers an edit route 5 has not checked."""
+    projection._use_fixture_rules(monkeypatch)
+    with pytest.raises(edit_checks.ChecksNotOpen):
+        # A fresh context, outside the module's `unchecked_edits` scope.
+        contextvars.Context().run(
+            edits.role_clearing_edit, _BASE_ID, projection._FLOW_BASE, "provider"
+        )
+
+
 def test_a_failed_type_read_fails_the_rest_of_its_scope_without_asking_the_graph(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):
-    """Route 4 offers no edit while the graph is down, and asks it once per `checking` scope,
-    not once per edit; the next scope asks again."""
+    """Route 4 offers no edit while the graph is down, and asks it, and logs the failure, once
+    per `checking` scope, not once per edit; the scope records the failure, and the next scope
+    asks again."""
     projection._use_fixture_rules(monkeypatch)
     base = {k: v for k, v in projection._FLOW_BASE.items() if k != "roles"}
     base["roles"] = {"recipient": ["country/KEN"], "provider": [_DEU]}
@@ -303,11 +322,64 @@ def test_a_failed_type_read_fails_the_rest_of_its_scope_without_asking_the_graph
             raise GraphReadError("down")
 
     checks = edit_checks.edit_checks(code_index=get_index(), graph=_DownGraph())
-    for scope in (1, 2):
-        with edit_checks.checking(checks):
+    for count in (1, 2):
+        with (
+            caplog.at_level(logging.WARNING, logger=edit_checks.__name__),
+            edit_checks.checking(checks, subject="a test") as scope,
+        ):
             offered = [
                 edits.member_toggle_edits(_BASE_ID, base, "provider", ref)
                 for ref in (_NOWHERE, "country/ELSEWHERE", "country/NOWHERE2")
             ]
         assert all("add" not in toggles for toggles in offered)
-        assert len(calls) == scope
+        assert len(calls) == count
+        assert isinstance(scope.failure, GraphReadError)
+        warned = [r for r in caplog.records if r.name == edit_checks.__name__]
+        assert len(warned) == count
+
+
+_SWITCH_REFUSED = "On a unit or source switch route 5 refuses, the code it answers: "
+
+_REFUSING = {
+    "src/dfo_apis/v2/edits.py": "ProblemError",
+    "src/dfo_apis/v2/edit_checks.py": "ProblemError",
+    "src/dfo_apis/v2/answer/edits.py": "EditRefused",
+    "src/dfo_apis/v2/answer/projection.py": "EditRefused",
+    "src/dfo_apis/datasets/identities/import_v1.py": "Held",
+}
+"""The modules on the path from a unit or source switch to its `reason`, and the call whose
+first argument is the code they refuse with: route 5's edit and its checks
+(`edit_checks.checked_edit`), route 4's refusals of an edit (`answer.edits`, the projection's
+`_edit_base`), and the importer's held reasons (`v2.edits.public_base` raises each as its
+code)."""
+
+
+def _literal_codes(path: str, call: str) -> set[str]:
+    tree = ast.parse((_REPO / path).read_text())
+    return {
+        node.args[0].value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and (
+            (isinstance(node.func, ast.Name) and node.func.id == call)
+            or (isinstance(node.func, ast.Attribute) and node.func.attr == call)
+        )
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+        and isinstance(node.args[0].value, str)
+    }
+
+
+def test_every_code_a_unit_or_source_switch_can_refuse_with_is_in_the_contracts_list():
+    """`projection._checked` sends a refused edit's code as a unit or source option's
+    `reason`, so the contract's list of those reasons holds every code the code on that path
+    refuses with, besides `dataset_unknown`, which the projection sends for a part with no
+    dataset."""
+    emitted = {"dataset_unknown"}
+    for path, call in _REFUSING.items():
+        emitted |= _literal_codes(path, call)
+    reason = contract.document()["components"]["schemas"]["AlternativeScope"]["properties"][
+        "reason"
+    ]
+    listed = reason["description"].split(_SWITCH_REFUSED, 1)[1].split(".", 1)[0]
+    assert emitted == set(re.findall(r"[a-z]+(?:_[a-z]+)+", listed))

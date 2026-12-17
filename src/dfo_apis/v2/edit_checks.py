@@ -3,17 +3,20 @@ against the bound release, and on an edit beside applying it (`checked_edit`).
 
 Route 5 checks every definition and edit it stores through them. Routes 4 and 7 check every
 edit they offer through `checked_edit` too (`answer.edits`), inside `checking`, so an
-offered edit is one route 5 stores. Each check reads `typeOf` through one memoised read of
-the release's graph (`EditChecks.types`), so a page's checks read each node once, and
+offered edit is one route 5 stores. An edit producer called outside `checking` raises
+`ChecksNotOpen`; `unchecked` is the explicit scope that applies edits alone, for tests and
+tools that serve no request. Each check reads `typeOf` through one memoised read of the
+release's graph (`EditChecks.types`), so a page's checks read each node once, and
 `EditChecks.prime` reads a page's nodes in one batch before its edits are checked.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from dfo_apis.search.models.terms.role_kinds import (
@@ -75,27 +78,63 @@ def edit_checks(*, code_index: CodeIndex, graph: TypeReader) -> EditChecks:
     return EditChecks(code_index=code_index, types=types)
 
 
-_CHECKS: ContextVar[EditChecks | None] = ContextVar("v2_edit_checks", default=None)
+logger = logging.getLogger(__name__)
+
+
+class ChecksNotOpen(RuntimeError):
+    """An offered edit is checked outside `checking` and `unchecked`: a caller that offers
+    edits opened neither."""
+
+
+@dataclass
+class CheckScope:
+    """One `checking` scope: `failure` is the graph error its first failed `typeOf` read
+    raised, `None` while every read answered. Edits checked after it are not offered."""
+
+    subject: str
+    failure: Exception | None = field(default=None)
+
+
+_UNCHECKED = object()
+"""`unchecked`'s value of `_CHECKS`: edits are applied alone."""
+
+_CHECKS: ContextVar[tuple[EditChecks, CheckScope] | object | None] = ContextVar(
+    "v2_edit_checks", default=None
+)
 
 
 @contextmanager
-def checking(checks: EditChecks) -> Generator[None]:
-    """Within it, `current` is `checks`, which `answer.edits` checks each edit it offers by.
-    A `typeOf` read that fails stays failed for the rest of the scope: each later read raises
-    the same error at once, without asking the graph again. The next scope asks again."""
-    failure: Exception | None = None
+def checking(checks: EditChecks, *, subject: str) -> Generator[CheckScope]:
+    """Within it, `current` is `checks`, which `answer.edits` checks each edit it offers by,
+    and the scope it yields records a failed `typeOf` read. A failed read stays failed for
+    the rest of the scope: each later read raises the same error at once, without asking the
+    graph again, and the first failure logs one warning naming `subject`, the request the
+    scope serves. The next scope asks again."""
+    scope = CheckScope(subject=subject)
 
     def types(dcids: list[str]) -> Mapping[str, Sequence[str] | None]:
-        nonlocal failure
-        if failure is not None:
-            raise failure
+        if scope.failure is not None:
+            raise scope.failure.with_traceback(None)
         try:
             return checks.types(dcids)
         except _GRAPH_ERRORS as error:
-            failure = error
+            scope.failure = error
+            logger.warning("the edits of %s are not offered: %s", subject, error)
             raise
 
-    token = _CHECKS.set(replace(checks, types=types))
+    token = _CHECKS.set((replace(checks, types=types), scope))
+    try:
+        yield scope
+    finally:
+        _CHECKS.reset(token)
+
+
+@contextmanager
+def unchecked() -> Generator[None]:
+    """Within it, `current` is `None`: `answer.edits` applies each edit alone
+    (`edits.edited_definition`), with no code index or graph check. For tests and tools that
+    serve no request; a served route opens `checking`."""
+    token = _CHECKS.set(_UNCHECKED)
     try:
         yield
     finally:
@@ -103,8 +142,18 @@ def checking(checks: EditChecks) -> Generator[None]:
 
 
 def current() -> EditChecks | None:
-    """The checks `checking` set, or `None` outside it."""
-    return _CHECKS.get()
+    """The checks `checking` set, or `None` inside `unchecked`.
+
+    Raises:
+        ChecksNotOpen: neither scope is open.
+    """
+    held = _CHECKS.get()
+    if held is None:
+        raise ChecksNotOpen("an edit is offered outside edit_checks.checking")
+    if held is _UNCHECKED:
+        return None
+    assert isinstance(held, tuple)
+    return held[0]
 
 
 def checked_edit(

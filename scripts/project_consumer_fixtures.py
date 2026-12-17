@@ -602,8 +602,12 @@ def project_envelope(envelope: Mapping[str, Any], *, release: str, as_of: date) 
         return Projected(
             {"status": "not_projected", "reason": "v1_invalid", "detail": detail}, None
         )
+    from dfo_apis.v2 import edit_checks
+
     try:
-        answer = project(response, context=context)
+        # The fixtures carry each edit as the projection builds it, unchecked by route 5.
+        with edit_checks.unchecked():
+            answer = project(response, context=context)
     except not_askable as exc:
         return Projected(
             {"status": "not_projected", "reason": "not_askable", "detail": _first_line(str(exc))},

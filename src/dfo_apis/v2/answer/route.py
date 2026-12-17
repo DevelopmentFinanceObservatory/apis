@@ -365,7 +365,9 @@ async def _engine_answer(
     `budget`. The readings stop at its soft deadline and both end at its hard one.
     `on_interpretation` gets the engine's reading, and any Studio offer before it, while the
     run goes on (`resolve_async`). The projection starts only before the hard deadline and is
-    awaited no longer than it (`_by_deadline`).
+    awaited no longer than it (`_by_deadline`), and the graph reads its edit checks make run
+    under the same deadline (`request_deadline`), so a cut projection's worker thread ends
+    its reads, and gives up the answer's permit, at the deadline too.
 
     A refusal of the ledger raises here even where code between this call and the model
     caught it, since every model call runs under a reservation.
@@ -393,9 +395,12 @@ async def _engine_answer(
             expanded = await expand_candidates(response, run=run, deadline=budget.soft)
             if spend.refusal is not None:
                 raise spend.refusal
-    return await _by_deadline(
-        project_checked(expanded, context=context, named=named, graph=deps.graph), budget.hard
-    )
+    # The edit checks read the graph, so their reads keep the request deadline.
+    with request_deadline(budget.hard):
+        return await _by_deadline(
+            project_checked(expanded, context=context, named=named, graph=deps.graph),
+            budget.hard,
+        )
 
 
 def problem_of(exc: BaseException) -> ProblemError:

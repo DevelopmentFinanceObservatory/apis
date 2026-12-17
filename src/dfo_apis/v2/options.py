@@ -46,7 +46,8 @@ or a currency the part does not convert to. A page has at most `page_size` items
 for another answers `400 request_invalid` at `/page_token`, compared with the dataset once
 its id is resolved, so a token appended to an id that moved still answers `308`. A page is in the `short` cache
 class with an `ETag`, or `no-store` when a read behind the part or behind an entity role's
-options was cut. The whole read runs under the request deadline
+options was cut, or when the graph did not answer an edit check, so the page lists items
+without the edits it would offer (`edit_checks.CheckScope`). The whole read runs under the request deadline
 (`settings().request_timeout_s`), past which it answers a retryable `503
 service_unavailable`.
 """
@@ -196,7 +197,7 @@ async def _role_page_items(
     parts: DescribedParts,
 ) -> tuple[list[dict[str, Any]], bool, dict[str, Any]]:
     """The items `role` lists on the dataset `dataset_id`, whether a read behind them was
-    cut, and the page's `clear` member (`_role_clear`). An entity role reads the dataset's
+    cut or an edit check went unanswered, and the page's `clear` member (`_role_clear`). An entity role reads the dataset's
     stored identity (`described_identity`) and runs the options door's coverage once; any
     other role reads the described part with option coverage, which every such role of the
     dataset shares, and has no `clear`.
@@ -216,9 +217,10 @@ async def _role_page_items(
                 return _slot_properties(described.part)
 
             items, cut = await entity_items(found, role, deps=deps, slots=slots)
-            with edit_checks.checking(_edit_checks(deps)):
+            subject = f"route 7's {role} options of {dataset_id}"
+            with edit_checks.checking(_edit_checks(deps), subject=subject) as scope:
                 clear = await asyncio.to_thread(_role_clear, found, role)
-            return items, cut, clear
+            return items, cut or scope.failure is not None, clear
         described = await described_part(
             dataset_id, coverage=True, deps=deps, store=store, parts=parts
         )
@@ -233,17 +235,20 @@ async def _role_page_items(
         ) from exc
     checks = _edit_checks(deps)
 
-    def listed() -> list[dict[str, Any]]:
-        with edit_checks.checking(checks):
-            return role_items(
+    def listed() -> tuple[list[dict[str, Any]], bool]:
+        subject = f"route 7's {role} options of {dataset_id}"
+        with edit_checks.checking(checks, subject=subject) as scope:
+            items = role_items(
                 described.part,
                 role,
                 base_id=dataset_id,
                 base=described.definition,
                 currency=currency,
             )
+        return items, scope.failure is not None
 
-    return await asyncio.to_thread(listed), described.cut, {}
+    items, unchecked = await asyncio.to_thread(listed)
+    return items, described.cut or unchecked, {}
 
 
 def _edit_checks(deps: SearchDeps) -> edit_checks.EditChecks:
@@ -316,7 +321,7 @@ async def entity_items(
     slots: Callable[[], Awaitable[set[str]]],
 ) -> tuple[list[dict[str, Any]], bool]:
     """The `OptionItem`s of the entity role `role` on the dataset `described`, and whether a
-    read behind them was cut.
+    read behind them was cut or an edit check went unanswered.
 
     The items are the options the version 1 options door lists for the dataset's identity
     (`role_options`) with coverage, less those whose coverage does not find data in the
@@ -355,14 +360,15 @@ async def entity_items(
     checks = _edit_checks(deps)
     base = described.definition
 
-    def listed() -> list[dict[str, Any]]:
-        with edit_checks.checking(checks):
+    def listed() -> tuple[list[dict[str, Any]], bool]:
+        subject = f"route 7's {role} options of {described.dataset_id}"
+        with edit_checks.checking(checks, subject=subject) as scope:
             if base is not None:
                 # One `typeOf` read for the page: every option and every member the role binds.
                 bound = base.get("roles", {}).get(role, [])
                 refs = [o.value.ref.ref for o in options if o.value.ref is not None]
                 checks.prime([*refs, *bound], aliases=runtime.runtime_rules().aliases)
-            return [
+            items = [
                 _item(o, with_counts=False)
                 | (
                     _entity_edit(described.dataset_id, base, role, o)
@@ -371,8 +377,10 @@ async def entity_items(
                 )
                 for o in options
             ]
+        return items, scope.failure is not None
 
-    return await asyncio.to_thread(listed), computed.transient or computed.degraded
+    items, unchecked = await asyncio.to_thread(listed)
+    return items, computed.transient or computed.degraded or unchecked
 
 
 def _lists_roles(exc: EngineInputError) -> bool:
