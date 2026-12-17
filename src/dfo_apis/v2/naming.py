@@ -11,8 +11,8 @@ event names an id without its row.
 
 `quarantined_named` reads the quarantine for the ids an answer names, and route 4 replaces a
 part that names one with a refusal (`base.withhold_quarantined`) before any event leaves.
-`write_named` writes the rows in one statement, under the bound request deadline
-(`definition_rows.write_definition_rows`). A store fault answers `503 upstream_unavailable`. A
+`write_named` writes the rows in one statement, under the time the answer's hard deadline
+leaves (`definition_rows.write_definition_rows`). A store fault answers `503 upstream_unavailable`. A
 route that later needs a registry row promotes the definition row
 (`builds.stored_dataset`), which recomputes the identity and applies the quarantine.
 """
@@ -138,20 +138,24 @@ def quarantined_named(store: DatasetStore, node: object) -> set[str]:
         ) from exc
 
 
-def write_named(store: DatasetStore, rows: Mapping[str, DefinitionRow]) -> None:
-    """Write the definition rows `rows`, by dataset id, in one transaction on `store`.
+def write_named(
+    store: DatasetStore, rows: Mapping[str, DefinitionRow], *, deadline: float | None = None
+) -> None:
+    """Write the definition rows `rows`, by dataset id, in one transaction on `store`, the
+    statement under the time `deadline`, a `time.monotonic` instant, leaves when one is
+    given.
 
     Synchronous. Async callers run it in a worker thread.
 
     Raises:
         ProblemError: `upstream_unavailable` when the rows cannot be written.
-        DeadlinePassed: the bound request deadline passed before the write started.
+        DeadlinePassed: `deadline` passed before the write started.
     """
     if not rows:
         return
     try:
         with store.transaction() as tx:
-            write_definition_rows(tx, rows)
+            write_definition_rows(tx, rows, deadline=deadline)
     except DeadlinePassed:
         raise
     except Exception as exc:

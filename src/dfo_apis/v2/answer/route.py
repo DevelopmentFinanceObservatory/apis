@@ -348,8 +348,9 @@ async def emitted(
         ) from exc
     if rows:
         # The write's statement runs under the deadline too (`write_definition_rows`).
-        with request_deadline(deadline):
-            await _by_deadline(asyncio.to_thread(write_named, definitions, rows), deadline)
+        await _by_deadline(
+            asyncio.to_thread(write_named, definitions, rows, deadline=deadline), deadline
+        )
         named.wrote(rows)
     return AnswerEvent(kind, data)
 

@@ -459,3 +459,30 @@ def test_every_row_an_identity_version_2_answer_writes_defines_its_dataset(tmp_p
         assert prepare_definition(row.definition, rules=rules, supplied_id=dataset_id)[0] == (
             dataset_id
         )
+
+
+def test_a_write_past_a_bound_request_deadline_runs_as_v1_wrote_it():
+    """Search's writer passes no deadline, so a v1 answer's rows are written whatever the
+    request deadline bound around it, under no `statement_timeout`, as before `/v2`."""
+    from contextlib import contextmanager
+
+    from dfo_data_tools.platform.runtime.request_deadline import request_deadline
+
+    statements: list[str] = []
+
+    class _Transaction:
+        def execute(self, sql: str, params: object) -> None:
+            statements.append(sql)
+
+    class _Store:
+        @contextmanager
+        def transaction(self):
+            yield _Transaction()
+
+    writer = DefinitionRows()
+    writer._store = _Store()  # type: ignore[assignment]
+    row = DefinitionRow(identity_version="spec1", definition={"a": 1})
+    with request_deadline(time.monotonic() - 1):
+        asyncio.run(writer.write({"spec_" + "a" * 32: row}))
+    assert len(statements) == 1
+    assert "INSERT INTO datasets.memo" in statements[0]
