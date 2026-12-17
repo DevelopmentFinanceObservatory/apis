@@ -15,6 +15,7 @@ from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.problems import ProblemError
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.entry import dataset_resubmit
 from tests.apis.search import test_dataset_resubmit as resubmit
@@ -284,3 +285,29 @@ def test_an_edit_inside_the_checks_is_checked_as_route_5_checks_it(
     with edit_checks.checking(checks):
         toggles = edits.member_toggle_edits(_BASE_ID, base, "provider", _NOWHERE)
     assert ("add" in toggles) is offered
+
+
+def test_a_failed_type_read_fails_the_rest_of_its_scope_without_asking_the_graph(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Route 4 offers no edit while the graph is down, and asks it once per `checking` scope,
+    not once per edit; the next scope asks again."""
+    projection._use_fixture_rules(monkeypatch)
+    base = {k: v for k, v in projection._FLOW_BASE.items() if k != "roles"}
+    base["roles"] = {"recipient": ["country/KEN"], "provider": [_DEU]}
+    calls: list[list[str]] = []
+
+    class _DownGraph:
+        def node_arcs_many(self, dcids, *, properties):
+            calls.append(list(dcids))
+            raise GraphReadError("down")
+
+    checks = edit_checks.edit_checks(code_index=get_index(), graph=_DownGraph())
+    for scope in (1, 2):
+        with edit_checks.checking(checks):
+            offered = [
+                edits.member_toggle_edits(_BASE_ID, base, "provider", ref)
+                for ref in (_NOWHERE, "country/ELSEWHERE", "country/NOWHERE2")
+            ]
+        assert all("add" not in toggles for toggles in offered)
+        assert len(calls) == scope

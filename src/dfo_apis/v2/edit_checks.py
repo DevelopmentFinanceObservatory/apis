@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from dfo_apis.search.models.terms.role_kinds import (
@@ -80,8 +80,22 @@ _CHECKS: ContextVar[EditChecks | None] = ContextVar("v2_edit_checks", default=No
 
 @contextmanager
 def checking(checks: EditChecks) -> Generator[None]:
-    """Within it, `current` is `checks`, which `answer.edits` checks each edit it offers by."""
-    token = _CHECKS.set(checks)
+    """Within it, `current` is `checks`, which `answer.edits` checks each edit it offers by.
+    A `typeOf` read that fails stays failed for the rest of the scope: each later read raises
+    the same error at once, without asking the graph again. The next scope asks again."""
+    failure: Exception | None = None
+
+    def types(dcids: list[str]) -> Mapping[str, Sequence[str] | None]:
+        nonlocal failure
+        if failure is not None:
+            raise failure
+        try:
+            return checks.types(dcids)
+        except _GRAPH_ERRORS as error:
+            failure = error
+            raise
+
+    token = _CHECKS.set(replace(checks, types=types))
     try:
         yield
     finally:
