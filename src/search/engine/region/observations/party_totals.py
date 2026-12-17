@@ -43,11 +43,6 @@ from dfo_frame_grammar import (
     FrameError,
 )
 
-from dfo_apis.datasets.frames.party_totals import (
-    cut_party_totals,
-    is_declared_total,
-    series_kept_masks,
-)
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan, definition_plan
 from dfo_data_tools.datacommons.sdmx.results import VARIABLE_COLUMN as SDMX_VARIABLE_COLUMN
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -242,6 +237,9 @@ def _cut_cells[K: SeriesKey](reads: Mapping[K, SeriesRead], cut: TotalsCut) -> s
     def chunks() -> Iterator[Frame]:
         return iter((frame,))
 
+    # Imported on first use: the search surface mounts without the datasets surface's modules.
+    from dfo_apis.datasets.frames.party_totals import cut_party_totals
+
     left = cut_party_totals(chunks, roles=cut.roles, parties=cut.parties)
     return {
         origin[cells]
@@ -338,6 +336,9 @@ def coverage_cut(
     periods = [
         str(horizon.epoch_year + bit) for bit in range(MASK_WORD_BITS * found.masks.shape[1])
     ]
+    # Imported on first use: the search surface mounts without the datasets surface's modules.
+    from dfo_apis.datasets.frames.party_totals import series_kept_masks
+
     return series_kept_masks(
         pa.table(series),
         found.masks,
@@ -748,6 +749,9 @@ def holds_declared_total(
     declares in the dataset of one of `provenances`, the provenances the group's points may
     come from, each read as its declared dataset (`TotalsCut.dataset_of`), as a build reads a
     row's (`is_declared_total`)."""
+    # Imported on first use: the search surface mounts without the datasets surface's modules.
+    from dfo_apis.datasets.frames.party_totals import is_declared_total
+
     datasets = {None if p is None else cut.dataset_of(p) for p in provenances}
     return any(
         role in cut.roles
