@@ -239,7 +239,9 @@ async def answer_events(
             spend.add_parts(len(projected.answer["parts"]) - 1)
         await _by_deadline(spend.count_pending(), budget.hard)
     answer = projected.answer
-    await withhold_quarantined(answer, store=definitions)
+    # The quarantine read's statement runs under the deadline too (`quarantined_named`).
+    with request_deadline(budget.hard):
+        await _by_deadline(withhold_quarantined(answer, store=definitions), budget.hard)
     if early is None:
         interpretation: dict[str, Any] = {
             "parts": _interpretation_parts(

@@ -1120,6 +1120,29 @@ def test_each_definition_row_write_runs_under_the_time_the_deadline_leaves(monke
     assert all(0 < timeout <= 10_000 for timeout in definitions.timeouts)
 
 
+def test_a_quarantine_read_past_the_hard_deadline_ends_the_answer_there(monkeypatch):
+    """The quarantine read runs under the time the hard deadline leaves and is awaited no
+    longer than it, so a read held on the store ends the answer at the deadline."""
+    short_budget(monkeypatch, soft=0.2, hard=0.5)
+    gate = threading.Event()
+    definitions = Definitions(read_gate=gate)
+
+    async def run() -> tuple[Reply, float]:
+        started = time.monotonic()
+        reply = await call(_app(_services(definitions, Ledger())), {"question": "q"})
+        took = time.monotonic() - started
+        gate.set()
+        await _drained()
+        return reply, took
+
+    with _recorded({"main": _PANEL["crs-001"]}):
+        reply, took = asyncio.run(run())
+    assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
+    assert took < 1.5
+    assert len(definitions.read_timeouts) == 1
+    assert 0 < definitions.read_timeouts[0] <= 500
+
+
 def test_a_base_refused_at_capacity_is_charged_no_daily_count():
     ledger = Ledger()
     services = _services(Definitions(), ledger, answers=route.ActiveAnswers(instance_limit=0))
