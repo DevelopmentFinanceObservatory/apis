@@ -336,13 +336,6 @@ def _leading(*tokens: tuple[str, str]) -> tuple[dict, dict]:
     return v1, {"parts": [{"status": "definite", "dataset": {"id": "d"}, "tokens": part}]}
 
 
-def _panel_node(kind: str) -> tuple[dict, dict]:
-    """A v2 part whose `kind` name holds a node the v1 part names nowhere."""
-    v1 = {"parts": [{"status": "definite", "spec": {"resolved": {}}}]}
-    name = {"kind": kind, "label": "basic education", "node": "CRSPurposeCode112", "role": "asked"}
-    return v1, {"parts": [{"status": "definite", "names": [name]}]}
-
-
 _REFUSED_IN_ITS_OWN_WORDS = [
     {
         "kind": "text",
@@ -823,10 +816,10 @@ def test_an_ambiguous_name_is_judged_by_its_readings_only_under_entity_ambiguous
         ("e,row,NoData.message,part,definite,definite,,,nothing,r", "no check named"),
         ("e,row,NoData.message,whole,definite,definite,,,tokens,r", "scope"),
         ("e,surface,why_panel,part,definite,definite,,node:,tokens,r", "no check named"),
-        ("e,row,NoData.message,part,definite,definite,,,slot_nodes,r", "no check named"),
-        ("e,surface,ai_digest,part,definite,definite,,node:,slot_nodes,r", "no surface"),
-        ("e,surface,why_panel,part,definite,definite,,thing:,slot_nodes,r", "key kinds"),
-        ("e,surface,why_panel,part,definite,definite,,,slot_nodes,r", "key kinds"),
+        ("e,row,NoData.message,part,definite,definite,,,asked_sources,r", "no check named"),
+        ("e,surface,ai_digest,part,definite,definite,,node:,asked_sources,r", "no surface"),
+        ("e,surface,why_panel,part,definite,definite,,thing:,asked_sources,r", "key kinds"),
+        ("e,surface,why_panel,part,definite,definite,,,asked_sources,r", "key kinds"),
     ],
     ids=[
         "any-member",
@@ -900,22 +893,6 @@ def _restated(role: str, polarity: str) -> tuple[dict, dict]:
     return {"parts": [{"restatement": restatement}]}, {"parts": [{"names": [name]}]}
 
 
-def _panel_provenance(role: str, *, v1_excludes: bool) -> tuple[dict, dict]:
-    facets = {"provenance": {"ref": "provenance/DAC2a"}}
-    slot = {
-        "key": {"axis": "source", "property": {"ref": "provenance"}},
-        "binding": {"value": {"ref": {"ref": "provenance/OECD"}}},
-    }
-    v1 = {"spec": {"resolved": {"facets": facets, "slots": [slot]}}}
-    if v1_excludes:
-        v1["excluded_sources"] = ["provenance/CRS"]
-    names = [
-        {"kind": "source", "node": "provenance/DAC2a", "role": "provider_reported"},
-        {"kind": "source", "node": "provenance/CRS", "role": role},
-    ]
-    return {"parts": [v1]}, {"parts": [{"names": names}]}
-
-
 def _flags(confidence: str, warning: str) -> tuple[dict, dict]:
     v1 = {"spec": {"resolved": {"confidence": confidence}}}
     return {"parts": [v1]}, {"parts": [{"warnings": [{"code": warning}]}]}
@@ -943,8 +920,6 @@ def _served(window: dict | None, requested: dict | None) -> tuple[dict, dict]:
 @pytest.mark.parametrize(
     ("check", "pair", "keys"),
     [
-        ("slot_nodes", _panel_node("slot"), ([], ["node:CRSPurposeCode112"])),
-        ("slot_nodes", _panel_node("place"), ([], [])),
         (
             "over_cap",
             _sources(CAPS["scope"] + 2, CAPS["scope"]),
@@ -954,16 +929,6 @@ def _served(window: dict | None, requested: dict | None) -> tuple[dict, dict]:
         ("asked_sources", _restated("asked", "include"), ([], ["node:dc/s/WorldBank"])),
         ("asked_sources", _restated("excluded", "exclude"), ([], ["node:dc/s/WorldBank"])),
         ("asked_sources", _restated("asked", "exclude"), ([], [])),
-        (
-            "served_provenance_panel",
-            _panel_provenance("excluded", v1_excludes=True),
-            (["node:provenance/OECD"], ["node:provenance/CRS", "node:provenance/DAC2a"]),
-        ),
-        (
-            "served_provenance_panel",
-            _panel_provenance("excluded", v1_excludes=False),
-            (["node:provenance/OECD"], ["node:provenance/DAC2a"]),
-        ),
         ("derived_flags", _flags("low", "loose_match"), ([], ["warning:loose_match"])),
         ("derived_flags", _flags("high", "loose_match"), ([], [])),
         (
@@ -989,15 +954,11 @@ def _served(window: dict | None, requested: dict | None) -> tuple[dict, dict]:
         ("served_years", _served(None, {"kind": "latest"}), ([], [])),
     ],
     ids=[
-        "slot-node",
-        "place-node",
         "sources-past-the-cap",
         "sources-at-the-cap",
         "asked-source",
         "excluded-source",
         "asked-source-v1-excludes",
-        "served-excluded-and-slot-bound",
-        "excluded-v1-keeps",
         "loose-reading",
         "close-reading",
         "sums-flag-and-warning",

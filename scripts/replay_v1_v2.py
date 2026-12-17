@@ -1428,35 +1428,6 @@ asked."""
 Keys = tuple[list[str], list[str]]
 
 
-def _served_provenance_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
-    """The served facet's provenance, where a v2 source name holds it, and each source v2
-    names `excluded` that the v1 part excludes, as v2's nodes; the source a v1 slot binds, as
-    v1's node, where a v2 source name holds the served provenance."""
-    res = _resolved_of(a)
-    served = ((res.get("facets") or {}).get("provenance") or {}).get("ref")
-    roles = {
-        n.get("node"): n.get("role") for n in b.get("names") or [] if n.get("kind") == "source"
-    }
-    parse = a.get("restatement") or (a.get("entry") or {}).get("form") or {}
-    excluded = set(a.get("excluded_sources") or []) | {
-        s.get("ref") for s in parse.get("sources") or [] if s.get("polarity") == "exclude"
-    }
-    if not isinstance(served, str) or served not in roles:
-        return [], []
-    bound = {
-        node
-        for slot in res.get("slots") or []
-        if (slot.get("key") or {}).get("axis") == "source"
-        and (node := eq._slot_node(slot.get("binding") or {}))
-    }
-    shown = {served} | {
-        n
-        for n, role in roles.items()
-        if isinstance(n, str) and role == "excluded" and n in excluded
-    }
-    return [f"node:{n}" for n in sorted(bound)], [f"node:{n}" for n in sorted(shown)]
-
-
 def _asked_source_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
     """Each v2 source name whose role is `asked` or `excluded` and whose node is the ref of
     a v1 restated source of that polarity (`include` or `exclude`), as v2's node."""
@@ -1590,13 +1561,6 @@ def _served_year_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
     return [], [f"served:{span[0]}-{span[1]}"]
 
 
-def _slot_node_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
-    """The node of each v2 slot name, the value a constraint slot binds, which v1 serves by
-    route 6."""
-    nodes = {n["node"] for n in b.get("names") or [] if n.get("kind") == "slot" and n.get("node")}
-    return [], [f"node:{n}" for n in sorted(nodes)]
-
-
 def _readings_offered_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
     """Where every candidate is v1's own answer to its reading (`reading_failures` finds
     none), v1's ambiguity refusal and each v2 candidate's dataset."""
@@ -1607,12 +1571,10 @@ def _readings_offered_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
 
 
 KEY_RELATIONS: dict[str, Callable[[Mapping[str, Any], Mapping[str, Any]], Keys]] = {
-    "served_provenance_panel": _served_provenance_keys,
     "asked_sources": _asked_source_keys,
     "over_cap": _past_the_cap_keys,
     "derived_flags": _derived_flag_keys,
     "gap_departures": _gap_departure_keys,
-    "slot_nodes": _slot_node_keys,
     "readings": _readings_offered_keys,
     "component_warnings": _component_warning_keys,
     "served_years": _served_year_keys,
