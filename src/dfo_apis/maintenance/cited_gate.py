@@ -98,6 +98,7 @@ from dfo_apis.maintenance.conversation_export import (
     read_conversation_export,
 )
 from dfo_apis.maintenance.pin_migration import (
+    CITED_FRAMES_HOLDER,
     Pin,
     PinSkipped,
     component_ids,
@@ -128,11 +129,6 @@ type FramePair = tuple[str, str]
 
 AI_FRAME_PREFIX = "frames/v5"
 """The prefix under which `ai`'s frame bucket keeps a frame, as `{spec_id}/{content_version}.parquet`."""
-
-CITED_FRAMES_HOLDER = Holder(kind="pin", id="cited-frames")
-"""The holder that keeps a pair a live reference or the conversation export cites and no pin
-with a live holder does. A `pin` `hold` row is permanent until takedown: no door releases it,
-so the version has no `expires_at` while it stands."""
 
 READ_FORMATS: frozenset[FileFormat] = frozenset({"parquet", "csv", "codes"})
 """The recorded files a read of a cited frame needs: the canonical Parquet, the CSV and the
@@ -576,10 +572,10 @@ def _mapped(
     the holders of its live `hold` rows and the holders the pair's citers need.
     An unkept servable version is `unkept`: `imported` for a pinned map row's target,
     `v2_version` for the pair's own version."""
-    if row is None:
-        return GateClass.MAPPING_CONFLICT, f"the pinned map names {version_id}, which has no row"
     if withdrawal is not None:
         return GateClass.WITHDRAWN, f"{version_id} is withdrawn"
+    if row is None:
+        return GateClass.MAPPING_CONFLICT, f"the pinned map names {version_id}, which has no row"
     if not v2_versions.serves_cited(row, withdrawn=False, held=bool(holds), now=now):
         if row.kept_at is not None:
             return (

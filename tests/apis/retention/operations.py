@@ -33,6 +33,7 @@ from dfo_apis.presentation.shares.slot_pass import PassDeps, settle_slot, switch
 from dfo_apis.presentation.store.shares import SlotCheck
 from dfo_apis.stores.artifacts.named import ObjectNameTaken
 from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.database.v2_versions import RecordedFile
@@ -66,7 +67,6 @@ _REFUSALS = (
     keeping.VersionWithdrawn,
     keeping.VersionExpired,
     keeping.VersionUnknown,
-    keeping.VersionStoredOtherwise,
     keeping.DatasetUnregistered,
     keeping.KeepUnfinished,
     TakedownRefused,
@@ -156,21 +156,22 @@ def _migrate(env: Env) -> object:
         env.store,
         snapshots=_snapshots(env),
         pinned=env.pinned,
-        pinned_writes=env.pinned,
+        working=env.working,
+        working_writes=env.working,
         copies=env.copies,
         missing_components=lambda ids: [],
         dry_run=False,
     )
 
 
-def _backfill(env: Env) -> object:
+def _backfill(env: Env, *, copies: Any = None) -> object:
     return backfill_cited_frames(
         env.store,
         snapshots=_snapshots(env),
         pinned=env.pinned,
         pinned_writes=env.pinned,
         ai_frames=DirectoryObjects(env.root / "ai"),
-        copies=env.copies,
+        copies=env.copies if copies is None else copies,
         missing_components=lambda ids: [],
         inventory=(),
         working=env.working,
@@ -179,6 +180,101 @@ def _backfill(env: Env) -> object:
         dry_run=False,
         dispatch=None,
     )
+
+
+class _FailingOnce:
+    """Copies whose first copy fails as a bucket that did not answer, then copy as `inner`."""
+
+    def __init__(self, inner: SteppedCopies) -> None:
+        self._inner = inner
+        self._failed = False
+
+    def copy(self, object_name: str, *, grant: Any, size: int, sha256: str) -> bool:
+        if not self._failed:
+            self._failed = True
+            raise OSError("the pinned bucket did not answer")
+        return self._inner.copy(object_name, grant=grant, size=size, sha256=sha256)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+def _backfill_keep_fails_once(env: Env) -> object:
+    """The backfill, with the first copy of its keep failing, so the keep's `hold` stays."""
+    return _backfill(env, copies=_FailingOnce(env.copies))
+
+
+def _remove_references(env: Env) -> object:
+    """Remove every live v1 reference of the world's pair, as an unpin of each does."""
+    with env.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.artifact_reference SET removed_at = now() "
+            "WHERE subject_id = %s AND content_version = %s AND removed_at IS NULL",
+            env.world.pair,
+        )
+    return None
+
+
+def _plant_differing_pinned(env: Env) -> object:
+    """Put other bytes under the name a migration keeps the target's CSV under in the pinned
+    bucket, as a stray object an operator has yet to delete."""
+    assert env.world.staged_csv is not None, env.world.state
+    planted = env.pinned.root / env.world.staged_csv
+    planted.parent.mkdir(parents=True, exist_ok=True)
+    planted.write_bytes(b"other bytes")
+    return None
+
+
+# `v2_versions._DELETABLE` with its live-hold term removed: the target's pinned objects may be
+# deleted but for a live `hold` row. Its one parameter is the mark's age.
+_DELETABLE_BUT_FOR_HOLDS = v2_versions._DELETABLE.replace(f"AND NOT {v2_versions._LIVE_HOLD} ", "")
+assert v2_versions._LIVE_HOLD not in _DELETABLE_BUT_FOR_HOLDS
+
+
+@dataclass(frozen=True)
+class TargetRetention:
+    """What keeps the target's pinned objects from the delete of marked versions, read in
+    one transaction: whether the delete rule (`v2_versions._DELETABLE`) holds of it once live
+    `hold` rows are left out, its live `hold` rows by holder, and whether it is kept."""
+
+    deletable_but_for_holds: bool
+    holds: tuple[str, ...]
+    kept: bool
+
+    @property
+    def held_alone(self) -> bool:
+        """Whether a live `hold` row is all that keeps the target from the delete."""
+        return self.deletable_but_for_holds and bool(self.holds)
+
+
+def _target_retention(env: Env) -> object:
+    with env.store.transaction() as tx:
+        row = tx.fetch_one(
+            f"SELECT {_DELETABLE_BUT_FOR_HOLDS} AS deletable, v.kept_at IS NOT NULL AS kept "
+            "FROM datasets.v2_version v WHERE v.id = %s",
+            (timedelta(0), env.world.target),
+        )
+        holds = tx.fetch_all(
+            "SELECT holder_kind || ':' || holder_id AS holder FROM datasets.hold "
+            "WHERE version_id = %s AND released_at IS NULL ORDER BY 1",
+            (env.world.target,),
+        )
+    assert row is not None, env.world.target
+    return TargetRetention(
+        deletable_but_for_holds=bool(row["deletable"]),
+        holds=tuple(hold["holder"] for hold in holds),
+        kept=row["kept"],
+    )
+
+
+def _expire_target(env: Env) -> object:
+    """Bring the target's `expires_at` to a minute ago, as time passing does."""
+    with env.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 minute' WHERE id = %s",
+            (env.world.target,),
+        )
+    return None
 
 
 def _publication(env: Env) -> object:
@@ -292,6 +388,7 @@ _ALL = frozenset(
         "derived",
         "mapped_expired",
         "cited_kept_expired",
+        "pin_kept_expired_marked",
     }
 )
 
@@ -302,10 +399,16 @@ OPERATIONS: dict[str, Operation] = {
         Operation("definition_expiry", _definition_expiry, _ALL),
         Operation("pinned_expiry", _pinned_expiry, _ALL),
         Operation("keep_release", _keep_release, _ALL),
-        Operation("migrate", _migrate, frozenset({"mapped_expired"})),
+        Operation("migrate", _migrate, frozenset({"mapped_expired", "pin_kept_expired_marked"})),
         Operation("backfill", _backfill, frozenset({"cited_kept_expired"})),
         Operation("publication", _publication, _ALL),
         Operation("recover", _recover, _ALL),
+        # Steps of the named schedules alone.
+        Operation("remove_references", _remove_references, frozenset()),
+        Operation("plant_differing_pinned", _plant_differing_pinned, frozenset()),
+        Operation("expire_target", _expire_target, frozenset()),
+        Operation("target_retention", _target_retention, frozenset()),
+        Operation("backfill_keep_fails_once", _backfill_keep_fails_once, frozenset()),
     )
 }
 

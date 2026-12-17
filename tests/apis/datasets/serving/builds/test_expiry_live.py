@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from google.api_core.exceptions import ServiceUnavailable
 
 from dfo_apis.datasets.serving.builds import expiry, keeping
 from dfo_apis.datasets.serving.builds.files import attempt_names
@@ -150,6 +151,48 @@ def test_a_mark_then_a_delete_a_day_later_removes_the_pinned_objects(store, work
     with pytest.raises(VersionExpired):
         keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
     assert expiry.delete_marked(store, copies.target) == expiry.PinnedDeletes()
+
+
+class _FailingSecondDelete:
+    """The pinned bucket, whose second object delete fails as a Cloud Storage error does."""
+
+    def __init__(self, inner: DirectoryObjects) -> None:
+        self._inner = inner
+        self.deletes = 0
+
+    def names(self, prefix: str = "") -> list[str]:
+        return self._inner.names(prefix)
+
+    def delete(self, object_name: str) -> bool:
+        self.deletes += 1
+        if self.deletes == 2:
+            raise ServiceUnavailable("pinned delete failed")
+        return self._inner.delete(object_name)
+
+
+def test_a_delete_that_fails_part_way_leaves_an_unkept_marked_row_the_next_run_finishes(
+    store, working, copies
+):
+    """The delete clears `kept_at` in a transaction that commits before its first object
+    delete, so a run that stops part way never leaves a kept row over missing objects."""
+    _kept_and_released(store, working, copies)
+    assert expiry.mark_expired(store) == 1
+    _age_mark()
+    pinned = _pinned(copies)
+
+    failed = expiry.delete_marked(store, _FailingSecondDelete(copies.target))
+
+    stopped, _ = _read(store)
+    assert failed.versions == [] and len(failed.failed) == 1
+    assert (stopped.kept_at, stopped.delete_marked_at is not None) == (None, True)
+    assert 0 < len(_pinned(copies)) < len(pinned)
+
+    finished = expiry.delete_marked(store, copies.target)
+
+    deleted, _ = _read(store)
+    assert finished.versions == [_VERSION]
+    assert _pinned(copies) == []
+    assert (deleted.kept_at, deleted.delete_marked_at) == (None, None)
 
 
 def test_a_takedown_after_the_mark_voids_it_and_the_delete_leaves_the_tombstones(

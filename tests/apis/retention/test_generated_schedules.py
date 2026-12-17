@@ -31,50 +31,9 @@ pytestmark = [
 
 FAMILIES = ("preempt", "crash")
 
-# Why each expected failure fails at this tip.
-_B = "rule B not built: migrate-pins places pinned files before the hold of its keep exists (inv6-write)"
-_F4 = "finding 4: pinned expiry deletes the backfill's placed files before its hold commits, and the version is kept over missing objects (inv5, inv6-write)"
-_NEW = "new: a pinned expiry that dies after deleting objects and before end_pinned commits leaves kept_at over missing objects; rule B's E2a clears kept_at first (inv5)"
 
 # Schedule ids (`family/state/A/B`) that fail at this tip, with the reason.
-EXPECTED: dict[str, str] = {
-    "crash/cited_kept_expired/pinned_expiry/backfill": _F4,
-    "crash/cited_kept_expired/pinned_expiry/definition_expiry": _NEW,
-    "crash/cited_kept_expired/pinned_expiry/keep_release": _NEW,
-    "crash/cited_kept_expired/pinned_expiry/pinned_expiry": _NEW,
-    "crash/cited_kept_expired/pinned_expiry/publication": _NEW,
-    "crash/cited_kept_expired/pinned_expiry/recover": _NEW,
-    "crash/kept_expired_marked/pinned_expiry/definition_expiry": _NEW,
-    "crash/kept_expired_marked/pinned_expiry/keep_release": _NEW,
-    "crash/kept_expired_marked/pinned_expiry/pinned_expiry": _NEW,
-    "crash/kept_expired_marked/pinned_expiry/publication": _NEW,
-    "crash/kept_expired_marked/pinned_expiry/recover": _NEW,
-    "crash/mapped_expired/definition_expiry/migrate": _B,
-    "crash/mapped_expired/migrate/definition_expiry": _B,
-    "crash/mapped_expired/migrate/keep_release": _B,
-    "crash/mapped_expired/migrate/migrate": _B,
-    "crash/mapped_expired/migrate/pinned_expiry": _B,
-    "crash/mapped_expired/migrate/publication": _B,
-    "crash/mapped_expired/migrate/recover": _B,
-    "crash/mapped_expired/migrate/takedown": _B,
-    "crash/mapped_expired/pinned_expiry/migrate": _B,
-    "crash/mapped_expired/publication/migrate": _B,
-    "crash/mapped_expired/recover/migrate": _B,
-    "preempt/cited_kept_expired/backfill/pinned_expiry": _F4,
-    "preempt/mapped_expired/definition_expiry/migrate": _B,
-    "preempt/mapped_expired/keep_release/migrate": _B,
-    "preempt/mapped_expired/migrate/definition_expiry": _B,
-    "preempt/mapped_expired/migrate/keep_release": _B,
-    "preempt/mapped_expired/migrate/migrate": _B,
-    "preempt/mapped_expired/migrate/pinned_expiry": _B,
-    "preempt/mapped_expired/migrate/publication": _B,
-    "preempt/mapped_expired/migrate/recover": _B,
-    "preempt/mapped_expired/migrate/takedown": _B,
-    "preempt/mapped_expired/pinned_expiry/migrate": _B,
-    "preempt/mapped_expired/publication/migrate": _B,
-    "preempt/mapped_expired/recover/migrate": _B,
-    "preempt/mapped_expired/takedown/migrate": _B,
-}
+EXPECTED: dict[str, str] = {}
 
 
 def _pairs() -> list:
@@ -94,7 +53,8 @@ def _pairs() -> list:
     return params
 
 
-# The default run: the one-preemption family over the states the review's findings live in.
+# The default run: the one-preemption family over a version with a derived version, a v1 pin
+# mapped to an expired version, and a cited kept version past its expiry.
 # `DFO_RETENTION_EXHAUSTIVE=1` runs both families over every state, about 12 minutes at -n 4.
 _DEFAULT = {
     ("preempt", "derived"),
