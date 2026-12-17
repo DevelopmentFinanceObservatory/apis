@@ -141,6 +141,7 @@ from search.engine.entry.parsed_fields import (
     read_qualifiers,
     sibling_share_operations,
     unit_text,
+    with_currency_qualifier,
     with_excluded_sources,
     with_posted_quantities,
     without_excluded,
@@ -521,6 +522,7 @@ def interpret_parts(
     query: str = "",
     exclusions: ParsedExclusions | None = None,
     parser_query: str | None = None,
+    unclaimed: Sequence[str] = (),
     forecasts: bool = False,
     scope_intakes: Sequence[ScopeIntake] | None = None,
 ) -> PartsInterpretation:
@@ -553,12 +555,19 @@ def interpret_parts(
     client's post: its parts state a role only where the query words one
     (`_entity_roles_for_part`), and each part takes, among its dropped phrases, the words
     of each source the query, with each admitted stretch blanked, writes that no part reads
-    (`_unread_sources`), which its answer warns for as not applied.
+    (`_unread_sources`), which its answer warns for as not applied. `unclaimed` are the
+    stretches of `parser_query` no field claims, from which a posted currency the query
+    writes as the measure's qualifier joins its part's qualifiers
+    (`parsed_fields.with_currency_qualifier`).
     `forecasts` reads a wholly future year as a forecast, as the raw-text door does
     (`_time_for_part`); only parts the parser service read set it. `scope_intakes`, each
     part's stated scope, takes the phrases stating a provider scope out of the words judged
     as narrowing its measure (`PartsInterpretation.measure_qualifiers`).
     """
+    if parser_query is not None:
+        # A reader's currency the query writes as a measure's qualifier is that qualifier,
+        # in the answer and in its restatement.
+        posted = [with_currency_qualifier(part, unclaimed=unclaimed) for part in posted]
     if exclusions is None:
         exclusions = parsed_exclusions(posted, query=query)
     parts: list[ParsedPart] = []
@@ -947,14 +956,16 @@ async def confirm_and_interpret(
     query: str = "",
     exclusions: ParsedExclusions | None = None,
     parser_query: str | None = None,
+    unclaimed: Sequence[str] = (),
     forecasts: bool = False,
     scope_intakes: Sequence[ScopeIntake] | None = None,
 ) -> ConfirmedParts:
     """`parts` with their pins confirmed and their inputs interpreted, each step timed, a
     refusal pointing into its part's entry of `pointer_prefixes`. `query` is the request's
     text, `exclusions` what it leaves out, read from `parts` when None, `parser_query`
-    the query the parser service read, `forecasts` whether a future year reads as a
-    forecast, and `scope_intakes` each part's stated scope (`interpret_parts`)."""
+    the query the parser service read, `unclaimed` the stretches of it no field claims,
+    `forecasts` whether a future year reads as a forecast, and `scope_intakes` each part's
+    stated scope (`interpret_parts`)."""
     pins_t0 = now_ms()
     pins = await confirm_part_pins(
         parts, graph=graph, resolver=resolver, pointer_prefixes=pointer_prefixes
@@ -966,6 +977,7 @@ async def confirm_and_interpret(
         query=query,
         exclusions=exclusions,
         parser_query=parser_query,
+        unclaimed=unclaimed,
         forecasts=forecasts,
         scope_intakes=scope_intakes,
     )
@@ -1299,6 +1311,7 @@ async def _answer(
         query=inp.raw_query or "",
         exclusions=exclusions,
         parser_query=parser_query,
+        unclaimed=unclaimed,
         forecasts=params.parser_read_ms is not None,
         scope_intakes=scope_intakes,
     )

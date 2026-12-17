@@ -55,7 +55,11 @@ from dfo_apis.search.reading.words.function_words import NEGATION_CUE
 from dfo_apis.search.reading.words.role_text import breakdown_axis, party_nouns_axis
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.reading.words.unit_lexicon import AMBIGUOUS_ISO_CODES, CURRENCY_ALIASES
-from dfo_apis.search.reading.words.unit_text import split_unit_phrases
+from dfo_apis.search.reading.words.unit_text import (
+    currencies_named,
+    names_unit_request,
+    split_unit_phrases,
+)
 from dfo_apis.search.reading.words.word_runs import folded_words, holds_run
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.scope.sources import (
@@ -413,6 +417,30 @@ def with_excluded_sources(part: ParsedPart, mentions: Sequence[SourceMention]) -
     if not added:
         return part
     return part.model_copy(update={"sources": [*part.sources, *added]})
+
+
+def with_currency_qualifier(part: ParsedPart, *, unclaimed: Sequence[str]) -> ParsedPart:
+    """`part` with its posted currency read from the query's words, as the raw-text door
+    splits a dropped phrase (`unit_text.split_unit_phrases`). The currency's words are
+    among the stretches no field claims (`unclaimed`, `ParserQueryReading.unclaimed`).
+    Where the one stretch that names the currency also says what the unit grammar cannot
+    ("denominated in US dollars"), the stretch qualifies the measure: it joins the
+    qualifiers, which the bind reads as a slot value, and the currency leaves the unit.
+    A stretch that is only a unit phrase ("in US dollars"), or a currency no stretch or
+    several stretches name, leaves `part` as posted."""
+    unit = part.unit
+    if unit is None or unit.currency is None or unit.currency == "local":
+        return part
+    naming = [stretch for stretch in unclaimed if unit.currency in currencies_named(stretch)]
+    if len(naming) != 1 or names_unit_request(naming[0]):
+        return part
+    rest = unit.model_copy(update={"currency": None})
+    return part.model_copy(
+        update={
+            "unit": rest if rest.model_dump(exclude_none=True) else None,
+            "qualifiers": [*part.qualifiers, naming[0]],
+        }
+    )
 
 
 def without_unmatched_sources(part: ParsedPart) -> tuple[ParsedPart, tuple[str, ...]]:

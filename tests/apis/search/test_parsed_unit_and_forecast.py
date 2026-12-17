@@ -205,6 +205,38 @@ def test_a_unit_member_the_grammar_cannot_state_joins_the_measure_or_warns(
     assert warned == [f'The requested qualifier "{member}" was not applied.' for member in dropped]
 
 
+@pytest.mark.parametrize(
+    ("query", "unit_texts", "dropped"),
+    [
+        (
+            "share of Kenya's public debt denominated in US dollars",
+            [None],
+            [["denominated in US dollars"]],
+        ),
+        ("share of Kenya's public debt in US dollars", ["USD"], [[]]),
+    ],
+    ids=["dq-ids-048", "unit-phrase"],
+)
+def test_a_read_currency_the_query_writes_as_a_qualifier_reaches_the_bind(
+    monkeypatch, query, unit_texts, dropped
+) -> None:
+    """The parser posts "denominated in US dollars" as the unit currency USD. The query
+    writes it as a qualifier of the measure, which the raw-text door's bind reads as the
+    currency of denomination, so it reaches the bind among the dropped phrases with no
+    unit request. A currency the query writes as a unit phrase stays the unit."""
+    body = _body(
+        query,
+        {
+            "variable_text": "share of public debt",
+            "entities": [{"text": "Kenya", "role_text": "destination"}],
+            "unit": {"currency": "USD"},
+        },
+    )
+    inputs = _fan_out_inputs(monkeypatch, body, parser=True)
+    assert inputs["per_variable_unit_texts"] == unit_texts
+    assert inputs["per_variable_dropped_qualifier_phrases"] == dropped
+
+
 @pytest.mark.parametrize(("body", "target"), _FORECASTS.values(), ids=_FORECASTS.keys())
 def test_a_future_year_reads_as_a_forecast_over_the_years_with_data(
     monkeypatch, body, target
