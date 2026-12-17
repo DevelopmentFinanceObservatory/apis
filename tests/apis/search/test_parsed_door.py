@@ -455,6 +455,25 @@ class TestQueryEchoShape:
         assert [p["variable_text"] for p in body["parts"]] == ["fertility rate"]
         assert echo["raw_query"] == "fertility rate in Kenya"
 
+    def test_a_posted_request_reaches_the_fan_out_as_the_parsed_door(self, monkeypatch):
+        """A client's post keeps door "parsed" and no query, whatever its `raw_query`."""
+        seen: list[dict] = []
+        original = parsed_entry._run_variables_streaming
+
+        def spy(*args, **kwargs):
+            seen.append(kwargs)
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(parsed_entry, "_run_variables_streaming", spy)
+        resp = make_client().post(
+            "/api/search/resolve",
+            json=_fertility_kenya_payload(raw_query="fertility rate in Kenya"),
+        )
+        assert resp.status_code == 200
+        assert [(k["door"], k["query"], k.get("query_text")) for k in seen] == [
+            ("parsed", "", None)
+        ]
+
 
 class TestRefusalStatusParityWithRawText:
     def test_same_utterance_resolves_the_same_status(self):

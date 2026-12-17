@@ -2693,6 +2693,8 @@ async def handle(
                 population_memo=population_memo,
                 place_options_pool=place_options_pool,
                 scope=scope,
+                read_query=query,
+                door="raw_text",
             )
         ) as events:
             async for ev in events:

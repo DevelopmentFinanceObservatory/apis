@@ -198,3 +198,22 @@ def test_only_the_parser_path_reads_a_missing_quantity_as_plain(monkeypatch) -> 
     request = ResolveRequest(input=ParsedInput.model_validate(_parsed()))
     asyncio.run(resolve_async(request, graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient()))
     assert seen == [True, False]
+
+
+def test_the_parser_path_runs_the_fan_out_as_raw_text(monkeypatch) -> None:
+    """The fan-out of a parser-read query gets the query, its text for a one-part request,
+    and door "raw_text", so the binder frames fields as extraction's and qualifiers read
+    the query."""
+    seen: list[dict] = []
+    original = parsed_entry._run_variables_streaming
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(parsed_entry, "_run_variables_streaming", spy)
+    _serve(monkeypatch, _ok(_parsed()))
+    _resolve()
+    assert [(k["door"], k["query"], k.get("query_text")) for k in seen] == [
+        ("raw_text", _QUERY, _QUERY)
+    ]

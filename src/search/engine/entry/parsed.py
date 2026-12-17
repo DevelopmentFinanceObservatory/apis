@@ -34,6 +34,7 @@ from dfo_apis.search.models.doors.response import (
 )
 from dfo_apis.search.models.parts.envelope import QueryEcho, Warning
 from dfo_apis.search.models.terms.grammar import GraphRef
+from dfo_apis.search.models.terms.vocab import EntryPath
 from dfo_apis.search.reading.matches.entity_checks import (
     check_entity_count,
     part_entities,
@@ -805,9 +806,15 @@ async def handle(
     population_memo: OptionsPopulationMemo | None = None,
     place_options_pool: PlaceOptionsPool | None = None,
     scope: CacheScope | None = None,
+    read_query: str = "",
+    door: EntryPath = "parsed",
 ) -> AsyncGenerator[Event]:
     """Answer a parsed request (`_answer`), its response carrying the Studio route its
-    `analysis` reads as (`studio_route`), whatever a layer-2 entry stored."""
+    `analysis` reads as (`studio_route`), whatever a layer-2 entry stored.
+
+    A raw_text query the parser service read passes its text as `read_query` and
+    `door="raw_text"`, so the fan-out reads the query and labels the fields as the raw_text
+    door does. A request a client posts to the parsed door leaves both at their defaults."""
     route = studio_route(inp)
     async with aclosing(
         _answer(
@@ -825,6 +832,8 @@ async def handle(
             population_memo=population_memo,
             place_options_pool=place_options_pool,
             scope=scope,
+            read_query=read_query,
+            door=door,
         )
     ) as events:
         async for ev in events:
@@ -849,6 +858,8 @@ async def _answer(
     population_memo: OptionsPopulationMemo | None = None,
     place_options_pool: PlaceOptionsPool | None = None,
     scope: CacheScope | None = None,
+    read_query: str = "",
+    door: EntryPath = "parsed",
 ) -> AsyncGenerator[Event]:
     """Answer a parsed request, from `scope`'s layer 2 when it has the same input.
 
@@ -951,7 +962,9 @@ async def _answer(
                 variable_texts,
                 entities=interpretation.entities[0],
                 date_request=interpretation.date_requests[0],
-                query="",
+                query=read_query,
+                query_text=read_query or None,
+                door=door,
                 pac=params.pac,
                 graph=graph,
                 resolver=resolver,
@@ -1062,7 +1075,8 @@ async def _answer(
             variable_texts,
             entities=[],
             date_request=None,
-            query="",
+            query=read_query,
+            door=door,
             pac=params.pac,
             graph=graph,
             resolver=resolver,
