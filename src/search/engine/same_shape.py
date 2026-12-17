@@ -72,6 +72,7 @@ from dfo_data_tools.indexes.code_index.model.composites import binds_composite
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
+from dfo_data_tools.platform.runtime.executor import ContextCarryingExecutor
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from search.engine.envelope import now_ms
 from search.engine.region.facet_probe import FacetProbe, merge_facet_probes
@@ -1755,6 +1756,8 @@ def _run_together(
         return [None if task in running else task.result() for task in tasks]
 
     loop = asyncio.new_event_loop()
+    # A context-carrying pool, so each thread a read starts is held as the platform's are.
+    loop.set_default_executor(ContextCarryingExecutor(thread_name_prefix="same-shape"))
     try:
         return loop.run_until_complete(every())
     finally:
