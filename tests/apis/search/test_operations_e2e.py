@@ -672,8 +672,8 @@ def test_an_operation_phrase_sends_bind_the_prompt_a_dropped_qualifier_did():
     assert "  operations: rank over origin [extraction]\n" in operation_prompt
     assert "  open roles: origin [extraction]\n" in operation_prompt
     as_frame_without = operation_prompt.replace(
-        "  operations: rank over origin [extraction]\n", "  operations: none [default]\n"
-    ).replace("  open roles: origin [extraction]\n", "  open roles: none [default]\n")
+        "  operations: rank over origin [extraction]\n", "  operations: none [extraction]\n"
+    ).replace("  open roles: origin [extraction]\n", "  open roles: none [extraction]\n")
     assert as_frame_without == as_dropped.bind_prompts[QUERY]
 
 

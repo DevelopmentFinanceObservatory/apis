@@ -1562,8 +1562,8 @@ def test_the_frame_opens_the_prompt_as_fixed_context(
         "  place: Ghana (direction undirected, not stated)\n"
         "  years: latest [caller]\n"
         f"{normalisation}"
-        "  operations: none [default]\n"
-        "  open roles: none [default]\n"
+        "  operations: none [caller]\n"
+        "  open roles: none [caller]\n"
         "\n"
         "CANDIDATE SHAPES (1 total):\n"
     )

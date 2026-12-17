@@ -325,7 +325,7 @@
     "denominator_index": null,
     "stated_form": null
   },
-  "_UniversalBindOutput@7105c7d81a38:fc3c77410db271723ffb4a2f3e7c5620ce6449c6": {
+  "_UniversalBindOutput@7105c7d81a38:b7103d3ddd805f5d9ff53d1900c64258f627611a": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -354,7 +354,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:a23fce80df6b405bad1c1b1902b4205a5a54cebd": {
+  "_UniversalBindOutput@7105c7d81a38:b787fc7e79861315ff654c4e7471c4b57639ca71": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -465,7 +465,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:b443475ced50317627f6cb6bc57a6ecdaf8d8c5f": {
+  "_UniversalBindOutput@7105c7d81a38:c7890783387146ea21cd02a405e2325d574703e0": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -490,7 +490,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:1b3babea8cd7eae152e2dec32a866e8eb413448c": {
+  "_UniversalBindOutput@7105c7d81a38:4528e9f760ed47ccc87603830748833b17a49985": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -515,7 +515,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:f3b80514266aa73ce918d59973cbcedd0a806f3e": {
+  "_UniversalBindOutput@7105c7d81a38:fe6069853448c15bbd733f1b0715ed5b41adf365": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -540,7 +540,143 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:cb0513d33848898b90d7bdc0e9c9a8d62e5b65d1": {
+  "_UniversalBindOutput@7105c7d81a38:e2c06cb2cb762551b767911f11de556ca02149c6": {
+    "chosen_shape_index": 0,
+    "bindings": [
+      {
+        "axis": "how",
+        "property_dcid": "age",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "nativity",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "employment",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "race",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "placeOfResidenceClassification",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "religion",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "literacyStatus",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "gender",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "residenceType",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "educationalAttainment",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "placeOfBirth",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "armedForcesStatus",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      }
+    ],
+    "also_plausible": null,
+    "ask": null,
+    "nearest_refused_index": null,
+    "unplaced": [],
+    "measuring": [
+      {
+        "index": 0,
+        "rating": 1.0
+      }
+    ]
+  },
+  "_UniversalBindOutput@7105c7d81a38:fbe504974c6fc1fbd7a6418dc28a4ebc7be049a7": {
+    "chosen_shape_index": 0,
+    "bindings": [
+      {
+        "axis": "how",
+        "property_dcid": "gender",
+        "kind": "value",
+        "value_dcids": [
+          "Female"
+        ],
+        "evidence": "sole_option",
+        "requested_all_phrase": null
+      }
+    ],
+    "also_plausible": null,
+    "ask": null,
+    "nearest_refused_index": null,
+    "unplaced": [],
+    "measuring": [
+      {
+        "index": 0,
+        "rating": 1.0
+      }
+    ]
+  },
+  "_UniversalBindOutput@7105c7d81a38:a860ca50d20a3ec38eaa61d06c747b84e118b820": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -590,7 +726,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:3b389a9b0388e4f6381057733f788ebf7e13c4a4": {
+  "_UniversalBindOutput@7105c7d81a38:f7660bc048567da316a66f146ab1dd55fd4dfe66": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -615,7 +751,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:7ccc2253c473b8c893eb5c6caddea911b1bfbf67": {
+  "_UniversalBindOutput@7105c7d81a38:e955d3525a4bf36f6be7538ab7cbe5586e6d11fe": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -646,7 +782,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:890a826de587c5ae037e4a82f949168911a27365": {
+  "_UniversalBindOutput@7105c7d81a38:ee4fa31ecf9c57cf7583a19e7b115aefc11a6b41": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -671,7 +807,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:fcd3b3f7d597d359cc56e1b4bccac7812b09716a": {
+  "_UniversalBindOutput@7105c7d81a38:0b3823d11a12e54b7cced52ff652bc993d750c98": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -696,7 +832,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:e356856ff87d9dba384c9945e60d32e3de2d1abf": {
+  "_UniversalBindOutput@7105c7d81a38:936fe2b4c9bc2cf951d5633183db2b465f489c1d": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -721,7 +857,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:6b0f9365e93c2a7d0b807518d268895d0cbbabdb": {
+  "_UniversalBindOutput@7105c7d81a38:e55bc9f5df4505caa788409ebb24671e3ea189f4": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -832,7 +968,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:f9e44daf25df50068c7bdc84c0955031fabc7702": {
+  "_UniversalBindOutput@7105c7d81a38:7be210166dd23dd6c72c82c5b6551a6f8491ba50": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -857,7 +993,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:69fd67f45a9a99568fadaa1e0f86e35ffe6e3dd4": {
+  "_UniversalBindOutput@7105c7d81a38:3a27da4c0c5bda7a8d4cd08a1dcd942e14c48ff8": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -984,7 +1120,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:14eeef5627820c8f350462579b1670f599177cc4": {
+  "_UniversalBindOutput@7105c7d81a38:8e36845103da3cbe60d6282bb846e2de10553486": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -1009,7 +1145,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:f3b010599ce309319faf7388add2fd2516f87569": {
+  "_UniversalBindOutput@7105c7d81a38:ddd33853454cee9d6cf531b1b06212e8cd1ab3f2": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -1034,7 +1170,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:b4376c39dd5703d88260889da30a796fb4bb704e": {
+  "_UniversalBindOutput@7105c7d81a38:d28bf343575b4f13d8eb6d52131215a0c8cade3c": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -1059,7 +1195,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:36aeae1bea20d1fa88241173233fa839f1eefda3": {
+  "_UniversalBindOutput@7105c7d81a38:d1213ab911d5a598c69b95107aa34fc7c2f3e3c4": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -1084,7 +1220,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:4013ae69fba82df8a06ca85b7b37981c77c7d298": {
+  "_UniversalBindOutput@7105c7d81a38:54f55354153756bd4169d4c4feced516bbe7a353": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -1109,7 +1245,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:3bcfc0be3e0e8670d4f6056dc200562aa6730ed5": {
+  "_UniversalBindOutput@7105c7d81a38:5b5efd05e0df6652aa2570d954b14e553a29e953": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -1134,7 +1270,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:c354fb1ae22242fc7df8d2bda1f3554ca83f2808": {
+  "_UniversalBindOutput@7105c7d81a38:5f26af344d472e6f90aa27927414d1fc53b9b2a9": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -1159,7 +1295,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:bfb372a85940409b5e1ecbe17a91f8965aeb0745": {
+  "_UniversalBindOutput@7105c7d81a38:22ec59f3df318927857da6a7260d2c16d1986614": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -1270,7 +1406,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:6308af60022aec0a9b5df29954c0578586cbc6c7": {
+  "_UniversalBindOutput@7105c7d81a38:662c8a09b096e1e4f812192971264a7cc5a5e314": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -1293,7 +1429,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:ac89621682377cc75bc934ba5efb50b9ecf58be2": {
+  "_UniversalBindOutput@7105c7d81a38:5577d1ec500bb35064a62ca0cec7b5168750df05": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -1404,7 +1540,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:ba53be4630123a47ed16f1124e9ab2d17dd9a394": {
+  "_UniversalBindOutput@7105c7d81a38:2058360c57a5f50b42f36d7360ee3f32f214f88e": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -1429,7 +1565,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:180d97827cec05944fb843936b499bb0506bfd8e": {
+  "_UniversalBindOutput@7105c7d81a38:6f45469aeae2c3045ff8d646b0fc0c7d014961ed": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -1454,7 +1590,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:aec95f01ca75e938027ca263fd537c8fbcb5ad2d": {
+  "_UniversalBindOutput@7105c7d81a38:100003001dd2ecd65d03c838b05905619c06fba1": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -1525,7 +1661,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:d5916d2bda48c55559c6f8826a2256be5d79d288": {
+  "_UniversalBindOutput@7105c7d81a38:0b669412f6b91cb85440c44d2dc17364e120933d": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -1550,7 +1686,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:6e4b839df870328a8e893f6207c0b3e1a43eaab6": {
+  "_UniversalBindOutput@7105c7d81a38:603ab9b0c36c26d4bdff2df104753ab5e50d759c": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -1617,7 +1753,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:07a8da6e6733d1b4c23bacc5366a604f43b4b490": {
+  "_UniversalBindOutput@7105c7d81a38:9976675dbb358f6913bed28a4f7112a771b36e4d": {
     "chosen_shape_index": 0,
     "bindings": [],
     "also_plausible": null,
@@ -1631,7 +1767,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:813566a6e5d2314fc1fe308d197a90262e53dba1": {
+  "_UniversalBindOutput@7105c7d81a38:d7c1e578f1e68a7fa17860e8eab831c0c0de943e": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -1776,7 +1912,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:584464549261ee2333f82c980c7ce7f7291032e9": {
+  "_UniversalBindOutput@7105c7d81a38:35eb9e7091742a341d82e2cc74927bdfc3dea67b": {
     "chosen_shape_index": 0,
     "bindings": [],
     "also_plausible": null,
@@ -1790,7 +1926,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:396193c18b68fdea6e9e0da55749712b38316ce0": {
+  "_UniversalBindOutput@7105c7d81a38:31732615cb3f74d4c8a56fdc40c682cbd419a672": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -1917,7 +2053,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:a4c1bbbf6ffb0427d5702fe842dde2ddfeda9dc0": {
+  "_UniversalBindOutput@7105c7d81a38:4220aab743b0f19eeb798fddc7a6ac99ae868514": {
     "chosen_shape_index": 0,
     "bindings": [],
     "also_plausible": null,
@@ -1931,7 +2067,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:3ea4c861244292ea7751765fcc6351f36ce87a94": {
+  "_UniversalBindOutput@7105c7d81a38:01a74f648c42725a11c42ded72e0e8c623bd65e2": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -1962,7 +2098,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:d7c2ebf5feb8ca2f64430622e88c07c6ec216a09": {
+  "_UniversalBindOutput@7105c7d81a38:0eae75fa013a7cd95ee56aa614def8af8bc8fb52": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -2112,7 +2248,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:3a9f6e7ca4f2758ffb43667680af5078a6e828ff": {
+  "_UniversalBindOutput@7105c7d81a38:8ef4eec0568b895548c4cd49c81eab573102ac9a": {
     "chosen_shape_index": 0,
     "bindings": [],
     "also_plausible": [
@@ -2132,7 +2268,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:4a6742e802136ef2470e5330275e68513fe5d39a": {
+  "_UniversalBindOutput@7105c7d81a38:60bccd604940e8fe77d35df6482c8c2ec3d945f4": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -2179,7 +2315,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:36a08b1aba0cdbd224a4eaf38c4755c57ea5c520": {
+  "_UniversalBindOutput@7105c7d81a38:63d72a4d93e2ffb128b5b75510f58d63c6dfa084": {
     "chosen_shape_index": 1,
     "bindings": [
       {
@@ -2261,7 +2397,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:7b7d30a15cd49910220197433afd935861756559": {
+  "_UniversalBindOutput@7105c7d81a38:30bdd8ec63fd299ab586dcf38455361d461d4e34": {
     "chosen_shape_index": 3,
     "bindings": [
       {
@@ -2339,7 +2475,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:76c23486a207213af203b2bb4b08aac01009f879": {
+  "_UniversalBindOutput@7105c7d81a38:dca6703242308144f213fb657386f456c02a2c15": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -2380,7 +2516,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:fbb5af3c05ac73342bc4e1799b1de5ce5ee57114": {
+  "_UniversalBindOutput@7105c7d81a38:8e39d7a6ce336fa0be202692bea2dc4995200c6f": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -2469,7 +2605,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:5f9890bd7ccdcc547d0a425e0ae4cec0153aa2a2": {
+  "_UniversalBindOutput@7105c7d81a38:58628654b440e72e092a527eac748add422f1cee": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -2504,7 +2640,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:27f59d3981b47136cd9949ad0c09966fa10cbdec": {
+  "_UniversalBindOutput@7105c7d81a38:043de3fc82ed79a79ade6b2356ec6d09bb11edcf": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -2541,7 +2677,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:ebf79e952c7a46e4a686b588a4bf4e93ea6edc9b": {
+  "_UniversalBindOutput@7105c7d81a38:085975613d811a1c96b79bedc2b1f43f1c49488a": {
     "chosen_shape_index": 0,
     "bindings": [],
     "also_plausible": null,
@@ -2555,7 +2691,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:5e4363321dc7db51d66a29c3d36cbcb1d40560ec": {
+  "_UniversalBindOutput@7105c7d81a38:f666ebd3dffc4297f1d22514aa455714471c25b8": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -2606,7 +2742,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:56055ba67823cbfd664ee05b1beefc90da4b0302": {
+  "_UniversalBindOutput@7105c7d81a38:aac803e16105bd41c693a367c5daa185b142754b": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -2733,7 +2869,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:577a47cd270f7907bf5d316068986f780c76f9b9": {
+  "_UniversalBindOutput@7105c7d81a38:a90ba323b233fa62966c53ff6471284e1b8c24fa": {
     "chosen_shape_index": 4,
     "bindings": [
       {
@@ -2766,7 +2902,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:df640ed4fffe8151260e5f29b9347429fabdee11": {
+  "_UniversalBindOutput@7105c7d81a38:722b6c05a974d822a5fb37f26fab59a933b2ee43": {
     "chosen_shape_index": 0,
     "bindings": [],
     "also_plausible": null,
@@ -2780,7 +2916,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:cbfa712e5541ab3ad8b4cf7e36d5c719126b197d": {
+  "_UniversalBindOutput@7105c7d81a38:0f5165dcfbf3d50b9278aaea9639d10739e26042": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -2891,7 +3027,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:0318bf274e301c62f92e7dd031894ffd804a093d": {
+  "_UniversalBindOutput@7105c7d81a38:31f95f424e73c5f8065f9ab43b177ba80229bec0": {
     "chosen_shape_index": 3,
     "bindings": [
       {
@@ -2953,7 +3089,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:f833dca6f4a33c7c9fa549d4ffa85263fb53b6a9": {
+  "_UniversalBindOutput@7105c7d81a38:da681c572c9de093eae1edb9c0903fbb08fd7a3c": {
     "chosen_shape_index": 5,
     "bindings": [
       {
@@ -2999,7 +3135,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:a6fb952c209ec3b6429fb19004624b9642f92cce": {
+  "_UniversalBindOutput@7105c7d81a38:257fae5c5e1cf6b638b4ecf5d628c3cc307dc7db": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3024,7 +3160,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:1834f48ed75e4b4bfa2e0692926b3134dd6e854c": {
+  "_UniversalBindOutput@7105c7d81a38:99b29807cfd37c226328f19ab2152ed0042bac8a": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3049,7 +3185,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:1ab58da651efcbc6cf6b0592bf93770f5dddefda": {
+  "_UniversalBindOutput@7105c7d81a38:c7af8b1a39d5c60b2885f18fb05f77702374edbe": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3074,7 +3210,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:d4b4fdd73ab0e4942d638c7e1c9d7a705a5fbe48": {
+  "_UniversalBindOutput@7105c7d81a38:7ac1c88c52e6661909d53e5d0e9840ec943edaf7": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3099,7 +3235,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:f747965607a2466b6c273bc77189aae6c4501789": {
+  "_UniversalBindOutput@7105c7d81a38:8d0eb398cb90af4eb58eaa615fe097e11a6b1cb5": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3124,7 +3260,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:52834004b1d1a787c1bf5f312a66dbae0b566d9c": {
+  "_UniversalBindOutput@7105c7d81a38:a55ad4148fc0dc6f04a7282d980d84af5993459a": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3251,7 +3387,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:6f9a1b0280afb1779f9d53c7c1d336e72f0122aa": {
+  "_UniversalBindOutput@7105c7d81a38:9d55478b2ee6062a387867a6dac47a21ef6ecc0e": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3276,7 +3412,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:2b0dfe6918e716f1b80bc96e250536c5222d035b": {
+  "_UniversalBindOutput@7105c7d81a38:2b1ba2d4b28681939dce763394a8ee00b28ae8d2": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3301,7 +3437,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:8bc827309a132f730d837b0384aabfa8d9f7b1c0": {
+  "_UniversalBindOutput@7105c7d81a38:581b1371d66c1dc8fff10b5d7e272c6bfb0dc68c": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3326,7 +3462,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:73f668b9065d575a79c255adbebc228b9391e5aa": {
+  "_UniversalBindOutput@7105c7d81a38:3a127073c76229b48442ddda341cfbcf6fba5efc": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3365,7 +3501,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:fa0a4815027582bc73c681d92139e14af89596ce": {
+  "_UniversalBindOutput@7105c7d81a38:f185f5a71abb633a4174e91479597927079e173f": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3390,7 +3526,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:fc79aca26b6dcc8d0cc9b8f27d8e774a9c9173f4": {
+  "_UniversalBindOutput@7105c7d81a38:da8839b6d7ba218fd4fa8402733fe3a00ca68899": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3415,7 +3551,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:1b9d0bf6b6d865420fea9cc39c52a9fb8de06c1b": {
+  "_UniversalBindOutput@7105c7d81a38:415baf5863823415fa8b09d1623dda07f0dc1e9d": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3440,7 +3576,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:7b18e792c299f1feb2b6ff48ab2bd035b7497edb": {
+  "_UniversalBindOutput@7105c7d81a38:970a796c14af3b573a59339dcff53a98e733129f": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3465,7 +3601,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:a060ffe5aa8f081233d9551352e8ca797942d88a": {
+  "_UniversalBindOutput@7105c7d81a38:dbdaed8d83cef0e06b9e48f90ad1c839c0cbac5d": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3490,7 +3626,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:d916d49b341ea65438e2c80ca04e801f8a3c91ac": {
+  "_UniversalBindOutput@7105c7d81a38:b29936aaf5781935a4eac392172fe742e0bd8b4c": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3523,7 +3659,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:a6ebf75edd11213545074a457de6a51e3b6b6a7e": {
+  "_UniversalBindOutput@7105c7d81a38:a9c2867f7b5dd5aa3fb2db064dc3275cdb62e973": {
     "chosen_shape_index": 1,
     "bindings": [
       {
@@ -3554,7 +3690,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:aecd6dbf8ed231d8029e0bd1c7da42859a99a53a": {
+  "_UniversalBindOutput@7105c7d81a38:1da9b5613907022f128db73db35f6404af7b8c0e": {
     "chosen_shape_index": 1,
     "bindings": [
       {
@@ -3583,7 +3719,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:4ffe8d9e2bbd45362b6958d8e5c39bfb2bd12ba0": {
+  "_UniversalBindOutput@7105c7d81a38:2833a1b7b4a89d33ab64e3d0a714ce1e7ea0b22e": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3608,7 +3744,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:d3e6a0f531105595eb546f8b964e044cc6225420": {
+  "_UniversalBindOutput@7105c7d81a38:fb3cef4032ef14b3f5a991a9efa6f8486ac0d64c": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3639,7 +3775,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:fe74301be0f50b7d5c5e5a79c48adbe5061d3deb": {
+  "_UniversalBindOutput@7105c7d81a38:6c79bc60847110498f84da461fe562b1de59cdd6": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3670,7 +3806,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:b11d63a1a4d20d4d0f1524f6e1c2288cbc8bc4c6": {
+  "_UniversalBindOutput@7105c7d81a38:b0c4c4ddca71b4323abd19cc9df66c0724af6b6d": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3695,7 +3831,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:edc52bf2842e17522277096c2e819f7f20b3beb9": {
+  "_UniversalBindOutput@7105c7d81a38:a3882f7da51fab0683ef9ded3369a22de6112b12": {
     "chosen_shape_index": 0,
     "bindings": [],
     "also_plausible": null,
@@ -3709,7 +3845,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:f5260ca32e7be82d8a45b4c7ee7e558f0fd1efac": {
+  "_UniversalBindOutput@7105c7d81a38:3366b0cdf6ae3795c4344e60a928aca2e5f7eafa": {
     "chosen_shape_index": 0,
     "bindings": [],
     "also_plausible": [
@@ -3729,7 +3865,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:aec05f10d6dbac433e93ebb9772694ca97b59842": {
+  "_UniversalBindOutput@7105c7d81a38:e1fa3c36f14224d88eb0a235ef46cb622370ed43": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3760,7 +3896,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:0dabea379bf1e24f1a0079879392013e07167941": {
+  "_UniversalBindOutput@7105c7d81a38:4f4b7a7a64a77a39305ce23277d4e85b9a30ef80": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3783,7 +3919,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:be866b452829ee5ef3da14a4938901aa76e9ede4": {
+  "_UniversalBindOutput@7105c7d81a38:c4f8cba24a7efc318fce52231e8ab93200993468": {
     "chosen_shape_index": 3,
     "bindings": [
       {
@@ -3822,7 +3958,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:c18d2bb934c3ec0d4652de8c2de87fee23058b90": {
+  "_UniversalBindOutput@7105c7d81a38:96effe8bd182b945c9af0526876459dcfd329bcd": {
     "chosen_shape_index": 2,
     "bindings": [
       {
@@ -3853,7 +3989,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:9d4c4288e7fee726f6132b8de8d978bc3e99c4a8": {
+  "_UniversalBindOutput@7105c7d81a38:fc142502480d392a9c5ed8f75b6bceb68499f85b": {
     "chosen_shape_index": 2,
     "bindings": [
       {
@@ -3884,7 +4020,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:5a4f503331c627523d6c50340e8498aded87b268": {
+  "_UniversalBindOutput@7105c7d81a38:6b0c4bdc34102bdbce90b48dc95e01f9504476b9": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -3923,7 +4059,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:f2d72de44a210bbbf247f6758518738295d5b331": {
+  "_UniversalBindOutput@7105c7d81a38:2a03304c38c6de20b3d6caed2903d6174875cc6c": {
     "chosen_shape_index": 0,
     "bindings": [],
     "also_plausible": null,
@@ -4010,7 +4146,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:1fec4d6ac2c34052adf4bd04f28d64b32a1e657a": {
+  "_UniversalBindOutput@7105c7d81a38:d018d1c143bc9819bc1e4ca8e0f358ed7a6cfa80": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4045,7 +4181,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:77526dd32d31295fb117eb4ede94eaba3439894e": {
+  "_UniversalBindOutput@7105c7d81a38:6a69bb42e9035565393600f62613d49f7bb7eeda": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4070,7 +4206,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:5ae7f91684742cdd6878de37b8777147fe33dbd2": {
+  "_UniversalBindOutput@7105c7d81a38:ae6b5f531030603d8f766d4d88821f9a517f7c07": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4209,7 +4345,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:1c0401d4ae28de7ab4a03cce70f10190f3097810": {
+  "_UniversalBindOutput@7105c7d81a38:059bb78539d0cd63db50f3b26928932e4632d524": {
     "chosen_shape_index": 0,
     "bindings": [],
     "also_plausible": [
@@ -4239,7 +4375,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:669fd94a26cc2576b141429642615269cacace45": {
+  "_UniversalBindOutput@7105c7d81a38:02cd3901f17a64304c9fdb0403086f1e6129b215": {
     "chosen_shape_index": 0,
     "bindings": [],
     "also_plausible": [
@@ -4269,7 +4405,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:3788e30712608c15829f7dc808c3ac7053ea2f5a": {
+  "_UniversalBindOutput@7105c7d81a38:78d01bb8e1d5829724c17094cea20fac0ee25d2a": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4314,7 +4450,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:12fd9c87b70bd4e7f0e11bd6d1d2a5c259ab7cf6": {
+  "_UniversalBindOutput@7105c7d81a38:f891ea715a9ff5c5f9bb309bb615b7774995cb8a": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4339,7 +4475,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:9ca16a637028e880df93a0e844d23ef80a68148f": {
+  "_UniversalBindOutput@7105c7d81a38:7a552f76162f884043e9f9499a6db5f036735638": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4364,7 +4500,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:c022ae2496503b27c6890280feec91aadbcb0704": {
+  "_UniversalBindOutput@7105c7d81a38:17bc4e4bb1a51af96d0888f6fce153254810acce": {
     "chosen_shape_index": 1,
     "bindings": [
       {
@@ -4409,7 +4545,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:a98c05f715d501d66fbc4678c206434837d673c0": {
+  "_UniversalBindOutput@7105c7d81a38:6323707980ca18612bdab4956fdc22d86967e20d": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4434,7 +4570,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:3f9d7fe90dadc5232ad319ea23159e1e1d328458": {
+  "_UniversalBindOutput@7105c7d81a38:03bb8ae01c3f33810329a32bc3c28fc9733d89c6": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4481,7 +4617,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:3e44e7c48ba507ea797b3f2cddf1710da7ccad91": {
+  "_UniversalBindOutput@7105c7d81a38:9a30b5871f9eb23feddc6234946dd4346c22c37b": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4526,7 +4662,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:7dca4b6277485cfeeea82c119411afa240db2d83": {
+  "_UniversalBindOutput@7105c7d81a38:3db6deba3e7456161b63f0fe710bad218baf318d": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4575,7 +4711,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:a9518587551caefd1f6cd7026776032005b03100": {
+  "_UniversalBindOutput@7105c7d81a38:4db8b41b25f767c3f8dca94690746f450793e5cc": {
     "chosen_shape_index": 0,
     "bindings": [],
     "also_plausible": null,
@@ -4589,7 +4725,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:8c3770341f063d55595d7eeb7ad3d672147deb37": {
+  "_UniversalBindOutput@7105c7d81a38:8a2d6664aac4333432628d9e5ab4903370c9f09e": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4675,7 +4811,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:3aabd0eb4a186e2cae1d5b5d9fbf47054ab97893": {
+  "_UniversalBindOutput@7105c7d81a38:87f3124ae9abf699686693b522b4fc78bc9c1d8c": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4706,7 +4842,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:854ed54a4916c80b0843a9dc2217c3b0f606e900": {
+  "_UniversalBindOutput@7105c7d81a38:419a31a73eaffb942f25f71b44ddaa0396bb0a9a": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4741,7 +4877,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:5b1aa9279f82e6410e0825e93a6df2bb98fef468": {
+  "_UniversalBindOutput@7105c7d81a38:d43a2bbaf5241d773a32cda89015c81d7098a423": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4787,7 +4923,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:8af704d73a72d192dec7588d61adb760bc7b9031": {
+  "_UniversalBindOutput@7105c7d81a38:f7b950198e16dd6b1642d1401e55dc547e0b0971": {
     "chosen_shape_index": 1,
     "bindings": [
       {
@@ -4830,7 +4966,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:c65e3f106e1ff901a007ecf7ba3555493047656f": {
+  "_UniversalBindOutput@7105c7d81a38:f2b1c51fd7514ce0d37f78bc0a5d4ae0d73a5545": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4855,7 +4991,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:9b6646850853883637fc061b7bcb0742cecc2668": {
+  "_UniversalBindOutput@7105c7d81a38:a7812677dc25d3d8a7800467bd838d683b571140": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4880,7 +5016,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:56bd4219f86b7ffb044502d75b334a55e475a6c5": {
+  "_UniversalBindOutput@7105c7d81a38:fe59eb60da8b8ed28c26810b777dc6f2b8f21e83": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4905,7 +5041,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:a63b895a38f312b5083593d8c40831382a6dbb32": {
+  "_UniversalBindOutput@7105c7d81a38:f8f84734efc18fc3a504e30e2e471008f742f4ba": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4930,7 +5066,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:1c4b01028fa35360186d1589ed81680223677b9b": {
+  "_UniversalBindOutput@7105c7d81a38:decbcab2cbdb19ded4d1cdbd25f09564a4d03589": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4955,7 +5091,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:55f5ce0904f29144af1d8dc2e002c8c8ba834c62": {
+  "_UniversalBindOutput@7105c7d81a38:8f7d48d748803583a22427a20389df0d3b837661": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -4980,7 +5116,32 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:2ee235513fd1d025746c166b5e8b81cefcd80603": {
+  "_UniversalBindOutput@7105c7d81a38:2795089e4d524a53a9d715a90789ebffb6d76e3e": {
+    "chosen_shape_index": 0,
+    "bindings": [
+      {
+        "axis": "how",
+        "property_dcid": "gender",
+        "kind": "value",
+        "value_dcids": [
+          "Female"
+        ],
+        "evidence": "sole_option",
+        "requested_all_phrase": null
+      }
+    ],
+    "also_plausible": null,
+    "ask": null,
+    "nearest_refused_index": null,
+    "unplaced": [],
+    "measuring": [
+      {
+        "index": 0,
+        "rating": 1.0
+      }
+    ]
+  },
+  "_UniversalBindOutput@7105c7d81a38:8cf879ac69f1c6ffc4f20e40a55acd0aa8bb2394": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -5005,7 +5166,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:184edf473ba5a2c3b7d5f384351513aef81691f2": {
+  "_UniversalBindOutput@7105c7d81a38:c23d1fa587b30c40bc159389aee85d8831ee04ec": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -5030,7 +5191,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:d669e17825de2881b96e33fcbf331a14c6df7c28": {
+  "_UniversalBindOutput@7105c7d81a38:628581b16f41dcee3974e87d1d8d1ee549a0adb4": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -5055,7 +5216,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:691d52716da84c34095cc8949e127f0542059e16": {
+  "_UniversalBindOutput@7105c7d81a38:e6d8954048918765bad2c43a6ae56d3c1aadbba3": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -5166,7 +5327,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:6ba27e73ba587b2f569444c1b869147d2e683212": {
+  "_UniversalBindOutput@7105c7d81a38:8e85f7665554e5bbf1e77f58c1b58c7ecfc17111": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -5191,7 +5352,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:04043e1a8b304254c35a15394b2bf9251b9a77a6": {
+  "_UniversalBindOutput@7105c7d81a38:d2909296b50773eea94ecaedd6073bf40ffd96df": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -5352,6 +5513,117 @@
       }
     ]
   },
+  "_UniversalBindOutput@7105c7d81a38:228eb650bd00ec3763a66f812cbb6e1846d84c76": {
+    "chosen_shape_index": 0,
+    "bindings": [
+      {
+        "axis": "how",
+        "property_dcid": "age",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "nativity",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "employment",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "race",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "placeOfResidenceClassification",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "religion",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "literacyStatus",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "gender",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "residenceType",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "educationalAttainment",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "placeOfBirth",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "armedForcesStatus",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      }
+    ],
+    "also_plausible": null,
+    "ask": null,
+    "nearest_refused_index": null,
+    "unplaced": [],
+    "measuring": [
+      {
+        "index": 0,
+        "rating": 1.0
+      }
+    ]
+  },
   "_UniversalBindOutput@7105c7d81a38:83248310ea1f060746a2e43bf5e8e3f02ebe216e": {
     "chosen_shape_index": 0,
     "bindings": [
@@ -5407,7 +5679,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:f7b68c654ff05833e27b208337641bd9eee5bf6a": {
+  "_UniversalBindOutput@7105c7d81a38:36cd6439d24524a4fca7b3906b46517157fb840d": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -5456,7 +5728,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:2ccbbe49fa29ace9197969223decbee5ec9732b3": {
+  "_UniversalBindOutput@7105c7d81a38:5993b4c9e5b2845a89c3a8d73a8e225f728c203f": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -5553,7 +5825,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:28a04314a3997843ea5b08c1d453e324885e263b": {
+  "_UniversalBindOutput@7105c7d81a38:eff74f6c31ad912e97fcdafbc5b6c38edc5bd274": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -5633,6 +5905,31 @@
       }
     ]
   },
+  "_UniversalBindOutput@7105c7d81a38:a7eb775558b8f5ab0256981e13025f3287019ceb": {
+    "chosen_shape_index": 0,
+    "bindings": [
+      {
+        "axis": "how",
+        "property_dcid": "gender",
+        "kind": "value",
+        "value_dcids": [
+          "Female"
+        ],
+        "evidence": "sole_option",
+        "requested_all_phrase": null
+      }
+    ],
+    "also_plausible": null,
+    "ask": null,
+    "nearest_refused_index": null,
+    "unplaced": [],
+    "measuring": [
+      {
+        "index": 0,
+        "rating": 1.0
+      }
+    ]
+  },
   "_UniversalBindOutput@7105c7d81a38:3519ccb0cda950ea4faa00b170632c4f30fd07b3": {
     "chosen_shape_index": 4,
     "bindings": [],
@@ -5678,7 +5975,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:9e17a2f6c9091747ac1fa6cb2fa5cbb447484431": {
+  "_UniversalBindOutput@7105c7d81a38:b0ba4ec9810d40c34c01b5d9bccf718bb0a011b2": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -5703,7 +6000,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:f95fe0cdd2fe1e5ec5a1a2f02a8ecd6d960989e2": {
+  "_UniversalBindOutput@7105c7d81a38:2ca137eef6ad6d4a726283c7c91d4386710b1e57": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -6030,7 +6327,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:0709e0a5888d0eb574106208f9a7cf2ffe7d525b": {
+  "_UniversalBindOutput@7105c7d81a38:696b2ef25f3cb3a92e6e49d24a5f4e3ea0821ec6": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -6136,7 +6433,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:67e08379d70a03a5dd3929f3e11ce19c59f90325": {
+  "_UniversalBindOutput@7105c7d81a38:53b9a347da329c3a770582a2e4ad08924c81f59c": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -6169,7 +6466,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:e5fa672ea2c17ba1333fa527063679a547da6b35": {
+  "_UniversalBindOutput@7105c7d81a38:74cd7207933993cf8b563784c6bad02ea600e10e": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -6218,7 +6515,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:e6a721406518cda148fede2e2aacff101332f01d": {
+  "_UniversalBindOutput@7105c7d81a38:dfc96d2b39d8f1c7467b807e49799442e6c2589d": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -6251,7 +6548,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:8267de670bc9639d9a403be96a23139fe4630342": {
+  "_UniversalBindOutput@7105c7d81a38:2b3e423a27a2a23a9aaf6566691652a4c4b10dad": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -6284,7 +6581,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:5580161124aa6e6ae7c647a0c2a9e8cc358d184b": {
+  "_UniversalBindOutput@7105c7d81a38:944d9b3e20497c69d247e81e5bf368e1298bbed2": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -6317,7 +6614,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:786ea319e0be37fa63a8b6e4c5fd0fba1ff4f78a": {
+  "_UniversalBindOutput@7105c7d81a38:b987feb0adb6931fe647196938a6f71fb09b81e9": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -6350,7 +6647,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:4e9aa2003afbb69d7aa7825818c6698c426c41f4": {
+  "_UniversalBindOutput@7105c7d81a38:7e3852f449694106e6cc3184349926d6837aac1f": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -6389,7 +6686,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:fe73053e1d6b67e861c54118ba08621c9a20b156": {
+  "_UniversalBindOutput@7105c7d81a38:75892021296fcb914b11e27d120b7287dffcd54d": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -6422,7 +6719,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:f5748ba074134ad265bd8e083c2cfb5a229c768a": {
+  "_UniversalBindOutput@7105c7d81a38:b71d7aa7c52d0af28e147db25891de745f4f66fd": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -6538,7 +6835,7 @@
     "denominator_index": null,
     "stated_form": "per_head_base"
   },
-  "_UniversalBindOutput@7105c7d81a38:f8ea29e04bf6f6779b019d0fa6f2a72913b99dfd": {
+  "_UniversalBindOutput@7105c7d81a38:cff0b687756438bcc5d35e60b16913bdc52dca69": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -6679,7 +6976,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:0fbd1f1628609f83cb24e117f3a96d85762e426a": {
+  "_UniversalBindOutput@7105c7d81a38:3cdce31113b9d8a733e5e524361b369817c3ae6a": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -20394,7 +20691,7 @@
     "dropped_qualifiers": [],
     "dates": []
   },
-  "_UniversalBindOutput@7105c7d81a38:a87dfa7c84eb61d4b1ccaeff3bb7e184d822b5d2": {
+  "_UniversalBindOutput@7105c7d81a38:dfcd071b08f429f28484fdaff20f4450ee2bb3d6": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -20427,7 +20724,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:a3861fd8cd892f858d055e267a0e29ce1580364f": {
+  "_UniversalBindOutput@7105c7d81a38:2786ddef2f64798314390839e8c7e449be69cfdf": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -20460,7 +20757,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:35448a490e27dae2f0c889ab2660a42afce16df2": {
+  "_UniversalBindOutput@7105c7d81a38:57d8a6c20596ae80a72647fb0ae7802856742cfe": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -20531,7 +20828,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:9149e5821c02907e5ac2c89dd63ee6db0c07347c": {
+  "_UniversalBindOutput@7105c7d81a38:be9390084cfe391fdc102d4a88b059d3eac1be56": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -20597,7 +20894,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:10278cf9d534fdaab9f05a7b3f22a2ec63d9e12a": {
+  "_UniversalBindOutput@7105c7d81a38:42860a6d1adb6aa0d84b8539e4a16950fb4c44e7": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -20630,7 +20927,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:007892ada468b27819708005b7c7c66c69720b99": {
+  "_UniversalBindOutput@7105c7d81a38:fc040c9e9bd3b69b82d6ca5dcd9841acb9faa41d": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -20669,7 +20966,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:0bd49e8a3f8c597ecabb5071c6fb9a2c1b503222": {
+  "_UniversalBindOutput@7105c7d81a38:55b9ae51cd530ba02a08ef9f499f42d2113162e9": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -20721,7 +21018,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:9af9740b2430cbc09fe43eb9d6c9705c53a6e9a0": {
+  "_UniversalBindOutput@7105c7d81a38:d6a50e0880596d23bae05515152bbe4ba8d57e3c": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -20744,7 +21041,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:8b1ce41b3eba037f45d09a0c87fc6d9de3aa6d65": {
+  "_UniversalBindOutput@7105c7d81a38:22d4ad42c69190677e833e39500a0748f4d9e0dc": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -20775,7 +21072,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:3421a199ab9ce840d4dae5533e9933c7adce9a17": {
+  "_UniversalBindOutput@7105c7d81a38:76e40837b4974746fc0da3b80befe31e5c19f544": {
     "chosen_shape_index": 3,
     "bindings": [
       {
@@ -20931,7 +21228,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:3db742886c7e86a7589ef617d0c0dd68074c61d1": {
+  "_UniversalBindOutput@7105c7d81a38:e5eb0d2c66cce8dc1cccbff747f5b4a145432138": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -21416,7 +21713,7 @@
     ],
     "dates": []
   },
-  "_UniversalBindOutput@7105c7d81a38:19576541a09514ad18eddf6d2ac0c5a09b624f4d": {
+  "_UniversalBindOutput@7105c7d81a38:a300e8ad8ca6c90fb4e8e11723bffa7f1d67fe92": {
     "chosen_shape_index": 2,
     "bindings": [
       {
@@ -21473,7 +21770,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:dead344ddc6b2d8ce69e609f9b9230065480701d": {
+  "_UniversalBindOutput@7105c7d81a38:de98858369cbe13aab790485473ef494661d2a1c": {
     "chosen_shape_index": 5,
     "bindings": [
       {
@@ -21626,7 +21923,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:f698e1a87607c89494430ffa15b84b53219093ed": {
+  "_UniversalBindOutput@7105c7d81a38:c9f16e5613f6f43e4addf8b4a04baf504aa3e135": {
     "chosen_shape_index": 1,
     "bindings": [
       {
@@ -21741,7 +22038,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:b57cc2ff83a0c5b1a5f1e81de15db55d02c28988": {
+  "_UniversalBindOutput@7105c7d81a38:b28ef85c3b9e72acc74aaa6fd4544a3b2bbd6736": {
     "chosen_shape_index": 2,
     "bindings": [
       {
@@ -21798,7 +22095,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:a1a981ca01967b30d633f90e81e86d3960e67015": {
+  "_UniversalBindOutput@7105c7d81a38:f3b7fde7b72a682949b01857693976573bd99368": {
     "chosen_shape_index": 1,
     "bindings": [
       {
@@ -21829,7 +22126,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:920ddf2a53ece1f6c544b364677d32bfa4ebe303": {
+  "_UniversalBindOutput@7105c7d81a38:3c81a885c7a87ab372345134a3b9f533291100c3": {
     "chosen_shape_index": 1,
     "bindings": [
       {
@@ -21860,7 +22157,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:06981d69cb1cd3a47d70765ff82f6d5ac58872c4": {
+  "_UniversalBindOutput@7105c7d81a38:193c41ba3b3355ca98c077b48f521013b7cdd370": {
     "chosen_shape_index": 2,
     "bindings": [
       {
@@ -21917,7 +22214,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:b1d56772d37f2dea63f84ae66ef9413a62246704": {
+  "_UniversalBindOutput@7105c7d81a38:b0bd026fb43f952ac5f87f91fee78382ecd34099": {
     "chosen_shape_index": 2,
     "bindings": [
       {
@@ -21972,7 +22269,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:f212aaf1e36045f87e4c7cc11cad2d2da38587c2": {
+  "_UniversalBindOutput@7105c7d81a38:a4627fd07784b639bcd98c359c67c16f102f6455": {
     "chosen_shape_index": 1,
     "bindings": [
       {
@@ -22003,7 +22300,64 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:ecb61f9579e76f218e492806aba01e2a6d2b61e5": {
+  "_UniversalBindOutput@7105c7d81a38:6d1b1e73071c6e3ae8d46e5a68c26f20e1a27f63": {
+    "chosen_shape_index": 2,
+    "bindings": [
+      {
+        "axis": "how",
+        "property_dcid": "activitySource",
+        "kind": "value",
+        "value_dcids": [
+          "GrossDomesticProduction"
+        ],
+        "evidence": "sole_option",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "economicSector",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "naics",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      }
+    ],
+    "also_plausible": [
+      3,
+      4,
+      5
+    ],
+    "ask": null,
+    "nearest_refused_index": null,
+    "unplaced": [],
+    "measuring": [
+      {
+        "index": 2,
+        "rating": 1.0
+      },
+      {
+        "index": 3,
+        "rating": 0.9
+      },
+      {
+        "index": 4,
+        "rating": 0.8
+      },
+      {
+        "index": 5,
+        "rating": 0.8
+      }
+    ]
+  },
+  "_UniversalBindOutput@7105c7d81a38:1c7728f367a9ae2712c37c1e4405a5f9b83c43c3": {
     "chosen_shape_index": 1,
     "bindings": [
       {
@@ -22032,7 +22386,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:8e75cecce1d81c9859b3bffc3bc7d68bad961424": {
+  "_UniversalBindOutput@7105c7d81a38:0350d3e012b2f8d43fc3ae8d5220b44e0ac4bb73": {
     "chosen_shape_index": 2,
     "bindings": [
       {
@@ -22087,7 +22441,62 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:8368da5051b87dd53739d157e23d029e31b7a634": {
+  "_UniversalBindOutput@7105c7d81a38:41ce0938462ea160ed74a8ad173cb35a23e17113": {
+    "chosen_shape_index": 2,
+    "bindings": [
+      {
+        "axis": "how",
+        "property_dcid": "activitySource",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "economicSector",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "naics",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      }
+    ],
+    "also_plausible": [
+      3,
+      4,
+      5
+    ],
+    "ask": null,
+    "nearest_refused_index": null,
+    "unplaced": [],
+    "measuring": [
+      {
+        "index": 2,
+        "rating": 1.0
+      },
+      {
+        "index": 3,
+        "rating": 0.9
+      },
+      {
+        "index": 4,
+        "rating": 0.8
+      },
+      {
+        "index": 5,
+        "rating": 0.8
+      }
+    ]
+  },
+  "_UniversalBindOutput@7105c7d81a38:c2d8442b17761e03efb2cec14686f66b1a281c19": {
     "chosen_shape_index": 2,
     "bindings": [
       {
@@ -22174,7 +22583,7 @@
     "denominator_index": null,
     "stated_form": "per_person"
   },
-  "_UniversalBindOutput@7105c7d81a38:f8ae809a8037eb738d9a9bd8a23eb5c2ec182404": {
+  "_UniversalBindOutput@7105c7d81a38:0229fdb8889fbe5cc03c0307c8b6560f70cdddd5": {
     "chosen_shape_index": 2,
     "bindings": [
       {
@@ -22210,7 +22619,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:35a250869e1fefb7fd680ba82096aec035befe45": {
+  "_UniversalBindOutput@7105c7d81a38:c78f6784ba6961fd59104fce6875e3dfff36a798": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -22287,7 +22696,7 @@
     "dropped_qualifiers": [],
     "dates": []
   },
-  "_UniversalBindOutput@7105c7d81a38:67048cfe5ae9169a2a5962b4f4f30c34d12aa169": {
+  "_UniversalBindOutput@7105c7d81a38:bb0f556cbedd2161e3b20d685de5a79075fd0a4e": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -23568,7 +23977,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:f775667f4d12dec92677be80b499e59a860ab140": {
+  "_UniversalBindOutput@7105c7d81a38:8608389ebb9acdfadb64bb71f0a27182af5d7d25": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -24103,7 +24512,7 @@
     "dropped_qualifiers": [],
     "dates": []
   },
-  "_UniversalBindOutput@7105c7d81a38:1e96730206e0eff85b1fa0d5437736c1633a8d40": {
+  "_UniversalBindOutput@7105c7d81a38:6464c49d979204294022783d5b7d9afcfe4d4054": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -24379,7 +24788,7 @@
     "dropped_qualifiers": [],
     "dates": []
   },
-  "_UniversalBindOutput@7105c7d81a38:a7aa5c2fe0ef15b08b2a8569118c938623878a6b": {
+  "_UniversalBindOutput@7105c7d81a38:1112d4f754ea026620bea4e833c491db0b8a37aa": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -24412,7 +24821,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:679897312f9454551188a8a263cde25c8c039e3e": {
+  "_UniversalBindOutput@7105c7d81a38:402fee524878cea3359861f160d07b2f46fa5b82": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -24643,7 +25052,7 @@
     ],
     "dates": []
   },
-  "_UniversalBindOutput@7105c7d81a38:c07be09a01f2534ddb661ca9b3a0c7a8859d201a": {
+  "_UniversalBindOutput@7105c7d81a38:d5c59e5ddb574c4d4257d3ed11534ab272d4b090": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -30225,7 +30634,7 @@
     "dropped_qualifiers": [],
     "dates": []
   },
-  "_UniversalBindOutput@7105c7d81a38:359789fb4e58325ee1071f80787b3ba31c5ccff3": {
+  "_UniversalBindOutput@7105c7d81a38:62e47ea7567f64d524d842cd78768f531d1eb31f": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -30258,7 +30667,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:f74913e764dddc5e7e20f94fb72b83554494c73e": {
+  "_UniversalBindOutput@7105c7d81a38:ad00c1ce704520b28163a7a0347a97a5f9b18f54": {
     "chosen_shape_index": 0,
     "bindings": [
       {
@@ -30291,7 +30700,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:953b85dcced9169b01c2b49a2cd9b72c32408316": {
+  "_UniversalBindOutput@7105c7d81a38:00974496f7df342e787d0e6f97ee5e38509884bd": {
     "chosen_shape_index": 3,
     "bindings": [
       {
@@ -30330,7 +30739,7 @@
       }
     ]
   },
-  "_UniversalBindOutput@7105c7d81a38:b06bbd63c955d7dcb7d8681bbd30f0a202d8525c": {
+  "_UniversalBindOutput@7105c7d81a38:6b6a7e581a23d0f47aa6869887f60175338fb03a": {
     "chosen_shape_index": 2,
     "bindings": [
       {
