@@ -1,6 +1,5 @@
 """Rows of `datasets.withdrawal_purge` (`1012_v2_withdrawal_purge.sql`, altered by
-`1017_v2_version_write.sql`): the proof that a withdrawn version's objects are tombstones, and
-the reads that find a withdrawal a takedown left incomplete.
+`1017_v2_version_write.sql`): the proof that a withdrawn version's objects are tombstones.
 
 A withdrawal with no purge row is `withdrawing` and one with a row is `purged`. A row records
 that every name registered for the version (`write_grants.registered_writes`) and every name a
@@ -68,31 +67,6 @@ def withdrawn_before(tx: Transaction, version_ids: Sequence[str], age: timedelta
     return [cast(str, row["version_id"]) for row in rows]
 
 
-@dataclass(frozen=True)
-class WithdrawnInput:
-    """A version with a row and no withdrawal whose `inputs` name a withdrawn version: the
-    first such input by `cv_`."""
-
-    version_id: str
-    input_id: str
-
-
-def withdrawn_inputs(tx: Transaction) -> list[WithdrawnInput]:
-    """Every version with a row and no withdrawal that was derived from a withdrawn version,
-    by `cv_`. A complete takedown leaves none: each is one its walk did not reach."""
-    rows = tx.fetch_all(
-        "SELECT v.id AS version_id, min(w.version_id) AS input_id "
-        "FROM datasets.v2_version v "
-        "CROSS JOIN LATERAL jsonb_each_text(v.inputs) i "
-        "JOIN datasets.withdrawal w ON w.version_id = i.value "
-        "WHERE NOT EXISTS (SELECT 1 FROM datasets.withdrawal o WHERE o.version_id = v.id) "
-        "GROUP BY v.id ORDER BY v.id"
-    )
-    return [
-        WithdrawnInput(cast(str, row["version_id"]), cast(str, row["input_id"])) for row in rows
-    ]
-
-
 def insert_purge(
     tx: Transaction,
     *,
@@ -120,11 +94,9 @@ def database_clock(tx: Transaction) -> datetime:
 
 __all__ = [
     "Unpurged",
-    "WithdrawnInput",
     "database_clock",
     "insert_purge",
     "purged_within",
     "unpurged",
     "withdrawn_before",
-    "withdrawn_inputs",
 ]

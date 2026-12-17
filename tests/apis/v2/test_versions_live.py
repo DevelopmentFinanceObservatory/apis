@@ -1479,7 +1479,8 @@ def test_a_withdrawn_or_replaced_version_answers_its_410(store, tmp_path, replac
     rig = _rig(store, tmp_path)
     cv = _built(rig)["id"]
     if replacement == "lineage":
-        # A version whose input's withdrawal committed before the takedown walk reached it.
+        # A version derived from a withdrawn one, with the withdrawal it inherits, as the
+        # takedown of its input writes it.
         root = "cv_" + "3" * 32
         _sql(
             "UPDATE datasets.v2_version SET inputs = %s::jsonb WHERE id = %s",
@@ -1488,8 +1489,10 @@ def test_a_withdrawn_or_replaced_version_answers_its_410(store, tmp_path, replac
         )
         _sql(
             "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
-            "VALUES (%s, 'test', 'test')",
+            "VALUES (%s, 'test', 'test'), (%s, %s, 'test')",
             root,
+            cv,
+            f"lineage:{root}",
         )
     if replacement in ("stored", "withdrawn", "expired"):
         # The replacement is a version of another dataset.

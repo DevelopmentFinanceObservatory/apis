@@ -9,9 +9,9 @@ its key: `{"status": "publishable", "support", "candidate"}` or `{"status": "hel
 - An old id with any reference of status `held` maps to nothing and is set aside, with the first of
   its references' reasons in alphabetical order.
 - An old id with any other reference whose status is not `publishable`, or none, maps to
-  nothing and is not set aside: it has no reason a held record can carry, and the reduction
-  lists it as `unpublishable`. So does an `ops_` id that `admin prove-ops` holds with one of its
-  proof reasons (`ops_proof.ProofReason`, `ops_decompile.HeldReason`).
+  nothing and is not set aside: it has no reason a `held_id` record can state, and the
+  reduction lists it as `unpublishable`. So does an `ops_` id to which `admin prove-ops` gives
+  one of its proof reasons (`ops_proof.ProofReason`, `ops_decompile.HeldReason`).
 - An old id whose publishable references name more than one target maps to nothing.
 
 Each kept mapping has its target's `support`, and each set-aside old id its reason.
@@ -56,8 +56,8 @@ def _rendered(reference: Reference) -> bool:
 class Reduction:
     """The outcome of `reduce_outcomes`: the kept mappings by old id, the reason of each old id
     dropped for a `held` reference, the old ids dropped for naming more than one target, and
-    `unpublishable`, the old ids not held but dropped for a reference with another status, or
-    none."""
+    `unpublishable`, the old ids with no `held` reference dropped for a reference with another
+    status, or none."""
 
     mapped: Mapping[str, MappedId]
     held: Mapping[str, HeldReason]
@@ -89,8 +89,8 @@ def reduce_outcomes(
             and reference.spec_id.startswith("ops_")
             and (outcome["reason"] not in HELD_REASONS)
         ):
-            # `admin prove-ops` holds an op-spec id with a proof reason (`ops_proof`), which
-            # no held record carries.
+            # `admin prove-ops` gives an op-spec id a proof reason (`ops_proof`), which no
+            # `held_id` record states.
             dropped.add(reference.spec_id)
             continue
         if status == "held":
