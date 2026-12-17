@@ -4306,6 +4306,12 @@ components:
         edit:
           $ref: "#/components/schemas/Edit"
           description: The edit that picks this option on the dataset, ready to post to route 5. Absent when the option cannot be applied as an edit. A base_year item's edit states constant prices in its currency at that base year.
+        add:
+          $ref: "#/components/schemas/Edit"
+          description: On an entity item the dataset's role does not bind, the edit that binds the role to its members and this entity, ready to post to route 5. Absent on a bound item, on the items of every role but provider, recipient and place, and where route 5 refuses the edit.
+        remove:
+          $ref: "#/components/schemas/Edit"
+          description: On an entity item the dataset's role binds, the edit that binds the role to its members less this entity, ready to post to route 5. Absent on an unbound item, on the items of every role but provider, recipient and place, and where route 5 refuses the edit, as it refuses a role left with no member.
         active:
           type: boolean
           description: On a base_year item, whether it is the base year of the unit in force, which the dataset's definition states as constant prices in this currency at that base year. A definition that states constant prices always states a base year, so a stated constant-price unit in this currency marks its base year active where role=base_year lists it. A constant-price unit the dataset serves natively, with no unit stated, marks none, and every other base_year item has active false. Absent on the items of every other role.
@@ -5022,6 +5028,9 @@ components:
           type: array
           items: { $ref: "#/components/schemas/OptionItem" }
         next_page_token: { type: string }
+        clear:
+          $ref: "#/components/schemas/Edit"
+          description: On a page of provider, recipient or place, the edit that leaves the role unstated, clearing its members or its open_roles entry, ready to post to route 5. Absent when the dataset states no such role, on every other role, and where route 5 refuses the edit.
 
     VersionPage:
       type: object
