@@ -1188,7 +1188,8 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
     must list the menu's options in order, each item stating the option's id, label and
     coverage, and for a slot its row count, whether that count is exact, and its parent
     (`_stated_item`). An entity page lists only options with data, so a v1 option whose
-    coverage finds none is left out of the menu. A truncated v1 menu must be the start of
+    coverage finds none is left out of the menu. An offered entity edit must bind just that
+    entity on the part's dataset. A truncated v1 menu must be the start of
     the page. For `conversion`, the `currency` and `base_year` pages must state the part's
     unit conversion (`_conversion_equal`). A page missing for a menu, or a problem in place
     of one, is `different`. A part route 4 answered with no dataset is not judged here.
@@ -1217,7 +1218,12 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
             if kind not in lists:
                 continue
             for menu in resolved.get(_MENUS[kind]) or []:
-                page = items(_menu_role(kind, menu))
+                role = _menu_role(kind, menu)
+                page = items(role)
+                if kind == "entity" and page:
+                    dataset = _v2_dataset(pair.v2["parts"], index)
+                    if any(not _binds_entity(item, dataset, role) for item in page):
+                        return "different"
                 stated = [
                     _stated_item(o, with_counts=kind == "slot")
                     for o in menu.get("options") or []
@@ -1232,6 +1238,14 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
     if "different" in outcomes:
         return "different"
     return "equal" if outcomes else "not_evidenced"
+
+
+def _binds_entity(item: Mapping[str, Any], dataset: str | None, role: str | None) -> bool:
+    """Route 5 can refuse a binding, in which case route 7 omits the edit."""
+    if "edit" not in item:
+        return True
+    binding = {"base": dataset, "set": {"roles": {role: [item["id"]]}}}
+    return item["edit"] in (binding, {**binding, "clear": [f"open_roles.{role}"]})
 
 
 def _menu_role(kind: str, menu: Mapping[str, Any]) -> str | None:

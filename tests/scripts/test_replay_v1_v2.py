@@ -1909,3 +1909,28 @@ def test_the_case_reads_every_page_of_route_7_and_keeps_its_problems():
     ]
     assert [q.get("page_token") for q in seen] == [None, "t", None]
     assert {q["page_size"] for q in seen} == {"500"}
+
+
+@pytest.mark.parametrize(
+    ("change", "different"),
+    [
+        pytest.param({}, False, id="closed-role"),
+        pytest.param({"clear": ["open_roles.recipient"]}, False, id="open-role"),
+        pytest.param({"base": "spec_other"}, True, id="other-part"),
+        pytest.param({"set": {"roles": {"recipient": ["Uganda"]}}}, True, id="other-country"),
+        pytest.param({"set": {"roles": {"provider": ["Kenya"]}}}, True, id="other-role"),
+        pytest.param({"clear": ["roles.provider"]}, True, id="drops-provider"),
+    ],
+)
+def test_route_7_entity_choice_binds_the_named_country_only(change, different):
+    option = {"value": {"ref": {"ref": "Kenya", "label": "Kenya"}}}
+    menu = {"role": "destination", "options": [option]}
+    v1 = {"parts": [{"spec": {"resolved": {"entity_options": [menu]}}}]}
+    edit = {"base": "spec_x", "set": {"roles": {"recipient": ["Kenya"]}}, **change}
+    item = {"id": "Kenya", "label": "Kenya", "edit": edit}
+    page = {"part": 0, "role": "recipient", "status": 200, "items": [item]}
+
+    differences, evidenced = route_7_differences(v1, _SLOT_V2, [page])
+
+    assert evidenced
+    assert bool(differences) is different
