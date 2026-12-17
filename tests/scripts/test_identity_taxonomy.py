@@ -6,6 +6,7 @@ from __future__ import annotations
 import gzip
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,7 +15,7 @@ from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.model.five_tuples import taxonomy_families_by_five_tuple
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc
-from scripts.identity_taxonomy import export_taxonomy, served_rows
+from scripts.identity_taxonomy import catalogue_rows, export_taxonomy, served_rows
 
 _INDEX = Path(__file__).resolve().parents[1] / "fixtures" / "code_index" / "index.json.gz"
 
@@ -107,6 +108,46 @@ def test_served_variables_outside_the_index_get_families(payload):
     assert any(
         family.datasets == set(listed.datasets) for family in _families(taxonomy, listed_key)
     )
+
+
+def test_a_un_variable_carries_its_agency_provenances_into_its_family(payload):
+    """A five-tuple whose variables come from a base provenance and from a UN agency: the
+    family of undeclared rows lists the agency's admitted provenances beside the base one, so
+    a definition of it admits the UN facets the graph serves under them."""
+    shared = (
+        UnArc(property="populationType", dcid="Person"),
+        UnArc(property="measuredProperty", dcid="lifeExpectancy"),
+        UnArc(property="statType", dcid="measuredValue"),
+    )
+    provenances = {
+        "dc/base/WorldDevelopmentIndicators": SimpleNamespace(segment=None),
+        "undata/prov/who": SimpleNamespace(segment="who"),
+        "undata/prov/unicef": SimpleNamespace(segment="unicef"),
+        "undata/prov/withdrawn": SimpleNamespace(segment="who"),
+    }
+    catalogue = SimpleNamespace(
+        arcs=SimpleNamespace(dfo={}, base={"LifeExpectancy_Person": shared}),
+        un=SimpleNamespace(
+            mirror=SimpleNamespace(
+                variables={"undata/who/LIFE_EXP": SimpleNamespace(series="LIFE", arcs=shared)}
+            )
+        ),
+        un_system_enabled=True,
+        tables=SimpleNamespace(
+            base_variables={
+                "LifeExpectancy_Person": SimpleNamespace(
+                    provenances=("dc/base/WorldDevelopmentIndicators",)
+                )
+            },
+            provenances=provenances,
+        ),
+        is_admitted=lambda provenance: provenance != "undata/prov/withdrawn",
+    )
+    rows = {row.dcid: row for row in catalogue_rows(catalogue)}
+    assert rows["undata/who/LIFE_EXP"].datasets == ("undata/prov/who",)
+    taxonomy = Taxonomy.model_validate(export_taxonomy(payload, "fixture", served=rows.values()))
+    (family,) = _families(taxonomy, "Person|lifeExpectancy|measuredValue||")
+    assert family.datasets == {"dc/base/WorldDevelopmentIndicators", "undata/prov/who"}
 
 
 def test_index_and_graph_reads_give_one_five_tuple_the_same_families(payload):

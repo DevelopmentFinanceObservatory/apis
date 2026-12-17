@@ -72,6 +72,7 @@ from search.engine.region.observations.bulk_scope import BulkScope
 from search.engine.region.observations.fetch import (
     _build_observations,
 )
+from search.engine.region.observations.party_totals import LeftOutTotals
 from search.engine.region.probe_results import _ObsProbeResult
 from search.engine.region.result import FacetAxisFilter
 from search.engine.region.un_system import un_unavailable_warning
@@ -103,6 +104,7 @@ def _observations_events(
     plan: ReadPlan | None = None,
     variable_labels: Mapping[str, str],
     years: frozenset[int] | None = None,
+    party_totals: LeftOutTotals | None = None,
 ) -> _ObsProbeResult:
     """Build one trailing event. `_build_observations` encodes empty previews in its payload.
 
@@ -132,6 +134,7 @@ def _observations_events(
             elected=elected,
             coverage=coverage,
             years=years,
+            party_totals=party_totals,
         )
     # Empty previews include an omission reason in the payload. The event fires.
     event = ObservationsEvent(
@@ -171,6 +174,7 @@ def _launch_observations_task(
     plan: ReadPlan | None = None,
     variable_labels: Mapping[str, str],
     years: frozenset[int] | None = None,
+    party_totals: LeftOutTotals | None = None,
 ) -> asyncio.Task[_ObsProbeResult]:
     """Schedule `_observations_events` in a worker thread and return its owned task."""
     return create_owned_task(
@@ -194,6 +198,7 @@ def _launch_observations_task(
             plan=plan,
             variable_labels=variable_labels,
             years=years,
+            party_totals=party_totals,
         )
     )
 
@@ -208,7 +213,9 @@ class PreviewRead:
     names (`bulk_places`, None for any other read), the members' facts, which give each
     observation group its declared roles and `axes` (`fetch._build_observations`), the posted
     request-form unit, the elected unit selections and the years the preview reads rows in
-    (`years`, None for the plan's years; `fetch._build_observations`). Every field is
+    (`years`, None for the plan's years; `fetch._build_observations`), and the cut of an
+    answer whose definition leaves party totals out (`party_totals`, None for one that keeps
+    them), which the read applies to the groups it reads (`party_totals.LeftOutTotals`). Every field is
     required, so a path that builds one cannot leave an input out. A fresh answer builds it once
     (`phase_answer._start_assemble_definite`), a resubmit once (`promote_finalize`), and the
     part memo stores it with the region (`RegionResult.preview_read`). `PreviewReader`
@@ -223,6 +230,7 @@ class PreviewRead:
     unit_request: IdentityUnitRequest | None
     elected: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None
     years: frozenset[int] | None
+    party_totals: LeftOutTotals | None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -261,6 +269,7 @@ class PreviewReader:
             elected=read.elected,
             coverage=self.coverage,
             years=read.years,
+            party_totals=read.party_totals,
         )
 
     def launch(
@@ -289,6 +298,7 @@ class PreviewReader:
             plan=read.plan,
             variable_labels=variable_labels,
             years=read.years,
+            party_totals=read.party_totals,
         )
 
     def relaunch(

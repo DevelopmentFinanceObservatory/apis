@@ -18,6 +18,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import FacetBinding
+from dfo_data_tools.materialise.frames import observation_rows
 from dfo_data_tools.materialise.run import group_generation
 from dfo_data_tools.materialise.run.generation import (
     ShapeChunk,
@@ -37,7 +38,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     PinnedPeriodGoneError,
     UpstreamVersionChangedError,
 )
-from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
+from dfo_data_tools.materialise.vocabulary.window import RecordedRead, RequestedWindow
 from tests.apis.search.support._fake_coverage import build_coverage_index
 from tests.data_tools.materialise.conftest import FakeGraphReader, only_chunk
 
@@ -348,8 +349,7 @@ def _served_latest(
     live: dict[str, tuple[str, ...]],
     build_year: int | None = None,
     undispatched: tuple[str, ...] = (),
-    pinned_year: int | None = None,
-    pinned_period: str | None = None,
+    recorded: RecordedRead | None = None,
 ) -> tuple[
     list[tuple[str, str]], list[tuple[str, str | None]], tuple[int | None, int | None, bool] | None
 ]:
@@ -358,8 +358,8 @@ def _served_latest(
     index and SDMX both hold at the first three periods of `live` and read in one chunk
     with A (`group`), or a preview of A (`preview`). The index also dates A at every
     recipient by `undispatched` under a facet of another source, which the request's bound
-    provenance leaves out. `pinned_year` and `pinned_period` pin the year and the period of
-    every member's window. Returns
+    provenance leaves out. `recorded` is the recorded read every member's window repeats.
+    Returns
     A's `(recipient, period)` rows, the SDMX reads, and the
     year A elected, the year it served and whether it fell back (`LatestYear`), None for a
     preview."""
@@ -400,9 +400,7 @@ def _served_latest(
             role_bindings={"recipient": list(_RECIPIENTS)},
             declared_roles=("recipient",),
             facet_bindings=_BOUND_FACETS,
-            window=RequestedWindow(
-                kind="latest", pinned_year=pinned_year, pinned_period=pinned_period
-            ),
+            window=RequestedWindow(kind="latest", recorded=recorded),
         )
         for bare in members
     ]
@@ -545,7 +543,7 @@ def test_latest_serves_a_pinned_year_in_place_of_the_year_the_index_elects(path:
     recorded version served. The read serves 2017, read again as an elected year is."""
     held = dict.fromkeys(_RECIPIENTS, _TO_2018)
 
-    served, reads, year = _served_latest(path, indexed=held, live=held, pinned_year=2017)
+    served, reads, year = _served_latest(path, indexed=held, live=held, recorded=RecordedRead(2017))
 
     assert reads == _elected_reads(path, "2017")
     assert served == [(recipient, "2017") for recipient in _RECIPIENTS]
@@ -563,7 +561,7 @@ def test_latest_asks_upstream_for_the_pinned_period_alone(path: str):
     held = dict.fromkeys(_RECIPIENTS, _JAN_FEB)
 
     served, reads, _year = _served_latest(
-        path, indexed=held, live=held, pinned_year=2017, pinned_period="2017-01"
+        path, indexed=held, live=held, recorded=RecordedRead(2017, ("2017-01",))
     )
 
     assert served == [(recipient, "2017-01") for recipient in _RECIPIENTS]
@@ -578,7 +576,7 @@ def test_a_pinned_period_upstream_no_longer_holds_is_refused_not_replaced(path: 
     indexed = dict.fromkeys(_RECIPIENTS, _JAN_FEB)
 
     with pytest.raises(UpstreamVersionChangedError):
-        _served_latest(path, indexed=indexed, live=held, pinned_year=2017, pinned_period="2017-01")
+        _served_latest(path, indexed=indexed, live=held, recorded=RecordedRead(2017, ("2017-01",)))
 
 
 def test_a_pinned_member_the_graph_holds_no_series_of_is_refused():
@@ -588,7 +586,7 @@ def test_a_pinned_member_the_graph_holds_no_series_of_is_refused():
     sdmx, _requests = _recording_sdmx(_CSV_HEADER)
     graph = FakeGraphReader(facets={})
     coverage = _coverage_for([(_BARE_B, "country/TGO")])
-    window = RequestedWindow(kind="latest", pinned_year=2017, pinned_period="2017-01")
+    window = RequestedWindow(kind="latest", recorded=RecordedRead(2017, ("2017-01",)))
 
     with pytest.raises(UpstreamVersionChangedError):
         materialise_spec(
@@ -608,7 +606,7 @@ def test_a_member_the_recorded_version_served_nothing_of_is_refused_rows(
 ):
     """The recorded version served the member no row. Rows now read for it would not
     reproduce that version; no rows reproduce it."""
-    window = RequestedWindow(kind="latest", pinned_year=2017, pinned_unserved=True)
+    window = RequestedWindow(kind="latest", recorded=RecordedRead(2017, served=False))
     request = _request(stat_var=_STAT_VAR_A, recipient="country/TGO", window=window)
     table = pa.table({"TIME_PERIOD": pa.array(rows, pa.string())})
 
@@ -622,7 +620,7 @@ def test_a_member_the_recorded_version_served_nothing_of_is_refused_rows(
 def test_a_pinned_chunk_requests_its_pinned_periods_whatever_period_the_group_found():
     """A group that found a newest period reads its chunks at it, and a pinned chunk keeps
     asking for the periods its members pin."""
-    window = RequestedWindow(kind="latest", pinned_year=2017, pinned_period="2017-01")
+    window = RequestedWindow(kind="latest", recorded=RecordedRead(2017, ("2017-01",)))
     request = _request(stat_var=_STAT_VAR_A, recipient="country/TGO", window=window)
     chunk = ShapeChunk(
         member_indices=(0,),
@@ -638,7 +636,7 @@ def test_a_pinned_chunk_requests_its_pinned_periods_whatever_period_the_group_fo
 def test_a_pinned_member_is_refused_a_row_of_any_other_period(served: list[str]):
     """A row at another period than the pin is refused, whether it stands alone or beside
     a row at the pin."""
-    window = RequestedWindow(kind="latest", pinned_year=2017, pinned_period="2017-01")
+    window = RequestedWindow(kind="latest", recorded=RecordedRead(2017, ("2017-01",)))
     request = _request(stat_var=_STAT_VAR_A, recipient="country/TGO", window=window)
     table = pa.table({"TIME_PERIOD": pa.array(served, pa.string())})
 
@@ -678,7 +676,7 @@ def test_a_pinned_group_never_serves_a_member_the_period_another_member_pinned()
                     declared_roles=("recipient",),
                     facet_bindings=_BOUND_FACETS,
                     window=RequestedWindow(
-                        kind="latest", pinned_year=2017, pinned_period=pins[bare]
+                        kind="latest", recorded=RecordedRead(2017, (pins[bare],))
                     ),
                 )
                 for bare in live
@@ -711,7 +709,7 @@ def test_a_pinned_group_member_the_graph_holds_no_series_of_is_refused():
             )
         },
     )
-    window = RequestedWindow(kind="latest", pinned_year=2017, pinned_period="2017-01")
+    window = RequestedWindow(kind="latest", recorded=RecordedRead(2017, ("2017-01",)))
 
     with pytest.raises(UpstreamVersionChangedError):
         result = materialise_group(
@@ -1183,3 +1181,199 @@ def test_a_latest_group_finer_than_a_year_rereads_the_exact_period_it_found(
     assert sorted(reads) == sorted(
         (bare, period) for bare in (_BARE_A, _BARE_B) for period in ("LATEST", newest[1])
     )
+
+
+# --- A rebuild of a recorded group: every member, served or not, reads its recorded periods ---
+
+_UN_A = "undata/RecordedMemberA"
+_UN_B = "undata/RecordedMemberB"
+_UN_FACET = "un-facet"
+_PLACES = ("country/KEN", "country/GHA")
+
+
+class _UnReader:
+    """A UN reader over `held`, each variable's periods by place, every one valued 1."""
+
+    def __init__(self, held: dict[str, dict[str, tuple[str, ...]]]) -> None:
+        self.held = held
+
+    def observation_facets_batch(
+        self,
+        stat_vars: list[str],
+        entities: list[str],
+        needs_dates: bool = False,
+        *,
+        max_bytes: int | None = None,
+        deadline: float | None = None,
+    ) -> dict[str, dict[str, list[Facet]]]:
+        return {
+            variable: {
+                place: [_un_facet(periods)]
+                for place in entities
+                if (periods := self.held.get(variable, {}).get(place))
+            }
+            for variable in stat_vars
+        }
+
+
+def _un_facet(periods: tuple[str, ...] = ("2017",)) -> Facet:
+    return Facet(
+        facet_id=_UN_FACET,
+        provenance_id="undata/p/WHO",
+        unit="USD",
+        obs_count=len(periods),
+        earliest_date=min(periods),
+        latest_date=max(periods),
+        dates=periods,
+        values=tuple(1.0 for _ in periods),
+    )
+
+
+class _UnGraph(FakeGraphReader):
+    def __init__(self, held: dict[str, dict[str, tuple[str, ...]]]) -> None:
+        super().__init__(
+            facets={(bare, place): [_un_facet()] for bare in held for place in _PLACES}
+        )
+        self._reader = _UnReader(held)
+
+    def un_observation_reader(self) -> _UnReader:  # ty: ignore[invalid-method-override]
+        return self._reader
+
+
+_RECORDED_A = RecordedRead(2017, ("2017-01",))
+_UNSERVED_B = RecordedRead(2017, ("2017-01",), served=False)
+
+# member A served January 2017 at every place; B served nothing, and holds only 2016.
+_CHANGES = {
+    "none": ({"2017-01"}, set()),
+    "b_at_the_recorded_period": ({"2017-01"}, {"2017-01"}),
+    "b_at_a_later_period": ({"2017-01"}, {"2017-02"}),
+    "a_at_a_later_period": ({"2017-01", "2017-02"}, set()),
+    "recorded_period_removed": ({"2017-02"}, set()),
+}
+# The member each refused change refuses for.
+_REFUSED = {"b_at_the_recorded_period": "B", "recorded_period_removed": "A"}
+
+
+def _rebuild_group(
+    source: str,
+    change: str,
+    windows: tuple[RequestedWindow, RequestedWindow],
+    filters: list[str | None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> MaterialisationResult:
+    """A group of A and B over `_PLACES` under `windows`, read from `source` (`sdmx` or `un`)
+    holding each member at 2016-12 and the periods `_CHANGES[change]` adds. Returns the
+    result with its frame chunks drawn. Adds to `filters` each read's period filter, whether
+    or not the read refuses: SDMX's `TIME_PERIOD`, or the UN read's exact periods joined
+    by commas, `LATEST`, or None."""
+    un_read = observation_rows.un_observation_batches
+
+    def recorded_un_read(*args, **kwargs):
+        periods, latest = kwargs["periods"], kwargs["latest"]
+        filters.append(",".join(sorted(periods)) if periods else "LATEST" if latest else None)
+        return un_read(*args, **kwargs)
+
+    monkeypatch.setattr(observation_rows, "un_observation_batches", recorded_un_read)
+    added_a, added_b = _CHANGES[change]
+    periods = {
+        "a": tuple(sorted({"2016-12", *added_a})),
+        "b": tuple(sorted({"2016-12", *added_b})),
+    }
+    if source == "un":
+        bares = {"a": _UN_A, "b": _UN_B}
+        held = {bares[k]: dict.fromkeys(_PLACES, periods[k]) for k in bares}
+        graph: FakeGraphReader = _UnGraph(held)
+        sdmx, reads = _held_sdmx({})
+        roles: tuple[str, ...] = ("observationAbout",)
+        coverage = None
+    else:
+        bares = {"a": _BARE_A, "b": _BARE_B}
+        held = {bares[k]: dict.fromkeys(_PLACES, periods[k]) for k in bares}
+        graph = FakeGraphReader(
+            facets={(bare, place): [_facet("facet1")] for bare in held for place in _PLACES}
+        )
+        sdmx, reads = _held_sdmx(held)
+        roles = ("recipient",)
+        coverage = build_coverage_index(
+            [(bare, "facet1", "country/DONOR", p, [2016, 2017]) for bare in held for p in _PLACES],
+            role_names=dict.fromkeys(held, RoleNames(donor="donor", recipient="recipient")),
+            facet_metadata={
+                "facet1": FacetMetadata(
+                    provenance_id="OECD_DAC2A", measurement_method="GrantEquivalent", unit="USD"
+                )
+            },
+        )
+    try:
+        result = materialise_group(
+            [
+                MaterialisationRequest(
+                    stat_var=f"dcid:{bares[key]}",
+                    role_bindings={roles[0]: list(_PLACES)},
+                    declared_roles=roles,
+                    facet_bindings=_BOUND_FACETS if source == "sdmx" else {},
+                    window=window,
+                )
+                for key, window in zip("ab", windows, strict=True)
+            ],
+            sdmx=sdmx,
+            graph=graph,
+            parties={},
+            materialiser_build="build-123",
+            capability_version="cap-v1",
+            coverage=coverage,
+            member_concurrency=1,
+        )
+        list(result.frame_chunks())
+    finally:
+        filters.extend(period for _variables, period in reads)
+    return result
+
+
+@pytest.mark.parametrize("change", list(_CHANGES))
+@pytest.mark.parametrize("source", ["sdmx", "un"])
+def test_rebuild_period_matrix(source: str, change: str, monkeypatch: pytest.MonkeyPatch):
+    """A rebuild of a group whose version served A at January 2017 and B nothing. Both
+    members read January alone, B at the period its sibling served. A row of B there, or A
+    losing January, refuses the rebuild (`version_replaced`) for that member; a row of
+    either at February is never read, so the rebuild returns the recorded rows."""
+    windows = (
+        RequestedWindow(kind="latest", recorded=_RECORDED_A),
+        RequestedWindow(kind="latest", recorded=_UNSERVED_B),
+    )
+    bares = {"A": _UN_A, "B": _UN_B} if source == "un" else {"A": _BARE_A, "B": _BARE_B}
+    filters: list[str | None] = []
+
+    if change in _REFUSED:
+        with pytest.raises(PinnedPeriodGoneError, match=f"dcid:{bares[_REFUSED[change]]} "):
+            _rebuild_group(source, change, windows, filters, monkeypatch)
+        assert filters and set(filters) == {"2017-01"}
+        return
+    result = _rebuild_group(source, change, windows, filters, monkeypatch)
+
+    assert filters and set(filters) == {"2017-01"}
+    served = result.latest_years
+    assert {name: (y.served, y.served_period) for name, y in served.items()} == {
+        f"dcid:{bares['A']}": (2017, "2017-01"),
+        f"dcid:{bares['B']}": (None, None),
+    }
+
+
+@pytest.mark.parametrize("source", ["sdmx", "un"])
+def test_a_year_read_with_no_recorded_window_serves_the_newest_period(
+    source: str, monkeypatch: pytest.MonkeyPatch
+):
+    """With no recorded read, the group reads its elected year, finds no row of it at the
+    year's four digits, and serves the newest period, February, from A; B holds 2016 alone
+    and serves nothing."""
+    windows = (RequestedWindow(kind="latest"), RequestedWindow(kind="latest"))
+    filters: list[str | None] = []
+
+    result = _rebuild_group(source, "a_at_a_later_period", windows, filters, monkeypatch)
+
+    assert filters == (["LATEST", None] if source == "un" else ["2017", "LATEST", "2017-02"])
+    assert result.coverage.rows == 2
+    assert [(y.served, y.served_period) for y in result.latest_years.values()] == [
+        (2017, "2017-02"),
+        (None, None),
+    ]

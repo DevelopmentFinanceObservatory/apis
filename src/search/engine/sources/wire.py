@@ -55,7 +55,7 @@ from dfo_apis.search.models.parts.envelope import (
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from dfo_apis.search.models.spec.spec_id import identity_spec_id
+from dfo_apis.search.models.spec.spec_id import held_offers, identity_spec_id, note_offers
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
@@ -145,17 +145,24 @@ async def listed_sources(
     """`response` with its sources (`response_with_sources`), listed off the event loop and
     bounded by `deadline`, the request's monotonic deadline. A run that timed out, a
     deadline already passed and a listing still running at the deadline leave `response`
-    unchanged, its parts listing none, since no work runs past the request's deadline."""
+    unchanged, its parts listing none, since no work runs past the request's deadline.
+    The offers the listing minted are noted for the run (`spec_id.note_offers`) only once
+    its result is accepted here, so a listing cut at the deadline names none of them, even
+    where it finishes after the response went out (`spec_id.held_offers`)."""
     if timed_out or time.monotonic() >= deadline:
         return response
     try:
-        return await await_bounded(
-            asyncio.to_thread(response_with_sources, response, regions, coverage=coverage),
+        listed, offered = await await_bounded(
+            asyncio.to_thread(
+                held_offers, response_with_sources, response, regions, coverage=coverage
+            ),
             deadline=deadline,
         )
     except TimeoutError:
         logger.warning("the sources of %d part(s) ran past the deadline", len(response.parts))
         return response
+    note_offers(offered)
+    return listed
 
 
 def part_readings(regions: Sequence[RegionResult], parts: Sequence[Part]) -> list[PartReading]:
@@ -555,7 +562,8 @@ def sources_of(
     trailing provenance facet_options event rebuilds a part's list through it once the
     part's Spec has those options (`enrichment._with_part_sources`). Any exception while
     listing, a request breaking the door's bounds included, is logged with the part's index
-    and its origin's spec_id, and the part lists none; the answer stands."""
+    and its origin's spec_id, and the part lists none; the answer stands. The offers a
+    dropped list minted are not noted for the run (`spec_id.held_offers`)."""
     if len(readings) != len(parts):
         raise ValueError(f"{len(readings)} readings for {len(parts)} parts")
     raw_query = echo.raw_query
@@ -565,7 +573,9 @@ def sources_of(
     if not isinstance(part, DefinitePart | NoDataPart) or origin is None:
         return []
     try:
-        return _sources(parts, readings, index, raw_query=raw_query, coverage=coverage)
+        rows, offered = held_offers(
+            _sources, parts, readings, index, raw_query=raw_query, coverage=coverage
+        )
     except Exception:
         logger.exception(
             "the sources of part %d (origin %s) were dropped",
@@ -573,6 +583,8 @@ def sources_of(
             identity_spec_id(origin.identity),
         )
         return []
+    note_offers(offered)
+    return rows
 
 
 def _sources(

@@ -671,6 +671,7 @@ async def _assemble_definite(
         unit_request=state.unit_request,
         elected=_entry.elected,
         years=None,
+        party_totals=_entry.party_totals,
     )
     _reader = PreviewReader(
         read=_preview,

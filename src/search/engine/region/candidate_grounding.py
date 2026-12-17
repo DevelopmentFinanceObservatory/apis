@@ -135,6 +135,7 @@ from search.engine.region.observations.entities import (
     coverage_probe_role_entities,
     scope_axis_dcids,
 )
+from search.engine.region.observations.party_totals import LeftOutTotals, minted_party_totals
 from search.engine.region.option_coverage import (
     RoleServedFilter,
     counted_slot_options,
@@ -549,6 +550,8 @@ class _CandidateGroundwork:
     unresolved_slots: list[str]
     source_refs: list[ProvenanceRef]
     facets: dict[str, ResolvedFacet]
+    # The candidate's menus before they are counted, which `_finish_candidate` counts under
+    # the party-totals cut of the definition the candidate is minted as.
     slot_options_raw: list[SlotOptions]
     member_count: int
     stat_vars_member_count: int | None
@@ -560,6 +563,8 @@ class _CandidateGroundwork:
     probe_entities: dict[str, list[str]]
     # The candidate's in-memory served test, None for a subject-place family.
     served_filter: RoleServedFilter | None
+    # Whether the candidate's identity pins its facets, which its menus are counted under.
+    facets_pinned: bool
 
 
 def _ground_one_candidate(
@@ -676,8 +681,9 @@ def _ground_one_candidate(
     )
     cand_slots = bind_when_slot(cand_slots, window=_cand_coverage.window)
     cand_slots = apply_slot_expansions(cand_slots, slot_expansions(cand_bindings))
-    # Count the menus over the candidate's probe entities, as its probes read them. Its
-    # identity binds a unit for a bound unit request or a twin's currency (`_finish_candidate`).
+    # The menus are counted over the candidate's probe entities, as its probes read them
+    # (`_finish_candidate`). Its identity binds a unit for a bound unit request or a twin's
+    # currency.
     facets_pinned = state.bound_unit_outcome is not None or _twin_unit_filter is not None
     cand_probe_entities = coverage_probe_role_entities(
         cand_shape,
@@ -695,16 +701,6 @@ def _ground_one_candidate(
         facets_pinned=facets_pinned,
         plan=_cand_filtered.plan,
     )
-    cand_slot_options = counted_slot_options(
-        cand_slot_options,
-        slots=cand_slots,
-        shape=cand_shape,
-        bindings=cand_bindings,
-        plan=_cand_filtered.plan,
-        member_facts=cand_mat.member_facts or {},
-        served_filter=cand_served_filter,
-        facets_pinned=facets_pinned,
-    ).options
 
     return _CandidateGroundwork(
         confirmed_facets=[f for facets in (_cand_facets_by_sv or {}).values() for f in facets],
@@ -727,6 +723,7 @@ def _ground_one_candidate(
         entity_warnings=_cand_ground_warnings,
         probe_entities=cand_probe_entities,
         served_filter=cand_served_filter,
+        facets_pinned=facets_pinned,
     )
 
 
@@ -801,6 +798,9 @@ class _GroundedCandidate:
     # compiles one (`_CandidateAnswer`).
     decision: ScopeDecision
     minted: MintedComposite | None
+    # The party-totals cut of the candidate's preview, read from the definition its Spec is
+    # minted as (`party_totals.minted_party_totals`).
+    party_totals: LeftOutTotals | None = None
 
     @property
     def spec_id(self) -> str:
@@ -1061,6 +1061,24 @@ def _finish_candidate(
     )
     decision, minted = answer.decision, answer.minted
     assert decision is not None, "a candidate with no decided scope is not finished"
+    # The menus are counted under the party-totals cut of the definition the candidate is
+    # minted as, as its preview is read (`party_totals.minted_party_totals`).
+    party_totals = minted_party_totals(answer.identity.identity)
+    served_filter = (
+        None
+        if groundwork.served_filter is None
+        else replace(groundwork.served_filter, party_totals=party_totals)
+    )
+    slot_options = counted_slot_options(
+        groundwork.slot_options_raw,
+        slots=groundwork.slots,
+        shape=cand_shape,
+        bindings=cand_bindings,
+        plan=groundwork.plan,
+        member_facts=cand_served_member_facts,
+        served_filter=served_filter,
+        facets_pinned=groundwork.facets_pinned,
+    ).options
     cand_spec = build_spec(
         composite=None if minted is None else minted.mint,
         shape=groundwork.shape_model,
@@ -1081,7 +1099,7 @@ def _finish_candidate(
         stat_vars_member_count=groundwork.stat_vars_member_count,
         stat_vars_member_count_exact=groundwork.stat_vars_member_count_exact,
         walked=cand.walked,
-        slot_options=groundwork.slot_options_raw,
+        slot_options=slot_options,
         available_at_place=cand_available_at_place,
         confidence=cand_confidence,
         requested_window=requested_window_from_date_request(cand.date_request),
@@ -1121,7 +1139,7 @@ def _finish_candidate(
             defaulted_properties if cand_bindings is state.bindings else cand.defaulted
         ),
         named_groups=request_named_groups(state, cand.place.roles),
-        measure_served_rows=measure_served_counter(groundwork.served_filter),
+        measure_served_rows=measure_served_counter(served_filter),
     )
     check_breakdown_settled(cand_shape, cand.walked, cand_spec)
     cand_spec = apply_declaration_version(cand_spec, cand_bindings)
@@ -1151,7 +1169,7 @@ def _finish_candidate(
         # Retain inputs for both buffered and SSE probes. A Spec minted as a composite
         # streams none (`streamed_probe_inputs`), as the definite answer's does.
         probe_slot_options=(
-            tuple(groundwork.slot_options_raw)
+            tuple(slot_options)
             if state.stream_slot_options or state.include_option_coverage
             else None
         ),
@@ -1167,6 +1185,7 @@ def _finish_candidate(
         unit_gate_reason=prep.unit_gate_reasons[cand_index],
         decision=decision,
         minted=minted,
+        party_totals=party_totals,
     )
 
 

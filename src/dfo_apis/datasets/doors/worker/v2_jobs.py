@@ -335,10 +335,28 @@ def derived_period_gone_problem(
     }
 
 
-def _input_named_for(definition: Mapping[str, Any], dataset_id: str) -> str | None:
-    """The name, in the derived `definition`, of its first input on `dataset_id`."""
+def _input_named_for(
+    definition: Mapping[str, Any], waited: Job, recorded: v2_versions.Version | None
+) -> str | None:
+    """The name of the input whose build `waited` is. A rebuild of `recorded` binds each
+    input name to the version `recorded` names, and a `rebuild:cv_...` job is the input
+    bound to that `cv_`. Otherwise the derived `definition` binds them: a `rebuild:cv_...`
+    job is the fixed input on its dataset and that version, any other job the input that
+    follows its dataset. The version match separates two inputs that fix versions of one
+    dataset. None when no input matches."""
+    version = (
+        waited.mode.removeprefix(REBUILD_MODE_PREFIX)
+        if waited.mode.startswith(REBUILD_MODE_PREFIX)
+        else None
+    )
+    if recorded is not None:
+        bound = {name: cv for name, cv in recorded.inputs.items() if cv == version}
+        return min(bound, default=None)
     for name, value in sorted(definition.get("inputs", {}).items()):
-        if (value if isinstance(value, str) else value.get("dataset")) == dataset_id:
+        if isinstance(value, str):
+            if version is None and value == waited.dataset:
+                return name
+        elif (value.get("dataset"), value.get("version")) == (waited.dataset, version):
             return name
     return None
 
@@ -557,7 +575,7 @@ def _derived_outcome(
     on the job and build the derived version, as the module docstring describes, repairing the
     row whose files are `lost`. `None` when the job failed or went back on the queue."""
     if job.waiting_on is not None and not _waited_job_settled(
-        job, definition=definition, job_store=job_store, services=services
+        job, definition=definition, recorded=recorded, job_store=job_store, services=services
     ):
         return None
     cost = _inputs_estimate(
@@ -630,11 +648,17 @@ def _estimated_inputs(
 
 
 def _waited_job_settled(
-    job: Job, *, definition: Mapping[str, Any], job_store: JobStore, services: BuildServices
+    job: Job,
+    *,
+    definition: Mapping[str, Any],
+    recorded: v2_versions.Version | None,
+    job_store: JobStore,
+    services: BuildServices,
 ) -> bool:
     """Whether the attempt of `job`, resumed while it waits on `job.waiting_on`, goes on. A
-    failed waited job fails `job` with its problem and a live one defers `job` again, and
-    both answer `False`. A succeeded or absent one answers `True`."""
+    failed waited job fails `job` with its problem, naming the input it built
+    (`_input_named_for`), and a live one defers `job` again, and both answer `False`. A
+    succeeded or absent one answers `True`."""
     assert job.waiting_on is not None
     waited = job_store.get(job.waiting_on)
     if waited is None or waited.status == "succeeded":
@@ -643,7 +667,7 @@ def _waited_job_settled(
         problem = waited.problem or INTERNAL_ERROR
         if is_period_gone(problem):
             problem = derived_period_gone_problem(
-                problem, input_name=_input_named_for(definition, waited.dataset)
+                problem, input_name=_input_named_for(definition, waited, recorded)
             )
         job_store.fail(job.id, attempt=job.attempt_count, problem=problem)
         return False
