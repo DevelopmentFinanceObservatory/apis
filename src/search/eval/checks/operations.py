@@ -18,12 +18,17 @@ operation is met another way and every echoed one is expected:
   since Studio carries the analysis. The case must ask for routing (``studio_routing``).
 - Any other verb, such as ``forecast``, must be echoed.
 
-``[]`` asserts no echoed operation and no answer listing origin or destination.
+``[]`` asserts no echoed operation. A breakdown ("by donor", "each donor") is no
+operation, so a case asserts one through ``open_roles``: the flow sides every answer's
+identity opens, as a set, ``[]`` asserting none.
+
+A group read whole (an ``entity_groups`` entry with a ``total``, such as the DAC donors
+read as ``DACOfficialDonors``) lists none of its members, so it meets no rank.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from search.eval.cases import ExpectedOperation, StatusExpect
@@ -50,11 +55,15 @@ _STUDIO_MODES = frozenset({"offer", "auto"})
 def listed_axes(answer: Answer, ctx: ScoreContext) -> frozenset[str]:
     """The axes `answer` gives one value per member on: its open roles, the roles whose
     entities it reads as a group's members (``observationAbout`` as place), and category
-    when it leaves a slot unbound."""
+    when it leaves a slot unbound. A group read whole (``total``) lists no member."""
     axes: set[str] = set(answer.identity("open_roles", ctx) or ())
     if answer.is_spec:
         groups = answer.read("resolved.entity_groups", ctx) or {}
-        axes |= {"place" if role == "observationAbout" else role for role in groups}
+        axes |= {
+            "place" if role == "observationAbout" else role
+            for role, group in groups.items()
+            if not (isinstance(group, Mapping) and group.get("total"))
+        }
     slots = answer.identity("slots", ctx) or ()
     if any((slot.get("binding") or {}).get("state") == "unbound" for slot in slots):
         axes.add("category")
@@ -86,22 +95,48 @@ def _met(
 def operations(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """The part includes the expected operations, echoed in order or met another way."""
-    expected: list[ExpectedOperation] | None = block.operations
-    if expected is None:
+    """The part includes the expected operations, echoed in order or met another way, and
+    its answers open the expected flow sides."""
+    if block.operations is None and block.open_roles is None:
         return NA
+    if block.operations is not None:
+        result = _operations(block.operations, part, response, ctx)
+        if result is not PASS:
+            return result
+    if block.open_roles is not None:
+        return _open_roles(block.open_roles, part, ctx)
+    return PASS
+
+
+def _open_roles(expected: Sequence[str], part: PartView, ctx: ScoreContext) -> Result:
+    """Every answer opens exactly the `expected` flow sides."""
+    want = sorted(set(expected))
+    opened = [
+        sorted(set(answer.identity("open_roles", ctx) or ()) & _SIDES)
+        for answer in answers(part, ctx)
+    ]
+    if want and not opened:
+        return fail(f"open_roles: no answer opens {want}")
+    if any(got != want for got in opened):
+        return fail(f"open_roles: got {opened}, expected {want}")
+    return PASS
+
+
+def _operations(
+    expected: list[ExpectedOperation],
+    part: PartView,
+    response: Mapping[str, Any],
+    ctx: ScoreContext,
+) -> Result:
     at = f"{PartView.path}.operations[]"
     ops = read_path(part.body, "operations", ctx, at=PartView.path) or []
     got = [{f: read_path(op, f, ctx, at=at) for f in _FIELDS} for op in ops]
     want = [
         op.model_dump(include={"verb"} | (op.model_fields_set & set(_FIELDS))) for op in expected
     ]
-    listed = [listed_axes(answer, ctx) for answer in answers(part, ctx)]
     if not want:
-        if got:
-            return fail(f"operations: got {got}, expected none")
-        sides = sorted(set().union(*listed) & _SIDES)
-        return fail(f"operations: expected none, the answer lists {sides}") if sides else PASS
+        return fail(f"operations: got {got}, expected none") if got else PASS
+    listed = [listed_axes(answer, ctx) for answer in answers(part, ctx)]
     if len(got) == len(want) and all(_matches(g, w) for g, w in zip(got, want, strict=True)):
         return PASS
     unexpected = [g for g in got if not any(_matches(g, w) for w in want)]

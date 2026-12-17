@@ -571,6 +571,13 @@ class _Assertions(_CaseModel):
     window: Window | None = None
     unit: ExpectedUnit | Literal["none"] | None = None
     operations: list[ExpectedOperation] | None = None
+    open_roles: list[Literal["origin", "destination"]] | None = Field(
+        default=None,
+        description=(
+            "the flow sides every answer asks member by member (its identity's open_roles), "
+            "as a set; [] asserts none"
+        ),
+    )
     warnings: list[Pending] | None = Field(
         default=None, description="warning codes the answer must carry; extra warnings pass"
     )
@@ -1176,7 +1183,7 @@ def assertion_checks(block: _Assertions) -> set[CheckName]:
         checks.add("entities")
     if fields & {"window", "unit"}:
         checks.add("request")
-    if "operations" in fields:
+    if fields & {"operations", "open_roles"}:
         checks.add("operations")
     if fields & {"warnings", "warnings_absent"}:
         checks.add("warnings")
