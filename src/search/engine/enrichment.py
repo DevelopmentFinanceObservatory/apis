@@ -24,6 +24,7 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.models.spec.options import FacetOptions
+from dfo_apis.search.models.spec.spec_id import held_offers, note_offers
 from dfo_apis.search.retrieval.units.departures import NO_ENTITY_WORDS, surviving_facts
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.runtime.errors import GraphInfraError
@@ -323,12 +324,14 @@ async def _bounded_part_sources(
     """`event` with its parts' sources (`_with_part_sources`), rebuilt off the event loop
     and bounded by `deadline`, the request's monotonic deadline. Unchanged once the deadline
     has passed, where the rebuild runs past it, and where it raises, which is logged, so the
-    stream goes on."""
+    stream goes on. The offers the rebuild minted are noted for the run
+    (`spec_id.note_offers`) only when its event is the one sent (`spec_id.held_offers`)."""
     if time.monotonic() >= deadline:
         return event
     try:
-        return await await_bounded(
+        rebuilt, offered = await await_bounded(
             asyncio.to_thread(
+                held_offers,
                 _with_part_sources,
                 event,
                 response=response,
@@ -341,6 +344,9 @@ async def _bounded_part_sources(
         logger.warning("the sources of %s ran past the deadline", event.spec_id)
     except Exception:
         logger.exception("the sources of %s failed to rebuild", event.spec_id)
+    else:
+        note_offers(offered)
+        return rebuilt
     return event
 
 
