@@ -1346,6 +1346,7 @@ class CoverageIndex:
         kept_years: KeptYears | None = None,
         include: frozenset[str] = frozenset(),
         with_facets: bool = False,
+        facets_limit: int | None = None,
     ) -> SeriesYears | None:
         """Find the observation groups and years that `served_extent` counts.
 
@@ -1366,7 +1367,8 @@ class CoverageIndex:
         elected year, or its latest year across all groups when it elects none.
         `HeldBackCut.cut` drops source partial periods and projected facets unless
         enabled in `include`. `with_facets` also lists each kept coverage row with the
-        years it holds among those its group serves (`SeriesYears.facets`). Return None
+        years it holds among those its group serves (`SeriesYears.facets`), unless the read
+        keeps more than `facets_limit` coverage rows, which leaves `facets` None. Return None
         when no group has a remaining year.
         """
         read = self._series_read(
@@ -1402,7 +1404,9 @@ class CoverageIndex:
             if kept is None:
                 return None
             found = kept
-        return replace(found, facets=facet_years(read, found)) if with_facets else found
+        if not with_facets or (facets_limit is not None and read.rows.num_rows > facets_limit):
+            return found
+        return replace(found, facets=facet_years(read, found))
 
     def _series_read(
         self,

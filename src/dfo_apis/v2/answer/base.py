@@ -85,6 +85,7 @@ async def base_answer(
             request.base,
             coverage=False,
             answer=True,
+            skip_cache=request.skip_cache,
             deps=deps,
             store=store,
             named=named,

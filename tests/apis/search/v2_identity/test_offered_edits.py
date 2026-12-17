@@ -44,6 +44,7 @@ from tests.apis.search.v2_identity.test_describe_routes import (
 )
 from tests.apis.v2.answer.test_route import Definitions, Ledger, _services, call
 from tests.apis.v2.options_support import StoredDatasets
+from tests.apis.v2.support import fake_graph_checks
 
 
 class _Admitted:
@@ -71,6 +72,7 @@ def _app(rig: Rig, store: StoredDatasets) -> Any:
         datasets=runtime,  # type: ignore[arg-type]
         search_deps=rig.cell,
         search_answers=_services(Definitions(), Ledger()),
+        edit_checks=fake_graph_checks(rig.graph),
     )
 
 

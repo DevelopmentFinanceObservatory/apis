@@ -70,12 +70,13 @@ import asyncio
 import csv
 import json
 import math
+import os
 import re
 import shutil
 import sys
 from collections import Counter
 from collections.abc import Awaitable, Callable, Collection, Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -1427,35 +1428,6 @@ asked."""
 Keys = tuple[list[str], list[str]]
 
 
-def _served_provenance_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
-    """The served facet's provenance, where a v2 source name holds it, and each source v2
-    names `excluded` that the v1 part excludes, as v2's nodes; the source a v1 slot binds, as
-    v1's node, where a v2 source name holds the served provenance."""
-    res = _resolved_of(a)
-    served = ((res.get("facets") or {}).get("provenance") or {}).get("ref")
-    roles = {
-        n.get("node"): n.get("role") for n in b.get("names") or [] if n.get("kind") == "source"
-    }
-    parse = a.get("restatement") or (a.get("entry") or {}).get("form") or {}
-    excluded = set(a.get("excluded_sources") or []) | {
-        s.get("ref") for s in parse.get("sources") or [] if s.get("polarity") == "exclude"
-    }
-    if not isinstance(served, str) or served not in roles:
-        return [], []
-    bound = {
-        node
-        for slot in res.get("slots") or []
-        if (slot.get("key") or {}).get("axis") == "source"
-        and (node := eq._slot_node(slot.get("binding") or {}))
-    }
-    shown = {served} | {
-        n
-        for n, role in roles.items()
-        if isinstance(n, str) and role == "excluded" and n in excluded
-    }
-    return [f"node:{n}" for n in sorted(bound)], [f"node:{n}" for n in sorted(shown)]
-
-
 def _asked_source_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
     """Each v2 source name whose role is `asked` or `excluded` and whose node is the ref of
     a v1 restated source of that polarity (`include` or `exclude`), as v2's node."""
@@ -1589,13 +1561,6 @@ def _served_year_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
     return [], [f"served:{span[0]}-{span[1]}"]
 
 
-def _slot_node_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
-    """The node of each v2 slot name, the value a constraint slot binds, which v1 serves by
-    route 6."""
-    nodes = {n["node"] for n in b.get("names") or [] if n.get("kind") == "slot" and n.get("node")}
-    return [], [f"node:{n}" for n in sorted(nodes)]
-
-
 def _readings_offered_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
     """Where every candidate is v1's own answer to its reading (`reading_failures` finds
     none), v1's ambiguity refusal and each v2 candidate's dataset."""
@@ -1606,12 +1571,10 @@ def _readings_offered_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
 
 
 KEY_RELATIONS: dict[str, Callable[[Mapping[str, Any], Mapping[str, Any]], Keys]] = {
-    "served_provenance_panel": _served_provenance_keys,
     "asked_sources": _asked_source_keys,
     "over_cap": _past_the_cap_keys,
     "derived_flags": _derived_flag_keys,
     "gap_departures": _gap_departure_keys,
-    "slot_nodes": _slot_node_keys,
     "readings": _readings_offered_keys,
     "component_warnings": _component_warning_keys,
     "served_years": _served_year_keys,
@@ -1958,14 +1921,17 @@ def _uncached_cell() -> Any:
 
 def _v2_app(cell: Any) -> Any:
     """The `/v2` app with the search group over `cell`, its definition rows, ledger and
-    dataset store the current case's doubles (`_CASE`). Every caller's minute bucket is
+    dataset store the current case's doubles (`_CASE`), and its edit checks over the bound
+    code index and the graph `cell` holds. Every caller's minute bucket is
     full on each request, since the replay posts faster than any limit."""
     import itertools
 
     from dfo_apis.datasets.admission.principals import Grant, Principals
     from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
+    from dfo_apis.v2.edit_checks import edit_checks
     from dfo_apis.v2.limits.minute import MinuteBuckets
     from dfo_apis.v2.mount import RouteGroup, build_v2_app
+    from dfo_data_tools.indexes.code_index.model.shared import get_index
     from dfo_data_tools.platform.runtime.config import CallerSettings
 
     def case() -> _V2Case:
@@ -1987,7 +1953,13 @@ def _v2_app(cell: Any) -> Any:
     # The search group reads only the runtime's store.
     stores: Any = SimpleNamespace(store=_CaseStore(case))
     return build_v2_app(
-        [RouteGroup.SEARCH], search_deps=cell, search_answers=services, datasets=stores
+        [RouteGroup.SEARCH],
+        search_deps=cell,
+        search_answers=services,
+        datasets=stores,
+        # Routes 4 and 7 check each edit they offer against the graph the replay pins, the
+        # bank's reader in the cell, so the checks' `typeOf` reads replay from the bank.
+        edit_checks=lambda: edit_checks(code_index=get_index(), graph=cell.get().graph),
     )
 
 
@@ -2196,7 +2168,8 @@ async def _route_7_pages(
     """Route 7's answer to each read that judges the option menus of the v1 answer `v1`
     against the v2 answer `v2` (`project_consumer_fixtures.route_7_calls`), on the same app:
     `part`, `role` and `currency` as called, `status`, and on a `200` the `items` of every
-    page in order, or else the problem's `code`. A read that raises (an error the app does
+    page in order with `partial`, true when route 7 marked any page of the walk partial, or
+    else the problem's `code`. A read that raises (an error the app does
     not answer as a problem) keeps `status` None and the `error`; a missed bank read
     raises."""
     from scripts import project_consumer_fixtures as fixtures
@@ -2209,6 +2182,7 @@ async def _route_7_pages(
             params["currency"] = call.currency
         page: dict[str, Any] = {"part": call.part, "role": call.role, "currency": call.currency}
         items: list[Any] = []
+        partial = False
         while True:
             try:
                 reply = await client.get(
@@ -2224,8 +2198,9 @@ async def _route_7_pages(
                 page |= {"status": reply.status_code, "code": _v1_code(body)}
                 break
             items += body["items"]
+            partial = partial or body["partial"]
             if "next_page_token" not in body:
-                page |= {"status": 200, "items": items}
+                page |= {"status": 200, "items": items, "partial": partial}
                 break
             params["page_token"] = body["next_page_token"]
         pages.append(page)
@@ -2243,7 +2218,7 @@ def run(
     given. Run in a fresh process, since Search reads its settings once."""
     import hashlib
 
-    from search.eval.bank_cli import configure, replay_inputs, staged_inputs
+    from search.eval.bank_cli import configure, reads_path, replay_inputs, staged_inputs
 
     metadata = json.loads((root / "manifest.json").read_text())
     if metadata["scope"] != "full":
@@ -2251,7 +2226,7 @@ def run(
     if metadata["files"] != staged_inputs(root):
         raise BankError("staged release or catalogue changed")
     configure(root, metadata)
-    reads = root / "reads.json.gz"
+    reads = reads_path(root, metadata)
     if hashlib.sha256(reads.read_bytes()).hexdigest() != metadata["reads_sha256"]:
         raise BankError("recorded reads changed")
     bank = CaseBank(reads)
@@ -2308,13 +2283,25 @@ def top_up(
     root: Path, *, case_ids: tuple[str, ...] = (), observations: bool = True
 ) -> dict[str, Any]:
     """Run the replay over the bank in `root`, fetching live only the reads and model
-    samples it lacks, and add them to its reads, every recorded key unchanged. The manifest
-    takes the new reads' digest. Returns the live attempts and the keys added, by kind. An
-    interrupted top-up resumes from its checkpoints in `root/.recording`, which a finished
-    one removes. Run in a fresh process with the graph and model credentials set."""
+    samples it lacks, and add them to its reads, every recorded key unchanged. Returns the
+    live attempts and the keys added, by kind. Run in a fresh process with the graph and
+    model credentials set, and `DATACOMMONS_SERVICE_NAME` naming the mixer's Cloud Run
+    service.
+
+    Refuses before any read when the mixer serves another revision than the one the staged
+    release was built from (`_serving_revision`), since live reads would then answer from
+    another graph than the bank's.
+
+    The new reads go to a file named by their digest (`reads-<sha256>.json.gz`), and the
+    manifest, which names the reads file and its digest, is replaced in one step: that swap
+    is the only commit point. A top-up stopped before it leaves the previous manifest and
+    reads in place, and resumes from its checkpoints in `root/.recording`. The previous reads
+    file and the checkpoints are removed after the swap; a top-up finding checkpoints of an
+    earlier bank generation, or a reads file the manifest does not name, removes them."""
     import hashlib
 
-    from search.eval.bank_cli import configure, replay_inputs, staged_inputs
+    from search.eval.bank import digest
+    from search.eval.bank_cli import configure, reads_path, replay_inputs, staged_inputs
 
     manifest = root / "manifest.json"
     metadata = json.loads(manifest.read_text())
@@ -2322,17 +2309,27 @@ def top_up(
         raise BankError("top up a full bank")
     if metadata["files"] != staged_inputs(root):
         raise BankError("staged release or catalogue changed")
-    reads = root / "reads.json.gz"
+    reads = reads_path(root, metadata)
     if hashlib.sha256(reads.read_bytes()).hexdigest() != metadata["reads_sha256"]:
         raise BankError("recorded reads changed")
+    _settle(root, reads, {"top_up": metadata["reads_sha256"]}, digest)
     configure(root, metadata)
     bank = CaseBank(reads, top_up=True)
     bank.resume_recording({"top_up": metadata["reads_sha256"]})
     with replay_inputs(bank, metadata, recording=True):
+        from dfo_data_tools.indexes.binding.release import bound_release_or_none
         from search.eval.bank_model import stage_versions
 
         if metadata["stages"] != stage_versions():
             raise BankError("model contract changed, re-record the bank")
+        release = bound_release_or_none()
+        if release is None:
+            raise BankError("no bound release")
+        live, staged_revision = _serving_revision(), release.manifest.dc_serving_revision
+        if live != staged_revision:
+            raise BankError(
+                f"the mixer serves revision {live}, the staged release {staged_revision}"
+            )
         requests = bound_requests(metadata, case_ids)
         asyncio.run(
             replay(
@@ -2343,16 +2340,49 @@ def top_up(
             )
         )
         bank.check()
-    bank.save()
-    shutil.rmtree(root / ".recording")
-    metadata["reads_sha256"] = hashlib.sha256(reads.read_bytes()).hexdigest()
+    written = root / "reads.next.json.gz"
+    bank.save(to=written)
+    sha256 = hashlib.sha256(written.read_bytes()).hexdigest()
+    topped_up = root / f"reads-{sha256}.json.gz"
+    written.replace(topped_up)
+    metadata["reads"] = topped_up.name
+    metadata["reads_sha256"] = sha256
     staged = manifest.with_suffix(".tmp")
     staged.write_text(canonical(metadata) + "\n")
     staged.replace(manifest)
+    if reads != topped_up:
+        reads.unlink()
+    shutil.rmtree(root / ".recording")
     return {
         "live": dict(bank.live),
         "added": dict(Counter(key.split("-", 1)[0] for key in bank.added)),
     }
+
+
+def _settle(
+    root: Path, reads: Path, inputs: Mapping[str, Any], digest: Callable[[object], str]
+) -> None:
+    """Remove what a top-up stopped after its commit point left behind: checkpoints bound to
+    other inputs than `inputs`, whose reads an earlier generation already holds, and every
+    reads file but `reads`, partial writes included."""
+    binding = root / ".recording" / "inputs"
+    if binding.exists() and binding.read_text() != digest(inputs):
+        shutil.rmtree(binding.parent)
+    for stale in root.glob("reads*"):
+        if stale != reads:
+            stale.unlink()
+
+
+def _serving_revision() -> str:
+    """The serving-revision token of the mixer's Cloud Run service, the one a release's
+    `dc_serving_revision` records, read from `DATACOMMONS_SERVICE_NAME`."""
+    from dfo_data_tools.platform.generation.serving_revision import CloudRunAdmin
+
+    service = os.environ.get("DATACOMMONS_SERVICE_NAME")
+    if not service:
+        raise BankError("set DATACOMMONS_SERVICE_NAME to the mixer's Cloud Run service")
+    with closing(CloudRunAdmin(service=service)) as admin:
+        return admin.serving().token
 
 
 def _v1_code(body: object) -> str | None:
@@ -2740,9 +2770,10 @@ def route_7_differences(
     member, or, for a stream event row, the menus of the buffered list its event mirrors
     (`project_consumer_fixtures.route_7_event_lists`), by the fixture generator's route 7
     comparator (`project_consumer_fixtures.route_7_outcome`) against `pages`, route 7's
-    pages the case read. A pair with no pages, as one written before the replay read route 7,
-    has none for any menu, so it differs on every row a part route 4 named a dataset for
-    holds."""
+    pages the case read. A row is evidenced only by pages route 7 marked `partial: false`;
+    a cut page answering `200` leaves the row unevidenced. A pair with no pages, as one
+    written before the replay read route 7, has none for any menu, so it differs on every
+    row a part route 4 named a dataset for holds."""
     from scripts import project_consumer_fixtures as fixtures
 
     pair = fixtures.Pair(id="", v1=dict(v1), v2=dict(v2), response=None, route_7=list(pages or []))

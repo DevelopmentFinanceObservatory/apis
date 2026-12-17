@@ -85,6 +85,7 @@ if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.series_coverage.reads.series_years import KeptYears
+    from search.engine.region.observations.party_totals import Retained
 
 
 @dataclass(frozen=True)
@@ -105,6 +106,7 @@ def download_facts(
     requested_window: RequestedWindow | None,
     conversion: CountConversion,
     provenance: str | None,
+    retained: Retained | None = None,
 ) -> DownloadFacts:
     """The facts of the default file a mint of the answer's Spec writes.
 
@@ -116,17 +118,16 @@ def download_facts(
         conversion: How the identity's unit request changes the rows
             (`unit.conversion.counted_conversion`).
         provenance: The one provenance the answer serves, or None when it serves several.
+        retained: For a role-bearing plan whose definition leaves party totals out, the
+            groups a build keeps (`party_totals.retained_rows` over `download_years`), which
+            the counts state in place of the uncut coverage read.
     """
-    years: PlanYears = (
-        plan.years
-        if isinstance(plan.years, TimeWindow)
-        else ("latest" if requested_window == "latest" else None)
-    )
+    years = download_years(plan, requested_window)
     kept = conversion if isinstance(conversion, CountedConversion) else None
     extent = (
         pair_extent(plan, years, kept)
         if isinstance(plan, PairPlan) and plan.roles is None
-        else _coverage_extent(plan, coverage_index, years, kept)
+        else _coverage_extent(plan, coverage_index, years, kept, retained)
     )
     licence = provenance_licence(provenance) if provenance is not None else None
     if extent is None:
@@ -137,6 +138,16 @@ def download_facts(
         series=extent.series,
         window=extent.window,
         licence=licence,
+    )
+
+
+def download_years(plan: ReadPlan, requested_window: RequestedWindow | None) -> PlanYears:
+    """The years a mint of the answer reads and its download counts: the plan's range for a
+    range, `latest` for a `latest` identity, else every year."""
+    return (
+        plan.years
+        if isinstance(plan.years, TimeWindow)
+        else ("latest" if requested_window == "latest" else None)
     )
 
 
@@ -223,12 +234,22 @@ def _coverage_extent(
     index: CoverageIndex,
     years: PlanYears,
     conversion: CountedConversion | None,
+    retained: Retained | None = None,
 ) -> Extent | None:
     """A role-bearing plan's rows, groups and years from the coverage index, each observation group
-    keeping the years `conversion` keeps. None when the index lacks a member the plan
-    reads."""
+    keeping the years `conversion` keeps, or those `retained` keeps where the definition
+    leaves party totals out, an upper bound where the cut is undecided. None when the index
+    lacks a member the plan reads."""
     if plan.roles is None or not all(index.covers(sv) for sv in plan.members):
         return None
+    if retained is not None:
+        bounds = retained.window()
+        return Extent(
+            rows=retained.rows(),
+            series=retained.series(),
+            window=None if bounds is None else TimeWindow(start_year=bounds[0], end_year=bounds[1]),
+            exact=retained.exact,
+        )
     read = years if isinstance(years, TimeWindow) else None
     latest = latest_election(plan, years)
     extent = index.served_extent(

@@ -26,6 +26,7 @@ from tests.apis.v2.answer.test_route import (
     _services,
     call,
 )
+from tests.apis.v2.support import fake_graph_checks
 
 
 async def _call_gone(app, body: object) -> list[dict[str, Any]]:
@@ -113,7 +114,12 @@ def test_an_app_with_no_store_for_definition_rows_answers_503_before_any_work():
         ledger=lambda: ledger,  # type: ignore[arg-type,return-value]
         release_id=lambda: RELEASE,
     )
-    app = build_v2_app([RouteGroup.SEARCH], search_deps=_cell(), search_answers=services)
+    app = build_v2_app(
+        [RouteGroup.SEARCH],
+        search_deps=_cell(),
+        search_answers=services,
+        edit_checks=fake_graph_checks(),
+    )
 
     async def run() -> tuple[Any, Any]:
         buffered = await call(app, {"question": "q"})

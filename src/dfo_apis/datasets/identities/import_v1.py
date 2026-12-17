@@ -1,6 +1,5 @@
 """Import legacy references using the cutover taxonomy alone for placement."""
 
-import hashlib
 import json
 from collections.abc import Mapping
 
@@ -38,14 +37,6 @@ class Reference(BaseModel):
 
 class Held(Exception):
     """A reference cannot be safely placed."""
-
-
-def import_digest(frozen: Taxonomy, aliases: Mapping[str, str]) -> str:
-    """The SHA-256 of what an import reads beside the definition: the taxonomy `frozen` and
-    the role `aliases`, so two imports with one digest place every definition alike."""
-    digest = hashlib.sha256(frozen.model_dump_json().encode())
-    digest.update(json.dumps(dict(aliases), sort_keys=True).encode())
-    return digest.hexdigest()
 
 
 def import_v1(ref: Reference, frozen: Taxonomy, rules: IdentityRules) -> dict:

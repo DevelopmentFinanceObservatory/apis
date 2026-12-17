@@ -16,7 +16,7 @@ import json
 import re
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
 from datetime import date
 from types import SimpleNamespace
@@ -48,6 +48,7 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.config import CallerSettings
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from search.engine.core import RequestBudget
 from search.engine.deps import SearchDepsCell, search_deps
 from search.engine.region.observations.party_totals import leaves_party_totals_out
@@ -57,6 +58,7 @@ from tests.apis.search.test_response_cache_e2e import QUERY_A, _SeededLLM
 from tests.apis.v2.answer.conftest import RELEASE
 from tests.apis.v2.answer.doubles import Definitions, Ledger
 from tests.apis.v2.answer.test_projection import PANEL, _offline
+from tests.apis.v2.support import fake_graph_checks
 from tests.fixtures import PINNED_DATE, FakeGraph
 
 PUBLISH = "publish-secret"
@@ -156,7 +158,12 @@ def _cell(*, llm: object | None = None, durable: Rows | None = None) -> SearchDe
 
 
 def _app(services: AnswerServices, cell: SearchDepsCell | None = None):
-    return build_v2_app([RouteGroup.SEARCH], search_deps=cell or _cell(), search_answers=services)
+    return build_v2_app(
+        [RouteGroup.SEARCH],
+        search_deps=cell or _cell(),
+        search_answers=services,
+        edit_checks=fake_graph_checks(),
+    )
 
 
 @contextmanager
@@ -222,8 +229,13 @@ async def call(
     sse: bool = False,
     headers: Mapping[str, str] | None = None,
     leave_after: str | None = None,
+    gone: bool = False,
+    on_body: Callable[[bytes], Awaitable[None]] | None = None,
 ) -> Reply:
-    """POST `body` to route 4. `leave_after` disconnects once the named event has arrived."""
+    """POST `body` to route 4. `leave_after` disconnects once the named event has arrived, and
+    `gone` once the body has been read, after which every send raises as a server's does for
+    a client that has gone. As uvicorn's `receive` does, a completed response reads as a
+    disconnect. `on_body` is awaited with each body chunk the app sends."""
     raw = json.dumps(body).encode()
     sent = [(b"content-type", b"application/json")]
     if sse:
@@ -244,7 +256,9 @@ async def call(
         "server": ("testserver", 80),
     }
     delivered = False
-    gone = asyncio.Event()
+    left = asyncio.Event()
+    if gone:
+        left.set()
     status = 0
     reply_headers: dict[str, str] = {}
     chunks: list[bytes] = []
@@ -254,20 +268,31 @@ async def call(
         if not delivered:
             delivered = True
             return {"type": "http.request", "body": raw, "more_body": False}
-        await gone.wait()
+        await left.wait()
         return {"type": "http.disconnect"}
 
     async def send(message: dict) -> None:
         nonlocal status
+        if gone:
+            raise OSError("the client has gone")
         if message["type"] == "http.response.start":
             status = message["status"]
             reply_headers.update({k.decode(): v.decode() for k, v in message["headers"]})
         elif message["type"] == "http.response.body":
-            chunks.append(message.get("body", b""))
+            chunk = message.get("body", b"")
+            chunks.append(chunk)
             if leave_after is not None and f"event: {leave_after}\n".encode() in b"".join(chunks):
-                gone.set()
+                left.set()
+            if not message.get("more_body", False):
+                left.set()
+            if on_body is not None:
+                await on_body(chunk)
 
-    await app(scope, receive, send)
+    try:
+        await app(scope, receive, send)
+    except OSError:
+        if not gone:
+            raise
     return Reply(status, reply_headers, b"".join(chunks))
 
 
@@ -563,6 +588,51 @@ def test_an_answer_that_called_a_model_is_charged_the_parts_it_delivered(
     assert (replies["buffered"].status == 200) is (ending == "answered")
 
 
+class _StalledSecondPart(Definitions):
+    """Definition rows whose second write, the second part's, stalls for `STALL_S`."""
+
+    STALL_S = 0.2
+
+    def execute(self, sql: str, params: Any) -> None:
+        if "INSERT INTO datasets.memo" in sql and len(self.calls) == 1:
+            time.sleep(self.STALL_S)
+        super().execute(sql, params)
+
+
+def test_the_resolve_line_records_each_stage_after_the_engine_in_order(caplog):
+    """A fast first part and a stalled second: the line lists each stage once it ends, the
+    first part sent before the second part's rows are written."""
+    response, _, _ = _two_parts_apart()
+    caplog.set_level("INFO", logger="search.engine.core")
+    with _recorded({"main": response}):
+
+        async def run() -> None:
+            await call(_app(_services(_StalledSecondPart(), Ledger())), {"question": "q"}, sse=True)
+            await _drained()
+
+        asyncio.run(run())
+    [line] = [
+        json.loads(r.getMessage().removeprefix("resolve "))
+        for r in caplog.records
+        if r.getMessage().startswith("resolve {")
+    ]
+    stages = [stage["stage"] for stage in line["stages"]]
+    parts = stages.count("stored_rows")
+    assert parts >= 2
+    assert stages == [
+        "project_checked",
+        "withhold_quarantined",
+        "stored_rows",
+        "count_to",
+        "first_part_emitted",
+        "first_part_sent",
+        *["stored_rows", "count_to"] * (parts - 1),
+        "settled",
+    ]
+    ms = [stage["ms"] for stage in line["stages"]]
+    assert ms == sorted(ms)
+
+
 def test_a_failed_row_write_on_a_candidate_id_is_an_error_on_both_transports():
     response = _offline("cand-r3")
     assert isinstance(response, Resolution)
@@ -598,10 +668,11 @@ def test_a_client_that_leaves_mid_run_still_gets_its_rows_and_memo_written():
     gone, writes every row the answer names, and stores the answer in the memo."""
     rows = Rows()
     definitions = Definitions()
+    ledger = Ledger()
 
     async def run() -> Reply:
         reply = await call(
-            _app(_services(definitions, Ledger()), _cell(durable=rows)),
+            _app(_services(definitions, ledger), _cell(durable=rows)),
             {"question": QUERY_A},
             sse=True,
             leave_after="accepted",
@@ -615,6 +686,121 @@ def test_a_client_that_leaves_mid_run_still_gets_its_rows_and_memo_written():
     assert [kind for kind, _ in reply.events()] == ["accepted"]
     assert definitions.written
     assert any(write["kind"] == "answer" for write in rows.writes)
+    # Each part was counted before its event left, and no `part` frame was sent.
+    assert ledger.counted
+    assert ledger.charged == 0
+
+
+def test_a_buffered_client_gone_before_the_body_is_charged_no_part():
+    """The server's send of the body raises for a client that has gone, so no part is
+    delivered and the parts counted are taken back."""
+    ledger = Ledger()
+    with _recorded({"main": _PANEL["weo-044"]}):
+
+        async def run() -> Reply:
+            reply = await call(_app(_services(Definitions(), ledger)), {"question": "q"}, gone=True)
+            await _drained()
+            return reply
+
+        reply = asyncio.run(run())
+    assert reply.body == b""
+    assert ledger.counted == [1, 1, 1]
+    assert ledger.charged == 0
+
+
+def _stalling_first_part(seconds: float) -> Callable[[bytes], Awaitable[None]]:
+    """A client that holds the send of the first `part` frame for `seconds`."""
+    stalled = False
+
+    async def on_body(chunk: bytes) -> None:
+        nonlocal stalled
+        if chunk.startswith(b"event: part\n") and not stalled:
+            stalled = True
+            await asyncio.sleep(seconds)
+
+    return on_body
+
+
+def test_a_slow_steady_stream_gets_every_part_and_gives_its_permit_back_first(monkeypatch):
+    """Each frame's send takes longer than the delivery wait would allow the whole stream, but
+    the stream keeps taking frames, so it gets every part and `result`, is charged them all,
+    and the answer's permit is free before the last frame leaves."""
+    monkeypatch.setattr(route, "DELIVERY_WAIT_S", 0.1)
+    services = _services(Definitions(), Ledger())
+    ledger = services.ledger()
+    active_at_result: list[int] = []
+
+    async def slow(chunk: bytes) -> None:
+        if chunk.startswith(b"event: result\n"):
+            active_at_result.append(services.answers.active)
+        await asyncio.sleep(0.06)
+
+    with _recorded({"main": _PANEL["weo-044"]}):
+
+        async def run() -> Reply:
+            reply = await call(_app(services), {"question": "q"}, sse=True, on_body=slow)
+            await _drained()
+            return reply
+
+        reply = asyncio.run(run())
+    kinds = [kind for kind, _ in reply.events()]
+    assert kinds == ["accepted", "interpretation", "part", "part", "part", "result"]
+    assert ledger.charged == 3
+    assert active_at_result == [0]
+
+
+def test_a_stream_past_the_delivery_wait_ends_and_is_charged_the_parts_it_sent(monkeypatch, caplog):
+    """The first `part` frame's send outlasts the wait: the run settles counting that part in
+    flight, logs the cut, and the stream ends with `service_unavailable` before the next."""
+    monkeypatch.setattr(route, "DELIVERY_WAIT_S", 0.01)
+    caplog.set_level("WARNING", logger=route.__name__)
+    ledger = Ledger()
+    with _recorded({"main": _PANEL["weo-044"]}):
+
+        async def run() -> Reply:
+            reply = await call(
+                _app(_services(Definitions(), ledger)),
+                {"question": "q"},
+                sse=True,
+                on_body=_stalling_first_part(0.3),
+            )
+            await _drained()
+            return reply
+
+        reply = asyncio.run(run())
+    events = reply.events()
+    assert [kind for kind, _ in events] == ["accepted", "interpretation", "part", "error"]
+    assert events[-1][1]["code"] == "service_unavailable"
+    assert ledger.counted == [1, 1, 1]
+    assert ledger.charged == 1
+    [cut] = [r for r in caplog.records if r.getMessage() == "route4_delivery_cut"]
+    fields = cut.__dict__[JSON_FIELDS_ATTR]
+    assert (fields["sent"], fields["sending"]) == (0, 1)
+
+
+def test_a_buffered_answer_that_starts_past_the_delivery_wait_answers_503_uncharged(
+    monkeypatch,
+):
+    monkeypatch.setattr(route, "DELIVERY_WAIT_S", 0.01)
+    start = route._BufferedAnswer.__call__
+
+    async def late(self, scope, receive, send) -> None:
+        await asyncio.sleep(0.2)
+        await start(self, scope, receive, send)
+
+    monkeypatch.setattr(route._BufferedAnswer, "__call__", late)
+    ledger = Ledger()
+    with _recorded({"main": _PANEL["weo-044"]}):
+
+        async def run() -> Reply:
+            reply = await call(_app(_services(Definitions(), ledger)), {"question": "q"})
+            await _drained()
+            return reply
+
+        reply = asyncio.run(run())
+    assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
+    assert ledger.counted == [1, 1, 1]
+    assert ledger.charged == 0
 
 
 @pytest.mark.parametrize(
@@ -899,16 +1085,23 @@ def test_a_parts_body_with_no_model_call_counts_its_parts_when_emitted():
     with _recorded({"main": response}):
         reply = asyncio.run(call(_app(_services(Definitions(), ledger)), body))
     assert reply.status == 200
-    assert ledger.counted == [2]
+    assert ledger.counted == [1, 1]
     assert reply.json()["question"] == "aid to Kenya; aid to Ghana"
 
 
 def test_a_question_with_no_model_call_counts_every_part_of_its_answer_once():
+    """A client that stays connected is charged every part once its run has settled."""
     ledger = Ledger()
+
+    async def run() -> None:
+        await call(_app(_services(Definitions(), ledger)), {"question": "q"})
+        await _drained()
+
     with _recorded({"main": _PANEL["weo-044"]}):
-        asyncio.run(call(_app(_services(Definitions(), ledger)), {"question": "q"}))
+        asyncio.run(run())
     assert ledger.reserved_parts == []
-    assert ledger.counted == [3]
+    assert ledger.counted == [1, 1, 1]
+    assert ledger.charged == 3
 
 
 def test_the_minute_bucket_refuses_rate_limited_with_its_headers():
@@ -972,6 +1165,7 @@ def test_an_unregistered_base_answers_dataset_unknown_before_any_read():
         datasets=StoredDatasets({}).runtime(),
         search_deps=_cell(),
         search_answers=_services(Definitions(), Ledger()),
+        edit_checks=fake_graph_checks(),
     )
     with _recorded({}):
         reply = asyncio.run(call(app, body))
@@ -1203,6 +1397,7 @@ def test_a_worker_thread_cut_at_the_hard_deadline_keeps_the_answers_permit(monke
         datasets=StoredDatasets({}).runtime(),
         search_deps=_cell(),
         search_answers=services,
+        edit_checks=fake_graph_checks(),
     )
 
     async def run() -> tuple[Reply, int]:
@@ -1447,3 +1642,21 @@ def test_an_ordinary_question_sends_the_engines_interpretation_before_the_run_en
     assert [p["question"] for p in interpretation["parts"]] == [
         p.get("question", result["question"]) for p in result["parts"]
     ]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "allow"),
+    [
+        ("GET", route.PATH, "POST"),
+        ("POST", f"/v2/datasets/spec_{'0' * 32}/options", "GET"),
+    ],
+)
+def test_a_method_route_4_or_7_does_not_offer_answers_405_with_its_allow(method, path, allow):
+    """Routes 4 and 7 sit in routers the search group's router includes, and the 405 lists
+    their methods all the same."""
+    from fastapi.testclient import TestClient
+
+    response = TestClient(_app(_services(Definitions(), Ledger()))).request(method, path)
+    assert response.status_code == 405
+    assert response.json()["code"] == "method_not_allowed"
+    assert response.headers["allow"] == allow
