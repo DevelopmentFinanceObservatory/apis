@@ -97,6 +97,7 @@ from dfo_apis.search.resolve.grounding.observations.dispatch import (
     _deflator_projected_warning,
 )
 from dfo_apis.search.resolve.grounding.state import EngineOptions
+from dfo_apis.search.resolve.readings.storable import is_region_storable
 from dfo_apis.search.resolve.records.envelope import now_ms
 from dfo_apis.search.resolve.records.events import ObservationsEvent
 from dfo_apis.search.resolve.records.probe_results import (
@@ -129,7 +130,6 @@ from dfo_apis.search.scope.composite import (
     served_components,
 )
 from dfo_apis.search.scope.tables import ScopeFacts
-from dfo_apis.search.service.cache_flow.keys import is_region_storable
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, recording_un_blocked_places

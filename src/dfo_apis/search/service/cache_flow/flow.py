@@ -57,6 +57,9 @@ from dfo_apis.search.reading.words.role_text import (
 from dfo_apis.search.reading.words.written_phrase import written_phrase
 from dfo_apis.search.resolve.grounding.state import EngineOptions
 from dfo_apis.search.resolve.parts.enrichment import stream_place_options
+from dfo_apis.search.resolve.readings.storable import (
+    is_region_storable,
+)
 from dfo_apis.search.resolve.records.envelope import _terminal_events, now_ms
 from dfo_apis.search.resolve.records.events import (
     DoneEvent,
@@ -87,7 +90,6 @@ from dfo_apis.search.service.cache_flow.keys import (
     from_bundle,
     from_entry,
     is_bundle_storable,
-    is_region_storable,
     is_storable,
     layer1_key,
     layer2_key,
