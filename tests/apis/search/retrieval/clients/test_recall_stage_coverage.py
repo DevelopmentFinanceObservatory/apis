@@ -8,14 +8,12 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.role_text import Party
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.support._reading import entity, target
 from tests.fixtures import FakeGraph
 
@@ -79,8 +77,6 @@ class _UnfixedExtractionLLM:
                     ],
                 )
             ), None
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=[]), None
 

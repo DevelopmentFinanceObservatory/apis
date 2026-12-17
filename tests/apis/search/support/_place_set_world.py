@@ -64,7 +64,6 @@ from dfo_apis.search.models.terms.entity import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
 from dfo_apis.search.runtime.clients.parser_contract import (
     Target,
@@ -88,7 +87,6 @@ from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import run_pinned
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.support._reading import target
 from tests.fixtures import FakeGraph, declare_regions, make_resolver
 
@@ -570,8 +568,6 @@ class _Bind:
         self._also_plausible = list(also_plausible) or None
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=self._also_plausible), None
 

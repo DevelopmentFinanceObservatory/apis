@@ -57,7 +57,7 @@ from dfo_apis.search.families.values.slot_drafts import (
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.reading.frame import Frame, door_frame
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, declared_measures_named
-from dfo_apis.search.reading.matches.quantity import NamedDenominator, QuantityOutput
+from dfo_apis.search.reading.matches.quantity import NamedDenominator
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -95,7 +95,6 @@ from search.engine.region.state import ResolveState
 from tests.apis.search.binding.test_bind import EDUCATION_AMOUNT, EDUCATION_LEAVES
 from tests.apis.search.support._binders import FakeAsk
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
-from tests.apis.search.support._quantity import NO_QUANTITY
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -177,8 +176,6 @@ class _StubLLM:
         self.reply = reply
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if self.reply is None:
             raise LLMOutputRefused("response.parsed is None")
         return self.reply, None
@@ -1057,8 +1054,7 @@ class _RecordingLLM(_StubLLM):
         self.requests: list[tuple[str, str, type]] = []
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is not QuantityOutput:
-            self.requests.append((prompt, system, schema))
+        self.requests.append((prompt, system, schema))
         return await super().generate_structured(prompt=prompt, system=system, schema=schema)
 
 

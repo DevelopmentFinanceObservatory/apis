@@ -124,8 +124,8 @@ from tests.apis.search.support._fake_coverage import (
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader
-from tests.apis.search.support._quantity import NO_RATING
 from tests.apis.search.support._reading import entity, target
+from tests.apis.search.support._replies import NO_RATING
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables

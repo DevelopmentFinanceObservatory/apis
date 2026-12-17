@@ -66,7 +66,6 @@ from search.engine.region.state import (
 from tests.apis.search.support._assemble_fixtures import make_spec
 from tests.apis.search.support._binders import FakeAsk, FixedBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
-from tests.apis.search.support._quantity import NO_QUANTITY
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -115,8 +114,6 @@ class _RecordingLLM:
         self.requests: list[tuple[str, str, type]] = []
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         self.requests.append((prompt, system, schema))
         return _REPLY, _USAGE
 
@@ -228,8 +225,6 @@ class _ReplyLLM:
         self.reply = reply
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return self.reply, _USAGE
 
 

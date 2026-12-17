@@ -34,7 +34,6 @@ from dfo_apis.search.reading.frame import door_frame, with_recall
 from dfo_apis.search.reading.interpretation import Interpretation
 from dfo_apis.search.reading.matches.quantity import (
     NamedDenominator,
-    QuantityOutput,
     quantity_requirement,
     with_stated_form,
 )
@@ -60,7 +59,6 @@ from tests.apis.search.support._binders import elected_reply, keep_the_pick
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._index_slots import CRS, IATI, dataset_flow_slot_keys
-from tests.apis.search.support._quantity import NO_QUANTITY
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -153,8 +151,6 @@ class _StubLLM:
         self._output = output
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return self._output, {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}
 
@@ -616,8 +612,6 @@ def test_bind_ask_triggers_no_data_in_resolve_variable():
                     also_plausible=None,
                     ask="Variable is completely off-topic.",
                 ), None
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             raise AssertionError(f"unexpected schema {schema.__name__!r}")
 
     graph = FakeGraph(nodes=RESOLVE_NODES, detect=_RESOLVE_DETECT, resolve=RESOLVE_RESOLVE, obs={})
@@ -644,8 +638,6 @@ def test_bind_ask_triggers_no_data_in_resolve_variable():
 
 class _OutOfRangeLLM:
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return _UniversalBindOutput(
             chosen_shape_index=99, bindings=[], also_plausible=None, ask=None
         ), None
@@ -656,8 +648,6 @@ class _SchemaRefusedLLM:
     schema refuses it, and the parsed response is empty."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         raise LLMOutputRefused(
             "LLM output failed schema validation; response.parsed is None", usage=_USAGE
         )
@@ -670,8 +660,6 @@ class _ForeignSlotLLM:
         self.drafts = drafts
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return elected_reply(0, bindings=self.drafts, also_plausible=None), _USAGE
 
 

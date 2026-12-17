@@ -55,7 +55,6 @@ from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 from dfo_apis.search.models.spec.spec_id import mint_identity
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime import degraded_reads as degraded_reads_module
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, note_unsettled_scope
@@ -97,8 +96,8 @@ from tests.apis.search.support._binders import FakeAsk, RatingBinder, ReplyBinde
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_events, offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.apis.search.support._reading import entity, target
+from tests.apis.search.support._replies import NO_RATING
 from tests.apis.search.support._source_scopes import part_scope
 from tests.apis.search.test_raw_text_parser_service import _ok, _serve
 from tests.data_tools.indexes.code_index.aid_identity import (
@@ -1490,8 +1489,6 @@ class ScriptedLLM:
             return Target.model_validate(self._reading), None
         if schema is StatedWordsOutput:
             return NO_RATING
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         self.bind_prompts.append(prompt)
         return schema(
             chosen_shape_index=0,

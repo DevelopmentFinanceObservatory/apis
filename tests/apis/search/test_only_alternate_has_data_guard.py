@@ -23,7 +23,6 @@ from dfo_apis.search.models.parts.warning_codes import (
     ONLY_ALTERNATE_HAS_DATA,
 )
 from dfo_apis.search.models.terms.grammar import GraphRef
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.region.pipeline import resolve_variable
@@ -36,7 +35,7 @@ from tests.apis.search.support._fake_coverage import (
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import door_roles_for_test_query
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -101,8 +100,6 @@ class _GuardBindLLM:
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return _UniversalBindOutput(
             chosen_shape_index=self._chosen_shape_index,

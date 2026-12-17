@@ -18,13 +18,11 @@ from dfo_apis.search.models.doors.response import (
     NoDataPart,
     ResolveResponse,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from search.engine.core import resolve_async
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._harness import EMPTY_SDMX, offline_resolve
 from tests.apis.search.support._harness import make_request as _req
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.support._reading import ReadingLLM, entity, target
 from tests.fixtures import FakeGraph
 
@@ -154,8 +152,6 @@ class _ExtractOnlyLLM:
             return self._extraction, None
         if schema.__name__ == "_UniversalBindOutput":
             return elected_reply(0, also_plausible=None), None
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         raise AssertionError(f"unexpected schema {schema.__name__!r}")
 
 

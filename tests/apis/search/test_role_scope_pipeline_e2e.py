@@ -14,7 +14,6 @@ from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.spec.coverage import CoverageBreadth
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.statvar import DateRange
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
@@ -43,7 +42,6 @@ from tests.apis.search.support._harness import (
     offline_resolve,
     walk_options,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.support._reading import entity, target
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -131,8 +129,6 @@ class FixedBindLLM:
     """Elects shape index 0 unconditionally, with no constraint bindings."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
 
@@ -885,8 +881,6 @@ class _TwoPartExtractLLM:
                     entities=[entity("Kenya")],
                 )
             ), None
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
 
@@ -1302,8 +1296,6 @@ class _StrayBindLLM:
     for."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         stray = SlotBindingDraft(
             axis="how", property_dcid="gender", kind="value", value_dcids=["Female"]
@@ -1434,8 +1426,6 @@ class _RoleBearingCandidateBindLLM:
     applied here to a role-bearing elected shape."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=[1]), None
 

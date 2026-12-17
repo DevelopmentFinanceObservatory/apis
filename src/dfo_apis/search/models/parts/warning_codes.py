@@ -110,18 +110,11 @@ DENOMINATOR_UNVERIFIED = "denominator_unverified"
 # so the place becomes the subject. The warning includes this fact. A query with
 # no direction hint emits none. Promote paths refuse role_incompatible instead.
 DIRECTION_DISCARDED = "direction_discarded"
-# An organisation the query names, contested, whose role the extraction states was read as
-# the source of the data, chosen before the part's pass from its recall
-# (`source_choice.choose_reading`) as the only reading the data allow, for a reading whose answer has a flow axis: no flow family governs the recall, being its top family or scoring
-# at least SEARCH_UNKNOWN_SCORE_THRESHOLD (`flow_governance.governs`), or none of the
-# recalled families lists the organisation as a party (`source_choice.read_as_source`).
+# An organisation the query names was read as the source of the data, or as a party to the
+# flow. The wire vocabulary keeps both codes, and search no longer emits either: a reader
+# posts an organisation as a source or as a place on a side of the flow, and the engine
+# weighs no reading against the other.
 ORGANISATION_READ_AS_SOURCE = "organisation_read_as_source"
-# An organisation the query names, contested whether or not an entity covers it, was read
-# as a party to the flow, chosen before the part's pass from its recall
-# (`source_choice.choose_reading`), for one reason (`PartyReason`): the extraction states
-# its role, where it could also be the source; another source the query names, which
-# lists it as a party; its words naming no single source, or none of the data it publishes
-# leading the source reading's recall (`source_choice.read_as_party`).
 ORGANISATION_READ_AS_PARTY = "organisation_read_as_party"
 # The role refresh read failed for an index-sourced population. Its code index
 # role declarations remain in use. This warning is emitted during materialisation.

@@ -20,7 +20,6 @@ from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.matches.quantity import (
     DenominatorRead,
     NamedDenominator,
-    QuantityOutput,
     check_denominator,
     normalisation_class,
     quantity_requirement,
@@ -47,7 +46,6 @@ from search.engine.region.state import Requirement, ValueRule, unapplied_departu
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -1652,8 +1650,6 @@ class _FixedBindLLM:
         self._also_plausible = also_plausible
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(
             self._chosen_shape_index, bindings=[], also_plausible=self._also_plausible

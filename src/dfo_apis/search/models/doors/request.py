@@ -697,8 +697,8 @@ class ParsedPart(StrictModel):
         default=None,
         exclude_if=is_none,
         description=(
-            "the form this part's measure asks for, read in place of the model's quantity "
-            "read; null leaves the form to the engine's quantity read of variable_text"
+            "the form this part's measure asks for, and the base it divides by; null reads "
+            "the measure as a plain amount or count, and no form is read from variable_text"
         ),
     )
     qualifiers: list[

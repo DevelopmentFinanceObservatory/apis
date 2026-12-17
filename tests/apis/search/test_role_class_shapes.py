@@ -79,7 +79,6 @@ from dfo_apis.search.models.terms.identity import (
     IdentitySlot,
 )
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, read_by_vocabulary
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
@@ -149,7 +148,7 @@ from tests.apis.search.support._fake_coverage import (
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.apis.search.test_bind_slot_reserve import reserve_state as _prune_state
 from tests.apis.search.test_two_ended_menu import index_row_node
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
@@ -303,8 +302,6 @@ def test_a_question_naming_no_place_offers_a_one_role_shape_to_the_election():
         async def generate_structured(self, *, prompt, system, schema):
             if schema is StatedWordsOutput:
                 return NO_RATING
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             offered.append(
                 [
                     label
@@ -1084,8 +1081,6 @@ def test_debt_service_keeps_the_flow_type_its_family_is_told_apart_by(draft):
         async def generate_structured(self, *, prompt, system, schema):
             if schema is StatedWordsOutput:
                 return NO_RATING
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             return elected_reply(0, bindings=[draft], also_plausible=None), None
 
     result = _run(
@@ -1171,8 +1166,6 @@ class BindLLM:
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=None), None
 
@@ -1183,8 +1176,6 @@ class _AskNearestLLM:
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return _UniversalBindOutput(
             chosen_shape_index=0, ask="no reading divides by people", nearest_refused_index=0
@@ -2025,8 +2016,6 @@ def test_a_candidate_of_another_role_class_binds_its_place_in_its_own_role():
         async def generate_structured(self, *, prompt, system, schema):
             if schema is StatedWordsOutput:
                 return NO_RATING
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             return elected_reply(1, also_plausible=[0]), None
 
     query = "national income of Kenya"
@@ -2212,8 +2201,6 @@ def test_a_role_bearing_candidate_beside_a_subject_only_election_answers_its_own
         async def generate_structured(self, *, prompt, system, schema):
             if schema is StatedWordsOutput:
                 return NO_RATING
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             return elected_reply(0, also_plausible=[1]), None
 
     query = "national income of Kenya"
@@ -2705,8 +2692,6 @@ class _ElectFirstLLM:
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return elected_reply(0, also_plausible=self._also_plausible), None
 
 
@@ -2869,8 +2854,6 @@ def _relax_llm(**drafts: tuple[str, str]):
         async def generate_structured(self, *, prompt, system, schema):
             if schema is StatedWordsOutput:
                 return NO_RATING
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             return elected_reply(
                 0,
                 bindings=[

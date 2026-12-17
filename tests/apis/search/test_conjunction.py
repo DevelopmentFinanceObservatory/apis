@@ -31,7 +31,6 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.models.terms.vocab import (
     StatusLiteral,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime.errors import GraphInfraError
 from search.engine.conjoin import BINDING_FOLDED, VARIABLES_CLAMPED, combine_regions
 from search.engine.envelope import now_ms
@@ -51,7 +50,6 @@ from tests.apis.search.support._builders import (
     shape_five_tuple as _shape,
 )
 from tests.apis.search.support._harness import make_request, offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.support._reading import ReadingLLM, target
 from tests.fixtures import FakeGraph
 
@@ -533,8 +531,6 @@ class _DedupLLM:
     async def generate_structured(self, *, prompt, system, schema):
         if schema.__name__ == "_UniversalBindOutput":
             return elected_reply(0, bindings=[], also_plausible=None), None
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return await self._fake.generate_structured(prompt=prompt, system=system, schema=schema)
 
 

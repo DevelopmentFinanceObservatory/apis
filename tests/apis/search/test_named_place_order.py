@@ -15,7 +15,6 @@ import httpx
 import pytest
 
 from dfo_apis.search.models.spec.coverage import CoverageExact
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -40,7 +39,6 @@ from tests.apis.search.support._harness import (
     door_roles_for_test_query,
     materialise_double_from_obs,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -116,8 +114,6 @@ def _at_kenya(*stat_vars: str) -> dict[str, list[dict]]:
 
 class _Bind:
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return elected_reply(0, bindings=[], also_plausible=[]), None
 
 

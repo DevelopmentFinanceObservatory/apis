@@ -23,7 +23,6 @@ from dfo_apis.search.models.doors.request import (
     ParsedPart,
     ResubmitPlaceholderEntry,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.config import SEARCH_MAX_PARTS
@@ -39,7 +38,6 @@ from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import materialise_double_from_obs, with_member_arcs
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.support._reading import entity, target
 from tests.apis.search.support._search_app import search_app
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
@@ -86,8 +84,6 @@ class ShapeZeroLLM:
     """Elects shape 0 with no bindings, for the unrecorded role-bearing fixture."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
 

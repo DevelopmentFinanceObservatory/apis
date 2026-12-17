@@ -1,6 +1,5 @@
-"""Apply the stretches a query asks to leave out (`exclusion_admission.LeftOut`) on each
-door that reads a query: the raw-text door, from Gemini's exclusion read, and the parsed door,
-from the parser's negated qualifiers and excluded entities (`parsed_fields.parsed_exclusions`).
+"""Apply the stretches a query asks to leave out (`exclusion_admission.LeftOut`), read from a
+parsed request's negated qualifiers and excluded entities (`parsed_fields.parsed_exclusions`).
 
 `judged_exclusions` gives each part the stretches it discloses and the requirements its
 answers are judged on for them; `organisation_exclusions` gives the stretches that leave out

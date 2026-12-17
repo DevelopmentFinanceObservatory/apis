@@ -22,7 +22,6 @@ from dfo_apis.search.families.shape import (
     required_role_names,
     role_names_by_axis,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
@@ -37,7 +36,6 @@ from tests.apis.search.support._fake_coverage import (
     empty_coverage_snapshot,
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -234,8 +232,6 @@ class _RecordingBindLLM:
         self.bind_prompts: list[str] = []
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         self.bind_prompts.append(prompt)
         return _UniversalBindOutput(chosen_shape_index=0, bindings=[]), None

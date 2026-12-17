@@ -22,7 +22,6 @@ from dfo_apis.search.models.doors.response import (
     DefinitePart,
     NoDataPart,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from search.engine.assemble import OBSERVATIONS_OMITTED
 from search.engine.conjoin import BINDING_FOLDED, NESTED_SHAPE_STEPS
@@ -43,8 +42,8 @@ from tests.apis.search.support._harness import (
     offline_resolve,
     parse_sse,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
 from tests.apis.search.support._reading import ReadingLLM, target
+from tests.apis.search.support._replies import NO_RATING
 from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_availability import TestMemberProbeRunsNearestReal
 from tests.data_tools.materialise.conftest import FakeGraphReader
@@ -126,8 +125,6 @@ class _FixedShapeBindLLM:
     async def generate_structured(self, *, prompt, system, schema):
         if schema.__name__ == "_UniversalBindOutput":
             return elected_reply(0, also_plausible=None), None
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         return await self._fake.generate_structured(prompt=prompt, system=system, schema=schema)

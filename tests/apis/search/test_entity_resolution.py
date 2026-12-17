@@ -25,7 +25,6 @@ from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingValue,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.render.parts.no_data import no_data_phrase
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
@@ -42,7 +41,6 @@ from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._builders import bound_place_context, subject_place_roles
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.support._reading import (
     READ_WITH_GEMINI,
     ReadingLLM,
@@ -86,8 +84,6 @@ class _FixedBindLLM:
     """Elects shape 0 without bindings."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[], also_plausible=None), None
 

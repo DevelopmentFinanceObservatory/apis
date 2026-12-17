@@ -12,7 +12,6 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
@@ -20,7 +19,6 @@ from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
@@ -109,8 +107,6 @@ class _ElectFirstNamingSecond:
     """Elects the first shape and names the second as also plausible, binding nothing."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return elected_reply(0, also_plausible=[1]), None
 
 

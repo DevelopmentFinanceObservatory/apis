@@ -35,7 +35,6 @@ from dfo_apis.search.models.doors.response import (
     NoDataPart,
 )
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED, SLOT_DEFAULTED
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from search.engine.core import resolve_events
 from search.engine.entry.parsed import interpret_parts
@@ -49,7 +48,6 @@ from tests.apis.search.binding.test_bind import (
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.support._reading import date, entity, target
 from tests.apis.search.test_declared_default_e2e import filter_for
 from tests.apis.search.test_qualifier_suppression_and_provenance import (
@@ -86,8 +84,6 @@ class ScriptedLLM:
     async def generate_structured(self, *, prompt, system, schema):
         if schema is Target:
             return Target.model_validate(self._reading), None
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         variable = next(
             line.removeprefix("Variable phrase: ")

@@ -1257,9 +1257,6 @@ def test_the_control_asks_gemini_again_and_never_jev_or_the_answer(caplog):
     assert "jev_ms=- " in part
 
 
-# -- the Gemini binder's quantity read ---------------------------------------------------
-
-
 # -- usage -------------------------------------------------------------------------------
 
 
@@ -1270,7 +1267,7 @@ def test_gemini_usage_sums_to_the_same_three_keys():
 
 
 def test_jev_tokens_survive_a_sum_with_a_gemini_read():
-    """A part whose quantity read Gemini served and whose bind Jev served reports both,
+    """A part whose stated-words read Gemini served and whose bind Jev served reports both,
     Jev's under its own keys."""
     jev = JevCall(ms=200, questions=40, chunks=1, input_tokens=120, output_tokens=4).usage
 

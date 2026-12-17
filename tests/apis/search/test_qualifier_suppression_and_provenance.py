@@ -15,7 +15,6 @@ from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED, SLOT_DEFAULTED
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.statvar import StatVar
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, CodeSystemDeclaration, IndexStamp
@@ -35,7 +34,6 @@ from tests.apis.search.support._builders import value_slot
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.support._reading import target
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -107,8 +105,6 @@ class _ExtractAndBindLLM:
         if schema is Target:
             parts = [{"measure": v, "qualifiers": self._dropped} for v in self._variables]
             return Target.model_validate(target(measures=parts, entities=["Kenya"])), None
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=[]), None
 
@@ -213,8 +209,6 @@ def test_terminal_before_election_reports_no_admitted_phrases():
             if schema is Target:
                 part = {"measure": E2E_QUERY, "qualifiers": self._dropped}
                 return Target.model_validate(target(measures=[part], entities=["Kenya"])), None
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             assert schema.__name__ == "_UniversalBindOutput"
             return _UniversalBindOutput(
                 chosen_shape_index=0, bindings=[], also_plausible=[], ask="no shape matches"
@@ -645,8 +639,6 @@ def test_e2e_forced_binding_carries_text_recognized_provenance_binder_elects_the
         crsTypeOfFinance) -- both forced only if admission actually ran."""
 
         async def generate_structured(self, *, prompt, system, schema):
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             assert schema.__name__ == "_UniversalBindOutput"
             return elected_reply(
                 0,
@@ -759,8 +751,6 @@ _SYN_OBS = {
 
 class _SyntheticNoBindingLLM:
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=[]), None
 

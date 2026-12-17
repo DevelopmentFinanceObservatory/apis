@@ -48,7 +48,7 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     match_qualifiers,
     read_qualifiers,
 )
-from dfo_apis.search.reading.matches.quantity import DenominatorRead, QuantityOutput
+from dfo_apis.search.reading.matches.quantity import DenominatorRead
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -115,7 +115,7 @@ from tests.apis.search.support._index_slots import (
     query_qualifiers,
     read_text,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY, QuantityReadOnlyLLM
+from tests.apis.search.support._replies import NoCallLLM
 from tests.apis.search.support._requirements import depart_requirements
 from tests.apis.search.support._source_scopes import part_scope
 from tests.apis.search.test_two_ended_menu import CRS_SV as _TWO_ENDED_CRS_SV
@@ -945,7 +945,7 @@ def _vet_state(
         graph=cast(EngineGraphClient, None),
         resolver=cast(EntityResolver, None),
         admission=cast(Admission, None),
-        llm=QuantityReadOnlyLLM(),
+        llm=NoCallLLM(),
         sdmx=cast(EngineSdmxClient, None),
         deadline=None,
         pre_resolved=None,
@@ -2053,8 +2053,6 @@ class _NoBindingLLM:
     """Elect the shape with no bindings, so admitted values come from forcing."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         # The raw phrase appears only in the echoed variable line, not fixed context.
         fixed_context = prompt.split("FIXED CONTEXT")[1].split("CANDIDATE")[0]
@@ -2183,8 +2181,6 @@ class _PermissiveNoBindingLLM:
     """Elect the shape without bindings, accepting a prompt with tie alternatives."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return (
             elected_reply(0, also_plausible=[]),
@@ -2214,8 +2210,6 @@ class _StandardGrantLLM:
     """Elect the shape and bind the finance type to the standard grant, row 110."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return (
             elected_reply(
@@ -2621,8 +2615,6 @@ class _MenuChoosingLLM:
     education policy and administrative management, 11110, which the fixture row holds."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         menu = prompt.split('    phrase "school governance":\n')[1].split("\n\n")[0]
         assert "value_dcid=CRSPurposeCode11110 (" in menu

@@ -20,7 +20,6 @@ from dfo_apis.search.models.doors.request import (
     ResolveOptions,
     ResolveRequest,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime.clients import jev_client
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_degraded_read
@@ -50,7 +49,6 @@ from tests.apis.search.support._harness import (
     member_walk_reader,
     offline_events,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.support._reading import ReadingLLM, target
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
 
@@ -141,8 +139,8 @@ def _run(
 
 
 def test_identical_requests_share_one_warm_cache():
-    """Two identical requests cost three LLM calls in total, not six: one reading, one
-    quantity read and one bind on the first, none on the second."""
+    """Two identical requests cost two LLM calls in total, not four: one reading and one
+    bind on the first, none on the second."""
     llm = CountingLLM(reader())
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)
@@ -175,7 +173,7 @@ def test_differently_worded_single_variable_queries_keep_separate_results():
 
 def test_buffered_include_observations_is_cached():
     """A buffered request carries its observations in the response it stores, so two
-    identical requests cost one reading, one quantity read and one bind, and the hit equals
+    identical requests cost one reading and one bind, and the hit equals
     the fresh answer except for its timing."""
     llm = CountingLLM(reader())
     cache = ResponseCache()
@@ -509,8 +507,6 @@ class _FixedReadingLLM:
     async def generate_structured(self, *, prompt: str, system: str, schema):
         if schema is Target:
             return self.target(prompt), None
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert issubclass(schema, _UniversalBindOutput)
         return elected_reply(0), None
 

@@ -13,8 +13,8 @@ import json
 import pytest
 
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
+from dfo_apis.search.models.doors.request import ParsedQuantity
 from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_ASSERTS_BOUND_PROPERTIES
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.retrieval.materialise.dispatch import materialise as _real_materialise
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft, UnsupportedDraft
 from dfo_apis.search.runtime.clients.llm_clients import parse
@@ -22,7 +22,6 @@ from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -79,8 +78,6 @@ class _ElectedBindLLM:
     """Elects the empty shape and flags the standard alternate."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(1, bindings=[], also_plausible=[0]), None
 
@@ -355,8 +352,6 @@ class _PerCapitaSplitOwnershipBindLLM:
     """
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return (
             elected_reply(
@@ -389,17 +384,14 @@ _DECLINED_REPLY = {
 
 
 class _PerCapitaDeclinedBindLLM:
-    """Answers the quantity read with the per-person form, which leaves the sole reading not
-    electable, and declines in bind with `reply`, naming that reading as nearest. The reply
-    goes through the parse a live call runs (`clients.llm_clients.parse`)."""
+    """Declines in bind with `reply`, naming the sole reading as nearest. The reply goes
+    through the parse a live call runs (`clients.llm_clients.parse`)."""
 
     def __init__(self, reply: dict) -> None:
         self.reply = reply
         self.prompts: list[str] = []
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return QuantityOutput(stated_form="per_person"), None
         assert schema.__name__ == "_UniversalBindOutput"
         self.prompts.append(prompt)
         return parse(json.dumps(self.reply), schema, model="fake", usage=None), None
@@ -450,7 +442,7 @@ def test_place_less_split_ownership_no_matching_slice_defers_to_mint_with_flagge
 )
 def test_place_less_per_capita_fully_asserted_member_reports_denominator_not_available(reply):
     """The member asserts Female and has a 2020 Kenya observation, but it is no per-capita
-    series, so the per-person form the quantity read states leaves it not electable. Bind
+    series, so the per-person form the part posts leaves it not electable. Bind
     declines and names it as nearest, so the query reports `denominator_not_available`,
     flagging that member, before any read. The menu is empty, so a reply that also rates
     the nearest refused reading answers the same.
@@ -469,6 +461,7 @@ def test_place_less_per_capita_fully_asserted_member_reports_denominator_not_ava
     result = asyncio.run(
         resolve_variable(
             _PC_FULLY_ASSERTED_QUERY,
+            posted_quantity=ParsedQuantity(form="per_person"),
             entities=[],
             date_request=None,
             detect_query=_PC_FULLY_ASSERTED_QUERY,

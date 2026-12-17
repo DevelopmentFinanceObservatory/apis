@@ -19,7 +19,6 @@ import logging
 import pytest
 
 from dfo_apis.search.reading.matches import qualifier_lookup, qualifier_match
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, with_reading_families
 from dfo_apis.search.retrieval.graph_reads.interpret import code_phrases, recall
 from dfo_data_tools.indexes.code_index.model.declared_words import CODE_SYNONYMS
@@ -37,7 +36,6 @@ from tests.apis.search.support._binders import MenuRecordingBinder, elected_repl
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import door_roles_for_test_query
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.release.support import serving_index
 from tests.fixtures import FakeGraph, make_resolver
@@ -485,8 +483,6 @@ class _ElectFirst:
     """Elects the first shape on the menu with no bindings."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
 

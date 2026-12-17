@@ -50,7 +50,6 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, NotedWord, StatedWord
@@ -70,7 +69,6 @@ from tests.apis.search.support._binders import MenuRecordingBinder, elected_repl
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import door_roles_for_test_query, offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.test_recall_reading_families import (
     ADAPTATION,
     CLIMATE,
@@ -155,14 +153,12 @@ class _ElectNominating(GeminiBinder):
 
 
 class _Fixed:
-    """Answers the bind call with `reply`, and the quantity call with no quantity."""
+    """Answers the bind call with `reply`."""
 
     def __init__(self, reply) -> None:
         self._reply = reply
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return self._reply, None
 
 

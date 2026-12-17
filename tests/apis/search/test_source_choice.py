@@ -53,7 +53,6 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
 from dfo_apis.search.reading.matches.exclusion_admission import ExcludedSource, LeftOut
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.observations import provenance_facet_ref
 from dfo_apis.search.retrieval.clients.graph import (
@@ -109,7 +108,7 @@ from tests.apis.search import test_pool_election as pools
 from tests.apis.search.support._binders import nominee_ratings
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.apis.search.test_admissibility_table import FACETS, GDP_SOLE_OPTION, SoleOptionLLM, node
 from tests.apis.search.test_ids_index_sourcing import crs_arcs, derive_one, ids_shape_draft
 from tests.apis.search.test_parsed_pipeline import fertility_kenya_part
@@ -1279,8 +1278,6 @@ class _NominatingLLM(pools.ElectLLM):
     """Elects the literacy rate and nominates the numeracy rate beside it."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         output, usage = await super().generate_structured(
@@ -1432,8 +1429,6 @@ class _MenuLLM:
         self.prompts: list[str] = []
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         self.prompts.append(prompt)
@@ -1598,8 +1593,6 @@ class _AskLLM(_MenuLLM):
     """A bind model that declines its menu."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         self.prompts.append(prompt)

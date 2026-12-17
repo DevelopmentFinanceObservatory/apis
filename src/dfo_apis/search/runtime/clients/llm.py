@@ -86,6 +86,18 @@ def with_model(llm: SupportsLLM, model: str) -> SupportsLLM:
     return clone
 
 
+def reseeded(llm: SupportsLLM) -> SupportsLLM:
+    """`llm` sampling under another seed: a shallow copy whose seed is one past `llm`'s, or
+    1 for an unseeded client. It shares the original's client and memo, and the seed enters
+    the memo key (`memo_key`), so the memo keeps the two answers apart. Any other
+    `SupportsLLM` comes back as it is."""
+    if not isinstance(llm, LLM):
+        return llm
+    clone = copy.copy(llm)
+    clone._seed = 1 if llm._seed is None else llm._seed + 1
+    return clone
+
+
 def detached(llm: SupportsLLM) -> SupportsLLM:
     """`llm` for a call no answer waits on: a shallow copy with no memo, so the call reaches
     the model even when an identical request is in flight or stored, on the detached

@@ -17,7 +17,6 @@ import pytest
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.departure import UNIT_REF
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.binding.test_bind import (
@@ -30,7 +29,6 @@ from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.support._reading import entity, target
 from tests.apis.search.test_declared_default_e2e import filter_for
 from tests.apis.search.test_qualifier_suppression_and_provenance import (
@@ -68,8 +66,6 @@ class _FlowRequestedAllLLM:
         self._property_dcid = property_dcid
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(
             0,
@@ -277,8 +273,6 @@ class _TwoLegLLM:
                     entities=[entity("Kenya")],
                 )
             ), None
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         variable = next(
             line.removeprefix("Variable phrase: ")
