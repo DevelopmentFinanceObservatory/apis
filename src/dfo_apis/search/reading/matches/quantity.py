@@ -721,7 +721,7 @@ def posted_quantity_answer(
 ) -> QuantityOutput:
     """The quantity a part posts, read over `denominators`: its form, its base as the
     quoted words, and the denominator the base names (`_denominator_index`). A part that
-    posts none reads as a plain amount or count holding only the base its measure text
+    posts none reads as a plain amount or count with only the base its measure text
     `variable` names (`measure_text_base`): the parser service leaves `quantity` out
     exactly when it read the measure so."""
     if quantity is None:
