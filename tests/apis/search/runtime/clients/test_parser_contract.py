@@ -22,6 +22,7 @@ from dfo_apis.search.runtime.clients.parser_contract import (
     fallback_message,
     to_parsed,
 )
+from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
 from search.engine.entry.parsed_fields import extracted_dates, forecast_reading
 
 AID = TargetPart(measure="aid")
@@ -141,11 +142,31 @@ def test_to_parsed_posts_roles_members_exclusions_sources_and_scale():
                 {"text": "WDI", "polarity": "exclude"},
             ],
             "entities": [
-                {"text": "Africa", "role_text": "destination", "members": True},
+                {"text": "Africa", "role_text": "to", "members": True},
                 {"text": "Nigeria", "excluded": True},
             ],
         }
     )
+
+
+def test_to_parsed_posts_each_side_as_the_role_word_the_door_reads_back():
+    """A side posts as the role lexicon's word for it, "from" for the origin and "to" for
+    the destination, so the part's restatement echoes a role word the query could write,
+    and a repost reads the same side."""
+    query = "ODA commitments from the Asian Development Bank to Kenya"
+    entities = [
+        TargetEntity(text="Asian Development Bank", role="origin"),
+        TargetEntity(text="Kenya", role="destination"),
+    ]
+    (part,) = to_parsed(
+        Target(kind="resolution", parts=[AID], entities=entities), query=query
+    ).parts
+    posted = {e.text: e.role_text for e in part.entities or []}
+    assert posted == {"Asian Development Bank": "from", "Kenya": "to"}
+    assert {text: role_axis_for_text(word) for text, word in posted.items()} == {
+        "Asian Development Bank": "origin",
+        "Kenya": "destination",
+    }
 
 
 @pytest.mark.parametrize(
@@ -156,11 +177,11 @@ def test_to_parsed_posts_roles_members_exclusions_sources_and_scale():
                 TargetEntity(text="Africa", role="destination"),
                 TargetEntity(text="Africa", role="destination", members=True),
             ],
-            [{"text": "Africa", "role_text": "destination", "members": True}],
+            [{"text": "Africa", "role_text": "to", "members": True}],
         ),
         (
             [TargetEntity(text="Africa", role="destination"), TargetEntity(text="Africa")],
-            [{"text": "Africa", "role_text": "destination"}, {"text": "Africa"}],
+            [{"text": "Africa", "role_text": "to"}, {"text": "Africa"}],
         ),
     ],
     ids=["same-side-folds", "other-side-stays"],
