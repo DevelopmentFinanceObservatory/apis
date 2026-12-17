@@ -99,7 +99,7 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.datacommons.sdmx.results import is_observed
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.source_facts.member_folds import status_of
 from dfo_data_tools.materialise.frames.facet_collapse import (
     CollapseCell,
@@ -119,7 +119,7 @@ from search.engine.region.observations.bulk_conversion import (
     left_out_warning,
 )
 from search.engine.region.observations.party_totals import (
-    CoverageGroup,
+    CoverageRead,
     KeptYears,
     LeftOutTotals,
     holds_declared_total,
@@ -598,30 +598,41 @@ class _RoleBulkFetchPlan:
     kept: KeptYears | None = None
 
 
-def _coverage_kept(plan: BulkPlan, left_out: LeftOutTotals) -> KeptYears | None:
+def _coverage_kept(
+    plan: BulkPlan, left_out: LeftOutTotals, coverage: CoverageIndex
+) -> KeptYears | None:
     """The cut a build makes of `plan`'s population (`party_totals.sampled_cut`), read from
-    each served member's candidates' coverage rows in the member's years. None where the plan
-    has no roles or the cut is not decided."""
+    `coverage` as a count reads it: each served member's facets in the member's years, under
+    the held-back cut its years opt in to, its continuing facets past the served facets' last
+    year. None where the plan has no roles or the cut is not decided."""
     if plan.roles is None:
         return None
-    groups: dict[tuple[str, str], CoverageGroup] = {}
-    for sv, candidate, (first, last) in plan.member_pairs():
-        groups.setdefault(
-            (sv, candidate.facet_id),
-            CoverageGroup(
-                variable=sv,
-                facet_id=candidate.facet_id,
-                rows=candidate.pair_count,
-                metadata=FacetMetadata(
-                    provenance_id=candidate.provenance_id,
-                    measurement_method=candidate.measurement_method,
-                    unit=candidate.unit,
-                    observation_period=candidate.observation_period,
-                ),
-                read=partial(candidate.pairs.facet_years, first_year=first, last_year=last),
-            ),
+    reads: list[CoverageRead] = []
+    rows = 0
+    for sv in plan.served_members:
+        first, last = plan.member_years(sv)
+        candidates = plan.served_candidates(sv)
+        rows += sum(c.pair_count for c in candidates)
+        facets = frozenset(c.facet_id for c in candidates)
+        reads.append(
+            CoverageRead(
+                variables=(sv,),
+                facets=facets,
+                first_year=first,
+                last_year=last,
+                continuing=facets
+                & frozenset(plan.continuing) - frozenset(plan.selected.get(sv, ())),
+            )
         )
-    return sampled_cut(list(groups.values()), role_names=plan.roles.role_names, left_out=left_out)
+    return sampled_cut(
+        coverage,
+        reads,
+        bound=plan.roles.bound,
+        role_names=plan.roles.role_names,
+        left_out=left_out,
+        include=opt_in(plan.years),
+        estimated_rows=rows,
+    )
 
 
 def _plan_role_bulk_fetch(
@@ -630,6 +641,7 @@ def _plan_role_bulk_fetch(
     converts_to_role_currency: bool = False,
     left_out: LeftOutTotals | None = None,
     converted: bool = False,
+    coverage: CoverageIndex | None = None,
 ) -> _RoleBulkFetchPlan:
     """Choose the pairs `_bulk_role_series` reads from the coverage-confirmed population of
     the facets `plan` dispatches in each member's years (`BulkPlan.member_years`), under
@@ -659,11 +671,28 @@ def _plan_role_bulk_fetch(
     )
     population = plan.population
     ranked = order == "ranked"
-    kept = (
-        _coverage_kept(plan, left_out)
-        if left_out is not None and not ranked and not converted
-        else None
-    )
+    kept = None
+    if left_out is not None and not ranked:
+        if converted:
+            logger.info(
+                "party totals of a sampled preview of %s drop whole: a unit conversion runs "
+                "before the cut",
+                sorted(
+                    {
+                        str(c.provenance_id)
+                        for sv in plan.served_members
+                        for c in plan.served_candidates(sv)
+                    }
+                ),
+            )
+        elif coverage is None:
+            logger.info(
+                "party totals of a sampled preview of %s drop whole: no coverage index to "
+                "decide them",
+                sorted(plan.served_members),
+            )
+        else:
+            kept = _coverage_kept(plan, left_out, coverage)
     skip: Callable[[str, RoleTuple], bool] | None = None
     if kept is not None:
         decided = kept
@@ -903,6 +932,7 @@ def _bulk_role_series(
     stated_units: Mapping[str, str],
     conversion: BulkConversion | None = None,
     left_out: LeftOutTotals | None = None,
+    coverage: CoverageIndex | None = None,
 ) -> tuple[SpecObservations, Warning | None]:
     """Serve the facet `plan` elected across its pairs, continued past each pair's last
     point by the facets `plan` names (`BulkPlan.continuing`), in one `role_series` call for every
@@ -972,6 +1002,7 @@ def _bulk_role_series(
         converts_to_role_currency=conversion is not None and conversion.target_unit_ref is None,
         left_out=left_out,
         converted=conversion is not None,
+        coverage=coverage,
     )
     try:
         if not fetch_plan.to_fetch:
