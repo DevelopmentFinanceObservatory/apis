@@ -1956,6 +1956,9 @@ def test_the_case_reads_every_page_of_route_7_and_keeps_its_problems():
         pytest.param("edit-only", [], {}, True, id="add-missing"),
         pytest.param("add-only", [], {}, True, id="edit-missing"),
         pytest.param("unknown", [], {}, True, id="directional-coverage-and-actions-missing"),
+        pytest.param("years", [], {}, False, id="directional-years-only-on-v2"),
+        pytest.param("bad-years", [], {}, True, id="directional-years-reversed"),
+        pytest.param("changed-years", [], {}, True, id="directional-years-differ"),
         pytest.param("place", [], {}, False, id="place-coverage-unknown"),
         pytest.param("no-remove", [], {}, True, id="remove-missing"),
         pytest.param("edit", ["KEN"], {}, False, id="replace"),
@@ -1993,7 +1996,7 @@ def test_route_7_entity_choice_changes_only_the_named_country(action, refs, chan
     item = {"id": country, "label": country, "edit": edit}
     if "coverage" in option:
         item["coverage"] = {"from": 2015, "to": 2022}
-    if action in {"edit", "add-only"}:
+    if action in {"edit", "add-only", "years", "bad-years", "changed-years"}:
         item["add"] = {
             "base": "spec_x",
             "set": {"roles": {"recipient": ["country/GHA", country, "country/NGA"]}},
@@ -2004,6 +2007,12 @@ def test_route_7_entity_choice_changes_only_the_named_country(action, refs, chan
         del item["edit"]
     page = {"part": 0, "role": "recipient", "status": 200, "items": [item], "partial": False}
 
+    if action in {"years", "bad-years"}:
+        del option["coverage"]
+    if action == "bad-years":
+        item["coverage"]["to"] = 2010
+    if action == "changed-years":
+        item["coverage"]["to"] = 2021
     if action == "place":
         page["role"] = "place"
     if action in {"refused", "refused-offer"}:

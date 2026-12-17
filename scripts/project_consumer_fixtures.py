@@ -1264,6 +1264,12 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
                 served = None if page is None else [_page_item(i) for i in page]
                 if served is not None and menu.get("truncated"):
                     served = served[: len(stated)]
+                if served and kind == "entity" and role in {"provider", "recipient"}:
+                    # The v1 menu often omits the years. Validate the v2 span above
+                    # and compare the years only when v1 gave a window.
+                    for old, new in zip(stated, served, strict=False):
+                        if "coverage" not in old:
+                            new.pop("coverage", None)
                 outcomes.add("equal" if served == stated else "different")
         if "conversion" in lists and (conversion := resolved.get("unit_conversion")):
             partial.clear()
@@ -1287,17 +1293,19 @@ def _entity_actions_match(
     """Check selection and the website's toggle against the dataset route 4 wrote.
     Older replays only have the v1 identity. Route 7 supplies years for every
     provider and recipient, even when v1 did not. Place coverage can be unknown."""
-    if (
-        not partial
-        and role in {"provider", "recipient"}
-        and any(item.get("coverage") is None for item in page)
-    ):
-        return False
-
     from dfo_apis.stores.specs.runtime import runtime_rules
     from dfo_apis.v2.answer.edits import public_of
     from dfo_apis.v2.edits import edited_definition
     from dfo_apis.v2.problems import ProblemError
+
+    if not partial and role in {"provider", "recipient"}:
+        for item in page:
+            span = item.get("coverage")
+            if not isinstance(span, Mapping):
+                return False
+            start, end = span.get("from"), span.get("to")
+            if type(start) is not int or type(end) is not int or start > end:
+                return False
 
     covered = {
         _stated_item(option, with_counts=False)["id"]
