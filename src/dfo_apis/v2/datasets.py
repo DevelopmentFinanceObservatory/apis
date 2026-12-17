@@ -137,6 +137,10 @@ DEFAULT_WAIT_SECONDS = 25
 FILE_PENDING_RETRY_AFTER_SECONDS = 30
 PAGE_SIZE_DEFAULT = 50
 PAGE_SIZE_MAX = 500
+
+# A version reference needs a purge tag. Keep the header below 8 KiB even for a
+# request for 500 references. The next link retains the requested page size.
+_VERSION_REFS_PER_PAGE = 200
 PAGE_READS_RETRY_AFTER_SECONDS = 1
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
@@ -233,6 +237,7 @@ def _version_response(
         body = live_facts(version, later=later_files(tx, version))
         if requested is not None:
             body.update(rebuild_changes(tx, requested, built=version))
+    headers["Cache-Tag"] = version.version_id
     headers["Content-Location" if status_code == 200 else "Location"] = location
     return json_response(body, status_code=status_code, headers=headers)
 
@@ -259,10 +264,9 @@ def datasets_router(
         serving = serving_release(runtime)
         with runtime.store.transaction() as tx:
             body = dataset_body(tx, served_definition(tx, dataset_id), serving=serving)
-        response = cached_response(request, _dumps(body), CacheClass.SHORT)
-        if body["latest_version"] is not None:
-            response.headers["Cache-Tag"] = body["latest_version"]["version"]
-        return response
+        latest = body["latest_version"]
+        tags = (latest["version"],) if latest is not None else ()
+        return cached_response(request, _dumps(body), CacheClass.SHORT, tags=tags)
 
     @router.post("/v2/datasets/{dataset_id}/versions")
     async def post_version(
@@ -385,6 +389,7 @@ def datasets_router(
                             "not_found", detail=f"No version {since} of {dataset_id}."
                         )
                     floor = VersionCursor(anchor.built_at, anchor.version_id)
+                page_size = min(page_size, _VERSION_REFS_PER_PAGE)
                 found = v2_versions.list_versions(
                     tx, dataset_id, limit=page_size + 1, after=after, since=floor
                 )
@@ -399,7 +404,9 @@ def datasets_router(
             page["next_page_token"] = token
             query = request.url.include_query_params(page_token=token)
             headers["Link"] = f'<{query.path}?{query.query}>; rel="next"'
-        response = cached_response(request, _dumps(page), CacheClass.SHORT)
+        response = cached_response(
+            request, _dumps(page), CacheClass.SHORT, tags=(item.version_id for item in items)
+        )
         response.headers.update(headers)
         return response
 
@@ -417,9 +424,7 @@ def datasets_router(
             found = resolve_version(tx, dataset_id=dataset_id, version_id=version_id)
         offset = 0 if page_token is None else series_offset(page_token, found)
         body = stored_facts(found, series_from=offset)
-        response = cached_response(request, _dumps(body), CacheClass.STORED)
-        response.headers["Cache-Tag"] = version_id
-        return response
+        return cached_response(request, _dumps(body), CacheClass.STORED, tags=(found.version_id,))
 
     @router.get("/v2/datasets/{dataset_id}/versions/{version_id}/data")
     def get_data(
@@ -688,9 +693,7 @@ def _json_rows(
         page["next_page_token"] = encode_page_token(
             {"v": version.version_id, "o": offset + page_size}
         )
-    response = cached_response(request, _dumps(page), CacheClass.SHORT)
-    response.headers["Cache-Tag"] = version.version_id
-    return response
+    return cached_response(request, _dumps(page), CacheClass.SHORT, tags=(version.version_id,))
 
 
 __all__ = [
