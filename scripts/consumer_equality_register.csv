@@ -457,7 +457,7 @@ stream.options,R,route 7 GET /v2/datasets/{id}/options items,,,,website,event:op
 stream.pointer,A,`error` event: pointer,,,,website,event:error,
 stream.ran,A,"`part` events, counted (05 section 10, Changed: step progress)",,,,website,event:step,
 stream.response,A,`result` event,,,,website,event:response,
-stream.role,R,route 7 GET /v2/datasets/{id}/options role=,route 7,id,,website,"event:entity_options, place_options",
+stream.role,R,route 7 GET /v2/datasets/{id}/options role=,route 7,id,,website,event:entity_options event:place_options,
 stream.route,A,`interpretation` event and answer.route,,,,website,event:route,
 stream.scope,R,route 7 GET /v2/datasets/{id}/options role=place,route 7,id,,website,event:place_options,
 stream.sentence_plan,A,`part` event: sentence and tokens,,,,website,event:sentence,

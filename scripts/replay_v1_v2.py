@@ -29,9 +29,14 @@ entries of `scripts/v1_v2_approved_differences.csv`, whose header documents its 
 every entry names a relation between the v1 and v2 values. A pair is `identical` with no
 difference, `approved` when every difference matches an entry, and `unapproved` otherwise.
 A pair where both sides answer a problem with one code is a `problem` only when the HTTP
-status and the recovery (v1's `retryable`, v2's `retry` action) agree too. Route 7 rows are
-judged on every compared pair by the fixture generator's route 7 comparator, which states
-each option's id, label, coverage, row count, exactness and parent. The command exits 1 on
+status and the recovery (v1's `retryable`, v2's `retry` action) agree too. After a `200`
+route 4 answer, the case calls route 7, `GET /v2/datasets/{id}/options`, on the same app for
+the role of every option menu each v1 part prefetched and, with a unit conversion, for
+`currency` and each currency's `base_year`, on the dataset route 4 answered for that part,
+and keeps every page under `v2_route_7`. Route 7 rows are judged on every compared pair
+against those pages by the fixture generator's route 7 comparator
+(`project_consumer_fixtures.route_7_outcome`), which states each option's id, label,
+coverage, row count, exactness and parent; a menu with no page differs. The command exits 1 on
 any unapproved pair, and on a full run on any row entry that approved no pair. A dataset resubmit that changes its definition
 runs through v1 alone and is `blocked` on route 5, which answers a structured edit. One
 posted back unchanged is the `base` body of its definition on route 4. The report gives each
@@ -1879,6 +1884,9 @@ _PRINCIPAL = "replay-first-party"
 _V2_LEG = "@v2"
 """The suffix of a case id under which `CaseBank` keeps the misses of the case's v2 leg."""
 
+ROUTE_7_PAGE_SIZE = 500
+"""The page size the replay reads route 7 at, route 7's largest."""
+
 
 _LEG: ContextVar[str | None] = ContextVar("replay_leg", default=None)
 
@@ -2120,7 +2128,7 @@ async def replay(
                         served = await client.post(RESOLVE_PATH, json=body)
                     bank.check()
                     row = {"status": served.status_code, "v1": served.json(), "request": body}
-                    row |= await _v2_leg(bank, client, case_id, request)
+                    row |= await _v2_leg(bank, client, case_id, request, v1=row["v1"])
                 except BankError:
                     if not any(key in bank.misses for key in (case_id, case_id + _V2_LEG)):
                         raise
@@ -2149,8 +2157,12 @@ async def _v2_leg(
     client: httpx.AsyncClient,
     case_id: str,
     request: Mapping[str, Any],
+    *,
+    v1: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Post the case's route 4 body, if it has one, under fresh doubles."""
+    """Post the case's route 4 body, if it has one, under fresh doubles, and on a `200`
+    read route 7's pages for the option menus of `v1`, the v1 answer
+    (`_route_7_pages`)."""
     from dfo_apis.v2.answer.request_map import NotAskable
     from tests.apis.v2.answer.doubles import Definitions, Ledger
     from tests.apis.v2.options_support import StoredDatasets
@@ -2166,6 +2178,7 @@ async def _v2_leg(
     )
     token = _CASE.set(case)
     bank.case = case_id + _V2_LEG
+    pages: list[dict[str, Any]] = []
     try:
         async with asyncio.timeout(CASE_SECONDS):
             reply = await client.post(
@@ -2173,6 +2186,10 @@ async def _v2_leg(
                 json=body,
                 headers={"accept": "application/json", _PRINCIPAL_HEADER: _PRINCIPAL},
             )
+            if reply.status_code == 200:
+                # Route 7 reads the definition rows route 4 wrote from the dataset store.
+                case.stored.rows.update(case.definitions.rows)
+                pages = await _route_7_pages(client, v1, reply.json())
     finally:
         _CASE.reset(token)
         bank.case = case_id
@@ -2186,11 +2203,54 @@ async def _v2_leg(
     }
     if reply.status_code == 200:
         out["v2"] = reply.json()
+        out["v2_route_7"] = pages
     else:
         problem = reply.json()
         out["v2_problem"] = _v1_code(problem)
         out["v2_action"] = problem.get("action") if isinstance(problem, Mapping) else None
     return out
+
+
+async def _route_7_pages(
+    client: httpx.AsyncClient, v1: Mapping[str, Any], v2: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    """Route 7's answer to each read that judges the option menus of the v1 answer `v1`
+    against the v2 answer `v2` (`project_consumer_fixtures.route_7_calls`), on the same app:
+    `part`, `role` and `currency` as called, `status`, and on a `200` the `items` of every
+    page in order, or else the problem's `code`. A read that raises (an error the app does
+    not answer as a problem) keeps `status` None and the `error`; a missed bank read
+    raises."""
+    from scripts import project_consumer_fixtures as fixtures
+
+    headers = {"accept": "application/json", _PRINCIPAL_HEADER: _PRINCIPAL}
+    pages: list[dict[str, Any]] = []
+    for call in fixtures.route_7_calls(v1, v2):
+        params = {"role": call.role, "page_size": ROUTE_7_PAGE_SIZE}
+        if call.currency is not None:
+            params["currency"] = call.currency
+        page: dict[str, Any] = {"part": call.part, "role": call.role, "currency": call.currency}
+        items: list[Any] = []
+        while True:
+            try:
+                reply = await client.get(
+                    f"/v2/datasets/{call.dataset}/options", params=params, headers=headers
+                )
+            except BankError:
+                raise
+            except Exception as exc:
+                page |= {"status": None, "error": f"{type(exc).__name__}: {exc}"}
+                break
+            body = reply.json()
+            if reply.status_code != 200:
+                page |= {"status": reply.status_code, "code": _v1_code(body)}
+                break
+            items += body["items"]
+            if "next_page_token" not in body:
+                page |= {"status": 200, "items": items}
+                break
+            params["page_token"] = body["next_page_token"]
+        pages.append(page)
+    return pages
 
 
 def run(
@@ -2597,7 +2657,7 @@ def report(
             pair["v1"], pair["v2"], entries, reasks=pair.get("reasks"), base=kind == "base"
         )
         judged_v1.append(pair["v1"])
-        route_7, evidenced = route_7_differences(pair["v1"], pair["v2"])
+        route_7, evidenced = route_7_differences(pair["v1"], pair["v2"], pair.get("v2_route_7"))
         route_7_evidenced |= evidenced
         refused += route_7
         for entry in measure_named_check(pair["v1"], pair["v2"]):
@@ -2692,33 +2752,35 @@ def _v1_retryable(body: object) -> bool | None:
 
 
 def route_7_differences(
-    v1: Mapping[str, Any], v2: Mapping[str, Any]
+    v1: Mapping[str, Any],
+    v2: Mapping[str, Any],
+    pages: Sequence[Mapping[str, Any]] | None,
 ) -> tuple[list[dict[str, Any]], set[str]]:
     """The route 7 rows on which a judged pair differs, as differences of kind `route_7`,
     and the route 7 rows the pair evidences. A row is judged where the v1 answer holds its
-    member, by the fixture generator's route 7 comparator
-    (`project_consumer_fixtures.route_7_outcome`) over the parsed v1 answer; a v1 answer
-    that does not parse differs on every row it holds."""
-    from dfo_apis.search.models.doors.response import RESOLVE_RESPONSE_ADAPTER
+    member, or, for a stream event row, the menus of the buffered list its event mirrors
+    (`project_consumer_fixtures.route_7_event_lists`), by the fixture generator's route 7
+    comparator (`project_consumer_fixtures.route_7_outcome`) against `pages`, route 7's
+    pages the case read. A pair with no pages, as one written before the replay read route 7,
+    has none for any menu, so it differs on every row a part route 4 named a dataset for
+    holds."""
     from scripts import project_consumer_fixtures as fixtures
 
-    rows = [
-        row for row in eq.load_register() if row["v2_path"] == eq.ROUTE_7 and eq.v1_holds(row, v1)
-    ]
-    if not rows:
-        return [], set()
-    try:
-        response = RESOLVE_RESPONSE_ADAPTER.validate_python(v1)
-    except ValueError:
-        response = None
+    pair = fixtures.Pair(id="", v1=dict(v1), v2=dict(v2), response=None, route_7=list(pages or []))
     out: list[dict[str, Any]] = []
     evidenced: set[str] = set()
-    for row in rows:
-        if response is None:
-            result = "different"
+    for row in eq.load_register():
+        if row["v2_path"] != eq.ROUTE_7:
+            continue
+        if eq.envelope_paths(row):
+            if not eq.v1_holds(row, v1):
+                continue
+            lists = fixtures.route_7_lists(row)
         else:
-            pair = fixtures.Pair(id="", v1=dict(v1), v2=dict(v2), response=response)
-            result = fixtures.route_7_outcome(pair, fixtures.route_7_lists(row))
+            lists = fixtures.route_7_event_lists(row) & fixtures.route_7_lists(row)
+            if not lists:
+                continue
+        result = fixtures.route_7_outcome(pair, lists)
         if result != "not_evidenced":
             evidenced.add(row["member"])
         if result == "different":

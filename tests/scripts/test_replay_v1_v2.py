@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 
 from scripts.consumer_equality import CAPS, load_register
+from scripts.project_consumer_fixtures import route_7_calls
 from scripts.replay_v1_v2 import (
     APPROVED,
     CHECKS,
@@ -29,8 +30,10 @@ from scripts.replay_v1_v2 import (
     measure_named_check,
     replay,
     report,
+    route_7_differences,
     row_counts,
 )
+from scripts.replay_v1_v2 import _route_7_pages as route_7_pages
 from search.eval.bank import Bank, BankError
 from tests.apis.search.support._search_app import search_app
 
@@ -1297,6 +1300,13 @@ def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_ca
     assert pairs["std-03"]["misses"]
     assert pairs["long"]["v2_problem"] == "request_invalid"
     assert {i: p["corpus_request"] for i, p in pairs.items()} == requests
+    # Route 4's answer names the dataset of each part, and the case reads route 7 for the
+    # role of every menu the v1 part prefetched on it.
+    calls = route_7_calls(replayed["v1"], replayed["v2"])
+    assert calls
+    assert [(p["part"], p["role"]) for p in replayed["v2_route_7"]] == [
+        (c.part, c.role) for c in calls
+    ]
     bank.check()
 
     result = report(pairs, load_approved())
@@ -1309,6 +1319,11 @@ def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_ca
         "v2": "request_invalid",
     }
     assert result["cases"]["std-03"]["verdict"] == "unreplayable"
+    # The offline app cannot describe the stored dataset, so route 7 serves no page and every
+    # slot row v1 holds differs.
+    assert {
+        d["name"] for d in result["cases"]["std-02"]["differences"] if d["kind"] == "route_7"
+    } >= {"SlotOption.value"}
 
 
 def test_a_route_4_leg_that_misses_a_read_is_not_evidenced_and_never_a_match():
@@ -1794,3 +1809,114 @@ def test_the_route_7_rows_a_judged_pair_holds_are_compared_and_none_blocked():
 
     assert counts["blocked"] == sum(bool(r["blocked"]) for r in load_register())
     assert counts["compared"] == len(route_7)
+
+
+_SLOT_MENU = {
+    "key": {"axis": "how", "property": {"ref": "crsCooperationModality", "label": "modality"}},
+    "options": [
+        {
+            "value": {"ref": {"ref": "ModalityB", "label": "pooled"}, "value_kind": "enum_value"},
+            "relation": "root",
+            "served_rows": 7,
+            "served_rows_exact": True,
+        }
+    ],
+    "truncated": False,
+    "source": "observed",
+}
+_SLOT_V1 = {"parts": [{"spec": {"resolved": {"slot_options": [_SLOT_MENU]}}}]}
+_SLOT_V2 = {"parts": [{"dataset": {"id": "spec_x"}}]}
+_SLOT_PAGE = {
+    "part": 0,
+    "role": "crsCooperationModality",
+    "currency": None,
+    "status": 200,
+    "items": [{"id": "ModalityB", "label": "pooled", "rows": 7, "rows_exact": True, "edit": {}}],
+}
+
+
+@pytest.mark.parametrize(
+    ("pages", "different"),
+    [
+        pytest.param([_SLOT_PAGE], False, id="page-states-the-menu"),
+        pytest.param([], True, id="no-page"),
+        pytest.param(None, True, id="pair-without-pages"),
+    ],
+)
+def test_a_held_route_7_row_is_judged_against_the_page_the_case_read(pages, different):
+    """A slot menu the v1 part prefetched on a part route 4 named a dataset for is judged
+    against route 7's page; with no page, as for a pair recorded before the replay read
+    route 7, every slot row v1 holds differs. The slot stream event, which the buffered
+    menu mirrors, is judged with it."""
+    out, evidenced = route_7_differences(_SLOT_V1, _SLOT_V2, pages)
+
+    slot_rows = {
+        r["member"]
+        for r in load_register()
+        if r["v2_path"] == "route 7" and r["member"].startswith(("SlotOption.", "stream.key"))
+    }
+    assert {"SlotOption.value", "stream.key"} <= evidenced
+    assert evidenced <= slot_rows
+    assert {d["name"] for d in out} == (evidenced if different else set())
+
+
+def test_a_part_route_4_named_no_dataset_for_reads_no_route_7():
+    out, evidenced = route_7_differences(_SLOT_V1, {"parts": [{"status": "no_data"}]}, [])
+    assert (out, evidenced) == ([], set())
+
+
+def test_the_case_reads_every_page_of_route_7_and_keeps_its_problems():
+    """Two pages of the slot menu's role, followed by its token, and a problem for the
+    currency, each kept as route 7 answered it."""
+    import httpx
+
+    seen: list[dict[str, str]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        query = dict(request.url.params)
+        seen.append(query)
+        assert request.url.path == "/v2/datasets/spec_x/options"
+        if query["role"] == "currency":
+            return httpx.Response(503, json={"code": "service_unavailable"})
+        if "page_token" not in query:
+            return httpx.Response(200, json={"items": [{"id": "a"}], "next_page_token": "t"})
+        return httpx.Response(200, json={"items": [{"id": "b"}]})
+
+    v1 = {
+        "parts": [
+            {
+                "spec": {
+                    "resolved": {
+                        "slot_options": [_SLOT_MENU],
+                        "unit_conversion": {"currencies": []},
+                    }
+                }
+            }
+        ]
+    }
+
+    async def read() -> list:
+        transport = httpx.MockTransport(answer)
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+            return await route_7_pages(client, v1, _SLOT_V2)
+
+    pages = asyncio.run(read())
+
+    assert pages == [
+        {
+            "part": 0,
+            "role": "crsCooperationModality",
+            "currency": None,
+            "status": 200,
+            "items": [{"id": "a"}, {"id": "b"}],
+        },
+        {
+            "part": 0,
+            "role": "currency",
+            "currency": None,
+            "status": 503,
+            "code": "service_unavailable",
+        },
+    ]
+    assert [q.get("page_token") for q in seen] == [None, "t", None]
+    assert {q["page_size"] for q in seen} == {"500"}

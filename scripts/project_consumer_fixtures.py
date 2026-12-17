@@ -18,8 +18,10 @@ to `<out>/<consumers.NAME.out>/`, and that directory holds its `manifest.json` a
 per projected answer, and its `equality.json`. `--check` writes nothing and exits 1 when any
 file would change or a file the old manifest lists would be left stale. Any run exits 1,
 writing nothing, when a pair
-differs in a way the approved list does not cover (see Same entries). The same inputs give
-byte-identical output.
+differs in a way the approved list does not cover (see Same entries). A run of every consumer
+of the built-in manifest also exits 1, writing nothing, when a surface entry of the approved
+list licenses no key for any consumer that names one of its surfaces
+(`unused_surface_entries`). The same inputs give byte-identical output.
 
 Input manifest
 ==============
@@ -121,9 +123,10 @@ of that register (`readers`), and its out dir gets `equality.json`: the register
 readers read. On every `valid` pair the manifest counts each row under `equality`, by member:
 `equal`, `different` and `not_evidenced`, `text_differs` where a label beside an equal id
 differs, and `different_pairs`, the v2 file names of the differences; a blocked row or one whose
-home is outside the answer counts `v1_present` instead. A row whose path is `route 7` compares
-every option menu a v1 part prefetched with route 7's page for that role, `role_items` over the
-part. A consumer's equality test reads `equality.json` and holds no exceptions of its own;
+home is outside the answer counts `v1_present` instead. A row whose path is `route 7` is judged
+against the pages route 7 serves for each option menu a v1 part prefetched, which the replay
+reads (`scripts/replay_v1_v2.py`, `route_7_outcome`); a projected pair calls no route 7, so it
+counts that row `not_evidenced`. A consumer's equality test reads `equality.json` and holds no exceptions of its own;
 text is compared only where no id exists.
 
 Each `valid` pair from a recorded source is judged with the replay's judge
@@ -219,7 +222,7 @@ import sys
 import tarfile
 import tempfile
 from collections import Counter
-from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -966,13 +969,15 @@ def import_answers(
 
 @dataclass(frozen=True, slots=True)
 class Pair:
-    """One valid pair: the v2 answer's file name, the v1 envelope, the v2 answer and the
-    parsed v1 response."""
+    """One valid pair: the v2 answer's file name, the v1 envelope, the v2 answer, the
+    parsed v1 response, and the route 7 pages the replay read for it (`route_7_calls`), each
+    `{"part", "role", "currency", "status", "items"}`, or None where no route 7 was called."""
 
     id: str
     v1: dict[str, Any]
     v2: dict[str, Any]
     response: Any
+    route_7: Sequence[Mapping[str, Any]] | None = None
 
 
 def _equality() -> Any:
@@ -1049,6 +1054,17 @@ def judge_pairs(
     return JudgedPairs(differences, may_differ, {i: reasons[i] for i in sorted(used)}, unapproved)
 
 
+def unused_surface_entries(used: Collection[str], surfaces: Collection[str]) -> list[str]:
+    """The surface entries of the approved list that name one of `surfaces` and are not in
+    `used`, the entries the consumers' `equality.json` files cite: each a licence no
+    consumer fixture applies."""
+    return sorted(
+        entry.id
+        for entry in _replay().load_approved()
+        if entry.kind == "surface" and set(entry.names) & set(surfaces) and entry.id not in used
+    )
+
+
 def approved_list_sha256() -> str:
     """The sha256 of the approved list, `scripts/v1_v2_approved_differences.csv`."""
     return hashlib.sha256(_replay().APPROVED.read_bytes()).hexdigest()
@@ -1077,6 +1093,12 @@ _ROUTE_7_LISTS = {
     "slot_options": "slot",
 }
 
+_MENUS = {"entity": "entity_options", "facet": "facet_options", "slot": "slot_options"}
+"""The member of a v1 part's resolved spec that holds each menu list."""
+
+_ITEM_KEYS = ("id", "label", "coverage", "rows", "rows_exact", "parent")
+"""The members of a route 7 item a v1 option states (`_stated_item`)."""
+
 
 def route_7_lists(row: Mapping[str, str]) -> frozenset[str]:
     """The route 7 lists register row `row` compares: `conversion` for a v1 path in the unit
@@ -1091,53 +1113,142 @@ def route_7_lists(row: Mapping[str, str]) -> frozenset[str]:
     return lists
 
 
-def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
-    """Whether route 7 lists what the v1 part states, judged on `lists` alone
-    (`route_7_lists`): for `facet` and `slot`, whether route 7's page for the role of each
-    option menu of that kind the v1 part prefetched lists the menu's options in order, each
-    item stating the option's id, label and coverage, and for a slot its row count, whether
-    that count is exact, and its parent (`_stated_item`); the page is `role_items` over the
-    part the definition describes (the recorded definite part); for `conversion`, whether
-    its unit conversion states what the `currency` and `base_year` pages list
-    (`_conversion_equal`). Options with no node count on the v1 side.
-    An `entity` list is not evidenced: route 7 lists an entity role through the options
-    door over the dataset's identity and coverage (`options.entity_items`), which a
-    recorded part does not hold."""
-    from dfo_apis.v2.options import FACET_ROLES, role_items
+def route_7_event_lists(row: Mapping[str, str]) -> frozenset[str]:
+    """The menu lists whose stream events register row `row` reads (`event:<list>_options`
+    v1 paths) and that the buffered v1 answer also holds, in its parts' resolved specs.
+    `event:place_options` has no buffered counterpart, so it names none."""
+    events = {
+        path.strip().removeprefix("event:").split(":", 1)[0]
+        for path in row["v1_paths"].split()
+        if path.strip().startswith("event:")
+    }
+    return frozenset(kind for kind, member in _MENUS.items() if member in events)
+
+
+@dataclass(frozen=True, slots=True)
+class Route7Call:
+    """One route 7 read the judge needs: `role` (with `currency` for `base_year`) on the
+    dataset route 4 answered for v1 part `part`."""
+
+    part: int
+    dataset: str
+    role: str
+    currency: str | None = None
+
+
+def route_7_calls(v1: Mapping[str, Any], v2: Mapping[str, Any]) -> list[Route7Call]:
+    """The route 7 reads that judge the option menus each v1 part prefetched, once each, in
+    part order: for every part whose v2 counterpart states a dataset, the role of each facet,
+    constraint-slot and entity menu (`provider` for `origin`, `recipient` for
+    `destination`), and with a unit conversion `currency` and `base_year` for each of its
+    currencies. A part route 4 answered with no dataset has no route 7 to call; its answer
+    rows judge it."""
+    from dfo_apis.stores.specs.definition import ROLES
+    from dfo_apis.v2.options import FACET_ROLES
 
     facets = {axis: role for role, axis in FACET_ROLES.items()}
-    outcomes = set()
-    parsed = getattr(pair.response, "parts", None) or []
-    v2_parts = pair.v2.get("parts") or []
-    for index, (part, raw) in enumerate(zip(parsed, pair.v1.get("parts") or [], strict=False)):
-        base_id = ((v2_parts[index] if index < len(v2_parts) else {}).get("dataset") or {}).get(
-            "id"
-        )
+    v2_parts = v2.get("parts") or []
+    calls: list[Route7Call] = []
+    for index, raw in enumerate(v1.get("parts") or []):
+        dataset = _v2_dataset(v2_parts, index)
         resolved = (raw.get("spec") or {}).get("resolved") or {}
-        menus = []
-        if "facet" in lists:
-            menus += [
-                ("facet", facets.get(m.get("axis")), m) for m in resolved.get("facet_options") or []
+        if dataset is None or not resolved:
+            continue
+        roles = [facets.get(m.get("axis")) for m in resolved.get("facet_options") or []]
+        roles += [_slot_role(m) for m in resolved.get("slot_options") or []]
+        roles += [ROLES.get(m.get("role") or "") for m in resolved.get("entity_options") or []]
+        calls += [
+            Route7Call(index, dataset, role)
+            for role in dict.fromkeys(r for r in roles if r is not None)
+        ]
+        if conversion := resolved.get("unit_conversion"):
+            calls.append(Route7Call(index, dataset, "currency"))
+            calls += [
+                Route7Call(index, dataset, "base_year", c["code"])
+                for c in conversion.get("currencies") or []
             ]
-        if "slot" in lists:
-            menus += [
-                ("slot", ((m.get("key") or {}).get("property") or {}).get("ref"), m)
-                for m in resolved.get("slot_options") or []
-            ]
-        for kind, role, menu in menus:
-            if role is None:
-                outcomes.add("different")
+    return calls
+
+
+def _v2_dataset(v2_parts: Sequence[Mapping[str, Any]], index: int) -> str | None:
+    part = v2_parts[index] if index < len(v2_parts) else {}
+    found = (part.get("dataset") or {}).get("id")
+    return found if isinstance(found, str) and found else None
+
+
+def _slot_role(menu: Mapping[str, Any]) -> str | None:
+    return ((menu.get("key") or {}).get("property") or {}).get("ref")
+
+
+def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
+    """Whether the route 7 pages the replay read (`Pair.route_7`) list what the v1 parts
+    state, judged on `lists` alone (`route_7_lists`).
+
+    For `facet`, `slot` and `entity`, the page of each option menu's role (`route_7_calls`)
+    must list the menu's options in order, each item stating the option's id, label and
+    coverage, and for a slot its row count, whether that count is exact, and its parent
+    (`_stated_item`). An entity page lists only options with data, so a v1 option whose
+    coverage finds none is left out of the menu. A truncated v1 menu must be the start of
+    the page. For `conversion`, the `currency` and `base_year` pages must state the part's
+    unit conversion (`_conversion_equal`). A page missing for a menu, or a problem in place
+    of one, is `different`. A part route 4 answered with no dataset is not judged here.
+
+    With no pages (`route_7` None, as for a projected fixture, which calls no route 7)
+    every list is `not_evidenced`."""
+    if pair.route_7 is None:
+        return "not_evidenced"
+    pages = {
+        (page["part"], page["role"], page.get("currency")): page
+        for page in pair.route_7
+        if isinstance(page, Mapping)
+    }
+    called = {call.part for call in route_7_calls(pair.v1, pair.v2)}
+    outcomes: set[str] = set()
+    for index, raw in enumerate(pair.v1.get("parts") or []):
+        if index not in called:
+            continue
+        resolved = (raw.get("spec") or {}).get("resolved") or {}
+
+        def items(role: str | None, currency: str | None = None, part: int = index) -> Any:
+            page = pages.get((part, role, currency))
+            return None if page is None or page.get("status") != 200 else page.get("items")
+
+        for kind in ("facet", "slot", "entity"):
+            if kind not in lists:
                 continue
-            stated = [
-                _stated_item(o, with_counts=kind == "slot") for o in menu.get("options") or []
-            ]
-            page = role_items(part, role, base_id=base_id or "", base=None)
-            outcomes.add("equal" if page == stated else "different")
+            for menu in resolved.get(_MENUS[kind]) or []:
+                page = items(_menu_role(kind, menu))
+                stated = [
+                    _stated_item(o, with_counts=kind == "slot")
+                    for o in menu.get("options") or []
+                    if kind != "entity" or (o.get("coverage") or {}).get("has_data") is not False
+                ]
+                served = None if page is None else [_page_item(i) for i in page]
+                if served is not None and menu.get("truncated"):
+                    served = served[: len(stated)]
+                outcomes.add("equal" if served == stated else "different")
         if "conversion" in lists and (conversion := resolved.get("unit_conversion")):
-            outcomes.add("equal" if _conversion_equal(part, conversion) else "different")
+            outcomes.add("equal" if _conversion_equal(conversion, items) else "different")
     if "different" in outcomes:
         return "different"
     return "equal" if outcomes else "not_evidenced"
+
+
+def _menu_role(kind: str, menu: Mapping[str, Any]) -> str | None:
+    """The route 7 role of a v1 menu of `kind`."""
+    from dfo_apis.stores.specs.definition import ROLES
+    from dfo_apis.v2.options import FACET_ROLES
+
+    if kind == "facet":
+        return next((r for r, axis in FACET_ROLES.items() if axis == menu.get("axis")), None)
+    if kind == "slot":
+        return _slot_role(menu)
+    return ROLES.get(menu.get("role") or "")
+
+
+def _page_item(item: Mapping[str, Any]) -> dict[str, Any]:
+    """A route 7 item's members a v1 option states, without its edits and `active`."""
+    return {key: item[key] for key in _ITEM_KEYS if key in item}
 
 
 def _stated_item(option: Mapping[str, Any], *, with_counts: bool) -> dict[str, Any]:
@@ -1162,13 +1273,15 @@ def _stated_item(option: Mapping[str, Any], *, with_counts: bool) -> dict[str, A
     return item
 
 
-def _conversion_equal(part: Any, conversion: Mapping[str, Any]) -> bool:
-    """Whether route 7's `currency` page over `part` lists each currency of the v1 part's
+def _conversion_equal(
+    conversion: Mapping[str, Any], items: Callable[..., Sequence[Mapping[str, Any]] | None]
+) -> bool:
+    """Whether route 7's `currency` page lists each currency of the v1 part's
     `unit_conversion` in order, with its noun as label, its current and constant years as
     coverage, its base years, the default base year within them, and the roles whose national
-    currency it is, and whether each currency's `base_year` page lists its base years."""
+    currency it is, and whether each currency's `base_year` page lists its base years.
+    `items(role, currency)` gives a page's items, or None where route 7 served none."""
     from dfo_apis.stores.specs.definition import ROLES
-    from dfo_apis.v2.options import role_items
 
     def span(window: Mapping[str, Any] | None) -> dict[str, int] | None:
         low, high = (window or {}).get("start_year"), (window or {}).get("end_year")
@@ -1178,11 +1291,13 @@ def _conversion_equal(part: Any, conversion: Mapping[str, Any]) -> bool:
     for role, code in (conversion.get("role_currencies") or {}).items():
         roles.setdefault(code, []).append(ROLES[role])
     default = conversion["default_base_year"]
-    items = role_items(part, "currency", base_id="", base=None)
+    served_items = items("currency")
     currencies = conversion.get("currencies") or []
-    if [item["id"] for item in items] != [c["code"] for c in currencies]:
+    if served_items is None or [item["id"] for item in served_items] != [
+        c["code"] for c in currencies
+    ]:
         return False
-    for item, currency in zip(items, currencies, strict=True):
+    for item, currency in zip(served_items, currencies, strict=True):
         low, high = currency.get("base_year_min"), currency.get("base_year_max")
         constant = None
         if span(currency.get("constant_years")) and low is not None and high is not None:
@@ -1202,9 +1317,9 @@ def _conversion_equal(part: Any, conversion: Mapping[str, Any]) -> bool:
         served = {key: _without_active(item.get(key)) for key in stated}
         if served != stated:
             return False
-        years = role_items(part, "base_year", base_id="", base=None, currency=currency["code"])
+        years = items("base_year", currency["code"])
         expected = [] if low is None or high is None else list(range(low, high + 1))
-        if [int(year["id"]) for year in years] != expected:
+        if years is None or [int(year["id"]) for year in years] != expected:
             return False
     return True
 
@@ -1342,6 +1457,7 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
 
     outputs: list[tuple[Path, dict[str, bytes]]] = []
     unapproved: list[str] = []
+    used: set[str] = set()
     coverage = projection_coverage(args.coverage)
     with bound_build(args.catalogue, coverage=coverage) as catalogue_build:
         for name in names:
@@ -1351,10 +1467,16 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
                 unapproved += [str(exc), *(f"  {line}" for line in exc.lines)]
                 continue
             echo(summary(name, files[MANIFEST_NAME]))
+            used.update(json.loads(files[EQUALITY_NAME])["entries"])
             outputs.append((args.out / spec["consumers"][name]["out"], files))
     if unapproved:
         echo("\n".join(unapproved))
         return 1
+    if args.manifest is None and not args.consumer:
+        surfaces = {s for name in names for s in spec["consumers"][name].get("surfaces") or ()}
+        if unused := unused_surface_entries(used, surfaces):
+            echo(f"surface entries that licensed no key: {', '.join(unused)}")
+            return 1
     changed = [line for directory, files in outputs for line in changes(directory, files)]
     if args.check:
         if changed:

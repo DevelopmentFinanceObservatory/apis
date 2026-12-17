@@ -1,6 +1,6 @@
 """`project_consumer_fixtures._conversion_equal`: route 7's `currency` and `base_year` pages
 against the v1 part's `unit_conversion`, and `route_7_outcome`, which judges each register row
-on the route 7 lists it reads."""
+on the route 7 lists it reads against the pages the replay read from route 7."""
 
 from __future__ import annotations
 
@@ -14,10 +14,12 @@ from dfo_apis.search.models.doors.response import DefinitePart
 from dfo_apis.search.models.spec.options import SlotOptions
 from dfo_apis.search.models.spec.resolved_facts import ConversionCurrency, UnitConversion
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.v2.options import role_items
 from scripts.consumer_equality import ROUTE_7, load_register
 from scripts.project_consumer_fixtures import (
     Pair,
     _conversion_equal,
+    route_7_calls,
     route_7_lists,
     route_7_outcome,
 )
@@ -69,8 +71,32 @@ def _v1(**changes: Any) -> dict[str, Any]:
     return v1
 
 
+def _served(part: Any) -> Any:
+    """The items route 7 serves for a role of the dataset whose described part is `part`."""
+
+    def items(role: str, currency: str | None = None) -> list[dict[str, Any]]:
+        return role_items(part, role, base_id="spec_x", base=None, currency=currency)
+
+    return items
+
+
+def _pages(part: Any, v1: dict[str, Any], v2: dict[str, Any]) -> list[dict[str, Any]]:
+    """Route 7's `200` page for every read the replay makes on the pair, served over
+    `part`."""
+    return [
+        {
+            "part": call.part,
+            "role": call.role,
+            "currency": call.currency,
+            "status": 200,
+            "items": _served(part)(call.role, call.currency),
+        }
+        for call in route_7_calls(v1, v2)
+    ]
+
+
 def test_the_pages_state_the_conversion_the_part_states():
-    assert _conversion_equal(_PART, _v1())
+    assert _conversion_equal(_v1(), _served(_PART))
 
 
 @pytest.mark.parametrize(
@@ -87,7 +113,7 @@ def test_the_pages_state_the_conversion_the_part_states():
     ],
 )
 def test_a_member_the_pages_do_not_state_is_different(changes: dict[str, Any]):
-    assert not _conversion_equal(_PART, _v1(**changes))
+    assert not _conversion_equal(_v1(**changes), _served(_PART))
 
 
 @pytest.mark.parametrize(
@@ -95,26 +121,32 @@ def test_a_member_the_pages_do_not_state_is_different(changes: dict[str, Any]):
     [
         pytest.param("UnitConversion.default_base_year", "different", id="conversion-row"),
         pytest.param("ConversionCurrency.code", "different", id="currency-row"),
-        pytest.param("EntityOptions.options", "not_evidenced", id="entity-row"),
+        pytest.param("EntityOptions.options", "equal", id="entity-row"),
         pytest.param("FacetOptions.options", "not_evidenced", id="facet-row"),
     ],
 )
 def test_a_route_7_row_is_judged_on_the_list_it_reads(member: str, outcome: str):
-    """A conversion mismatch marks the conversion rows alone: an entity menu, which route 7
-    lists through the options door, and a list the v1 part states nothing in are not
-    evidenced on the same pair."""
+    """A conversion mismatch marks the conversion rows alone: the entity menu, whose page
+    lists what it lists, is equal, and a list the v1 part states nothing in is not evidenced
+    on the same pair."""
     (row,) = (r for r in load_register() if r["member"] == member)
     assert row["v2_path"] == ROUTE_7
     resolved = {
         "unit_conversion": _v1(default_base_year=2019),
         "entity_options": [{"role": "destination", "options": []}],
     }
-    pair = Pair(
-        id="p",
-        v1={"parts": [{"spec": {"resolved": resolved}}]},
-        v2={"parts": [{"dataset": {"id": "spec_x"}}]},
-        response=SimpleNamespace(parts=[_PART]),
-    )
+    v1 = {"parts": [{"spec": {"resolved": resolved}}]}
+    v2 = {"parts": [{"dataset": {"id": "spec_x"}}]}
+    served = _served(_PART)
+    pages = [
+        {"part": 0, "role": "recipient", "currency": None, "status": 200, "items": []},
+        {"part": 0, "role": "currency", "currency": None, "status": 200},
+        {"part": 0, "role": "base_year", "currency": "EUR", "status": 200},
+        {"part": 0, "role": "base_year", "currency": "GTQ", "status": 200},
+    ]
+    for page in pages[1:]:
+        page["items"] = served(page["role"], page["currency"])
+    pair = Pair(id="p", v1=v1, v2=v2, response=None, route_7=pages)
     assert route_7_outcome(pair, route_7_lists(row)) == outcome
 
 
@@ -151,6 +183,24 @@ _MENU = {
 }
 
 
+def _slot_part(menu: dict[str, Any]) -> Any:
+    return DefinitePart.model_construct(
+        spec=SimpleNamespace(
+            resolved=SimpleNamespace(
+                slots=[], slot_options=[SlotOptions.model_validate(menu)], facet_options=[]
+            )
+        )
+    )
+
+
+def _slot_pair(stated: dict[str, Any], served: dict[str, Any]) -> Pair:
+    """The pair whose v1 part states the menu `stated`, with route 7's page for its slot
+    served over a part whose menu is `served`."""
+    v1 = {"parts": [{"spec": {"resolved": {"slot_options": [stated]}}}]}
+    v2 = {"parts": [{"dataset": {"id": "spec_x"}}]}
+    return Pair(id="p", v1=v1, v2=v2, response=None, route_7=_pages(_slot_part(served), v1, v2))
+
+
 @pytest.mark.parametrize(
     ("member", "value", "outcome"),
     [
@@ -161,22 +211,108 @@ _MENU = {
     ],
 )
 def test_a_slot_row_compares_each_option_count_exactness_and_parent(member, value, outcome):
-    """The page route 7 serves over the recorded part against the v1 menu, the option's
-    id unchanged and one of its other members replaced."""
+    """The page route 7 serves against the v1 menu, the option's id unchanged and one of
+    its other members replaced."""
     (row,) = (r for r in load_register() if r["member"] == "SlotOption.served_rows")
-    menu = SlotOptions.model_validate(_MENU)
-    part = DefinitePart.model_construct(
-        spec=SimpleNamespace(
-            resolved=SimpleNamespace(slots=[], slot_options=[menu], facet_options=[])
-        )
-    )
     stated = copy.deepcopy(_MENU)
     if member is not None:
         stated["options"][1][member] = value
-    pair = Pair(
-        id="p",
-        v1={"parts": [{"spec": {"resolved": {"slot_options": [stated]}}}]},
-        v2={"parts": [{"dataset": {"id": "spec_x"}}]},
-        response=SimpleNamespace(parts=[part]),
-    )
-    assert route_7_outcome(pair, route_7_lists(row)) == outcome
+    assert route_7_outcome(_slot_pair(stated, _MENU), route_7_lists(row)) == outcome
+
+
+def test_a_slot_row_differs_where_route_7_lists_other_codes_than_the_v1_part():
+    """Route 7 re-describes the stored dataset: where its page lists another code than the
+    menu the v1 part states, the slot rows differ, though the v1 part's own menu restates
+    itself."""
+    served = copy.deepcopy(_MENU)
+    served["options"][1]["value"]["ref"] = {"ref": "ModalityB04", "label": "basket"}
+    for member in ("SlotOption.value", "SlotOption.served_rows"):
+        (row,) = (r for r in load_register() if r["member"] == member)
+        assert route_7_outcome(_slot_pair(_MENU, served), route_7_lists(row)) == "different"
+        assert route_7_outcome(_slot_pair(_MENU, _MENU), route_7_lists(row)) == "equal"
+
+
+@pytest.mark.parametrize(
+    "pages",
+    [
+        pytest.param([], id="no-page"),
+        pytest.param(
+            [
+                {
+                    "part": 0,
+                    "role": "crsCooperationModality",
+                    "currency": None,
+                    "status": 400,
+                    "code": "request_invalid",
+                }
+            ],
+            id="problem",
+        ),
+    ],
+)
+def test_a_menu_route_7_serves_no_page_for_differs(pages):
+    (row,) = (r for r in load_register() if r["member"] == "SlotOption.value")
+    pair = _slot_pair(_MENU, _MENU)
+    pair = Pair(id="p", v1=pair.v1, v2=pair.v2, response=None, route_7=pages)
+    assert route_7_outcome(pair, route_7_lists(row)) == "different"
+
+
+def test_a_projected_pair_reads_no_route_7_and_evidences_no_route_7_row():
+    pair = _slot_pair(_MENU, _MENU)
+    pair = Pair(id="p", v1=pair.v1, v2=pair.v2, response=None)
+    (row,) = (r for r in load_register() if r["member"] == "SlotOption.value")
+    assert route_7_outcome(pair, route_7_lists(row)) == "not_evidenced"
+
+
+def _entity(ref: str, label: str, *, has_data: bool = True) -> dict[str, Any]:
+    window = {"start_year": 2015, "end_year": 2022}
+    return {
+        "value": {"ref": {"ref": ref, "label": label}, "value_kind": "entity"},
+        "coverage": {"has_data": has_data, "window": window if has_data else None},
+    }
+
+
+_RECIPIENTS = {
+    "role": "destination",
+    "entity_ref": "country/KEN",
+    "options": [
+        _entity("country/KEN", "Kenya"),
+        _entity("country/UGA", "Uganda"),
+        _entity("country/SSD", "South Sudan", has_data=False),
+    ],
+    "truncated": False,
+    "source": "observed",
+}
+
+
+def _entity_item(ref: str, label: str) -> dict[str, Any]:
+    return {"id": ref, "label": label, "coverage": {"from": 2015, "to": 2022}, "edit": {}}
+
+
+@pytest.mark.parametrize(
+    ("items", "outcome"),
+    [
+        pytest.param(
+            [_entity_item("country/KEN", "Kenya"), _entity_item("country/UGA", "Uganda")],
+            "equal",
+            id="options-with-data",
+        ),
+        pytest.param([_entity_item("country/KEN", "Kenya")], "different", id="option-missing"),
+        pytest.param(
+            [_entity_item("country/UGA", "Uganda"), _entity_item("country/KEN", "Kenya")],
+            "different",
+            id="order",
+        ),
+    ],
+)
+def test_an_entity_row_is_judged_against_route_7s_page_for_its_role(items, outcome):
+    """The v1 recipient menu against route 7's `role=recipient` page: the options with data,
+    in order, each with its id, label and coverage; route 7 lists no option without data."""
+    v1 = {"parts": [{"spec": {"resolved": {"entity_options": [_RECIPIENTS]}}}]}
+    v2 = {"parts": [{"dataset": {"id": "spec_x"}}]}
+    page = {"part": 0, "role": "recipient", "currency": None, "status": 200, "items": items}
+    pair = Pair(id="p", v1=v1, v2=v2, response=None, route_7=[page])
+    assert [(c.role, c.dataset) for c in route_7_calls(v1, v2)] == [("recipient", "spec_x")]
+    for row in load_register():
+        if row["v2_path"] == ROUTE_7 and route_7_lists(row) == {"entity"}:
+            assert route_7_outcome(pair, route_7_lists(row)) == outcome, row["member"]

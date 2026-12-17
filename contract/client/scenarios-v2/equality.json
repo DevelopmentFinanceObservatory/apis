@@ -6312,7 +6312,7 @@
    "map": "",
    "member": "stream.role",
    "read_by": "website",
-   "v1_paths": "event:entity_options, place_options",
+   "v1_paths": "event:entity_options event:place_options",
    "v2_home": "route 7 GET /v2/datasets/{id}/options role=",
    "v2_path": "route 7"
   },

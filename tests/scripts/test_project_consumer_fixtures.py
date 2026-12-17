@@ -328,3 +328,28 @@ def test_imports_hold_route_5s_answer_to_each_recorded_definition(
     held["a"]["identity"] = pinned | {"requested_window": {"kind": "range", "start_year": 2020}}
     (repo / "held.json").write_text(json.dumps(held), encoding="utf-8")
     assert _run(repo, out, "--check", spec=spec) == 1
+
+
+def test_a_full_run_fails_on_a_surface_entry_no_consumer_fixture_applies(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run of every consumer of the built-in manifest fails, writing nothing, while a
+    surface entry naming a surface some consumer renders licenses no key on its fixtures;
+    a run of chosen consumers cannot tell, so it passes."""
+    from scripts import project_consumer_fixtures
+    from scripts.replay_v1_v2 import load_approved
+
+    monkeypatch.setattr(project_consumer_fixtures, "DEFAULT_MANIFEST", MANIFEST)
+    lines: list[str] = []
+    out = tmp_path / "out"
+    argv = ["--out", str(out), "--repo", f"contract={repo}"]
+
+    assert main(argv, echo=lines.append) == 1
+    assert not out.exists()
+    surfaces = {"why_panel", "digest"}
+    named = sorted(e.id for e in load_approved() if e.kind == "surface" and set(e.names) & surfaces)
+    unused = lines[-1].removeprefix("surface entries that licensed no key: ").split(", ")
+    assert unused
+    assert set(unused) <= set(named)
+
+    assert main([*argv, "--consumer", "contract"], echo=lambda _: None) == 0

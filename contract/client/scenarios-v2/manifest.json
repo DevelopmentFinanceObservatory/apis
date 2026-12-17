@@ -179,33 +179,33 @@
   },
   "ConversionCurrency.base_year_max": {
    "different": 0,
-   "equal": 26,
-   "not_evidenced": 17
+   "equal": 0,
+   "not_evidenced": 43
   },
   "ConversionCurrency.base_year_min": {
    "different": 0,
-   "equal": 26,
-   "not_evidenced": 17
+   "equal": 0,
+   "not_evidenced": 43
   },
   "ConversionCurrency.code": {
    "different": 0,
-   "equal": 26,
-   "not_evidenced": 17
+   "equal": 0,
+   "not_evidenced": 43
   },
   "ConversionCurrency.constant_years": {
    "different": 0,
-   "equal": 26,
-   "not_evidenced": 17
+   "equal": 0,
+   "not_evidenced": 43
   },
   "ConversionCurrency.current_years": {
    "different": 0,
-   "equal": 26,
-   "not_evidenced": 17
+   "equal": 0,
+   "not_evidenced": 43
   },
   "ConversionCurrency.noun": {
    "different": 0,
-   "equal": 26,
-   "not_evidenced": 17
+   "equal": 0,
+   "not_evidenced": 43
   },
   "Coverage.dimensions": {
    "different": 10,
@@ -426,18 +426,18 @@
   },
   "FacetOptions.axis": {
    "different": 0,
-   "equal": 32,
-   "not_evidenced": 11
+   "equal": 0,
+   "not_evidenced": 43
   },
   "FacetOptions.options": {
    "different": 0,
-   "equal": 32,
-   "not_evidenced": 11
+   "equal": 0,
+   "not_evidenced": 43
   },
   "FacetOptions.truncated": {
    "different": 0,
-   "equal": 32,
-   "not_evidenced": 11
+   "equal": 0,
+   "not_evidenced": 43
   },
   "GraphRef.label": {
    "different": 1,
@@ -1323,8 +1323,8 @@
   },
   "ResolvedSpec.facet_options": {
    "different": 0,
-   "equal": 32,
-   "not_evidenced": 11
+   "equal": 0,
+   "not_evidenced": 43
   },
   "ResolvedSpec.facets": {
    "different": 0,
@@ -1452,8 +1452,8 @@
   },
   "ResolvedSpec.unit_conversion": {
    "different": 0,
-   "equal": 26,
-   "not_evidenced": 17
+   "equal": 0,
+   "not_evidenced": 43
   },
   "ResolvedSpec.unresolved_slots": {
    "different": 0,
@@ -1759,28 +1759,28 @@
   },
   "SlotOption.parent": {
    "different": 0,
-   "equal": 22,
-   "not_evidenced": 21
+   "equal": 0,
+   "not_evidenced": 43
   },
   "SlotOption.relation": {
    "different": 0,
-   "equal": 24,
-   "not_evidenced": 19
+   "equal": 0,
+   "not_evidenced": 43
   },
   "SlotOption.served_rows": {
    "different": 0,
-   "equal": 26,
-   "not_evidenced": 17
+   "equal": 0,
+   "not_evidenced": 43
   },
   "SlotOption.served_rows_exact": {
    "different": 0,
-   "equal": 26,
-   "not_evidenced": 17
+   "equal": 0,
+   "not_evidenced": 43
   },
   "SlotOption.value": {
    "different": 0,
-   "equal": 32,
-   "not_evidenced": 11
+   "equal": 0,
+   "not_evidenced": 43
   },
   "SlotValue.ref": {
    "different": 0,
@@ -1903,18 +1903,18 @@
   },
   "UnitConversion.currencies": {
    "different": 0,
-   "equal": 26,
-   "not_evidenced": 17
+   "equal": 0,
+   "not_evidenced": 43
   },
   "UnitConversion.default_base_year": {
    "different": 0,
-   "equal": 26,
-   "not_evidenced": 17
+   "equal": 0,
+   "not_evidenced": 43
   },
   "UnitConversion.role_currencies": {
    "different": 0,
-   "equal": 25,
-   "not_evidenced": 18
+   "equal": 0,
+   "not_evidenced": 43
   },
   "Unresolved.ask": {
    "different": 0,
