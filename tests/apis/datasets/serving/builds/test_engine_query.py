@@ -206,10 +206,10 @@ def test_a_graph_read_admits_the_member_provenances_the_bound_release_lists():
     )
     with patch.object(definition_plan_module, "get_index", return_value=index):
         (scoped,) = scope_to_family(_stored(_FAMILY), [_request(None)])
-    assert scoped.candidate_filter is not None
-    assert scoped.candidate_filter(_facet("member/testFlowLater"))
-    assert scoped.candidate_filter(_facet("provenance/testFlow"))
-    assert not scoped.candidate_filter(_facet("OECD_DAC2A"))
+        assert scoped.candidate_filter is not None
+        assert scoped.candidate_filter(_facet("member/testFlowLater"))
+        assert scoped.candidate_filter(_facet("provenance/testFlow"))
+        assert not scoped.candidate_filter(_facet("OECD_DAC2A"))
 
 
 def test_a_graph_read_family_keeps_the_filter_a_member_already_has():

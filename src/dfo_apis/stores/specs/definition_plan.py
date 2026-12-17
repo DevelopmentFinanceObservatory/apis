@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any
 
 from dfo_spec_kit import identity
@@ -37,19 +38,17 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 __all__ = ["DefinitionPlan", "definition_plan"]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class DefinitionPlan:
     """What a read of one stored definition reads. `family` is the working taxonomy's family
     the definition states, `None` for one stating none. `composite_datasets` are the datasets
     of the components of the declared composite the definition pins, where its family lists
-    that composite. `provenances` are the facet provenances the plan admits, `None` when it
-    limits no facet."""
+    that composite."""
 
     query: Mapping[str, Any]
     family: Family | None
     composite_datasets: frozenset[str]
     party_totals_left_out: bool
-    provenances: frozenset[str] | None = None
 
     @property
     def datasets(self) -> frozenset[str] | None:
@@ -58,11 +57,28 @@ class DefinitionPlan:
             return None
         return self.family.datasets | self.composite_datasets
 
+    @cached_property
+    def provenances(self) -> frozenset[str] | None:
+        """The facet provenances the plan admits, `None` when it limits no facet: each of
+        `datasets` and every member provenance the bound release's code index lists for it
+        (`CodeIndex.provenances_of`). A family with no datasets admits graph reads alone, so
+        it limits none. Read from the release bound at the first call.
+
+        Raises:
+            ReleaseNotBound: no release is bound.
+        """
+        if self.family is None or not self.family.datasets:
+            return None
+        datasets = self.family.datasets | self.composite_datasets
+        index = get_index()
+        return datasets | {
+            member for dataset in datasets for member in index.provenances_of(dataset)
+        }
+
     @property
     def scopes_facets(self) -> bool:
-        """Whether a graph read's facets are limited to `provenances`: a family with no
-        datasets admits graph reads alone, so it limits none."""
-        return self.provenances is not None
+        """Whether a graph read's facets are limited to `provenances`."""
+        return self.family is not None and bool(self.family.datasets)
 
     def admits_dataset(self, provenance: str) -> bool:
         """Whether the plan admits a member the code index elected from `provenance`."""
@@ -88,20 +104,11 @@ def definition_plan(document: Mapping[str, Any]) -> DefinitionPlan:
             query=document, family=None, composite_datasets=frozenset(), party_totals_left_out=False
         )
     family = _stated_family(document)
-    composite_datasets = _composite_datasets(document, family)
-    provenances = None
-    if family is not None and family.datasets:
-        datasets = family.datasets | composite_datasets
-        index = get_index()
-        provenances = datasets | {
-            member for dataset in datasets for member in index.provenances_of(dataset)
-        }
     return DefinitionPlan(
         query=legacy_member_document(document),
         family=family,
-        composite_datasets=composite_datasets,
+        composite_datasets=_composite_datasets(document, family),
         party_totals_left_out=document.get("party_totals") == "left_out",
-        provenances=provenances,
     )
 
 
