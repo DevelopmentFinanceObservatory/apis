@@ -588,7 +588,7 @@ def run_delete_expired_pinned(*, store: DatasetStore, artifact_store: ArtifactSt
     unfinished = len(outcome.failed) + len(outcome.deferred)
     emit(
         "datasets_expired_pinned_deleted",
-        severity="ERROR" if unfinished else "INFO",
+        severity="ERROR" if outcome.failed else "WARNING" if outcome.deferred else "INFO",
         versions=outcome.versions,
         deleted_objects=len(outcome.objects),
         failed_deletes=outcome.failed,

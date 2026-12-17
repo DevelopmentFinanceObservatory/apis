@@ -423,6 +423,43 @@ def test_a_late_xlsx_cannot_outlive_the_pinned_delete(
     assert (version.kept_at, version.delete_marked_at) == (None, None)
 
 
+def test_a_late_xlsx_skips_a_pinned_delete_in_progress(store, jobs, copies, services, monkeypatch):
+    dataset, version_id = _marked_for_delete(store, jobs, copies, services)
+    entered, release = threading.Event(), threading.Event()
+    delete = copies.target.delete
+    lock = v2.lock_pinned_copy
+    skipped = []
+
+    def pause_delete(name):
+        entered.set()
+        assert release.wait(10)
+        return delete(name)
+
+    def try_copy(*args, **kwargs):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            deletion = pool.submit(expiry.delete_marked, store, copies.target)
+            try:
+                assert entered.wait(10)
+                acquired = lock(*args, **kwargs)
+                skipped.append(not acquired)
+            finally:
+                release.set()
+            result = deletion.result()
+            assert (result.versions, result.failed, result.deferred) == ([version_id], [], [])
+            return acquired
+
+    monkeypatch.setattr(copies.target, "delete", pause_delete)
+    monkeypatch.setattr(v2, "lock_pinned_copy", try_copy)
+    final = _run_file(jobs, store, services, _file_jobs(dataset, version_id)["xlsx"][0])
+
+    assert skipped == [True]
+    assert final.status == "succeeded"
+    assert copies.target.names() == []
+    version = _version(store, version_id)
+    assert version.kept_at is None
+    assert "xlsx" in version.files
+
+
 def _take_down(store, objects: DirectoryObjects, copies: DirectoryCopies, version_id: str):
     return take_down(
         store,

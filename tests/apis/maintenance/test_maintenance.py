@@ -610,14 +610,17 @@ def test_sweep_runs_from_the_job_environment_alone(monkeypatch, capsys):
 
 @pytest.mark.usefixtures("job_env")
 @pytest.mark.parametrize(
-    ("outcome", "status"),
+    ("outcome", "status", "severity"),
     [
-        (PinnedDeletes(deferred=["cv_busy"]), 1),
-        (PinnedDeletes(failed=["cv_failed/"]), 1),
-        (PinnedDeletes(versions=["cv_busy"]), 0),
+        (PinnedDeletes(deferred=["cv_busy"]), 1, "WARNING"),
+        (PinnedDeletes(failed=["cv_failed/"]), 1, "ERROR"),
+        (PinnedDeletes(deferred=["cv_busy"], failed=["cv_failed/"]), 1, "ERROR"),
+        (PinnedDeletes(versions=["cv_busy"]), 0, "INFO"),
     ],
 )
-def test_delete_expired_pinned_reports_work_left_for_a_rerun(monkeypatch, capsys, outcome, status):
+def test_delete_expired_pinned_reports_work_left_for_a_rerun(
+    monkeypatch, capsys, outcome, status, severity
+):
     monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.stores.artifacts.store.storage.Client", FakeGCSClient)
@@ -627,7 +630,7 @@ def test_delete_expired_pinned_reports_work_left_for_a_rerun(monkeypatch, capsys
 
     report = json.loads(capsys.readouterr().out)
     assert report["event"] == "datasets_expired_pinned_deleted"
-    assert report["severity"] == ("ERROR" if status else "INFO")
+    assert report["severity"] == severity
     assert report["versions"] == outcome.versions
     assert report["deferred_versions"] == outcome.deferred
     assert report["failed_deletes"] == outcome.failed
