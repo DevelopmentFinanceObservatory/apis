@@ -470,9 +470,7 @@ async def _read_stated_quantity(
     if state.code_pinned:
         return None
     denominators = _quantity_denominators(state, shapes)
-    quantity = posted_quantity_answer(
-        state.posted_quantity, denominators, aliases=get_index().variable_aliases
-    )
+    quantity = posted_quantity_answer(state.posted_quantity, denominators, variable=state.variable)
     if _read_quantity_answer(state, quantity, denominators, shapes):
         return None
     await _record_shape_step(state)
@@ -534,28 +532,43 @@ def _named_measure_nouns(
 
 def _names_base(state: ResolveState, words: str | None, shapes: Sequence[ShapeDraft]) -> bool:
     """Whether `words`, the quantity read's quote of the base its denominator names, occur
-    in the variable phrase with a word left beyond form wording and function words
-    (`quantity.names_only_form`) once the spans the part's belonging to entities (`_entity_spans`)
-    and the spans occupied by labels of `shapes`' values (`_value_label_spans`) are taken
-    out. `shapes` are the shapes the read lists the denominators of. A base the
-    model names without quoting the phrase is one the phrase does not name: "maternal
-    mortality ratio" names a form, and no base. A quote of form words alone, "ratio" in
-    "poverty headcount ratio" or "share" in "debt as a share of GDP", names no base
-    either, while "share of GDP" names GDP. Nor does a quote of a qualifier and function
-    words: "private creditors" and "to private creditors" in "debt service to private
-    creditors" leave nothing or "to" outside the span of the creditor type in a shape's slot.
-    "total government spending" leaves "total spending" outside the value
-    "Government", and "GDP of private creditors" leaves "GDP of", so both name a base. The
-    quote matches with hyphens read as spaces in both, so "GDP" grounds in "debt-to-GDP
-    ratio", which the tokeniser treats as one word. The swap keeps every offset, so the
-    owned spans still apply."""
+    in the variable phrase, or in one of the part's qualifier phrases
+    (`ResolveState.dropped_qualifier_phrases`), with a word left beyond form wording and
+    function words (`quantity.names_only_form`) once the spans the part's belonging to
+    entities (`_entity_spans`, in the variable phrase) and the spans occupied by labels of
+    `shapes`' values (`_value_label_spans`) are taken out. `shapes` are the shapes the read
+    lists the denominators of. A base the model names without quoting the phrase is one
+    the phrase does not name: "maternal mortality ratio" names a form, and no base. A quote
+    of form words alone, "ratio" in "poverty headcount ratio" or "share" in "debt as a
+    share of GDP", names no base either, while "share of GDP" names GDP. Nor does a quote of
+    a qualifier and function words: "private creditors" and "to private creditors" in "debt
+    service to private creditors" leave nothing or "to" outside the span of the creditor
+    type in a shape's slot. "total government spending" leaves "total spending" outside the
+    value "Government", and "GDP of private creditors" leaves "GDP of", so both name a
+    base. A filter on the value names its base in a qualifier: "GDP" grounds in the
+    qualifier "above 60% of GDP" of the measure "debt". The quote matches with hyphens read
+    as spaces in both, so "GDP" grounds in "debt-to-GDP ratio", which the tokeniser treats
+    as one word. The swap keeps every offset, so the owned spans still apply."""
     if not words:
         return False
-    tokens = tokenize(state.variable.replace("-", " "))
-    owned = [
-        *_entity_spans(state, tokenize(state.variable)),
-        *_value_label_spans(shapes, tokens),
-    ]
+    entity_spans = _entity_spans(state, tokenize(state.variable))
+    return any(
+        _grounds_base(text, words, shapes, owned=owned)
+        for text, owned in (
+            (state.variable, entity_spans),
+            *((phrase, []) for phrase in state.dropped_qualifier_phrases),
+        )
+    )
+
+
+def _grounds_base(
+    text: str, words: str, shapes: Sequence[ShapeDraft], *, owned: list[tuple[int, int]]
+) -> bool:
+    """Whether `words` occur in `text` with a word left beyond form wording and function
+    words outside `owned` and the spans of `shapes`' value labels, as `_names_base` reads
+    each phrase."""
+    tokens = tokenize(text.replace("-", " "))
+    owned = [*owned, *_value_label_spans(shapes, tokens)]
     return any(
         not names_only_form(
             " ".join(

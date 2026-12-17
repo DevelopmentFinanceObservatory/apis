@@ -270,10 +270,10 @@ def _resolve(
     monkeypatch.setattr("search.engine.region.materialise_step.materialise", _materialise)
     llm = llm or _MenuLLM()
 
-    def _listed(posted, denominators, *, aliases) -> QuantityOutput:
+    def _listed(posted, denominators, *, variable) -> QuantityOutput:
         """The engine's own read of the posted quantity, keeping the denominators it read."""
         llm.quantity_reads.append(list(denominators))
-        return posted_quantity_answer(posted, denominators, aliases=aliases)
+        return posted_quantity_answer(posted, denominators, variable=variable)
 
     monkeypatch.setattr("search.engine.region.phase_rank_bind.posted_quantity_answer", _listed)
     result = asyncio.run(

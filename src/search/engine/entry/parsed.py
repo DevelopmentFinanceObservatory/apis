@@ -139,6 +139,7 @@ from search.engine.entry.parsed_fields import (
     parsed_exclusions,
     qualifier_phrases,
     read_qualifiers,
+    scope_text,
     sibling_share_operations,
     unit_text,
     with_currency_qualifier,
@@ -148,8 +149,10 @@ from search.engine.entry.parsed_fields import (
     without_unmatched_sources,
 )
 from search.engine.entry.parser_parts import (
+    entity_source_requests,
     parsed_sources_alone,
     parser_name_corrections,
+    parser_source_requests,
     read_parser_parts,
     read_parser_query,
 )
@@ -1266,7 +1269,7 @@ async def _answer(
     exclusions = parsed_exclusions(parts, query=inp.raw_query or "")
     scope_intakes = part_scope_intakes(
         message=_intake_message(inp, exclusions),
-        part_texts=[part.variable_text for part in parts],
+        part_texts=[scope_text(part) for part in parts],
         carried=inp.carried_entries or (),
     )
 
@@ -1329,7 +1332,7 @@ async def _answer(
             exclusions = parsed_exclusions(parts, query=inp.raw_query or "")
             scope_intakes = part_scope_intakes(
                 message=_intake_message(inp, exclusions),
-                part_texts=[part.variable_text for part in parts],
+                part_texts=[scope_text(part) for part in parts],
                 carried=inp.carried_entries or (),
             )
 
@@ -1649,6 +1652,23 @@ def _scope_references(
     return tuple(named.values())
 
 
+def _posted_references(parts: Sequence[ParsedPart]) -> tuple[SourceReference, ...]:
+    """The sources `parts` post resolved against the request's catalogue
+    (`compile_part_sources`, `_scope_references`), mentions that resolve to none left
+    out."""
+    scopes = [
+        compile_part_sources(
+            part,
+            catalogue=current_catalogue(),
+            pointer_prefix=f"/input/parts/{i}",
+            refuse_empty=False,
+        )
+        for i, part in enumerate(parts)
+        if part.sources
+    ]
+    return _scope_references(scopes)
+
+
 async def _catalogue_answer_events(
     inp: ParsedInput,
     parts: Sequence[ParsedPart],
@@ -1744,18 +1764,27 @@ async def _disposition_events(
     (`_catalogue_answer_events`) passes the `sources` its parts named, which replace the
     scan, the usage of its legs (`llm_usage`) and their health (`timed_out`, `degraded`).
 
-    `scope.sources` are the sources `raw_query` names, scanned against a catalogue's
-    topics (its parts' variable texts) as the raw-text door scans a question against its
-    measures (`source_scan.scan_sources`), and beside a topic a contested hit names none;
-    a scan that fails names none and keeps the answer out of the response cache.
+    `scope.sources` are the sources its topics post (`_posted_references`), in whatever
+    language the query writes them, followed by every other source `raw_query` names,
+    scanned against its topics (its parts' variable texts) as the raw-text door scans a
+    question against its measures (`source_scan.scan_sources`). The scan reads the posted
+    sources and each posted entity as the read's requests (`parser_source_requests`,
+    `entity_source_requests`), so an organisation the reading posts as an entity, "OECD",
+    names its source, while a party names none. Beside a topic a contested hit names none, and a scan that fails adds none and keeps the answer out of the
+    response cache.
     `scope.place` is the one country the posted entities, the request's and its parts',
     other than excluded ones, confirm, with no place on a resolver failure or timeout, as
     on the raw-text door."""
-    posted = [*(inp.entities or ()), *(e for part in inp.parts for e in part.entities or ())]
-    places = list(dict.fromkeys(e.text for e in posted if not e.excluded))
+    posted_entities = [
+        *(inp.entities or ()),
+        *(e for part in inp.parts for e in part.entities or ()),
+    ]
+    places = list(dict.fromkeys(e.text for e in posted_entities if not e.excluded))
     measures = [part.variable_text for part in inp.parts]
     timing: dict[str, int] = _read_timing(params)
     named: tuple[SourceReference, ...] = tuple(sources or ())
+    if sources is None:
+        named = _posted_references(inp.parts)
     if sources is None and inp.raw_query:
         scan_t0 = now_ms()
         try:
@@ -1766,6 +1795,10 @@ async def _disposition_events(
                 measures=measures,
                 entity_spans=places,
                 index=get_index(),
+                requests=[
+                    *parser_source_requests(inp.parts),
+                    *entity_source_requests([entity.text for entity in posted_entities]),
+                ],
             )
         except Exception as exc:
             logger.warning("parsed scope.sources: source scan failed", exc_info=True)
@@ -1776,7 +1809,12 @@ async def _disposition_events(
                 for hit in scan.hits
                 if not (measures and hit.contested) and hit_references(hit, dictionary=dictionary)
             ]
-            named = named_references(naming, dictionary=dictionary)
+            kept = {reference.ref for reference in named}
+            named += tuple(
+                reference
+                for reference in named_references(naming, dictionary=dictionary)
+                if reference.ref not in kept
+            )
         timing["source_scan"] = now_ms() - scan_t0
     check_t0 = now_ms()
     try:

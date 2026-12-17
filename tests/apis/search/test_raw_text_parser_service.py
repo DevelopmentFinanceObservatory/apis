@@ -12,15 +12,17 @@ import httpx
 import pytest
 
 from dfo_apis.search.models.doors.request import ParsedInput, RawTextInput, ResolveRequest
-from dfo_apis.search.models.doors.response import ResolveResponse
+from dfo_apis.search.models.doors.response import CatalogueAnswer, ResolveResponse
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.clients.parser_contract import PROMPT_DIGEST, Target, to_parsed
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMinter
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.entry import parsed as parsed_entry
 from search.engine.events import serialize_sse
+from tests.apis.search.scope.test_source_scope import OECD, WORLD_BANK, catalogue  # noqa: F401  # the fixture
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader
 from tests.fixtures import FakeGraph, FakeLLM
@@ -518,6 +520,73 @@ def test_a_reading_past_the_caps_degrades_with_a_warning(monkeypatch, caplog, pa
         response = _resolve()
     assert any(f"read by {_PARSER_READER}" in r.getMessage() for r in caplog.records)
     assert code in {warning.code for warning in response.diagnostics.warnings}
+
+
+_WORLD_BANK_POPULATION = {
+    "kind": "catalogue",
+    "parts": [{"measure": "population", "sources": [{"name": "World Bank"}]}],
+    "entities": [{"text": "Kenya"}],
+}
+
+
+@pytest.mark.parametrize(
+    ("query", "target", "expected"),
+    [
+        (
+            "Which World Bank data do you have on population in Kenya?",
+            _WORLD_BANK_POPULATION,
+            [WORLD_BANK],
+        ),
+        (
+            "¿Qué datos del Banco Mundial tienen sobre población en Kenia?",
+            _WORLD_BANK_POPULATION,
+            [WORLD_BANK],
+        ),
+        (
+            "Which OECD datasets do you hold?",
+            {"kind": "catalogue", "entities": [{"text": "OECD"}]},
+            [OECD],
+        ),
+        (
+            "Which datasets cover IMF lending to Kenya?",
+            {
+                "kind": "catalogue",
+                "parts": [
+                    {
+                        "measure": "lending",
+                        "entities": [
+                            {"text": "IMF", "role": "origin"},
+                            {"text": "Kenya", "role": "destination"},
+                        ],
+                    }
+                ],
+            },
+            [],
+        ),
+    ],
+    ids=["posted-english", "posted-spanish", "scanned", "party"],
+)
+def test_a_catalogue_reading_scopes_to_its_posted_and_scanned_sources(
+    monkeypatch,
+    bind_catalogue,
+    catalogue: CatalogueSnapshot,  # noqa: F811  # the imported fixture
+    query,
+    target,
+    expected,
+) -> None:
+    """A catalogue reading's scope keeps every source its parts post, in whatever language
+    the query writes it, and adds the sources the query names that no part posts: an
+    organisation the reading posts as an entity names its source, and one it posts as a party
+    to a topic's flow, as the IMF lending to Kenya, names none."""
+    bind_catalogue(catalogue)
+    _serve(monkeypatch, _ok(target))
+    request = ResolveRequest(input=RawTextInput(query=query))
+    response = asyncio.run(
+        resolve_async(request, graph=FakeGraph(), llm=_ReadingLLM(target), sdmx=FakeSdmxClient())
+    )
+    assert isinstance(response, CatalogueAnswer)
+    assert response.scope is not None
+    assert [source.ref for source in response.scope.sources] == expected
 
 
 def test_a_reader_route_streams_its_frame_fresh_and_on_a_layer1_hit(monkeypatch) -> None:

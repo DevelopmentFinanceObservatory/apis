@@ -55,7 +55,9 @@ from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import QuantityForm
 from dfo_apis.search.reading.matches.measure_verdict import shape_pairs
 from dfo_apis.search.reading.matches.qualifier_lookup import normalize
+from dfo_apis.search.reading.matches.qualifier_match import declared_measures_named
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS, JOINING_WORDS
+from dfo_data_tools.indexes.code_index.model.types import MeasurePartitionLabel
 from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.unit_words.unit_class import is_per_head_denominator
 
@@ -648,43 +650,86 @@ class QuantityOutput(BaseModel):
     )
 
 
-def _denominator_index(
-    base: str, denominators: Sequence[GraphRef], *, aliases: Mapping[str, str]
-) -> int:
+def _denominator_index(base: str, denominators: Sequence[GraphRef]) -> int:
     """The index in `denominators` of the one `base` names, else `len(denominators)`, the
     "none of these" entry. A name matches a denominator's label whole, case-folded, or as
-    its opening words before a space or parenthesis when one label alone opens so; a code
-    index alias ("gdp" for "gross domestic product") reads as the term it stands for."""
-    names = {normalize(base)}
-    if (term := aliases.get(normalize(base))) is not None:
-        names.add(normalize(term))
+    its opening words before a space or parenthesis when one label alone opens so. Failing
+    both, a base that is wholly a declared measure's name (`_declared_measures`: "GDP",
+    "gross domestic product", the acronym "GNI") matches the one denominator whose label
+    names that measure, so "GDP" names "Nominal gross domestic product"."""
+    name = normalize(base)
     labels = [normalize(ref.label or ref.ref) for ref in denominators]
-    exact = [i for i, label in enumerate(labels) if label in names]
+    exact = [i for i, label in enumerate(labels) if label == name]
     if exact:
         return exact[0]
-    opening = [
-        i
-        for i, label in enumerate(labels)
-        if any(label.startswith((f"{name} ", f"{name}(")) for name in names)
+    opening = [i for i, label in enumerate(labels) if label.startswith((f"{name} ", f"{name}("))]
+    if len(opening) == 1:
+        return opening[0]
+    if measures := _declared_measures(base, whole=True):
+        named = [
+            i
+            for i, ref in enumerate(denominators)
+            if measures & _declared_measures(ref.label or ref.ref)
+        ]
+        if len(named) == 1:
+            return named[0]
+    return len(denominators)
+
+
+def _declared_measures(text: str, *, whole: bool = False) -> frozenset[MeasurePartitionLabel]:
+    """The declared measures `text` names (`declared_measures_named`), each the label or
+    noun of the bound release; under `whole`, only those a name spanning all of `text`
+    names."""
+    stripped = text.strip()
+    return frozenset(
+        entry
+        for named in declared_measures_named(stripped)
+        if not whole or (0, len(stripped)) in named.occurrences
+        for entry in named.alternatives
+    )
+
+
+# The words before a base in a measure's text: "to" ("debt to GDP", "relative to GNI") or a
+# share word and "of" ("% of GDP", "as a share of GNI").
+_BASE_CUE_RE = re.compile(
+    r"(?:\bto|(?:%|\b(?:shares?|percent|percentages?|proportions?|fractions?))\s+of)\s*$",
+    re.IGNORECASE,
+)
+
+
+def measure_text_base(variable: str, denominators: Sequence[GraphRef]) -> QuantityOutput:
+    """The base `variable`, a measure's text posted with no quantity, names: the one
+    declared measure it names straight after "to" or a share word and "of"
+    (`_BASE_CUE_RE`), matched to `denominators` as a posted base is (`_denominator_index`),
+    with no form. "debt to GDP" names GDP and "GDP per capita" names no base. A text naming
+    none, or more than one, reads as a plain amount (`QuantityOutput()`)."""
+    spaced = variable.replace("-", " ")
+    bases = [
+        variable[start:end]
+        for named in declared_measures_named(variable)
+        for start, end in named.occurrences
+        if _BASE_CUE_RE.search(spaced[:start])
     ]
-    return opening[0] if len(opening) == 1 else len(denominators)
+    if len(bases) != 1:
+        return QuantityOutput()
+    (base,) = bases
+    return QuantityOutput(base_words=base, denominator_index=_denominator_index(base, denominators))
 
 
 def posted_quantity_answer(
-    quantity: ParsedQuantity | None,
-    denominators: Sequence[GraphRef],
-    *,
-    aliases: Mapping[str, str],
+    quantity: ParsedQuantity | None, denominators: Sequence[GraphRef], *, variable: str
 ) -> QuantityOutput:
     """The quantity a part posts, read over `denominators`: its form, its base as the
     quoted words, and the denominator the base names (`_denominator_index`). A part that
-    posts none reads as a plain amount or count (`QuantityOutput()`)."""
+    posts none reads as a plain amount or count holding only the base its measure text
+    `variable` names (`measure_text_base`): the parser service leaves `quantity` out
+    exactly when it read the measure so."""
     if quantity is None:
-        return QuantityOutput()
+        return measure_text_base(variable, denominators)
     if quantity.base is None:
         return QuantityOutput(stated_form=quantity.form)
     return QuantityOutput(
         stated_form=quantity.form,
         base_words=quantity.base,
-        denominator_index=_denominator_index(quantity.base, denominators, aliases=aliases),
+        denominator_index=_denominator_index(quantity.base, denominators),
     )

@@ -47,8 +47,7 @@ def test_only_core_routes_a_request_to_its_binder():
 
 
 class _CountingBinder(GeminiBinder):
-    """Counts its binds in a list its shallow copies share, as the parsed door binds through
-    a copy reading the posted quantities (`parsed_fields.with_posted_quantities`)."""
+    """Counts its binds in a list its shallow copies share."""
 
     def __init__(self) -> None:
         self.bound: list[object] = []
