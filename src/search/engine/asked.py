@@ -340,7 +340,7 @@ def part_asked(
         ][:MAX_ASKED_EXCLUSIONS]
     )
     if origin is None:
-        # The exclusions record states its own warnings again, so the reading warnings
+        # The exclusions record states its warnings again, so the reading warnings
         # leave those out (`source_choice.asked_exclusion_warnings`).
         restated = {
             (warning.code, warning.message)

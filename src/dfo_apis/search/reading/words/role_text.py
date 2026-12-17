@@ -558,7 +558,7 @@ def _tied_veto_words(
     """For each place's words in `places`, the word of `words` straight before each
     occurrence its role is tied to: the starts its cue is written with (`cued`), else every
     occurrence no other role is tied to, else every occurrence. A place not `directed` has
-    no role and gets no words."""
+    no role, so its entry is empty."""
     cued_by_any_role = set().union(*cued)
     preceding: list[tuple[str, ...]] = []
     for place, has_role, tied in zip(places, directed, cued, strict=True):

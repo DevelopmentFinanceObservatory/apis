@@ -111,7 +111,7 @@ DENOMINATOR_UNVERIFIED = "denominator_unverified"
 # no direction hint emits none. Promote paths refuse role_incompatible instead.
 DIRECTION_DISCARDED = "direction_discarded"
 # An organisation the query names was read as the source of the data, or as a party to the
-# flow. The wire vocabulary keeps both codes, and search no longer emits either: a reader
+# flow. The wire vocabulary keeps both codes, and search emits neither: a reader
 # posts an organisation as a source or as a place on a side of the flow, and the engine
 # weighs no reading against the other.
 ORGANISATION_READ_AS_SOURCE = "organisation_read_as_source"

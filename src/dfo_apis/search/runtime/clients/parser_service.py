@@ -9,13 +9,13 @@ model itself, and the caller falls back to Gemini on any failure. Every failure 
 `ParserUnavailable`, whose `kind` names it. A ceiling the caller's budget set that cuts the
 call, or one already spent, fails as ``deadline_cut``. A reply from a model other than
 `Settings.parser_service_model` fails as ``model_mismatch``, so a cache keyed on that model id
-never holds another model's reading.
+never contains another model's reading.
 
 A process-local circuit breaker (`BREAKER`, `ParserBreaker`) opens after
 `Settings.parser_breaker_failures` consecutive calls that say the service is unhealthy, and
 for `Settings.parser_breaker_open_s` every call fails as ``breaker_open`` without a request.
 `_HEALTH` says what each failure kind says about the service. A 5xx, a Cloud Run 429 (no
-instance free to take the request), a timeout at the service's own bound, a failed
+instance free to take the request), a timeout at the service's bound, a failed
 connection or token, and a reply that cannot be read count. A refusal of one query resets
 the count. A cut caller budget counts as neither. Then one call probes the service: its success closes the breaker, its failure opens it
 again.
@@ -25,7 +25,7 @@ An ``https`` URL is a deployed Cloud Run service, which admits only callers with
 ``X-Serverless-Authorization``, from the process's one `cloud_run_auth.IdTokenMinter`, which
 caches it until shortly before it expires. Minting counts inside the timeout. A token that
 cannot be had, or a 401 or 403, fails as ``auth``. A plain ``http`` URL, a local service,
-gets no header.
+does not get the header.
 
 The client keeps one connection pool per event loop (`loop_local.LoopLocal`), since a pooled
 connection belongs to the loop that opened it.
@@ -71,7 +71,7 @@ type ParserErrorKind = Literal[
 ]
 
 # What each failure says about the service, as `ParserBreaker.leave` takes it: False says it
-# is unhealthy and counts toward opening the breaker, True says it answered (a 422 or another
+# is unhealthy and counts towards opening the breaker, True says it answered (a 422 or another
 # refusal of one query) and resets the count, None says nothing about it. A ceiling the
 # caller's budget set cuts a call however healthy the service is, and a breaker_open call
 # never reaches `leave`.
@@ -96,7 +96,7 @@ _LIMITS = httpx.Limits(max_connections=32, max_keepalive_connections=32, keepali
 
 
 class ParserUnavailable(Exception):
-    """A parser call that returned no usable reading.
+    """A parser call that did not return a usable reading.
 
     `status` is the HTTP status of the failed response, None when none came back. `kind`
     names the failure for logs: ``timeout`` (at `Settings.parser_service_timeout_s`),
@@ -176,7 +176,7 @@ BREAKER = ParserBreaker()
 class ParserReply:
     """The service's reading of one query (`target`), the model pair that served it
     (`model`), the model of the pair that answered (`route`, ``fast`` or ``full``) and the
-    service's own time in milliseconds (`service_ms`)."""
+    service's time in milliseconds (`service_ms`)."""
 
     target: Target
     model: str
@@ -188,7 +188,7 @@ _clients: LoopLocal[httpx.AsyncClient] = LoopLocal()
 
 
 def _client() -> httpx.AsyncClient:
-    """The running loop's client. It sets no timeout of its own, so `parse`'s
+    """The running loop's client. It does not set a timeout, so `parse`'s
     `asyncio.timeout` is the only bound (httpx's default would cut every read at 5 s)."""
     return _clients.get(lambda: httpx.AsyncClient(limits=_LIMITS, timeout=None))
 
@@ -209,7 +209,7 @@ async def parse(
         year: The current year, which the service's prompt states.
         ceiling_s: Seconds left in the caller's budget. When shorter than
             `Settings.parser_service_timeout_s` it bounds the call, and a call it cuts, or a
-            budget already spent, fails as ``deadline_cut`` without counting toward the
+            budget already spent, fails as ``deadline_cut`` without counting towards the
             breaker.
         client: The client to send through, the running loop's shared one when None.
         minter: The ID token minter for an ``https`` URL, the process's one when None.
@@ -219,8 +219,8 @@ async def parse(
         The service's reading of `query`.
 
     Raises:
-        ParserUnavailable: The breaker is open, or the call failed, timed out or returned
-            no reading from the configured model.
+        ParserUnavailable: The breaker is open, or the call failed, timed out or did not
+            return a reading from the configured model.
         ValueError: `Settings.parser_service_url` is empty.
     """
     config = settings()
@@ -270,7 +270,7 @@ async def _call(
     `timeout_s` cuts fails as `timeout_kind`.
 
     Raises:
-        ParserUnavailable: The call failed, timed out or returned no usable reading.
+        ParserUnavailable: The call failed, timed out or did not return a usable reading.
     """
     try:
         async with asyncio.timeout(timeout_s):

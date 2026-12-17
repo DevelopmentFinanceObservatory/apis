@@ -337,7 +337,7 @@ WARNING_CODES: frozenset[str] = frozenset(
         # The elected shape cannot include the named place's flow direction.
         "direction_discarded",
         # An organisation read as the source of the data or as a party to the flow, which
-        # search no longer emits (models/parts/warning_codes.py).
+        # search does not emit (models/parts/warning_codes.py).
         "organisation_read_as_source",
         "organisation_read_as_party",
         # Failed role-declaration reads leave candidates on the roles already read.

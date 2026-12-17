@@ -1164,7 +1164,7 @@ async def handle(
             region = resolved_by_index[i]
         # Every entry kind echoes onto the part it rebuilds the operations its data can run:
         # a parsed entry those its part reads as, as the parsed door reads them
-        # (`parsed.interpret_parts`), which its fan-out leg already carries, and any other
+        # (`parsed.interpret_parts`), which its fan-out leg already has, and any other
         # entry its posted ones.
         operations = (
             region.operations if isinstance(entry, ResubmitParsedEntry) else entry.operations

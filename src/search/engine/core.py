@@ -290,8 +290,8 @@ def _log_resolve(
     summed across concurrent reads, so a phase's `request_ms` can exceed its wall time. All three are null when the pipeline never started.
 
     `studio_route` is null on every request but a raw_text one routed to Studio
-    (`studio_routing.routes`), which logs its decision, the reading's kind, and whether its
-    own reading or a layer-1 hit served the route (`studio_routing.RouteRecord.log_fields`).
+    (`studio_routing.routes`), which logs its decision, the reading's kind, and whether a
+    fresh reading or a layer-1 hit served the route (`studio_routing.RouteRecord.log_fields`).
     A raw_text request that set `studio_routing` while the router is off logs `decision`
     ``none`` and `served` ``off``.
 
