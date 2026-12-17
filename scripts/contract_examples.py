@@ -9,9 +9,15 @@ its operation, with a body that validates against that status's schema.
     .venv/bin/python scripts/contract_examples.py --write
     .venv/bin/python scripts/contract_examples.py --check
 
+The examples' actions run again on the contract mock (`contract/v2/mock_server.py`) in its
+world R01 (`contract/v2/fixtures/R01.json`), whose `answered` datasets are the ones the
+examples reach: each dataset an answer names, each `base` of an edit and each dataset a `next`
+reads, as route 6 serves it.
+
 The app runs at identity version 2 (`DFO_V2_IDENTITY`), where route 5 serves. `--write`
-replaces each example's `value` with the answered body. `--check` exits 1 when an example
-differs from the answered body, naming it. Both exit 2, naming the routes, when a route an
+replaces each example's `value` with the answered body and R01's `answered` datasets with the
+served ones. `--check` exits 1 when an example or R01's `answered` datasets differ from what
+the app serves, naming them. Both exit 2, naming the routes, when a route an
 example or one of its actions needs is not mounted on this tree, so a tree without route 4
 never passes a check it cannot run.
 
@@ -37,20 +43,18 @@ from referencing import Registry, Resource
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "contract" / "v2" / "openapi.yaml"
+WORLD = ROOT / "contract" / "v2" / "fixtures" / "R01.json"
 OFFLINE_APP = "tests.apis.v2.answer.offline:offline_app"
 
 ANSWER = ("POST", "/v2/search/resolve")
 EDIT = ("POST", "/v2/datasets")
+DATASET_HREF = re.compile(r"^/v2/datasets/(spec_[0-9a-f]{32})(?:[/?]|$)")
 
 EXAMPLES: dict[str, dict[str, Any]] = {
-    "AnswerDefiniteWithAlternatives": {
-        "question": "Aid from Germany to East Africa in 2022, not from OECD CRS."
-    },
-    "AnswerMixed": {
-        "question": "Aid from Germany to Kenya in 2022, and agricultural land in Kenya."
-    },
-    "AnswerDeclined": {"question": "Is aid to Kenya working?"},
-    "AnswerCandidatesForAName": {"question": "GDP of Congo, 2022."},
+    "AnswerDefiniteWithAlternatives": {"question": "population of Kenya"},
+    "AnswerMixed": {"question": "GDP of Kenya and the ten largest donors of aid to Kenya"},
+    "AnswerDeclined": {"question": "Should Germany give more aid to Kenya?"},
+    "AnswerCandidates": {"question": "GDP of Ethiopia"},
 }
 """The route 4 request body that answers each example."""
 
@@ -71,11 +75,16 @@ def contract_route(spec: dict[str, Any], method: str, href: str) -> tuple[str, d
 
 def mounted(app: Any) -> set[tuple[str, str]]:
     """Each method and path template the `/v2` app serves."""
-    return {
-        (method, _template(route.path))
-        for route in app.state.offered_routes
-        for method in getattr(route, "methods", None) or ()
-    }
+
+    def walk(routes: Any, prefix: str) -> Iterator[tuple[str, str]]:
+        for route in routes:
+            # A router included in a router stays one entry holding the router it includes.
+            if included := getattr(route, "original_router", None):
+                yield from walk(included.routes, prefix + route.include_context.prefix)
+            for method in getattr(route, "methods", None) or ():
+                yield method, _template(prefix + route.path)
+
+    return set(walk(app.state.offered_routes, ""))
 
 
 def actions(body: object) -> Iterator[tuple[str, dict[str, Any]]]:
@@ -97,6 +106,46 @@ def actions(body: object) -> Iterator[tuple[str, dict[str, Any]]]:
                 yield from walk(value, f"{pointer}/{i}")
 
     yield from walk(body, "")
+
+
+def reached(body: object) -> set[str]:
+    """The id of every dataset `body` reaches: each `dataset` it names, each edit's `base` and
+    each dataset a request reads."""
+    found: set[str] = set()
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            if isinstance(dataset := node.get("dataset"), dict) and "id" in dataset:
+                found.add(dataset["id"])
+            if isinstance(edit := node.get("edit"), dict):
+                found.add(edit["base"])
+            if isinstance(href := node.get("href"), str) and (read := DATASET_HREF.match(href)):
+                found.add(read.group(1))
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(body)
+    return found
+
+
+def world_entries(client: Any, ids: set[str]) -> dict[str, dict[str, Any]]:
+    """R01's entry for each dataset in `ids`: its definition, and its sentence when it has one,
+    as route 6 serves them, stored."""
+    entries = {}
+    for dataset_id in sorted(ids):
+        response = client.get(f"/v2/datasets/{dataset_id}")
+        if response.status_code != 200:
+            raise SystemExit(f"{dataset_id}: route 6 answered {response.status_code}")
+        body = response.json()
+        entries[dataset_id] = {
+            **({"sentence": body["sentence"]} if "sentence" in body else {}),
+            "definition": body["definition"],
+            "request": {"kind": "stored"},
+        }
+    return entries
 
 
 def missing_routes(spec: dict[str, Any], served: set[tuple[str, str]], requests: list) -> set:
@@ -146,6 +195,9 @@ def answer_and_check(spec: dict[str, Any], client: Any, name: str) -> dict[str, 
 
 
 def _offline_app() -> Any:
+    # `tests` imports from the repository root, which a script run does not put on the path.
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
     module, _, attribute = OFFLINE_APP.partition(":")
     return getattr(importlib.import_module(module), attribute)
 
@@ -157,33 +209,38 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
 
-    # The examples' edits post to route 5, which serves at identity version 2 only.
+    # The examples' edits post to route 5, which serves at identity version 2 only. The
+    # engine's settings need a graph base, which the offline app never reads.
     os.environ["DFO_V2_IDENTITY"] = "true"
+    os.environ.setdefault("SEARCH_GRAPH_BASE", "https://graph.offline.invalid")
+    os.environ.setdefault("DFO_PUBLIC_SITE_URL", "https://site.example")
     from fastapi.testclient import TestClient
-
-    from dfo_apis.v2.mount import RouteGroup, build_v2_app
 
     spec = yaml.safe_load(SOURCE.read_text())
     unknown = set(EXAMPLES) ^ set(spec["components"]["examples"])
     if unknown:
         print(f"examples without a request, or requests without an example: {sorted(unknown)}")
         return 2
-    served = mounted(build_v2_app(set(RouteGroup), release_id=lambda: None))
     needed = [ANSWER] + [
         (action["method"], action["href"])
         for example in spec["components"]["examples"].values()
         for _, action in actions(example["value"])
     ]
-    if missing := missing_routes(spec, served, needed):
-        print(f"not mounted on this tree: {', '.join(sorted(missing))}")
-        return 2
-
-    with _offline_app()() as app, TestClient(app) as client:
-        answered = {name: answer_and_check(spec, client, name) for name in EXAMPLES}
+    with _offline_app()() as app:
+        if missing := missing_routes(spec, mounted(app), needed):
+            print(f"not mounted on this tree: {', '.join(sorted(missing))}")
+            return 2
+        with TestClient(app) as client:
+            answered = {name: answer_and_check(spec, client, name) for name in EXAMPLES}
+            entries = world_entries(client, set().union(*map(reached, answered.values())))
     differs = [
         n for n, body in answered.items() if spec["components"]["examples"][n]["value"] != body
     ]
+    world = json.loads(WORLD.read_text())
+    held = {i: world["datasets"].get(i) for i in world.get("answered", [])}
     if args.check:
+        if held != entries:
+            differs.append(WORLD.name)
         if differs:
             print(f"examples that differ from the served answer: {differs}")
             return 1
@@ -192,7 +249,12 @@ def main(argv: list[str] | None = None) -> int:
     for name in differs:
         text = _replace_value(text, name, answered[name])
     SOURCE.write_text(text)
-    print(f"wrote {len(differs)} of {len(answered)} examples")
+    for dataset_id in held:
+        world["datasets"].pop(dataset_id, None)
+    world["datasets"].update(entries)
+    world["answered"] = sorted(entries)
+    WORLD.write_text(json.dumps(world, indent=1, ensure_ascii=False) + "\n")
+    print(f"wrote {len(differs)} of {len(answered)} examples and {len(entries)} R01 datasets")
     return 0
 
 

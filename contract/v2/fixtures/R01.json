@@ -1826,58 +1826,325 @@
    },
    "rows_estimated": 1000
   },
-  "spec_8e410000000000000000000000000000": {
-   "sentence": "Aid from Germany to East Africa in 2022, in current US dollars, from OECD DAC2a.",
+  "spec_1a4ff5b922b87155baeb863c67ab35a5": {
    "definition": {
+    "family": "@Person|count|measuredValue||",
     "identity_version": 2,
-    "shape": {
-     "measure": "dc/topic/ODA"
-    },
     "roles": {
-     "provider": [
-      "country/DEU"
-     ],
-     "recipient": [
-      "country/KEN",
-      "country/TZA"
+     "place": [
+      "country/KEN"
      ]
     },
+    "shape": {
+     "measure": "count",
+     "population_type": "Person",
+     "slots": {
+      "ageGroupClassification": {
+       "absent": true
+      },
+      "assessmentType": {
+       "absent": true
+      },
+      "bachelorsDegreeMajor": {
+       "absent": true
+      },
+      "candidatesStatus": {
+       "absent": true
+      },
+      "citizenship": {
+       "absent": true
+      },
+      "courseSpecialization": {
+       "absent": true
+      },
+      "economicActivitySource": {
+       "absent": true
+      },
+      "economicSector": {
+       "absent": true
+      },
+      "employmentExperienceStatus": {
+       "absent": true
+      },
+      "employmentStatus": {
+       "absent": true
+      },
+      "enrollmentLevel": {
+       "absent": true
+      },
+      "establishmentOwnership": {
+       "absent": true
+      },
+      "ethnicity": {
+       "absent": true
+      },
+      "governmentIdentifier": {
+       "absent": true
+      },
+      "identityActivity": {
+       "absent": true
+      },
+      "incidentType": {
+       "absent": true
+      },
+      "industry": {
+       "absent": true
+      },
+      "languageSpokenAtHome": {
+       "absent": true
+      },
+      "maritalStatus": {
+       "absent": true
+      },
+      "medicalCondition": {
+       "absent": true
+      },
+      "medicalSpecialization": {
+       "absent": true
+      },
+      "occupation": {
+       "absent": true
+      },
+      "occupationalCategory": {
+       "absent": true
+      },
+      "originBackgroundType": {
+       "absent": true
+      },
+      "registrationStatus": {
+       "absent": true
+      },
+      "residentStatus": {
+       "absent": true
+      },
+      "schoolGradeLevel": {
+       "absent": true
+      },
+      "vaccineDoseReceived": {
+       "absent": true
+      },
+      "vaccineStatus": {
+       "absent": true
+      },
+      "workCategory": {
+       "absent": true
+      },
+      "workerClassification": {
+       "absent": true
+      }
+     },
+     "stat_type": "measuredValue"
+    },
     "window": {
-     "kind": "range",
-     "from": 2022,
-     "to": 2022
-    },
-    "unit": {
-     "currency": "USD",
-     "prices": "current"
-    },
-    "facets": {
-     "provenance": "dc/s/OECD_DAC2a"
+     "kind": "all"
     }
    },
    "request": {
     "kind": "stored"
    }
   },
-  "spec_5c020000000000000000000000000000": {
-   "sentence": "Agricultural land of Tanzania, 2022, from the World Bank.",
+  "spec_2d1bac8d3baa6e0895cb897828979ead": {
    "definition": {
+    "family": "@Person|count|growthRate||",
     "identity_version": 2,
-    "shape": {
-     "measure": "AgriculturalLand"
-    },
     "roles": {
      "place": [
-      "country/TZA"
+      "country/KEN"
      ]
     },
-    "window": {
-     "kind": "range",
-     "from": 2022,
-     "to": 2022
+    "shape": {
+     "measure": "count",
+     "population_type": "Person",
+     "slots": {
+      "residentStatus": {
+       "absent": true
+      }
+     },
+     "stat_type": "growthRate"
     },
-    "facets": {
-     "provenance": "dc/s/WorldBank"
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_6dc70caee61e09a224088d2a4d680a84": {
+   "definition": {
+    "family": "@EconomicActivity|amount|measuredValue|Nominal|<unresolved>",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/ETH"
+     ]
+    },
+    "shape": {
+     "measure": "amount",
+     "measurement_denominator": {
+      "unresolved": true
+     },
+     "measurement_qualifier": "Nominal",
+     "population_type": "EconomicActivity",
+     "slots": {
+      "activitySource": "GrossDomesticProduction"
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_79aa6a101aa98aa979680cd69d69b91d": {
+   "definition": {
+    "family": "@Person|count|measuredValue||area",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "shape": {
+     "measure": "count",
+     "measurement_denominator": {
+      "ref": "area"
+     },
+     "population_type": "Person",
+     "slots": {
+      "placeOfResidenceClassification": {
+       "absent": true
+      }
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_9e86c1b9802d6ef99104d96a9af7941f": {
+   "definition": {
+    "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "shape": {
+     "measure": "amount",
+     "measurement_qualifier": "Nominal",
+     "population_type": "EconomicActivity",
+     "slots": {
+      "activitySource": "GrossDomesticProduction",
+      "schoolGradeLevel": {
+       "absent": true
+      }
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_bc309269ec0011e5227b6cc86b0125be": {
+   "definition": {
+    "family": "@EconomicActivity|amount|growthRate||",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "shape": {
+     "measure": "amount",
+     "population_type": "EconomicActivity",
+     "slots": {
+      "activitySource": "GrossDomesticProduction",
+      "economicSector": {
+       "absent": true
+      },
+      "schoolGradeLevel": {
+       "absent": true
+      }
+     },
+     "stat_type": "growthRate"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_c0cb13e50738ef10fe1ac63eeb8e3538": {
+   "definition": {
+    "family": "@Person|lifeExpectancy|measuredValue||",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "shape": {
+     "measure": "lifeExpectancy",
+     "population_type": "Person",
+     "slots": {
+      "age": {
+       "absent": true
+      },
+      "gender": {
+       "absent": true
+      },
+      "residentStatus": {
+       "absent": true
+      }
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "kind": "all"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_dabfc41406c55dd78b03d1e7666e0d97": {
+   "definition": {
+    "family": "@EconomicActivity|amount|measuredValue|Nominal|",
+    "identity_version": 2,
+    "roles": {
+     "place": [
+      "country/ETH"
+     ]
+    },
+    "shape": {
+     "measure": "amount",
+     "measurement_qualifier": "Nominal",
+     "population_type": "EconomicActivity",
+     "slots": {
+      "activitySource": "GrossDomesticProduction",
+      "schoolGradeLevel": {
+       "absent": true
+      }
+     },
+     "stat_type": "measuredValue"
+    },
+    "window": {
+     "kind": "all"
     }
    },
    "request": {
@@ -7108,5 +7375,15 @@
     "source_revision"
    ]
   }
- }
+ },
+ "answered": [
+  "spec_1a4ff5b922b87155baeb863c67ab35a5",
+  "spec_2d1bac8d3baa6e0895cb897828979ead",
+  "spec_6dc70caee61e09a224088d2a4d680a84",
+  "spec_79aa6a101aa98aa979680cd69d69b91d",
+  "spec_9e86c1b9802d6ef99104d96a9af7941f",
+  "spec_bc309269ec0011e5227b6cc86b0125be",
+  "spec_c0cb13e50738ef10fe1ac63eeb8e3538",
+  "spec_dabfc41406c55dd78b03d1e7666e0d97"
+ ]
 }

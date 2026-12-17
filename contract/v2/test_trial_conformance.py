@@ -1309,7 +1309,7 @@ def test_answer_examples_are_valid_answers():
         "AnswerDefiniteWithAlternatives",
         "AnswerMixed",
         "AnswerDeclined",
-        "AnswerCandidatesForAName",
+        "AnswerCandidates",
     }
     for name, example in examples.items():
         assert schema_errors(example["value"], "Answer") == [], name
