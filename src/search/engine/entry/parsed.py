@@ -122,6 +122,7 @@ from search.engine.entry.parsed_fields import (
     parsed_exclusions,
     qualifier_phrases,
     read_qualifiers,
+    sibling_share_operations,
     unapplied_qualifiers,
     unit_text,
     with_excluded_sources,
@@ -344,8 +345,9 @@ class PartsInterpretation:
     dropped phrases (`parsed_fields.read_qualifiers`), and its `quantities` its posted
     quantity. Its `operations` are its posted ones, then on a parser-read part the forecast
     a future year asks for (`parsed_fields.forecast_reading`), whose years leave its
-    `dates`, then those its qualifiers read as. Its `exclusions` are the stretches of the
-    query it discloses with the requirements judging its answers on them, and its
+    `dates`, then those its qualifiers read as, then the share of another part its quantity
+    asks for (`parsed_fields.sibling_share_operations`). Its `exclusions` are the stretches
+    of the query it discloses with the requirements judging its answers on them, and its
     `organisation_exclusions` those leaving out an organisation by its bare name
     (`parsed_fields.parsed_exclusions`). `query_text` is the request's query with each
     admitted stretch blanked.
@@ -591,8 +593,10 @@ def interpret_parts(
         dropped_phrases=[[*reading.dropped, *unread] for reading in qualifier_readings],
         quantities=[p.quantity for p in parts],
         operations=[
-            (*p.operations, *forecasts, *reading.operations)
-            for p, (_, forecasts, _), reading in zip(parts, times, qualifier_readings, strict=True)
+            (*p.operations, *forecasts, *reading.operations, *shares)
+            for p, (_, forecasts, _), reading, shares in zip(
+                parts, times, qualifier_readings, sibling_share_operations(parts), strict=True
+            )
         ],
         open_axes=open_axes,
         separate=[p.separate for p in parts],
