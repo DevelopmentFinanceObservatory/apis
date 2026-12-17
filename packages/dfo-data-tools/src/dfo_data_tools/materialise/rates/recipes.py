@@ -30,7 +30,6 @@ import logging
 from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Literal
 
 from dfo_frame_grammar import DeflationBasis
 
@@ -41,15 +40,11 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationError, UpstreamResponseError
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.vocabulary.declared_roles import declared_roles, roles_by_axis
+from dfo_data_tools.platform.vocabulary.roles import SpecRole as SpecRole
 from dfo_data_tools.platform.wire.named import cut
 from dfo_data_tools.platform.wire.problem import Cause
 
 logger = logging.getLogger(__name__)
-
-# Mirrors `dfo_apis.search.models.terms.identity._IDENTITY_ENTITY_ROLE_KEYS` (a spec's
-# unit-request role keys), duplicated here rather than imported: materialise
-# stays independent of `search.*` (`tests/data_tools/materialise/test_independence.py`).
-type SpecRole = Literal["observationAbout", "origin", "destination"]
 
 MAX_NAMED_ENTITIES = 10
 """Caps how many entity/currency dcids `RateCoverageGapError.entities`

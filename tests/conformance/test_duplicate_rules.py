@@ -54,12 +54,7 @@ _RULES = (
             "dfo_data_tools.materialise.facets.held_runs:read_runs",
         ),
     ),
-    Rule(
-        "identity role keys",
-        "dfo_apis.search.models.terms.identity:_IDENTITY_ENTITY_ROLE_KEYS",
-        1,
-        ("dfo_data_tools.materialise.rates.recipes:SpecRole",),
-    ),
+    Rule("identity role keys", "dfo_data_tools.platform.vocabulary.roles:SpecRole", 0, ()),
     Rule(
         "representation validators",
         "dfo_data_tools.platform.web.static_response:strong_etag",
