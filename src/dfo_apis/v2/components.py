@@ -28,6 +28,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import Tier, V2Caller
+from dfo_apis.v2.component_export import component_csv, component_png
 from dfo_apis.v2.component_render import (
     ROW_ENVELOPE_BYTES,
     LegacyFrames,
@@ -206,6 +207,7 @@ def _get(
     component_id: str,
     revision: int | None,
     expand: bool,
+    format_: Literal["json", "csv", "png"],
     window: Window,
     runtime: DatasetsRuntime,
     legacy_frames: Callable[[], LegacyFrames | None],
@@ -217,14 +219,31 @@ def _get(
             if target is None:
                 raise _missing()
             _visible(target, caller)
-            query = f"?{request.url.query}" if request.url.query else ""
-            return RedirectResponse(component_href(target.id) + query, status_code=308)
+            url = request.url
+            if revision is not None:
+                if revision != target.editing_state.get("legacy_revision"):
+                    raise ProblemError(
+                        "version_expired",
+                        detail="This legacy revision has no equivalent component read.",
+                        next_requests=[
+                            {
+                                "method": "GET",
+                                "href": f"/api/presentation/components/{component_id}/revisions/{revision}/data",
+                            }
+                        ],
+                    )
+                url = url.include_query_params(revision=target.revision)
+            return RedirectResponse(
+                component_href(target.id) + (f"?{url.query}" if url.query else ""), status_code=308
+            )
         if not _COMPONENT_ID.fullmatch(component_id):
             raise _missing()
         selected = component_revision(tx, component_id, revision=revision)
         if selected is None:
             raise _missing()
         _visible(selected, caller)
+        if format_ == "png" and not selected.public:
+            raise _missing()
         read = _read(tx, selected)
         body = _revision_body(read, private=not selected.public)
         tags = [selected.id]
@@ -238,8 +257,22 @@ def _get(
                     expanded.append((item, None))
                 else:
                     expanded.append((item, _read(tx, member)))
-    if tag := attach_drawing(body, selected, runtime=runtime, legacy_frames=legacy_frames):
+    saved = None
+    if not selected.current and format_ != "json":
+        saved = ReadPageItem(
+            item_id=selected.id,
+            item_revision=selected.revision,
+            frame_spec_id=None,
+            frame_content_version=selected.drawn_version,
+        )
+    if tag := attach_drawing(
+        body, selected, runtime=runtime, legacy_frames=legacy_frames, saved=saved
+    ):
         tags.append(tag)
+    if format_ != "csv" and selected.public:
+        body.setdefault("links", {})["image"] = f"{component_href(selected.id)}?format=png"
+    if "payload" in body and selected.current:
+        body.setdefault("links", {})["rows"] = f"{component_href(selected.id)}?format=csv"
     if expand and selected.kind == "page":
         items: list[dict[str, Any] | str] = []
         for item, member_read in expanded:
@@ -278,10 +311,24 @@ def _get(
         if selected.current or expand
         else CacheClass.STORED
     )
-    raw_body = encoded(body)
+    match format_:
+        case "csv":
+            if "payload" not in body:
+                if not selected.current and selected.drawn_version is not None:
+                    raise ProblemError(
+                        "version_expired", detail="The exact rows of this revision are unavailable."
+                    )
+                raise ProblemError("not_found", detail="This component shows no rows.")
+            raw_body, media_type = component_csv(body["payload"]["rows"]), "text/csv"
+        case "png":
+            raw_body, media_type = component_png(body), "image/png"
+        case _:
+            raw_body, media_type = encoded(body), "application/json"
     if len(raw_body) > ROW_ENVELOPE_BYTES:
         raise limited("The component response must fit in 2 MiB. Read its items separately.")
-    result = cached_response(request, raw_body, cache, tags=tags, validator_on_no_store=True)
+    result = cached_response(
+        request, raw_body, cache, media_type=media_type, tags=tags, validator_on_no_store=True
+    )
     result.headers.update(_origin_headers(cache, window))
     return result
 
@@ -335,9 +382,12 @@ def components_router(
         component_id: str,
         revision: Annotated[int | None, Query(ge=1, le=2_147_483_647)] = None,
         expand: Literal["items"] | None = None,
+        format: Literal["json", "csv", "png"] = "json",
     ) -> Response:
         runtime = datasets()
         admitted = await runtime.admission.admit(request, READ_HEAVY_CLASS)
+        if expand and format != "json":
+            raise ProblemError("request_invalid", detail="expand=items requires format=json.")
         return await _run_read(
             _get,
             store=presentation(),
@@ -346,6 +396,7 @@ def components_router(
             component_id=component_id,
             revision=revision,
             expand=expand == "items",
+            format_=format,
             window=admitted.window,
             runtime=runtime,
             legacy_frames=legacy_frames,

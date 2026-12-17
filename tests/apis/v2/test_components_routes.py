@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import csv
+import io
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.v2.callers import address_caller, v2_caller
@@ -189,3 +192,48 @@ def test_the_old_component_id_redirects_to_the_visible_canonical_id():
     response = client.get(f"/v2/components/{OLD}", follow_redirects=False)
     assert response.status_code == 308
     assert response.headers["location"] == f"/v2/components/{NOTE}"
+
+
+def test_csv_uses_the_selected_revision_rows_and_its_own_validator(monkeypatch):
+    store = Store()
+    store.heads[NOTE]["kind"] = "table"
+    selected = {
+        1: [{"period": "2020", "value": 12, "label": "Kenya, all"}],
+        2: [{"period": "2024", "value": 27, "label": "Uganda"}],
+    }
+
+    def draw(body, component, *, runtime, legacy_frames, saved=None):
+        if component.id == NOTE and (component.current or saved is not None):
+            body["payload"] = {"rows": selected[component.revision]}
+            if saved is not None:
+                assert saved.item_revision == 1
+            return "cv_" + str(component.revision) * 32
+        return None
+
+    monkeypatch.setattr("dfo_apis.v2.components.attach_drawing", draw)
+    client = _client(store)
+    path = f"/v2/components/{NOTE}"
+    current = client.get(path)
+    assert current.json()["payload"]["rows"] == selected[2]
+    assert client.get(path + "?revision=1").json().get("payload") is None
+    response = client.get(path + "?revision=1&format=csv")
+    assert response.status_code == 200 and response.headers["content-type"].startswith("text/csv")
+    assert list(csv.DictReader(io.StringIO(response.text))) == [
+        {key: str(value) for key, value in selected[1][0].items()}
+    ]
+    assert response.headers["etag"] != current.headers["etag"]
+    assert response.headers["cache-tag"] == NOTE + ",cv_" + "1" * 32
+    assert (
+        client.get(
+            path + "?revision=1&format=csv", headers={"If-None-Match": response.headers["etag"]}
+        ).status_code
+        == 304
+    )
+
+
+def test_a_published_component_has_a_real_png_preview():
+    client = _client(Store())
+    response = client.get(f"/v2/components/{NOTE}?format=png")
+    with Image.open(io.BytesIO(response.content)) as raster:
+        assert raster.format == "PNG" and raster.size == (800, 420)
+    assert response.headers["cache-tag"] == NOTE

@@ -3055,7 +3055,7 @@
      {
       "name": "revision",
       "in": "query",
-      "description": "A revision is the editing state. For an older revision the body is that revision's editing state and its revisions entry, with no payload and no drawn_on, so an older revision never shows today's rows. Only the current revision has them. The recorded version is read through the version routes, which answer 410 version_expired with the rebuild when it has gone.",
+      "description": "A revision is the editing state. For an older revision the body is that revision's editing state and its revisions entry, with no payload and no drawn_on, so an older revision never shows today's rows. Only the current revision has them. CSV for an older revision draws on its recorded frame and selection. If the exact rows cannot be recovered, the response is 410 version_expired.",
       "schema": {
        "type": "integer",
        "minimum": 1
@@ -3074,7 +3074,7 @@
      {
       "name": "format",
       "in": "query",
-      "description": "json by default. png is the image of a published component. csv is payload.rows as CSV for every kind that shows rows, rendered on request from at most the rows I-66 allows, under the cache class of the component read.",
+      "description": "json by default. png is the image of a published component. csv returns exactly the rows drawn for that revision in display order. expand=items requires json.",
       "schema": {
        "type": "string",
        "enum": [
