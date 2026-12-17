@@ -353,8 +353,9 @@ def test_only_a_clients_dateless_part_warns_its_window_defaulted(parser_query, w
 )
 def test_constant_prices_alone_are_a_readers_price_basis(parser_query, measure, unit) -> None:
     """A reader's unit stating constant prices alone reads as the price basis "real" names,
-    with no unit to complete to the tables' base year. A client's post keeps its unit
-    request, which completes to that year."""
+    with no unit to complete to the tables' base year, and its restatement states that
+    reading, so a client's repost asks for the published constant series. A client's post
+    keeps its unit request, which completes to that year."""
     posted = ParsedPart(
         variable_text="real GDP" if parser_query == "real GDP" else "GDP",
         unit=ParsedUnit(prices="constant"),
@@ -363,3 +364,6 @@ def test_constant_prices_alone_are_a_readers_price_basis(parser_query, measure, 
         [posted], pointer_prefixes=["/input/parts/0"], parser_query=parser_query
     )
     assert (reading.variable_texts, reading.unit_texts) == ([measure], [unit])
+    (restatement,) = reading.restatements
+    assert restatement is not None
+    assert (restatement.variable_text, restatement.unit is None) == (measure, unit is None)

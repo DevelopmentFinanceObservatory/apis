@@ -567,8 +567,11 @@ def interpret_parts(
     """
     if parser_query is not None:
         # A reader's currency the query writes as a measure's qualifier is that qualifier,
-        # in the answer and in its restatement.
-        posted = [with_currency_qualifier(part, unclaimed=unclaimed) for part in posted]
+        # and its constant prices alone the price basis "real" names, in the answer and in
+        # its restatement.
+        posted = [
+            with_price_basis(with_currency_qualifier(part, unclaimed=unclaimed)) for part in posted
+        ]
     if exclusions is None:
         exclusions = parsed_exclusions(posted, query=query)
     parts: list[ParsedPart] = []
@@ -586,7 +589,6 @@ def interpret_parts(
     if read_by_parser:
         for i, part in enumerate(parts):
             parts[i], unmatched_sources[i] = without_unmatched_sources(part)
-            parts[i] = with_price_basis(parts[i])
     index, measure_index = get_index(), get_measure_index()
     qualifier_readings = [
         read_qualifiers(p, query=query, index=index, measure_index=measure_index) for p in parts
