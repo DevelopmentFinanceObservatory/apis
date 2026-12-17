@@ -11,9 +11,9 @@ from pathlib import Path
 
 import pytest
 
-import dfo_apis.search.service.surface.app as app_module
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service
 import dfo_data_tools.release.serving.service as release_service
+from dfo_apis.search.service.surface import request_helpers
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueUriMissingError
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -58,13 +58,13 @@ def test_the_release_loads_beside_the_catalogue_under_the_callers_context(
         barrier.wait()
         return release
 
-    monkeypatch.setattr(app_module, "get_catalogue_service", load_catalogue)
-    monkeypatch.setattr(app_module, "get_release_service", load_release)
+    monkeypatch.setattr(request_helpers, "get_catalogue_service", load_catalogue)
+    monkeypatch.setattr(request_helpers, "get_release_service", load_release)
     context = contextvars.copy_context()
     context.run(_BOUND.set, "bound")
 
-    with caplog.at_level(logging.INFO, logger=app_module.__name__):
-        loaded = context.run(app_module._load_catalogue_and_release)
+    with caplog.at_level(logging.INFO, logger=request_helpers.__name__):
+        loaded = context.run(request_helpers._load_catalogue_and_release)
 
     assert loaded == (catalogue, release)
     assert seen == ["bound"]
@@ -109,15 +109,15 @@ def test_an_unset_catalogue_uri_raises_before_the_release_loads(
         return service
 
     monkeypatch.delenv(catalogue_service.ARTIFACT_URI_ENV_VAR, raising=False)
-    monkeypatch.setattr(app_module, "get_release_service", load_release)
-    monkeypatch.setattr(app_module, "release_release_service", released.append)
+    monkeypatch.setattr(request_helpers, "get_release_service", load_release)
+    monkeypatch.setattr(request_helpers, "release_release_service", released.append)
 
     with (
         catalogue_service.singleton.isolated(),
-        caplog.at_level(logging.INFO, logger=app_module.__name__),
+        caplog.at_level(logging.INFO, logger=request_helpers.__name__),
     ):
         with pytest.raises(CatalogueUriMissingError):
-            app_module._load_catalogue_and_release()
+            request_helpers._load_catalogue_and_release()
         raised.set()
         _join_release_load()
 
@@ -148,12 +148,12 @@ def test_an_interrupted_catalogue_load_gives_back_the_release_service(
     def interrupted() -> object:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(app_module, "get_catalogue_service", interrupted)
-    monkeypatch.setattr(app_module, "get_release_service", lambda: service)
-    monkeypatch.setattr(app_module, "release_release_service", released.append)
+    monkeypatch.setattr(request_helpers, "get_catalogue_service", interrupted)
+    monkeypatch.setattr(request_helpers, "get_release_service", lambda: service)
+    monkeypatch.setattr(request_helpers, "release_release_service", released.append)
 
     with pytest.raises(KeyboardInterrupt):
-        app_module._load_catalogue_and_release()
+        request_helpers._load_catalogue_and_release()
     _join_release_load()
 
     assert released == [service]
@@ -176,11 +176,11 @@ def test_an_abandoned_release_load_frees_the_release_service(
 
     monkeypatch.setenv("GRAPH_RELEASE_URI", root)
     monkeypatch.delenv(catalogue_service.ARTIFACT_URI_ENV_VAR, raising=False)
-    monkeypatch.setattr(app_module, "get_release_service", load_release)
+    monkeypatch.setattr(request_helpers, "get_release_service", load_release)
     try:
         with catalogue_service.singleton.isolated(), release_service.singleton.isolated():
             with pytest.raises(CatalogueUriMissingError):
-                app_module._load_catalogue_and_release()
+                request_helpers._load_catalogue_and_release()
             _join_release_load()
         gc.collect()
         assert len(loaded) == 1
@@ -204,10 +204,10 @@ def test_a_failed_release_load_gives_back_the_catalogue_lease(
         raise FileNotFoundError("no release")
 
     monkeypatch.setattr(catalogue_service.singleton, "_build", build)
-    monkeypatch.setattr(app_module, "get_release_service", load_release)
+    monkeypatch.setattr(request_helpers, "get_release_service", load_release)
     with catalogue_service.singleton.isolated():
         for _ in range(2):
             with pytest.raises(FileNotFoundError):
-                app_module._load_catalogue_and_release()
+                request_helpers._load_catalogue_and_release()
 
     assert len(built) == 2

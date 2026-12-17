@@ -61,7 +61,7 @@ from dfo_apis.search.retrieval.units.unit_refs import unit_prices
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.runtime.observation_settings import observation_settings
-from dfo_apis.search.service.surface.app import _note_breadth_fallback
+from dfo_apis.search.service.surface.request_helpers import _note_breadth_fallback
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
 from dfo_data_tools.indexes.series_coverage.schema import (

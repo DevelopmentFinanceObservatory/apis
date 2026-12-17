@@ -11,8 +11,9 @@ from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.response_cache import ResponseCache
-from dfo_apis.search.service.surface.app import create_app, search_documents
+from dfo_apis.search.service.surface.app import create_app
 from dfo_apis.search.service.surface.deps import SEARCH_DEPS_SLOT, search_deps
+from dfo_apis.search.service.surface.request_helpers import search_documents
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver

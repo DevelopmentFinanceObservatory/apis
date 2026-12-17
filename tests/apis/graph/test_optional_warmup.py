@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 import dfo_apis.app as api
 from dfo_apis.graph import app as surface
 from dfo_apis.graph.doors import release_documents as documents
+from dfo_apis.search.service.surface import request_helpers
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import CataloguePublishDeferred
 from dfo_data_tools.platform.generation.provider import GraphGeneration
@@ -100,6 +101,7 @@ def test_slow_baseline_and_skills_use_the_same_deadline_as_graph(monkeypatch, sk
     clock.monotonic = lambda: clock.elapsed
     monkeypatch.setattr(api, "time", clock)
     monkeypatch.setattr(search, "time", clock)
+    monkeypatch.setattr(request_helpers, "time", clock)
     monkeypatch.setattr(surface, "time", clock)
     app = api.create_app()
     clock.elapsed = 135.0

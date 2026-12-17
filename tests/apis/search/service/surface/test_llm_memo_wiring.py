@@ -153,6 +153,7 @@ def wired(monkeypatch):
     import dfo_apis.search.runtime.clients.llm as llm_module
     import dfo_apis.search.runtime.clients.llm_clients as llm_clients_module
     import dfo_apis.search.service.surface.app as app_module
+    import dfo_apis.search.service.surface.request_helpers as request_helpers_module
 
     capture = _LogCapture()
     # The loggers of the modules whose records the tests assert on: the app ("LLM memo built"),
@@ -161,7 +162,7 @@ def wired(monkeypatch):
     # INFO for capture.
     search_loggers = [
         logging.getLogger(module.__name__)
-        for module in (app_module, extracted_module, llm_clients_module)
+        for module in (request_helpers_module, extracted_module, llm_clients_module)
     ]
     previous_levels = [search_logger.level for search_logger in search_loggers]
     for search_logger in search_loggers:

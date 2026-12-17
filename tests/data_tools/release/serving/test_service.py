@@ -39,7 +39,8 @@ from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.versions.manifests.manifest import code_index_stamp_entry
 from dfo_apis.graph.app import graph_surface
 from dfo_apis.presentation.app import presentation_surface
-from dfo_apis.search.service.surface.app import search_documents, search_surface
+from dfo_apis.search.service.surface.app import search_surface
+from dfo_apis.search.service.surface.request_helpers import search_documents
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release, current_release
 from dfo_data_tools.indexes.code_index.model.composites import (

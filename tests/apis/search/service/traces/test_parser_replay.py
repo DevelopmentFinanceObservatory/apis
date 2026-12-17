@@ -57,6 +57,7 @@ from dfo_apis.search.service.core import (
     resolve_line,
 )
 from dfo_apis.search.service.entry import extraction_prep, raw_text
+from dfo_apis.search.service.surface import request_helpers
 from dfo_apis.search.service.surface.app import _event_source, _served_code, resolve
 from dfo_apis.search.service.traces.parser_replay import (
     ARM_MODELS,
@@ -319,7 +320,7 @@ def test_a_replay_passes_its_arms_extraction_client_and_no_cache(
 
 def test_an_api_key_request_with_skip_cache_passes_no_cache(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(
-        app_module,
+        request_helpers,
         "current_delivery_identity",
         lambda: dataclasses.replace(
             UNRESOLVED_IDENTITY, caller="user:" + "a" * 32, caller_source="vouched"

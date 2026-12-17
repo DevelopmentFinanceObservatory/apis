@@ -80,7 +80,8 @@ from dfo_apis.search.runtime.errors import (
     GraphInfraError,
 )
 from dfo_apis.search.service.core import resolve_async, resolve_events
-from dfo_apis.search.service.surface.app import _ENVELOPE, classify_search_exception
+from dfo_apis.search.service.surface.app import classify_search_exception
+from dfo_apis.search.service.surface.request_helpers import _ENVELOPE
 from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.types import NotFound
@@ -708,7 +709,7 @@ def test_sse_terminal_error_survives_a_classify_that_itself_raises(monkeypatch, 
 
     app = _fake_app()
     client = TestClient(app, raise_server_exceptions=False)
-    with caplog.at_level(logging.ERROR, logger="dfo_apis.search.service.surface.app"):
+    with caplog.at_level(logging.ERROR, logger="dfo_apis.search.service.surface.request_helpers"):
         resp = client.post(
             "/api/search/resolve",
             json={"input": {"kind": "raw_text", "query": "test"}},
@@ -747,7 +748,7 @@ def test_sse_terminal_error_survives_a_classify_returning_an_unregistered_code(m
 
     app = _fake_app()
     client = TestClient(app, raise_server_exceptions=False)
-    with caplog.at_level(logging.ERROR, logger="dfo_apis.search.service.surface.app"):
+    with caplog.at_level(logging.ERROR, logger="dfo_apis.search.service.surface.request_helpers"):
         resp = client.post(
             "/api/search/resolve",
             json={"input": {"kind": "raw_text", "query": "test"}},

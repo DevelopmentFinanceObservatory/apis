@@ -58,7 +58,7 @@ from dfo_apis.search.retrieval.units.rate_years import (
     served_keys,
 )
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
-from dfo_apis.search.service.surface.app import _note_breadth_fallback
+from dfo_apis.search.service.surface.request_helpers import _note_breadth_fallback
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CardFacts, DatasetRef

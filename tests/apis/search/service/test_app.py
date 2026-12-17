@@ -1200,7 +1200,7 @@ def test_sse_pipeline_failure_logs_its_traceback_once(monkeypatch):
     # Handlers on the emitting loggers, since the `search` logger may stop propagation.
     handler = BufferingHandler(capacity=1000)
     loggers = [
-        logging.getLogger("dfo_apis.search.service.surface.app"),
+        logging.getLogger("dfo_apis.search.service.surface.request_helpers"),
         logging.getLogger("dfo_data_tools.platform.web.app"),
     ]
     for each in loggers:

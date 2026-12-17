@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.search.service import fanout
-from dfo_apis.search.service.surface.app import DEGRADED_LEG_HEADER
+from dfo_apis.search.service.surface.request_helpers import DEGRADED_LEG_HEADER
 from tests.apis.search.support._harness import EMPTY_SDMX, PINNED_DATE, parse_sse
 from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver

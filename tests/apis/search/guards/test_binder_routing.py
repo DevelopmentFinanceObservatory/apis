@@ -14,7 +14,7 @@ from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedInput, ParsedPart
 from dfo_apis.search.runtime import config
 from dfo_apis.search.service import core
-from dfo_apis.search.service.surface import app
+from dfo_apis.search.service.surface import app, request_helpers
 from tests.apis.search.support._harness import make_request, offline_resolve
 
 pytestmark = pytest.mark.usefixtures(
@@ -112,4 +112,4 @@ def test_the_key_check_passes_a_binder_that_has_what_it_needs(monkeypatch, binde
     update = {"binder": binder, "jev_api_key": SecretStr(key)}
     monkeypatch.setattr(config, "SETTINGS", config.settings().model_copy(update=update))
 
-    app._require_jev_key()
+    request_helpers._require_jev_key()
