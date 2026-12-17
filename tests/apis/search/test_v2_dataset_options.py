@@ -72,6 +72,7 @@ from tests.apis.search.test_served_slot_options import (
 )
 from tests.apis.v2.answer.test_route import _SKILLS, Ledger
 from tests.apis.v2.options_support import FailingLLM, StoredDatasets, stored_definition
+from tests.apis.v2.support import fake_graph_checks
 from tests.data_tools.materialise._rate_table_support import CONVERTIBLE_STAT_VAR_ARCS
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
@@ -222,6 +223,7 @@ class Rig:
             groups,
             datasets=self.datasets.runtime(graph=graph or self.graph),
             search_deps=self.cell,
+            edit_checks=fake_graph_checks(graph or self.graph),
             search_answers=services,  # type: ignore[arg-type]
         )
         return TestClient(app, raise_server_exceptions=True)
@@ -634,6 +636,7 @@ def test_a_repeat_naming_the_etag_answers_304(rig: Rig):
             params={"role": _PURPOSE},
             headers={"If-None-Match": etag},
         )
+    assert first.json()["partial"] is False
     assert first.headers["Cache-Control"] == _SHORT
     assert (again.status_code, again.content, again.headers["ETag"]) == (304, b"", etag)
 
@@ -655,10 +658,10 @@ def test_a_page_checks_its_edits_against_the_graph_route_5_checks_against(rig: R
     assert all({"edit", "add"} <= item.keys() for item in donors)
 
 
-def test_a_page_whose_edit_check_the_graph_did_not_answer_answers_no_store(rig, monkeypatch):
-    """A page listed after the graph failed an edit check's `typeOf` read lists its items
-    without the edits route 5 would store, so it is not cached."""
-    listed = options_module.role_items
+def test_a_page_whose_edit_check_the_graph_did_not_answer_is_partial(rig, monkeypatch):
+    """A page decorated after the graph failed an edit check's `typeOf` read is partial and
+    is not cached."""
+    listed = options_module.role_listing
     arcs = rig.graph.node_arcs_many
 
     def down(dcids, *, properties, deadline=None):
@@ -667,19 +670,90 @@ def test_a_page_whose_edit_check_the_graph_did_not_answer_answers_no_store(rig, 
         return arcs(dcids, properties=properties, deadline=deadline)
 
     def unanswered(*args, **kwargs):
-        checks = edit_checks.current()
-        assert checks is not None
-        with pytest.raises(GraphReadError):
-            checks.types([_NOWHERE])
-        return listed(*args, **kwargs)
+        listing = listed(*args, **kwargs)
+
+        def decorate(shown):
+            checks = edit_checks.current()
+            assert checks is not None
+            with pytest.raises(GraphReadError):
+                checks.types([_NOWHERE])
+            return listing.decorate(shown)
+
+        return dataclasses.replace(listing, decorate=decorate)
 
     monkeypatch.setattr(rig.graph, "node_arcs_many", down)
-    monkeypatch.setattr(options_module, "role_items", unanswered)
+    monkeypatch.setattr(options_module, "role_listing", unanswered)
     with rig.v2() as v2:
         response = _options(v2, GERMANY_TO_GUATEMALA, _PURPOSE)
-    _page(response)
+    assert _page(response)
+    assert response.json()["partial"] is True
     assert response.headers["Cache-Control"] == "no-store"
     assert "ETag" not in response.headers
+
+
+def test_an_entity_page_whose_type_read_the_graph_did_not_answer_is_partial(rig, monkeypatch):
+    """An entity page whose one `typeOf` read the graph does not answer answers 200 as a
+    partial page, and an entity whose edit check needs that read, one no code index party or
+    membership group names, is listed with no edit, `add` or `remove`."""
+    listed = options_module.role_options
+    arcs = rig.graph.node_arcs_many
+
+    async def nowhere(request, deps, **kwargs):
+        computed = await listed(request, deps, **kwargs)
+        first = computed.options.items[0]
+        value = first.value.model_copy(
+            update={"ref": first.value.ref.model_copy(update={"ref": _NOWHERE})}
+        )
+        items = [*computed.options.items, first.model_copy(update={"value": value})]
+        return dataclasses.replace(
+            computed, options=computed.options.model_copy(update={"items": items})
+        )
+
+    def down(dcids, *, properties, deadline=None):
+        if list(properties) == ["typeOf"]:
+            raise GraphReadError("down")
+        return arcs(dcids, properties=properties, deadline=deadline)
+
+    monkeypatch.setattr(options_module, "role_options", nowhere)
+    monkeypatch.setattr(rig.graph, "node_arcs_many", down)
+    with rig.v2() as v2:
+        response = _options(v2, ANY_DONOR_TO_GUATEMALA, "provider")
+    (unknown,) = [item for item in _page(response) if item["id"] == _NOWHERE]
+    assert not {"edit", "add", "remove"} & unknown.keys()
+    assert response.json()["partial"] is True
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_a_page_checks_the_edits_of_its_own_items_only(rig, monkeypatch):
+    """Route 7 lists a role whole and checks only the page's items: walking the provider
+    role one item a page primes each page's `typeOf` read with that page's item alone, and
+    the pages hold the whole list's items in its order."""
+    primed: list[list[str]] = []
+    prime = edit_checks.EditChecks.prime
+
+    def counted(self, dcids, *, aliases):
+        primed.append(list(dcids))
+        return prime(self, primed[-1], aliases=aliases)
+
+    monkeypatch.setattr(edit_checks.EditChecks, "prime", counted)
+    with rig.v2() as v2:
+        whole = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "provider"))
+        primed.clear()
+        seen: list[dict] = []
+        response = _options(v2, ANY_DONOR_TO_GUATEMALA, "provider", page_size=1)
+        while True:
+            seen += _page(response)
+            if (token := response.json().get("next_page_token")) is None:
+                break
+            response = _options(
+                v2, ANY_DONOR_TO_GUATEMALA, "provider", page_size=1, page_token=token
+            )
+    ids = {item["id"] for item in whole}
+    assert len(whole) > 1
+    assert seen == whole
+    assert [[dcid for dcid in batch if dcid in ids] for batch in primed] == [
+        [item["id"]] for item in whole
+    ]
 
 
 def test_a_part_built_from_a_cut_read_answers_no_store_and_is_not_kept(rig, monkeypatch):
@@ -701,6 +775,7 @@ def test_a_part_built_from_a_cut_read_answers_no_store_and_is_not_kept(rig, monk
         responses = [_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE) for _ in range(2)]
     for response in responses:
         _page(response)
+        assert response.json()["partial"] is True
         assert response.headers["Cache-Control"] == "no-store"
         assert "ETag" not in response.headers
     assert rig.describes == [True, True]

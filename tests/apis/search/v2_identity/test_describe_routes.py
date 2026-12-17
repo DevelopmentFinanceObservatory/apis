@@ -50,6 +50,7 @@ from tests.apis.search.test_v2_dataset_options import (
     rig,  # noqa: F401  (fixture)
 )
 from tests.apis.v2.answer.test_route import Definitions, Ledger, _services, call
+from tests.apis.v2.support import fake_graph_checks
 
 _CRS_PROPERTIES = [
     _MODALITY,
@@ -106,6 +107,7 @@ def _base_answer(rig: Rig, stored: StoredDefinition) -> tuple[dict[str, Any], De
         [RouteGroup.SEARCH],
         datasets=rig.datasets.runtime(graph=rig.graph),
         search_deps=rig.cell,
+        edit_checks=fake_graph_checks(rig.graph),
         search_answers=_services(definitions, Ledger()),
     )
     reply = asyncio.run(call(app, {"base": stored.spec_id}))

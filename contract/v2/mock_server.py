@@ -41,6 +41,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import Response
 from referencing import Registry, Resource
 
+from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.v2 import IdentityRules, Taxonomy, prepare_definition
 
 HERE = Path(__file__).resolve().parent
@@ -49,6 +50,17 @@ TAXONOMY = Taxonomy.model_validate_json(
     (HERE.parent / "identity-v2/taxonomy.fixture.json").read_bytes()
 )
 RULES = IdentityRules(baseline=TAXONOMY, working=TAXONOMY, aliases={})
+FIXTURE_FAMILIES = frozenset(family.id for family in TAXONOMY.families)
+
+
+def rules_for(definition: dict) -> IdentityRules:
+    """The fixture taxonomy's rules, or the service's packaged rules
+    (`runtime.runtime_rules`) for a definition naming a family the fixture does not hold: one
+    the offline app served (`scripts/contract_examples.py`)."""
+    family = definition.get("family")
+    return RULES if family is None or family in FIXTURE_FAMILIES else runtime.runtime_rules()
+
+
 RUNS = HERE / "runs"
 SPEC = yaml.safe_load((HERE / "openapi.yaml").read_text())
 SCHEMAS = SPEC["components"]["schemas"]
@@ -678,22 +690,24 @@ def post_answers(ctx: Ctx) -> Response:
         if limited := rate_limit(ctx):
             return limited
         ds = ctx.world.dataset(data["base"])
+        # A dataset route 6 serves without a sentence is described by its id, as route 4 does.
+        sentence = ds.get("sentence", data["base"])
         return answer_response(
             ctx,
             {
                 "release": RELEASE,
-                "question": ds["sentence"],
+                "question": sentence,
                 "status": "definite",
                 "parts": [
                     {
                         "index": 0,
                         "status": "definite",
-                        "question": ds["sentence"],
+                        "question": sentence,
                         "dataset": {
                             "id": data["base"],
                             "href": f"/v2/datasets/{data['base']}",
                         },
-                        "sentence": ds["sentence"],
+                        "sentence": sentence,
                     }
                 ],
                 "guides": ["dfo"],
@@ -758,9 +772,10 @@ def dataset_body(ctx: Ctx, sid: str) -> dict:
     body: dict = {
         "id": sid,
         "kind": "derived" if "derive" in ds else "base",
-        "sentence": ds["sentence"],
         "definition": stored_definition(ds),
     }
+    if "sentence" in ds:
+        body["sentence"] = ds["sentence"]
     newest = newest_of(ctx.world, sid)
     entry = ctx.world.version(newest) if newest else None
     body["latest_version"] = version_ref(ctx.world, newest, entry) if entry else None
@@ -887,7 +902,9 @@ def post_datasets(ctx: Ctx) -> Response:
             if data.get("id", sid) == sid and canonical(ds["definition"]) == canonical(definition):
                 return store(ctx, sid)
         try:
-            sid, raw = prepare_definition(definition, rules=RULES, supplied_id=data.get("id"))
+            sid, raw = prepare_definition(
+                definition, rules=rules_for(definition), supplied_id=data.get("id")
+            )
         except ValueError as exc:
             return ctx.problem(
                 "request_invalid", str(exc), pointer="/id" if "id" in data else "/definition"
@@ -955,7 +972,7 @@ def store_edit(ctx: Ctx, edit: dict) -> Response:
         return ctx.miss("the fixture supports edits of base datasets only")
     definition = apply_edit(base["definition"], edit)
     try:
-        sid, raw = prepare_definition(definition, rules=RULES)
+        sid, raw = prepare_definition(definition, rules=rules_for(definition))
     except ValueError as exc:
         return ctx.problem("request_invalid", str(exc), pointer="/set")
     definition = json.loads(raw)
@@ -973,7 +990,7 @@ def store_edit(ctx: Ctx, edit: dict) -> Response:
         )
         ctx.world.derived[sid] = {
             "definition": definition,
-            "sentence": f"Edit of {base['sentence'].rstrip('.')}: {wording}.",
+            "sentence": f"Edit of {base.get('sentence', edit['base']).rstrip('.')}: {wording}.",
             "request": {"kind": "stored"},
         }
     return store(ctx, sid)
@@ -1079,7 +1096,7 @@ def derive_sentence(world: World, derive: dict) -> str:
         if inp is None:
             return phrases.get(name, name)
         sid = inp if isinstance(inp, str) else inp["dataset"]
-        return world.dataset(sid)["sentence"].rstrip(".")
+        return world.dataset(sid).get("sentence", sid).rstrip(".")
 
     phrases: dict[str, str] = {}
     for step in derive["steps"]:

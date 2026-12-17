@@ -129,38 +129,6 @@ async def _refuse_async_request(
 
 
 @pytest.fixture(autouse=True)
-def _edit_checks_without_a_datasets_runtime() -> Iterator[None]:
-    """Give a `/v2` app built without a Datasets runtime that reads the graph, as most route
-    4 and route 7 tests build one, the edit checks route 5 would use over the bound release's
-    code index and an empty graph. An app over a runtime with `definition_deps` keeps that
-    runtime's checks (`mount._edit_checks_of`). Nothing changes until a test imports the
-    mount. The patch has its own `MonkeyPatch`, so the test's `monkeypatch` is set up after
-    the suite's other autouse fixtures and undone before their teardown runs."""
-    mount = sys.modules.get("dfo_apis.v2.mount")
-    if mount is None:
-        yield
-        return
-    real = mount._edit_checks_of
-
-    def checks(cell):
-        try:
-            runtime = cell.get()
-        except mount.RuntimeNotStarted:
-            runtime = None
-        if runtime is not None and hasattr(runtime, "definition_deps"):
-            return real(cell)
-        from dfo_apis.v2.edit_checks import edit_checks
-        from dfo_data_tools.indexes.code_index.model.shared import get_index
-        from tests.fixtures import FakeGraph
-
-        return edit_checks(code_index=get_index(), graph=FakeGraph())
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(mount, "_edit_checks_of", checks)
-        yield
-
-
-@pytest.fixture(autouse=True)
 def _guard_outbound_http(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
     """Block real HTTP transport during each non-live test across the suite.
 
