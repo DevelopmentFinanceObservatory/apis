@@ -1,29 +1,32 @@
 """Publishing a built v2 version: one transaction on the dataset store.
 
-`publish_version` runs, in order, inside one transaction:
+`publish_version` runs, in order, inside one transaction, which first takes the retention lock
+shared (`v2_versions.lock_retention`), so a takedown's closure transaction commits wholly before
+it or after it:
 
 1. The fence. It locks the job row while it is `running` at the build's attempt
    (`jobs.fence_job`). A stale attempt or a job that left `running` changes nothing
    (`Superseded`), so the files it wrote are orphans. The lock makes a claim of the next
    attempt wait for this transaction and then find the job terminal.
 2. The withdrawal check. It locks the rows of the input versions the job recorded, `FOR
-   SHARE` (`v2_versions.lock_input_versions`), then refuses a `cv_` and a version whose input
-   is withdrawn, a withdrawal of any version in the input lineage counting
-   (`v2_versions.get_withdrawal`), so a version derived from an input a takedown walk has not
-   reached yet is refused too (`Refused`, the job failed with `410 version_withdrawn` or `410
-   version_replaced`, whose `next` reads the replacing version). A withdrawal of a version
-   further up the lineage that commits after the check finds this version's row when the walk
-   reaches its input, whose row lock waits for this transaction. A base version has no
-   inputs. A `latest` build refused for the `cv_` it builds read the sources as they stand and found
-   the withdrawn bytes, so it observes the head as step 6 does when the `cv_` has a row in the
-   dataset, and when the head moved it counts as the dataset's check: `checked_at` becomes the
-   build's `read_at` and the stale mark is cleared when it was set at or before it, so a takedown's
-   stale mark costs one build and route 8 then answers the `410` without building again. A
-   newer head, or a `cv_` whose row is gone, leaves the head, `checked_at` and the stale mark. A
-   build registers the names it writes before it uploads anything (`write_grants.register`),
-   which refuses a withdrawn `cv_` or input, and is refused here the same way
-   (`refuse_withdrawn`), so that build writes no objects. This check stays for a takedown that
-   commits in between.
+   SHARE` (`v2_versions.lock_input_versions`), then refuses a `cv_` with a withdrawal row and
+   a version whose direct input has one (`v2_versions.get_withdrawal`) (`Refused`, the job
+   failed with `410 version_withdrawn` or `410 version_replaced`, whose `next` reads the
+   replacing version). Takedown writes the row of every version derived from the one it
+   names in the same transaction, so a version further up the lineage was withdrawn exactly
+   when the direct input was. A takedown that comes after this transaction finds this
+   version's row in its closure. A base version has no inputs. A `latest` build refused for
+   the `cv_` it builds read the sources as they stand and found the withdrawn bytes, so it
+   observes the head as step 6 does when the `cv_` has a row in the dataset, and when the
+   head moved it counts as the dataset's check: `checked_at` becomes the build's `read_at`
+   and the stale mark is cleared when it was set at or before it, so a takedown's stale mark
+   costs one build and route 8 then answers the `410` without building again. A newer head,
+   a `cv_` whose row is gone, or a withdrawal the `cv_` inherits from an input
+   (`Withdrawal.inherited_from`), leaves the head, `checked_at` and the stale mark: an
+   inherited refusal says nothing about the sources the build read. A build registers the
+   names it writes before it uploads anything (`write_grants.register`), which refuses a
+   withdrawn `cv_` or input, and is refused here the same way (`refuse_withdrawn`), so that
+   build writes no objects. This check stays for a takedown that commits in between.
 3. The dataset row. It refuses a dataset whose definition `spec_registry` does not have
    (`DatasetNotRegistered`, which rolls the transaction back), and inserts the dataset row
    when there is none.
@@ -329,6 +332,7 @@ def _publish(
             false, which rolls the transaction back.
     """
     with store.transaction() as tx:
+        v2_versions.lock_retention(tx)
         fenced = fence_job(tx, job_id=job.id, attempt=job.attempt_count)
         if fenced is None:
             return Superseded(version_id=built.version_id)
@@ -366,7 +370,7 @@ def _publish(
                 observation=observation,
                 sources=built.sources,
                 problem=job_withdrawal_problem(tx, written, subject=built.version_id),
-                own=True,
+                own=written,
             )
         rewritten = any(written)
         file_jobs = (
@@ -455,7 +459,7 @@ def refuse_withdrawn(
                 withdrawal,
                 subject=version_id if own is not None else f"input {withdrawal.version_id}",
             ),
-            own=own is not None,
+            own=own,
         )
 
 
@@ -468,13 +472,15 @@ def _refuse(
     observation: v2_versions.Observation,
     sources: Sequence[VersionSource],
     problem: Mapping[str, object],
-    own: bool,
+    own: v2_versions.Withdrawal | None,
 ) -> Refused:
-    """Fail the job with `problem`. A `latest` build refused for the `cv_` it builds observes the
-    head, and counts as the dataset's check when the head moved (`observe_head` sets
-    `checked_at`), as the module docstring's step 2 describes. The head can only name a version row of its dataset, so a `cv_` with no
-    such row observes nothing."""
-    if own and job.mode == "latest":
+    """Fail the job with `problem`. A `latest` build refused for the `cv_`'s own withdrawal
+    `own` observes the head, and counts as the dataset's check when the head moved
+    (`observe_head` sets `checked_at`), as the module docstring's step 2 describes. A
+    withdrawal the `cv_` inherits from an input, or one of an input, observes nothing. The head
+    can only name a version row of its dataset, so a `cv_` with no such row observes
+    nothing."""
+    if own is not None and own.inherited_from is None and job.mode == "latest":
         version = v2_versions.get_version(tx, version_id)
         if (
             version is not None
@@ -492,20 +498,22 @@ def _refuse(
     return Refused(version_id=version_id, problem=problem)
 
 
-def _withdrawn(tx: Transaction, *, built: BuiltVersion) -> tuple[Mapping[str, object] | None, bool]:
+def _withdrawn(
+    tx: Transaction, *, built: BuiltVersion
+) -> tuple[Mapping[str, object] | None, v2_versions.Withdrawal | None]:
     """The problem the version's withdrawal or an input's answers, after locking the input
-    version rows, or `None` when neither is withdrawn, and whether the version's `cv_` is
-    the withdrawn one."""
+    version rows, or `None` when neither is withdrawn, and the version's own withdrawal,
+    `None` when only an input is withdrawn."""
     input_ids = sorted(set(built.inputs.values()))
     v2_versions.lock_input_versions(tx, input_ids)
     own = v2_versions.get_withdrawal(tx, built.version_id)
     if own is not None:
-        return job_withdrawal_problem(tx, own, subject=built.version_id), True
+        return job_withdrawal_problem(tx, own, subject=built.version_id), own
     for withdrawal in v2_versions.withdrawals_of(tx, input_ids):
         return job_withdrawal_problem(
             tx, withdrawal, subject=f"input {withdrawal.version_id}"
-        ), False
-    return None, False
+        ), None
+    return None, None
 
 
 def job_withdrawal_problem(

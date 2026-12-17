@@ -1,27 +1,29 @@
 """Rows of `datasets.version_write` (`1017_v2_version_write.sql`): the object names a writer
 registers before it writes under a version's `{cv}/` prefix.
 
-`register` takes the advisory lock of the version, and of each input a derived build names, in
-id order, reads their effective withdrawals (`v2_versions.get_withdrawal`), which count a
-withdrawal anywhere in each one's input lineage, and inserts one row per name. Takedown takes the same lock
-(`lock_version_writes`) before it inserts a withdrawal, so the two serialise: a registration
-that commits first is one takedown finds and tombstones, and one that comes second reads the
-withdrawal and gets it back in place of a grant. Each caller calls `register` before any row
-lock in its transaction, so the order is always advisory lock, then row lock.
+`register` takes the retention lock shared (`v2_versions.lock_retention`), then the advisory
+lock of the version, and of each input a derived build names, in id order, reads their
+withdrawals (`v2_versions.get_withdrawal`), and inserts one row per name. Takedown takes the
+retention lock exclusive and the same write locks (`lock_version_writes`) before it inserts the
+withdrawals of its closure, so the two serialise: a registration that commits first is one
+takedown finds and tombstones, and one that comes second reads the withdrawal of the version
+or of a direct input and gets it back in place of a grant. Each caller calls `register` before
+any other lock in its transaction, so the order is always retention lock, write lock, then row
+lock.
 
 `WriteGrant` is what `named.NamedObjects.create` and `named.NamedCopies.copy` require: the
 version, the bucket tier and the exact names registered. Only `register` constructs one in the
 service. The store refuses a name or tier the grant does not list (`WriteGrant.require`).
 
-A registration outlives its writer while the version or a version in its input lineage is
-withdrawn, or the version has a row. `orphaned_versions` and `delete_orphaned` remove the rest
-of the working tier's: the names of a `cv_` with no version row and no withdrawal in its
-lineage or its inputs', registered more than the caller's age ago, once the attempt that
-registered each name lacks its job's claim. The caller passes an age past which the working
-bucket's lifecycle rule has deleted the objects under those names, so a takedown of an input
-still finds the names of a finished derived attempt while its objects can still contain the
-input's data. The pinned bucket has no age rule, so a pinned registration stays until a version
-row or a withdrawal answers for it.
+A registration outlives its writer while the version or an input it names is withdrawn, or the
+version has a row. `orphaned_versions` and `delete_orphaned` remove the rest of the working
+tier's: the names of a `cv_` with no version row and no withdrawal of it or of its inputs,
+registered more than the caller's age ago, once the attempt that registered each name lacks its
+job's claim. The caller passes an age past which the working bucket's lifecycle rule has
+deleted the objects under those names, so a takedown of an input still finds the names of a
+finished derived attempt while its objects can still contain the input's data. The pinned
+bucket has no age rule, so a pinned registration stays until a version row or a withdrawal
+answers for it.
 
 Every function runs inside a caller's `Transaction`.
 """
@@ -94,8 +96,10 @@ def register(
     inputs: Collection[str] = (),
 ) -> WriteGrant | Withdrawal:
     """Register `names` for writing under `version_id` in the `tier` bucket and return the
-    grant, or the effective withdrawal (`v2_versions.get_withdrawal`) of `version_id`, else of
-    the first of `inputs` by id, when one is withdrawn, with nothing registered. Call it before any row lock in `tx`.
+    grant, or the withdrawal (`v2_versions.get_withdrawal`) of `version_id`, else of the first
+    of `inputs` by id, when one is withdrawn, with nothing registered. It takes the retention
+    lock shared (`v2_versions.lock_retention`), then the write lock of the version and of each
+    input, so call it before any other lock in `tx`.
 
     Raises:
         ValueError: A name lies outside `{version_id}/`.
@@ -105,6 +109,7 @@ def register(
         if not name.startswith(prefix):
             raise ValueError(f"{name!r} lies outside {prefix}")
     input_ids = sorted(set(inputs) - {version_id})
+    v2_versions.lock_retention(tx)
     lock_version_writes(tx, [version_id, *input_ids])
     own = v2_versions.get_withdrawal(tx, version_id)
     if own is not None:
@@ -192,8 +197,8 @@ def renew_stale(
     return sorted(cast(str, row["object_name"]) for row in rows)
 
 
-# A registration, as `w`, no writer needs: it is in the working tier, its version has no row, no
-# version in the input lineage of it or of an input it names is withdrawn, it was registered
+# A registration, as `w`, no writer needs: it is in the working tier, its version has no row,
+# neither it nor an input it names is withdrawn, it was registered
 # more than the statement's interval ago, and the attempt that registered it lacks its job's
 # claim. A build attempt's names sit under
 # `{cv}/{job_id}.{attempt}/` (`files.attempt_prefix`), and the attempt has the claim while the
@@ -204,7 +209,7 @@ _ORPHANED = (
     "w.tier = 'working' AND w.registered_at < now() - %s::interval "
     "AND NOT EXISTS (SELECT 1 FROM datasets.v2_version v WHERE v.id = w.version_id) "
     "AND NOT EXISTS (SELECT 1 FROM unnest(array_append(w.inputs, w.version_id)) AS r(id) "
-    f"WHERE {v2_versions.lineage_withdrawn('r.id')}) "
+    f"WHERE {v2_versions.withdrawn_condition('r.id')}) "
     "AND NOT EXISTS (SELECT 1 FROM datasets.operation o WHERE o.state = 'running' "
     "AND o.id = split_part(split_part(w.object_name, '/', 2), '.', 1) "
     "AND o.attempt_count::text = split_part(split_part(w.object_name, '/', 2), '.', 2))"

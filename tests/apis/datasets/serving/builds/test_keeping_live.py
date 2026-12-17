@@ -279,8 +279,8 @@ def test_a_keep_of_a_withdrawn_version_raises_version_withdrawn_and_leaves_no_ho
                 replaced_by=_REPLACEMENT,
             )
         else:
-            # The version reads `middle`, which reads `root`. `root` is withdrawn, and the
-            # takedown walk has reached neither of the others.
+            # The version reads `middle`, which reads `root`. `root` is withdrawn, and both
+            # others inherit its withdrawal, as the takedown of `root` writes it.
             middle = "cv_" + "4" * 32
             tx.execute(
                 "INSERT INTO datasets.v2_version (id, dataset_id, built_at, read_at, release, "
@@ -294,6 +294,10 @@ def test_a_keep_of_a_withdrawn_version_raises_version_withdrawn_and_leaves_no_ho
                 (f'{{"x": "{middle}"}}', _VERSION),
             )
             v2.insert_withdrawal(tx, version_id=root, withdrawn_by="operator", reason="bad")
+            for inherits in (middle, _VERSION):
+                v2.insert_withdrawal(
+                    tx, version_id=inherits, withdrawn_by=f"lineage:{root}", reason="bad"
+                )
 
     with pytest.raises(keeping.VersionWithdrawn) as raised:
         keeping.keep(store, copies, version_id=_VERSION, holder=_HOLDER)
