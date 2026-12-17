@@ -9,9 +9,7 @@ Pinned objects go in two passes, a day apart at least.
    version's objects itself (`takedown.reconcile_withdrawn`). The daily `age-operations` task
    runs it.
 2. `delete_marked` takes every version marked `DELETE_AFTER_MARK` or more earlier and locks
-   its row, leaving a busy row for the next pass. A late file worker holds a KEY SHARE
-   lock through its pinned copy, so the delete skips it. If the version is marked,
-   not cited, not withdrawn and has no live `hold` row, it
+   its row. If the version is marked, not cited, not withdrawn and has no live `hold` row, it
    deletes every object under the version's `{cv}/` prefix in the pinned bucket. It then
    clears the version's `kept_at` and mark, so the row stays as an unkept version's does. A
    withdrawal voids a mark made before it: each pinned name of a withdrawn version has a
@@ -137,7 +135,8 @@ def delete_marked(
     store: DatasetStore, pinned: NamedDeletes, *, marked_before: timedelta = DELETE_AFTER_MARK
 ) -> PinnedDeletes:
     """Run the second pass over every version marked at least `marked_before` ago, as the module
-    docstring describes, deleting from `pinned`."""
+    docstring describes, deleting from `pinned`. A late file worker holds a KEY SHARE
+    lock through its pinned copy. Leave a busy version marked for the next run."""
     outcome = PinnedDeletes()
     seen: set[str] = set()
     while True:
