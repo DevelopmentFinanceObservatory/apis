@@ -86,10 +86,10 @@ _REFUSAL_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset(
         # identity contract; the code travels unchanged.
         ("dfo_apis/search/resolve/resubmit/flow.py", "exc.code"),
         # Raises the code `scope.compile` fixed on the refusal, one of the two
-        # `RefusalCode` literals, both registered in `engine.codes`.
+        # `RefusalCode` literals, both registered in `service.codes`.
         ("dfo_apis/search/scope/build.py", "refusal.code"),
         # Raises the code `derive_whole` fixed on a `WholeRefusal`, a `RefusalCode`
-        # literal registered in `engine.codes`.
+        # literal registered in `service.codes`.
         ("dfo_apis/search/resolve/places/wholes/whole.py", "refusal.code"),
     }
 )

@@ -216,7 +216,7 @@ def family_asserted_measure_axes(
     populations are mutually exclusive on that axis by the graph's data
     model, so a slot naming it on the `FinancialFlow` partition would
     describe a spec no `StatVar` in that partition's five-tuple family
-    could ever confirm (`region.resubmit_promote`'s axis-admission
+    could ever confirm (`resubmit.promote`'s axis-admission
     check refuses exactly such a slot).
     """
     return frozenset(

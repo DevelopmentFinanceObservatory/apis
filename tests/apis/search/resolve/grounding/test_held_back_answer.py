@@ -1,6 +1,6 @@
 """Search states the partly reported and projected years an answer's sources hold, whatever
 its window (`resolved.coverage.held_back`), and a window the request's words close opts in to the
-held-back years it names (`region.facets.settled_opt_in`). Engine tests pin today to 2026.
+held-back years it names (`facets.filters.settled_opt_in`). Engine tests pin today to 2026.
 
 The partial fixture is a CRS-sourced series to 2025, which the dev graph marks partial from
 2025 (`tests.data_tools.indexes.origin_catalogue.fake_catalogue.dev_provenance_nodes`). The projected fixture

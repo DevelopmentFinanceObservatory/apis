@@ -56,12 +56,12 @@ ASSERTABLE_WARNINGS: frozenset[tuple[str, str]] = frozenset(
         # The answer's deflator omission (convertibility.deflator_omissions) reads the
         # posted unit and base year and the deflator tables, which determines the result.
         ("deflator_missing_omitted", "dataset_resubmit"),
-        # region.source_choice.idle_exclusion_warnings emits query_qualifier_dropped for an excluded
+        # election.source_choice.idle_exclusion_warnings emits query_qualifier_dropped for an excluded
         # source that removes nothing, from the posted sources and the recalled shapes'
         # publishers. A case lists it only for that emission, since bind can also drop a
         # qualifier on the parsed door.
         ("query_qualifier_dropped", "parsed"),
-        # region.source_choice.organisation_exclusion_warning emits query_qualifier_dropped
+        # election.source_choice.organisation_exclusion_warning emits query_qualifier_dropped
         # with params for an organisation an exclusion left out as a source that the answer
         # counts or may count as a party. The exclusion read is model output, two samples of it must agree
         # before it is stored, and the warning follows from the read, the answer's bindings

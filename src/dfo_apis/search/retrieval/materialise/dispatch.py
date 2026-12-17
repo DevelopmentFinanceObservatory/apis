@@ -46,7 +46,7 @@ def materialise(
 
     Role-bearing shapes use ``graph_confirm_resolve`` with entities keyed by
     their declared role names. Others use ``standard_resolve``. ``entities`` is the
-    shape's binding of the query's places (`region.place_roles.bind_place_roles`).
+    shape's binding of the query's places (`places.place_roles.bind_place_roles`).
     An unplaced role entity becomes ``role_incompatible``. Roles absent from this
     deployment's flow-axis vocabulary yield ``role_not_resolved``. An open
     destination, or an unbound origin on an origin-only shape, is discovered

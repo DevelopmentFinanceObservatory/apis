@@ -1275,7 +1275,7 @@ def bound_value_filter(
     bound_values is empty. engine.bind_repair's realizability check reads it, so
     a repair keeps a binding the filter empties on. standard_resolve refuses such
     a binding (`retrieve.BoundValuesUnrealisable`) and the region unbinds it and
-    resolves again (`region.unrealisable`).
+    resolves again (`steps.unrealisable`).
 
     The role-bearing path (retrieval.role_resolve.graph_confirm_resolve) does
     NOT call this. Its inline filter differs on purpose in three ways: it
@@ -1341,7 +1341,7 @@ def bound_realizable_members(
     first (a repair caller may pass a subset of a larger sv_arc_facts dict).
     standard_resolve itself always passes its full member set, so this is a
     strict generalisation, not a behaviour change. Shared with
-    region.phase_rank_bind._named_value_bindings so a stand-in's bindings and the standard
+    rank_bind.phase._named_value_bindings so a stand-in's bindings and the standard
     resolve path resolve these cases the same way. The role-bearing path
     (retrieval.role_resolve.graph_confirm_resolve) does not call this. See
     bound_value_filter's docstring for how its filter differs.
@@ -1351,7 +1351,7 @@ def bound_realizable_members(
     merely PRESENT on the property (whether or not it matches) can satisfy the
     composite. standard_resolve() refuses that case
     (`retrieve.BoundValuesUnrealisable`), and the region then unbinds values
-    and resolves again (`region.unrealisable`), so a repair keeps such a
+    and resolves again (`steps.unrealisable`), so a repair keeps such a
     binding and leaves the choice of which values to drop to the region.
 
     strict=True additionally requires an EXPLICIT match. The value filter must

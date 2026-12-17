@@ -1,7 +1,7 @@
 """Per-call state shared by the Search resolve stages.
 
 Request context is fixed at construction. Pipeline state accumulates as stages
-run. Both `region.pipeline` and `region.candidates` import the type here.
+run. Both `parts.pipeline` and `build.alternates` import the type here.
 """
 
 from __future__ import annotations
@@ -578,7 +578,7 @@ class ResolveState:
     # in (`phase_rank_bind._stand_in_declined`). None before the bind runs.
     bind_menu_size: int | None = None
     # Every reading of the part, admitted or refused, with the admissible ones the bind
-    # menu shows and the ones refused only on a pinned part (`region.admissibility`).
+    # menu shows and the ones refused only on a pinned part (`election.admissibility`).
     interpretations: InterpretationSet = field(default_factory=InterpretationSet)
     # The reading refused on a pinned part that the bind model named as nearest when it
     # declined every admissible one. It stands in as the elected shape so the refusal can
@@ -769,7 +769,7 @@ class ResolveState:
     # once grounding starts. `None` before that.
     measure_family: MeasureFamily | None = None
     # The related-measures reads started once materialisation names the elected shape's
-    # members (`region.related_read`), which a definite answer takes. `None` when none
+    # members (`grounding.related_read`), which a definite answer takes. `None` when none
     # qualifies.
     related_read: RelatedRead | None = None
     # Every related-measures read the pass started, including ones a later read replaced in
@@ -994,7 +994,7 @@ class ResolveState:
     # assigned after answer, like `bind_result`.
     elected_coverage: Coverage = field(default=cast(Coverage, None))
     # The headline and preview read plan under the same facet filter as `elected_coverage`
-    # (`region.facets.filter_answer`). Assigned after answer.
+    # (`facets.filters.filter_answer`). Assigned after answer.
     elected_headline: Headline | None = None
     elected_plan: ReadPlan | None = None
     # What the elected conversion does to the rows the filtered plan serves

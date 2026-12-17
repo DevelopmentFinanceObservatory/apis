@@ -28,7 +28,7 @@ declared parent code whose data has a child other than the one the parent's name
 includes `codes_summed` (`_codes_summed_facts`). An answer the pass
 for a dataset declaring `default_after_others` gives in place of the default datasets'
 no-data answer includes `dataset_defaulted` (`dataset_defaulted`,
-`region.pipeline._default_after_others`), and `measure_not_applied` when it shows another
+`parts.pipeline._default_after_others`), and `measure_not_applied` when it shows another
 measure than the default datasets read (`measure_shown_instead`), beside the answer's other
 unwarned departures (`RegionResult.inferred_facts`).
 
@@ -269,7 +269,7 @@ def measure_not_applied(*, asked: str, property_dcid: str | None) -> DepartureFa
 def measure_shown_instead(*, read: str, shown: str) -> DepartureFact:
     """An answer showing the measure labelled `shown` where the part's default datasets
     read the measure labelled `read` ("net ODA"), from a dataset that publishes the years
-    asked on `shown` alone (`region.pipeline._default_after_others`). It names no request
+    asked on `shown` alone (`parts.pipeline._default_after_others`). It names no request
     words, so it reads the same on every door, and no slot edit clears it."""
     return DepartureFact(code="measure_not_applied", binding_ref=None, shown=shown, values=(read,))
 
@@ -1274,7 +1274,7 @@ def stale_trailing_fact(
     *, asked: tuple[int, int], data_years: tuple[int, int], shown: tuple[int, int]
 ) -> DepartureFact:
     """`year_unavailable` for a trailing span whose newest year with data is stale
-    (`region.trailing`). Record the requested calendar years, the full years with data,
+    (`facets.trailing`). Record the requested calendar years, the full years with data,
     and the trailing span the answer shows."""
     return DepartureFact(
         code="year_unavailable",
@@ -1291,7 +1291,7 @@ def shortened_trailing_fact(
 ) -> DepartureFact:
     """`year_unavailable` for a span counted back from now whose range starts after the
     newest year with data for a higher-ranked member
-    (`region.trailing.settle_trailing`), so it shows fewer years than the span counts: the
+    (`facets.trailing.settle_trailing`), so it shows fewer years than the span counts: the
     calendar years the words cover and the years the answer shows. `data_years` is the
     years with data when its newest year is stale (`stale_trailing_fact`). Otherwise
     it is None, since the years before the range can contain data."""

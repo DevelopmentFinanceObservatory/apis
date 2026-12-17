@@ -7,7 +7,7 @@ the disbursements parent of types 3, 4, 7 and 8 that DFO declares (`declarations
 IATI is opt-in, so a question answers from it when it names IATI or names a transaction type no
 other table offers. A question naming neither answers from the CRS, and when the CRS finds no
 data for years after its last year, from IATI where IATI answers on the same measure
-(`DatasetDeclaration.default_after_others`, `region.pipeline._default_after_others`).
+(`DatasetDeclaration.default_after_others`, `parts.pipeline._default_after_others`).
 IATI reads a missing row as zero, so a sum over transaction types counts a type a publisher
 does not report as nothing.
 

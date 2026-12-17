@@ -107,7 +107,7 @@ class Materialised:
     # Per-SV confirmed facets, served or not; None when the resolver does not populate
     # them. They feed unit elections and facet refusals. No answer states anything from
     # them: an answer's sources and dates are those of the facets its plan serves
-    # (`region.facets.cited_facets`, `read_plan.served_dates`).
+    # (`facets.filters.cited_facets`, `read_plan.served_dates`).
     facets_by_sv: dict[str, list[Facet]] | None = None
     # The answer's preview read plan, built once at resolve time; coverage, the headline,
     # the preview dispatch and the cited sources all read it (`read_plan`). None without
@@ -156,12 +156,12 @@ class Materialised:
     # Standard path, one member elected: the newest year any member ahead of it in
     # election order has at its places, a year before the years the request judges by,
     # since such a member has no point in them. A trailing answer's range starts after
-    # it, so a resubmit of the range elects the same member (`region.trailing`). None when
+    # it, so a resubmit of the range elects the same member (`facets.trailing`). None when
     # no member ahead contains data.
     passed_over_newest_year: int | None = None
     # Standard path: each member the probe confirmed in the years read, with its facets at
     # its places, so a trailing answer counts the members with a point in the range
-    # it settles on (`region.trailing`), as a resubmit of the range confirms them. None on
+    # it settles on (`facets.trailing`), as a resubmit of the range confirms them. None on
     # other paths, whose `population.confirmed` counts `sv_dcids`.
     confirmed_facets: Mapping[str, list[Facet]] | None = None
     # Role path: the flow axes the request left open that the elected members declare,
@@ -238,7 +238,7 @@ class BoundValuesUnrealisable(NoDataDraft):
     `conflicts` has each member's conflict, in population order and without repeats.
     Each set is non-empty: every member it describes is kept out by some bound value. A
     caller that can unbind values unbinds a minimal set (`relaxation`) and resolves again
-    (`region.unrealisable`). Any other caller reads the outcome as the `binding_mismatch`
+    (`steps.unrealisable`). Any other caller reads the outcome as the `binding_mismatch`
     refusal it is.
     """
 

@@ -1,5 +1,5 @@
 """A part's whole, asked in the `whole` field beside the part's base and entries
-(`scope.whole.derive_whole`): the part compiled, then compiled again with every choice it
+(`wholes.whole.derive_whole`): the part compiled, then compiled again with every choice it
 settled pinned and one ordinary switch on the whole's axis, the pair stated in
 `PartScope.derived`, or the request refused once, with the options that derive offered in
 its place.

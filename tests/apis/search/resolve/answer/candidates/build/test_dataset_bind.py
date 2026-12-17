@@ -3,7 +3,7 @@ bindings, its slots and its sources.
 
 Shape candidacy keeps the shapes of the dataset a part names (`ResolveState.named_dataset`),
 or drops every opt-in dataset's shapes when it names none;
-`region.named_source` writes the source into the bindings a family is elected from, and
+`readings.named_source` writes the source into the bindings a family is elected from, and
 `spec_build` binds the source slot from them.
 """
 

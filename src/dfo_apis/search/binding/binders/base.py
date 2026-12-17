@@ -130,7 +130,7 @@ class BindResult:
     each a per-shape list in menu order or one number for the part, as the
     ``bind_decision`` line logs them; empty when the binder states none. `none_first` says
     the binder elected a shape though it rated "none of the shapes" above every one, so the
-    UN System Data Commons' pass may replace the answer (`region.pipeline._fill_gap`). A
+    UN System Data Commons' pass may replace the answer (`parts.pipeline._fill_gap`). A
     binder that does not offer any such rating leaves it False. `stated_words` has the
     probability, by menu index and nominated word (`BindRequest.nominated_words`), that
     the shape's reading states what the word names, for a binder that asks it in the bind;

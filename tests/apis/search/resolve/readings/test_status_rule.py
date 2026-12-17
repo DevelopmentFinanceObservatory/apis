@@ -1,5 +1,5 @@
 """The status rule: which readings a part offers beside the elected one, and which answers
-when the elected one holds no data (`region.status_rule`).
+when the elected one holds no data (`readings.status_rule`).
 
 The table tests run `plan_status` on the design's worked examples: "Ghana's GDP" and "add gdp
 for nigeria" stay definite when the model nominates the registry twin, the per-capita sibling

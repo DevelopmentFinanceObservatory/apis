@@ -10,12 +10,12 @@ value its population forces, unless it released that value
 (`_with_forced_values`). The engine-chosen and sole-option values go
 silently, with what the engine derived from them (`ResolveState.forget_bound`). Each
 request-named one a recorded term supports is recorded as a code requirement
-(`region.state.Requirement`) on a property the shape has, so the answer read without it
+(`grounding.state_records.Requirement`) on a property the shape has, so the answer read without it
 refuses `qualifier_not_bound` with that answer as its flagged match, and a candidate set
 departs it `measure_not_applied` unless every answer applies it
-(`region.requirements.judge`). One no recorded term supports, which only the bind model
+(`election.requirements.judge`). One no recorded term supports, which only the bind model
 read (`value_labels.named_values`), is a code requirement that does not refuse
-(`region.state.Requirement.refuses`), so an answer read without it stands and departs
+(`grounding.state_records.Requirement.refuses`), so an answer read without it stands and departs
 `measure_not_applied` under its name. A resubmit binds only values its request posted, so
 every value counts as request-named: each one unbound is recorded under its name
 (`unbind_posted`), and the resubmit refuses on it by the same rule

@@ -4,7 +4,7 @@ refused under the part's frame.
 An `Interpretation` is one shape as derive groups it: its five-tuple, role class,
 membership authority, family, datasets and origin are fields of `ShapeDraft`. The bind menu
 uses `ShapeDraft.slot_taxonomy` for the slots. Check admission with
-`region.admissibility`. A refused one names its reason from the refusal
+`election.admissibility`. A refused one names its reason from the refusal
 vocabulary, and, when a pinned part of the question refused it, which part
 (`PinnedPart`). The bind model elects among the admissible interpretations only. It also
 sees, as a list it cannot elect, the interpretations refused only on a pinned part, so that

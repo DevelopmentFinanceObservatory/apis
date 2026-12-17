@@ -1,4 +1,4 @@
-"""The bind menu never holds part of a topic root (`region.seating.seat_menu`): a root
+"""The bind menu never holds part of a topic root (`rank_bind.seating.seat_menu`): a root
 seats every leaf or none. Each row gives the admissible shapes in rank order, as
 `_rank_key` leaves them, and the seated menu of eight."""
 

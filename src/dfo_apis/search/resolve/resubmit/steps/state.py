@@ -91,7 +91,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.resolve.grounding.state_records import Requirement
     from dfo_apis.search.resolve.options.coverage import RoleServedFilter
 
-    # region.place_options sits downstream of the exact same cycle (see
+    # options.place_options sits downstream of the exact same cycle (see
     # region/resubmit_promote.py's _relaunch_place_options closure for
     # the full chain), so PlaceOptionsPool is deferred here for the same
     # reason.
@@ -162,7 +162,7 @@ class _PromoteState:
     # Every posted-bound what/how property, keyed to its requested values,
     # regardless of whether it turned out to be an edit.
     posted_bound_values: dict[str, list[str]] = dataclasses.field(default_factory=dict)
-    # A code requirement (`region.state.Requirement`) on each set of posted values the
+    # A code requirement (`grounding.state_records.Requirement`) on each set of posted values the
     # answer cannot apply: those unbinding removed (`unrealisable.unbind_posted`), the
     # values of an edited posted do not set any elected member includes, and a single edited value no
     # elected member includes (`promote_bindings._phase_build_bindings`). The resubmit
@@ -232,7 +232,7 @@ class _PromoteState:
     # (`grounding.memoised_labels`). Grounding restates them through it.
     opposite_labels: Callable[[Sequence[str]], Sequence[str]] | None = None
     # Coverage, the headline and the preview read plan under `facet_filter` and the elected
-    # units (`region.facets.filter_answer`). The plan also names the sources, dates each
+    # units (`facets.filters.filter_answer`). The plan also names the sources, dates each
     # `StatVar` and lists the scope members.
     narrowed_coverage: Coverage = dataclasses.field(default=cast(Coverage, None))
     narrowed_headline: Headline | None = None

@@ -210,7 +210,7 @@ def asked_exclusion_warnings(
     spec: Spec, exclusions: Sequence[AskedExclusion], *, measure: str
 ) -> list[Warning]:
     """The warnings `spec`, a rebuilt part's answer reading `measure`, its measure_id
-    (`engine.asked.measure_id`), states for the exclusions its question asked
+    (`answer.asked.measure_id`), states for the exclusions its question asked
     (`PartAsked.exclusions`), with no model call: one per mention that removed nothing from
     an answer of the same measure (`idle_exclusion_warning`), then one for the
     organisations the exclusions left out as a source that `spec` counts or may count as

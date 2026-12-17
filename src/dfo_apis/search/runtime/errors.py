@@ -283,13 +283,13 @@ class DefaultScopeIndexSourcedError(Exception):
 
     The default-scope presence read covers a shape's `sv_arc_facts`, and an index-sourced
     shape is probed over its index population, which can include members outside that read. Raised where the read's statistical variables are chosen
-    (`region.place_context.default_scope_stat_vars`) for the shape being answered, the
+    (`places.place_context.default_scope_stat_vars`) for the shape being answered, the
     elected shape or the shape a resubmit posts, which refuses the request as the unhandled
     default (500 `internal_error`) before any member meets an unread `StatVar`, unless the
     elected answer leaves terms unmet and the part refuses `qualifier_not_bound` instead
-    (`region.pipeline._run_phases`). An alternate
+    (`parts.pipeline_phases._run_phases`). An alternate
     in that position is dropped from the offer, and the answer proceeds without it
-    (`region.phase_place_materialise._bind_alternates`).
+    (`candidates.alternate_plans._bind_alternates`).
     """
 
 

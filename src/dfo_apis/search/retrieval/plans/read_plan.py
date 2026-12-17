@@ -29,7 +29,7 @@ of groups with data in the window, the years they cover, then facet count
 (`dfo_data_tools.materialise.facets.facets.rank_candidates`), as in a mint of the same Spec.
 
 Apply the request's facet filter once (`narrowed`). Decide requested units over
-the same probes (`region.convertibility.decide_spec_unit`) and narrow the plan
+the same probes (`facets.convertibility.decide_spec_unit`) and narrow the plan
 to the elected units before dispatch. For native-currency conversion, remove
 rows for entities without a unique currency (`omitting`). Counts, dates, members
 and sources then reflect the rows served.
@@ -213,7 +213,7 @@ def role_years(date_request: DateRequest | None, horizon: YearHorizon) -> RoleYe
 def opted_in[P: PairPlan | BulkPlan](plan: P, include: Collection[str]) -> P:
     """`plan` stating `include` as its range's opt-in (`TimeWindow.include`), for a plan read
     for every excluded year whose window excludes all kinds in `include`
-    (`region.facets.settled_opt_in`), which every read of it therefore serves alike. A plan
+    (`facets.filters.settled_opt_in`), which every read of it therefore serves alike. A plan
     reading `latest` or every date is unchanged."""
     if not isinstance(plan.years, TimeWindow):
         return plan
@@ -513,7 +513,7 @@ def facets_served(plan: ReadPlan) -> list[Facet]:
     group's selection serves (`BulkPlan.served_facets`) and those continuing the lead
     (`BulkPlan.continuing`), each as one facet including its
     provenance. Coverage counts its sources from them and every
-    answer cites them (`region.facets.cited_facets`), so the count, the sentence and
+    answer cites them (`facets.filters.cited_facets`), so the count, the sentence and
     `resolved_sources` state the sources the preview reads.
 
     A pair plan orders them by source. Sum the point counts across all groups served by

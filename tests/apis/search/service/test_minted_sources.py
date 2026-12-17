@@ -1,4 +1,4 @@
-"""The sources an answer offers, minted from its origin (`engine.sources.mint.mint_sources`).
+"""The sources an answer offers, minted from its origin (`parts.sources.mint.mint_sources`).
 
 The contract: every offered row's entry, posted unchanged through the dataset_resubmit
 door, answers the Spec the row names, on the measure it names, and the way back through

@@ -8,7 +8,7 @@ reads one total, or the members of one whole total set, against those markers, a
 the roles its request named or was offered a whole population on
 (`spec_build.answer_identity`), a resubmit the roles it posts a whole group or no group on
 (`resubmit_request.resubmit_named_groups`). The candidates, departures and warnings built on
-it live in `region.whole_totals`.
+it live in `wholes.whole_totals`.
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ class WholeReading:
     total set. `total` is the one whole total, `None` for a set. `label` names the population:
     the total's label (`total_label`), or the set's phrase. `whole_of` is the classes of party the
     population covers, sorted: the total's marker's, or the union of the set members'. A
-    containing total (`region.whole_totals.containing_reading`) covers no class: `whole_of`
+    containing total (`wholes.whole_totals.containing_reading`) covers no class: `whole_of`
     is empty and `group_id` names the membership registry group represented by that total.
     """
 
@@ -102,7 +102,7 @@ def _within(marker: WholeMarker, years: YearsAsked | None) -> bool:
     window never read.
 
     A span counted back from now settles its years only once the answer's observations are read
-    (`region.trailing.settle_trailing`), after the reading has chosen what binds, so its
+    (`facets.trailing.settle_trailing`), after the reading has chosen what binds, so its
     check is provisional: the marker must cover the N years ending at the earlier of the
     span's last year and the marker's final year, starting no earlier than the first year the read
     lists (`YearsAsked.first_read`), the range the answer settles on when its data reach the
@@ -139,7 +139,7 @@ def whole_reading(
     dcids: Collection[str], *, datasets: Sequence[str], years: YearsAsked | None
 ) -> WholeReading | None:
     """The whole population `dcids` stand for on their flow axis when read from every one of
-    `datasets` over `years` (`region.whole_totals.requested_years`), or `None`.
+    `datasets` over `years` (`wholes.whole_totals.requested_years`), or `None`.
 
     One dcid reads whole when every dataset marks it within `years` and the markers agree on
     what it covers, which includes the `official` class. Several read whole when they are

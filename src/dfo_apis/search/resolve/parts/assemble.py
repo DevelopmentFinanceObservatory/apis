@@ -236,7 +236,7 @@ def with_scope_choices(spec: Spec, scope: PartScope) -> Spec:
     record is ``spec`` itself, a composite's stating the years each component serves. A
     scope compiling any other identity raises `ScopeNotServedError`: its choices describe
     that identity's rows. Such a scope never reaches assembly: the producers of a single
-    answer refuse it (`region.result.unserved_scope_refusal`), and a same-shape merge whose
+    answer refuse it (`records.result.unserved_scope_refusal`), and a same-shape merge whose
     scope compiles elsewhere refuses to merge (`same_shape._collapse_group`, `_RefuseMerge`).
     Its
     measure-basis labels name whose prices deflate the answer as ``spec``'s conversion states
@@ -927,7 +927,7 @@ def build_candidates_part(
     assumption_echoes: Mapping[str, Sequence[Assumption]] = MappingProxyType({}),
 ) -> CandidatesPart:
     """Build a candidates part from competing specs, in the order given: the elected
-    reading first and its rivals in menu order (`region.status_rule`), or the order a
+    reading first and its rivals in menu order (`readings.status_rule`), or the order a
     resubmit posted. ``ordering`` is the wire label, `intent_rank` unless a resubmit posted
     another.
 

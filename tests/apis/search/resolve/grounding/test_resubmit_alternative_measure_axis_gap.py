@@ -427,7 +427,7 @@ def test_the_net_alternative_round_trips_definite_and_remints_its_own_spec_id(
     crsCooperationModality, an axis the minted sibling identity never names
     at all: `mint_sibling_identity` pads no member-only axis onto a
     sibling's slot set, and a resubmit's own declared slot keys are the
-    posted identity's own (region.resubmit_promote's _phase_build_shape),
+    posted identity's own (resubmit.promote's _phase_build_shape),
     not the union of what its resolved members happen to assert. The
     resolved spec re-mints the identical spec_id. This sibling round-trips
     through its own posted definition unchanged.

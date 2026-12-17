@@ -565,10 +565,10 @@ async def list_options(
     identity, queried independently of the /resolve pipeline and fetched
     lazily when a user opens an editor.
 
-    Composes engine.options.resolve.resolve_options_target (derive the
+    Composes resolve.options.resolve.resolve_options_target (derive the
     posted identity's own StatVar population, typed anchors and
     role-target validity, server-side, with no resubmit or materialise
-    pipeline) with engine.options.surface.compute_options (compute the
+    pipeline) with resolve.options.surface.compute_options (compute the
     per-role option surface), then assembles the envelope here --
     see those two modules' own docstrings for the full design, including
     the option_target_invalid (422) role check that runs inside

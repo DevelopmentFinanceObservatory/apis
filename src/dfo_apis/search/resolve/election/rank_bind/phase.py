@@ -261,7 +261,7 @@ async def _phase_prune_and_rank(state: ResolveState) -> RegionResult | None:
     (`_unavailable_qualifiers`).
 
     The admissibility rules then judge each shape under the frame
-    (`region.admissibility`): measure class, a declared role on every axis the question
+    (`election.admissibility`): measure class, a declared role on every axis the question
     asks, every form it names, and every code it names on a slot the shape contains. Between
     the role and form rules the denominators the shapes divide by are read
     (`_read_denominators`), and the quantity read states the form and base the phrase

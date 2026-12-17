@@ -145,7 +145,7 @@ def test_trailing_span_widens_its_read_window(
     (`read_window`), and its judgement reads the judged years alone. Any other request reads
     the years it asks for, opting in to every held-back year, since its words close it
     (`DateRequest.reads_held`). The answer settles which of them it keeps
-    (`region.facets.settled_opt_in`)."""
+    (`facets.filters.settled_opt_in`)."""
     req = dates_to_request(dates)
     assert req is not None
     held = ["partial", "projected"] if trailing is None else None

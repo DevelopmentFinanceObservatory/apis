@@ -365,7 +365,7 @@ def served_components(
     the snapshot. Every component reads with no source scope but the
     provenances its identity pins (`dfo_data_tools.indexes.binding.catalogue.pinned_reads`), whatever scope the caller reads under,
     so a part's scope build and its composite answer
-    (`region.composite_answer.composite_served`) read the tables the mint reads. In them, a
+    (`answer.composite_answer.composite_served`) read the tables the mint reads. In them, a
     component serves its years with data. A zero-filling component
     (`ComponentRecipe.zero_absent`) serves every year with data from any component, filling
     its missing cells with zeros. A spliced component serves its years with data within its

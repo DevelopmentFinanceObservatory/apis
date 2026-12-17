@@ -391,7 +391,7 @@ async def recall(
     A text containing a word some declared dataset states is also searched without it, for
     the indicators of the tables that state the word (`detect`), and so is one containing a word
     of `party_words`, the words that name a party on an axis the request leaves unnamed
-    (`region.place_roles.stated_party_words`), for the indicators of the tables that declare it.
+    (`places.place_assignment.stated_party_words`), for the indicators of the tables that declare it.
     A family of a recalled five-tuple that reads a code of `variable` no recalled family
     there reads joins the pool (`_with_reading_families`).
 
@@ -402,7 +402,7 @@ async def recall(
     `detected` is a detection already made under the catalogue recall reads through
     (`detect_measure`). Recall takes it in place of searching the graph when it detected the
     text and variable recall would and recall removes no party word, so a part whose reading
-    was chosen from that detection (`region.source_choice.read_organisations`) searches the
+    was chosen from that detection (`election.source_choice.read_organisations`) searches the
     graph once.
     """
     detect_query = raw_query or variable

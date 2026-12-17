@@ -1,5 +1,5 @@
 """The availability read: whether each admissible reading of a part has data where the
-question asks, D(x) under the status rule (`region.status_rule`).
+question asks, D(x) under the status rule (`readings.status_rule`).
 
 A part that names places reads D at them: a subject-only reading from the observations at
 the named countries, the nodes of the sets the part names and their members, within the

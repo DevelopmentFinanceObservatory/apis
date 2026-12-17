@@ -225,7 +225,7 @@ def _unheld_pinned_codes(
     """The codes `matches` name on a property in `shape`'s slots are absent from its family,
     both directly and through a descendant (`holds`, `bound_values.held_codes`): a code the
     question names is required of every shape whose slots have its property, as a
-    `CodeRule` requirement judges an answer after the fact (`region.requirements.judge`).
+    `CodeRule` requirement judges an answer after the fact (`election.requirements.judge`).
 
     A shape the index includes has the codes of the rows its part may answer from, and any
     other shape the codes of its recalled members, the members bind and materialise read.

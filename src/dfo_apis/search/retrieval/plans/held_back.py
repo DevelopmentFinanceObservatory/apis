@@ -109,7 +109,7 @@ def held_runs(plan: ReadPlan, *, coverage_index: CoverageIndex | None) -> tuple[
 
 def plan_runs(plan: ReadPlan, *, coverage_index: CoverageIndex | None) -> tuple[HeldRun, ...]:
     """The runs recorded on `plan` when the answer reported them (`ReadPlan.held_runs`, set
-    by `region.facets.plan_answer`), else read now (`held_runs`), for a plan no answer
+    by `facets.filters.plan_answer`), else read now (`held_runs`), for a plan no answer
     stated, such as one a preview derived from it."""
     if plan.held_runs is not None:
         return plan.held_runs
@@ -142,7 +142,7 @@ def held_back(plan: ReadPlan, runs: Iterable[HeldRun]) -> list[HeldBack]:
 
 def window_held_back(window: IdentityWindow, runs: Iterable[HeldRun]) -> list[HeldBack]:
     """Every run of `runs`, a composite's (merged from its component plans by
-    `region.composite_answer.read_composite_plans`), as Search states them under the
+    `answer.composite_answer.read_composite_plans`), as Search states them under the
     identity's `window`, as a mint of the composite states them
     (`dfo_apis.datasets.versions.manifests.coverage.held_back_coverage`): each served when the window's `include`
     names its kind and the years a read of the window covers have a year of it

@@ -61,7 +61,7 @@ class OptionsRequest(StrictModel):
     the candidate set for one resolved entity role of a posted identity.
 
     An identity block only. The door derives the identity's own StatVar
-    population server-side (engine.options.population.options_population)
+    population server-side (resolve.options.population.options_population)
     rather than resolving a Spec through the resubmit path.
 
     validate_by_name=False (with validate_by_alias=True, the pydantic default

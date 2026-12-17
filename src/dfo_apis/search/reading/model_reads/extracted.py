@@ -174,7 +174,7 @@ class TrailingSpan:
     def settled(self, newest: int, *, floor: int | None = None) -> TimeWindow:
         """The range the span settles on once its data's newest year is `newest`: the
         `years` years ending there, starting no earlier than `floor`, so it can span fewer years.
-        Every settlement of a trailing span reads this rule (`region.trailing.settle_trailing`,
+        Every settlement of a trailing span reads this rule (`facets.trailing.settle_trailing`,
         `retrieval.whole_reading.whole_reading`)."""
         start = newest - self.years + 1
         if floor is not None:
@@ -193,20 +193,20 @@ class DateRequest:
     shape, so a group that ended before `window` is judged against the requested span.
     Member confirmation, unit selection and facet admission check every possible span
     (`read_window`). The answer reads and states the range ending with the newest year
-    with data (`region.trailing.settle_trailing`).
+    with data (`facets.trailing.settle_trailing`).
 
     `reads_held` has the kinds of excluded year the request may serve, which its read
     serves (`read`) until the answer settles which of them its window includes
-    (`region.facets.settled_opt_in`): every kind for a window the request's words close,
+    (`facets.filters.settled_opt_in`): every kind for a window the request's words close,
     a point or a range with an end year, and the posted `include` for a resubmitted
-    identity. It survives narrowing (`region.convertibility.narrowed_request`), so a
+    identity. It survives narrowing (`facets.convertibility.narrowed_request`), so a
     narrowed window settles again. `window.include` is the settled opt-in, the one the
     request's identity includes, and is not copied from one request to another.
 
     `posted_opt_in` marks a resubmitted range whose posted `include` stands as it was
     posted, regardless of the runs in its window, so Search answers under the posted spec_id
     and a stored identity keeps resolving once its partial year completes. A window
-    narrowed from it (`region.convertibility.narrowed_request`) settles again.
+    narrowed from it (`facets.convertibility.narrowed_request`) settles again.
     """
 
     window: TimeWindow | None
@@ -1091,7 +1091,7 @@ def words_an_operation_accounts_for(
     nouns of a phrase that opens no slot.
 
     A category operation accounts for a slot's plain name only when its phrase opens that
-    slot (`slot_noun_named`, the test `region.phase_rank_bind._open_operation_slots`
+    slot (`slot_noun_named`, the test `rank_bind.query_records._open_operation_slots`
     opens it by), so a noun the trim removes as an operation's word always names a slot
     the answer leaves open.
     "top 5 sectors by aid flows" names two slots, opens neither, and accounts for neither

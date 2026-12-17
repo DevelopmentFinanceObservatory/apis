@@ -116,7 +116,7 @@ Defined here so `RegionResult` can type it without importing filtering modules.
 @dataclass(frozen=True)
 class FacetAxisFilter:
     """A facet-axis predicate: whether a facet's value on the axis satisfies the request's
-    binding (`region.facets.facet_admitted`)."""
+    binding (`facets.filters.facet_admitted`)."""
 
     predicate: FacetPredicate
 
@@ -361,9 +361,9 @@ class RegionResult:
     assumption_echo: tuple[Assumption, ...] | None = None
     # The measure-axis values the request named, as (axis, value dcid) pairs: those the
     # question's words name (`ResolveState.measure_query_matches`) and those the stated or
-    # included measure-basis entry binds (`engine.asked.basis_values`). The part's `asked`
+    # included measure-basis entry binds (`answer.asked.basis_values`). The part's `asked`
     # classifies each identity value against them as named or elected
-    # (`engine.asked.part_asked`), each part from its region's set, a part a same-shape
+    # (`answer.asked.part_asked`), each part from its region's set, a part a same-shape
     # merge serves included. Outside the identity and its hash. Empty on the
     # dataset_resubmit door, whose part reads every posted value as named
     # (`posted_identity`).
@@ -376,8 +376,8 @@ class RegionResult:
     # What a dataset_resubmit identity entry's part that is its origin keeps of the
     # `asked` its entry echoes (`ResubmitIdentityEntry.asked`, else its origin's): the
     # excluded datasets, the exclusions, each measure value's kind, and the window the door
-    # read (`dataset_resubmit._part_origin`, `engine.asked.carried_asked`). Its part's `asked` reads them
-    # (`engine.asked.part_asked`). None on every other door and part.
+    # read (`dataset_resubmit._part_origin`, `answer.asked.carried_asked`). Its part's `asked` reads them
+    # (`answer.asked.part_asked`). None on every other door and part.
     carried_asked: PartAsked | None = None
     # The identity entry a dataset_resubmit door answered this part from, which a no_data
     # answer posts again as its entry (`Part.entry`), so the part stays editable. None on
@@ -407,7 +407,7 @@ class RegionResult:
     # a reading absent here echoed none. Empty on every other door.
     reading_assumption_echoes: Mapping[str, tuple[Assumption, ...]] = field(default_factory=dict)
     # What each reading of a dataset resubmit candidates entry keeps of the `asked` its
-    # candidate echoed (`ResubmitCandidate.asked`, `engine.asked.carried_asked`), keyed by
+    # candidate echoed (`ResubmitCandidate.asked`, `answer.asked.carried_asked`), keyed by
     # the rebuilt reading's spec_id, which its pick entry reads
     # (`CandidatesPart.reading_entries`). Empty on every other result.
     reading_carried_asked: Mapping[str, PartAsked] = field(default_factory=dict)
@@ -434,7 +434,7 @@ class RegionResult:
     # records. None where the answer states none.
     stated_direction: StatedDirection | None = None
     # The flow sides the question named something on, set on a part the dataset_resubmit
-    # door rebuilt from its `asked.question` (`engine.asked.rebuilt_question`): a side read
+    # door rebuilt from its `asked.question` (`answer.asked.rebuilt_question`): a side read
     # whole that is absent here states that nothing was named on it. None on a question
     # door, whose part reads that from its words (`departures.spec_departure_facts`).
     named_sides: frozenset[RoleAxis] | None = None

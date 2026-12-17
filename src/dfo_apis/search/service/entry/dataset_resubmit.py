@@ -54,7 +54,7 @@ composite answer.
 An identity entry that posts `scope_entries` compiles them over its identity
 (`scope.build.build_part_scope`), resolves the identity they compile to, and includes the
 scope on its definite part (`_compiled_scope`, `_served_scope`); one that asks for its
-`whole` resolves and includes the whole's scope (`scope.whole.derive_whole`). A composite identity, posted
+`whole` resolves and includes the whole's scope (`wholes.whole.derive_whole`). A composite identity, posted
 or compiled, resolves the identity its option was set on
 (`identity_edit.composite_table_identity`) with no observation preview, mints its Spec as
 the composite (`ResubmitIdentityPayload.composite`), and launches none of that table's
@@ -425,7 +425,7 @@ def _compiled_scope(
 ) -> PartScope:
     """The scope `entry`'s scope entries compile to over its identity, with the basis record
     the identity reads (`basis.identity_basis_record`), or the scope of its whole
-    (`scope.whole.derive_whole`) where it asks for one. `read` are the stated entries its
+    (`wholes.whole.derive_whole`) where it asks for one. `read` are the stated entries its
     question record holds: none compiles, and each the scope leaves out is reported in
     `dropped_entries` as `stated_choice_not_applied`, as on the fresh search that stated it.
     Raises the compile's refusal as a 422 error pointed at the scope entry it refuses, and

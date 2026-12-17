@@ -103,9 +103,9 @@ class Detection:
     `candidates` come from our resolve. `un` settles to the UN System Data
     Commons' candidates, or to ``None`` when that resolve failed; it may still be running when
     the detection returns. When scope allows, derive UN shapes alongside DFO shapes.
-    Only a part whose DFO pass returns `no_data` or answers on a pick its binder doubted (`region.pipeline._fill_gap`) waits for them, at most
+    Only a part whose DFO pass returns `no_data` or answers on a pick its binder doubted (`parts.pipeline._fill_gap`) waits for them, at most
     ``SEARCH_UN_FIRST_PASS_WAIT_S`` from the start of derivation
-    (`region.phase_intake.un_pool_shapes`)."""
+    (`election.phase_intake.un_pool_shapes`)."""
 
     candidates: tuple[DetectedSV, ...]
     un: Future[tuple[DetectedSV, ...] | None]

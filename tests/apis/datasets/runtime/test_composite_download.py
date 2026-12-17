@@ -394,7 +394,7 @@ def test_a_component_s_held_years_read_only_the_provenance_it_pins():
 def test_a_part_s_source_scope_leaves_a_composite_s_component_reads_alone():
     """A part read under the CRS's source scope builds its scope over the DAC2a composite.
     Each component reads under its own DAC2a pin alone, as the composite answer
-    (`region.composite_answer.composite_served`) and the mint read it, so the composite
+    (`answer.composite_answer.composite_served`) and the mint read it, so the composite
     serves the years and counts it serves under no source scope."""
     populated: _Populated = {
         _BILATERAL_206: (_DAC2A_FACET, 100, (2018, 2019, 2020, 2021)),

@@ -104,9 +104,9 @@ class SourceScope:
     (`None` for such an excluded mention), and `expansions` the datasets each stands
     for under its polarity, empty for an excluded mention that resolved to nothing. `idle` has the
     positions of the excluded mentions that remove nothing from the shapes the part
-    recalled (`region.source_choice.with_idle_exclusions`), empty until candidacy reads
+    recalled (`election.source_choice.with_idle_exclusions`), empty until candidacy reads
     them, and of the included mentions that serve nothing of the part's answer
-    (`region.source_choice.with_idle_inclusions`), marked once the answer is read."""
+    (`election.source_choice.with_idle_inclusions`), marked once the answer is read."""
 
     allowed: frozenset[str]
     named: bool
@@ -506,7 +506,7 @@ def compile_sources(
     admitted, and, when `refuse_empty`, at the excluded mention that leaves the scope
     empty, or that does so under every reading of ambiguous words
     (`_refuse_every_reading_empty`). Without `refuse_empty` such a scope compiles allowing
-    nothing, and its part answers `qualifier_not_bound` (`region.result.empty_scope_result`),
+    nothing, and its part answers `qualifier_not_bound` (`records.result.empty_scope_result`),
     since the raw-text door reads mentions an extraction model wrote, which the caller
     cannot correct."""
     if not mentions:

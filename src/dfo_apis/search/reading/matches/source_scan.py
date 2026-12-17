@@ -39,7 +39,7 @@ The extraction's entities and measures and the code index then place each hit:
   an entity, which scans the query with the organisation among `parties`. Before the part's
   pass the data decide which readings of each organisation are possible, and where both are,
   the extraction decides: an organisation whose role it states reads as a party, any other
-  hit as the source (`region.source_choice.read_organisations`). Beside a measure, treat
+  hit as the source (`election.source_choice.read_organisations`). Beside a measure, treat
   an unmarked organisation absent from the pack as a party if it contains an
   organisation entity, if an entity contains it inside the request phrase, or if it lies
   inside a measure. For example, "European Union Eurostat" with the entity "European Union".

@@ -1,7 +1,7 @@
 """Whether a set of `StatVar` rows reads a code the query names.
 
 One rule serves recall's closure over reading families (`clients.graph.with_reading_families`),
-the refusal on a term a rival family records (`region.phase_rank_bind._rival_held_qualifiers`)
+the refusal on a term a rival family records (`rank_bind.qualifier_admission._rival_held_qualifiers`)
 and the family election (`bound_values.held_codes`, read by `query_phrases_read`): rows read a
 code when one of them includes it, or one of its descendants (`CodeIndex.descendants`), on the
 code's property. A measure value on a five-tuple axis ("grant equivalent" names

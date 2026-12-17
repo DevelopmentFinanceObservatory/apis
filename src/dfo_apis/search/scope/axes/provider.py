@@ -804,7 +804,7 @@ def _binds_multilateral_party(identity: BaseIdentity, index: CodeIndex) -> bool:
     """Whether `identity` reads the rows a dataset declares the word "multilateral" names
     (`DatasetDeclaration.party_words`) of the dataset the index elects for its family
     (`_dataset`), as the recall path reads them
-    (`region.place_roles.held_party_words`): its measured property is the declaration's, it
+    (`places.place_roles.held_party_words`): its measured property is the declaration's, it
     binds the declared party on the declaration's axis, and every party it binds on each
     axis of the declaration's `where` is of the kind named there
     (`role_kinds.entity_kind_of`, over the graph types the index keeps on the party). DAC2a's

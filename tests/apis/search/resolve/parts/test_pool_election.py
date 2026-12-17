@@ -1,7 +1,7 @@
 """Pool order: our pass elects over our candidates, and the UN System Data Commons'
 shapes, derived beside it, reach a menu on the UN pass that runs when ours ends `no_data`
-(`region.pipeline._fill_gap`). With `SEARCH_UN_ON_FIRST_MENU` they also reach our pass's
-menu beside ours (`region.phase_intake._merge_un_pool`). Each pool meets its own score
+(`parts.pipeline._fill_gap`). With `SEARCH_UN_ON_FIRST_MENU` they also reach our pass's
+menu beside ours (`election.phase_intake._merge_un_pool`). Each pool meets its own score
 floor, and a part waits for the UN resolve and its shape derivation at most
 `SEARCH_UN_FIRST_PASS_WAIT_S` from the start of derivation: when its own pass ends
 `no_data`, or under the flag when its best shape is weak.

@@ -5,7 +5,7 @@ phrase, the places, the window, the unit request, the sources named or excluded,
 operations and the open roles (`door_frame`). The post-recall fields
 need the recalled shapes' vocabularies, since a phrase's codes are read per vocabulary:
 the measure, the normalisation, the price basis read from the text, and what the frame
-could not settle (`Frame.unresolved`). `region.phase_rank_bind` completes them once the
+could not settle (`Frame.unresolved`). `rank_bind.phase` completes them once the
 eligible shapes' vocabularies have read the text.
 
 The two text doors build one frame and differ in who states each field (`StatedBy`). On
@@ -82,7 +82,7 @@ self-flow; `undirected` is a place named with no axis."""
 type FrameReading = Literal["default", "members"]
 """The reading asked of a place: its members each as their own place, or the default,
 which is the set's node where it has one and its members otherwise
-(`region.place_set.PlaceSet.dcids`)."""
+(`places.place_set.PlaceSet.dcids`)."""
 
 type FrameWindow = Literal["all", "latest"] | TimeWindow
 """Every year the data holds, the latest year, or a window of years."""

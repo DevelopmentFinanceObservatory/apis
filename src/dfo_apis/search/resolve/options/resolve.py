@@ -7,7 +7,7 @@ surface.py's job, over the ResolvedOptionsTarget this module returns).
 
 Before any of that, `resolve_options_target` runs the posted identity
 through the authoritative identity core (`identity_edit.
-validate_edited_identity`), the same gate that `region.resubmit_promote`
+validate_edited_identity`), the same gate that `resubmit.promote`
 `_phase_validate` runs first -- `BaseIdentity`'s pydantic schema mirrors most
 of the core's shape but not every cross-member invariant (two slots naming
 the same property collapse silently in a naive dict build rather than
@@ -53,7 +53,7 @@ itself, since this door builds no `ShapeDraft` to hand that function.
 - **The requested window**: `identity.requested_window` (the identity
   core's always-present `IdentityWindow` tagged union), translated to
   the engine's `RequestedWindow` form via
-  `region.resubmit_request._requested_window_from_identity` -- reused
+  `grounding.resubmit_request._requested_window_from_identity` -- reused
   rather than re-implemented, since it is already the one place that
   translation happens.
 - **Role names by axis**: `_declared_axis_roles`, computed straight off
@@ -328,7 +328,7 @@ def resolve_options_target(
             entity bound to an axis the resolved population does not serve
             (`_check_entity_role_admission`). `invalid_role_ref` (422) for a
             flow-role entity whose kind the role does not take
-            (`region.refs.refuse_wrong_kind`). `option_target_invalid` (422)
+            (`records.refs.refuse_wrong_kind`). `option_target_invalid` (422)
             when `req.for_.role` names a role the population does not
             accept (`_check_role_target`).
         options.population_memo.PopulationInFlight: only when

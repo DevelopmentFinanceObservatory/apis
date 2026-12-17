@@ -72,7 +72,7 @@ class CandidateSet(StrictModel):
 
 class AmbiguousEntityCandidate(StrictModel):
     """One graph node an ambiguous query wording could name -- one entry of
-    an AmbiguousEntityGroup's own `candidates`. Mirrors engine.region.result.
+    an AmbiguousEntityGroup's own `candidates`. Mirrors resolve.records.result.
     AmbiguousEntityCandidate field-for-field, with `label` in place of that
     dataclass's `name` (this contract's own vocabulary for a display
     string, matching ResolvedEntity.label), except that it omits `group_node`

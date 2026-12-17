@@ -777,7 +777,7 @@ def _fetch_pair_observations(
 
     With both `unit_request` and `elected`, every read binds `unit` in `state="request"`
     and converts the planned group's rows. The caller narrows `plan` to the elected units
-    first (`region.facets.FacetAdmission`), so a `StatVar` with no election does not keep any
+    first (`facets.filters.FacetAdmission`), so a `StatVar` with no election does not keep any
     candidate and its groups count as rejected.
     """
     elected_mode = unit_request is not None and elected is not None

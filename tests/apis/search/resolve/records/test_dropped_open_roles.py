@@ -1,5 +1,5 @@
 """The `query_qualifier_dropped` warning an open role the answer binds raises
-(`region.result.with_dropped_open_roles`)."""
+(`records.result.with_dropped_open_roles`)."""
 
 from __future__ import annotations
 

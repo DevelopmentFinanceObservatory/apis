@@ -1,6 +1,6 @@
 """Typed Search pipeline events and their SSE frame serialiser.
 
-`resolve_events` yields these transport-neutral models. `engine.app` maps them to SSE.
+`resolve_events` yields these transport-neutral models. `surface.app` maps them to SSE.
 The module is under `search.engine` because `ExtractedDate` is engine-specific and the
 engine package requires the `engine` extra.
 """
@@ -381,8 +381,8 @@ class PlaceOptionsEvent(BaseModel):
     the OTHER door entirely: `options` and `truncated` are the /options
     door's own `OptionsSet.items`/`OptionsSet.truncated`
     (`dfo_apis.search.models.doors.options_door.OptionsResponse.options`), built by
-    `region.place_options.build_place_options_events` from exactly the
-    identity `region.pipeline`/`region.resubmit_promote` already resolved
+    `options.place_options.build_place_options_events` from exactly the
+    identity `parts.pipeline`/`resubmit.promote` already resolved
     -- `resolve_options_target` and `compute_options`, the same pair a POST
     to /api/search/options would run for this Spec's own identity.
     The point is to let a client open the "Select place" popover on this

@@ -55,7 +55,7 @@ type Admits = Callable[[str, Facet | RoleFacetCandidate], bool]
 type Omission = tuple[str, str, str]
 """`(stat_var, graph role, entity)`: the rows of a StatVar binding an entity on a role, which
 a conversion into each entity's own currency leaves out because no single currency names the
-entity (`region.convertibility.UnitCoverage.omitted`)."""
+entity (`facets.convertibility.UnitCoverage.omitted`)."""
 
 
 type Omissions = frozenset[Omission]

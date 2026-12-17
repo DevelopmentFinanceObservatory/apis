@@ -70,7 +70,7 @@ SIDE_RULES: Mapping[ScopeAxis, AxisRule] = {
     "donor": side_rule("donor"),
     "recipient": side_rule("recipient"),
 }
-"""The side axes, read only for a whole request on their axis (`scope.side`)."""
+"""The side axes, read only for a whole request on their axis (`wholes.side`)."""
 
 
 @dataclass(frozen=True)

@@ -31,7 +31,7 @@ MAX_EXCLUSION_ORGANISATIONS = 8
 MAX_ORGANISATION_PARTIES = 32
 # The longest exclusion phrase a warning quotes (`config.max_dropped_qualifier_length`).
 MAX_EXCLUSION_PHRASE_CHARS = 200
-# A measure_id: "measure_" plus 32 hex digits (`engine.asked.measure_id`).
+# A measure_id: "measure_" plus 32 hex digits (`answer.asked.measure_id`).
 MAX_MEASURE_ID_CHARS = 64
 # The reading warnings a part records, and the longest message one states.
 MAX_ASKED_WARNINGS = 8

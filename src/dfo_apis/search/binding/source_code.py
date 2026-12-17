@@ -227,7 +227,7 @@ def stands_for_code(
     `served` is one of the code's, as recall from the code's statistical variables leaves them. The
     statistical variables a Datasets mint of `identity` serves are known and all the code's
     (`bound_values.elects_within`), as the part's pipeline requires
-    (`region.pipeline._within_source_code`). The election runs last, and for one code of a
+    (`parts.pipeline_phases._within_source_code`). The election runs last, and for one code of a
     Spec at most, since two unshared codes have no `StatVar` in common."""
     dataset = index.dataset_of(provenance)
     members = index.source_code_members(code).get(dataset, ())

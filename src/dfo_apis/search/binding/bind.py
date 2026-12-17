@@ -1182,7 +1182,7 @@ def narrowed_to_held(bindings: list[SlotBindingDraft], shape: ShapeDraft) -> lis
     the draft (`SlotBindingDraft.narrowed_out`), and the answer departs for each. "male and female
     literacy rate" drafts Female and Male on a gender slot whose members have only Female, and
     binds Female. A single value, a set with no applicable taxonomy value, and a slot with
-    no taxonomy entry stay as written for `region.unrealisable` to judge. On a recall sample
+    no taxonomy entry stay as written for `steps.unrealisable` to judge. On a recall sample
     a set stays as written too, since a member the sample lacks may have the value, and the walk of
     the family narrows it (`place_bindings._narrow_to_walked`)."""
     taxonomy = shape.slot_taxonomy or {}
@@ -1308,7 +1308,7 @@ def _without_partly_stated_values(
     taxonomy describes (`five_tuple_member_facts`), belongs only to datasets stating it
     partly here. A member of another dataset, or one the index has no row for, states
     the value in full, and the value binds as written. So does a value no member asserts,
-    which `region.unrealisable` judges, and a value on a five-tuple where every row of
+    which `steps.unrealisable` judges, and a value on a five-tuple where every row of
     the dataset states the property: the debt statistics state the resource on every
     commitment. A set is dropped when every value in it is.
     """
@@ -1422,7 +1422,7 @@ def _grounded_in_taxonomy(
     ``undataAGE-Y0T4`` binds ``undata/AGE-Y0T4``. A value equal to two taxonomy values that
     way leaves its whole slot unbound, and the chosen shape stays elected. A value equal to
     none binds as written. No member has it, so materialisation refuses it as
-    `BoundValuesUnrealisable` and `region.unrealisable` unbinds, refusing on it when the
+    `BoundValuesUnrealisable` and `steps.unrealisable` unbinds, refusing on it when the
     request named it. A draft on a slot with no taxonomy entry, or of a kind other than
     value or set, passes through. A grounded value is still the reply's draft. A slot
     left unbound here is the engine's.

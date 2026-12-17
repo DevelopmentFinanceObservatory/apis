@@ -278,7 +278,7 @@ async def resolve_variable(
     When the pipeline's UN System Data Commons reads named places the UN front door refuses,
     the result includes `un_system_unavailable` naming them. The request's first subject-only
     no-data answer with an elected shape includes `withheld_by_registry` when the catalogue
-    withholds the provenances publishing its data (`region.withheld`). The result is `degraded`
+    withholds the provenances publishing its data (`answer.withheld`). The result is `degraded`
     when the call swallowed a read (`degraded_reads`).
     """
     _admission = admission if admission is not None else Admission(graph=graph)

@@ -1,6 +1,6 @@
 """A definite part's `asked`: whether its request named each measure value its identity
 holds or the measure election chose it, and what it asked of its years, and the `origin` a
-dataset_resubmit identity entry carries back onto its part (`engine.asked.part_asked`).
+dataset_resubmit identity entry carries back onto its part (`answer.asked.part_asked`).
 
 "ODA to Kenya" answers from DAC2a's net ODA, which publishes net disbursements alone, so
 its netting basis is the election's; "net ODA to Kenya" answers from the same series and

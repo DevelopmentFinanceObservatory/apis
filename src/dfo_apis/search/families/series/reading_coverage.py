@@ -4,7 +4,7 @@ Two decisions remove or replace a reading on the strength of another: the defaul
 collapse drops a member a better-ranked price basis covers
 (`retrieval.bound_values.collapse_measure_families`), and the twin diversion serves the
 registry's preferred twin in the elected reading's place
-(`region.candidate_collapse._preferred_twin`). Both describe each reading here, from the
+(`candidates.collapse._preferred_twin`). Both describe each reading here, from the
 facets their probes returned, and both decide with `covers`.
 
 Coverage is shown only from evidence. A facet's first and last years are observed years, and

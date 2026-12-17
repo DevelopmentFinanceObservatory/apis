@@ -663,7 +663,7 @@ class ResubmitIdentityPayload(StrictModel):
     `populations` maps each `entities` key of `identity` that binds a population in place
     of names a caller posted (`dfo_data_tools.indexes.code_index.model.composites.TableIdentity.populations`) to that
     population. The resolver reads such a role as open within the population's members
-    (`region.resubmit.resolve_spec_resubmit`). Only the engine sets it, from a composite's
+    (`resubmit.flow.resolve_spec_resubmit`). Only the engine sets it, from a composite's
     table or component identity, so it stays out of every dump; the part memo keys it by
     the dataset whose population it is (`response_cache_keys.part_memo_key`).
 
@@ -706,7 +706,7 @@ class ResubmitIdentityPayload(StrictModel):
 
 
 class WholeRequest(StrictModel):
-    """A request for a part's whole on one axis (`scope.whole.derive_whole`)."""
+    """A request for a part's whole on one axis (`wholes.whole.derive_whole`)."""
 
     axis: Literal["provider", "donor", "recipient"] = Field(
         description="the axis the whole widens: whose spending, the donor side or the recipient side"

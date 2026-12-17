@@ -420,7 +420,7 @@ def _planned_read(
     """The plan `build_observations_planned` reads, popping the plan-shaping keys from
     `kwargs`: the call's own `plan`, or the one a resolver records for these inputs
     (`harness_plan`), narrowed by its `facet_filter` and, for a unit request, its `elected`
-    units, as `region.facets.filter_answer` narrows it."""
+    units, as `facets.filters.filter_answer` narrows it."""
     plan = kwargs.pop("plan", None)
     window = kwargs.pop("window", None)
     discovered_role_index = kwargs.pop("discovered_role_index", None)

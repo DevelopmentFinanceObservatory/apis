@@ -51,7 +51,7 @@ if TYPE_CHECKING:
 
 ScopeReader = Callable[["RegionResult", "Sequence[RegionResult]"], "ScopeDecision | None"]
 """Decide the scope of a merged region, and the warnings that scope states, from it and
-the group it folds (`region.pipeline.merged_scope_choices` bound to the request's coverage
+the group it folds (`parts.pipeline.merged_scope_choices` bound to the request's coverage
 snapshot)."""
 
 

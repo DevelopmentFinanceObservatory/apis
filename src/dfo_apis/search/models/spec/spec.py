@@ -515,7 +515,7 @@ class ResolvedSpec(StrictModel):
     # it, and a group with no node of its has no dcid to look one up by.
     _group_totals: tuple[tuple[str, str], ...] = PrivateAttr(default=())
     # The members the answer serves and what the renderer reads of them, set by
-    # `engine.spec_build.build_spec`. A Spec rebuilt from its wire form has neither, and
+    # `spec.spec_build.build_spec`. A Spec rebuilt from its wire form has neither, and
     # reading one there raises `MembersNotStated`.
     _members: tuple[StatVar, ...] | None = PrivateAttr(default=None)
     _sentence_facts: SentenceFacts | None = PrivateAttr(default=None)
@@ -525,7 +525,7 @@ class ResolvedSpec(StrictModel):
     _measure_label_named_values: tuple[tuple[str, str], ...] = PrivateAttr(default=())
     _unit_lexicon_version: str | None = PrivateAttr(default=None)
     _declaration_version: str | None = PrivateAttr(default=None)
-    # The label `shape` was built with before `engine.spec_build.build_spec` labelled it for
+    # The label `shape` was built with before `spec.spec_build.build_spec` labelled it for
     # the members this Spec serves (`ResolvedSpec.built_shape_label`).
     _built_shape_label: str | None = PrivateAttr(default=None)
 
@@ -549,7 +549,7 @@ class ResolvedSpec(StrictModel):
     @property
     def named_sets(self) -> tuple[tuple[str, EntityGroup, frozenset[str]], ...]:
         """The sets the request named whose every member a role of `entities` binds, as
-        `(role, group, member dcids)` (`engine.spec_build.role_named_sets`). A role that
+        `(role, group, member dcids)` (`spec.spec_parts.role_named_sets`). A role that
         binds a set's members beside other places has no `entity_groups` entry and
         still names the set here, so an `entity_unavailable` departure counts its members
         without values against the set (`engine.departures.unavailable_entity_facts`). A
@@ -567,7 +567,7 @@ class ResolvedSpec(StrictModel):
     @property
     def group_totals(self) -> dict[str, str]:
         """The total a dataset publishes for the group each role reads as its members, keyed
-        by role (`engine.spec_build.role_group_totals`). The departure saying what the members
+        by role (`spec.spec_parts.role_group_totals`). The departure saying what the members
         leave out reads the group's residuals from it (`engine.departures`)."""
         return dict(self._group_totals)
 
@@ -642,7 +642,7 @@ class ResolvedSpec(StrictModel):
 
     @property
     def built_shape_label(self) -> str:
-        """The label `shape` came to `engine.spec_build.build_spec` with. `shape.label` is
+        """The label `shape` came to `spec.spec_build.build_spec` with. `shape.label` is
         that label composed for the members this Spec serves, so a Spec built over other
         members of the same shape (`same_shape.collapse_same_shape`) labels them from this
         one.

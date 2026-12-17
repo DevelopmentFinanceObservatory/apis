@@ -333,7 +333,7 @@ OBSERVATIONS_PREVIEW_TOO_LARGE = "observations_preview_too_large"
 # latest point per place. This fires before any read, regardless of scope size.
 OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED = "observations_windowed_scope_unsupported"
 # The Datasets observations door omits the bulk preview of a converted version. The live
-# preview converts its bulk reads (`region.observations.bulk_conversion`) and uses this code
+# preview converts its bulk reads (`grounding.observations.bulk_conversion`) and uses this code
 # only for statistical variables that conversion left out: a warning naming them, or an omission when none
 # converted. Windowed scope-defaulted previews use OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED
 # first.
@@ -400,7 +400,7 @@ _CONVERTED_BULK_MESSAGES = {
 def observations_converted_bulk(mode: PreviewMode) -> SpecObservations:
     """The Datasets observations door's omitted bulk preview (`SCOPE_BULK` or `ROLE_BULK`) of
     a version whose unit request converts. The live preview converts the same bulk reads
-    (`region.observations.bulk_conversion`). Reason `observations_converted_scope_unsupported`.
+    (`grounding.observations.bulk_conversion`). Reason `observations_converted_scope_unsupported`.
     Raises `KeyError` for any other mode."""
     return omitted_observations(
         OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED, _CONVERTED_BULK_MESSAGES[mode]

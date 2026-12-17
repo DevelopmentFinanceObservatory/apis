@@ -2,7 +2,7 @@
 reading.
 
 The interpretation table judges each reading of a corpus question under its frame
-(`region.admissibility`) and asserts the refusal it names, with the pinned part it fails,
+(`election.admissibility`) and asserts the refusal it names, with the pinned part it fails,
 or that it is admitted. The alternate table pairs an elected shape with an alternate under a
 query and asserts the reason code the alternate guard returns (`None` when the alternate is
 admitted). Rows whose shapes come from another test file reproduce that file's fixture. A

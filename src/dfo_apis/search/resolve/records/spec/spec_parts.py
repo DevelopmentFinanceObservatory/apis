@@ -908,7 +908,7 @@ def partition_bound_code_label(
     """Rename `match` with the short name of a code bound alone on its measure-naming
     system when a `partition` member declares the code or a descendant
     (`dfo_data_tools.indexes.code_index.views.labels.bound_code_label`).
-    The measure-alternative fold (`region.candidate_measure_fold`) names its siblings by it
+    The measure-alternative fold (`build.measure_fold`) names its siblings by it
     too."""
     return bound_code_label(
         match,

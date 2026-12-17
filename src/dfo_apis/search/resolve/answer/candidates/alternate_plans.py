@@ -1085,7 +1085,7 @@ def _named_unheld(
     question's words spell a name of it, under the labels available to the part without a graph read
     (`value_labels.held_value_labels`). Such a draft leaves its slot to the engine
     (`_held_drafts`), so the alternate would serve every value of the slot where the elected
-    answer refuses on the named one (`region.unrealisable`). The alternate is dropped
+    answer refuses on the named one (`steps.unrealisable`). The alternate is dropped
     (`_walk_plan`). A set the shape has a value of binds that value, by membership, as on
     the elected shape."""
     named: list[tuple[str, str]] = []

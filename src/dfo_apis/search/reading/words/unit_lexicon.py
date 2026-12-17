@@ -225,7 +225,7 @@ AMBIGUOUS_CURRENCY_NAMES: dict[str, tuple[str, ...]] = {
     **_CURATED_AMBIGUOUS,
 }
 
-# The name `region.facets` labels a currency by when the graph gives none: each code
+# The name `facets.filters` labels a currency by when the graph gives none: each code
 # that spells an English word ("TOP"), and eight currencies a bare "franc", "kr" or
 # "peso" commonly means. Any other code is labelled by itself.
 CURRENCY_DISPLAY_NAMES: dict[str, str] = {

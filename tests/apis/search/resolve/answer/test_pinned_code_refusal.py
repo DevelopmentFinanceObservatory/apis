@@ -1,8 +1,8 @@
 """A code the question names is required of every shape whose slots hold its property.
 
 Each code term the bind leaves unapplied on a property is recorded once as a code
-requirement (`region.state.Requirement`), and every final answer is judged against each
-requirement alone (`region.requirements.judge`). An answer that does not apply one refuses
+requirement (`grounding.state_records.Requirement`), and every final answer is judged against each
+requirement alone (`election.requirements.judge`). An answer that does not apply one refuses
 `qualifier_not_bound` with the answer as its flagged match, and the refused part names
 the code once, as a term, with no departure beside it. A price basis, a qualifier no one
 slot clears, and a code on a property the shape lacks depart.

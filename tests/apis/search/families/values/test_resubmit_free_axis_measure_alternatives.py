@@ -159,7 +159,7 @@ def _round_trip(
     assert member_rows, "fixture drift: no real row matches this partition"
 
     # A resubmit's own declared slot keys are the posted identity's own
-    # (region.resubmit_promote's _phase_build_shape). crsPurpose and the
+    # (resubmit.promote's _phase_build_shape). crsPurpose and the
     # measure axes are already explicitly bound above; every other property
     # the real member rows assert (crsCooperationModality, crsTypeOfFinance,
     # crsTypeOfFlow, the routing axes) is posted unbound here too, so each

@@ -143,7 +143,7 @@ DEPARTURE_ORDER: tuple[DepartureCode, ...] = get_args(DepartureCode)
 """`DepartureCode` in precedence order. `_PartBase.departures` follows it."""
 type UndirectedRule = Literal["complement", "operation", "declaration", "coverage"]
 """Why a place named without a direction is read on one flow axis
-(`region.undirected.settle_undirected_axis`): the part names its other places on the other
+(`grounding.undirected.settle_undirected_axis`): the part names its other places on the other
 axis (`complement`), its operation runs over the other axis (`operation`), a dataset
 declares the place a provider (`declaration`), or only that axis holds data there
 (`coverage`)."""
@@ -151,7 +151,7 @@ ScopeAxis = Literal["sector", "region", "measure_basis", "provider", "donor", "r
 """Every axis a scope choice settles (see `models.scope.ScopeChoice`), in the order its
 default is derived: a provider scope fixes the basis a measure basis default follows. The
 `donor` and `recipient` axes hold a flow side as named, as a total or summed over its
-members; only a whole request reads them (`scope.side`, `scope.whole`)."""
+members; only a whole request reads them (`wholes.side`, `wholes.whole`)."""
 SCOPE_AXES: tuple[ScopeAxis, ...] = get_args(ScopeAxis)
 """`ScopeAxis` in derivation order."""
 EntryProvenance = Literal["explicit", "carried"]
@@ -181,7 +181,7 @@ ScopeReasonCode = Literal[
 not applied (see `models.scope.OptionAvailability`, `models.scope.DroppedEntry`). A closed vocabulary
 of its own, like `DepartureCode`, separate from `Warning.code` and the refusal codes. The
 two refusals a scope entry can draw, `requested_option_unavailable` and
-`conflicting_requested_options`, are registry codes in `engine.codes`."""
+`conflicting_requested_options`, are registry codes in `service.codes`."""
 ComponentRole = Literal["whole", "bilateral", "imputed", "headline_net", "headline_ge"]
 """What one component of a compiled scope holds: the whole answer of a plain Spec, the
 bilateral or imputed multilateral part of a composite, or the net or grant-equivalent

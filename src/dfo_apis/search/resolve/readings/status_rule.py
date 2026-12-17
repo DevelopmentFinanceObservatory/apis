@@ -3,7 +3,7 @@ answers when the elected one has no data.
 
 Let P be the elected reading, the alternatives the rest of the admissible menu after the
 measure-family collapse, and D(x) whether x has data where the question asks
-(`region.availability.has_data_where_asked`). An axis is closed when the frame names a value
+(`grounding.availability.has_data_where_asked`). An axis is closed when the frame names a value
 for it, or when P has the axis's stated default: `measuredValue` for the stat type, no
 denominator for the form, the declared default reading for the price basis. Otherwise it is
 open (`OpenAxes`).

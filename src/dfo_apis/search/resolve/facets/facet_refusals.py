@@ -11,7 +11,7 @@ before a scoped `no_observations` result. Other no-data gates precede
 `facet_not_available`.
 
 `candidate_facet_refusal` reads the identity facets, `facets.provenance` included.
-Provenance uses `region.facets._facet_source_dcid`.
+Provenance uses `facets.filters._facet_source_dcid`.
 `pin_admitted` runs the same check for the facet options a spec offers.
 For request-form units, `elected_units` admits only each `StatVar`'s elected
 unit refs. Without that map, `unit_refs.satisfies` tests the request directly, within
@@ -56,7 +56,7 @@ from dfo_data_tools.platform.wire.problem import Alternative
 
 RELEVANT_FACET_AXES = ("provenance", "measurementMethod", "unit")
 """facet_refusal judges every FacetAxis member in ResubmitIdentityPayload.identity.facets.
-Public: engine.options.surface reads this too, to decide whether a resolved
+Public: resolve.options.surface reads this too, to decide whether a resolved
 identity's facet bindings constrain observationAbout option membership at
 all (see facets_satisfy_bindings below) and, separately, whether a given
 facet counts toward an admitted option's coverage total (see
@@ -198,7 +198,7 @@ def facet_satisfies_bindings(
     matches an `elected_units` entry, so a bound unit request then admits
     no facet.
 
-    Used by engine.options.surface to aggregate PER-OPTION COVERAGE across an
+    Used by resolve.options.surface to aggregate PER-OPTION COVERAGE across an
     already-admitted candidate's facets: once membership
     (`facets_satisfy_bindings` below) has confirmed every set member is
     covered somewhere, a facet counts towards that candidate's coverage total
@@ -387,7 +387,7 @@ def facets_satisfy_bindings(
     lookups on a bound unit request. A caller not naming `sv` never matches
     an `elected_units` entry.
 
-    Used by engine.options.surface to decide observationAbout option
+    Used by resolve.options.surface to decide observationAbout option
     membership one stat_var at a time -- a candidate is a member only when
     every resolved stat_var's facet list passes this check, mirroring
     `facet_refusal`'s all-or-nothing set semantics per stat_var rather than

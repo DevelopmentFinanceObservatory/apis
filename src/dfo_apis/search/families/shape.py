@@ -30,8 +30,8 @@ STANDARD_SHAPE_LABEL = "standard Data Commons"
 type Pool = Literal["ours", "un_system"]
 """The resolver whose recall reached a shape: ours, or the UN System Data Commons'. Each
 scores on its own scale, so each pool meets its own score floor. The UN pool's shapes are
-elected on the UN pass (`region.pipeline`), and with `SEARCH_UN_ON_FIRST_MENU` also on our
-pass's menu beside ours (`region.phase_intake._merge_un_pool`)."""
+elected on the UN pass (`parts.pipeline`), and with `SEARCH_UN_ON_FIRST_MENU` also on our
+pass's menu beside ours (`election.phase_intake._merge_un_pool`)."""
 
 # ShapeDraft is the ungrounded shape representation used inside the pipeline.
 
@@ -146,7 +146,7 @@ class ShapeDraft:
     expansion_root_score: float | None = field(default=None, compare=False)
     # The topic root that reached an expansion-only group: the root of the leaf its
     # expansion rank comes from. None when a member was recalled. The bind menu seats a
-    # root with every leaf or none (`region.seating.seat_menu`).
+    # root with every leaf or none (`rank_bind.seating.seat_menu`).
     expansion_root: str | None = field(default=None, compare=False)
     # Whether group members have observations at the named countries, read by derive. None
     # marks an unrun or failed-open probe, while False means it ran and found none. The
@@ -155,12 +155,12 @@ class ShapeDraft:
     # Per member, the places the part names at which it has observations, each with the
     # years available in its facets there (`reading_coverage.observed_years`), set by the
     # availability read over a menu shape when the part names a place other than a country
-    # (`region.availability.read_menu_availability`). A member with data at no such place
+    # (`grounding.availability.read_menu_availability`). A member with data at no such place
     # maps to an empty mapping. None when that read did not run or failed for this shape.
     named_place_coverage: Mapping[str, ReadingCoverage] | None = field(default=None, compare=False)
     # The places the read behind the availability above covered: derive's probe at the
     # named countries, or the menu read at every place the part names. A read that did not find any
-    # data establishes absence at these places only (`region.availability`). Empty when no
+    # data establishes absence at these places only (`grounding.availability`). Empty when no
     # read ran.
     availability_places: frozenset[str] = field(default=frozenset(), compare=False)
     # Units of the facets reporting the group's observations at the queried place, with

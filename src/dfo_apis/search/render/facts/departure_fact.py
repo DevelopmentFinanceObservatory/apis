@@ -24,7 +24,7 @@ from dfo_data_tools.platform.vocabulary.roles import (
 
 PartyReason = Literal["named_as_party", "named_source", "source_unresolved", "no_own_data"]
 """Why a part reads an organisation the query names as a party to the flow and not as the
-source of the data (`region.source_choice.choose_reading`): the query names it as a party
+source of the data (`election.source_choice.choose_reading`): the query names it as a party
 (the extraction states its role) where the source reading was also possible;
 another source the query names, which lists it as a party; its words resolving to no single
 source; or none of its own data leading the recall of the source reading."""
@@ -38,7 +38,7 @@ multilateral agencies, or the DAC's line for the agencies it does not name."""
 @dataclass(frozen=True, slots=True)
 class UndirectedReading:
     """The flow axis a place named without a direction is read on, and the rule that settled
-    it (`region.undirected.settle_undirected_axis`). `listed_by` is the datasets, by dcid,
+    it (`grounding.undirected.settle_undirected_axis`). `listed_by` is the datasets, by dcid,
     that each declare every place of the set a provider where `rule` is `declaration`, and
     empty otherwise."""
 
@@ -50,7 +50,7 @@ class UndirectedReading:
 @dataclass(frozen=True, slots=True)
 class StatedDirection:
     """The `direction_inferred` departure an answer states, with what a rebuilt part needs to
-    state it again (`engine.asked.restated_direction`): the places the answer binds for the
+    state it again (`answer.asked.restated_direction`): the places the answer binds for the
     words it names (`RegionResult.entity_refs`), and the datasets, by dcid, that declare them
     a provider where the reading is `declaration` (`UndirectedReading.listed_by`)."""
 
