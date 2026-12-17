@@ -1545,26 +1545,6 @@ def _gap_departure_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
     return [], [f"departure:{code}" for code, fact in sorted(facts.items()) if fact]
 
 
-def _group_total_keys(a: Mapping[str, Any], b: Mapping[str, Any]) -> Keys:
-    """`group_total_differs` where every such v2 warning names members of a v1 entity group
-    whose `sum_differs` is set."""
-    res = _resolved_of(a)
-    differs = [
-        role
-        for role, g in (res.get("entity_groups") or {}).items()
-        if isinstance(g, Mapping) and g.get("sum_differs")
-    ]
-    members = {e.get("ref") for e in res.get("entities") or [] if e.get("role") in differs}
-    warnings = [w for w in b.get("warnings") or [] if w.get("code") == "group_total_differs"]
-    named = [
-        {m.get("node") or m.get("id") for m in (w.get("params") or {}).get("members") or []}
-        for w in warnings
-    ]
-    if not warnings or not all(n and n <= members for n in named):
-        return [], []
-    return [], ["warning:group_total_differs"]
-
-
 _COMPONENT_FLAGS = ("sums_components", "splices_components")
 
 
@@ -1631,7 +1611,6 @@ KEY_RELATIONS: dict[str, Callable[[Mapping[str, Any], Mapping[str, Any]], Keys]]
     "over_cap": _past_the_cap_keys,
     "derived_flags": _derived_flag_keys,
     "gap_departures": _gap_departure_keys,
-    "group_total_differs": _group_total_keys,
     "slot_nodes": _slot_node_keys,
     "readings": _readings_offered_keys,
     "component_warnings": _component_warning_keys,

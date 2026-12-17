@@ -920,13 +920,6 @@ def _flags(confidence: str, warning: str) -> tuple[dict, dict]:
     return {"parts": [v1]}, {"parts": [{"warnings": [{"code": warning}]}]}
 
 
-def _group_total(sum_differs: bool) -> tuple[dict, dict]:
-    group = {"ref": "groups/G", "sum_differs": sum_differs}
-    resolved = {"entity_groups": {"origin": group}, "entities": [{"ref": "A", "role": "origin"}]}
-    warning = {"code": "group_total_differs", "params": {"members": [{"node": "A"}]}}
-    return {"parts": [{"spec": {"resolved": resolved}}]}, {"parts": [{"warnings": [warning]}]}
-
-
 def _components(flag: str | None, warning: str | None) -> tuple[dict, dict]:
     stat_vars = {flag: True} if flag else {}
     warnings = [{"code": warning}] if warning else []
@@ -972,8 +965,6 @@ def _served(window: dict | None, requested: dict | None) -> tuple[dict, dict]:
         ),
         ("derived_flags", _flags("low", "loose_match"), ([], ["warning:loose_match"])),
         ("derived_flags", _flags("high", "loose_match"), ([], [])),
-        ("group_total_differs", _group_total(True), ([], ["warning:group_total_differs"])),
-        ("group_total_differs", _group_total(False), ([], [])),
         (
             "component_warnings",
             _components("sums_components", "sums_components"),
@@ -1008,8 +999,6 @@ def _served(window: dict | None, requested: dict | None) -> tuple[dict, dict]:
         "excluded-v1-keeps",
         "loose-reading",
         "close-reading",
-        "group-sum-differs",
-        "group-sum-holds",
         "sums-flag-and-warning",
         "splices-flag-and-warning",
         "sums-flag-without-warning",
