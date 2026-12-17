@@ -124,7 +124,7 @@ from dfo_apis.datasets.serving.operations.store import (
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.v2_versions import can_make_sql, lineage_withdrawn
+from dfo_apis.stores.database.v2_versions import can_make_sql, withdrawn_condition
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 
 type JobKind = Literal["build", "xlsx", "bundle", "pass"]
@@ -242,6 +242,16 @@ _LAPSED = f"(state = 'running' AND {_LEASE_END} < {_NOW})"
 # `background` priority. Every other row's task goes to the default queue, a build with no
 # priority included.
 _ON_BACKGROUND_QUEUE = "(kind = 'build' AND priority IS NOT DISTINCT FROM 'background')"
+
+
+def _on_queue(queue: Literal["default", "background"] | None) -> str:
+    """The rows whose task `dispatch.job_queue` sends to `queue`, or every row for `None`."""
+    return {
+        None: "TRUE",
+        "background": _ON_BACKGROUND_QUEUE,
+        "default": f"NOT {_ON_BACKGROUND_QUEUE}",
+    }[queue]
+
 
 # A dispatch more than `QUEUED_REDISPATCH_AFTER` ago that no delivery claimed, on a queued row.
 _UNCLAIMED = (
@@ -719,15 +729,15 @@ def _failed_for_retry(job: Job) -> bool:
 
 def _file_wanted(version: str, kind: str) -> str:
     """The SQL condition that the `kind` file of the version whose id is `version` is wanted:
-    the version is stored, unexpired on `_CLOCK` and not withdrawn, itself or through its input
-    lineage (`v2_versions.lineage_withdrawn`), can make the file (`v2_versions.can_make`) and
-    has not recorded it."""
+    the version is stored, unexpired on `_CLOCK` and not withdrawn
+    (`v2_versions.withdrawn_condition`), can make the file (`v2_versions.can_make`) and has not
+    recorded it."""
     return (
         "EXISTS (SELECT 1 FROM datasets.v2_version AS v "
         f"WHERE v.id = {version} AND {can_make_sql('v.files', kind)} "
         f"AND NOT (v.files ? {kind}) "
         f"AND (v.expires_at IS NULL OR v.expires_at > {_NOW})) "
-        f"AND NOT {lineage_withdrawn(version)}"
+        f"AND NOT {withdrawn_condition(version)}"
     )
 
 
@@ -1374,14 +1384,21 @@ class LiveJobStore:
 
         return _guarded(f"listing the jobs waiting on job {id!r}", _run)
 
-    def recoverable_jobs(self, *, retry_after: timedelta, limit: int) -> list[Job]:
+    def recoverable_jobs(
+        self,
+        *,
+        retry_after: timedelta,
+        limit: int,
+        queue: Literal["default", "background"] | None = None,
+    ) -> list[Job]:
         """Up to `limit` jobs of the store's kinds, oldest update first, that
         `dispatch.recover_jobs` recovers without asking a queue: a `running` job whose lease
         lapsed, and a queued job with no recorded dispatch whose `updated_at` is more than
-        `retry_after` old. v1 operations are never listed."""
+        `retry_after` old, whose task goes to `queue` (`dispatch.job_queue`) when one is named.
+        v1 operations are never listed."""
         lost = f"(dispatched_at IS NULL AND updated_at < {now_minus(retry_after.total_seconds())})"
         return self._list_jobs(
-            f"({_LAPSED} OR (state = 'pending' AND {lost}))",
+            f"({_LAPSED} OR (state = 'pending' AND {lost})) AND {_on_queue(queue)}",
             limit=limit,
             action="listing the v2 jobs to recover",
         )
@@ -1395,13 +1412,8 @@ class LiveJobStore:
         queue about. The least recently asked come first: each lookup moves the job's
         `updated_at` (`note_lookup`), so successive runs reach every waiting job however few
         lookups each run makes."""
-        on_queue = {
-            None: "TRUE",
-            "background": _ON_BACKGROUND_QUEUE,
-            "default": f"NOT {_ON_BACKGROUND_QUEUE}",
-        }[queue]
         return self._list_jobs(
-            f"state = 'pending' AND {_UNCLAIMED} AND {on_queue}",
+            f"state = 'pending' AND {_UNCLAIMED} AND {_on_queue(queue)}",
             limit=limit,
             action="listing the unclaimed v2 jobs",
         )

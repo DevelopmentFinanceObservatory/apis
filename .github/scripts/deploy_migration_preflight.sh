@@ -3,7 +3,8 @@
 # `verify-rollback` on an image refuses every recorded migration that image lacks
 # unless that image approves the migration at its digest. An approval must
 # therefore reach the serving image one release before its migration does.
-# deploy.yml runs this after the build and before either migration job moves.
+# deploy.yml runs this after the build and before either migration job moves,
+# on a deploy and not on a rollback.
 #
 # For each store's migrate module, the incoming image prints its migration
 # files and digests (`manifest`), and the serving image checks that list

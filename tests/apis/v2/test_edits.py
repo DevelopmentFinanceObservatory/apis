@@ -134,6 +134,16 @@ def test_a_clear_matches_a_role_in_its_canonical_form():
     assert apply_edit(base, {"clear": [f"roles.{decomposed}"]})["roles"] == _BASE["roles"]
 
 
+def test_a_decomposed_role_key_replaces_the_composed_one():
+    composed = "Agence_fran\u00e7aise"
+    decomposed = normalize("NFD", composed)
+    base = {**_BASE, "roles": {**_BASE["roles"], composed: ["country/FRA"]}}
+
+    edited = apply_edit(base, {"set": {"roles": {decomposed: ["country/GTM"]}}})
+
+    assert edited["roles"] == {**_BASE["roles"], composed: ["country/GTM"]}
+
+
 @pytest.mark.parametrize(
     ("edit", "pointer"),
     [
@@ -158,6 +168,17 @@ def test_a_clear_matches_a_role_in_its_canonical_form():
             "/clear/0",
         ),
         ({"set": {"open_roles": []}, "clear": ["open_roles.provider"]}, "/clear/0"),
+        (
+            {
+                "set": {
+                    "roles": {
+                        "dc/Agence_fran\u00e7aise": [],
+                        normalize("NFD", "dc/Agence_fran\u00e7aise"): [],
+                    }
+                }
+            },
+            "/set/roles/dc~1" + normalize("NFD", "Agence_fran\u00e7aise"),
+        ),
     ],
     ids=[
         "neither",
@@ -175,6 +196,7 @@ def test_a_clear_matches_a_role_in_its_canonical_form():
         "unit-set-and-cleared",
         "role-set-decomposed-and-cleared-composed",
         "open-roles-set-and-cleared",
+        "role-set-twice-in-two-forms",
     ],
 )
 def test_an_edit_of_the_wrong_form_is_refused_at_its_member(edit: dict, pointer: str):

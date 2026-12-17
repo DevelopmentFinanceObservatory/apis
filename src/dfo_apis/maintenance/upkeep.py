@@ -16,11 +16,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
 from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
-from dfo_apis.datasets.analysis.builds.ops_proof import (
-    PROOF_CHECKS,
-    ineligible,
-    recipes_identity,
-)
 from dfo_apis.datasets.identities.id_map import MappedId, Reduction, reduce_outcomes
 from dfo_apis.datasets.identities.import_v1 import Held, Reference, import_base
 from dfo_apis.datasets.runtime.config import (
@@ -40,9 +35,8 @@ from dfo_apis.datasets.serving.builds.share_holds import (
 )
 from dfo_apis.datasets.serving.builds.takedown import (
     RELIST_AFTER_PURGE,
-    Completed,
+    TakedownLockTimeout,
     TakedownRefused,
-    complete_withdrawals,
     reconcile_withdrawn,
     take_down,
     unwithdrawn_revocations,
@@ -75,7 +69,7 @@ from dfo_apis.search.models.terms.vocab import SCHEMA_VERSION
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.named import NamedCopies
 from dfo_apis.stores.artifacts.store import ArtifactStore, LiveArtifactStore, Tier
-from dfo_apis.stores.database import ops_proofs, withdrawals
+from dfo_apis.stores.database import withdrawals
 from dfo_apis.stores.database.answer_memo import delete_expired_memos, purge
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
@@ -95,7 +89,6 @@ from dfo_apis.stores.specs.v2 import Taxonomy, prepare_definition
 from dfo_data_tools.platform.memo import normalise_query
 from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
-from dfo_data_tools.release.serving.service import get_release_service
 
 
 class MaintenanceSettings(BaseSettings):
@@ -189,9 +182,8 @@ def run_recover(
     file jobs that may run again and insert the file jobs a live version lacks, within one
     budget (`dispatch.recover_jobs`). While `DFO_V2_LIVE_SLOT_PASS` is on, it
     then repairs each live share slot a stopped switch left with more than one `hold` row
-    (`repair_slots`). It emits the counts on one line. Then it completes any takedown walk cut
-    short, withdrawing each version derived from a withdrawn one that has no withdrawal
-    (`takedown.complete_withdrawals`), checks the objects of withdrawn versions
+    (`repair_slots`). It emits the counts on one line. Then it checks the objects of withdrawn
+    versions
     (`takedown.reconcile_withdrawn` in check mode), and checks for v1 revocations of pairs
     whose kept v2 version has no withdrawal (`takedown.unwithdrawn_revocations`). The object
     check covers each withdrawal with no purge row, and writes the row of each whose registered
@@ -199,17 +191,14 @@ def run_recover(
     the last `takedown.RELIST_AFTER_PURGE`. Return how many keeps failed again, plus how many
     jobs were left undispatched, plus one when a queue denied a lookup (`RecoveredJobs.lookups_denied`), plus
     one when the run made lookups and the queues answered none of them
-    (`RecoveredJobs.lookups_unavailable`), plus how many slot repairs failed, plus how many
+    (`RecoveredJobs.lookups_unavailable`), plus how many job listings the store could not
+    answer (`RecoveredJobs.failed_listings`, on one `datasets_job_listings_failed` `ERROR`
+    line), plus how many slot repairs failed, plus how many
     objects the check found under purged versions and how many listings or reads failed, plus
-    how many withdrawals are overdue, plus one when completing the withdrawals raised, plus
-    how many versions the revocation check found. v1 operations are left to the reads that
+    how many withdrawals are overdue, plus how many versions the revocation check found. v1 operations are left to the reads that
     poll them and to `age-operations`.
 
-    The maintenance identity writes no object. It writes one `datasets_withdrawals_completed`
-    `WARNING` line naming each version it withdrew, its input, the datasets it marked stale and
-    the v1 pairs it revoked. When completing the withdrawals raises, it writes a
-    `datasets_maintenance_failed` line naming the step, with the withdrawals it wrote before
-    on the completed line, and runs the later checks. It writes one
+    The maintenance identity writes no object. It writes one
     `datasets_withdrawals_unpurged` line naming each version still without a purge row, its
     objects that are not tombstones, and as `overdue` those withdrawn more than
     `UNPURGED_ERROR_AFTER` ago on the database clock: `admin takedown` of each version
@@ -251,8 +240,21 @@ def run_recover(
         task_lookups=jobs.lookups,
         failed_task_lookups=jobs.failed_lookups,
         denied_task_lookups=jobs.denied_lookups,
+        timed_out_task_lookups=jobs.timed_out_lookups,
+        unasked_jobs=jobs.unasked,
+        failed_job_listings=list(jobs.failed_listings),
         job_recovery_cut_short=jobs.cut_short,
     )
+    if jobs.failed_listings:
+        emit(
+            "datasets_job_listings_failed",
+            severity="ERROR",
+            failed_job_listings=list(jobs.failed_listings),
+            action=(
+                "the store could not list these jobs; check the database's health, and the next "
+                "`recover` run recovers them"
+            ),
+        )
     if jobs.lookups_denied:
         emit(
             "datasets_task_lookups_denied",
@@ -270,38 +272,6 @@ def run_recover(
             task_lookups=jobs.lookups,
             failed_task_lookups=jobs.failed_lookups,
             action="Cloud Tasks answered none of the run's lookups; check the queues' health",
-        )
-    completed: list[Completed] = []
-    completion_failed = False
-    try:
-        complete_withdrawals(store, into=completed)
-    except Exception as exc:
-        completion_failed = True
-        emit(
-            "datasets_maintenance_failed",
-            severity="ERROR",
-            task="recover",
-            step="complete_withdrawals",
-            error=str(exc),
-            error_type=type(exc).__name__,
-            stack_trace=traceback.format_exc(),
-        )
-    if completed:
-        emit(
-            "datasets_withdrawals_completed",
-            severity="WARNING",
-            versions=[entry.version_id for entry in completed],
-            withdrawn_inputs=[entry.input_id for entry in completed],
-            stale_datasets=sorted({dataset for entry in completed for dataset in entry.stale}),
-            revoked_pairs=[
-                f"{pair.subject_id}@{pair.content_version}"
-                for entry in completed
-                for pair in entry.revoked
-            ],
-            action=(
-                "a takedown's walk was cut short; run `admin takedown` for each version, "
-                "which tombstones its objects"
-            ),
         )
     checked = reconcile_withdrawn(
         store,
@@ -358,11 +328,11 @@ def run_recover(
         + jobs.undispatched
         + int(jobs.lookups_denied)
         + int(jobs.lookups_unavailable)
+        + len(jobs.failed_listings)
         + slots.failed
         + len(checked.late)
         + len(checked.failed)
         + len(overdue)
-        + int(completion_failed)
         + len({pair.version_id for pair in unpaired})
     )
 
@@ -630,8 +600,10 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
     `withdrawing`, naming those versions, and the pinned objects a tombstone replaced, whose
     old generation sits in soft delete until the operator removes it. Exits 1 when a listing
     or a tombstone write failed, which a second run retries, `TAKEDOWN_WITHDRAWING` while a
-    version is `withdrawing`, and 0 once all are `purged`. A run the takedown refuses writes
-    one `datasets_maintenance_failed` line and exits 1."""
+    version is `withdrawing`, and 0 once all are `purged`. A run the takedown refuses, or one
+    that waited past `takedown.TAKEDOWN_LOCK_TIMEOUT` for a lock, writes one
+    `datasets_maintenance_failed` line, the latter naming the lock in `waited_on`, and exits
+    1, having written nothing."""
     try:
         settings = MaintenanceSettings()
     except ValidationError as exc:
@@ -654,6 +626,17 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
             withdrawn_by=by,
             replaced_by=replaced_by,
         )
+    except TakedownLockTimeout as exc:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="takedown",
+            version=version,
+            error=str(exc),
+            waited_on=exc.waited_on,
+            action="the run wrote nothing; run `admin takedown` again",
+        )
+        return 1
     except TakedownRefused as exc:
         emit(
             "datasets_maintenance_failed",
@@ -697,11 +680,9 @@ class IdMapLoad(NamedTuple):
     the map has another target or support, the old id's definition does not import to the
     target, or the registry has other bytes under the target or quarantined it.
     `source_missing` `spec_` ids the registry has no version 1 definition for. `unproven`
-    `ops_` ids no stored proof ties to their target (`ops_proofs.insert_proven_mapping`).
+    `ops_` ids the map has no redirect for, which `admin prove-ops --map` writes.
     `skipped_held` and `skipped_ambiguous` old ids the reduction dropped for a reference that
-    is not `publishable` or for naming more than one target. `skipped_recipes_changed` the
-    `ops_` ids left unmapped because their recipes are not the ones `admin prove-ops` proved
-    for the report."""
+    is not `publishable` or for naming more than one target."""
 
     loaded: int
     already_present: int
@@ -711,51 +692,14 @@ class IdMapLoad(NamedTuple):
     unproven: int
     skipped_held: int
     skipped_ambiguous: int
-    skipped_recipes_changed: tuple[str, ...] = ()
 
 
 class Rehearsal(NamedTuple):
-    """A rehearsal's reduced mappings, the frozen taxonomy and aliases it imported under, and
-    the graph release `admin prove-ops` proved its `ops_` outcomes on (`graph_release`),
-    `None` when the report states none."""
+    """A rehearsal's reduced mappings, and the frozen taxonomy and aliases it imported under."""
 
     reduction: Reduction
     taxonomy: Taxonomy
     aliases: dict[str, str]
-    graph_release: str | None = None
-
-
-class ProofChecksStale(ValueError):
-    """A rehearsal report that maps an `ops_` id and states no `proof_checks`, or other ones
-    than `ops_proof.PROOF_CHECKS`: its `ops_` outcomes came from other checks than the ones
-    this image runs, so `admin prove-ops` must run again."""
-
-    refusal = "proof_checks_stale"
-
-    def __init__(self, stated: object) -> None:
-        super().__init__(
-            f"the report states proof_checks {stated!r}, not {PROOF_CHECKS!r}: rerun "
-            "datasets-maintenance admin prove-ops on this snapshot and rehearse again"
-        )
-
-
-class ProofReleaseStale(ValueError):
-    """A rehearsal report that maps an `ops_` id and states another graph release than the one
-    the process serves, or none: its `ops_` outcomes were proved on other inputs, so
-    `admin prove-ops` must run again on the served release."""
-
-    refusal = "proof_release_stale"
-
-    def __init__(self, stated: object, served: str) -> None:
-        super().__init__(
-            f"the report states graph_release {stated!r}, not the served {served!r}: rerun "
-            "datasets-maintenance admin prove-ops on this snapshot and rehearse again"
-        )
-
-
-def _served_release() -> str:
-    """The id of the graph release the process serves, the one `admin prove-ops` proves on."""
-    return get_release_service().snapshot().release_id
 
 
 def read_rehearsal(report: Path, snapshot: Path) -> Rehearsal:
@@ -768,8 +712,6 @@ def read_rehearsal(report: Path, snapshot: Path) -> Rehearsal:
         ValueError: a file is not JSON of the rehearsal's form, the report names another
             snapshot digest, the two name different releases, or the report lacks a
             reference's outcome.
-        ProofChecksStale: The report maps an `ops_` id and states no `proof_checks`, or
-            other ones than `ops_proof.PROOF_CHECKS`.
     """
     try:
         outcomes = json.loads(report.read_bytes())
@@ -788,18 +730,7 @@ def read_rehearsal(report: Path, snapshot: Path) -> Rehearsal:
             )
         if not isinstance(outcome_map, dict):
             raise ValueError("the report's references are not an object")
-        reduction = reduce_outcomes(references, outcome_map)
-        if any(old.startswith("ops_") for old in reduction.mapped) and (
-            outcomes.get("proof_checks") != PROOF_CHECKS
-        ):
-            raise ProofChecksStale(outcomes.get("proof_checks"))
-        graph_release = outcomes.get("graph_release")
-        return Rehearsal(
-            reduction,
-            taxonomy,
-            aliases,
-            graph_release=None if graph_release is None else str(graph_release),
-        )
+        return Rehearsal(reduce_outcomes(references, outcome_map), taxonomy, aliases)
     except (OSError, KeyError, TypeError, ValidationError, json.JSONDecodeError) as exc:
         raise ValueError(f"unreadable rehearsal: {type(exc).__name__}: {exc}") from exc
 
@@ -854,27 +785,13 @@ def _load_one(
 
 
 def _load_ops(tx: Transaction, old_id: str, target: MappedId) -> tuple[str, bool]:
-    """Write the `ops` mapping of the op-spec id `old_id`, inside `tx`, selected from the
-    proofs that tie its recipes to the target (`ops_proofs.insert_proven_mapping`), with
-    support `rows_equal`. Each recipe of `old_id` is read under a lock and must itself be
-    eligible for its normal form's proof (`ops_proof.ineligible`). The report's entry names
-    the target and proves nothing, and the load registers nothing.
-
-    The recipes read under the lock must be the ones `admin prove-ops` proved: their
-    identity (`ops_proof.recipes_identity`) equals the report's (`MappedId.recipes`).
+    """The outcome of the op-spec id `old_id`, inside `tx`, writing nothing: `admin prove-ops
+    --map` writes an `ops` mapping in the run that proved it, and a report proves nothing.
 
     Raises:
-        _Refused: `recipes_changed` when the recipes of `old_id` are not the ones the report
-            proved, `conflicting` when the map has `old_id` elsewhere, and `unproven` when a
-            recipe of `old_id` is ineligible, no proof ties every recipe to the target, or the
-            target is quarantined or has no dataset row.
+        _Refused: `unproven` when the map has no mapping of `old_id`, and `conflicting` when
+            it maps `old_id` elsewhere than the `ops` redirect to the target.
     """
-    recipes = ops_proofs.recipes_of(tx, [old_id], lock=True)
-    if target.recipes is None or recipes_identity(recipes) != target.recipes:
-        raise _Refused("recipes_changed")
-    eligible = {recipe.content_version for recipe in recipes if ineligible(recipe) is None}
-    if ops_proofs.insert_proven_mapping(tx, old_id=old_id, new_id=target.new_id, eligible=eligible):
-        return "loaded", False
     held = get_id_mapping(tx, old_id)
     if held is None:
         raise _Refused("unproven")
@@ -896,8 +813,8 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
     its version 1 definition from the registry, import it as the rehearsal did
     (`import_v1.import_base` over the rehearsal's taxonomy and aliases), refuse it unless it
     hashes to the mapping's target, register the target (`registry.store_v2_definition`) and
-    write the mapping with kind `spec_v1`; for an `ops_` id, write the mapping with kind `ops`
-    only from a stored proof (`_load_ops`). A refused mapping writes nothing, so a redirect
+    write the mapping with kind `spec_v1`; for an `ops_` id, write nothing and count the
+    redirect `admin prove-ops --map` wrote (`_load_ops`). A refused mapping writes nothing, so a redirect
     always reaches a stored dataset. Every write inserts when absent, so a second load writes
     nothing. A target the registry has other bytes under is quarantined
     (`LiveSpecRegistry.register_definition`)."""
@@ -911,7 +828,6 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
         ),
         0,
     )
-    recipes_changed: list[str] = []
     registered = 0
     registry = LiveSpecRegistry(store=store)
     for old_id, target in sorted(rehearsal.reduction.mapped.items()):
@@ -919,9 +835,6 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
             with store.transaction() as tx:
                 outcome, stored_now = _load_one(tx, rehearsal, old_id, target)
         except _Refused as refused:
-            if refused.outcome == "recipes_changed":
-                recipes_changed.append(old_id)
-                continue
             counts[refused.outcome] += 1
             if refused.collided is not None:
                 with contextlib.suppress(IdentityCollision, IdentityQuarantined):
@@ -942,45 +855,33 @@ def load_id_map(store: DatasetStore, rehearsal: Rehearsal) -> IdMapLoad:
         unproven=counts["unproven"],
         skipped_held=len(rehearsal.reduction.held),
         skipped_ambiguous=len(rehearsal.reduction.ambiguous),
-        skipped_recipes_changed=tuple(recipes_changed),
     )
 
 
 def load_id_map_command(*, report: Path, snapshot: Path) -> int:
     """Load the publishable bare-id mappings of a rehearsal into the id map, storing each
     target first (`load_id_map`). Writes one `datasets_id_map_loaded` line with the counts,
-    and exits 1 for a rehearsal it cannot read, a report whose `ops_` outcomes come from other
-    proof checks (`ProofChecksStale`) or another graph release than the served one
-    (`ProofReleaseStale`), both before the database opens, a deployment with identity version
-    2 off, any refused mapping, or any `ops_` id skipped because its recipes changed after
-    `admin prove-ops` ran, which a new `admin prove-ops` run settles."""
+    and exits 1 for a rehearsal it cannot read, before the database opens, a deployment with
+    identity version 2 off, or any refused mapping, an `ops_` id without its redirect
+    among them."""
     try:
         rehearsal = read_rehearsal(report, snapshot)
         if mint_version() != 2:
             raise ValueError("identity version 2 is off, so no target can be stored")
-        if any(old.startswith("ops_") for old in rehearsal.reduction.mapped) and (
-            rehearsal.graph_release != (served := _served_release())
-        ):
-            raise ProofReleaseStale(rehearsal.graph_release, served)
     except ValueError as exc:
         emit(
             "datasets_maintenance_failed",
             severity="ERROR",
             task="load-id-map",
             error=str(exc),
-            refusal=getattr(exc, "refusal", "rehearsal_unreadable"),
+            refusal="rehearsal_unreadable",
         )
         return 1
     try:
         outcome = load_id_map(LiveDatasetStore(connections=shared_pool()), rehearsal)
     finally:
         close_shared_pool()
-    refused = (
-        outcome.conflicting
-        + outcome.source_missing
-        + outcome.unproven
-        + len(outcome.skipped_recipes_changed)
-    )
+    refused = outcome.conflicting + outcome.source_missing + outcome.unproven
     emit(
         "datasets_id_map_loaded",
         severity="ERROR" if refused else "INFO",

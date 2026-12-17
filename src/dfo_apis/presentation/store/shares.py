@@ -32,7 +32,9 @@ conditional writes, each of which writes only while the stored check is on the f
 read, or absent when it read none. `set_slot_check` writes a check. `switch_slot_check` locks the
 share row `FOR NO KEY UPDATE`, requires the share live and not taken down and the slot of its
 latest revision to show the card the caller read, then writes the check `current` on the new
-frame and records the frame in `served_frame`, in one transaction.
+frame and records the frame in `served_frame`, in one transaction. A replace given a check on the frame each kept
+slot's `hold` row was placed for (`held`) stores it for a slot that serves another frame, in
+the transaction that writes the revision, before it records what the slot shows.
 
 `served_frame` (migrations 0012 and 0017) is a timeline of what each slot showed. An entry is
 recorded only when it differs from the slot's newest entry, so a slot that goes back to an
@@ -374,11 +376,21 @@ class ShareStore(Protocol):
         ...
 
     def replace_share(
-        self, *, share_id: str, revision: int, cards: Sequence[ShareCard], renderings: Renderings
+        self,
+        *,
+        share_id: str,
+        revision: int,
+        cards: Sequence[ShareCard],
+        renderings: Renderings,
+        held: Mapping[int, SlotCheck] | None = None,
     ) -> ShareRecord:
         """Write the live share's next revision after `revision`: `cards` in slots 1 to
         `len(cards)`, and every further slot the latest revision has left empty. Record what
         each slot shows. A card share given more than one card becomes a canvas share.
+        `held` gives, by slot, a check on the frame the slot's `hold` row was placed for. A
+        slot that serves another frame, its check's or, with none, its card's, stores that
+        check before what the slot shows is recorded, so the check, the newest `served_frame`
+        entry and the hold name one version.
 
         Raises:
             ShareNotFound: No share exists at `share_id`, or it was taken down.
@@ -651,7 +663,13 @@ class LiveShareStore:
         )
 
     def replace_share(
-        self, *, share_id: str, revision: int, cards: Sequence[ShareCard], renderings: Renderings
+        self,
+        *,
+        share_id: str,
+        revision: int,
+        cards: Sequence[ShareCard],
+        renderings: Renderings,
+        held: Mapping[int, SlotCheck] | None = None,
     ) -> ShareRecord:
         def write(tx: Transaction) -> ShareRecord:
             current = _read(tx, share_id=share_id, for_update=True)
@@ -672,6 +690,10 @@ class LiveShareStore:
                 for n in range(1, count + 1)
             )
             at = _insert_revision(tx, share_id=share_id, revision=current.revision + 1, slots=slots)
+            for slot, check in (held or {}).items():
+                card = slots[slot - 1].card if slot <= len(slots) else None
+                if card is not None:
+                    _hold_check(tx, share_id=share_id, slot=slot, card=card, check=check)
             _record_revision(
                 tx, share_id=share_id, mode="live", slots=slots, renderings=renderings, at=at
             )
@@ -1379,6 +1401,27 @@ def _set_check(
             ),
         )
     return row is not None
+
+
+def _hold_check(
+    tx: Transaction, *, share_id: str, slot: int, card: ShareCard, check: SlotCheck
+) -> None:
+    """Store `check`, on the frame the slot's `hold` row was placed for
+    (`ShareStore.replace_share`), as the check of `card` in `slot`, unless the slot serves that
+    frame already: its check names it, or it has none and its card draws it. A read-time check
+    stored meanwhile (`record_slot_check`, which takes no share row lock) is read again."""
+    for _ in range(_HOLD_CHECK_ATTEMPTS):
+        stored = _slot_check(tx, share_id=share_id, slot=slot, card=card)
+        if (stored.frame if stored is not None else card.frame) == check.frame:
+            return
+        read = stored.frame if stored is not None else None
+        if _set_check(tx, share_id=share_id, slot=slot, card=card, check=check, read=read):
+            return
+    raise RuntimeError(f"slot {slot} of share {share_id!r} kept changing its check")
+
+
+# How many times a replace reads a slot's check again while read-time checks move it.
+_HOLD_CHECK_ATTEMPTS = 3
 
 
 def _record_revision(

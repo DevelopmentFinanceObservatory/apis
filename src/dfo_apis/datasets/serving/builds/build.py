@@ -136,6 +136,7 @@ from dfo_data_tools.materialise.run.dependencies import Dependencies
 from dfo_data_tools.materialise.run.request import MaterialisationRequest, MaterialisationResult
 from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_trace
 from dfo_data_tools.materialise.vocabulary.progress import RowProgress
+from dfo_data_tools.materialise.vocabulary.window import RecordedRead
 from dfo_data_tools.release.serving.service import Release
 
 logger = logging.getLogger(__name__)
@@ -584,52 +585,69 @@ def under_recorded_window(
 def under_recorded_periods(
     requests: Sequence[MaterialisationRequest], resolved_periods: Mapping[str, object] | None
 ) -> tuple[MaterialisationRequest, ...]:
-    """`requests` as a rebuild of a recorded version reads them: a `latest` request whose
-    `StatVar` the version recorded a year for (`resolved_periods`, as `build_and_publish`
-    writes it) pins that year (`RequestedWindow.pinned_year`), the year its rows had, else the
-    year the index elected, in place of the year the index elects today, and the exact period
-    its rows had in that year (`RequestedWindow.pinned_period`, from `served_period`), so a
-    newer month of the same year does not displace it. A `StatVar` the version recorded as
-    serving nothing pins the year its group served, with no period, and is marked unserved
-    (`RequestedWindow.pinned_unserved`), so a rebuild that now reads rows for it refuses.
-    Every other request, and every request of a version that recorded no periods, stays as
-    it is."""
+    """`requests` as a rebuild of a recorded version reads them: each `latest` request whose
+    `StatVar` the version recorded (`resolved_periods`, as `build_and_publish` writes it)
+    repeats that read (`RequestedWindow.recorded`, a `RecordedRead`), so every reader sends
+    the same exact periods and checks the same expectation.
+
+    A `StatVar` the version served reads the year its rows had and the one period they had
+    in it (`served_period`), and expects rows at that period alone, so a newer month of the
+    same year does not displace it. A `StatVar` the version served nothing of sat out of its
+    group, its component's members in a composite: it reads the year and the periods its
+    siblings in that group served and expects no row, so a rebuild that now finds a row for
+    it there refuses, and a row at another period is not read. With no sibling serving a
+    year it reads the year the index elected, and none when it elected none either.
+
+    A version recorded before reads recorded their period carries a year and no period: its
+    rebuild reads the whole recorded year, as the version's own read did, and checks only
+    that an unserved `StatVar` still has no row. Every other request, and every request of a
+    version that recorded no periods, stays as it is."""
     recorded = resolved_periods.get("latest_years") if resolved_periods is not None else None
-    pins: dict[str, tuple[int | None, str | None]] = {}
-    unserved: set[str] = set()
-    elected_years: dict[str, int | None] = {}
+    served: dict[str, tuple[int, str | None]] = {}
+    elected: dict[str, int | None] = {}
     for entry in recorded if isinstance(recorded, list) else ():
         if not isinstance(entry, Mapping):
             continue
         stat_var = entry.get("stat_var")
         if not isinstance(stat_var, str):
             continue
-        served = entry.get("served")
+        year = entry.get("served")
         period = entry.get("served_period")
-        if isinstance(served, int):
-            pins[stat_var] = (served, period if isinstance(period, str) else None)
+        if isinstance(year, int):
+            served[stat_var] = (year, period if isinstance(period, str) else None)
         else:
-            unserved.add(stat_var)
-            elected = entry.get("elected")
-            elected_years[stat_var] = elected if isinstance(elected, int) else None
-    # A group serves one year. A `StatVar` that served nothing sat out of it and reads the
-    # year the others served. The year the index elected for it could lead the group to a
-    # later year than the version recorded. One that elected no year either, as a read with
-    # no coverage does, pins none and is marked unserved.
-    group_year = max((year for year, _ in pins.values() if year is not None), default=None)
-    for stat_var in unserved:
-        pins[stat_var] = (group_year if group_year is not None else elected_years[stat_var], None)
-    return tuple(
-        replace(
-            request,
-            window=replace(
-                request.window,
-                pinned_year=pins[request.stat_var][0],
-                pinned_period=pins[request.stat_var][1],
-                pinned_unserved=request.stat_var in unserved,
-            ),
+            elected_year = entry.get("elected")
+            elected[stat_var] = elected_year if isinstance(elected_year, int) else None
+    reads = {
+        stat_var: RecordedRead(year=year, periods=(period,) if period is not None else ())
+        for stat_var, (year, period) in served.items()
+    }
+    # Each component of a composite materialises as its own group, and a group serves one
+    # year: a `StatVar` that served nothing reads the year and the periods its own group's
+    # siblings served in it. A sibling recorded with no period makes the record one that
+    # predates periods, read by the year alone.
+    component = {request.stat_var: request.component for request in requests}
+    for stat_var, elected_year in elected.items():
+        group = [
+            (year, period)
+            for sibling, (year, period) in served.items()
+            if component.get(sibling) == component.get(stat_var)
+        ]
+        group_year = max((year for year, _ in group), default=None)
+        group_periods = [period for year, period in group if year == group_year]
+        sibling_periods = (
+            tuple(sorted({p for p in group_periods if p is not None}))
+            if None not in group_periods
+            else ()
         )
-        if request.window.kind == "latest" and request.stat_var in pins
+        reads[stat_var] = (
+            RecordedRead(year=group_year, periods=sibling_periods, served=False)
+            if group_year is not None
+            else RecordedRead(year=elected_year, served=False)
+        )
+    return tuple(
+        replace(request, window=replace(request.window, recorded=reads[request.stat_var]))
+        if request.window.kind == "latest" and request.stat_var in reads
         else request
         for request in requests
     )
