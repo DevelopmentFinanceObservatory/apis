@@ -837,6 +837,50 @@ def unread_source_keys(
     return tuple(dict.fromkeys(unread))
 
 
+def _named_refs(
+    named: SourceReference | tuple[SourceReference, ...] | SourceCollection | None,
+) -> set[str]:
+    """The refs `named` names, a collection's members each."""
+    match named:
+        case SourceCollection(members=members):
+            return {member.ref for member in members}
+        case SourceReference(ref=ref):
+            return {ref}
+        case tuple() as references:
+            return {reference.ref for reference in references}
+        case _:
+            return set()
+
+
+def unread_posted_sources(
+    query: str,
+    *,
+    dictionary: SourceDictionary,
+    posted: Sequence[tuple[str, SourceReference | SourceCollection | None]],
+    entity_spans: Sequence[str],
+    measures: Sequence[str],
+    index: CodeIndex,
+) -> tuple[str, ...]:
+    """The words of each source `query` writes that a parsed request read from it does not
+    read (`unread_source_keys`), for a request whose sources come posted with their words and
+    what each resolved to (`posted`) rather than from a scan. A source is read where the
+    query writes a posted mention's words, or where its words name a ref a posted mention
+    resolved to, as "SNPC" in "données du SNPC" posted as "CRS"."""
+    words = _words(query)
+    read_refs = {ref for _, named in posted for ref in _named_refs(named)}
+    unread = unread_source_keys(
+        query,
+        dictionary=dictionary,
+        covered=[span for text, _ in posted for span in _occurrences(text, words)],
+        entity_spans=entity_spans,
+        measures=measures,
+        codes=code_spans(query, index),
+    )
+    return tuple(
+        text for text in unread if not _named_refs(match_source_words(dictionary, text)) & read_refs
+    )
+
+
 def scan_sources(
     query: str,
     *,

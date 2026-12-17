@@ -40,11 +40,13 @@ from dfo_apis.search.reading.matches.entity_checks import (
     part_entities,
     resolver_names,
 )
+from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier
 from dfo_apis.search.reading.matches.source_scan import (
     hit_references,
     named_references,
     scan_sources,
+    unread_posted_sources,
 )
 from dfo_apis.search.reading.matches.stated_scope import part_scope_intakes
 from dfo_apis.search.reading.words.dates import DateRequest, dates_to_request
@@ -81,6 +83,7 @@ from dfo_apis.search.scope.sources import (
 )
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
@@ -111,6 +114,7 @@ from search.engine.entry.parsed_fields import (
     forecast_reading,
     measure_text,
     parsed_exclusions,
+    qualifier_phrases,
     read_qualifiers,
     unapplied_qualifiers,
     unit_text,
@@ -466,7 +470,9 @@ def interpret_parts(
     excluded entity each warn `query_qualifier_dropped`, and neither reaches the bind.
     `parser_query` is the query the parser service read the parts from, `None` for a
     client's post: its parts state a role only where the query words one
-    (`_entity_roles_for_part`).
+    (`_entity_roles_for_part`), and each part takes, among its dropped phrases, the words
+    of each source the query, with each admitted stretch blanked, writes that no part reads
+    (`_unread_sources`), which its answer warns for as not applied.
     """
     if exclusions is None:
         exclusions = parsed_exclusions(posted, query=query)
@@ -526,6 +532,19 @@ def interpret_parts(
         if p.source_code is not None:
             text = without_code_words(text, p.source_code)
         variable_texts.append(text)
+    # A source a stretch leaves out is read by the exclusions, as the raw-text door scans
+    # the blanked text for the sources it leaves unread.
+    unread = (
+        _unread_sources(
+            exclusions.text if exclusions.read else parser_query,
+            parts=parts,
+            source_scopes=source_scopes,
+            variable_texts=variable_texts,
+            index=index,
+        )
+        if parser_query is not None
+        else ()
+    )
     times = [_time_for_part(p) for p in parts]
     role_queries_and_warnings = [_role_query_for_part(p) for p in parts]
     warnings = _per_part_warnings(parts, times, role_queries_and_warnings)
@@ -550,7 +569,7 @@ def interpret_parts(
         member_entities=[e.member_entities for e in entities],
         unit_texts=[text for text, _ in unit_readings],
         qualifiers=[reading.coded for reading in qualifier_readings],
-        dropped_phrases=[list(reading.dropped) for reading in qualifier_readings],
+        dropped_phrases=[[*reading.dropped, *unread] for reading in qualifier_readings],
         quantities=[p.quantity for p in parts],
         operations=[
             (*p.operations, *forecasts, *reading.operations)
@@ -569,6 +588,38 @@ def interpret_parts(
         organisation_exclusions=exclusions.organisations,
         query_text=exclusions.text,
     )
+
+
+def _unread_sources(
+    query: str,
+    *,
+    parts: Sequence[ParsedPart],
+    source_scopes: Sequence[SourceScope | SourceRefusal | None],
+    variable_texts: Sequence[str],
+    index: CodeIndex,
+) -> tuple[str, ...]:
+    """The words of each source `query` writes that no part reads: no part posts it, none of
+    the parts' mentions resolved to it, and no entity, measure or code label holds its words
+    (`source_scan.unread_posted_sources`). A phrase a part already drops that holds the
+    words reports them. "Kenya census 2019" read as the population of Kenya with no source
+    gives "Kenya census", as the raw-text door's scan does (`SourceScan.unread`)."""
+    posted = [
+        (mention.text, reference)
+        for scope in source_scopes
+        if isinstance(scope, SourceScope)
+        for mention, reference in zip(scope.mentions, scope.references, strict=True)
+        if mention.text is not None
+    ]
+    unread = unread_posted_sources(
+        query,
+        dictionary=source_dictionary(current_catalogue()),
+        posted=posted,
+        entity_spans=[entity.text for part in parts for entity in part.entities or ()],
+        measures=variable_texts,
+        index=index,
+    )
+    phrases = [normalize(phrase) for part in parts for phrase in qualifier_phrases(part)]
+    return tuple(words for words in unread if not any(normalize(words) in p for p in phrases))
 
 
 def _part_restatement(part: ParsedPart, *, variable_text: str) -> ParsedPart | None:

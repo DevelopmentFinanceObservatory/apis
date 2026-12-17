@@ -15,6 +15,7 @@ import pytest
 
 from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group, NotFound, Resolved
+from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.parsed import interpret_parts
 from search.engine.entry.parser_parts import read_parser_parts
 
@@ -201,3 +202,25 @@ def test_a_parser_role_is_stated_only_where_the_query_words_it(query, part, stat
     roles = read.entity_roles[0]
     assert {name: occurrences[0].stated for name, occurrences in roles.items()} == stated
     assert all(o.stated for os in posted_by_client.entity_roles[0].values() for o in os)
+
+
+@pytest.mark.parametrize(
+    ("qualifiers", "dropped"),
+    [([], ["Kenya census"]), (["Kenya census 2019"], ["Kenya census 2019"])],
+    ids=["disclosed", "held-by-a-qualifier"],
+)
+def test_a_source_the_parser_read_drops_is_disclosed(monkeypatch, qualifiers, dropped) -> None:
+    """A source the query writes that no part reads (`source_scan.unread_posted_sources`)
+    joins a parser-read part's dropped phrases, which warn as not applied, unless a phrase
+    the part drops holds its words; a client's post scans nothing."""
+    monkeypatch.setattr(parsed_entry, "unread_posted_sources", lambda *_, **__: ("Kenya census",))
+    (part,) = _request(
+        "Kenya census 2019",
+        {"variable_text": "population", "entities": [{"text": "Kenya"}], "qualifiers": qualifiers},
+    ).parts
+    read = interpret_parts(
+        [part], pointer_prefixes=["/input/parts/0"], parser_query="Kenya census 2019"
+    )
+    posted = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
+    assert read.dropped_phrases == [dropped]
+    assert posted.dropped_phrases == [qualifiers]

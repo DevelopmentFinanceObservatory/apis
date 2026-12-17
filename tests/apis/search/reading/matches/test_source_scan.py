@@ -65,6 +65,7 @@ from dfo_apis.search.reading.matches.source_scan import (
     scan_sources,
     source_phrases,
     sources_alone,
+    unread_posted_sources,
 )
 from dfo_apis.search.reading.model_reads import studio_router
 from dfo_apis.search.reading.model_reads.extract import (
@@ -6267,3 +6268,45 @@ def test_a_bare_organisation_exclusion_keys_apart_from_a_publisher_exclusion(
     assert bare is not None
     assert publisher is not None
     assert bare != publisher
+
+
+def _posted(dictionary: SourceDictionary, *texts: str) -> list:
+    named = [match_source_words(dictionary, text) for text in texts]
+    return [
+        (text, found if isinstance(found, SourceCollection) else found[0])
+        for text, found in zip(texts, named, strict=True)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("query", "posted", "measures", "entity_spans", "unread"),
+    [
+        # A source no part posts is unread; an entity inside it is a word of its name.
+        (_CENSUS_2019, (), ["population"], ["Kenya"], ("Kenya census",)),
+        (_CENSUS_2019, ("Kenya census",), ["population"], ["Kenya"], ()),
+        # A posted mention in other words reads the source its words name.
+        (
+            "Kenya CRS education aid",
+            ("Creditor Reporting System",),
+            ["education aid"],
+            ["Kenya"],
+            (),
+        ),
+        ("Kenya CRS education aid", (), ["education aid"], ["Kenya"], ("CRS",)),
+    ],
+    ids=["unposted", "posted", "posted-in-other-words", "other-words-unposted"],
+)
+def test_a_source_no_posted_mention_reads_is_unread(
+    dictionary: SourceDictionary, query, posted, measures, entity_spans, unread
+):
+    assert (
+        unread_posted_sources(
+            query,
+            dictionary=dictionary,
+            posted=_posted(dictionary, *posted),
+            entity_spans=entity_spans,
+            measures=measures,
+            index=get_index(),
+        )
+        == unread
+    )
