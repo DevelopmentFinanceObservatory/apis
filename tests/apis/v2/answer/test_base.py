@@ -176,6 +176,11 @@ def test_a_derived_base_is_refused_and_its_refusal_writes_the_bases_row(
     (part,) = buffered.json()["parts"]
     assert part["refusal"]["code"] == "description_unavailable"
     assert "derived" in part["refusal"]["detail"]
+    assert part["refusal"]["next"][0] == {
+        "tool": "describe",
+        "method": "GET",
+        "href": f"/v2/datasets/{DERIVED.spec_id}",
+    }
     assert set(SPEC_ID.findall(json.dumps(part["refusal"]))) == {DERIVED.spec_id}
     assert definitions.written == {DERIVED.spec_id}
     row = definitions.rows[DERIVED.spec_id]

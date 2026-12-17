@@ -340,7 +340,7 @@ def test_a_reading_with_data_is_the_parts_alternative_and_the_refusals_next() ->
     assert "alternatives" not in refusal
     assert (refusal["code"], refusal["action"]) == ("only_alternate_has_data", "fix")
     assert refusal["next"] == [
-        {"tool": "get_data", "method": "GET", "href": alternate["dataset"]["href"]}
+        {"tool": "describe", "method": "GET", "href": alternate["dataset"]["href"]}
     ]
 
 
