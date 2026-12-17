@@ -4,7 +4,7 @@ This review describes the original Development Finance Observatory APIs, the tar
 
 **17 December 2026.** [Step 5½](gates/step-5-half.md) checks that readers can reopen a saved result after rollback. Work starts on the open Step 5 branches. The earlier gates remain in order.
 
-**17 December 2026.** [Step 6](gates/step-6.md) is designed, with its owner decisions settled. Its build follows the Step 4 and Step 5 gates and the Step 5½ checks.
+**18 December 2026.** Jorge Rivera and Codex have started [Step 6](gates/step-6.md) as a [draft stack](https://github.com/DevelopmentFinanceObservatory/apis/stack/957). The [implementation plan](run/step-6/implementation.md) records the changes after review. Merging waits for the Step 4 and Step 5 gates and Step 5½ checks.
 
 **15 December 2026.** [Step 0](gates/step-0.md) records the measurements and fixture rehearsal. [Step 1](gates/step-1.md) merged into v2. The [fifth comparison](gates/step-1.md#fifth-comparison) reduced reported tokens but increased successful-answer p95 by 574 ms. The owner deferred the memo after the failed gate. It stays off and later gates can proceed independently of it. All five [Step 2](gates/step-2.md) implementation PRs merged into v2. The promotion gate remains open. [Step 3](gates/step-3.md) awaits an owner decision about the analytics consumer. The [15 December step 4 review](reviews/step-4.md) found migration and rollback failures. The [step 4 journey gate](gates/step-4.md) has yet to run. The [step 5 review](reviews/step-5.md) found that replay can accept a wrong dataset. [Step 5](gates/step-5.md) is stopped for owner review. The remaining gates stay in order.
 
