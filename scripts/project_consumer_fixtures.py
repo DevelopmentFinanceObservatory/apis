@@ -1188,8 +1188,8 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
     must list the menu's options in order, each item stating the option's id, label and
     coverage, and for a slot its row count, whether that count is exact, and its parent
     (`_stated_item`). An entity page lists only options with data, so a v1 option whose
-    coverage finds none is left out of the menu. An offered entity edit must bind just that
-    entity on the part's dataset. A truncated v1 menu must be the start of
+    coverage finds none is left out of the menu. Each entity action must replace, add or
+    remove the named member on the part's dataset. A truncated v1 menu must be the start of
     the page. For `conversion`, the `currency` and `base_year` pages must state the part's
     unit conversion (`_conversion_equal`). A page missing for a menu, or a problem in place
     of one, is `different`. A part route 4 answered with no dataset is not judged here.
@@ -1222,7 +1222,7 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
                 page = items(role)
                 if kind == "entity" and page:
                     dataset = _v2_dataset(pair.v2["parts"], index)
-                    if any(not _binds_entity(item, dataset, role) for item in page):
+                    if not _entity_actions_match(raw["spec"], page, dataset, role):
                         return "different"
                 stated = [
                     _stated_item(o, with_counts=kind == "slot")
@@ -1240,12 +1240,49 @@ def route_7_outcome(pair: Pair, lists: frozenset[str]) -> str:
     return "equal" if outcomes else "not_evidenced"
 
 
-def _binds_entity(item: Mapping[str, Any], dataset: str | None, role: str | None) -> bool:
-    """Route 5 can refuse a binding, in which case route 7 omits the edit."""
-    if "edit" not in item:
+def _entity_actions_match(
+    spec: Mapping[str, Any],
+    page: Sequence[Mapping[str, Any]],
+    dataset: str | None,
+    role: str | None,
+) -> bool:
+    """Check each offered action from the original membership. The website submits a
+    toggle. Route 5 can refuse an action, in which case route 7 omits it."""
+    from dfo_apis.stores.specs.runtime import runtime_rules
+    from dfo_apis.v2.answer.edits import public_of
+
+    if not any({"edit", "add", "remove"}.intersection(item) for item in page):
         return True
-    binding = {"base": dataset, "set": {"roles": {role: [item["id"]]}}}
-    return item["edit"] in (binding, {**binding, "clear": [f"open_roles.{role}"]})
+    identity = (spec.get("definition") or {}).get("identity")
+    base = public_of(identity) if identity else None
+    if not base or not dataset or not role:
+        return False
+    members = set(base.get("roles", {}).get(role, []))
+    aliases = runtime_rules().aliases
+
+    def binding(refs: list[str]) -> dict[str, Any]:
+        edit: dict[str, Any] = {"base": dataset, "set": {"roles": {role: refs}}}
+        if role in base.get("open_roles", []):
+            edit["clear"] = [f"open_roles.{role}"]
+        return edit
+
+    for item in page:
+        ref = item.get("id")
+        if not isinstance(ref, str):
+            return False
+        member = aliases.get(ref, ref)
+        if "edit" in item and item["edit"] != binding([ref]):
+            return False
+        if "add" in item and (
+            member in members or item["add"] != binding(sorted(members | {member}))
+        ):
+            return False
+        kept = members - {member}
+        if "remove" in item and (
+            member not in members or not kept or item["remove"] != binding(sorted(kept))
+        ):
+            return False
+    return True
 
 
 def _menu_role(kind: str, menu: Mapping[str, Any]) -> str | None:

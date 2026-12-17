@@ -24,10 +24,12 @@ def test_a_matching_manifest_cannot_hide_a_changed_contract_or_original(tmp_path
     assert check._copy_errors(tmp_path) == []
 
     (tmp_path / check._CONTRACTS[0]).write_bytes(b"{}")
+    (ai / "orphan.json").write_bytes(b"{}")
     (ai / "v1/Kenya.json").rename(ai / "v1/other.json")
     (ai / "v1/Ghana.json").write_bytes(b'{"country":"Kenya"}')
     assert check._copy_errors(tmp_path) == [
         f"contract differs: {check._CONTRACTS[0]}",
+        "Unlisted answer: services/data-mcp/tests/fixtures-v2/orphan.json",
         "AI original differs: Ghana.json",
         "AI original differs: Kenya.json",
         "AI original differs: other.json",

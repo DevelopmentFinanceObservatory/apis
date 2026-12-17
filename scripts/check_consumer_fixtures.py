@@ -77,6 +77,13 @@ def _copy_errors(root: Path) -> list[str]:
         for path in _CONTRACTS
         if not (root / path).is_file() or (root / path).read_bytes() != contract.read_bytes()
     ]
+    for consumer in fixtures.DEFAULT_MANIFEST["consumers"].values():
+        directory = root / consumer["out"]
+        actual = {file.name for file in directory.glob("*.json")}
+        errors.extend(
+            f"Unlisted answer: {consumer['out']}/{name}"
+            for name in sorted(actual - fixtures._listed(directory))
+        )
     ai = root / fixtures.DEFAULT_MANIFEST["consumers"]["ai"]["out"]
     if not (ai / fixtures.MANIFEST_NAME).is_file():
         return [*errors, "Missing AI manifest"]

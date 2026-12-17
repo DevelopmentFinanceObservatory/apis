@@ -1912,22 +1912,38 @@ def test_the_case_reads_every_page_of_route_7_and_keeps_its_problems():
 
 
 @pytest.mark.parametrize(
-    ("change", "different"),
+    ("action", "refs", "change", "different"),
     [
-        pytest.param({}, False, id="closed-role"),
-        pytest.param({"clear": ["open_roles.recipient"]}, False, id="open-role"),
-        pytest.param({"base": "spec_other"}, True, id="other-part"),
-        pytest.param({"set": {"roles": {"recipient": ["Uganda"]}}}, True, id="other-country"),
-        pytest.param({"set": {"roles": {"provider": ["Kenya"]}}}, True, id="other-role"),
-        pytest.param({"clear": ["roles.provider"]}, True, id="drops-provider"),
+        pytest.param("edit", ["KEN"], {}, False, id="replace"),
+        pytest.param("edit", ["KEN"], {"base": "spec_other"}, True, id="other-part"),
+        pytest.param("edit", ["UGA"], {}, True, id="other-country"),
+        pytest.param("edit", ["KEN"], {"clear": ["roles.provider"]}, True, id="drops-provider"),
+        pytest.param("add", ["GHA", "KEN", "NGA"], {}, False, id="add"),
+        pytest.param("add", ["GHA", "NGA", "UGA"], {}, True, id="adds-another"),
+        pytest.param("add", ["KEN"], {}, True, id="drops-members"),
+        pytest.param("remove", ["NGA"], {}, False, id="remove"),
+        pytest.param("remove", ["GHA"], {}, True, id="removes-another"),
+        pytest.param("remove", [], {}, True, id="clears-role"),
     ],
 )
-def test_route_7_entity_choice_binds_the_named_country_only(change, different):
-    option = {"value": {"ref": {"ref": "Kenya", "label": "Kenya"}}}
+def test_route_7_entity_choice_changes_only_the_named_country(action, refs, change, different):
+    import json
+
+    scenario = (
+        Path(__file__).resolve().parents[2] / "contract/client/scenarios/answer-definite-fetch.json"
+    )
+    spec = json.loads(scenario.read_bytes())["exchanges"][0]["response"]["json"]["parts"][0]["spec"]
+    spec["definition"]["identity"]["entities"]["destination"] = ["country/GHA", "country/NGA"]
+    country = "country/GHA" if action == "remove" else "country/KEN"
+    option = {"value": {"ref": {"ref": country, "label": country}}}
     menu = {"role": "destination", "options": [option]}
-    v1 = {"parts": [{"spec": {"resolved": {"entity_options": [menu]}}}]}
-    edit = {"base": "spec_x", "set": {"roles": {"recipient": ["Kenya"]}}, **change}
-    item = {"id": "Kenya", "label": "Kenya", "edit": edit}
+    spec["resolved"] = {"entity_options": [menu]}
+    v1 = {"parts": [{"spec": spec}]}
+    edit = {"base": "spec_x", "set": {"roles": {"recipient": [country]}}}
+    selection = {"recipient": [f"country/{ref}" for ref in refs]}
+    toggle = {"base": "spec_x", "set": {"roles": selection}, **change}
+    item = {"id": country, "label": country, "edit": edit}
+    item[action] = toggle
     page = {"part": 0, "role": "recipient", "status": 200, "items": [item]}
 
     differences, evidenced = route_7_differences(v1, _SLOT_V2, [page])
