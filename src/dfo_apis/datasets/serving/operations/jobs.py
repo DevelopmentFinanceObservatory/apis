@@ -124,7 +124,7 @@ from dfo_apis.datasets.serving.operations.store import (
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.database.store import DatasetStore, Transaction
-from dfo_apis.stores.database.v2_versions import can_make_sql, lineage_withdrawn
+from dfo_apis.stores.database.v2_versions import can_make_sql, withdrawn_condition
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 
 type JobKind = Literal["build", "xlsx", "bundle", "pass"]
@@ -729,15 +729,15 @@ def _failed_for_retry(job: Job) -> bool:
 
 def _file_wanted(version: str, kind: str) -> str:
     """The SQL condition that the `kind` file of the version whose id is `version` is wanted:
-    the version is stored, unexpired on `_CLOCK` and not withdrawn, itself or through its input
-    lineage (`v2_versions.lineage_withdrawn`), can make the file (`v2_versions.can_make`) and
-    has not recorded it."""
+    the version is stored, unexpired on `_CLOCK` and not withdrawn
+    (`v2_versions.withdrawn_condition`), can make the file (`v2_versions.can_make`) and has not
+    recorded it."""
     return (
         "EXISTS (SELECT 1 FROM datasets.v2_version AS v "
         f"WHERE v.id = {version} AND {can_make_sql('v.files', kind)} "
         f"AND NOT (v.files ? {kind}) "
         f"AND (v.expires_at IS NULL OR v.expires_at > {_NOW})) "
-        f"AND NOT {lineage_withdrawn(version)}"
+        f"AND NOT {withdrawn_condition(version)}"
     )
 
 

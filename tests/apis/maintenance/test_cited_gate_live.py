@@ -110,7 +110,7 @@ def test_a_kept_pin_whose_object_has_gone_fails_the_gate_naming_the_object(store
 def test_a_kept_pair_whose_version_or_an_input_is_withdrawn_fails_the_gate(
     store, tmp_path: Path, withdrawn
 ):
-    """A withdrawal of the kept version, or of a version in its input lineage, makes its reads
+    """A withdrawal of the kept version, or one it inherits from its input, makes its reads
     answer `410` while the v1 record is not revoked: the pair fails as `withdrawn`."""
     rig = _rig(store, tmp_path)
     old, kept = _pin(store, rig, target=_other_dataset(rig))
@@ -132,6 +132,14 @@ def test_a_kept_pair_whose_version_or_an_input_is_withdrawn_fails_the_gate(
         "VALUES (%s, 'test', 'licence', now())",
         taken,
     )
+    if withdrawn == "input":
+        # The row the takedown of the input writes for the version derived from it.
+        _sql(
+            "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+            "VALUES (%s, %s, 'licence')",
+            kept,
+            f"lineage:{taken}",
+        )
 
     gate = _gate(store, rig)
 

@@ -1,6 +1,6 @@
 """The named regression schedules of the retention design, each by a stable id, over the
-dataset-side operations. Findings 1, 2 and 4 of the fourth external review fail at this tip
-and are strict expected failures; finding 7 is in `test_slot_schedules`."""
+dataset-side operations. Finding 4 of the fourth external review fails at this tip and is a
+strict expected failure; finding 7 is in `test_slot_schedules`."""
 
 from __future__ import annotations
 
@@ -64,11 +64,6 @@ NAMED = [
             park=after_last_commit_before_first_pinned_write,
         ),
         id="f1-migrate-paused-after-registration-then-takedown",
-        marks=pytest.mark.xfail(
-            strict=True,
-            reason="finding 1: the migration skips the pair with no map row, so v1 still "
-            "serves the withdrawn version's pair (inv3-read, inv4)",
-        ),
     ),
     pytest.param(
         Named(
@@ -79,11 +74,6 @@ NAMED = [
             crash=first_commit,
         ),
         id="f2-takedown-crashed-after-first-commit-then-definition-expiry",
-        marks=pytest.mark.xfail(
-            strict=True,
-            reason="finding 2: definition expiry deletes the lineage-withdrawn descendant, "
-            "so recover never writes its withdrawal (inv1-lost)",
-        ),
     ),
     pytest.param(
         Named(
