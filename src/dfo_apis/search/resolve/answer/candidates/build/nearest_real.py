@@ -27,6 +27,13 @@ from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_PROBE_FAILED
 from dfo_apis.search.models.spec.spec import NearestRealSpec, Relaxation
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.resolve.answer.reading import (
+    ElectedReads,
+    ElectionFacts,
+    decide_read_scope,
+    named_entity_data,
+    roles_read,
+)
 from dfo_apis.search.resolve.facets.arcs import (
     inapplicable_slots_from_member_facts,
     unresolved_slots_from_member_facts,
@@ -42,6 +49,7 @@ from dfo_apis.search.resolve.grounding.ground import (
     requested_window_from_date_request,
     role_scope_defaulted_warnings,
 )
+from dfo_apis.search.resolve.places.place_context import settle_sets, settled_shape, with_where
 from dfo_apis.search.resolve.records.spec.spec_build import (
     NamedGroup,
     answer_identity,
@@ -54,6 +62,7 @@ from dfo_apis.search.resolve.records.spec.spec_parts import (
 )
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
+from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.standard import (
     FacetBatch,
     standard_option_coverage,
@@ -70,7 +79,7 @@ from dfo_data_tools.platform.runtime.executor import submit_with_context
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.places.place import ConsultedPresence
-    from dfo_apis.search.resolve.answer.reading import ElectionFacts, ReadBinding
+    from dfo_apis.search.resolve.answer.reading import ReadBinding
     from dfo_apis.search.resolve.places.place_context import PlaceContext, UnsettledPlace
     from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
     from dfo_apis.search.scope.sources import SourceScope
@@ -300,14 +309,6 @@ def _relaxed_binding_suggestion(
     the suggestion's places. This optional no-data probe fails open and leaves the
     resolved response intact.
     """
-    from dfo_apis.search.resolve.answer.reading import (
-        ElectedReads,
-        decide_read_scope,
-        named_entity_data,
-        roles_read,
-    )
-    from dfo_apis.search.resolve.places.place_context import settle_sets, settled_shape, with_where
-    from dfo_apis.search.retrieval.materialise.results import Materialised
     from dfo_apis.search.retrieval.materialise.role_resolve import graph_confirm_resolve
 
     ground_warnings: list[Warning] | None = None
@@ -717,7 +718,6 @@ def _suggest_nearest_real(
     that shape under the same bindings: the level reading of a shape that divides by a
     denominator (`phase_place_materialise._level_relaxation`).
     """
-    from dfo_apis.search.resolve.answer.reading import ElectionFacts
 
     ctx = _RelaxationProbeContext(
         graph=graph,

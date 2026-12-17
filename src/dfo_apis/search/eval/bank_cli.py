@@ -29,6 +29,13 @@ from dfo_apis.search.eval.run.bank import (
     digest,
     neutral,
 )
+from dfo_data_tools.indexes.binding.release import (
+    bound_release_or_none,
+    bound_served_release,
+)
+from dfo_data_tools.indexes.skills_index.types import SkillsIndex
+from dfo_data_tools.platform.cloud_run_auth import CloudRunIdTokenAuth
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 
 _DATA = {"GRAPH_RELEASE_URI": "graph-release-head", "ORIGIN_CATALOGUE_URI": "origin-catalogue"}
 
@@ -86,7 +93,6 @@ def fixed_day(day: date) -> Generator[None]:
 @contextmanager
 def offline(bank: Bank) -> Generator[None]:
     """Block unexpected network paths and skip Cloud Run credential minting."""
-    from dfo_data_tools.platform.cloud_run_auth import CloudRunIdTokenAuth
 
     def denied(*args: object, **kwargs: object) -> None:
         bank.fail("unexpected network operation during replay")
@@ -169,8 +175,6 @@ def recorded_skills(bank: Bank) -> Generator[None]:
         return
     from pydantic import TypeAdapter
 
-    from dfo_data_tools.indexes.skills_index.types import SkillsIndex
-
     index = TypeAdapter(SkillsIndex).validate_json(canonical(saved))
     with patch("dfo_data_tools.indexes.skills_index.shared.build_index", return_value=index):
         yield
@@ -185,7 +189,6 @@ async def run_cases(
     from dfo_apis.search.service.surface.app import create_app
     from dfo_apis.search.service.surface.deps import SEARCH_DEPS_SLOT
     from dfo_data_tools.materialise.rates.rate_tables import RateTable, RateTableCache
-    from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 
     class Rates(RateTableCache):
         @override
@@ -294,10 +297,6 @@ def run(
             stage_versions,
         )
         from dfo_apis.search.retrieval.units.conversion_catalogue import ConversionCatalogueService
-        from dfo_data_tools.indexes.binding.release import (
-            bound_release_or_none,
-            bound_served_release,
-        )
         from dfo_data_tools.release.serving.service import (
             get_release_service,
             release_release_service,

@@ -68,6 +68,7 @@ from dfo_apis.search.models.terms.vocab import (
     EntityRoleKey,
 )
 from dfo_apis.search.resolve.answer.asked import QuestionInputs, note_left_out, part_asked
+from dfo_apis.search.resolve.parts.asked_form import asked_form
 from dfo_apis.search.resolve.parts.sources.mint import (
     GreyedSource,
     MintedSource,
@@ -448,8 +449,6 @@ def _placeholder_form(region: RegionResult | None, part: NoDataPart) -> _Placeho
     unless two untold places are written alike, which only the graph's labels tell apart.
     Every other part includes none and is restated as a stub. A part that offers choices
     and has no form loses them on a sibling's click, which is logged."""
-    # The sources module is imported by the region package, which the assembly imports.
-    from dfo_apis.search.resolve.parts.asked_form import asked_form
 
     form = None if region is None else asked_form(region)
     reason = part.no_data.reason

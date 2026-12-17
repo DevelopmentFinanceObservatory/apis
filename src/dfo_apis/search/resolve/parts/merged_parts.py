@@ -14,6 +14,8 @@ from dfo_apis.search.families.values.measure_election import (
 from dfo_apis.search.families.values.measure_families import OpenAxisFact
 from dfo_apis.search.families.values.walked_members import WalkedMembers
 from dfo_apis.search.models.spec.options import EntityOptions
+from dfo_apis.search.models.spec.resolved_facts import ResolvedFacet
+from dfo_apis.search.models.terms.entity import ResolvedEntity
 from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingUnbound,
@@ -37,7 +39,6 @@ if TYPE_CHECKING:
     from dfo_apis.search.models.parts.envelope import Warning
     from dfo_apis.search.models.spec.coverage import Coverage, Headline
     from dfo_apis.search.models.spec.options import FacetOptions, SlotOptions
-    from dfo_apis.search.models.spec.resolved_facts import ResolvedFacet
     from dfo_apis.search.models.spec.spec import Spec
     from dfo_apis.search.models.spec.trace import ResolvedQualifier
     from dfo_apis.search.models.terms.entity import Entity
@@ -447,7 +448,6 @@ def _merge_resolved_facets(
     bases (`ResolvedFacet.prices`), unstated where some member states none, and of those
     the bases no member infers (`ResolvedFacet.stated_prices`).
     """
-    from dfo_apis.search.models.spec.resolved_facts import ResolvedFacet
 
     all_axes: set[str] = set()
     for r in group:
@@ -575,7 +575,6 @@ def _union_identity_entities(group: list[RegionResult]) -> list[Entity]:
     ``(role_key, dcid)`` in group order. Rebuilt display fields do not affect the
     hash, which reads only role and dcid.
     """
-    from dfo_apis.search.models.terms.entity import ResolvedEntity
 
     seen_role_dcid: set[tuple[str, str]] = set()
     entities: list[Entity] = []

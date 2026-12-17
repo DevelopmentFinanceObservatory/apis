@@ -13,6 +13,7 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.response import Unsupported
 from dfo_apis.search.models.terms.grammar import GraphRef, TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityFacetBinding
+from dfo_apis.search.resolve.facets.facet_refusals import candidate_facet_refusal
 from dfo_apis.search.resolve.grounding.ground import _build_entity, memoised_labels, role_bindings
 from dfo_apis.search.resolve.grounding.materialise_step import (
     NoDataMaterialise,
@@ -80,7 +81,6 @@ def _raise_candidate_facet_refusal(state: _PromoteState, draft: NoDataDraft) -> 
 def _raise_role_candidate_refusal(state: _PromoteState, sv_dcids: list[str]) -> None:
     """Refuse a missing role-bearing facet, judged against globally admitted candidate
     facets at the read's role tuples."""
-    from dfo_apis.search.resolve.facets.facet_refusals import candidate_facet_refusal
 
     member_facts, _index_sourced = shape_member_facts(
         state.shape_draft, identity_query(state.inp.identity)

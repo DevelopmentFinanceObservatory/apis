@@ -82,6 +82,7 @@ from dfo_apis.search.reading.matches.quantity import (
 from dfo_apis.search.reading.model_reads.extracted import casefolded_words
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.unit_lexicon import AMBIGUOUS_CURRENCY_NAMES, CURRENCY_ALIASES
+from dfo_apis.search.resolve.election.sampled_claims import without_sampled_claims
 from dfo_apis.search.resolve.readings.qualifier_readings import reading_for_shape
 from dfo_apis.search.resolve.readings.status_rule import CLOSED_AXES, OpenAxes
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -678,8 +679,6 @@ class AlternateJudge:
         no member facts reads as one stand-in, which no per-member axis refuses, as in
         `members`. A whole population none of whose members has the bound values together
         selects none, and `_judge` refuses it."""
-        # Imported here because `phase_election` imports this module through `phase_rank_bind`.
-        from dfo_apis.search.resolve.election.sampled_claims import without_sampled_claims
 
         shape = reading.shape
         bindings = without_sampled_claims(reading.bindings)

@@ -63,6 +63,7 @@ from dfo_apis.search.render.observations import (
     currency_unit_ref,
     preview_mode,
 )
+from dfo_apis.search.resolve.facets.convertibility import unit_request_for_materialise
 from dfo_apis.search.resolve.grounding.observations.bulk_scope import BulkScope
 from dfo_apis.search.resolve.grounding.observations.fetch_dispatch import (
     _READ_UPSTREAM_RESPONSE,
@@ -783,9 +784,6 @@ def _fetch_pair_observations(
     elected_mode = unit_request is not None and elected is not None
     translated_unit_request = None
     if unit_request is not None and elected is not None:
-        # Deferred to avoid the import cycle with `convertibility`.
-        from dfo_apis.search.resolve.facets.convertibility import unit_request_for_materialise
-
         translated_unit_request = unit_request_for_materialise(unit_request)
     target_currency_ref = currency_unit_ref(
         translated_unit_request.currency if translated_unit_request is not None else None

@@ -35,8 +35,12 @@ from dfo_apis.search.models.spec.resolved_facts import (
     MeasureAxisValue,
     OpenAxisValueCount,
     OpenConstraintAxisFact,
+    SpecAlternativeMeasure,
 )
 from dfo_apis.search.models.spec.spec_id import entity_role_key
+from dfo_apis.search.models.terms.definition import (
+    SpecDefinition,
+)
 from dfo_apis.search.models.terms.entity import (
     Entity,
     EntityGroup,
@@ -92,7 +96,6 @@ if TYPE_CHECKING:
     from dfo_apis.search.families.series.member_facts import MemberFacts
     from dfo_apis.search.families.values.measure_election import ServedRows
     from dfo_apis.search.families.values.measure_families import OpenAxisFact
-    from dfo_apis.search.models.spec.resolved_facts import SpecAlternativeMeasure
     from dfo_apis.search.models.spec.spec import Spec
     from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -802,12 +805,6 @@ def _measure_alternatives(
     names. ``served_rows`` counts the rows a resubmit of a sibling's identity would serve
     (`option_coverage.measure_served_counter`), and omits a sibling it counts none for.
     """
-    from dfo_apis.search.models.spec.resolved_facts import (
-        SpecAlternativeMeasure,
-    )
-    from dfo_apis.search.models.terms.definition import (
-        SpecDefinition,
-    )
 
     if partition is None:
         return None, NO_MEASURE_LABEL

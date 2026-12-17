@@ -69,6 +69,7 @@ from dfo_apis.search.resolve.parts.merged_parts import (
 from dfo_apis.search.resolve.parts.same_shape import (
     collapse_same_shape,
 )
+from dfo_apis.search.resolve.parts.sources.wire import with_entry
 from dfo_apis.search.resolve.records.envelope import (
     make_diagnostics,
     make_query_echo,
@@ -618,8 +619,6 @@ def _build_part(
         skills_index=skills_index,
         envelope_warnings=envelope_warnings,
     )
-    # The mint the sources module reads imports the region package, which imports this one.
-    from dfo_apis.search.resolve.parts.sources.wire import with_entry
 
     if region.origin is not None and part.origin is None:
         part = part.model_copy(update={"origin": region.origin})

@@ -50,6 +50,7 @@ from dfo_apis.search.models.spec.resolved_facts import (
 )
 from dfo_apis.search.models.spec.spec import (
     ResolvedSpec,
+    Spec,
 )
 from dfo_apis.search.models.spec.spec_id import (
     build_identity_projection,
@@ -62,6 +63,9 @@ from dfo_apis.search.models.spec.trace import (
     ResolvedFilter,
     ResolvedQualifier,
     TraceDefaultReading,
+)
+from dfo_apis.search.models.terms.definition import (
+    SpecDefinition,
 )
 from dfo_apis.search.models.terms.entity import (
     Entity,
@@ -142,9 +146,6 @@ from dfo_data_tools.indexes.code_index.views.party_kinds import party_split
 if TYPE_CHECKING:
     from dfo_apis.search.families.values.measure_election import ServedRows
     from dfo_apis.search.families.values.measure_families import OpenAxisFact
-    from dfo_apis.search.models.spec.spec import (  # circular at runtime, safe under TYPE_CHECKING
-        Spec,
-    )
     from dfo_apis.search.models.terms.vocab import (  # circular at runtime, safe under TYPE_CHECKING
         BindingKind,
         BindingProvenance,
@@ -685,12 +686,6 @@ def build_spec(
             identity.
 
     """
-    from dfo_apis.search.models.spec.spec import (
-        Spec,
-    )
-    from dfo_apis.search.models.terms.definition import (
-        SpecDefinition,
-    )
 
     _check_provenance_disjoint(
         text_recognized_properties, measure_elected_properties, defaulted_properties

@@ -32,6 +32,8 @@ from dfo_apis.search.models.parts.warning_codes import (
     UN_SYSTEM_UNAVAILABLE,
 )
 from dfo_apis.search.models.spec.coverage import (
+    CoverageBare,
+    CoverageBreadth,
     YearsWithData,
 )
 from dfo_apis.search.models.spec.spec_id import identity_spec_id
@@ -39,6 +41,14 @@ from dfo_apis.search.models.terms.grammar import (
     TimeWindow,
 )
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.resolve.answer.composite_answer import (
+    PREVIEW_WARNING_CODES,
+    CompositeRelaunch,
+    IdentityPreview,
+    PlanPreview,
+    composite_served,
+    cut_merged_preview,
+)
 from dfo_apis.search.resolve.facets.un_system import member_labels
 from dfo_apis.search.resolve.grounding.observations.dispatch import (
     PreviewRead,
@@ -98,6 +108,8 @@ from dfo_apis.search.retrieval.plans.held_back import merged_held_back
 from dfo_apis.search.retrieval.plans.read_plan import opted_in
 from dfo_apis.search.retrieval.units.conversion import with_unit_conversion
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
+from dfo_apis.search.scope.composite import CompositeMint
+from dfo_apis.search.scope.tables import ScopeFacts
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 
@@ -119,16 +131,10 @@ if TYPE_CHECKING:
     from dfo_apis.search.models.terms.identity import (
         BaseIdentity,
     )
-    from dfo_apis.search.resolve.answer.composite_answer import (
-        ComponentReads,
-        CompositeRelaunch,
-        IdentityPreview,
-        PlanPreview,
-    )
+    from dfo_apis.search.resolve.answer.composite_answer import ComponentReads
     from dfo_apis.search.resolve.options.coverage import RoleServedFilter
     from dfo_apis.search.resolve.records.result import RegionResult
     from dfo_apis.search.retrieval.plans.plan_kinds import ReadPlan
-    from dfo_apis.search.scope.composite import CompositeMint
 
 
 def collapse_same_shape(
@@ -381,7 +387,6 @@ def _merge_coverage(group: list[RegionResult], base_spec: Spec):
     Preserve positive ``has_data`` from any member. This pure merge cannot
     recount observations over the union.
     """
-    from dfo_apis.search.models.spec.coverage import CoverageBare, CoverageBreadth
 
     base_cov = base_spec.resolved.coverage
     if base_cov.kind != "exact":
@@ -647,13 +652,6 @@ def _with_merged_preview(
         raise ValueError(
             "a merge of composite or previewing regions needs the request's preview reads"
         )
-    # composite_answer reads through resubmit, which imports conjoin, which imports this module.
-    from dfo_apis.search.resolve.answer.composite_answer import (
-        PREVIEW_WARNING_CODES,
-        CompositeRelaunch,
-        IdentityPreview,
-        PlanPreview,
-    )
 
     # The codes only a preview read raises, without `un_system_unavailable`, which a member's
     # resolve can raise too.
@@ -718,12 +716,6 @@ def _read_merged_previews(pending: Sequence[RegionResult]) -> list[RegionResult]
     read, as does a read that swallowed one, so no cache stores its region. Abandoned
     worker threads run on, and the loop does not wait for them. The reads are timed as the
     `merged_preview` step. A code fault in a read propagates."""
-    from dfo_apis.search.resolve.answer.composite_answer import (
-        CompositeRelaunch,
-        IdentityPreview,
-        PlanPreview,
-        cut_merged_preview,
-    )
 
     started = now_ms()
     relaunches: list[CompositeRelaunch | IdentityPreview | PlanPreview] = []
@@ -885,10 +877,6 @@ def _merged_composite(
     without them."""
     if reads is None:
         raise ValueError("a merge of composite answers needs the request's preview reads")
-    # composite_answer reads through resubmit, which imports conjoin, which imports this module.
-    from dfo_apis.search.resolve.answer.composite_answer import composite_served
-    from dfo_apis.search.scope.composite import CompositeMint
-    from dfo_apis.search.scope.tables import ScopeFacts
 
     composite = identity.model_copy(update={"facets": member.definition.identity.facets})
     return CompositeMint(

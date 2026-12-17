@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dfo_apis.search.resolve.answer.candidates.collapse import assemble_candidates
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
@@ -17,7 +18,6 @@ async def resolve_candidates(
     observations. Its default is a no-op.
     """
     from dfo_apis.search.resolve.answer.candidates.admission import admit_alternates
-    from dfo_apis.search.resolve.answer.candidates.collapse import assemble_candidates
 
     admission = await admit_alternates(state)
     if admission.blocked or not admission.evaluated:

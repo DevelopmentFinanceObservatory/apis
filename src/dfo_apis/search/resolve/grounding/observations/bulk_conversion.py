@@ -47,6 +47,7 @@ from dfo_apis.search.render.observations import (
     OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
     currency_unit_ref,
 )
+from dfo_apis.search.resolve.facets.convertibility import facet_selections
 from dfo_apis.search.retrieval.clients.sdmx import RoleTuple
 from dfo_apis.search.retrieval.plans.elected_dataset import provenance_axis
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -151,8 +152,6 @@ class BulkConversion:
         member's conversion from that combination, and ranks its facets within each observation group
         when it converts (`generation._convert_by_series`). False when no combination is
         elected for `facet`'s unit, which leaves the member out."""
-        # Deferred to avoid the import cycle with `convertibility`.
-        from dfo_apis.search.resolve.facets.convertibility import facet_selections
 
         selections = facet_selections(
             self.elected.get(stat_var, ()), (facet.unit, provenance_axis(facet))
@@ -204,8 +203,6 @@ def convert_pairs(
     logged and left out, with its cause in `left_out`. A read failure raises one of
     `UPSTREAM_READ_ERRORS` or `TimeoutError`. A pair of a converted `StatVar` whose every row
     the conversion left out is named in `omitted`."""
-    # Deferred to avoid the import cycle with `convertibility`.
-    from dfo_apis.search.resolve.facets.convertibility import facet_selections
 
     by_stat_var: dict[str, list[Pair]] = {}
     for pair in pair_points:

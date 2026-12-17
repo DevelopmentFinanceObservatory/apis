@@ -5,6 +5,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import subprocess
+import sys
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -853,3 +856,27 @@ def test_a_run_that_waited_builds_nothing_its_holder_settled(
     assert engine.queries == []
     assert load_published(setup.out.as_uri()).key == build_key(built)
     assert events[-1]["event"] == "search_catalogue_job_heartbeat"
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["-c", "import dfo_apis.search.service.catalogue.job"],
+        ["-c", "import dfo_apis.search.service.catalogue.verify"],
+        ["-m", "dfo_apis.search.service.catalogue.job", "--help"],
+    ],
+    ids=["import-job", "import-verify", "job-help"],
+)
+def test_job_and_verify_load_without_engine_settings(args: list[str], tmp_path: Path) -> None:
+    # Search's settings need SEARCH_GRAPH_BASE at import. Only a live run reads them, so
+    # the job and verify import, and --help runs, with no SEARCH_* or graph variables.
+    # A subprocess keeps the test suite's conftest placeholder out of the child.
+    done = subprocess.run(
+        [sys.executable, *args],
+        env={"PATH": os.environ["PATH"]},
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]

@@ -29,6 +29,7 @@ from dfo_apis.search.render.observations import (
     observations_windowed_scope,
     shared_reporter,
 )
+from dfo_apis.search.resolve.facets.convertibility import unit_request_for_materialise
 from dfo_apis.search.resolve.grounding.observations.bulk_conversion import (
     BulkConversion,
     any_combination_converts,
@@ -310,8 +311,6 @@ def _bulk_unit[P: _Narrowable](
         or rate_cache is None
     ):
         return None
-    # Deferred to avoid the import cycle with `convertibility`.
-    from dfo_apis.search.resolve.facets.convertibility import unit_request_for_materialise
 
     return plan, BulkConversion(
         unit_request=unit_request_for_materialise(unit_request),

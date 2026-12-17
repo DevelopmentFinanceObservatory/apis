@@ -18,6 +18,14 @@ from unittest.mock import patch
 
 import httpx
 
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.reads import node_arcs
+from dfo_data_tools.datacommons.graph.transport import NODE_PATH, is_front_door_refusal
+from dfo_data_tools.materialise.reads import default_presence, place_scope
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
+from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
+
 # Let the watchdog fire before Search's internal cutoffs, including the
 # three-second reserve for a UN pass. Still bound workers after cancellation.
 CASE_SECONDS = 600
@@ -26,7 +34,6 @@ READ_SECONDS = CASE_SECONDS + 10
 
 def _recoverable_refusal(request: httpx.Request, response: httpx.Response) -> bool:
     """Keep the refusals that Graph handles by splitting the batch."""
-    from dfo_data_tools.datacommons.graph.transport import NODE_PATH, is_front_door_refusal
 
     path = request.url.path
     if not response.headers.get("content-type", "").startswith("text/html") or not (
@@ -227,8 +234,6 @@ class Bank:
     ) -> httpx.Response:
         key = read_key(request)
         if self.recording:
-            from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
-
             stop = bounded_deadline(time.monotonic() + READ_SECONDS)
             assert stop is not None
 
@@ -321,13 +326,7 @@ def data_reads(bank: Bank) -> Generator[None]:
     from dfo_apis.search.retrieval.clients import sdmx_cache
     from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
     from dfo_apis.search.runtime.errors import GraphInfraError
-    from dfo_data_tools.datacommons.graph.client import GraphClient
-    from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
-    from dfo_data_tools.datacommons.graph.reads import node_arcs
     from dfo_data_tools.indexes.entity_resolution import admission, resolver
-    from dfo_data_tools.materialise.reads import default_presence, place_scope
-    from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
-    from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
 
     # Shared caches turn a batch into a race-dependent subset of its items.
     # Cache identical whole requests in the bank instead, in both modes.
