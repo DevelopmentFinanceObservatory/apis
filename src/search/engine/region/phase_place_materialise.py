@@ -199,6 +199,7 @@ from search.engine.region.materialise_step import (
 from search.engine.region.observations.dispatch import _attach_observations
 from search.engine.region.observations.entities import _observation_entities
 from search.engine.region.observations.fetch import _build_observations
+from search.engine.region.observations.party_totals import suggestion_party_totals
 from search.engine.region.phase_election import (
     NAMED_PROVENANCE,
     BindingProvenance,
@@ -3761,6 +3762,7 @@ async def _read_preview(
             rate_cache=state.rate_cache,
             coverage=state.coverage,
             member_facts=near_read.member_facts,
+            party_totals=suggestion_party_totals(state.place.roles.open_axes),
         )
         omitted = read[0].omitted
         if omitted is not None and omitted.reason == OBSERVATIONS_TIMED_OUT:

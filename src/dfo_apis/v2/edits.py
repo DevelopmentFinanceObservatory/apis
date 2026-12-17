@@ -7,10 +7,11 @@ is replaced whole and every other one stays, and replaces `shape`, `window`, `un
 role or axis it names to unstated. One already unstated stays so. A role is named in the
 grammar of a definition's role names (`stores.specs.v2._role_dcid`), so it may contain a slash,
 a hyphen, a dot or any letter, and is matched in its NFC form, the form a canonical definition
-stores. A facet axis is ASCII letters, digits and underscores. `unit` and `facets.unit` state
-the one unit facet (`definition.engine_definition` reads both into it), so setting
-either replaces the other and clearing `facets.unit` clears both. A path both set and cleared
-is refused.
+stores: each role key of `set.roles` is read in that form once, for the merge and for the check
+against `clear`, and two keys of one form are refused. A facet axis is ASCII letters, digits
+and underscores. `unit` and `facets.unit` state the one unit facet
+(`definition.engine_definition` reads both into it), so setting either replaces the other and
+clearing `facets.unit` clears both. A path both set and cleared is refused.
 
 `changes_shape` compares the measure of a set shape with the base's, the shape without its
 `slots`, in canonical form, so a node alias or a spelling the canonicaliser normalises is no
@@ -59,13 +60,14 @@ def apply_edit(base: Mapping[str, Any], edit: Mapping[str, Any]) -> dict[str, An
 
     Raises:
         ProblemError: `400 request_invalid` at the member at fault for a `set` or `clear` of
-            the wrong form, a path both set and cleared, or an edit with neither member.
+            the wrong form, two role keys of one NFC form, a path both set and cleared, or an
+            edit with neither member.
     """
     changes = edit.get("set", {})
     paths = edit.get("clear", [])
     if "set" not in edit and "clear" not in edit:
         raise _invalid("An edit has set, clear or both.", pointer="")
-    _check_set(changes)
+    changes = _checked_set(changes)
     if "clear" in edit:
         paths = _checked_clear(paths, changes)
     edited = dict(base)
@@ -186,7 +188,13 @@ def _measure(shape: object, *, rules: IdentityRules) -> object:
     return json.loads(canonical)["shape"]
 
 
-def _check_set(changes: object) -> None:
+def _checked_set(changes: object) -> dict[str, Any]:
+    """`changes` with each key of its `roles` in NFC form, the form a canonical base stores.
+
+    Raises:
+        ProblemError: `400 request_invalid` at the member of the wrong form, or at the second
+            of two role keys of one NFC form.
+    """
     if not isinstance(changes, dict):
         raise _invalid("The set is a JSON object.", pointer="/set")
     for member, value in changes.items():
@@ -196,6 +204,17 @@ def _check_set(changes: object) -> None:
             )
         if member in _MERGED and not isinstance(value, dict):
             raise _invalid(f"The set's {member} is a JSON object.", pointer=f"/set/{member}")
+    if "roles" not in changes:
+        return changes
+    roles: dict[str, Any] = {}
+    for name, binding in changes["roles"].items():
+        key = unicodedata.normalize("NFC", name)
+        if key in roles:
+            raise _invalid(
+                f"The set's roles name {key} twice.", pointer=f"/set/roles/{_escaped(name)}"
+            )
+        roles[key] = binding
+    return {**changes, "roles": roles}
 
 
 def _checked_clear(paths: object, changes: Mapping[str, Any]) -> list[tuple[str, str]]:
@@ -220,21 +239,13 @@ def _checked_clear(paths: object, changes: Mapping[str, Any]) -> list[tuple[str,
         set_too = (
             "open_roles" in changes
             if member == "open_roles"
-            else name in _set_names(changes.get(member, {}), member)
+            else name in changes.get(member, {})
             or ((member, name) == ("facets", "unit") and "unit" in changes)
         )
         if set_too:
             raise _invalid(f"The edit both sets and clears {path}.", pointer=pointer)
         cleared.append(named)
     return cleared
-
-
-def _set_names(members: Mapping[str, Any], member: str) -> set[str]:
-    """The names a set's `roles` or `facets` object holds, a role in its NFC form as a clear
-    path names it."""
-    if member == "roles":
-        return {unicodedata.normalize("NFC", name) for name in members}
-    return set(members)
 
 
 def _clear_path(path: object) -> tuple[str, str] | None:
@@ -261,6 +272,11 @@ def _drop(definition: dict[str, Any], member: str, key: str) -> None:
         definition[member] = remaining
     else:
         del definition[member]
+
+
+def _escaped(token: str) -> str:
+    """`token` as one JSON Pointer reference token (RFC 6901)."""
+    return token.replace("~", "~0").replace("/", "~1")
 
 
 def _invalid(detail: str, *, pointer: str) -> ProblemError:

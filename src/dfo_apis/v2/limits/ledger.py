@@ -6,7 +6,8 @@ tier's row for the UTC day and, for an anonymous caller, the anonymous row for t
 One statement adds to every row only while each total stays within its ceiling, so concurrent
 reservations cannot overrun one. With `parts` the same statement adds an answer's parts to the
 caller's daily `answer` count, so the count and the reservation are written together or not at
-all. After the call `SpendLedger.settle` corrects the rows once, to the actual cost, in the
+all. An answer's parts counted past those it delivers are taken back from the count of the day
+that counted them (`release_parts`). After the call `SpendLedger.settle` corrects the rows once, to the actual cost, in the
 day and hour the reservation names, so a call that spans midnight is corrected in the day it
 reserved. A correction charges at most the amount reserved, so a settlement never takes a row
 past its ceiling; a cost above it is a broken bound, which the spend scope logs as an
@@ -28,19 +29,22 @@ Every reservation writes the share's one spend row for the day, so concurrent re
 a share queue on that row's lock. A statement waits at most `LOCK_TIMEOUT` (500 ms) for a lock
 and then runs within 50 ms more. Postgres counts a statement's lock wait inside its statement
 timeout, so `STATEMENT_TIMEOUT` is the two together. The store borrows a pooled connection
-within 250 ms (`spend.SPEND_BORROW_TIMEOUT_S`). A reservation the store cannot write
+within 250 ms (`spend.SPEND_BORROW_TIMEOUT_S`), and under a count's `deadline` no later than
+it. A reservation the store cannot write
 raises `LedgerUnavailable`, `503 model_unavailable`, since a model call runs only with its
 reservation. A count without a model call (`count`, for an answer's parts or a `read-heavy`
-read) that the store cannot write is skipped, and the request is served. A correction the
-store cannot write is skipped too, which keeps the full reservation.
+read) that the store cannot write is skipped, and the request is served. A correction or a release the
+store cannot write is skipped too, which keeps the full reservation or count.
 
 The ledger is synchronous over a `DatasetStore`. Async callers run it in a worker thread.
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
+import time
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -53,13 +57,16 @@ from dfo_apis.v2.callers import Tier, V2Caller
 from dfo_apis.v2.contract import document
 from dfo_apis.v2.limits.prices import SpendSettings
 from dfo_apis.v2.problems import ProblemError
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 logger = logging.getLogger(__name__)
 
 # The longest a statement waits for a row lock, and its whole bound: the wait plus 50 ms to run.
-LOCK_TIMEOUT = "500ms"
-STATEMENT_TIMEOUT = "550ms"
+_LOCK_TIMEOUT_MS = 500
+_STATEMENT_TIMEOUT_MS = 550
+LOCK_TIMEOUT = f"{_LOCK_TIMEOUT_MS}ms"
+STATEMENT_TIMEOUT = f"{_STATEMENT_TIMEOUT_MS}ms"
 SPEND_CLASS = "spend"
 ANSWER_CLASS = "answer"
 READ_HEAVY_CLASS = "read-heavy"
@@ -238,6 +245,12 @@ UPDATE datasets.daily_count AS d
    AND d.hour IS NOT DISTINCT FROM locked.hour
 """
 
+_RELEASE_SQL = """
+UPDATE datasets.daily_count
+   SET count = greatest(0, count - %s)
+ WHERE caller_key = %s AND class = %s AND day = %s AND hour IS NULL
+"""
+
 
 def _seconds_to_hour_end(now: datetime) -> int:
     hour_start = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
@@ -335,26 +348,69 @@ class SpendLedger:
         *,
         metered_class: str = ANSWER_CLASS,
         now: datetime | None = None,
+        deadline: float | None = None,
     ) -> Window | None:
         """Add `amount` to the caller's daily count of `metered_class`, for a request that calls
         no model: an answer's parts, or one `read-heavy` read. Returns the count's window when
         the tier has a daily limit, and `None` when it has none or the store could not write
         the count, which skips it.
 
+        Under `deadline`, a `time.monotonic` instant, the borrow waits no later than the
+        deadline, the count is skipped once the deadline has passed, and its statement times
+        out at the deadline, so a count the caller stopped awaiting there writes nothing and
+        holds no thread after it.
+
         Raises:
             CountExhausted: the count would pass the tier's daily limit.
         """
         now = now or datetime.now(UTC)
         add = self._count_add(caller, amount, utc_day(now), metered_class=metered_class)
+        if not self._write_count(add, now, deadline=deadline) or add.count_limit is None:
+            return None
+        return self._read_window(add, now)
+
+    def count_parts(
+        self,
+        caller: V2Caller,
+        parts: int,
+        *,
+        now: datetime | None = None,
+        deadline: float | None = None,
+    ) -> date | None:
+        """Add `parts` to the caller's daily `answer` count as `count` does, and return the
+        UTC day that counted them, or `None` when the count was skipped.
+
+        Raises:
+            CountExhausted: the count would pass the tier's daily limit.
+        """
+        now = now or datetime.now(UTC)
+        add = self._count_add(caller, parts, utc_day(now))
+        return add.day if self._write_count(add, now, deadline=deadline) else None
+
+    def release_parts(self, caller: V2Caller, parts: int, *, day: date) -> None:
+        """Take `parts` back from the caller's daily `answer` count of `day`, the day that
+        counted them, never below zero. A store fault skips the release, which keeps them
+        counted."""
         try:
-            self._add([add], f"counting {metered_class} of {caller.key!r}")
+            with self._transaction(f"releasing parts of {caller.key!r}") as tx:
+                tx.execute(_RELEASE_SQL, (parts, caller.key, ANSWER_CLASS, day))
+        except _StoreFailed:
+            return
+
+    def _write_count(self, add: _Add, now: datetime, *, deadline: float | None) -> bool:
+        """Whether `add` was written; `False` when the store skipped it.
+
+        Raises:
+            CountExhausted: the count would pass the tier's daily limit.
+        """
+        doing = f"counting {add.metered_class} of {add.caller_key!r}"
+        try:
+            self._add([add], doing, deadline=deadline)
         except _Refused as refused:
             raise self._refusal(refused, now) from None
         except _StoreFailed:
-            return None
-        if add.count_limit is None:
-            return None
-        return self._read_window(add, now)
+            return False
+        return True
 
     def _count_add(
         self, caller: V2Caller, amount: int, day: date, *, metered_class: str = ANSWER_CLASS
@@ -380,16 +436,28 @@ class SpendLedger:
         )
 
     @contextmanager
-    def _transaction(self, doing: str) -> Generator[Transaction]:
-        """A transaction whose statements run under the lock and statement timeouts. A store
-        fault or timeout raises `_StoreFailed` after the transaction rolls back."""
+    def _transaction(self, doing: str, *, deadline: float | None = None) -> Generator[Transaction]:
+        """A transaction whose borrow and statements run under the store's borrow timeout and
+        the lock and statement timeouts, each cut to the time `deadline`, a `time.monotonic`
+        instant, leaves. A store fault, a timeout or a deadline passed before the first
+        statement raises `_StoreFailed` after the transaction rolls back."""
         failed = False
+        # The store cuts its borrow to the bound deadline, the earlier of the two.
+        narrowed = bounded_deadline(deadline)
+        bound = request_deadline(narrowed) if narrowed is not None else contextlib.nullcontext()
         try:
-            with self._store.transaction() as tx:
+            with bound, self._store.transaction() as tx:
+                lock_timeout, statement_timeout = LOCK_TIMEOUT, STATEMENT_TIMEOUT
+                if deadline is not None:
+                    left_ms = int((deadline - time.monotonic()) * 1000)
+                    if left_ms <= 0:
+                        raise TimeoutError("the deadline passed before the statement")
+                    lock_timeout = f"{min(_LOCK_TIMEOUT_MS, left_ms)}ms"
+                    statement_timeout = f"{min(_STATEMENT_TIMEOUT_MS, left_ms)}ms"
                 tx.fetch_one(
                     "SELECT set_config('lock_timeout', %s, true),"
                     " set_config('statement_timeout', %s, true)",
-                    (LOCK_TIMEOUT, STATEMENT_TIMEOUT),
+                    (lock_timeout, statement_timeout),
                 )
                 yield tx
         except _Refused:
@@ -400,7 +468,7 @@ class SpendLedger:
         if failed:
             raise _StoreFailed
 
-    def _add(self, adds: Sequence[_Add], doing: str) -> None:
+    def _add(self, adds: Sequence[_Add], doing: str, *, deadline: float | None = None) -> None:
         """Write `adds` in one statement, all or none.
 
         Raises:
@@ -420,7 +488,7 @@ class SpendLedger:
                 add.spend_limit_micros,
             ]
         sql = _ADD_SQL.format(rows=", ".join([_ADD_ROW] * len(adds)))
-        with self._transaction(doing) as tx:
+        with self._transaction(doing, deadline=deadline) as tx:
             written = {
                 (str(row["caller_key"]), str(row["class"]), row["hour"])
                 for row in tx.fetch_all(sql, params)

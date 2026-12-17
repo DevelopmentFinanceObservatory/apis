@@ -4,6 +4,7 @@ frames stated by hand."""
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
@@ -11,6 +12,8 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.analysis.builds.build import StoredVersions, grouped_frame
 from dfo_apis.datasets.analysis.builds.lines import Lines
 from dfo_apis.datasets.analysis.builds.tree import InputVersion, derived_request
@@ -21,7 +24,12 @@ from dfo_apis.datasets.analysis.runner.requests import (
     ResolvedRoot,
     SpecRoot,
 )
+from dfo_apis.datasets.runtime.config import (
+    ARROW_FOLD_BYTES_PER_GROUP,
+    ARROW_FOLD_BYTES_PER_ROW,
+)
 from tests.apis.datasets._frame_chunks import frame_of_rows
+from tests.apis.datasets.frames.test_groupby import _profile
 
 _COLUMNS = ("stat_var", "recipient", "time_period", "value", "unit")
 _A = InputVersion(dataset_id="spec_" + "a" * 32, version_id="cv_" + "a" * 32)
@@ -309,18 +317,30 @@ class _Stored(StoredVersions):
     """`StoredVersions` over frames by version id, with no store."""
 
     def __init__(
-        self, frames: Mapping[str, Frame], index, rows: Mapping[str, int] | None = None
+        self,
+        frames: Mapping[str, Frame],
+        index,
+        rows: Mapping[str, int] | None = None,
+        manifest: Mapping[str, object] | None = None,
+        inputs: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(store=None, reads={}, groupby_index=index)  # ty: ignore[invalid-argument-type]
         self.frames = frames
         self.recorded = rows or {}
+        self.manifest = manifest
+        self.inputs = inputs or {}
 
     def version(self, version_id: str):
         # A stored version's facts record its rows, which price its read: the frame's, or
-        # those `rows` states.
+        # those `rows` states. Its manifest, `None` as a derived version's, may bound the
+        # groups a sum of it keeps.
         rows = self.recorded.get(version_id, self.frames[version_id].num_rows)
         return SimpleNamespace(
-            dataset_id=_A.dataset_id, version_id=version_id, facts={"coverage": {"rows": rows}}
+            dataset_id=_A.dataset_id,
+            version_id=version_id,
+            facts={"coverage": {"rows": rows}},
+            inputs=self.inputs,
+            manifest=self.manifest,
         )
 
     def stored_frame(self, version) -> Frame:
@@ -428,3 +448,53 @@ def test_inputs_recording_more_rows_together_than_the_root_cap_still_compute(cas
     computed = compute_analysis(request, source=source)
 
     assert computed.evaluation.frame.num_rows > 0
+
+
+@pytest.mark.parametrize("recorded", [None, "profiled", "derived"])
+def test_a_grouped_root_is_priced_as_a_fold(recorded: str | None):
+    """Each root read through a groupby folds every recorded row before the first engine
+    step, so its read is priced with a fold's bytes a row and a group's bytes for each group
+    its version's stored profile bounds (`recorded_fold_groups`), one a row where the
+    records bound none: a version with no manifest, or a derived one, which names the versions
+    it read, whatever manifest it carries. The run's permit holds them."""
+    rows = 100_000
+    definition, frame, index = _summed_by_level_and_slot()
+    manifest = (
+        None
+        if recorded is None
+        else {
+            "output_profile": _profile(within=False).to_json(),
+            "trace": {"resolved_stat_vars": []},
+        }
+    )
+    inputs = {"a": "cv_" + "f" * 32} if recorded == "derived" else None
+    located: list[LocatedRoot] = []
+
+    class Recording(_Stored):
+        def locate(self, root: ResolvedRoot) -> LocatedRoot:
+            located.append(super().locate(root))
+            return located[-1]
+
+    source = Recording(
+        {_A.version_id: frame}, index, rows={_A.version_id: rows}, manifest=manifest, inputs=inputs
+    )
+    request = derived_request(
+        definition, versions={"a": _A, "b": _A}, lines={"a": _SLOTTED, "b": _SLOTTED}
+    )
+    held: list[Price] = []
+
+    def permit(price: Price) -> nullcontext[None]:
+        held.append(price)
+        return nullcontext()
+
+    compute_analysis(request, source=source, permit=permit)
+
+    # The profile's 2 StatVars, 3 providers, 4 recipients and 5 periods bound 120 groups.
+    groups = 120 if recorded == "profiled" else rows
+    fold = rows * ARROW_FOLD_BYTES_PER_ROW + groups * ARROW_FOLD_BYTES_PER_GROUP
+    assert [root.rendering.get("groupby") is not None for root in located] == [True, True]
+    assert [root.read_bytes for root in located] == [
+        pricing.root_read_bytes(None, rows=rows) + fold
+    ] * 2
+    (price,) = held
+    assert price.bytes > sum(root.read_bytes or 0 for root in located)

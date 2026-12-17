@@ -91,6 +91,7 @@ from dfo_data_tools.materialise.vocabulary.window import (
     ReadSeries,
     compute_applied_window,
     latest_period,
+    recorded_period,
 )
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.timings import phase
@@ -561,14 +562,11 @@ class GroupRowStreamer:
                 ),
             )
             latest = request.window.kind == "latest"
+            pinned = recorded_period(request.window)
             if family_year is not None and latest:
-                table = columnar.family_rows(
-                    table, year=family_year, pinned=request.window.pinned_period
-                )
-            if latest and request.window.pinned_period is not None:
-                table = columnar.elected_rows(
-                    table, year=family_year, pinned=request.window.pinned_period
-                )
+                table = columnar.family_rows(table, year=family_year, pinned=pinned)
+            if pinned is not None:
+                table = columnar.elected_rows(table, year=family_year, pinned=pinned)
             elif self._served_period is not None and latest:
                 table = table.filter(
                     pc.equal(table["TIME_PERIOD"], pa.scalar(self._served_period, pa.string()))

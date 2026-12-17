@@ -390,7 +390,7 @@ def mint_sibling_identity(
     if elected.identity_version == 2:
         # A sibling reads the datasets of the elected measure's family.
         read = family_datasets(elected.model_dump(exclude_none=True))
-        projection = import_search_query(projection, sources=read)
+        projection = import_search_query(projection, near_family=read)
     elif shape is not None:
         projection = dict(canonical_identity(get_index(), projection))
     spec_id, identity = mint_identity(projection)

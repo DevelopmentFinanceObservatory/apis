@@ -12,6 +12,7 @@ import argparse
 import gzip
 import hashlib
 import json
+from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -25,6 +26,7 @@ from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.indexes.origin_catalogue.tables.families import VariableArcs
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc
 from dfo_data_tools.release.format import Manifest
 
@@ -68,15 +70,34 @@ def served_rows(
 def catalogue_rows(catalogue: CatalogueSnapshot) -> list[StatVarRow]:
     """Every variable `catalogue` holds arcs for: its DFO and base arc tables and its
     admitted UN variables. A base variable's datasets are the admitted base provenances
-    with data for it. DFO and UN variables carry none here, and `taxonomy_rows` gives a DFO
-    variable the datasets the code index lists for it."""
+    with data for it. A UN variable's are the admitted provenances of its agency, those whose
+    id segment (`ProvenanceRow.segment`) its id carries (`undata/<segment>/...`), the
+    provenances the graph serves its facets under. DFO variables carry none here, and
+    `taxonomy_rows` gives a DFO variable the datasets the code index lists for it."""
     arcs: dict[str, Sequence[UnArc]] = {**catalogue.arcs.dfo, **catalogue.arcs.base}
     for dcid, variable in catalogue.un.mirror.variables.items():
         arcs.setdefault(dcid, variable.arcs)
-    provenances = {
+    provenances: dict[str, Sequence[str]] = {
         dcid: variable.provenances for dcid, variable in catalogue.tables.base_variables.items()
     }
+    for dcid, agency in _un_provenances(catalogue).items():
+        provenances.setdefault(dcid, agency)
     return served_rows(arcs, provenances)
+
+
+def _un_provenances(catalogue: CatalogueSnapshot) -> dict[str, tuple[str, ...]]:
+    """Each admitted UN variable's agency provenances: the admitted provenance rows of the id
+    segment its id carries after `UN_ID_PREFIX`."""
+    if not catalogue.un_system_enabled:
+        return {}
+    by_segment: dict[str, list[str]] = defaultdict(list)
+    for provenance, row in catalogue.tables.provenances.items():
+        if row.segment is not None and catalogue.is_admitted(provenance):
+            by_segment[row.segment].append(provenance)
+    return {
+        dcid: tuple(sorted(by_segment.get(dcid.removeprefix(UN_ID_PREFIX).split("/", 1)[0], ())))
+        for dcid in catalogue.un.mirror.variables
+    }
 
 
 def taxonomy_rows(index, served: Iterable[StatVarRow]) -> list[StatVarRow]:

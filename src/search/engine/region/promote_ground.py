@@ -124,6 +124,7 @@ from search.engine.region.observations.entities import (
     coverage_probe_role_entities,
     scope_axis_dcids,
 )
+from search.engine.region.observations.party_totals import plan_party_totals
 from search.engine.region.option_coverage import (
     counted_slot_options,
     measure_served_counter,
@@ -629,6 +630,11 @@ def _ground_and_build_spec(
         facets_pinned=pins_facets(state.inp.identity.facets),
         plan=state.narrowed_plan,
         conversion=_conversion,
+        # Counted under the definition's party-totals cut, as its preview is read and its
+        # build cuts its frame (`party_totals.plan_party_totals`).
+        party_totals=(
+            None if state.definition_plan is None else plan_party_totals(state.definition_plan)
+        ),
     )
     _counted = counted_slot_options(
         state.slot_options,

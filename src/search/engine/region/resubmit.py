@@ -164,8 +164,9 @@ def resolve_spec_resubmit(
     (`CompositeMint.role_scope_warnings`).
     """
     posted = inp.composite if inp.composite is not None else inp.identity
-    plan = posted_definition_plan(posted) if posted.identity_version == 2 else None
+    # The identity is validated before its plan is read (`_member_query_payload`).
     inp = _member_query_payload(inp)
+    plan = posted_definition_plan(posted) if posted.identity_version == 2 else None
     check_described_arm(inp.identity.shape, pointer="/input/identity/shape")
     check_not_composite(inp.identity, pointer="/input/identity/facets/provenance")
     _options = options if options is not None else EngineOptions()

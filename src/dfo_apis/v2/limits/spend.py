@@ -7,7 +7,12 @@ for the length of the request with `spending`. Search's model clients find it th
 priced from `PRICES`. The first reservation adds the parts not yet counted to the caller's
 daily `answer` count in the same statement, so a count and its reservation are written together
 or not at all. Parts no reservation counted, in an answer that did not make a model call or parts the
-answer has past those its body asked, are counted when the answer is emitted (`count_pending`).
+answer has past those its body asked, are counted before the answer delivers them (`count_to`).
+
+Every part counted is a hold. When the answer ends, on every path, the route settles the count
+to the parts it delivered (`settle_parts`), which takes back each part counted past them from
+the day that counted it, so an answer that fails, is cut, or delivers nothing is charged only
+what it delivered.
 
 That first reservation is the request's admission. A sibling call that reserves while it is
 being written waits for its outcome before writing its own: a refusal raises the same
@@ -16,7 +21,8 @@ its own reservation. A failed admission leaves the next reservation to admit the
 
 A reservation runs in a worker thread that a cancellation does not stop. A call cancelled before
 it was sent waits for its reservation to finish and settles it to nothing. The parts it counted
-stay counted. A call sent whose outcome is unknown keeps its reservation.
+stay held until the answer settles them. A call sent whose outcome is unknown keeps its
+reservation.
 
 `for_service` is the scope of comparison calls the service makes beside the answer: the same
 ledger, the first-party tier, and the scope's refusals.
@@ -35,9 +41,11 @@ import contextlib
 import logging
 import math
 import threading
+from collections import Counter
 from collections.abc import Coroutine, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import date
 
 from dfo_apis.search.runtime.clients.spend import SPEND_SCOPE, SpendHold
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
@@ -95,7 +103,9 @@ class _Held:
 
 class RequestSpend:
     """One request's reservations, made for `caller` in `ledger`, and its `parts` not yet
-    counted in the caller's daily `answer` count.
+    counted in the caller's daily `answer` count. `pending_parts` are the parts the next
+    reservation counts, and `counted_parts` the parts counted so far, held until
+    `settle_parts`.
 
     `reserved_micros` is what the request has reserved, `spent_micros` what its settled calls
     cost, `open_micros` what it reserved and has not settled: calls in flight, and calls whose
@@ -113,6 +123,8 @@ class RequestSpend:
         self.open_micros = 0
         self.overshoot_micros = 0
         self.refusal: ProblemError | None = None
+        # The parts counted, by the UTC day that counted them.
+        self._counted: Counter[date] = Counter()
         # The outcome of the reservation that admits the request: `None` until one is
         # written, or after one failed; then a future that ends with no exception once it is
         # written, or with its failure.
@@ -189,6 +201,7 @@ class RequestSpend:
             raise
         if admitting:
             self._admitted()
+        self._counted[reservation.day] += parts
         self.reserved_micros += amount
         self.open_micros += amount
         return SpendHold(
@@ -235,8 +248,8 @@ class RequestSpend:
         self, writing: asyncio.Future[Reservation], parts: int, *, admitting: bool
     ) -> None:
         """Settle the reservation `writing` makes to nothing once it is written, for a call
-        cancelled before it was sent. Parts a failed write did not count wait for the next. A
-        written admission admits the request."""
+        cancelled before it was sent. Parts a failed write did not count wait for the next, and
+        parts it counted are held. A written admission admits the request."""
         try:
             reservation = await writing
         except Exception as failed:
@@ -246,6 +259,7 @@ class RequestSpend:
             return
         if admitting:
             self._admitted()
+        self._counted[reservation.day] += parts
         await asyncio.to_thread(self._ledger.settle, reservation, 0)
 
     def _refused(self, refused: ProblemError) -> ProblemError:
@@ -292,21 +306,44 @@ class RequestSpend:
         self.spent_micros += actual
         await asyncio.to_thread(self._ledger.settle, held.reservation, actual)
 
-    def add_parts(self, parts: int) -> None:
-        """Count `parts` more with the next reservation, or when the answer is emitted."""
-        self.pending_parts += parts
+    @property
+    def counted_parts(self) -> int:
+        """The parts counted in the caller's daily `answer` count so far."""
+        return sum(self._counted.values())
 
-    async def count_pending(self) -> None:
-        """Add the parts no reservation counted to the caller's daily `answer` count, for an
-        answer emitted with them. A count the store cannot write is skipped
-        (`SpendLedger.count`).
+    async def count_to(self, parts: int, *, deadline: float | None = None) -> None:
+        """Count parts until `parts` are counted, before the answer delivers them. A count the
+        store cannot write, or that `deadline`, a `time.monotonic` instant, cuts, is skipped
+        (`SpendLedger.count_parts`), and the next `count_to` counts its parts again.
 
         Raises:
             CountExhausted: the count would pass the tier's daily limit.
         """
-        parts, self.pending_parts = self.pending_parts, 0
-        if parts > 0:
-            await asyncio.to_thread(self._ledger.count, self.caller, parts)
+        missing = parts - self.counted_parts
+        if missing <= 0:
+            return
+        self.pending_parts = max(0, self.pending_parts - missing)
+        day = await asyncio.to_thread(
+            self._ledger.count_parts, self.caller, missing, deadline=deadline
+        )
+        if day is not None:
+            self._counted[day] += missing
+
+    async def settle_parts(self, delivered: int) -> None:
+        """Settle the parts counted to the `delivered` parts, taking back every part counted
+        past them from the day that counted it, the latest day first
+        (`SpendLedger.release_parts`). Runs to its end even when the caller is cancelled."""
+        await _finish(self._release_parts(self.counted_parts - delivered))
+
+    async def _release_parts(self, excess: int) -> None:
+        for day in sorted(self._counted, reverse=True):
+            if excess <= 0:
+                return
+            parts = min(excess, self._counted[day])
+            excess -= parts
+            self._counted[day] -= parts
+            if parts:
+                await asyncio.to_thread(self._ledger.release_parts, self.caller, parts, day=day)
 
 
 class UnboundedCall(LookupError):

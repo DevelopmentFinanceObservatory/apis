@@ -131,6 +131,8 @@ from dfo_data_tools.materialise.vocabulary.window import (
     ReadSeries,
     RequestedWindow,
     compute_applied_window,
+    recorded_period,
+    recorded_periods,
 )
 from dfo_data_tools.platform.telemetry.timings import record_elapsed
 
@@ -314,7 +316,7 @@ def _fetch_member_batches(
             entities=entities,
             facet_ids=dispatch_ids,
             time_period=time_period_for_window(request.window, year=year, grains=grains),
-            exact_periods=request.window.pinned_period is not None,
+            exact_periods=recorded_periods(request.window) is not None,
             roles=dispatch_roles,
             max_rows=raw_guard,
             deadline=deadline,
@@ -650,7 +652,7 @@ def generate_member(
         ),
         elected=elected,
     )
-    served = columnar.elected_rows(table, year=year, pinned=request.window.pinned_period)
+    served = columnar.elected_rows(table, year=year, pinned=recorded_period(request.window))
     require_pinned_period(request, served)
     outcome = _finish_member_table(
         request,
@@ -752,32 +754,37 @@ def collect_surviving_batches(
 
 
 def require_pinned_period(request: MaterialisationRequest, served: pa.Table) -> None:
-    """Refuses a `latest` member that fails to reproduce the recorded version's rows.
-    A window that pins a period (`RequestedWindow.pinned_period`) needs rows at that period
-    alone, a member the probe or the election leaves with nothing to read included. A
-    window that marks the `StatVar` unserved (`RequestedWindow.pinned_unserved`) needs zero rows.
-    Either way a later period, or rows the version lacked, would make a different version.
+    """Refuses a `latest` member whose `served` rows, read at its recorded periods
+    (`recorded_periods`), fail the recorded read's expectation (`RecordedRead.served`). A
+    `StatVar` the version served needs rows at its recorded period alone, a member the probe
+    or the election leaves with nothing to read included. A `StatVar` the version served
+    nothing of needs zero rows. Either way a later period, or rows the version lacked, would
+    make a different version. A served `StatVar` whose record holds no period is not checked:
+    its version predates recorded periods and the rebuild reads the whole recorded year. An
+    unserved one of such a record still needs zero rows over that year.
     Raises `PinnedPeriodGoneError`."""
     window = request.window
-    if window.kind != "latest":
+    recorded = window.recorded if window.kind == "latest" else None
+    if recorded is None:
         return
-    if window.pinned_unserved and served.num_rows > 0:
-        raise PinnedPeriodGoneError(
-            f"{request.stat_var} now has observations, and the recorded version served none"
-        )
-    pinned = window.pinned_period
-    if pinned is None:
+    if not recorded.served:
+        if served.num_rows > 0:
+            raise PinnedPeriodGoneError(
+                f"{request.stat_var} now has observations, and the recorded version served none"
+            )
+        return
+    if not recorded.periods:
         return
     if served.num_rows == 0:
         raise PinnedPeriodGoneError(
-            f"{request.stat_var} has no observation at {pinned}, the period the recorded "
-            "version served; upstream no longer holds it"
+            f"{request.stat_var} has no observation at {', '.join(recorded.periods)}, the "
+            "period the recorded version served; upstream no longer holds it"
         )
     periods = {*pc.unique(served["TIME_PERIOD"]).to_pylist()}
-    if periods != {pinned}:
+    if periods != set(recorded.periods):
         raise PinnedPeriodGoneError(
             f"{request.stat_var} reads {sorted(map(str, periods))} where the recorded version "
-            f"served only {pinned}"
+            f"served only {', '.join(recorded.periods)}"
         )
 
 
@@ -880,7 +887,7 @@ def request_batch_key(request: MaterialisationRequest) -> tuple[object, ...]:
         is_un_dcid(bare_stat_var_ref(request.stat_var)),
         *request_scope_key(request),
         request.window.kind == "latest",
-        request.window.pinned_period is not None,
+        recorded_periods(request.window) is not None,
     )
 
 
@@ -1012,15 +1019,16 @@ def _chunk_time_period(
     year: int | None,
     period: str | None = None,
 ) -> Literal["LATEST"] | list[str] | None:
-    """The `TIME_PERIOD` filter of a `latest` chunk's one read. A chunk whose members pin a
-    period (`request_batch_key` keeps pinned and unpinned members apart) asks for those
-    periods alone, so upstream returns nothing later, whichever `period` the group found;
-    each member then keeps its own (`columnar.family_rows`). Any other chunk reads `period`
-    when the group found one, else as its first member's window does."""
+    """The `TIME_PERIOD` filter of a `latest` chunk's one read. A chunk whose members repeat
+    recorded reads (`request_batch_key` keeps them apart from the rest) asks for every
+    member's recorded periods (`recorded_periods`) alone, so upstream returns nothing else,
+    whichever `period` the group found. Each member then keeps its own
+    (`columnar.family_rows`). Any other chunk reads `period` when the group found one, else
+    as its first member's window does."""
     windows = [member_requests[i].window for i in chunk.member_indices]
-    pinned = {w.pinned_period for w in windows if w.pinned_period is not None}
-    if pinned:
-        return sorted(pinned)
+    recorded = {period for window in windows for period in recorded_periods(window) or ()}
+    if recorded:
+        return sorted(recorded)
     if period is not None:
         return [period]
     return time_period_for_window(windows[0], year=year)
@@ -1180,7 +1188,7 @@ def generate_chunk(
                 time_period=time_period_for_window(
                     member_requests[index].window, year=year, grains=grains
                 ),
-                exact_periods=member_requests[index].window.pinned_period is not None,
+                exact_periods=recorded_periods(member_requests[index].window) is not None,
             ) as (_roles, sdmx_batches):
                 batches: list[pa.RecordBatch] = []
                 for batch in sdmx_batches:
@@ -1200,7 +1208,8 @@ def generate_chunk(
             facet_ids=chunk_facet_ids,
             time_period=time_period,
             exact_periods=any(
-                member_requests[i].window.pinned_period is not None for i in chunk.member_indices
+                recorded_periods(member_requests[i].window) is not None
+                for i in chunk.member_indices
             ),
         ) as (roles, sdmx_batches):
             for i in chunk.member_indices:
