@@ -18,7 +18,11 @@ from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group, NotFound, Resolved
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.parsed import interpret_parts
-from search.engine.entry.parser_parts import parser_name_corrections, read_parser_parts
+from search.engine.entry.parser_parts import (
+    parser_name_corrections,
+    read_parser_parts,
+    read_parser_query,
+)
 
 _COUNTRY = Entity(dcid="country/GHA", name="Ghana", kind="country", graph_types=("Country",))
 _KENYA = Entity(dcid="country/KEN", name="Kenya", kind="country", graph_types=("Country",))
@@ -253,6 +257,7 @@ def test_a_name_the_parser_corrected_is_stated(query, answers, corrections) -> N
         parser_name_corrections(
             [part],
             query=query,
+            unclaimed=read_parser_query([part], query=query).unclaimed,
             resolver=resolver,  # ty: ignore[invalid-argument-type]
             deadline=time.monotonic() + 5,
         )
@@ -299,6 +304,7 @@ def _read_both(resolver: object) -> tuple[list[ParsedPart], tuple]:
         corrections = await parser_name_corrections(
             parts,
             query=query,
+            unclaimed=read_parser_query(parts, query=query).unclaimed,
             resolver=resolver,  # ty: ignore[invalid-argument-type]
             deadline=deadline,
         )
@@ -320,3 +326,27 @@ def test_a_lost_resolver_read_reads_the_parts_as_posted_and_stores_nothing() -> 
 def test_a_fault_in_the_resolver_read_raises() -> None:
     with pytest.raises(AttributeError):
         _read_both(_Failing(AttributeError("resolve")))
+
+
+@pytest.mark.parametrize(
+    ("query", "separate", "unclaimed"),
+    [
+        ("health ODA versus education ODA to Kenya", [True, True], ()),
+        ("health ODA and education ODA to Kenya", [False, False], ()),
+        ("net health ODA and education ODA to Kenya", [False, False], ("net",)),
+    ],
+    ids=["compared", "joined", "unclaimed-word"],
+)
+def test_the_query_marks_compared_parts_and_leaves_unclaimed_words(
+    query, separate, unclaimed
+) -> None:
+    """Parts the query compares are marked separate (`source_spans.read_sources`), so they
+    never fold into one set answer, and the query's words no field claims are read, less the
+    connective that marked a comparison, as the raw-text door reads its extraction."""
+    parts = [
+        ParsedPart.model_validate({"variable_text": text, "entities": [{"text": "Kenya"}]})
+        for text in ("health ODA", "education ODA")
+    ]
+    reading = read_parser_query(parts, query=query)
+    assert [part.separate for part in reading.parts] == separate
+    assert reading.unclaimed == unclaimed

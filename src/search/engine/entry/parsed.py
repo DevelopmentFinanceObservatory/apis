@@ -133,6 +133,7 @@ from search.engine.entry.parser_parts import (
     parsed_sources_alone,
     parser_name_corrections,
     read_parser_parts,
+    read_parser_query,
 )
 from search.engine.envelope import _terminal_events, make_diagnostics, make_query_echo, now_ms
 from search.engine.events import (
@@ -1138,11 +1139,23 @@ async def _answer(
     # reads the query (`parser_parts.read_parser_parts`), and its stated scope from them.
     parser_query = (read_query or None) if params.parser_read_ms is not None else None
     name_corrections: tuple[NameCorrection, ...] = ()
+    unclaimed: tuple[str, ...] = ()
     if parser_query is not None:
+        # The query's words are read as the raw-text door reads them, with each admitted
+        # stretch blanked: compared measures stay separate parts, and the stretches no
+        # field claims reach the bind of a one-part request.
+        query_reading = read_parser_query(
+            parts, query=exclusions.text if exclusions.read else parser_query
+        )
+        parts, unclaimed = query_reading.parts, query_reading.unclaimed
         # Two independent resolver reads; gather raises a fault in either as itself.
         name_corrections, read = await asyncio.gather(
             parser_name_corrections(
-                parts, query=parser_query, resolver=resolver, deadline=params.deadline
+                parts,
+                query=parser_query,
+                unclaimed=unclaimed,
+                resolver=resolver,
+                deadline=params.deadline,
             ),
             read_parser_parts(
                 parts, query=parser_query, resolver=resolver, deadline=params.deadline
@@ -1210,6 +1223,7 @@ async def _answer(
                 date_request=interpretation.date_requests[0],
                 query=interpretation.query_text if read_query else "",
                 query_text=(interpretation.query_text or None) if read_query else None,
+                unclaimed=unclaimed,
                 door=door,
                 pac=params.pac,
                 graph=graph,

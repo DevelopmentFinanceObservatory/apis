@@ -19,11 +19,12 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart
 from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, SourceRequest
 from dfo_apis.search.reading.matches.source_scan import SourcesAlone, sources_alone
-from dfo_apis.search.reading.matches.source_spans import unclaimed_stretches
+from dfo_apis.search.reading.matches.source_spans import read_sources, unclaimed_stretches
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
@@ -133,18 +134,72 @@ def _runs(words: Sequence[str], run: Sequence[str]) -> list[int]:
     return [i for i in range(len(words) - width + 1) if list(words[i : i + width]) == list(run)]
 
 
+@dataclass(frozen=True, slots=True)
+class ParserQueryReading:
+    """What a query's words say about the parts the parser service read from it, as the
+    raw-text door reads them about its extraction. `parts` are the parts, each one the query
+    compares with another marked `separate` (`source_spans.read_sources`), so "health ODA
+    versus education ODA" answers as two compared parts. `unclaimed` are the stretches of
+    the query with a word no part's field claims, less the comparison connectives that
+    marked a part (`source_spans.unclaimed_stretches`)."""
+
+    parts: list[ParsedPart]
+    unclaimed: tuple[str, ...]
+
+
+def read_parser_query(parts: Sequence[ParsedPart], *, query: str) -> ParserQueryReading:
+    """`parts`, which the parser service read from `query`, read against its words
+    (`ParserQueryReading`). A part posted `separate` stays so."""
+    reading = read_sources(query, [part.variable_text for part in parts])
+    compared = [
+        part.model_copy(update={"separate": True}) if marked and not part.separate else part
+        for part, marked in zip(parts, reading.separate, strict=True)
+    ]
+    unclaimed = unclaimed_stretches(
+        query, claimed=_claimed(parts), read_connectives=reading.read_connectives
+    )
+    return ParserQueryReading(parts=compared, unclaimed=unclaimed)
+
+
+def _claimed(parts: Sequence[ParsedPart]) -> list[str]:
+    """The query words the parts' fields claim: each measure, entity, source mention,
+    code, qualifier, breakdown, operation phrase, time and unit text, and each year a date
+    gives, as the raw-text door lists its extraction's."""
+    return [
+        text
+        for part in parts
+        for text in (
+            part.variable_text,
+            *(entity.text for entity in part.entities or ()),
+            *(mention.text or "" for mention in part.sources),
+            part.source_code or "",
+            *part.qualifiers,
+            *part.breakdowns,
+            *(operation.phrase for operation in part.operations),
+            part.time_text or "",
+            part.unit_text or "",
+            *(str(year) for date in part.dates or () for year in (date.start, date.end) if year),
+        )
+    ]
+
+
 async def parser_name_corrections(
-    parts: Sequence[ParsedPart], *, query: str, resolver: EntityResolver, deadline: float
+    parts: Sequence[ParsedPart],
+    *,
+    query: str,
+    unclaimed: Sequence[str],
+    resolver: EntityResolver,
+    deadline: float,
 ) -> tuple[NameCorrection, ...]:
     """The names the parser wrote in place of the query's words for them, in first-seen
     order. A name the query does not write (`_written`) corrects the one stretch of words no
-    part claims (`source_spans.unclaimed_stretches`) that resolves to nothing but offers the
-    name's entity as a near match: "Germany" corrects "Germny". A translated or national
-    name ("Deutschland", "Italian") that the resolver lists as the entity's own name, and a
-    name two stretches could stand for, correct nothing. Every text resolves in one resolver
-    call bounded by `deadline`. When that call is lost to a read failure or its deadline
-    (`degraded_reads.LOST_READ_ERRORS`) nothing is corrected, and the lost read is noted
-    (`note_lost_read`), so no cache stores the answer; any other error raises."""
+    part claims (`unclaimed`, `ParserQueryReading.unclaimed`) that resolves to nothing but
+    offers the name's entity as a near match: "Germany" corrects "Germny". A translated or
+    national name ("Deutschland", "Italian") that the resolver lists as the entity's own
+    name, and a name two stretches could stand for, correct nothing. Every text resolves in
+    one resolver call bounded by `deadline`. When that call is lost to a read failure or its
+    deadline (`degraded_reads.LOST_READ_ERRORS`) nothing is corrected, and the lost read is
+    noted (`note_lost_read`), so no cache stores the answer; any other error raises."""
     names = list(
         dict.fromkeys(
             entity.identity
@@ -153,22 +208,8 @@ async def parser_name_corrections(
             if entity.dcid is None and not _written(entity.text, query)
         )
     )
-    if not names:
-        return ()
-    claimed = [
-        text
-        for part in parts
-        for text in (
-            part.variable_text,
-            *(entity.text for entity in part.entities or ()),
-            *(mention.text or "" for mention in part.sources),
-            *part.qualifiers,
-            *part.breakdowns,
-            *(str(year) for date in part.dates or () for year in (date.start, date.end) if year),
-        )
-    ]
-    stretches = list(unclaimed_stretches(query, claimed=claimed))
-    if not stretches:
+    stretches = list(unclaimed)
+    if not names or not stretches:
         return ()
     texts = list(dict.fromkeys([*names, *stretches]))
     try:
