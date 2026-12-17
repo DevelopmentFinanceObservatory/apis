@@ -93,7 +93,6 @@ from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.search import bound_search_deps
 from dfo_apis.v2.versions import decode_page_token, encode_page_token
-from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from search.engine.app import role_options
 from search.engine.deps import SearchDeps, SearchDepsCell
@@ -125,12 +124,14 @@ def options_router(
     search: SearchDepsCell,
     *,
     store: Callable[[], DatasetStore],
+    checks: Callable[[], edit_checks.EditChecks],
     admission: Admission,
     parts: DescribedParts = PARTS,
 ) -> APIRouter:
     """Route 7, reading Search's dependencies from `search`, stored definitions from the
     dataset store `store` returns, and described parts through `parts`, each read admitted
-    by `admission`."""
+    by `admission`. Each edit a page offers is checked by the checks `checks` returns, the
+    checks route 5 stores by."""
     router = APIRouter()
 
     @router.get("/v2/datasets/{dataset_id}/options")
@@ -148,7 +149,13 @@ def options_router(
         try:
             async with bound_search_deps(search) as deps, _within_deadline():
                 items, cut, clear = await _role_page_items(
-                    dataset_id, role, currency=currency, deps=deps, store=store(), parts=parts
+                    dataset_id,
+                    role,
+                    currency=currency,
+                    deps=deps,
+                    store=store(),
+                    parts=parts,
+                    checks=checks(),
                 )
         except TimeoutError:
             raise ProblemError(
@@ -195,6 +202,7 @@ async def _role_page_items(
     deps: SearchDeps,
     store: DatasetStore,
     parts: DescribedParts,
+    checks: edit_checks.EditChecks,
 ) -> tuple[list[dict[str, Any]], bool, dict[str, Any]]:
     """The items `role` lists on the dataset `dataset_id`, whether a read behind them was
     cut or an edit check went unanswered, and the page's `clear` member (`_role_clear`). An entity role reads the dataset's
@@ -216,9 +224,9 @@ async def _role_page_items(
                 )
                 return _slot_properties(described.part)
 
-            items, cut = await entity_items(found, role, deps=deps, slots=slots)
+            items, cut = await entity_items(found, role, deps=deps, slots=slots, checks=checks)
             subject = f"route 7's {role} options of {dataset_id}"
-            with edit_checks.checking(_edit_checks(deps), subject=subject) as scope:
+            with edit_checks.checking(checks, subject=subject) as scope:
                 clear = await asyncio.to_thread(_role_clear, found, role)
             return items, cut or scope.failure is not None, clear
         described = await described_part(
@@ -233,7 +241,6 @@ async def _role_page_items(
         raise ProblemError(
             "not_found", detail=f"{dataset_id} cannot be described: {detail}."
         ) from exc
-    checks = _edit_checks(deps)
 
     def listed() -> tuple[list[dict[str, Any]], bool]:
         subject = f"route 7's {role} options of {dataset_id}"
@@ -249,12 +256,6 @@ async def _role_page_items(
 
     items, unchecked = await asyncio.to_thread(listed)
     return items, described.cut or unchecked, {}
-
-
-def _edit_checks(deps: SearchDeps) -> edit_checks.EditChecks:
-    """The checks each edit a page offers is checked by, as route 5 checks it
-    (`edit_checks.checked_edit`), over the bound release's code index and Search's graph."""
-    return edit_checks.edit_checks(code_index=get_index(), graph=deps.graph)
 
 
 def _role_clear(described: DescribedIdentity, role: str) -> dict[str, Any]:
@@ -319,6 +320,7 @@ async def entity_items(
     *,
     deps: SearchDeps,
     slots: Callable[[], Awaitable[set[str]]],
+    checks: edit_checks.EditChecks,
 ) -> tuple[list[dict[str, Any]], bool]:
     """The `OptionItem`s of the entity role `role` on the dataset `described`, and whether a
     read behind them was cut or an edit check went unanswered.
@@ -330,7 +332,8 @@ async def entity_items(
     unknown is listed with no edit, since it may hold no data. A place the door's peers scope
     cannot anchor on (`UNANCHORED_PEERS`) lists none, as a cut page, since the role is one
     the dataset takes. `slots` gives the property ids of the dataset's constraint slots, read
-    only for the refusal that lists the roles the dataset takes.
+    only for the refusal that lists the roles the dataset takes. Each edit is checked by
+    `checks`, route 5's.
 
     Raises:
         ProblemError: `request_invalid` at `/role` when the dataset's variables do not take a
@@ -357,7 +360,6 @@ async def entity_items(
     options = [
         o for o in _named(computed.options.items) if o.coverage is None or o.coverage.has_data
     ]
-    checks = _edit_checks(deps)
     base = described.definition
 
     def listed() -> tuple[list[dict[str, Any]], bool]:

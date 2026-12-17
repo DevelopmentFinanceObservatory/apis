@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import re
-from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
 
@@ -69,8 +68,8 @@ def _recorded() -> tuple[dict[str, StoredDefinition], list[dict[str, Any]]]:
 
 
 def _client(store: StoredDatasets) -> TestClient:
-    """Route 5 and 6 over `store`."""
-    runtime = SimpleNamespace(store=store, admission=_Admitted(), request_scope=nullcontext)
+    """Route 5 and 6 over `store`, its edit checks over an empty graph."""
+    runtime = SimpleNamespace(**vars(store.runtime()), admission=_Admitted())
     return TestClient(build_v2_app([RouteGroup.DATASETS], datasets=runtime))  # type: ignore[arg-type]
 
 

@@ -49,7 +49,7 @@ from tests.apis.v2.answer.test_route import (
 def _app(rig: Rig, definitions: Definitions, ledger: Ledger):
     return build_v2_app(
         [RouteGroup.SEARCH],
-        datasets=rig.datasets.runtime(),
+        datasets=rig.datasets.runtime(graph=rig.graph),
         search_deps=rig.cell,
         search_answers=_services(definitions, ledger),
     )

@@ -209,7 +209,7 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
         if stated is not None:
             with runtime.request_scope():
                 check_graph_refs(
-                    _edit_checks(runtime),
+                    stored_edit_checks(runtime),
                     roles=stated.get("roles"),
                     facets=stated.get("facets"),
                     pointer="/definition",
@@ -414,13 +414,15 @@ def _edited(runtime: DatasetsRuntime, body: Mapping[str, Any]) -> tuple[str, byt
         return _canonical(base, supplied_id=None, pointer="/options")
     with runtime.request_scope():
         return checked_edit(
-            _edit_checks(runtime), base, body, base_id=dataset_id, rules=enabled_rules()
+            stored_edit_checks(runtime), base, body, base_id=dataset_id, rules=enabled_rules()
         )
 
 
-def _edit_checks(runtime: DatasetsRuntime) -> EditChecks:
-    """The checks over the bound release's code index and graph. Call inside
-    `runtime.request_scope()`."""
+def stored_edit_checks(runtime: DatasetsRuntime) -> EditChecks:
+    """The checks route 5 judges every definition and edit it stores by, over the bound
+    release's code index and the Datasets graph (`edit_checks.edit_checks`). Routes 4 and 7
+    check the edits they offer by the same checks (`mount.build_v2_app`). Call where a
+    release is bound: inside `runtime.request_scope()` or Search's request scope."""
     deps = runtime.definition_deps()
     return edit_checks(code_index=deps.code_index, graph=deps.graph)
 

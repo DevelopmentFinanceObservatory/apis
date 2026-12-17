@@ -207,7 +207,11 @@ class Rig:
             raise_server_exceptions=True,
         )
 
-    def v2(self, groups: tuple[RouteGroup, ...] = (RouteGroup.SEARCH,)) -> TestClient:
+    def v2(
+        self, groups: tuple[RouteGroup, ...] = (RouteGroup.SEARCH,), *, graph: Any = None
+    ) -> TestClient:
+        """The `/v2` app over the rig, its Datasets runtime reading `graph`, the rig's graph
+        when omitted."""
         services = AnswerServices(
             callers=AnswerCallers.from_env(),
             ledger=lambda: self.ledger,
@@ -216,7 +220,7 @@ class Rig:
         )
         app = build_v2_app(
             groups,
-            datasets=self.datasets.runtime(),
+            datasets=self.datasets.runtime(graph=graph or self.graph),
             search_deps=self.cell,
             search_answers=services,  # type: ignore[arg-type]
         )
@@ -632,6 +636,23 @@ def test_a_repeat_naming_the_etag_answers_304(rig: Rig):
         )
     assert first.headers["Cache-Control"] == _SHORT
     assert (again.status_code, again.content, again.headers["ETag"]) == (304, b"", etag)
+
+
+def test_a_page_checks_its_edits_against_the_graph_route_5_checks_against(rig: Rig):
+    """Route 7 reads an entity page's `typeOf` through the Datasets runtime's graph, the one
+    route 5 checks every stored edit against."""
+    reads: list[list[str]] = []
+    arcs = rig.graph.node_arcs_many
+
+    class Datasets:
+        def node_arcs_many(self, dcids, *, properties, deadline=None):
+            reads.append(list(dcids))
+            return arcs(dcids, properties=properties, deadline=deadline)
+
+    with rig.v2(graph=Datasets()) as v2:
+        donors = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "provider"))
+    assert reads
+    assert all({"edit", "add"} <= item.keys() for item in donors)
 
 
 def test_a_page_whose_edit_check_the_graph_did_not_answer_answers_no_store(rig, monkeypatch):

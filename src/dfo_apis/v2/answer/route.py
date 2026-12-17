@@ -105,6 +105,7 @@ from dfo_apis.v2.caching import CacheClass
 from dfo_apis.v2.callers import V2Caller, v2_caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.contract import code_rules, document
+from dfo_apis.v2.edit_checks import EditChecks
 from dfo_apis.v2.limits.admission import Admission
 from dfo_apis.v2.limits.ledger import ANSWER_CLASS, READ_HEAVY_CLASS, SpendLedger
 from dfo_apis.v2.limits.minute import MinuteBuckets
@@ -170,12 +171,14 @@ async def answer_events(
     ledger: SpendLedger,
     release: str,
     store: Callable[[], DatasetStore],
+    checks: Callable[[], EditChecks],
     user_agent: str | None = None,
 ) -> AsyncGenerator[AnswerEvent]:
     """The answer to `body`, a route 4 body that passed the contract's `AnswerRequest`
     schema, mapped to `request` (`mapped_request`), as its events (module docstring). A
     `base` body reads its stored definition from the dataset store `store` returns. The
-    definition rows go to `definitions`.
+    definition rows go to `definitions`. Each edit the answer offers is checked by the checks
+    `checks` returns, route 5's.
 
     Raises:
         ProblemError: the failure the buffered response answers with, and the stream's
@@ -201,6 +204,7 @@ async def answer_events(
                     as_of=as_of,
                     named=named,
                     budget=budget,
+                    checks=checks(),
                 )
         early = None
     else:
@@ -211,6 +215,7 @@ async def answer_events(
             _engine_answer(
                 request,
                 deps=deps,
+                checks=checks,
                 spend=spend,
                 budget=budget,
                 context=context,
@@ -353,6 +358,7 @@ async def _engine_answer(
     request: ResolveRequest,
     *,
     deps: SearchDeps,
+    checks: Callable[[], EditChecks],
     spend: RequestSpend,
     budget: RequestBudget,
     context: ProjectionContext,
@@ -398,7 +404,7 @@ async def _engine_answer(
     # The edit checks read the graph, so their reads keep the request deadline.
     with request_deadline(budget.hard):
         return await _by_deadline(
-            project_checked(expanded, context=context, named=named, graph=deps.graph),
+            project_checked(expanded, context=context, named=named, checks=checks()),
             budget.hard,
         )
 
@@ -606,12 +612,15 @@ class AnswerServices:
 
     `definitions` returns the store the definition rows go to. Omitted, the rows go to the
     dataset store the route reads a `base` body from, the Datasets runtime's store, which the
-    `/v2` app's lifespan builds once over a borrow of the shared pool and releases.
+    `/v2` app's lifespan builds once over a borrow of the shared pool and releases. `checks`
+    returns the checks each offered edit is checked by; omitted, they are the Datasets
+    runtime's, route 5's (`definitions.stored_edit_checks`). Routes 4 and 7 read the same.
     """
 
     callers: AnswerCallers
     ledger: Callable[[], SpendLedger] = live_ledger
     definitions: Callable[[], DatasetStore] | None = None
+    checks: Callable[[], EditChecks] | None = None
     release_id: Callable[[], str | None] = _bound_release_id
     buckets: MinuteBuckets = field(default_factory=MinuteBuckets)
     streams: OpenStreams = field(default_factory=OpenStreams)
@@ -783,12 +792,14 @@ def answer_router(
     services: AnswerServices,
     *,
     store: Callable[[], DatasetStore],
+    checks: Callable[[], EditChecks],
     allowed_origins: frozenset[str],
 ) -> APIRouter:
     """Route 4 over the Search dependencies in `cell`, reading the stored definition a
     `base` body names from the dataset store `store` returns. The definition rows go to
-    `services.definitions`, or to `store` when it is omitted. A store that is unavailable
-    answers its problem before any work."""
+    `services.definitions`, or to `store` when it is omitted, and each offered edit is
+    checked by the checks `checks` returns. A store that is unavailable answers its problem
+    before any work."""
     router = APIRouter()
     checked_body = json_body(allowed_origins=allowed_origins)
     definitions_store = services.definitions or store
@@ -814,6 +825,7 @@ def answer_router(
                 ledger=ledger,
                 release=release,
                 store=store,
+                checks=checks,
                 user_agent=user_agent,
             )
             async with aclosing(events):
