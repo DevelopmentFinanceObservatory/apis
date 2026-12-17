@@ -482,11 +482,17 @@ def share_spans_variable(variable: str, operations: Iterable[Operation]) -> bool
     not span "share of aid from China". The variable then names the share, and the part
     reads as the share's numerator measure: "share of bilateral ODA" asks for bilateral
     ODA."""
-    words = _content_words(variable)
     return any(
-        operation.verb == "share_of" and _content_words(operation.phrase) == words
+        operation.verb == "share_of" and same_measure_words(operation.phrase, variable)
         for operation in operations
     )
+
+
+def same_measure_words(text: str, other: str) -> bool:
+    """Whether `text` and `other` write the same measure: their casefolded words equal once
+    joining words (`JOINING_WORDS`) are set aside, as `share_spans_variable` compares a
+    `share_of` phrase with its variable. "Total aid" writes "total aid"."""
+    return _content_words(text) == _content_words(other)
 
 
 def _content_words(text: str) -> list[str]:
