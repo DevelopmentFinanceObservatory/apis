@@ -20,8 +20,10 @@ from datetime import date
 from typing import Any
 
 from dfo_apis.search.models.doors.response import ResolveResponse
+from dfo_apis.search.models.terms.role_kinds import TypeReader
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer.candidates import Expanded
 from dfo_apis.v2.answer.described import (
@@ -41,6 +43,7 @@ from dfo_apis.v2.contract import code_rules, document
 from dfo_apis.v2.known import DatasetMoved
 from dfo_apis.v2.naming import Named, named_ids, quarantined_named
 from dfo_apis.v2.problems import ProblemError
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.core import RequestBudget
 from search.engine.deps import SearchDeps
 
@@ -103,7 +106,9 @@ async def base_answer(
     context = projection_context(
         release=release, as_of=as_of, question=request.base, described=True
     )
-    projected = await project_checked(described.resolution, context=context, named=named)
+    projected = await project_checked(
+        described.resolution, context=context, named=named, graph=deps.graph
+    )
     # The part states its question beside its index and status, where a question part does.
     projected.answer["parts"] = [
         {"index": part["index"], "status": part["status"], "question": request.base, **part}
@@ -113,14 +118,21 @@ async def base_answer(
 
 
 async def project_checked(
-    response: ResolveResponse | Expanded, *, context: ProjectionContext, named: Named
+    response: ResolveResponse | Expanded,
+    *,
+    context: ProjectionContext,
+    named: Named,
+    graph: TypeReader,
 ) -> Projected:
     """`project_named` in a worker thread, so the route 5 option checks (`edits.options_edit`)
     leave the event loop free. It runs inside `edits.option_checks`, which reads each base's
-    stored scope once."""
+    stored scope once, and inside `edit_checks.checking` over the bound release's code index
+    and `graph`, so each edit the answer offers is checked as route 5 checks it. Call inside
+    `bound_search_deps`."""
+    checks = edit_checks.edit_checks(code_index=get_index(), graph=graph)
 
     def checked() -> Projected:
-        with edits.option_checks():
+        with edits.option_checks(), edit_checks.checking(checks):
             return project_named(response, context=context, named=named)
 
     return await asyncio.to_thread(checked)

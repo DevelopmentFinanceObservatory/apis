@@ -72,7 +72,9 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
+from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ENGINE_ROLES, ROLES
+from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.answer.described import (
     PARTS,
@@ -90,6 +92,7 @@ from dfo_apis.v2.limits.ledger import READ_HEAVY_CLASS
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.search import bound_search_deps
 from dfo_apis.v2.versions import decode_page_token, encode_page_token
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from search.engine.app import role_options
 from search.engine.deps import SearchDeps, SearchDepsCell
@@ -213,7 +216,9 @@ async def _role_page_items(
                 return _slot_properties(described.part)
 
             items, cut = await entity_items(found, role, deps=deps, slots=slots)
-            return items, cut, _role_clear(found, role)
+            with edit_checks.checking(_edit_checks(deps)):
+                clear = await asyncio.to_thread(_role_clear, found, role)
+            return items, cut, clear
         described = await described_part(
             dataset_id, coverage=True, deps=deps, store=store, parts=parts
         )
@@ -226,14 +231,25 @@ async def _role_page_items(
         raise ProblemError(
             "not_found", detail=f"{dataset_id} cannot be described: {detail}."
         ) from exc
-    items = role_items(
-        described.part,
-        role,
-        base_id=dataset_id,
-        base=described.definition,
-        currency=currency,
-    )
-    return items, described.cut, {}
+    checks = _edit_checks(deps)
+
+    def listed() -> list[dict[str, Any]]:
+        with edit_checks.checking(checks):
+            return role_items(
+                described.part,
+                role,
+                base_id=dataset_id,
+                base=described.definition,
+                currency=currency,
+            )
+
+    return await asyncio.to_thread(listed), described.cut, {}
+
+
+def _edit_checks(deps: SearchDeps) -> edit_checks.EditChecks:
+    """The checks each edit a page offers is checked by, as route 5 checks it
+    (`edit_checks.checked_edit`), over the bound release's code index and Search's graph."""
+    return edit_checks.edit_checks(code_index=get_index(), graph=deps.graph)
 
 
 def _role_clear(described: DescribedIdentity, role: str) -> dict[str, Any]:
@@ -333,17 +349,30 @@ async def entity_items(
             )
             return [], True
         raise _entity_refusal(exc, slots=await slots() if _lists_roles(exc) else set()) from exc
-    items = [
-        _item(o, with_counts=False)
-        | (
-            _entity_edit(described.dataset_id, described.definition, role, o)
-            if o.coverage is not None
-            else {}
-        )
-        for o in _named(computed.options.items)
-        if o.coverage is None or o.coverage.has_data
+    options = [
+        o for o in _named(computed.options.items) if o.coverage is None or o.coverage.has_data
     ]
-    return items, computed.transient or computed.degraded
+    checks = _edit_checks(deps)
+    base = described.definition
+
+    def listed() -> list[dict[str, Any]]:
+        with edit_checks.checking(checks):
+            if base is not None:
+                # One `typeOf` read for the page: every option and every member the role binds.
+                bound = base.get("roles", {}).get(role, [])
+                refs = [o.value.ref.ref for o in options if o.value.ref is not None]
+                checks.prime([*refs, *bound], aliases=runtime.runtime_rules().aliases)
+            return [
+                _item(o, with_counts=False)
+                | (
+                    _entity_edit(described.dataset_id, base, role, o)
+                    if o.coverage is not None
+                    else {}
+                )
+                for o in options
+            ]
+
+    return await asyncio.to_thread(listed), computed.transient or computed.degraded
 
 
 def _lists_roles(exc: EngineInputError) -> bool:

@@ -393,7 +393,9 @@ async def _engine_answer(
             expanded = await expand_candidates(response, run=run, deadline=budget.soft)
             if spend.refusal is not None:
                 raise spend.refusal
-    return await _by_deadline(project_checked(expanded, context=context, named=named), budget.hard)
+    return await _by_deadline(
+        project_checked(expanded, context=context, named=named, graph=deps.graph), budget.hard
+    )
 
 
 def problem_of(exc: BaseException) -> ProblemError:

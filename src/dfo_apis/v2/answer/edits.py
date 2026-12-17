@@ -23,8 +23,9 @@ translation here:
 
 An edit that changes the measure or its family is a new question, and an edit that
 would remove the unit conversion has no `clear` path, so both translate to `None`. Each edit is
-applied as route 5 applies it (`v2.edits.edited_definition`), and one route 5 would refuse
-translates to `None` too, so every edit offered is one route 5 stores. An `options` edit is
+checked as route 5 checks it (`v2.edit_checks.checked_edit`, inside the `checking` scope
+routes 4 and 7 open), and one route 5 would refuse translates to `None` too, so every edit
+offered is one route 5 stores. An `options` edit is
 compiled over the bound release's coverage and stored as route 5 stores it, and one that does
 not compile translates to the reason it does not. Inside `option_checks`, the options of one
 base compile from its stored scope read once (`dataset_resubmit.read_stored_scope`).
@@ -46,6 +47,7 @@ from dfo_apis.search.scope.edits import ScopeTableError
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ROLES
 from dfo_apis.stores.specs.v2 import prepare_definition
+from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.edits import edited_definition, public_base
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.scope_edit import not_applicable, options_definition
@@ -373,8 +375,12 @@ def _checked_edit(
     base_id: str, base: Mapping[str, Any], edit_set: Mapping[str, Any], clear: list[str]
 ) -> dict[str, Any] | EditRefused:
     """The edit of `base_id` that sets `edit_set` and clears `clear`, or why route 5 refuses
-    it on `base` (`v2.edits.edited_definition`): `request_invalid`, cause `no_change`, for an
-    edit with neither, else route 5's code and cause."""
+    it on `base`: `request_invalid`, cause `no_change`, for an edit with neither, else route
+    5's code and cause. Inside `edit_checks.checking`, as routes 4 and 7 run, the edit is
+    checked as route 5 checks it (`edit_checks.checked_edit`), its slot codes and graph refs
+    included, and one whose check the graph does not answer is not offered
+    (`service_unavailable`). Outside it the edit is applied alone
+    (`v2.edits.edited_definition`)."""
     if not edit_set and not clear:
         return EditRefused("request_invalid", "no_change")
     edit: dict[str, Any] = {"base": base_id}
@@ -382,8 +388,15 @@ def _checked_edit(
         edit["set"] = dict(edit_set)
     if clear:
         edit["clear"] = clear
+    rules = runtime.runtime_rules()
+    checks = edit_checks.current()
     try:
-        edited_definition(base, edit, base_id=base_id, rules=runtime.runtime_rules())
+        if checks is None:
+            edited_definition(base, edit, base_id=base_id, rules=rules)
+        else:
+            edit_checks.checked_edit(checks, base, edit, base_id=base_id, rules=rules)
     except ProblemError as refused:
+        if refused.code == "service_unavailable":
+            logger.warning("the edit %s of %s was not checked: %s", edit, base_id, refused)
         return EditRefused(refused.code, refused.cause)
     return edit

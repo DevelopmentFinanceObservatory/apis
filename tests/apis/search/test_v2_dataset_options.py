@@ -856,6 +856,77 @@ def test_an_option_with_no_counted_data_carries_no_edit(rig: Rig, monkeypatch: p
         assert not {"edit", "add", "remove"} & item.keys()
 
 
+_NOWHERE = "country/NOWHERE"
+"""An entity no graph node, code index party or membership group names."""
+
+
+def test_an_option_route_5_would_refuse_carries_no_edit_and_a_page_reads_types_once(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+):
+    """Route 7 checks each edit as route 5 checks it (`edit_checks.checked_edit`): a slot
+    code the code index lacks and an entity the graph has no node for are listed with no
+    edit, `add` or `remove`, and an entity page reads `typeOf` in one batch."""
+    counted = described_module.describe_resolution
+    listed = options_module.role_options
+
+    async def unindexed(definition, *, context, option_coverage=False, answer=False, budget=None):
+        resolution = await counted(
+            definition,
+            context=context,
+            option_coverage=option_coverage,
+            answer=answer,
+            budget=budget,
+        )
+        (part,) = resolution.parts
+        menus = []
+        for menu in part.spec.resolved.slot_options:
+            first = menu.options[0]
+            value = first.value.model_copy(
+                update={"ref": first.value.ref.model_copy(update={"ref": "CRSPurposeCode0"})}
+            )
+            menus.append(
+                menu.model_copy(
+                    update={"options": [*menu.options, first.model_copy(update={"value": value})]}
+                )
+            )
+        resolved = part.spec.resolved.model_copy(update={"slot_options": menus})
+        spec = part.spec.model_copy(update={"resolved": resolved})
+        return resolution.model_copy(update={"parts": [part.model_copy(update={"spec": spec})]})
+
+    async def nowhere(request, deps, **kwargs):
+        computed = await listed(request, deps, **kwargs)
+        first = computed.options.items[0]
+        value = first.value.model_copy(
+            update={"ref": first.value.ref.model_copy(update={"ref": _NOWHERE})}
+        )
+        items = [*computed.options.items, first.model_copy(update={"value": value})]
+        options = computed.options.model_copy(update={"items": items})
+        return dataclasses.replace(computed, options=options)
+
+    reads: list[list[str]] = []
+    arcs = rig.graph.node_arcs_many
+
+    def recorded(dcids, *, properties, deadline=None):
+        if list(properties) == ["typeOf"]:
+            reads.append(list(dcids))
+        return arcs(dcids, properties=properties, deadline=deadline)
+
+    monkeypatch.setattr(described_module, "describe_resolution", unindexed)
+    monkeypatch.setattr(options_module, "role_options", nowhere)
+    monkeypatch.setattr(rig.graph, "node_arcs_many", recorded)
+    with rig.v2() as v2:
+        slot = _page(_options(v2, GERMANY_TO_GUATEMALA, _PURPOSE))
+        reads.clear()
+        donors = _page(_options(v2, ANY_DONOR_TO_GUATEMALA, "provider"))
+    (unindexed_code,) = [item for item in slot if item["id"] == "CRSPurposeCode0"]
+    assert "edit" not in unindexed_code
+    assert all("edit" in item for item in slot if item is not unindexed_code)
+    (unknown,) = [item for item in donors if item["id"] == _NOWHERE]
+    assert not {"edit", "add", "remove"} & unknown.keys()
+    assert all({"edit", "add"} <= item.keys() for item in donors if item is not unknown)
+    assert len(reads) == 1
+
+
 _CONVERSION = UnitConversion(
     currencies=[
         ConversionCurrency(

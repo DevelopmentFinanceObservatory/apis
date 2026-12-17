@@ -12,13 +12,16 @@ import pytest
 from dfo_apis.search.models.doors.request import DatasetResubmitInput, ResolveRequest
 from dfo_apis.search.scope import rules as scope_rules
 from dfo_apis.search.scope.edits import ScopeTableError
+from dfo_apis.v2 import edit_checks
 from dfo_apis.v2.answer import edits
 from dfo_apis.v2.problems import ProblemError
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.entry import dataset_resubmit
 from tests.apis.search import test_dataset_resubmit as resubmit
 from tests.apis.search.scope import test_whole_option as option_fixture
 from tests.apis.search.support._harness import offline_resolve
 from tests.apis.v2.answer import test_projection as projection
+from tests.fixtures import FakeGraph
 
 _BASE_ID = "spec_" + "a" * 32
 
@@ -256,3 +259,28 @@ def test_role_clearing_edit_leaves_a_stated_role_unstated(
 ):
     projection._use_fixture_rules(monkeypatch)
     assert edits.role_clearing_edit(_BASE_ID, projection._FLOW_BASE, role) == expected
+
+
+_NOWHERE = "country/NOWHERE"
+"""An entity no code index party or membership group names, so the check reads its node."""
+
+
+@pytest.mark.parametrize(
+    ("nodes", "offered"),
+    [
+        pytest.param({_NOWHERE: {"type": "Country"}}, True, id="node-offered"),
+        pytest.param({}, False, id="no-node-refused"),
+    ],
+)
+def test_an_edit_inside_the_checks_is_checked_as_route_5_checks_it(
+    monkeypatch: pytest.MonkeyPatch, nodes: dict, offered: bool
+):
+    """Inside `edit_checks.checking`, an edit whose member the graph has no node for is not
+    offered, since route 5 refuses it `invalid_role_ref`."""
+    projection._use_fixture_rules(monkeypatch)
+    base = {k: v for k, v in projection._FLOW_BASE.items() if k != "roles"}
+    base["roles"] = {"recipient": ["country/KEN"], "provider": [_DEU]}
+    checks = edit_checks.edit_checks(code_index=get_index(), graph=FakeGraph(nodes=nodes, obs={}))
+    with edit_checks.checking(checks):
+        toggles = edits.member_toggle_edits(_BASE_ID, base, "provider", _NOWHERE)
+    assert ("add" in toggles) is offered
