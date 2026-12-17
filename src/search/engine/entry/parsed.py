@@ -1314,19 +1314,28 @@ async def _answer(
             parts, query=exclusions.text if exclusions.read else parser_query
         )
         parts, unclaimed = query_reading.parts, query_reading.unclaimed
-        # Two independent resolver reads; gather raises a fault in either as itself.
-        name_corrections, read = await asyncio.gather(
+        # Two independent resolver reads; gather raises a fault in either as itself. A part
+        # whose posted sources leave it none answers before any step (`fanout`
+        # `empty_scope_result`), so neither read resolves its places.
+        sourced = [i for i, part in enumerate(parts) if _leaves_a_source(part)]
+        name_corrections, read_sourced = await asyncio.gather(
             parser_name_corrections(
-                parts,
+                [parts[i] for i in sourced],
                 query=parser_query,
                 unclaimed=unclaimed,
                 resolver=resolver,
                 deadline=params.deadline,
             ),
             read_parser_parts(
-                parts, query=parser_query, resolver=resolver, deadline=params.deadline
+                [parts[i] for i in sourced],
+                query=parser_query,
+                resolver=resolver,
+                deadline=params.deadline,
             ),
         )
+        read = list(parts)
+        for i, part in zip(sourced, read_sourced, strict=True):
+            read[i] = part
         if read != parts:
             parts = read
             exclusions = parsed_exclusions(parts, query=inp.raw_query or "")
@@ -1650,6 +1659,23 @@ def _scope_references(
             for member in members:
                 named.setdefault(member.ref, member)
     return tuple(named.values())
+
+
+def _leaves_a_source(part: ParsedPart) -> bool:
+    """Whether `part`, a reader's, leaves itself a source to answer from: its posted
+    sources, soft as `interpret_parts` reads a reader's (`without_unmatched_sources`),
+    compile to a scope admitting one, or it posts none. A part they leave none, or whose
+    sources refuse, answers with no step run (`fanout` `empty_scope_result`,
+    `source_refusal_result`)."""
+    if not part.sources:
+        return True
+    scope = compile_part_sources(
+        without_unmatched_sources(part)[0],
+        catalogue=current_catalogue(),
+        pointer_prefix="",
+        refuse_empty=False,
+    )
+    return scope is None or (isinstance(scope, SourceScope) and bool(scope.allowed))
 
 
 def _posted_references(parts: Sequence[ParsedPart]) -> tuple[SourceReference, ...]:
