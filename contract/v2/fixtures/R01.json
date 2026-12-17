@@ -1,6 +1,7 @@
 {
  "task": "R01",
  "words": "Conformance world: real edits, rebuild jobs, 501 series.",
+ "note": "The three answers are composed by scripts/contract_examples.py (WORLD_ANSWERS) from parts the offline /v2 app answers: the recorded model bank has no extraction past three parts, and the offline engine offers no measure or alternate alternative. Those two alternatives name a generated dataset and carry no edit, as the contract gives them none.",
  "apply_edits": true,
  "labels": {
   "country/DEU": "Germany",
