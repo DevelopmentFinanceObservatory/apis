@@ -144,10 +144,13 @@ class Version:
     def build_token(self) -> str | None:
         """The object name of the canonical Parquet `files` records, `None` when it records
         none. Every build attempt writes under an attempt prefix (`files.attempt_prefix`) and
-        `admin migrate-pins` under a directory of the file's content hash (`{cv}/kept/{sha}/`),
-        so the name changes with every rewrite of the row's build columns that writes other
-        bytes and stays when a file job adds an xlsx or a bundle. A finisher that
-        read the row earlier compares it under the row lock (`lock_built`)."""
+        `admin migrate-pins` under a directory of the Parquet's content hash
+        (`{cv}/kept/{sha}/`), so the token follows the Parquet: it changes with every build
+        attempt and every staging of other Parquet bytes, and stays when a file job adds an
+        xlsx or a bundle or a staging changes only the CSV. A finisher that read the row earlier
+        compares the token under the row lock (`lock_built`). Every rewrite of the build columns
+        also fails the version's live file jobs, and a keep's finisher compares the whole
+        `files`."""
         parquet = self.files.get("parquet")
         return None if parquet is None else parquet.object_name
 

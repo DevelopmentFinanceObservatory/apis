@@ -589,6 +589,53 @@ def test_a_takedown_of_a_migrated_version_revokes_its_old_pair(store, tmp_path: 
     assert (rerun.already, rerun.revoked) == ([kept], [])
 
 
+@pytest.mark.parametrize("existing", ["same", "other_support", "other_version"])
+def test_map_pair_over_a_withdrawn_version_revokes_a_pair_mapped_to_it(
+    store, tmp_path: Path, existing: str
+):
+    """A map row of the pair naming the withdrawn version, whatever its `support` (an `id_map`
+    row moved into the pinned map has `single`), is the pair's mapping: `map_pair` leaves it as
+    it is and revokes the pair. A row naming another version is a conflict, and nothing is
+    written."""
+    rig = _rig(store, tmp_path)
+    target = _other_dataset(rig)
+    old, kept = _pin(store, rig, target=target)
+    _sql(
+        "INSERT INTO datasets.withdrawal (version_id, withdrawn_by, reason) "
+        "VALUES (%s, 'test', 'licence')",
+        kept,
+    )
+    support, named = {
+        "same": ("rows_equal", kept),
+        "other_support": ("single", kept),
+        "other_version": ("rows_equal", "cv_" + "f" * 32),
+    }[existing]
+    _sql(
+        "INSERT INTO datasets.pinned_version_map (old_dataset, old_version, dataset_id, "
+        "new_version, support) VALUES (%s, %s, %s, %s, %s)",
+        _OLD,
+        old,
+        target,
+        named,
+        support,
+    )
+    mapping = pinned_map.PinnedMapping(_OLD, old, target, kept, "rows_equal")
+
+    raised = keeping.MappingConflict if existing == "other_version" else keeping.VersionWithdrawn
+    with pytest.raises(raised):
+        pin_migration.map_pair(store, mapping)
+
+    revoked = _sql(
+        "SELECT 1 FROM datasets.version_revocation WHERE subject_id = %s AND content_version = %s",
+        _OLD,
+        old,
+    )
+    assert bool(revoked) is (existing != "other_version")
+    with store.transaction() as tx:
+        stored = pinned_map.get_pinned_mapping(tx, _OLD, old)
+    assert stored is not None and (stored.new_version, stored.support) == (named, support)
+
+
 @pytest.mark.parametrize("withdrawn", ["version", "lineage"])
 def test_a_takedown_after_the_keep_and_before_the_map_row_revokes_the_pair(
     store, tmp_path: Path, monkeypatch, withdrawn: str

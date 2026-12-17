@@ -22,9 +22,11 @@ A version is addressed by its row, since a cited version URL must keep answering
 Without one, an old `cv_` the pinned map (`datasets.pinned_version_map`) maps under the path's
 dataset, as the v1 pair's dataset or as the dataset it moved to, answers `308` to the kept
 version under that version's dataset (`Relocated`) while that version's own route serves it,
-and that route's refusal otherwise: the map row is written before the keep, so a keep that
-failed or is still running leaves a row naming a version that is missing, claimed and expired,
-or withdrawn, and a rerun of the keep brings the `308` back. Two v1 datasets with the same rows share
+and that route's refusal otherwise: the map row is written with the unkept version row
+(`keeping.store_in_place`), or before the keep of a version already built
+(`pin_migration.map_pair`), so a keep that failed or is still running leaves a row naming a
+version that is stored unkept and past its expiry, or withdrawn, and a rerun of the keep
+brings the `308` back. Two v1 datasets with the same rows share
 an old `cv_`, and each path follows its pair. A version of a moved dataset with no mapping
 answers `404 not_found` with `next` naming the dataset it moved to. An `ocv_` under a
 mapped `ops_` answers `308` to that dataset alone, since no version succeeds it
@@ -187,8 +189,9 @@ def resolve_version(tx: Transaction, *, dataset_id: str, version_id: str) -> Ver
     if version is None or version.dataset_id != dataset_id:
         mapping = pinned_map.pinned_version_under(tx, dataset_id, version_id)
         if mapping is not None:
-            # The map row is written before the keep (`pin_migration.map_pair`), so the target
-            # may be unwritten, mid-claim or withdrawn: its own route's refusal answers here.
+            # The map row is written with the unkept row (`keeping.store_in_place`) or before
+            # the keep of a built version (`pin_migration.map_pair`), so the target may be
+            # stored unkept and past its expiry, or withdrawn: its own route's refusal answers.
             kept = available_version(
                 tx, dataset_id=mapping.dataset_id, version_id=mapping.new_version
             )

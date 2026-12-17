@@ -671,7 +671,10 @@ def _import(
         if not complete:
             grant = register_working(store, working_writes, version_id, files)
             place_kept_files(working, working_writes, files, encoded, grant)
-        keeping.store_in_place(store, version=version, mapping=mapping)
+        # A row that lost an object takes the files placed again in place of the ones it
+        # names, which differ when the encoder writes other bytes.
+        lost = row.files if row is not None and serves and not complete else None
+        keeping.store_in_place(store, version=version, mapping=mapping, lost=lost)
         with store.transaction() as tx:
             stored = v2_versions.get_version(tx, version_id)
         if stored is not None and stored.kept_at is None and (missing := _missing(working, stored)):
