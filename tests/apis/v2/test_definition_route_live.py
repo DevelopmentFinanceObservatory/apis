@@ -686,7 +686,8 @@ def test_a_fixed_input_withdrawn_before_the_store_answers_its_410(
     client: TestClient, store: LiveDatasetStore, monkeypatch: pytest.MonkeyPatch, withdrawn: str
 ):
     """A takedown that commits between the derive checks and the store's lock on the input is
-    read under that lock, of the input or of a version in its input lineage."""
+    read under that lock, of the input or of a version the input is derived from, whose
+    withdrawal the input inherits."""
     base = _stored(client, _V2_DEFINITION)
     version, root = "cv_" + "e" * 32, "cv_" + "d" * 32
     _version(store, base, version)
@@ -699,12 +700,13 @@ def test_a_fixed_input_withdrawn_before_the_store_answers_its_410(
 
     def withdrawn_then_stored(*args, **kwargs):
         with store.transaction() as tx:
-            v2.insert_withdrawal(
-                tx,
-                version_id=version if withdrawn == "input" else root,
-                withdrawn_by="ops",
-                reason="licence",
-            )
+            if withdrawn == "input":
+                v2.insert_withdrawal(tx, version_id=version, withdrawn_by="ops", reason="licence")
+            else:
+                v2.insert_withdrawal(tx, version_id=root, withdrawn_by="ops", reason="licence")
+                v2.insert_withdrawal(
+                    tx, version_id=version, withdrawn_by=f"lineage:{root}", reason="licence"
+                )
         return real_store(*args, **kwargs)
 
     monkeypatch.setattr(definitions, "store_definition", withdrawn_then_stored)

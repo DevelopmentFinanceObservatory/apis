@@ -71,7 +71,13 @@ slot over a v2 version the pass keeps (`share_holds.slot_pass_keeps`) for the sl
 (`share_holds.slot_holder`), under the slots' locks, held until the share's write commits, and pin
 only the other cards for their components. A replace keeps a slot that shows the card it showed
 before on the frame the slot serves, its check's, read under the slot's lock, which may be newer
-than the card's, and on the card's frame when that one cannot be kept. The create mints the share id for those holders
+than the card's, and on the card's frame when that one cannot be kept. The write then runs in a
+dataset store transaction that holds the retention lock shared and re-reads that each kept frame
+is still stored, not withdrawn and held by its slot (`slot_pass.unservable`), so no takedown
+commits between that read and the write; a served frame withdrawn after its keep falls back to
+the card's frame, and a card's frame withdrawn by then refuses `frame_unavailable` with cause
+`revoked`. A replace stores, as each slot's check, the frame its `hold` row was placed for, so a
+slot moved back to its card's frame gets a `stale` check on it, due at once. The create mints the share id for those holders
 (`ShareStore.mint_share_id`) and mints again, up to `MINT_ATTEMPTS` times, while the id is taken.
 A write that then fails settles those slots (`slot_pass.settle_slot`), which ends the `hold` rows of a
 share that does not exist, and `reconcile-slot-holds` settles any it left. A settle ends a
@@ -310,7 +316,7 @@ from dfo_apis.presentation.shares.responses import (
     slot_headers,
     slot_response,
 )
-from dfo_apis.presentation.shares.slot_pass import SlotDeps, settle_slot
+from dfo_apis.presentation.shares.slot_pass import SlotDeps, settle_slot, unservable
 from dfo_apis.presentation.shares.slots import (
     HISTORY_PAGE_DEFAULT,
     HISTORY_PAGE_MAX,
@@ -354,6 +360,7 @@ from dfo_apis.presentation.store.shares import (
     ShareRecord,
     ShareStore,
     ShareWriteTokenInUse,
+    SlotCheck,
     payload_refusal,
 )
 from dfo_apis.presentation.store.store_errors import (
@@ -661,58 +668,103 @@ def _served_frames(
 def _kept_write[R](
     share_id: str,
     kept: Mapping[int, ShareCard],
-    write: Callable[[], R],
+    write: Callable[[Mapping[int, FrameRef]], R],
     *,
     current: ShareRecord | None,
     caller: Caller,
     deps: SharesDeps,
 ) -> R:
     """Keep the frame of each slot in `kept` for the slot's holder in share `share_id`, each
-    keep that copies spending `caller`'s units, then run `write`, all under the locks of those
-    slots, taken in slot order in one transaction that commits after `write` returns. A settle
-    of one of the slots (`slot_pass.settle_slot`) therefore reads the share `write` committed,
-    or the share as it was when `write` fails, and never ends a `hold` row kept for a write that
-    then commits. A slot that `current`, the share a replace read, shows with the same card
-    keeps the frame it serves, read under the locks (`_served_frames`), which may be newer than
-    its card's. When that frame cannot be kept, as expired or withdrawn, the slot keeps its
-    card's frame."""
+    keep that copies spending `caller`'s units, then run `write` with the frame each slot's
+    `hold` row was placed for, all under the locks of those slots, taken in slot order in one
+    transaction that commits after `write` returns. A settle of one of the slots
+    (`slot_pass.settle_slot`) therefore reads the share `write` committed, or the share as it
+    was when `write` fails, and never ends a `hold` row kept for a write that then commits. A
+    slot that `current`, the share a replace read, shows with the same card keeps the frame it
+    serves, read under the locks (`_served_frames`), which may be newer than its card's. When
+    that frame cannot be kept, as expired or withdrawn, the slot keeps its card's frame.
+
+    `write` runs inside a dataset store transaction that re-reads, under the retention lock,
+    that each kept frame is still servable (`slot_pass.unservable`), so no withdrawal commits
+    between that read and the write. A slot whose served frame was withdrawn after its keep
+    keeps its card's frame on a second try.
+
+    Raises:
+        FrameUnavailable: A card's own frame is withdrawn or gone at the write (`revoked`).
+    """
     slot_pass, slot_pins = deps.slot_pass, deps.slot_pins
     assert slot_pass is not None and slot_pins is not None
     with slot_pass.locks.transaction() as lock_tx:
         for slot in sorted(kept):
             lock_slot(lock_tx, slot_holder(share_id, slot).id)
         served = _served_frames(current, kept, deps=deps)
-        for slot, card in kept.items():
-            assert card.frame is not None
-            holder = slot_holder(share_id, slot)
-            if (frame := served.get(slot)) is not None:
-                try:
-                    slot_pins.pin(
-                        frame_ref=frame,
-                        component_id=card.component_id,
-                        caller=caller,
-                        holder=holder,
-                    )
-                    continue
-                except FrameUnavailable as exc:
-                    if exc.reason not in _LOST_FRAME_REASONS:
-                        raise
-                    logger.warning(
-                        "Share %s slot %s cannot keep the frame it serves, %s; it keeps its "
-                        "card's frame %s",
-                        share_id,
-                        slot,
-                        frame,
-                        card.frame,
-                        exc_info=True,
-                    )
-            slot_pins.pin(
-                frame_ref=card.frame,
-                component_id=card.component_id,
-                caller=caller,
-                holder=holder,
-            )
-        return write()
+        while True:
+            held = _keep_slots(share_id, kept, served, caller=caller, deps=deps)
+            holders = {slot_holder(share_id, slot).id: slot for slot in held}
+            with slot_pass.keeping.store.transaction() as fence_tx:
+                refused = unservable(
+                    fence_tx,
+                    {holder: held[slot].content_version for holder, slot in holders.items()},
+                )
+                if not refused:
+                    return write(held)
+            lost = {holders[holder] for holder in refused}
+            if any(held[slot] == kept[slot].frame for slot in lost):
+                slot = min(slot for slot in lost if held[slot] == kept[slot].frame)
+                raise FrameUnavailable(
+                    reason="revoked",
+                    detail=f"{held[slot]} was taken down while share {share_id!r} kept it",
+                )
+            served = {slot: frame for slot, frame in served.items() if slot not in lost}
+
+
+def _keep_slots(
+    share_id: str,
+    kept: Mapping[int, ShareCard],
+    served: Mapping[int, FrameRef],
+    *,
+    caller: Caller,
+    deps: SharesDeps,
+) -> dict[int, FrameRef]:
+    """Keep, for each slot of `kept`, the frame `served` names, else, or when that one cannot be
+    kept, the card's frame, and return the frame each slot kept. The caller holds the slots'
+    locks."""
+    slot_pins = deps.slot_pins
+    assert slot_pins is not None
+    held: dict[int, FrameRef] = {}
+    for slot, card in kept.items():
+        assert card.frame is not None
+        holder = slot_holder(share_id, slot)
+        if (frame := served.get(slot)) is not None:
+            try:
+                slot_pins.pin(
+                    frame_ref=frame,
+                    component_id=card.component_id,
+                    caller=caller,
+                    holder=holder,
+                )
+                held[slot] = frame
+                continue
+            except FrameUnavailable as exc:
+                if exc.reason not in _LOST_FRAME_REASONS:
+                    raise
+                logger.warning(
+                    "Share %s slot %s cannot keep the frame it serves, %s; it keeps its "
+                    "card's frame %s",
+                    share_id,
+                    slot,
+                    frame,
+                    card.frame,
+                    exc_info=True,
+                )
+        slot_pins.pin(
+            frame_ref=card.frame,
+            component_id=card.component_id,
+            caller=caller,
+            holder=holder,
+        )
+        held[slot] = card.frame
+    return held
 
 
 def _settled_on_failure[R](
@@ -756,7 +808,7 @@ def _created_share(
             return _kept_write(
                 share_id,
                 kept,
-                lambda: create(share_id),
+                lambda held: create(share_id),
                 current=None,
                 caller=caller,
                 deps=deps,
@@ -915,14 +967,24 @@ async def replace_share(
             deps=deps,
         )
 
-        def replace() -> ShareRecord:
+        def replace(held: Mapping[int, FrameRef]) -> ShareRecord:
+            now = deps.now()
             return deps.share_store.replace_share(
-                share_id=share_id, revision=current.revision, cards=cards, renderings=renderings
+                share_id=share_id,
+                revision=current.revision,
+                cards=cards,
+                renderings=renderings,
+                held={
+                    slot: SlotCheck(
+                        frame=frame, freshness="stale", checked_at=now, next_check_at=now
+                    )
+                    for slot, frame in held.items()
+                },
             )
 
         def write() -> ShareRecord:
             if not kept:
-                return replace()
+                return replace({})
             return _kept_write(share_id, kept, replace, current=current, caller=caller, deps=deps)
 
         slots = max(len(current.slots), len(cards))
