@@ -8,7 +8,7 @@ import json
 from contextlib import nullcontext
 from datetime import date
 from pathlib import Path
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -36,7 +36,7 @@ from scripts.replay_v1_v2 import (
 )
 from scripts.replay_v1_v2 import _route_7_pages as route_7_pages
 from search.eval.bank import Bank, BankError
-from tests.apis.search.support._search_app import search_app
+from tests.scripts.replay_v2_app_probe import offline_app
 
 _ENTRY = Entry(
     id="example",
@@ -1168,39 +1168,6 @@ def test_the_list_opens_with_the_ambiguous_name_and_every_entry_has_a_reason():
     assert APPROVED.exists()
 
 
-def _offline_app(*, llm, generation, rate_cache, deps_cell=None):
-    from dfo_data_tools.indexes.skills_index.shared import SharedSkillsIndex
-    from dfo_data_tools.indexes.skills_index.types import SkillsIndex
-    from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-    from tests.fixtures import FakeGraph, make_resolver
-
-    graph = FakeGraph()
-    skills = Mock(spec=SharedSkillsIndex)
-    skills.index = SkillsIndex(
-        skills={}, node_to_skills={}, issues=(), may_omit_published_skills=False
-    )
-    skills.ready = AsyncMock(return_value=skills.index)
-    skills.wait_for_first_build_attempt = AsyncMock()
-    application = search_app(
-        graph=graph,
-        resolver=make_resolver(graph),
-        sdmx=FakeSdmxClient(),
-        llm=llm,
-        skills_index=skills,
-        rate_cache=rate_cache,
-        generation=generation,
-    )
-    application.router.lifespan_context = lambda _: nullcontext()
-    if deps_cell is not None:
-        from fastapi import Request
-
-        from search.engine.deps import SEARCH_DEPS_SLOT
-
-        deps = SEARCH_DEPS_SLOT(Request({"type": "http", "app": application}))
-        deps_cell.set(deps, request_scope=nullcontext)
-    return application
-
-
 _LONG_QUESTION = "GDP India " + "for each year " * 160
 """A raw-text query past 2000 characters, which route 4's schema refuses."""
 
@@ -1229,7 +1196,7 @@ def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_ca
 
     long = {"input": {"kind": "raw_text", "query": _LONG_QUESTION}}
     assert len(_LONG_QUESTION) > 2000
-    monkeypatch.setattr("search.engine.app.create_app", _offline_app)
+    monkeypatch.setattr("search.engine.app.create_app", offline_app)
     recording = Bank(tmp_path / "reads.gz", recording=True)
     with patch.object(LLM, "_fetch_text", sample):
         asyncio.run(run_cases(recording, requests={"std-02": build_request(cases["std-02"])}))
