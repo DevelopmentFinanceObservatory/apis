@@ -83,7 +83,7 @@ class _Ledger:
     def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
         self.events.append(("settle", actual_cost_micros))
 
-    def count(self, caller: V2Caller, amount: int) -> None:
+    def count(self, caller: V2Caller, amount: int, **_: object) -> None:
         self.events.append(("count", amount))
 
 

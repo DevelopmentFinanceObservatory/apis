@@ -195,6 +195,26 @@ def test_a_six_part_answer_counts_six_up_to_the_daily_limit(ledger, store):
     assert _spend(store, "anonymous", "2026-12-14") == 1_000
 
 
+def test_a_count_cut_by_its_deadline_writes_nothing(ledger, store):
+    """A count due after its deadline is skipped, and one waiting on a lock times out at the
+    deadline, so an answer that failed there is charged nothing after it."""
+    import time
+
+    ledger.count(_SIGNED_IN, 1, now=_NOON)
+    assert ledger.count(_SIGNED_IN, 5, now=_NOON, deadline=time.monotonic() - 1) is None
+    with store.transaction() as tx:
+        tx.fetch_all(
+            "SELECT 1 FROM datasets.daily_count WHERE caller_key = %s FOR UPDATE",
+            (_SIGNED_IN.key,),
+        )
+        started = time.monotonic()
+        cut = ledger.count(_SIGNED_IN, 5, now=_NOON, deadline=started + 0.2)
+        took = time.monotonic() - started
+    assert cut is None
+    assert took < 0.45
+    assert _count(store, _SIGNED_IN.key) == 1
+
+
 def test_two_addresses_in_one_56_share_a_count(ledger, store):
     one, two = _caller("2001:db8:7:100::1"), _caller("2001:db8:7:1ff:abcd::2")
     ledger.count(one, 1, now=_NOON)

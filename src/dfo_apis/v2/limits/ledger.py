@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -58,8 +59,10 @@ from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 logger = logging.getLogger(__name__)
 
 # The longest a statement waits for a row lock, and its whole bound: the wait plus 50 ms to run.
-LOCK_TIMEOUT = "500ms"
-STATEMENT_TIMEOUT = "550ms"
+_LOCK_TIMEOUT_MS = 500
+_STATEMENT_TIMEOUT_MS = 550
+LOCK_TIMEOUT = f"{_LOCK_TIMEOUT_MS}ms"
+STATEMENT_TIMEOUT = f"{_STATEMENT_TIMEOUT_MS}ms"
 SPEND_CLASS = "spend"
 ANSWER_CLASS = "answer"
 READ_HEAVY_CLASS = "read-heavy"
@@ -329,11 +332,16 @@ class SpendLedger:
         *,
         metered_class: str = ANSWER_CLASS,
         now: datetime | None = None,
+        deadline: float | None = None,
     ) -> Window | None:
         """Add `amount` to the caller's daily count of `metered_class`, for a request that calls
         no model: an answer's parts, or one `read-heavy` read. Returns the count's window when
         the tier has a daily limit, and `None` when it has none or the store could not write
         the count, which skips it.
+
+        Under `deadline`, a `time.monotonic` instant, the count is skipped once the deadline
+        has passed when the connection is borrowed, and its statement times out at the
+        deadline, so a count the caller stopped awaiting there writes nothing after it.
 
         Raises:
             CountExhausted: the count would pass the tier's daily limit.
@@ -341,7 +349,7 @@ class SpendLedger:
         now = now or datetime.now(UTC)
         add = self._count_add(caller, amount, utc_day(now), metered_class=metered_class)
         try:
-            self._add([add], f"counting {metered_class} of {caller.key!r}")
+            self._add([add], f"counting {metered_class} of {caller.key!r}", deadline=deadline)
         except _Refused as refused:
             raise self._refusal(refused, now) from None
         except _StoreFailed:
@@ -374,16 +382,25 @@ class SpendLedger:
         )
 
     @contextmanager
-    def _transaction(self, doing: str) -> Generator[Transaction]:
-        """A transaction whose statements run under the lock and statement timeouts. A store
-        fault or timeout raises `_StoreFailed` after the transaction rolls back."""
+    def _transaction(self, doing: str, *, deadline: float | None = None) -> Generator[Transaction]:
+        """A transaction whose statements run under the lock and statement timeouts, cut to
+        the time `deadline`, a `time.monotonic` instant, leaves. A store fault, a timeout or a
+        deadline passed before the first statement raises `_StoreFailed` after the
+        transaction rolls back."""
         failed = False
         try:
             with self._store.transaction() as tx:
+                lock_timeout, statement_timeout = LOCK_TIMEOUT, STATEMENT_TIMEOUT
+                if deadline is not None:
+                    left_ms = int((deadline - time.monotonic()) * 1000)
+                    if left_ms <= 0:
+                        raise TimeoutError("the deadline passed before the statement")
+                    lock_timeout = f"{min(_LOCK_TIMEOUT_MS, left_ms)}ms"
+                    statement_timeout = f"{min(_STATEMENT_TIMEOUT_MS, left_ms)}ms"
                 tx.fetch_one(
                     "SELECT set_config('lock_timeout', %s, true),"
                     " set_config('statement_timeout', %s, true)",
-                    (LOCK_TIMEOUT, STATEMENT_TIMEOUT),
+                    (lock_timeout, statement_timeout),
                 )
                 yield tx
         except _Refused:
@@ -394,7 +411,7 @@ class SpendLedger:
         if failed:
             raise _StoreFailed
 
-    def _add(self, adds: Sequence[_Add], doing: str) -> None:
+    def _add(self, adds: Sequence[_Add], doing: str, *, deadline: float | None = None) -> None:
         """Write `adds` in one statement, all or none.
 
         Raises:
@@ -414,7 +431,7 @@ class SpendLedger:
                 add.spend_limit_micros,
             ]
         sql = _ADD_SQL.format(rows=", ".join([_ADD_ROW] * len(adds)))
-        with self._transaction(doing) as tx:
+        with self._transaction(doing, deadline=deadline) as tx:
             written = {
                 (str(row["caller_key"]), str(row["class"]), row["hour"])
                 for row in tx.fetch_all(sql, params)
