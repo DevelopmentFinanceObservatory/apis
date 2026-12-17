@@ -712,9 +712,9 @@ class IdMapLoad(NamedTuple):
     for another reason under the same taxonomy. `source_missing` `spec_` ids the registry
     has no version 1 definition for. `unproven` `ops_` ids the map has no redirect for, which
     `admin prove-ops --map` writes. `skipped_ambiguous` old ids the reduction dropped for
-    naming more than one target, and `skipped_held` those it set aside with no held record
-    (`Reduction.unpublishable`): a reference that is neither `publishable` nor held by the
-    importer, such as an `ops_` id `admin prove-ops` held."""
+    naming more than one target, and `skipped_held` those it set aside with no `held_id` record
+    (`Reduction.unpublishable`): a reference whose status is neither `publishable` nor the
+    importer's `held`, such as an `ops_` id to which `admin prove-ops` gave a proof reason."""
 
     loaded: int
     already_present: int
