@@ -126,30 +126,38 @@ reads the two bucket settings, the
 runtime database settings and Presentation's database settings.
 
 `admin backfill-cited-frames --ai-bucket BUCKET --conversation-export NAME --sha256 HEX
-[--dry-run]` runs by hand, after `admin migrate-pins`, with identity version 2 on
-(`dfo_apis.maintenance.cited_frames`). It first reads `ai`'s conversation export `NAME` from
-`BUCKET` and refuses it, with exit 1, when its bytes do not hash to `HEX`, its header's pair
-count differs from its lines, or it was generated more than 24 hours ago. It then classes each
-pair of live pins, live references (card heads and live share slots) and the export as `admin
-cited-frames-gate` does, acts on each pair it can repair, and classes that pair again. A pair a
-live holder's pin cites is kept from the frame `ai`'s frame bucket `BUCKET` keeps under the same
-pair once its rows mint the old `cv_`: its canonical Parquet and CSV go to the pinned bucket
-under `{cv}/kept/`, and it is kept as `migrate-pins` would, with the version row, a file job for
-its xlsx and its bundle, a `hold` row for each holder and a `pinned_version_map` row, in one
-transaction. Any other pair with no servable version is imported: its canonical Parquet and CSV
-go to the working bucket under `{cv}/kept/`, and one transaction writes an unkept version row,
-its file jobs and a `pinned_version_map` row. Every pair with a servable version that is not
-kept for its citers, an import included, is then kept from its stored objects: they are copied
-to the pinned bucket, and the version takes a `hold` row for each pin holder and each live
-reference's own holder (a card's component, a share slot's holder), and for the `pin` holder
-`cited-frames` only for a conversation, which no door releases. A live share slot cites the one
-pair it serves. It writes one `datasets_cited_frame_skipped` `WARNING` line per pair whose final
+[--dry-run] [--accept DATASET_ID@VERSION_ID=REASON]...` runs by hand, after `admin
+migrate-pins`, with identity version 2 on (`dfo_apis.maintenance.cited_frames`). It first reads
+`ai`'s conversation export `NAME` from `BUCKET` and refuses it, with exit 1, when its bytes do
+not hash to `HEX`, its header's pair count differs from its lines, or it was generated more than
+24 hours ago. It then classes each pair of live pins, live references (card heads and live share
+slots) and the export as `admin cited-frames-gate` does, acts on each pair it can repair, and
+classes that pair again. A pair a live holder's pin cites is kept from the frame `ai`'s frame
+bucket `BUCKET` keeps under the same pair once its rows mint the old `cv_`: its canonical
+Parquet and CSV go to the pinned bucket under `{cv}/kept/`, and it is kept as `migrate-pins`
+would, with the version row, a file job for its xlsx and its bundle, a `hold` row for each
+holder and a `pinned_version_map` row, in one transaction. Any other pair with no servable
+version is imported: its canonical Parquet and CSV go to the working bucket under `{cv}/kept/`,
+and one transaction writes an unkept version row, its file jobs and a `pinned_version_map` row.
+Every pair with a servable version that is not kept for its citers, an import included, is then
+kept from its stored objects: they are copied to the pinned bucket, and the version takes a
+`hold` row for each pin holder and each live reference's own holder, and for the `pin` holder
+`cited-frames` for a conversation or a reference with no holder of its own, which no door
+releases. A card head's holder is its component. A live share slot cites the pair it serves
+under the slot's holder while the slot pass keeps the slot, and under `cited-frames` otherwise,
+since a settle then ends every hold of that holder; a slot serving a frame other than its card's
+also cites the card's frame under the card's component, since a read draws it `stale`. A slot's
+hold is placed by settling the slot (`slot_pass.settle_slot`), under its lock, on the version it
+then serves. It writes one `datasets_cited_frame_skipped` `WARNING` line per pair whose final
 class fails the gate or whose action was refused, with the action, the class and the evidence,
-then one `datasets_cited_frames_backfilled` line with the count of each class and each action.
-An action that raises is logged and reported as `error` while the run goes on. It exits 1 when
-any final class fails the gate or any action raised. `--dry-run` writes nothing and names the
-action each pair would take, and a rerun writes nothing for a pair that passes. It reads
-`BUCKET` and writes nothing to it, so its identity needs object read on that bucket.
+the accepted and unmatched lines `admin cited-frames-gate` writes, then one
+`datasets_cited_frames_backfilled` line with the count of each class and each action. An action
+that raises is logged and reported as `error` while the run goes on. An `--accept` takes the
+gate's form and passes the same `v2_expired` pairs. It exits 1 when any final class fails the
+gate and no `--accept` passes it, any action raised, or an `--accept` passed no pair.
+`--dry-run` writes nothing and names the action each pair would take, and a rerun writes nothing
+for a pair that passes. It reads `BUCKET` and writes nothing to it, so its identity needs object
+read on that bucket.
 
 `admin cited-frames-gate --ai-bucket BUCKET --conversation-export NAME --sha256 HEX
 [--accept DATASET_ID@VERSION_ID=REASON]...` runs by hand after `admin backfill-cited-frames`,
@@ -1107,6 +1115,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     cited_frames.add_argument("--conversation-export", required=True, metavar="NAME")
     cited_frames.add_argument("--sha256", required=True, metavar="HEX")
     cited_frames.add_argument("--dry-run", action="store_true")
+    cited_frames.add_argument(
+        "--accept",
+        action="append",
+        dest="accepts",
+        type=cited_accept_flag,
+        metavar="DATASET_ID@VERSION_ID=REASON",
+        help="leave one v2_expired pair out of the failures, as cited-frames-gate does",
+    )
     cited_frames.set_defaults(
         run=functools.partial(backfill_cited_frames_command, inventory=reference_citers)
     )

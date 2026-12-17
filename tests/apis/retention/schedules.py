@@ -25,12 +25,15 @@ from tests.apis.retention.worlds import World, schedule_copy
 @dataclass
 class Outcome:
     """What one schedule did: its id, every step in order, what each actor returned or
-    raised, and the invariants it broke."""
+    raised, the invariants it broke, and how many pairs the gate passed that invariant 12
+    read."""
 
     schedule: str
     steps: list[Step] = field(default_factory=list)
     results: dict[str, object] = field(default_factory=dict)
     violations: list[str] = field(default_factory=list)
+    # The passed pairs invariant 12 read through the routes.
+    gate_reads: int = 0
 
     def codes(self) -> list[str]:
         return sorted({violation.split(":", 1)[0] for violation in self.violations})
@@ -122,5 +125,6 @@ def run_schedule(
                 if (wrong := record.out_of_order()) is not None:
                     outcome.violations.append(f"lock-order: {actor.name} took {wrong}")
         outcome.violations += checker.violations
+        outcome.gate_reads = checker.gate_reads
         checker.close()
     return outcome

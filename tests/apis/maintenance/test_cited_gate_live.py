@@ -273,7 +273,7 @@ def test_a_native_v2_version_past_its_expiry_fails_unless_accepted_by_name(
     """Route 10 answers `410` for a version of its own dataset past its expiry, and no
     backfill restores it, since it has no v1 record: a live reference to it fails the gate as
     `v2_expired`. The operator's accept entry for the pair passes it by name, with its
-    reason, and the backfill leaves it."""
+    reason, and the backfill leaves it, failing it unless the same entry accepts it."""
     from tests.apis.maintenance.test_cited_frames_live import _backfill, _done
 
     rig = _rig(store, tmp_path)
@@ -300,7 +300,16 @@ def test_a_native_v2_version_past_its_expiry_fails_unless_accepted_by_name(
         store, rig, DirectoryObjects(tmp_path / "empty-ai"), inventory=[(rig.dataset, built)]
     )
     assert _done(backfill) == [("none", "v2_expired")]
-    assert backfill.failed == 1
+    assert (backfill.failed, backfill.accepted) == (1, [])
+    accepted_backfill = _backfill(
+        store,
+        rig,
+        DirectoryObjects(tmp_path / "empty-ai"),
+        inventory=[(rig.dataset, built)],
+        accepts={(rig.dataset, built): "route 8 builds it again"},
+    )
+    assert (accepted_backfill.failed, accepted_backfill.unmatched_accepts) == (0, [])
+    assert [a.reason for a in accepted_backfill.accepted] == ["route 8 builds it again"]
     assert _sql("SELECT count(*) FROM datasets.hold WHERE version_id = %s", built) == [(0,)]
 
 

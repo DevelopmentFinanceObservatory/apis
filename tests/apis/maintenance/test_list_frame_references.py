@@ -614,9 +614,10 @@ def test_each_card_head_and_live_share_slot_is_listed_once_with_its_disposition(
 
 
 def test_the_cited_frames_inventory_names_each_references_own_holder():
-    """A card head is held by its component, and a live share slot by the slot's holder, so
-    the cited-frames gate can tell which reference already holds its version."""
-    _, presentation, pairs = _rig()
+    """A card head is held by its component. A live share slot the slot pass does not keep,
+    here with the setting off, names no holder of its own, since a settle ends every hold of
+    the slot's holder."""
+    stores, presentation, pairs = _rig()
     revisions = presentation.state.component_revisions
     revisions["cmp_a"] = [_revision(1, pairs["served"])]
     revisions["cmp_b"] = [_revision(1, pairs["dataset"])]
@@ -626,23 +627,40 @@ def test_the_cited_frames_inventory_names_each_references_own_holder():
         [[("cmp_a", 1, pairs["served"]), None, ("cmp_b", 1, pairs["dataset"])]],
     )
 
-    assert references.reference_citers(presentation) == [
+    assert references.reference_citers(presentation, stores.store) == [
         CitingReference(pairs["served"], Holder(kind="component", id="cmp_a")),
         CitingReference(pairs["dataset"], Holder(kind="component", id="cmp_b")),
-        CitingReference(pairs["served"], slot_holder("ShareAaa", 1)),
-        CitingReference(pairs["dataset"], slot_holder("ShareAaa", 3)),
+        CitingReference(pairs["served"], None),
+        CitingReference(pairs["dataset"], None),
     ]
 
 
 _REFRESHED = ("ops_refreshed", "ocv_refreshed")
 
 
-def test_a_switched_slot_cites_only_the_frame_it_serves():
-    """A slot's holder keeps one version, the one its check serves, so the slot cites that
-    pair alone. The frame the card revision records is cited by the card's head, under its
-    component, while the head still draws it."""
+@pytest.mark.parametrize(
+    ("setting", "v2_frame", "kept"),
+    [("1", True, True), ("0", True, False), ("1", False, False)],
+    ids=["slot-pass-keeps", "setting-off", "v1-card-frame"],
+)
+def test_a_switched_slot_cites_its_served_frame_and_its_cards_frame(
+    monkeypatch: pytest.MonkeyPatch, setting: str, v2_frame: bool, kept: bool
+):
+    """A switched slot cites the frame its check serves under the slot's holder only while the
+    slot pass keeps it (`share_holds.slot_pass_keeps`, the settle's predicate): with the
+    setting off, or a card frame that is no v2 version, a settle ends every hold of the slot's
+    holder, so the pair names no holder. The frame the card revision records, which a read
+    draws `stale`, is cited under the card's component, though the card's head has moved on."""
+    from dfo_apis.datasets.serving.builds import share_holds
+
+    monkeypatch.setenv("DFO_V2_KEEPING", "1")
+    monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", setting)
+    monkeypatch.setattr(share_holds, "is_v2_version", lambda store, **frame: v2_frame)
     stores, presentation, pairs = _rig(current=True)
-    presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
+    presentation.state.component_revisions["cmp_a"] = [
+        _revision(1, pairs["served"]),
+        _revision(2, pairs["dataset"]),
+    ]
     _share(presentation, "ShareAaa", [[("cmp_a", 1, pairs["served"])]])
     presentation.state.slot_checks[("ShareAaa", 1, "cmp_a", 1)] = {
         "frame_spec_id": _REFRESHED[0],
@@ -652,9 +670,10 @@ def test_a_switched_slot_cites_only_the_frame_it_serves():
         "next_check_at": stores.now + timedelta(minutes=15),
     }
 
-    assert references.reference_citers(presentation) == [
+    assert references.reference_citers(presentation, stores.store) == [
+        CitingReference(pairs["dataset"], Holder(kind="component", id="cmp_a")),
+        CitingReference(_REFRESHED, slot_holder("ShareAaa", 1) if kept else None),
         CitingReference(pairs["served"], Holder(kind="component", id="cmp_a")),
-        CitingReference(_REFRESHED, slot_holder("ShareAaa", 1)),
     ]
 
 

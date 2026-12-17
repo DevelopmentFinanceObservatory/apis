@@ -636,33 +636,52 @@ def reference_pairs(presentation: DatasetStore, *, page_size: int = 500) -> list
         return list(_scan_references(presentation, scratch=discard, page_size=page_size))
 
 
-def reference_citers(presentation: DatasetStore, *, page_size: int = 500) -> list[CitingReference]:
+def reference_citers(
+    presentation: DatasetStore, datasets: DatasetStore, *, page_size: int = 500
+) -> list[CitingReference]:
     """The live references the cited-frames gate and backfill read, one per distinct pair and
-    holder, with the holder of the reference's own `hold` row, read in one Presentation
-    snapshot in the order first read: each card's latest revision drawing a frame, under its
-    `component` holder, and each live share slot's served frame alone, under the slot's holder
-    (`share_holds.slot_holder`). A slot serves its check's frame, else the frame its card
-    revision records. The slot's holder keeps one version, the one it serves, so the frame the
-    card revision records is cited by the card's head while the head still draws it."""
+    holder, with the holder that owns the reference's `hold` row, in the order first read. The
+    rows are read in one Presentation snapshot, which closes before `datasets` is read.
+
+    - A card's latest revision drawing a frame cites it under the card's `component` holder.
+    - A live share slot cites the frame it serves: its check's, else the frame its card
+      revision records. The slot's holder (`share_holds.slot_holder`) owns that `hold` row
+      only while the slot pass keeps the slot (`share_holds.slot_pass_keeps` over the card's
+      frame, the predicate `slot_pass.settle_slot` keeps by); otherwise a settle ends every
+      `hold` row of that holder, so the reference names no holder and needs
+      `CITED_FRAMES_HOLDER`.
+    - A slot whose served frame is not the frame its card revision records also cites the
+      recorded frame, under the card's `component` holder: a read draws it `stale` when the
+      served frame cannot be drawn (`slots._serve_kept`), and the share's write pinned it for
+      the component (`card_pins.pin_card_frames`)."""
     # The cited-frames gate and backfill read these alone, so their modules load here.
     from dfo_apis.datasets.serving.builds.keeping import Holder
-    from dfo_apis.datasets.serving.builds.share_holds import slot_holder
+    from dfo_apis.datasets.serving.builds.share_holds import slot_holder, slot_pass_keeps
     from dfo_apis.maintenance.cited_gate import CitingReference
     from dfo_apis.presentation.store.revisions import frame_heads, read_snapshot
     from dfo_apis.presentation.store.shares import live_share_frames
 
-    citers: dict[CitingReference, None] = {}
     with read_snapshot(presentation) as tx:
-        for head in frame_heads(tx, page_size=page_size):
-            pair = (head.spec_id, head.content_version)
-            citers[CitingReference(pair, Holder(kind="component", id=head.component_id))] = None
-        for slot in live_share_frames(tx, page_size=page_size):
-            served = (
-                (slot.spec_id, slot.content_version)
-                if slot.checked is None
-                else (slot.checked.spec_id, slot.checked.content_version)
-            )
-            citers[CitingReference(served, slot_holder(slot.share_id, slot.slot))] = None
+        heads = list(frame_heads(tx, page_size=page_size))
+        slots = list(live_share_frames(tx, page_size=page_size))
+    citers: dict[CitingReference, None] = {}
+    for head in heads:
+        pair = (head.spec_id, head.content_version)
+        citers[CitingReference(pair, Holder(kind="component", id=head.component_id))] = None
+    for slot in slots:
+        recorded = (slot.spec_id, slot.content_version)
+        served = (
+            recorded
+            if slot.checked is None
+            else (slot.checked.spec_id, slot.checked.content_version)
+        )
+        kept = slot_pass_keeps(datasets, dataset_id=slot.spec_id, version_id=slot.content_version)
+        citers[CitingReference(served, slot_holder(slot.share_id, slot.slot) if kept else None)] = (
+            None
+        )
+        if served != recorded:
+            component = Holder(kind="component", id=slot.component_id)
+            citers[CitingReference(recorded, component)] = None
     return list(citers)
 
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -24,7 +24,7 @@ from dfo_apis.datasets.serving.builds.share_holds import slot_holder
 from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.datasets.serving.operations.jobs import Job
 from dfo_apis.maintenance import cited_frames, cited_gate
-from dfo_apis.maintenance.cited_frames import CitedFrameBackfill, backfill_cited_frames
+from dfo_apis.maintenance.cited_frames import Action, CitedFrameBackfill, backfill_cited_frames
 from dfo_apis.maintenance.cited_gate import CitingReference
 from dfo_apis.maintenance.conversation_export import ConversationExport, ExportedPair, Role
 from dfo_apis.stores.artifacts.store import Tier
@@ -105,6 +105,8 @@ def _backfill(
     export: ConversationExport | None = None,
     dry_run: bool = False,
     dispatch: Callable[[Job], object] | None = None,
+    settle: Callable[[Holder], Job | None] | None = None,
+    accepts: Mapping[tuple[str, str], str] | None = None,
 ) -> CitedFrameBackfill:
     return backfill_cited_frames(
         store,
@@ -120,6 +122,8 @@ def _backfill(
         export=export,
         dry_run=dry_run,
         dispatch=dispatch,
+        settle=settle,
+        accepts=accepts,
     )
 
 
@@ -436,13 +440,12 @@ def test_a_mapped_pair_no_live_citer_names_is_excluded_and_gets_no_hold(
 
 
 @pytest.mark.parametrize("slot_holds", [True, False], ids=["slot-holds", "slot-does-not-hold"])
-def test_a_share_slot_reference_is_kept_for_the_slot_holder_alone(
-    store, tmp_path: Path, slot_holds
-):
+def test_a_share_slot_reference_is_held_through_its_slots_settle(store, tmp_path: Path, slot_holds):
     """The pin's component is gone, and a live share slot draws the pair. When the slot's own
-    hold keeps the version, the pair passes with nothing written. When it does not, the version
-    is kept for the slot's holder, which the slot's next switch or the share's delete releases,
-    and never for `cited-frames`."""
+    hold keeps the version, the pair passes with nothing written. When it does not, the
+    backfill writes no `hold` row of the slot itself and settles the slot, which under the
+    slot's lock keeps the version it serves then, and never keeps it for `cited-frames`. A
+    backfill given no settle refuses the pair as an error."""
     rig = _rig(store, tmp_path)
     old, kept = _pin(
         store,
@@ -452,21 +455,35 @@ def test_a_share_slot_reference_is_kept_for_the_slot_holder_alone(
     )
     _migrate(store, rig)
     slot = slot_holder("ShareAaa", 1)
+    copies = DirectoryCopies(rig.files.objects, rig.files.pinned.root)
     if slot_holds:
-        keeping.keep(
-            store,
-            DirectoryCopies(rig.files.objects, rig.files.pinned.root),
-            version_id=kept,
-            holder=slot,
-        )
+        keeping.keep(store, copies, version_id=kept, holder=slot)
     before = _state()
+    settled: list[Holder] = []
 
+    def settle(holder: Holder) -> None:
+        settled.append(holder)
+        with store.transaction() as tx:
+            written = {(h.holder_kind, h.holder_id) for h in v2.live_holds(tx, kept)}
+        assert (slot.kind, slot.id) not in written, "the backfill wrote the slot's hold itself"
+        keeping.keep(store, copies, version_id=kept, holder=holder)
+
+    if not slot_holds:
+        unsettled = _backfill(
+            store,
+            rig,
+            DirectoryObjects(tmp_path / "empty-ai"),
+            gone=[_COMPONENT],
+            inventory=[CitingReference((_OLD, old), slot)],
+        )
+        assert [p.action for p in unsettled.pairs] == [Action.ERROR]
     backfill = _backfill(
         store,
         rig,
         DirectoryObjects(tmp_path / "empty-ai"),
         gone=[_COMPONENT],
         inventory=[CitingReference((_OLD, old), slot)],
+        settle=settle,
     )
 
     with store.transaction() as tx:
@@ -474,11 +491,13 @@ def test_a_share_slot_reference_is_kept_for_the_slot_holder_alone(
     if slot_holds:
         assert _done(backfill) == [("none", "kept")]
         assert _state() == before
-        assert ("pin", "cited-frames") not in holds
+        assert settled == []
     else:
         assert _done(backfill) == [("kept", "kept")]
-        assert ("pin", "cited-frames") not in holds
+        assert settled == [slot]
+        assert backfill.holds_placed == 1
         assert (slot.kind, slot.id) in holds
+        assert ("pin", "cited-frames") not in holds
 
 
 @pytest.mark.parametrize("kind", ["xlsx", "bundle"])
