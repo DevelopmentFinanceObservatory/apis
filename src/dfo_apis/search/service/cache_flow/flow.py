@@ -667,7 +667,7 @@ class CacheScope:
 
     def note_extraction(self, *agreed: AnyAgreement) -> None:
         """Record the agreements this request's reading rests on: the two samples of its
-        exclusion read and the two of its extraction (`entry.raw_text._DoorRead.agreed`).
+        exclusion read and the two of its extraction (`entry.extraction_prep._DoorRead.agreed`).
         The scope settles them when it publishes (`_settle_extraction`). An answer whose
         samples disagreed still reaches layer-1 followers, and layer 2 stores it as usual,
         keyed on the reading itself. Layer 1 stores nothing under the query, so the next

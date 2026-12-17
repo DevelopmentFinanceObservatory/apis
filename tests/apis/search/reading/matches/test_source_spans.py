@@ -37,7 +37,7 @@ from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.clients.llm_clients import FixedAgreement
 from dfo_apis.search.runtime.response_cache import ResponseCache
-from dfo_apis.search.service.entry import raw_text
+from dfo_apis.search.service.entry import extraction_prep, raw_text
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from tests.apis.search.service.cache_flow.test_response_cache_flow import make_scope
 from tests.apis.search.service.entry.test_raw_text_handle_close_order import params, stub_region
@@ -467,7 +467,7 @@ async def _handle(query: str, variables: list[str], scope: _RecordingScope) -> l
 )
 def test_the_raw_door_carries_the_marks_to_the_legs_and_the_cache_lookup(caplog, query, variables):
     scope = _RecordingScope()
-    caplog.set_level(logging.INFO, logger=raw_text.__name__)
+    caplog.set_level(logging.INFO, logger=extraction_prep.__name__)
 
     legs = asyncio.run(_handle(query, variables, scope))
 
@@ -477,7 +477,7 @@ def test_the_raw_door_carries_the_marks_to_the_legs_and_the_cache_lookup(caplog,
 
 
 def test_the_raw_door_logs_the_words_no_part_claims(caplog):
-    caplog.set_level(logging.INFO, logger=raw_text.__name__)
+    caplog.set_level(logging.INFO, logger=extraction_prep.__name__)
 
     asyncio.run(_handle("maternal health aid and debt", ["health aid", "debt"], _RecordingScope()))
 

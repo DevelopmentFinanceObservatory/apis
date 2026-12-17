@@ -25,7 +25,7 @@ from dfo_apis.search.reading.words.unit_text import (
     bind_unit_text,
 )
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
-from dfo_apis.search.service.entry import raw_text
+from dfo_apis.search.service.entry import extraction_prep, raw_text
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from tests.apis.search.service.entry.test_raw_text_handle_close_order import (
     fake_combined_regions,
@@ -48,7 +48,7 @@ pytestmark = pytest.mark.usefixtures(
 _POLICY = UnitDefaultPolicy(currency="USD", base_year=lambda: 2023)
 
 
-def _prep(*dropped: str, variables: tuple[str, ...] = ("aid",)) -> raw_text._ExtractionPrep:
+def _prep(*dropped: str, variables: tuple[str, ...] = ("aid",)) -> extraction_prep._ExtractionPrep:
     extraction = Extraction(
         kind="resolution", variables=list(variables), dropped_qualifiers=list(dropped)
     )

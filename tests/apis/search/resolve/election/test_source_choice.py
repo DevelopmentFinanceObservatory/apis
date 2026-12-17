@@ -93,7 +93,7 @@ from dfo_apis.search.scope.sources import (
     compile_sources,
 )
 from dfo_apis.search.service.core import resolve_async
-from dfo_apis.search.service.entry import raw_text
+from dfo_apis.search.service.entry import extraction_prep
 from dfo_apis.search.service.entry.parsed import _dedupe_parts_with_indices
 from dfo_apis.search.service.fanout import restated_sources
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -1122,7 +1122,7 @@ def test_an_excluded_organisation_an_answer_counts_as_a_party_is_disclosed(
         publisher=False,
         parties=parties,
     )
-    excluded = raw_text._OrganisationExclusion(stretch, (world_bank,), (0,))
+    excluded = extraction_prep._OrganisationExclusion(stretch, (world_bank,), (0,))
     scope = _excluding_scope("World Bank")
 
     warnings = excluded.warnings([cast(Spec, spec)], scope=scope)
@@ -1184,7 +1184,7 @@ def test_an_organisation_warning_names_each_organisation_in_its_own_role(monkeyp
         for name in axes
     )
     phrase = "excluding the World Bank and IMF"
-    excluded = raw_text._OrganisationExclusion(
+    excluded = extraction_prep._OrganisationExclusion(
         LeftOut(phrase, tuple(axes), (15,), phrase), sources, (0,)
     )
     scope = SourceScope(
@@ -1231,7 +1231,7 @@ def test_an_organisation_counted_on_one_role_and_eligible_on_another_is_named_fo
         parties=frozenset({"IMF"}),
     )
     phrase = "excluding the IMF"
-    excluded = raw_text._OrganisationExclusion(
+    excluded = extraction_prep._OrganisationExclusion(
         LeftOut(phrase, ("IMF",), (15,), phrase), (imf,), (0,)
     )
 

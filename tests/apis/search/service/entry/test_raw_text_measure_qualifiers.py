@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from dfo_apis.search.models.terms.grammar import GraphRef
-from dfo_apis.search.service.entry.raw_text import (
+from dfo_apis.search.service.entry.extraction_prep import (
     _binds_value_named,
     _held_by_one,
     _narrowing_words,

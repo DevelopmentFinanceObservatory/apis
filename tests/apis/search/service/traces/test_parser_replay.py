@@ -56,7 +56,7 @@ from dfo_apis.search.service.core import (
     _settle_replay_agreement,
     resolve_line,
 )
-from dfo_apis.search.service.entry import raw_text
+from dfo_apis.search.service.entry import extraction_prep, raw_text
 from dfo_apis.search.service.surface.app import _event_source, _served_code, resolve
 from dfo_apis.search.service.traces.parser_replay import (
     ARM_MODELS,
@@ -637,7 +637,7 @@ def test_the_replay_record_reports_the_served_blanked_phase():
 
     record = _record()
 
-    async def run() -> raw_text._DoorRead:
+    async def run() -> extraction_prep._DoorRead:
         holder = SecondSamples()
         try:
             return await raw_text._read_and_extract(

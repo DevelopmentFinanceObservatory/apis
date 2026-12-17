@@ -93,7 +93,7 @@ from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.runtime.config import settings as search_settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.service import core as search_core
-from dfo_apis.search.service.entry import raw_text
+from dfo_apis.search.service.entry import extraction_prep, raw_text
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests.apis.search.service.test_iati_dataset import (
     CRS,
@@ -1922,9 +1922,9 @@ def _excluding_the_fcdo(
         parties=parties,
     )
     stretch = LeftOut(_EXCLUDING_THE_FCDO, ("FCDO",), (0,), _EXCLUDING_THE_FCDO)
-    found = (raw_text._OrganisationExclusion(stretch, (fcdo,), (0, 1)),)
+    found = (extraction_prep._OrganisationExclusion(stretch, (fcdo,), (0, 1)),)
     monkeypatch.setattr(raw_text, "_organisation_exclusions", lambda *_args: found)
-    monkeypatch.setattr(raw_text, "_left_out_by", lambda _scope, _source: True)
+    monkeypatch.setattr(extraction_prep, "_left_out_by", lambda _scope, _source: True)
     response = resolve(
         "ODA to Kenya and basic nutrition aid to Kenya in 2024",
         DefaultSeatLLM("ODA", "basic nutrition aid", date=IN_2024, entities=(TO_KENYA,)),

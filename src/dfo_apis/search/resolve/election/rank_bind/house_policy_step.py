@@ -597,7 +597,7 @@ def _asked_breakdown_words(state: ResolveState, *, query_text: str | None) -> li
     private sector", "all sectors combined") is none, and nor is a negated span ("not by
     sector").
 
-    Spans follow the rule role breakdowns follow (`entry.raw_text._breakdown_under`): an
+    Spans follow the rule role breakdowns follow (`entry.extraction_prep._breakdown_under`): an
     each or every span ("for each sector") asks for the breakdown under any operation, and
     a "by", "across" or "per" span only where no operation of the part but a rank runs and
     not over "all" members, since a total over every sector meets "total aid to Uganda

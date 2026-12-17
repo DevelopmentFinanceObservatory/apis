@@ -9,6 +9,7 @@ import pytest
 
 from dfo_apis.search.models.doors.request import Operation, ParsedEntity, ParsedPart
 from dfo_apis.search.models.doors.response import DefinitePart
+from dfo_apis.search.reading.model_reads import extracted as model_reads_extracted
 from dfo_apis.search.reading.model_reads.extract import (
     Extraction,
     ExtractionResult,
@@ -20,7 +21,7 @@ from dfo_apis.search.reading.model_reads.extracted import (
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole, Party, contradicts
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
-from dfo_apis.search.service.entry import raw_text
+from dfo_apis.search.service.entry import extraction_prep
 from dfo_apis.search.service.entry.dataset_entries import (
     confirm_and_interpret as dataset_door_confirm,
 )
@@ -609,8 +610,8 @@ def test_the_request_reads_each_entity_once_and_every_part_reads_its_own_roles(m
     occurrence each is tied to, in the part that scopes it."""
     veto_calls: list[int] = []
     stated_calls: list[str] = []
-    veto_words = raw_text.veto_words
-    states_direction = raw_text._states_direction
+    veto_words = model_reads_extracted.veto_words
+    states_direction = extraction_prep._states_direction
 
     def _veto_words(entities, *, query):
         veto_calls.append(len(entities))
@@ -620,8 +621,8 @@ def test_the_request_reads_each_entity_once_and_every_part_reads_its_own_roles(m
         stated_calls.append(entity.text)
         return states_direction(entity, folded_query=folded_query)
 
-    monkeypatch.setattr(raw_text, "veto_words", _veto_words)
-    monkeypatch.setattr(raw_text, "_states_direction", _states_direction)
+    monkeypatch.setattr(extraction_prep, "veto_words", _veto_words)
+    monkeypatch.setattr(extraction_prep, "_states_direction", _states_direction)
 
     per_part = part_roles(
         [

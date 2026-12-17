@@ -259,7 +259,7 @@ class RegionResult:
     # rests on them, so one reading the words name clears it; a refusal rests on the
     # election its pass settled or the stand-in it adopted. The entry door reads it with
     # `no_measure_matched` to answer such a text as a catalogue question
-    # (`raw_text._answers_as_catalogue`). Set by `pipeline._run_phases` from the result the
+    # (`extraction_prep._answers_as_catalogue`). Set by `pipeline._run_phases` from the result the
     # pass returns (`_with_pass_facts`); a UN pass that did not finish clears it, as it
     # clears `no_measure_matched`.
     elected_measure_unnamed: bool = False
@@ -296,7 +296,7 @@ class RegionResult:
     # drops a phrase's warning on the parts whose regions contain it.
     met_exclusions: frozenset[str] = frozenset()
     # The raw-text door's request-wide `QUERY_QUALIFIER_DROPPED` warnings whose phrase this
-    # region leaves unapplied (`raw_text._ExtractionPrep.onto`). The envelope states such a
+    # region leaves unapplied (`extraction_prep._ExtractionPrep.onto`). The envelope states such a
     # warning only while no region admits its phrase. The part's departures read these
     # alongside region and envelope warnings, so a phrase a sibling part applied still
     # departs on this one. No part states them.
@@ -306,7 +306,7 @@ class RegionResult:
     # Outside the identity and its hash. Same-shape merges union the sets.
     every_member_axes: frozenset[RoleAxis] = frozenset()
     # The entity names the raw-text door read in place of the words the request typed for
-    # them (`raw_text._name_corrections`), request-wide; the part states those its Spec
+    # them (`extraction_prep._name_corrections`), request-wide; the part states those its Spec
     # binds (`render.assumptions.assumptions_for`). Outside the identity and its hash. A
     # same-shape merge keeps the first member's, which every member shares. Empty on every
     # other door.
@@ -412,7 +412,7 @@ class RegionResult:
     # (`CandidatesPart.reading_entries`). Empty on every other result.
     reading_carried_asked: Mapping[str, PartAsked] = field(default_factory=dict)
     # The exclusions of the question that left organisations out as a source only, which
-    # the raw-text door read for this part (`raw_text._OrganisationExclusion.asked`) and its
+    # the raw-text door read for this part (`extraction_prep._OrganisationExclusion.asked`) and its
     # `asked.exclusions` records. Empty on every other door, whose parts keep their echo's.
     asked_exclusions: tuple[AskedExclusion, ...] = ()
     # The words of each excluding mention of the part's scope that removed nothing from its
@@ -613,7 +613,7 @@ class RegionResult:
     # as this region did. A name absent here resolved as itself.
     entity_surfaces: Mapping[str, str] = field(default_factory=dict)
     # Whether the part's door asks for a flow side's members in the question's words
-    # (`"by donor"`), as raw text does (`raw_text._ExtractionPrep.onto`). Other doors
+    # (`"by donor"`), as raw text does (`extraction_prep._ExtractionPrep.onto`). Other doors
     # post `open_roles`. A side read whole states its way back to the members in that form.
     members_in_words: bool = False
     # The places the answer binds for each entity text of the part, by that text

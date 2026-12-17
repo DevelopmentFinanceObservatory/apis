@@ -96,6 +96,7 @@ from dfo_apis.search.runtime.config import SEARCH_MAX_CODE_PARTS, settings
 from dfo_apis.search.scope.sources import SourceReference, SourceScope
 from dfo_apis.search.service import fanout
 from dfo_apis.search.service.core import resolve_async
+from dfo_apis.search.service.entry import extraction_prep
 from dfo_apis.search.service.entry import parsed as parsed_entry
 from dfo_apis.search.service.entry import raw_text as raw_text_entry
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -1654,6 +1655,7 @@ def test_an_ambiguous_codes_entry_rebuilds_it_with_no_model_call(door, monkeypat
     # Each door reads the index for the code it compiles.
     monkeypatch.setattr(parsed_entry, "get_index", two_holders)
     monkeypatch.setattr(raw_text_entry, "get_index", two_holders)
+    monkeypatch.setattr(extraction_prep, "get_index", two_holders)
     if door == "parsed":
         answer = _answer(
             ParsedPart(

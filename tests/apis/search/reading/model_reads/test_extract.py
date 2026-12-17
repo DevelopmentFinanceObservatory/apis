@@ -438,7 +438,7 @@ def test_ground_roles_drops_a_role_with_no_cue(query, entity):
     ],
 )
 def test_ground_roles_keeps_a_role_whose_cue_the_query_does_not_hold(query, entity):
-    """The role stays and is read off the measure (`raw_text._states_direction`)."""
+    """The role stays and is read off the measure (`extraction_prep._states_direction`)."""
     assert ground_roles(query, [entity], ["ODA"]) == [entity]
     assert not cue_grounded(entity, query)
 
@@ -3161,7 +3161,7 @@ def test_extract_replays_one_recorded_reading_in_any_year_and_resolves_its_span_
 
 
 def test_an_organisation_the_raw_text_pass_adds_logs_its_origin(caplog):
-    from dfo_apis.search.service.entry.raw_text import _with_organisations
+    from dfo_apis.search.service.entry.extraction_prep import _with_organisations
 
     extraction = Extraction(kind="resolution", variables=["disbursements"], entities=[])
     with caplog.at_level(logging.INFO, logger="dfo_apis.search.reading.model_reads.extracted"):

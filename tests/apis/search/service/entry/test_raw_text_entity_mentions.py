@@ -23,13 +23,15 @@ from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.resolve.records.events import InterpretationEvent
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.service.entry import raw_text
-from dfo_apis.search.service.entry.params import EntryParams
-from dfo_apis.search.service.entry.raw_text import (
+from dfo_apis.search.service.entry.extraction_prep import (
     _entity_surfaces,
     _ExtractionPrep,
     _name_corrections,
-    _prepare_extraction,
     _recover_entity_surfaces,
+)
+from dfo_apis.search.service.entry.params import EntryParams
+from dfo_apis.search.service.entry.raw_text import (
+    _prepare_extraction,
 )
 from dfo_data_tools.indexes.entity_resolution.admission import (
     Admission,

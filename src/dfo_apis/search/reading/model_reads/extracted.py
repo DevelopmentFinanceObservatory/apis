@@ -427,7 +427,7 @@ def cue_grounded(entity: ExtractedEntity, query: str) -> bool:
     after "Norja" in "Norjasta", "'ya" after "Kenya" in "Kenya'ya", "から" after "ケニア")
     or with the place ("케냐로" for "케냐" in "케냐로의"). A word inside another word
     grounds nowhere else, so "to" does not ground in "Togo aid". Only a grounded cue
-    states a direction (`raw_text._states_direction`) or credits words to the qualifier
+    states a direction (`extraction_prep._states_direction`) or credits words to the qualifier
     trim (`_applied_phrases`). A role whose cue the model misquoted is read off the
     measure.
     """
@@ -501,7 +501,7 @@ def ground_roles(
     logs one INFO line, with no query text, of how its role settled (`_log_entity_role`).
     `origin` says who produced `entities`: the extraction model (`model`), or the raw-text
     pass that adds the organisations the query names and the model did not
-    (`named_organisation`, `raw_text._with_organisations`).
+    (`named_organisation`, `extraction_prep._with_organisations`).
     """
     normalized_query = normalize(query)
     folded_query = grounding_form(query)

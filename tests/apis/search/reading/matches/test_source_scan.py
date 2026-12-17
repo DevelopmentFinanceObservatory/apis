@@ -135,7 +135,7 @@ from dfo_apis.search.scope.sources import (
     source_dictionary,
 )
 from dfo_apis.search.service.core import resolve_events
-from dfo_apis.search.service.entry import raw_text
+from dfo_apis.search.service.entry import extraction_prep, raw_text
 from dfo_apis.search.service.fanout import _FanOutResult, _run_variables_streaming
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -1890,6 +1890,7 @@ def test_a_part_whose_leg_failed_stays_a_resolution(catalogue: CatalogueSnapshot
 
 def test_a_catalogue_answer_whose_source_scan_fails_names_no_source(
     catalogue: CatalogueSnapshot,
+    monkeypatch: pytest.MonkeyPatch,
 ):
     """The scan only scopes the answer, so one that fails leaves every entity a place
     candidate and names no source. The run is not marked degraded."""
@@ -1898,7 +1899,9 @@ def test_a_catalogue_answer_whose_source_scan_fails_names_no_source(
     def _fails(*args, **kwargs):
         raise RuntimeError("code index unreadable")
 
-    with bound_catalogue(catalogue), patch.object(raw_text, "scan_sources", _fails):
+    monkeypatch.setattr(raw_text, "scan_sources", _fails)
+    monkeypatch.setattr(extraction_prep, "scan_sources", _fails)
+    with bound_catalogue(catalogue):
         events = _disposition_events("Kenya Census data", llm, StubResolver())
 
     response = _disposition_answer(events)
@@ -2201,7 +2204,7 @@ def test_an_organisations_role_is_stated_by_a_kept_role_or_a_held_cue_in_its_par
     variables = ["financial flows"] if measure == "financial flows" else ["debt", "interest"]
     extraction = Extraction(kind="resolution", variables=variables, entities=[entity])
 
-    assert raw_text._role_stated(extraction, words, measure=measure, query=query) == stated
+    assert extraction_prep._role_stated(extraction, words, measure=measure, query=query) == stated
 
 
 def test_the_party_reading_keeps_an_extracted_organisation_as_its_entity(
@@ -5543,7 +5546,7 @@ def test_a_no_data_part_warns_on_the_alternate_it_shows():
         },
     )
 
-    assert raw_text._shown_specs(region, max_candidates=6) == (alternate,)
+    assert extraction_prep._shown_specs(region, max_candidates=6) == (alternate,)
 
 
 def test_an_organisation_warning_quotes_the_phrase_up_to_the_qualifier_cap(
