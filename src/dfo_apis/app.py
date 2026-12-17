@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from dfo_apis.datasets.doors.deps import DepsCell
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
     from dfo_apis.datasets.serving.operations.jobs import Job
+    from dfo_apis.graph.reads.deps import GraphDepsCell
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +79,7 @@ class _SurfaceFlags(BaseSettings):
     v2_mount_datasets: bool = False
     v2_mount_jobs: bool = False
     v2_mount_search: bool = False
+    v2_mount_graph: bool = False
 
     @field_validator(
         "datasets_surface",
@@ -93,6 +95,7 @@ class _SurfaceFlags(BaseSettings):
         "v2_mount_datasets",
         "v2_mount_jobs",
         "v2_mount_search",
+        "v2_mount_graph",
         mode="before",
     )
     @classmethod
@@ -152,6 +155,7 @@ class _Shared:
     graph_cold_on_missing: bool = False
     warm_deadline: float | None = None
     warm_before_ready: bool = False
+    graph_deps: GraphDepsCell | None = None
 
 
 def _datasets_factory(shared: _Shared) -> Surface:
@@ -174,6 +178,7 @@ def _graph_factory(shared: _Shared) -> Surface:
         warm_before_ready=shared.warm_before_ready,
         cold_on_mixer_mismatch=shared.warm_before_ready,
         cold_on_missing=shared.graph_cold_on_missing,
+        deps_cell=shared.graph_deps,
         warm_deadline=shared.warm_deadline,
     )
 
@@ -248,6 +253,7 @@ _V2_GROUP_FLAGS: tuple[tuple[str, str], ...] = (
     ("v2_mount_datasets", "datasets"),
     ("v2_mount_jobs", "jobs"),
     ("v2_mount_search", "search"),
+    ("v2_mount_graph", "graph"),
 )
 
 
@@ -275,6 +281,7 @@ def deployed_surfaces(
     datasets_settings: DatasetsBuildSettings | None = None,
     datasets: DatasetsLink | None = None,
     search_deps: SearchDepsCell | None = None,
+    graph_deps: GraphDepsCell | None = None,
 ) -> list[Surface]:
     """Return enabled surfaces in mount order for `create_app()` to compose. The Datasets
     surface runs under `datasets_settings`, read from the environment when omitted, and shares
@@ -290,6 +297,7 @@ def deployed_surfaces(
         warm_before_ready=flags.warm_before_ready,
         graph_cold_on_missing=flags.graph_cold_on_missing,
         warm_deadline=deadline,
+        graph_deps=graph_deps,
     )
     surfaces = [
         search_surface(
@@ -390,6 +398,11 @@ def create_app() -> FastAPI:
         settings: DatasetsBuildSettings | None = None
         link: DatasetsLink | None = None
         search_deps = SearchDepsCell() if "search" in groups else None
+        graph_deps = None
+        if "graph" in groups and flags.graph_surface:
+            from dfo_apis.graph.reads.deps import GraphDepsCell
+
+            graph_deps = GraphDepsCell()
         if flags.datasets_surface:
             from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 
@@ -409,6 +422,7 @@ def create_app() -> FastAPI:
                 [RouteGroup(group) for group in groups],
                 datasets_deps=link.cell if link is not None else None,
                 search_deps=search_deps,
+                graph_deps=graph_deps,
                 allowed_origins=parse_cors_origins(),
             )
             # The platform's CORS layer runs outside `/v2`: every `/v2` read, the service and
@@ -416,7 +430,12 @@ def create_app() -> FastAPI:
             # `/v2` rate headers.
             v2_reads, v2_headers = public_read_paths(v2), RATE_LIMIT_HEADERS
         app = platform_create_app(
-            deployed_surfaces(datasets_settings=settings, datasets=link, search_deps=search_deps),
+            deployed_surfaces(
+                datasets_settings=settings,
+                datasets=link,
+                search_deps=search_deps,
+                graph_deps=graph_deps,
+            ),
             caller_settings=settings.caller if settings is not None else None,
             # One `DFO_CORS_ORIGINS` allowlist applies to every mounted surface.
             cors_origins=parse_cors_origins(),

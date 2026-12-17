@@ -28,6 +28,8 @@ from starlette.middleware import Middleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 import dfo_apis.search.runtime.config as search_config
+from dfo_apis.datasets.doors.deps import DepsCell
+from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs import runtime as identity_runtime
 from dfo_apis.v2.datasets import datasets_router
@@ -46,6 +48,7 @@ from search.engine.deps import SearchDepsCell
 
 if TYPE_CHECKING:
     # Route 4 imports the Search engine, which the search group alone loads.
+    from dfo_apis.graph.reads.deps import GraphDepsCell
     from dfo_apis.v2.answer.route import AnswerServices
 
 PREFIX = "/v2"
@@ -58,6 +61,7 @@ class RouteGroup(StrEnum):
     DATASETS = "datasets"
     JOBS = "jobs"
     SEARCH = "search"
+    GRAPH = "graph"
 
 
 def build_v2_app(
@@ -67,6 +71,8 @@ def build_v2_app(
     datasets: DatasetsRuntime | None = None,
     datasets_deps: object | None = None,
     search_deps: SearchDepsCell | None = None,
+    graph_deps: GraphDepsCell | None = None,
+    graph_artifacts: Callable[[], ArtifactStore] | None = None,
     search_answers: AnswerServices | None = None,
     edit_checks: Callable[[], EditChecks] | None = None,
     allowed_origins: Collection[str] = (),
@@ -94,11 +100,24 @@ def build_v2_app(
     `search_answers` names another store: `datasets`, or the live runtime built from
     `datasets_deps` when given. With neither, those reads answer `503 service_unavailable`.
 
+    The graph group needs the Graph surface's `graph_deps` cell before it starts.
+    `graph_artifacts` supplies the indicator export store. By default the Datasets
+    surface supplies it when that surface mounts.
+
     Routes 4 and 7 check each edit they offer by `edit_checks`. Omitted, they check by the
     checks route 5 stores by (`definitions.stored_edit_checks`) over `datasets` when it is a
     `DatasetsRuntime`, or over the live runtime built from `datasets_deps`. Building the search
     group with none of the three raises `RuntimeError`, so no app offers edits it cannot check.
     """
+    serves_graph = RouteGroup.GRAPH in groups
+    if serves_graph and graph_deps is None:
+        raise RuntimeError("the /v2 graph group needs the Graph surface (DFO_GRAPH_SURFACE)")
+    if graph_artifacts is None and isinstance(datasets_deps, DepsCell):
+        deps = datasets_deps
+
+        def graph_artifacts() -> ArtifactStore:
+            return deps.bundle().artifact_store
+
     served: ServedRelease | None = None
     if RouteGroup.SERVICE in groups and release_id is None:
         served = ServedRelease()
@@ -122,6 +141,8 @@ def build_v2_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        if graph_deps is not None and serves_graph and not graph_deps.is_set:
+            raise RuntimeError("the /v2 graph group starts before the Graph surface's lifespan")
         if search_deps is not None and searches and not search_deps.is_set:
             raise RuntimeError(
                 "the /v2 search group starts before the Search surface's lifespan set its "
@@ -174,6 +195,10 @@ def build_v2_app(
                 allowed_origins=origins,
             ),
         )
+    if graph_deps is not None and serves_graph:
+        from dfo_apis.v2.graph import graph_router
+
+        include_routes(app, graph_router(graph_deps, artifacts=graph_artifacts))
     app.state.route_groups = frozenset(groups)
     return app
 
