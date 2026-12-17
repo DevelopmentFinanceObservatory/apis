@@ -5,9 +5,9 @@ request a query reads as. It returns None whenever the Gemini extraction should 
 query instead: no service is configured (`Settings.parser_service_url`), the call fails or
 times out, the service answers 422, its request does not validate as a `ParsedInput`, or
 the parsed door would refuse it before any read (`parsed.refuse_unanswerable`), reported as
-"parser refused". A reading with more parts, or a part with more qualifiers, than a request
-admits keeps the first ones and warns, as the raw-text door clamps its extraction
-(`clamped`).
+"parser refused". A reading with more parts, or a part with more entries in a capped list,
+than a request admits keeps the first ones and warns, as the raw-text door clamps its
+extraction (`clamped`).
 Each query with a service configured logs one line naming the path that read it.
 """
 
@@ -21,7 +21,11 @@ from typing import Any
 from pydantic import ValidationError
 
 from dfo_apis.search.models.doors.request import (
+    PARSED_MAX_PART_BREAKDOWNS,
+    PARSED_MAX_PART_ENTITIES,
+    PARSED_MAX_PART_OPERATIONS,
     PARSED_MAX_PART_QUALIFIERS,
+    PARSED_MAX_PART_SOURCES,
     PARSED_MAX_PARTS,
     ParsedInput,
 )
@@ -48,11 +52,25 @@ class ParserRead:
     warnings: tuple[Warning, ...] = ()
 
 
+# Each list a part caps, with its cap and the words its warning counts one and several by.
+_PART_CAPS: tuple[tuple[str, int, str, str], ...] = (
+    ("qualifiers", PARSED_MAX_PART_QUALIFIERS, "unsupported qualifier", "unsupported qualifiers"),
+    ("breakdowns", PARSED_MAX_PART_BREAKDOWNS, "breakdown", "breakdowns"),
+    ("entities", PARSED_MAX_PART_ENTITIES, "entity", "entities"),
+    ("sources", PARSED_MAX_PART_SOURCES, "source", "sources"),
+    ("operations", PARSED_MAX_PART_OPERATIONS, "operation", "operations"),
+)
+
+
 def clamped(parsed: dict[str, Any]) -> tuple[dict[str, Any], tuple[Warning, ...]]:
     """`parsed`, a parsed-door request body, with its first `max_variables` parts (at most
-    `PARSED_MAX_PARTS`) and each part's first `PARSED_MAX_PART_QUALIFIERS` qualifiers, and a
-    warning for each cut, worded as the raw-text door words its clamps: `variables_clamped`
-    for the parts, `query_qualifier_dropped` for the qualifiers past the cap."""
+    `PARSED_MAX_PARTS`) and each part's first qualifiers, breakdowns, entities, sources and
+    operations up to the door's cap on each (`_PART_CAPS`), and a warning for each cut,
+    worded as the raw-text door words its clamps: `variables_clamped` for the parts,
+    `query_qualifier_dropped` naming how many of a list's entries were past the cap. A
+    part's dates arrive within their cap (`parser_contract.door_dates`). A request past
+    `Settings.max_entities` distinct entities (`entity_checks.check_entity_count`) still
+    refuses, as the raw-text door refuses an extraction past it."""
     parts = parsed.get("parts")
     if not isinstance(parts, list):
         return parsed, ()
@@ -67,25 +85,28 @@ def clamped(parsed: dict[str, Any]) -> tuple[dict[str, Any], tuple[Warning, ...]
             )
         )
         parts = parts[:cap]
-    overflow = 0
+    overflow = dict.fromkeys((field for field, *_ in _PART_CAPS), 0)
     kept: list[Any] = []
     for part in parts:
-        qualifiers = part.get("qualifiers") if isinstance(part, dict) else None
-        if isinstance(qualifiers, list) and len(qualifiers) > PARSED_MAX_PART_QUALIFIERS:
-            overflow += len(qualifiers) - PARSED_MAX_PART_QUALIFIERS
-            part = {**part, "qualifiers": qualifiers[:PARSED_MAX_PART_QUALIFIERS]}
+        if isinstance(part, dict):
+            for field, part_cap, _, _ in _PART_CAPS:
+                entries = part.get(field)
+                if isinstance(entries, list) and len(entries) > part_cap:
+                    overflow[field] += len(entries) - part_cap
+                    part = {**part, field: entries[:part_cap]}
         kept.append(part)
-    if overflow:
-        warnings.append(
-            Warning(
-                code=QUERY_QUALIFIER_DROPPED,
-                severity="degraded",
-                message=(
-                    f"{overflow} additional unsupported qualifier"
-                    f"{'s were' if overflow != 1 else ' was'} not applied."
-                ),
+    for field, _, one, several in _PART_CAPS:
+        if count := overflow[field]:
+            warnings.append(
+                Warning(
+                    code=QUERY_QUALIFIER_DROPPED,
+                    severity="degraded",
+                    message=(
+                        f"{count} additional {one if count == 1 else several} "
+                        f"{'was' if count == 1 else 'were'} not applied."
+                    ),
+                )
             )
-        )
     if not warnings:
         return parsed, ()
     return {**parsed, "parts": kept}, tuple(warnings)

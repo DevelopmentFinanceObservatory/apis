@@ -383,8 +383,34 @@ def test_only_the_parser_path_reads_its_parts_against_the_query(monkeypatch) -> 
             ],
             "query_qualifier_dropped",
         ),
+        *(
+            (
+                [
+                    {
+                        "variable_text": "measure 0",
+                        "entities": [{"text": "Kenya"}],
+                        field: entries,
+                    }
+                ],
+                "query_qualifier_dropped",
+            )
+            for field, entries in (
+                ("breakdowns", [f"by axis {i}" for i in range(9)]),
+                ("sources", [{"text": f"source {i}", "polarity": "include"} for i in range(9)]),
+                ("operations", [{"verb": "report", "phrase": f"report {i}"} for i in range(9)]),
+            )
+        ),
+        (
+            [
+                {
+                    "variable_text": "measure 0",
+                    "entities": [{"text": f"place {i}"} for i in range(17)],
+                }
+            ],
+            "query_qualifier_dropped",
+        ),
     ],
-    ids=["parts", "qualifiers"],
+    ids=["parts", "qualifiers", "breakdowns", "sources", "operations", "entities"],
 )
 def test_a_reading_past_the_caps_degrades_with_a_warning(monkeypatch, caplog, parts, code) -> None:
     """The parsed door answers the first parts and qualifiers a request admits and warns
