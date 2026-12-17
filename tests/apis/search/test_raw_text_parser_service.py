@@ -1,0 +1,200 @@
+"""Pins the raw_text door's read through the parser service (`entry.parser_read`): a
+configured service's request answers through the parsed door, and the Gemini extraction
+reads the query when the service is unset, fails, times out, answers 422 or posts a request
+the parsed door refuses."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+
+import httpx
+import pytest
+
+from dfo_apis.search.models.doors.request import ParsedInput, RawTextInput, ResolveRequest
+from dfo_apis.search.runtime import config
+from dfo_apis.search.runtime.clients import parser_service
+from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMinter
+from search.engine.core import resolve_async
+from search.engine.entry import parsed as parsed_entry
+from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.fixtures import FakeGraph, FakeLLM
+
+pytestmark = pytest.mark.usefixtures(
+    "_held_families_read_off_the_loop",
+    "_label_reads_inline",
+    "_pin_extract_date",
+    "_related_reads_inline",
+    "_reset_trace_id",
+)
+
+_QUERY = "fertility rate in Kenya"
+
+
+def _parsed(**top: object) -> dict:
+    return {
+        "kind": "parsed",
+        "raw_query": _QUERY,
+        "user_message": _QUERY,
+        "parts": [{"variable_text": "fertility rate", "entities": [{"text": "Kenya"}]}],
+        **top,
+    }
+
+
+def _ok(parsed: dict) -> httpx.Response:
+    body = {"parsed": parsed, "target": {}, "route": "fast", "ms": {"total": 40, "generate": 30}}
+    return httpx.Response(200, json=body)
+
+
+def _serve(
+    monkeypatch: pytest.MonkeyPatch,
+    *replies: httpx.Response | None,
+    url: str = "http://parser.test",
+):
+    """Configure the service at `url` to answer `replies` in turn, None hanging past the
+    ceiling, and return the list of requests it received. No ID token can be minted, so an
+    https `url` fails as auth."""
+    update = {"parser_service_url": url, "parser_service_timeout_s": 0.3}
+    monkeypatch.setattr(config, "SETTINGS", config.settings().model_copy(update=update))
+    queue = list(replies)
+    sent: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        reply = queue.pop(0)
+        if reply is None:
+            await asyncio.sleep(5)
+            raise AssertionError("the ceiling cuts a hanging call")
+        return reply
+
+    monkeypatch.setattr(
+        parser_service,
+        "_client",
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    minter = IdTokenMinter(fetch_token=_no_token)
+    monkeypatch.setattr(parser_service, "id_token_minter", lambda: minter)
+    return sent
+
+
+def _no_token(audience: str) -> str:
+    raise CloudRunAuthError(f"no service account for {audience}")
+
+
+def _resolve(*, studio_routing: bool = False):
+    request = ResolveRequest(input=RawTextInput(query=_QUERY, studio_routing=studio_routing))
+    return asyncio.run(
+        resolve_async(request, graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient())
+    )
+
+
+def test_the_service_reading_answers_through_the_parsed_door(monkeypatch, caplog) -> None:
+    """The parsed door answers the service's request as the raw_text door would echo it,
+    booking the read as the extract step and naming the parser as its reader."""
+    sent = _serve(monkeypatch, _ok(_parsed()))
+    with caplog.at_level(logging.INFO, logger="search.engine.entry.parser_read"):
+        response = _resolve()
+    assert len(sent) == 1
+    assert response.query_echo.entry_path == "raw_text"
+    assert response.query_echo.raw_query == _QUERY
+    assert response.query_echo.extract_skipped is False
+    timing = response.diagnostics.timing_ms
+    assert timing is not None and timing.by_step is not None
+    assert {"extract", "parser_read"} <= set(timing.by_step)
+    part = response.parts[0]
+    assert part.status == "definite"
+    assert [e.ref for e in part.spec.resolved.entities] == ["country/KEN"]
+    assert any("read by parser" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize(
+    ("url", "replies", "calls", "reason"),
+    [
+        ("", [], 0, None),
+        (
+            "http://parser.test",
+            [httpx.Response(422, json={"error": "unparsable"})],
+            1,
+            "unparsable",
+        ),
+        ("http://parser.test", [httpx.Response(503), httpx.Response(503)], 2, "server"),
+        ("http://parser.test", [None], 1, "timeout"),
+        ("http://parser.test", [_ok(_parsed(parts=[]))], 1, "refused by the parsed door"),
+        ("https://parser-abc.run.app", [], 0, "auth"),
+        (
+            "http://parser.test",
+            [
+                _ok(
+                    _parsed(
+                        parts=[
+                            {
+                                "variable_text": "ODA",
+                                "entities": [
+                                    {"text": "EU", "role_text": "donor"},
+                                    {"text": "EU", "role_text": "donor", "members": True},
+                                ],
+                            }
+                        ]
+                    )
+                )
+            ],
+            1,
+            "parser refused",
+        ),
+    ],
+    ids=[
+        "unset",
+        "422",
+        "5xx-after-retry",
+        "timeout",
+        "request-the-door-refuses",
+        "auth",
+        "members-both-ways",
+    ],
+)
+def test_the_gemini_extraction_reads_what_the_service_does_not(
+    monkeypatch, caplog, url, replies, calls, reason
+) -> None:
+    sent = _serve(monkeypatch, *replies, url=url)
+    with caplog.at_level(logging.INFO, logger="search.engine.entry.parser_read"):
+        response = _resolve()
+    assert len(sent) == calls
+    assert response.query_echo.entry_path == "raw_text"
+    assert response.parts[0].status == "definite"
+    logged = [r.getMessage() for r in caplog.records]
+    gemini = [m for m in logged if "read by gemini" in m]
+    assert len(gemini) == (1 if reason else 0)
+    assert all(reason in m for m in gemini)
+    assert not any("read by parser" in m for m in logged)
+
+
+@pytest.mark.parametrize(
+    ("studio_routing", "route"), [(True, "offer"), (False, None)], ids=["routed", "unrouted"]
+)
+def test_a_reading_needing_analysis_still_answers_its_data(
+    monkeypatch, studio_routing, route
+) -> None:
+    """A resolution the parser reads as needing analysis resolves its parts, and offers
+    Studio only on a request that asks for routing."""
+    _serve(monkeypatch, _ok(_parsed(analysis="auto")))
+    response = _resolve(studio_routing=studio_routing)
+    assert response.parts[0].status == "definite"
+    assert (response.route.mode if response.route is not None else None) == route
+
+
+def test_only_the_parser_path_reads_a_missing_quantity_as_plain(monkeypatch) -> None:
+    """The parser path answers a part posting no quantity without the model's quantity read;
+    a parsed client's same post still asks the model."""
+    seen: list[bool] = []
+    original = parsed_entry.with_posted_quantities
+
+    def spy(binder, quantities, *, aliases, plain_when_none=False):
+        seen.append(plain_when_none)
+        return original(binder, quantities, aliases=aliases, plain_when_none=plain_when_none)
+
+    monkeypatch.setattr(parsed_entry, "with_posted_quantities", spy)
+    _serve(monkeypatch, _ok(_parsed()))
+    _resolve()
+    request = ResolveRequest(input=ParsedInput.model_validate(_parsed()))
+    asyncio.run(resolve_async(request, graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient()))
+    assert seen == [True, False]

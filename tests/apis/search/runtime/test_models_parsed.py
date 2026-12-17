@@ -53,7 +53,7 @@ class TestCapParity:
         [
             pytest.param(
                 ParsedInput.model_fields["parts"],
-                1,
+                0,
                 SEARCH_MAX_CODE_PARTS,
                 id="max_code_parts_matches_config",
             ),

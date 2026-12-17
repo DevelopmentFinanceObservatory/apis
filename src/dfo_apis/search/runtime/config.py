@@ -241,6 +241,17 @@ class SearchSettings(BaseSettings):
     # call fails as `timeout` and counts against its breaker.
     studio_router_max_concurrency: int = 16
 
+    # -- Query parser service ----------------------------------------------
+    # Base URL of the fine-tuned query parser (`clients.parser_service`). Set, a raw_text
+    # query is read by POSTing it to `{url}/parse` and answered through the parsed door,
+    # and the Gemini extraction serves a query the service does not answer. Empty, the
+    # default, reads every query with the Gemini extraction.
+    parser_service_url: str = ""
+
+    # Seconds one parser call may take in all, its one retry included. Under 10, so a
+    # query the service fails still has time to fall back to the Gemini extraction.
+    parser_service_timeout_s: float = 8.0
+
     # -- Graph ------------------------------------------------------------
     # Bare host of the Data Commons service, from SEARCH_GRAPH_BASE. Required, so
     # a process with no graph target fails at import rather than reading another
@@ -976,6 +987,11 @@ class SearchSettings(BaseSettings):
                 "SEARCH_STUDIO_ROUTER_OFFER and SEARCH_STUDIO_ROUTER_AUTO must satisfy "
                 f"0 <= offer <= auto <= 1; got offer={self.studio_router_offer!r}, "
                 f"auto={self.studio_router_auto!r}"
+            )
+        if not 0.0 < self.parser_service_timeout_s < 10.0:
+            raise ValueError(
+                "SEARCH_PARSER_SERVICE_TIMEOUT_S must be in (0, 10); "
+                f"got {self.parser_service_timeout_s!r}"
             )
         if self.max_query_chars < 1:
             raise ValueError(f"SEARCH_MAX_QUERY_CHARS must be >= 1; got {self.max_query_chars!r}")

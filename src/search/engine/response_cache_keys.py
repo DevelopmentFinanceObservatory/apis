@@ -506,6 +506,7 @@ def parsed_key(
     parsed: ParsedInput,
     scope: dict,
     stated_scopes: Sequence[Mapping[str, object] | None] = (),
+    read_by_parser: bool = False,
 ) -> str:
     """Key a parsed request's input over the shared scope, on layer 2.
 
@@ -517,13 +518,17 @@ def parsed_key(
     door keys them (`layer2_key`). Two messages that state no scope share an entry. A
     stated entry includes its words' offsets in the message (`Entry.origin`), so messages
     worded apart key apart even where they state the same scope. The key states them and
-    adds nothing when no part is posted any."""
+    adds nothing when no part is posted any. A request the parser service read from a
+    raw_text query (`read_by_parser`) keys apart from the same post by a parsed client,
+    since its echo differs and it reads a part posting no quantity without a model."""
     document: dict[str, object] = {
         "scope": scope,
         "parsed": parsed.model_dump(mode="json", exclude={"user_message", "carried_entries"}),
     }
     if any(stated is not None for stated in stated_scopes):
         document["stated_scopes"] = list(stated_scopes)
+    if read_by_parser:
+        document["read_by_parser"] = True
     return _digest("l2", document)
 
 

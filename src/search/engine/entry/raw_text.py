@@ -177,8 +177,10 @@ from search.engine.assemble import (
 )
 from search.engine.conjoin import VARIABLES_CLAMPED, assemble_region
 from search.engine.enrichment import _stream_slot_options
+from search.engine.entry import parsed
 from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
+from search.engine.entry.parser_read import read_with_parser
 from search.engine.envelope import (
     _terminal_events,
     make_diagnostics,
@@ -2649,12 +2651,48 @@ async def handle(
     requires-analysis question does, with a declined answer. An `offer` route sends its
     `route` event after the extract step and the run goes on. Every response a routed request
     sends includes its route, or none, whatever a layer-2 entry stored.
+
+    With a parser service configured (`Settings.parser_service_url`) the service reads the
+    query in place of the exclusion read, the extraction and Jev, and the parsed door answers
+    the request it reads as (`parser_read.read_with_parser`, `parsed.handle`), its route read
+    from the parser's analysis. The Gemini extraction reads a query the service does not
+    answer.
     """
     query: str = inp.query
 
     if not query.strip():
         async with aclosing(
             _empty_query_response(query, start_ms=start_ms, params=params)
+        ) as events:
+            async for ev in events:
+                yield ev
+        return
+
+    parser_read = await read_with_parser(
+        query,
+        deadline=params.deadline,
+        routing=params.studio_routing,
+        route_record=route_record,
+    )
+    if parser_read is not None:
+        yield StepEvent(variable_index=None, step="extract", ran=True, ms=parser_read.ms)
+        async with aclosing(
+            parsed.handle(
+                parser_read.request,
+                graph=graph,
+                resolver=resolver,
+                admission=admission,
+                llm=llm,
+                sdmx=sdmx,
+                materialise_graph=materialise_graph,
+                materialise_sdmx=materialise_sdmx,
+                start_ms=start_ms,
+                params=dataclasses.replace(params, parser_read_ms=parser_read.ms),
+                rate_cache=rate_cache,
+                population_memo=population_memo,
+                place_options_pool=place_options_pool,
+                scope=scope,
+            )
         ) as events:
             async for ev in events:
                 yield ev

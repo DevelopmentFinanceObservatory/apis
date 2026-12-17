@@ -671,7 +671,8 @@ class _AnswerBase(BaseModel):
         default=None,
         description=(
             "where the engine routed the question, present only on a raw_text request that "
-            "set `studio_routing` and whose question the router sent to Studio"
+            "set `studio_routing` and whose question the router sent to Studio, and on a "
+            "parsed request whose `analysis` routes it (`ParsedInput.analysis`)"
         ),
     )
 

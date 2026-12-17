@@ -267,6 +267,14 @@ def _nouns_axes(tokens: list[str]) -> set[RoleAxis] | None:
     return named
 
 
+def party_nouns_axis(tokens: list[str]) -> RoleAxis | None:
+    """The one flow axis the nouns of `tokens` name (`_nouns_axes`), or None: ``donors``
+    and ``donor countries`` name origin, ``recipients`` destination. Place nouns alone
+    (``countries``), any other word, or role nouns on both axes name none."""
+    named = _nouns_axes(tokens)
+    return next(iter(named)) if named is not None and len(named) == 1 else None
+
+
 def names_flow_parties(words: Iterable[str]) -> bool:
     """Whether `words`, a breakdown phrase's content words, are all role nouns or place
     nouns (`_nouns_axes`): `"donor"`, `"donors"`, "recipient countries", "countries". A

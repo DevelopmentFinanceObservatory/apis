@@ -818,6 +818,15 @@ def test_both_spellings_of_a_series_code_share_the_parsed_key() -> None:
     assert key(" ") == key(None)
 
 
+def test_a_parser_read_request_keys_apart_from_the_same_post() -> None:
+    """A request the parser service read answers with the raw_text echo and reads a part
+    posting no quantity as plain, so it keys apart from a parsed client's same post."""
+    parsed = ParsedInput(parts=[ParsedPart(variable_text="ODA")])
+    assert parsed_key(parsed=parsed, scope=_scope(), read_by_parser=True) != parsed_key(
+        parsed=parsed, scope=_scope()
+    )
+
+
 def test_a_separate_part_changes_the_parsed_key() -> None:
     """A part marked separate answers unfolded, so it keys apart from the same part
     unmarked, and an unmarked part keys as a part that omits the field."""

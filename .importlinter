@@ -887,7 +887,7 @@ containers = dfo_apis.search.runtime.clients
 exhaustive = True
 layers =
     llm
-    jev_client | llm_clients
+    jev_client | llm_clients | parser_service
     jev_split | loop_local
 
 [importlinter:contract:search-scope-layers]

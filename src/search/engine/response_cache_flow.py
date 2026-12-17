@@ -615,10 +615,15 @@ class CacheScope:
         return self._hit_layer2(value, query=query, llm_usage=llm_usage)
 
     async def lookup_parsed_input(
-        self, parsed: ParsedInput, *, stated_scopes: Sequence[ScopeIntake] = ()
+        self,
+        parsed: ParsedInput,
+        *,
+        stated_scopes: Sequence[ScopeIntake] = (),
+        read_by_parser: bool = False,
     ) -> ResolveResponse | None:
         """Look up layer 2 by a parsed request's input (`parsed_key`) and the scope each
-        part is posted with, `stated_scopes`, in part order (`stated_scope.part_scope_intakes`).
+        part is posted with, `stated_scopes`, in part order (`stated_scope.part_scope_intakes`),
+        apart for a request the parser service read (`read_by_parser`).
 
         A hit skips binding, keeps the stored echo and spends no
         tokens. The first miss owns the layer-2 lease (`_acquire`).
@@ -632,6 +637,7 @@ class CacheScope:
                 parsed=parsed,
                 scope=self._scope,
                 stated_scopes=[intake_key_document(intake) for intake in stated_scopes],
+                read_by_parser=read_by_parser,
             )
         )
         if value is None:

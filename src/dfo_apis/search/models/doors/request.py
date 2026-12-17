@@ -26,6 +26,7 @@ from dfo_apis.search.models.terms.vocab import (
     OperationAxis,
     OperationVerb,
     Ordering,
+    QuantityForm,
     RoleAxis,
     SourcePolarity,
     require_schema_version_int,
@@ -207,6 +208,18 @@ OPERATIONS_DESCRIPTION = (
 )
 
 
+def is_false(value: bool) -> bool:
+    return not value
+
+
+def _is_empty_list(value: list[object]) -> bool:
+    return not value
+
+
+def is_none(value: object) -> bool:
+    return value is None
+
+
 class ParsedEntity(StrictModel):
     """One entity mentioned in a parsed part, with an optional caller-supplied role hint."""
 
@@ -284,6 +297,16 @@ class ParsedEntity(StrictModel):
             "`role_text`, refuses request_invalid"
         ),
     )
+    excluded: bool = Field(
+        default=False,
+        exclude_if=is_false,
+        description=(
+            "true when the question leaves this place out, as Nigeria in 'aid to Africa "
+            "except Nigeria'. The part resolves without it, and its answer carries a "
+            "query_qualifier_dropped warning naming it, since no answer subtracts a place "
+            "from a set"
+        ),
+    )
 
     @field_validator("members")
     @classmethod
@@ -309,18 +332,6 @@ class ParsedEntity(StrictModel):
         """The entity's identity within its part: its `dcid`, else its `name`, else its
         `text`."""
         return self.dcid or self.name or self.text
-
-
-def is_false(value: bool) -> bool:
-    return not value
-
-
-def _is_empty_list(value: list[object]) -> bool:
-    return not value
-
-
-def is_none(value: object) -> bool:
-    return value is None
 
 
 class SourceMention(StrictModel):
@@ -367,6 +378,156 @@ class SourceMention(StrictModel):
     def _names_something(self) -> SourceMention:
         if self.text is None and self.ref is None:
             raise ValueError("a source mention needs text, ref, or both")
+        return self
+
+
+_PARSED_MAX_PART_DATES = 8
+_PARSED_MAX_PART_QUALIFIERS = 8
+_PARSED_MAX_PART_BREAKDOWNS = 8
+_PARSED_MAX_QUANTITY_BASE_CHARS = 120
+_PARSED_MAX_RECENT_YEARS = 100
+
+
+def _one_line(text: str, *, field: str) -> str:
+    """`text`, refused when it breaks a line or is blank: a posted phrase reaches a bind
+    prompt as one list line (`Operation._phrase_is_one_line`)."""
+    if any(unicodedata.category(char) in _LINE_BREAKING_CATEGORIES for char in text):
+        raise ValueError(
+            f"{field} must not contain control characters, newlines or line separators"
+        )
+    if not text.strip():
+        raise ValueError(f"{field} must not be blank")
+    return text
+
+
+class ParsedDate(StrictModel):
+    """One time a part asks for: a year, a span of years open at either end, the latest
+    value, or a span counted back from the current year."""
+
+    kind: Literal["point", "range", "latest", "recent"] = Field(
+        description=(
+            "point: one year (`start`). range: a span of years from `start` to `end`, "
+            "either of which may be null for an open end ('since 2015', 'before 2015'). "
+            "latest: the most recent value. recent: the newest `years` years ('the last "
+            "decade')"
+        )
+    )
+    start: int | None = Field(
+        default=None,
+        ge=1000,
+        le=MAX_FORECAST_TARGET_YEAR,
+        exclude_if=is_none,
+        description="the year of a point, or the first year of a range; null when open",
+    )
+    end: int | None = Field(
+        default=None,
+        ge=1000,
+        le=MAX_FORECAST_TARGET_YEAR,
+        exclude_if=is_none,
+        description="the last year of a range; null when open, and on a point",
+    )
+    years: int | None = Field(
+        default=None,
+        ge=1,
+        le=_PARSED_MAX_RECENT_YEARS,
+        exclude_if=is_none,
+        description="on recent, the number of newest years asked for; null otherwise",
+    )
+
+    @model_validator(mode="after")
+    def _fields_fit_kind(self) -> ParsedDate:
+        match self.kind:
+            case "point" if self.start is None or self.end is not None:
+                raise ValueError("a point names its year in start and leaves end null")
+            case "range" if self.start is None and self.end is None:
+                raise ValueError("a range names start, end or both")
+            case "range" if self.start is not None and self.end is not None:
+                if self.start > self.end:
+                    raise ValueError("a range's start is not after its end")
+            case "latest" if (self.start, self.end) != (None, None):
+                raise ValueError("latest names no year")
+            case "recent" if self.years is None or (self.start, self.end) != (None, None):
+                raise ValueError("recent names years and no start or end")
+        if self.kind != "recent" and self.years is not None:
+            raise ValueError("years is set only on recent")
+        return self
+
+
+class ParsedUnit(StrictModel):
+    """The currency and prices a part asks its measure in, each member optional."""
+
+    currency: str | None = Field(
+        default=None,
+        pattern=r"^([A-Z]{3}|local)$",
+        exclude_if=is_none,
+        description=(
+            "an ISO 4217 code, or 'local' for each place's own currency; null leaves it to "
+            "the deployment's default"
+        ),
+    )
+    prices: Literal["current", "constant"] | None = Field(
+        default=None,
+        exclude_if=is_none,
+        description="current or constant prices; null leaves it to the default",
+    )
+    base_year: int | None = Field(
+        default=None,
+        ge=1900,
+        le=2100,
+        exclude_if=is_none,
+        description="the base year of constant prices; implies constant prices when set",
+    )
+
+    @model_validator(mode="after")
+    def _names_a_member(self) -> ParsedUnit:
+        if (self.currency, self.prices, self.base_year) == (None, None, None):
+            raise ValueError("a unit names currency, prices or base_year")
+        if self.base_year is not None and self.prices == "current":
+            raise ValueError("a base_year goes with constant prices")
+        return self
+
+
+class ParsedQuantity(StrictModel):
+    """The form a part's measure takes when it is not a plain amount or count."""
+
+    form: QuantityForm = Field(
+        description=(
+            "per_person, per_head_base (per a number of people), per_area, rate (one "
+            "quantity to another) or share (a part of a whole). The engine reads it in place "
+            "of asking a model which form the variable text names"
+        )
+    )
+    base: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=_PARSED_MAX_QUANTITY_BASE_CHARS,
+        exclude_if=is_none,
+        description=(
+            "on rate and share, the name of the quantity divided by ('GDP'). It is matched "
+            "by name, through the code index's variable aliases, against the denominators "
+            "the part's admissible shapes divide by; a name none matches reads as a base "
+            "the menu does not hold. It counts only where its words occur in variable_text, "
+            "as the raw-text door's quantity read requires a quoted base"
+        ),
+    )
+
+    scale: int | None = Field(
+        default=None,
+        ge=2,
+        exclude_if=is_none,
+        description=(
+            "on per_head_base, the count of people or events the measure is per (1000 for "
+            "'per 1,000 live births'); null when unstated. It is echoed and keys the "
+            "request, and no binding reads it"
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _base_on_a_ratio(self) -> ParsedQuantity:
+        if self.base is not None and self.form not in ("rate", "share"):
+            raise ValueError("base is set only on a rate or a share")
+        if self.scale is not None and self.form != "per_head_base":
+            raise ValueError("scale is set only on per_head_base")
         return self
 
 
@@ -509,6 +670,89 @@ class ParsedPart(StrictModel):
             "two parts"
         ),
     )
+    dates: list[ParsedDate] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=_PARSED_MAX_PART_DATES,
+        exclude_if=is_none,
+        description=(
+            "this part's times as a list, in place of time_text: points, ranges open at "
+            "either end, latest, and recent spans. The engine reads them as the raw-text "
+            "door reads extracted dates (`extracted.dates_to_request`): one window from the "
+            "earliest start to the latest end, latest only when no date has a year, and a "
+            "lone recent span as a trailing request. Posting both dates and time_text "
+            "refuses request_invalid"
+        ),
+    )
+    unit: ParsedUnit | None = Field(
+        default=None,
+        exclude_if=is_none,
+        description=(
+            "this part's unit as members, in place of unit_text. Best effort: a member the "
+            "unit grammar cannot state (a currency code the registry lacks) is left out with "
+            "a query_qualifier_dropped warning, and a unit the answer's data cannot be "
+            "converted to answers unconverted with the same warning, as the raw-text "
+            "door's typed unit phrase does. Posting both unit and unit_text refuses "
+            "request_invalid"
+        ),
+    )
+    quantity: ParsedQuantity | None = Field(
+        default=None,
+        exclude_if=is_none,
+        description=(
+            "the form this part's measure asks for, read in place of the model's quantity "
+            "read; null leaves the form to the engine's quantity read of variable_text"
+        ),
+    )
+    qualifiers: list[
+        Annotated[str, Field(min_length=1, max_length=PARSED_MAX_OPERATION_PHRASE_CHARS)]
+    ] = Field(
+        default_factory=list,
+        max_length=_PARSED_MAX_PART_QUALIFIERS,
+        exclude_if=_is_empty_list,
+        description=(
+            "phrases that act on this part's measure without changing which measure it is "
+            "('excluding loans', 'bilateral', 'by donor', 'top 5 donors'), each one line. "
+            "A phrase the code index reads as codes alone binds as a coded qualifier; a "
+            "breakdown phrase ('by donor', 'each recipient') opens its flow axis; every "
+            "other phrase reaches the bind as a dropped phrase. Each phrase the answer "
+            "leaves unapplied carries a query_qualifier_dropped warning"
+        ),
+    )
+
+    breakdowns: list[
+        Annotated[str, Field(min_length=1, max_length=PARSED_MAX_OPERATION_PHRASE_CHARS)]
+    ] = Field(
+        default_factory=list,
+        max_length=_PARSED_MAX_PART_BREAKDOWNS,
+        exclude_if=_is_empty_list,
+        description=(
+            "the dimensions the question splits this part's measure by, without 'by' "
+            "('age group', 'sex', 'donor'), each one line. Each reads as the qualifier "
+            "'by <breakdown>': a flow role ('donor') opens its axis, and any other "
+            "dimension reaches the bind as a dropped phrase. Each the answer leaves "
+            "unapplied carries a query_qualifier_dropped warning"
+        ),
+    )
+
+    @field_validator("qualifiers")
+    @classmethod
+    def _qualifiers_one_line(cls, qualifiers: list[str]) -> list[str]:
+        return [_one_line(phrase, field="a qualifier") for phrase in qualifiers]
+
+    @field_validator("breakdowns")
+    @classmethod
+    def _breakdowns_one_line(cls, breakdowns: list[str]) -> list[str]:
+        return [_one_line(phrase, field="a breakdown") for phrase in breakdowns]
+
+    @model_validator(mode="after")
+    def _one_form_per_member(self) -> ParsedPart:
+        """A part states its time and its unit once: structured or as text."""
+        if self.dates is not None and self.time_text is not None:
+            raise ValueError("post dates or time_text, not both")
+        if self.unit is not None and self.unit_text is not None:
+            raise ValueError("post unit or unit_text, not both")
+        return self
 
     @field_validator("source_code", mode="before")
     @classmethod
@@ -553,6 +797,17 @@ class ParsedPart(StrictModel):
         return f"sources/{index}"
 
 
+TargetKind = Literal["resolution", "catalogue", "out_of_scope", "requires_analysis"]
+
+
+def _is_resolution(kind: str) -> bool:
+    return kind == "resolution"
+
+
+def _is_no_route(analysis: str) -> bool:
+    return analysis == "none"
+
+
 class ParsedInput(StrictModel):
     """Pre-parsed input: one or more variable parts supplied directly by the caller,
     skipping natural-language extraction.
@@ -561,11 +816,47 @@ class ParsedInput(StrictModel):
     kind: Literal["parsed"] = Field(
         default="parsed", description="discriminator for pre-parsed input"
     )
+    target_kind: TargetKind = Field(
+        default="resolution",
+        exclude_if=_is_resolution,
+        description=(
+            "what the question asks for. resolution asks for data and needs at least one "
+            "part. catalogue (what data exists) may post the topics it names as parts, and "
+            "out_of_scope and requires_analysis post none. Each answers as the raw-text door "
+            "answers it after extraction: a catalogue answer or a declined answer, scoped "
+            "to the one country the posted entities confirm and the sources `raw_query` "
+            "names beside any topic"
+        ),
+    )
+    analysis: Literal["none", "offer", "auto"] = Field(
+        default="none",
+        exclude_if=_is_no_route,
+        description=(
+            "whether the answer gains from Studio analysis, as the Studio router reads it: "
+            "none, offer (it may) or auto (it needs it). A requires_analysis request at "
+            "offer or auto carries route mode auto. A resolution at offer or auto resolves "
+            "its parts as usual and carries route mode offer, so the data it asks for is "
+            "answered beside the offer. A catalogue or out_of_scope request carries no "
+            "route"
+        ),
+    )
+    entities: list[ParsedEntity] | None = Field(
+        default=None,
+        max_length=_PARSED_MAX_PART_ENTITIES,
+        exclude_if=is_none,
+        description=(
+            "on a catalogue or declined request, the places the question names, which "
+            "with a catalogue's parts' places set the answer's scope.place; a resolution "
+            "request posts its places on its parts and refuses this field"
+        ),
+    )
     parts: list[ParsedPart] = Field(
-        min_length=1,
+        default_factory=list,
         max_length=PARSED_MAX_CODE_PARTS,
         description=(
-            "one entry per variable ask; conjunctions pre-split by the caller. At most "
+            "one entry per variable ask; conjunctions pre-split by the caller. A "
+            "resolution request posts at least one, a catalogue request one per topic or "
+            "none, and out_of_scope and requires_analysis none. At most "
             f"{PARSED_MAX_PARTS} parts (caps.max_parts), or {PARSED_MAX_CODE_PARTS} "
             "(caps.max_code_parts) when every part names a source_code; a longer list "
             "refuses request_invalid. Parts that are byte-identical across every field "
@@ -618,6 +909,22 @@ class ParsedInput(StrictModel):
                 f"{len(parts)}, and parts/{uncoded} names none"
             )
         return parts
+
+    @model_validator(mode="after")
+    def _parts_fit_kind(self) -> ParsedInput:
+        """A resolution asks for at least one part and posts its places on them. A catalogue
+        may post its topics as parts, and the other kinds, answered before resolution, post
+        none."""
+        if self.target_kind == "resolution":
+            if not self.parts:
+                raise ValueError("a resolution request needs at least one part")
+            if self.entities is not None:
+                raise ValueError("a resolution request posts its entities on its parts")
+        elif self.parts and self.target_kind != "catalogue":
+            raise ValueError(f"a {self.target_kind} request takes no parts")
+        if len({part.unit is None for part in self.parts if part.unit or part.unit_text}) > 1:
+            raise ValueError("post every part's unit as unit or every one as unit_text")
+        return self
 
     @field_validator("carried_entries")
     @classmethod

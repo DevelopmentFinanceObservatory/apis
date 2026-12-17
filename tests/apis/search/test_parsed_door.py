@@ -882,6 +882,11 @@ class TestSchemaReflectsPartsShape:
             "operations",
             "open_roles",
             "separate",
+            "dates",
+            "unit",
+            "quantity",
+            "qualifiers",
+            "breakdowns",
         }
         assert defs["ParsedInput"]["additionalProperties"] is False
         assert defs["ParsedPart"]["additionalProperties"] is False

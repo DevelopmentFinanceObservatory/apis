@@ -58,3 +58,10 @@ class EntryParams:
     # The routing a raw_text request that asked for it runs under
     # (`studio_router.routing_for`), None for every other request.
     studio_routing: StudioRouting | None = None
+
+    # The time the parser service took to read a raw_text query the parsed door answers
+    # (`entry.parser_read`), None for every other request. Set, the parsed door answers as
+    # the raw_text door: its echo names raw_text with the extraction run, it books the read
+    # as `extract` and `parser_read`, keys layer 2 apart from a parsed client's post, and
+    # reads a part posting no quantity as a plain amount or count without a model call.
+    parser_read_ms: int | None = None
