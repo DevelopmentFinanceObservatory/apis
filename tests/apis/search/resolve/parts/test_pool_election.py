@@ -727,6 +727,12 @@ def test_our_answer_does_not_wait_for_a_running_un_resolve(
     assert leftover == set()
 
 
+# Each bounded test sets a wait of 0.2-0.3 s inside a 5 s asyncio.wait_for, so finishing
+# under this ceiling shows the wait setting ended it, not the timeout. The margin is for
+# loaded CI shards, where these calls have taken over 2 s.
+_WAIT_CEILING_S = 4.0
+
+
 @pytest.mark.parametrize("leg_state", ["late", "failed"])
 def test_a_weak_shape_waits_for_the_un_leg_and_an_answer_warns_on_a_miss(
     caplog, search_settings, leg_state: str
@@ -750,7 +756,7 @@ def test_a_weak_shape_waits_for_the_un_leg_and_an_answer_warns_on_a_miss(
         result = asyncio.run(asyncio.wait_for(_resolving(graph, llm=llm), 5))
 
     took = time.monotonic() - started
-    assert took < 2.0
+    assert took < _WAIT_CEILING_S
     if leg_state == "late":
         assert took >= wait
     assert (result.status, elected_stat_vars(result)) == ("definite", [OURS])
@@ -787,7 +793,7 @@ def test_a_slow_un_resolve_warns_only_a_part_without_data(
         asyncio.wait_for(_resolving(_graph(cls=_PendingUnGraph, leg=leg, data=data), llm=llm), 5)
     )
 
-    assert time.monotonic() - started < 2.0
+    assert time.monotonic() - started < _WAIT_CEILING_S
     assert result.status == ("definite" if ours_have_data else "no_data")
     assert not any(_named(llm, _UN))
     assert ("un_system_unavailable" in _codes(result)) is not ours_have_data
@@ -849,7 +855,7 @@ def test_a_failed_or_stalled_un_shape_read_keeps_our_refusal_with_a_warning(
 
     result, took = asyncio.run(answer())
 
-    assert took < 2.0
+    assert took < _WAIT_CEILING_S
     assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
     assert not any(_named(llm, _UN))
     assert "un_system_unavailable" in _codes(result)

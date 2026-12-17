@@ -6,7 +6,9 @@ import pytest
 from dfo_evals.records import CaseResult, CheckResult, FaultClass, Run, RunManifest, Verdict
 from dfo_evals.summary import TrialOutcome
 
-from scripts.nightly_trend import History, report
+from dfo_apis.search.eval.corpus.cases import CHECK_NAMES, cases_in_tier, load_case_files
+from dfo_apis.search.eval.corpus.corpus_dataset import corpus_dataset, corpus_digest
+from scripts.nightly_trend import History, known_failures, report, run_paths
 
 PASS = TrialOutcome.PASS
 FAIL = TrialOutcome.FAIL
@@ -97,3 +99,50 @@ def test_changed_digest_or_schedule_restarts_history_without_caching_details(dig
     assert history.runs == {"nightly-16": {"known": PASS, "missing": EXCLUDED}}
     assert "secret" not in history.model_dump_json()
     assert "pending" in report(history)[0]
+
+
+def _run_of(tier: str, digest: str) -> Run:
+    now = datetime.now(UTC)
+    return Run(
+        manifest=RunManifest(
+            suite="apis-search",
+            run_id=f"nightly-{tier}-16",
+            started_at=now,
+            finished_at=now,
+            revision="dev",
+            environment={"tier": tier},
+            dataset_digest=digest,
+            headline_check="answer",
+        ),
+        results=(
+            CaseResult(
+                case_id="known",
+                trial=1,
+                input_digest="d",
+                duration_s=1,
+                cost_usd=None,
+                checks=(CheckResult(name="answer", verdict=Verdict.PASS),),
+            ),
+        ),
+    )
+
+
+@pytest.mark.parametrize("tier", ["core", "full"])
+def test_known_failures_are_counted_against_the_corpus_of_the_run_s_tier(tier):
+    files = load_case_files()
+    digest = corpus_digest(
+        corpus_dataset(cases_in_tier(files, tier), implemented_checks=CHECK_NAMES)
+    )
+    other = "full" if tier == "core" else "core"
+
+    assert known_failures(_run_of(tier, digest)).startswith("Known checks failing today")
+    assert "unavailable" in known_failures(_run_of(other, digest))
+
+
+def test_a_tier_s_trend_reads_only_that_tier_s_runs(tmp_path):
+    names = ["nightly-20261201T0417Z", "nightly-core-20261216T0417Z", "nightly-full-20261220T0417Z"]
+    paths = [tmp_path / name for name in names]
+
+    assert run_paths(paths, schedule="core") == [paths[1]]
+    assert run_paths(paths, schedule="full") == [paths[2]]
+    assert run_paths(paths, schedule="local") == paths

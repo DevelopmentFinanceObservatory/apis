@@ -1,10 +1,13 @@
 name: Eval nightly
 
-# Three times a week, one sample of every eligible corpus case against the
-# deployed dev service
-# (python -m dfo_apis.search.eval.sync --nightly, which syncs the Langfuse datasets
-# first). The run is written as a dfo-evals run record and pushed to Langfuse
-# as one experiment per case file. The run summary lists every check that
+# One sample of each corpus case in a tier against the deployed dev service
+# (python -m dfo_apis.search.eval.sync --nightly --tier, which syncs the Langfuse
+# datasets first). On Sunday a full run takes every eligible case and never
+# skips. Monday to Saturday a core run takes the core cases, and only when the
+# graph release or origin catalogue the service serves has changed since the
+# last judged run. A dispatch runs the tier it names and never skips. The run
+# is written as a dfo-evals run record and pushed to Langfuse as one
+# experiment per case file. The run summary lists every check that
 # failed outside its case's known_failure and every check lost to
 # infrastructure, and says whether the Langfuse push completed; a push that
 # did not also raises its own warning.
@@ -32,25 +35,43 @@ name: Eval nightly
 # from the service is a crash (2), which fails the job. An eval the service
 # refuses measures nothing.
 #
-# A scheduled run skips the eval when nothing it reads has changed since the
-# last run that judged (exit 0 or 1). scripts/eval_nightly_fingerprint.py
-# reads the commit the dev service runs (its x-dfo-commit header), the graph
-# release id and the origin catalogue build id their pointers name; the step
-# adds the commit this run checks out, the eval code. The run skips when the
-# release and catalogue ids equal the saved ones, neither commit range touches
-# an eval-relevant path (eval-gate.yml's list, plus the Dockerfile), and the
-# saved fingerprint is from fewer than 7 UTC days ago. The eval runs when a
-# reading fails or a commit cannot be compared, and on every dispatch. A
+# A scheduled core run skips the eval unless the data the service serves has
+# changed since the last judged run (exit 0 or 1), of either tier.
+# scripts/eval_nightly_fingerprint.py reads the commit the dev service runs
+# (its x-dfo-commit header), the graph release id and origin catalogue build id
+# their pointers name, and the ones the service serves (data_builds on
+# /api/graph/capabilities); the step adds the commit this run checks out, the
+# eval code, and when a full run last judged. The served ids, not the
+# pointers, are the release and catalogue the run compares and saves: each
+# instance swaps to a new pointer only after a request reaches it, so a build
+# counts as judged once the service serves it. A served id it cannot pin to one
+# value (no read reports an id, or instances disagree) carries the last judged
+# id forward with a warning, or, with none saved, takes the pointer's; while
+# that lasts the core run skips, and the full run judges. The core run goes
+# ahead when the release or catalogue id differs from the saved one, when
+# neither the service, the pointer nor a saved fingerprint names one, or when
+# no fingerprint was saved. A code change alone does not start it: nearly every
+# day changes code the service imports, so code is judged by the full run, and
+# on a pull request by the eval gate. A scheduled core day runs the full tier
+# when no full run has judged in 7 UTC days, so a missed Sunday is made up. A
 # skipped run names the earlier run in its summary. A run on dev that exits 0
-# or 1 saves its fingerprint in the actions cache, nightly-fingerprint-v1-*.
-# The Data Commons graph service exposes no build, so a change to its data
-# alone waits for the 7-day ceiling.
+# or 1 saves its fingerprint in the actions cache, nightly-fingerprint-v2-*.
 
 on:
   schedule:
-    # 04:17 UTC on Monday, Wednesday and Friday. GitHub cron is always UTC.
-    - cron: "17 4 * * 1,3,5"
+    # GitHub cron is always UTC. The step that picks the tier reads which of
+    # these fired, so the two strings must match its own.
+    # Monday to Saturday at 04:17: the core run, when the served data changed.
+    - cron: "17 4 * * 1-6"
+    # Sunday at 04:17: the full run.
+    - cron: "17 4 * * 0"
   workflow_dispatch:
+    inputs:
+      tier:
+        description: The cases to run, core or every eligible case
+        type: choice
+        options: [full, core]
+        default: full
 
 permissions:
   contents: read
@@ -69,7 +90,6 @@ env:
   SEARCH_API_URL: https://dfo-dev-apis-zms5lj4zhq-nn.a.run.app
   GRAPH_RELEASE_URI: ${{ vars.GRAPH_RELEASE_URI }}
   ORIGIN_CATALOGUE_URI: gs://dfo-dev-origin-catalogue-dev-fin-observatory/
-  ISSUE_TITLE: "Nightly Search eval: unmarked failures"
 
 jobs:
   nightly:
@@ -83,10 +103,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Every commit and tree, for the skip's diffs, and no blob it does not
-          # check out.
-          fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
 
       - name: Install uv
@@ -113,13 +129,54 @@ jobs:
           workload_identity_provider: ${{ secrets.EVAL_WIF_PROVIDER }}
           service_account: ${{ secrets.EVAL_WIF_SA }}
 
+      # Every event restores it: a dispatch never skips, but carries the last judged
+      # ids forward where it cannot pin what the service serves.
       - name: Restore the last judged fingerprint
-        if: ${{ github.event_name == 'schedule' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/nightly-fingerprint.json
-          key: nightly-fingerprint-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: nightly-fingerprint-v1-
+          key: nightly-fingerprint-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nightly-fingerprint-v2-
+
+      # A schedule names its cron string and a dispatch its input; anything else
+      # fails here, before the eval spends a call. A scheduled core day runs the
+      # full tier instead when the last judged fingerprint records no full run in
+      # the last 7 UTC days, so a Sunday run that failed, timed out or never
+      # fired is made up the next day.
+      - name: Pick the tier
+        id: tier
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          INPUT: ${{ inputs.tier }}
+          FULL_EVERY_DAYS: "7"
+        run: |
+          set -euo pipefail
+          case "${SCHEDULE:-dispatch}" in
+            "17 4 * * 1-6") tier=core ;;
+            "17 4 * * 0") tier=full ;;
+            dispatch) tier="$INPUT" ;;
+            *) echo "::error::No tier for the schedule '$SCHEDULE'."; exit 1 ;;
+          esac
+          case "$tier" in
+            core|full) ;;
+            *) echo "::error::No tier '$tier'; core or full."; exit 1 ;;
+          esac
+          if [ "$tier" = core ] && [ -n "$SCHEDULE" ]; then
+            last="$RUNNER_TEMP/nightly-fingerprint.json"
+            full_at=""
+            if [ -f "$last" ]; then
+              full_at="$(jq -r '(.full_at | numbers | floor) // empty' "$last" 2>/dev/null || true)"
+            fi
+            if [ -z "$full_at" ]; then
+              tier=full
+              echo "::notice::No judged full run is recorded; this run takes every case."
+            elif [ $(( $(date -u +%s) / 86400 - full_at / 86400 )) -ge "$FULL_EVERY_DAYS" ]; then
+              tier=full
+              echo "::notice::No full run judged in $FULL_EVERY_DAYS UTC days; this run takes every case."
+            fi
+          fi
+          echo "tier=$tier" >> "$GITHUB_OUTPUT"
+          echo "The $tier run." >> "$GITHUB_STEP_SUMMARY"
 
       # A failure here leaves `skip` unset, so the eval runs.
       - name: Decide whether anything changed since the last judged run
@@ -127,16 +184,17 @@ jobs:
         continue-on-error: true
         env:
           EVENT: ${{ github.event_name }}
+          TIER: ${{ steps.tier.outputs.tier }}
           EVAL_COMMIT: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          # A commit the partial clone lacks fails the diff instead of prompting.
-          GIT_TERMINAL_PROMPT: "0"
         run: |
           set -euo pipefail
           last="$RUNNER_TEMP/nightly-fingerprint.json"
           prev=""
           if [ -f "$last" ]; then prev="$(cat "$last")"; fi
           rm -f "$last"
+          # A saved fingerprint that is not an object counts as none.
+          if ! jq -e 'type == "object"' <<< "$prev" > /dev/null 2>&1; then prev=""; fi
           run() {
             echo "The nightly eval runs: $1"
             echo "skip=false" >> "$GITHUB_OUTPUT"
@@ -147,17 +205,51 @@ jobs:
             echo "::warning::Could not fingerprint the deployed service."
             run "no fingerprint for this run."
           fi
-          now="$(jq -c --arg eval "$EVAL_COMMIT" --argjson at "$(date -u +%s)" --arg run "$RUN_URL" \
+          at="$(date -u +%s)"
+          now="$(jq -c --arg eval "$EVAL_COMMIT" --argjson at "$at" --arg run "$RUN_URL" \
             '. + {eval: $eval, saved_at: $at, run: $run}' <<< "$readings")"
+          # When a full run last judged: this run, or the one the saved fingerprint names.
+          if [ "$TIER" = full ]; then
+            full_at="$at"
+          else
+            full_at="$(jq -r '(.full_at | numbers | floor) // empty' <<< "${prev:-null}")"
+          fi
+          now="$(jq -c --arg at "$full_at" '.full_at = (if $at == "" then null else ($at | tonumber) end)' <<< "$now")"
+          field() { jq -r --arg key "$2" '.[$key] // empty | strings' <<< "$1" | tr -d '\r\n'; }
+          # Every distinct id the service answered with, one per line.
+          served() { jq -r --arg key "served_$2" '.[$key] // [] | arrays | .[] | strings' <<< "$1" | tr -d '\r'; }
+          # The release and catalogue judged are the ones the service serves. A pointer
+          # the service has not swapped to yet changes nothing: the run that sees the
+          # service serve it counts the change. A served id that is not one known id
+          # (no read reports an id, or instances disagree) carries the last judged id
+          # forward, or the pointer's with none saved, the one case where a build may
+          # count as judged before the service serves it.
+          for key in release catalogue; do
+            named="$(field "$now" "$key")"
+            ids="$(served "$now" "$key")"
+            if [ -n "$ids" ] && [ "$(wc -l <<< "$ids" | tr -d ' ')" -eq 1 ]; then
+              judged="$ids"
+              if [ -n "$named" ] && [ "$ids" != "$named" ]; then
+                echo "::notice::dev serves $key $ids; its pointer names $named. The change counts once dev serves it."
+              fi
+            else
+              if [ -z "$ids" ]; then
+                echo "::warning::Could not read the $key the service serves."
+              else
+                echo "::warning::Instances disagree on the $key they serve: $(paste -sd, - <<< "$ids")."
+              fi
+              judged="$(field "$prev" "$key")"
+              judged="${judged:-$named}"
+            fi
+            now="$(jq -c --arg key "$key" --arg id "$judged" '.[$key] = (if $id == "" then null else $id end)' <<< "$now")"
+          done
           echo "$now" > "$last"
           echo "written=true" >> "$GITHUB_OUTPUT"
           echo "Fingerprint: $now"
 
           if [ "$EVENT" != schedule ]; then run "a $EVENT run never skips."; fi
-          if ! jq -e 'type == "object"' <<< "$prev" > /dev/null 2>&1; then
-            run "no fingerprint from an earlier judged run."
-          fi
-          field() { jq -r --arg key "$2" '.[$key] // empty | strings' <<< "$1"; }
+          if [ "$TIER" != core ]; then run "the scheduled $TIER run never skips."; fi
+          if [ -z "$prev" ]; then run "no fingerprint from an earlier judged run."; fi
           for key in release catalogue; do
             is="$(field "$now" "$key")"
             was="$(field "$prev" "$key")"
@@ -165,25 +257,10 @@ jobs:
               run "the $key moved from '${was:-none}' to '${is:-unknown}'."
             fi
           done
-          saved_at="$(jq -r '(.saved_at | numbers | floor) // 0' <<< "$prev")"
-          days=$(( $(date -u +%s) / 86400 - saved_at / 86400 ))
-          if [ "$days" -ge 7 ]; then run "the last judged run was $days UTC days ago."; fi
-          pattern='^(src/|packages/|corpus/|scripts/eval_|scripts/stage_eval_data\.py$|uv\.lock$|pyproject\.toml$|Dockerfile$|\.github/workflows/eval-(gate|nightly|sync)\.yml$)'
-          for key in deployed eval; do
-            is="$(field "$now" "$key")"
-            was="$(field "$prev" "$key")"
-            if [ -z "$is" ] || [ -z "$was" ]; then run "no $key commit to compare."; fi
-            if ! changed="$(git diff --no-renames --name-only "$was" "$is")"; then
-              run "cannot compare the $key commits $was and $is."
-            fi
-            if relevant="$(grep -E "$pattern" <<< "$changed")"; then
-              run "the $key commit moved from $was to $is and changes $(wc -l <<< "$relevant" | tr -d ' ') eval-relevant paths."
-            fi
-          done
           earlier="$(field "$prev" run)"
           echo "skip=true" >> "$GITHUB_OUTPUT"
-          echo "::notice::Nothing the nightly reads has changed since ${earlier:-the last judged run}; the eval is skipped."
-          echo "Skipped: nothing the nightly reads has changed since ${earlier:-the last judged run} (deployed $(field "$now" deployed), graph release $(field "$now" release), catalogue build $(field "$now" catalogue))." >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice::The data dev serves has not changed since ${earlier:-the last judged run}; the core eval is skipped."
+          echo "Skipped: the data dev serves has not changed since ${earlier:-the last judged run} (graph release $(field "$now" release), catalogue build $(field "$now" catalogue); deployed $(field "$now" deployed), judged by the weekly full run)." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run the nightly eval
         id: eval
@@ -201,12 +278,15 @@ jobs:
           ALERT: ${{ vars.EVAL_NIGHTLY_ALERT }}
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TIER: ${{ steps.tier.outputs.tier }}
+          # One issue per tier, so a core run never overwrites a full run's failures.
+          ISSUE_TITLE: "Nightly Search eval (${{ steps.tier.outputs.tier }} run): unmarked failures"
         run: |
           set -euo pipefail
           summary="$RUNNER_TEMP/nightly.md"
           rc=0
-          uv run python -m dfo_apis.search.eval.sync --nightly "$SEARCH_API_URL" --summary "$summary" \
-            --records "$RUNNER_TEMP/eval-records" || rc=$?
+          uv run python -m dfo_apis.search.eval.sync --nightly "$SEARCH_API_URL" --tier "$TIER" \
+            --summary "$summary" --records "$RUNNER_TEMP/eval-records" || rc=$?
           echo "code=$rc" >> "$GITHUB_OUTPUT"
           if [ -f "$summary" ]; then
             cat "$summary" >> "$GITHUB_STEP_SUMMARY"
@@ -273,22 +353,23 @@ jobs:
           done
 
       # The eval writer cannot read the bucket. Keep only the corpus digest,
-      # schedule, nightly ids and per-case outcomes between scheduled runs.
-      # Eviction restarts the baseline. Manual runs and retries never contribute to it.
+      # tier, nightly ids and per-case outcomes between scheduled runs, one
+      # history per tier, since the two take different cases. Eviction restarts
+      # the baseline. Manual runs and retries never contribute to it.
       - name: Restore recent nightly verdicts
         if: ${{ !cancelled() && steps.decide.outputs.skip != 'true' && github.event_name == 'schedule' && github.run_attempt == 1 && github.ref == 'refs/heads/dev' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/nightly-trend.json
-          key: nightly-trend-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: nightly-trend-v1-
+          key: nightly-trend-${{ steps.tier.outputs.tier }}-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nightly-trend-${{ steps.tier.outputs.tier }}-v1-
 
       - name: Compare nightly pass rates
         id: trend
         if: ${{ !cancelled() && steps.decide.outputs.skip != 'true' && github.event_name == 'schedule' && github.run_attempt == 1 && github.ref == 'refs/heads/dev' }}
         env:
           ALERT: ${{ vars.EVAL_NIGHTLY_ALERT }}
-          SCHEDULE: ${{ github.event.schedule }}
+          TIER: ${{ steps.tier.outputs.tier }}
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/eval-records"
@@ -297,7 +378,7 @@ jobs:
             exit 0
           fi
           rc=0
-          uv run python -m scripts.nightly_trend "$root" --schedule "$SCHEDULE" --alert \
+          uv run python -m scripts.nightly_trend "$root" --schedule "$TIER" --alert \
             --history "$RUNNER_TEMP/nightly-trend.json" >> "$GITHUB_STEP_SUMMARY" || rc=$?
           if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then exit "$rc"; fi
           echo "written=true" >> "$GITHUB_OUTPUT"
@@ -312,7 +393,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/nightly-trend.json
-          key: nightly-trend-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          key: nightly-trend-${{ steps.tier.outputs.tier }}-v1-${{ github.run_id }}-${{ github.run_attempt }}
 
       # Only a run that judged (0 or 1) stands for its fingerprint. Each run saves
       # under its own key, and the restore step reads the newest.
@@ -321,4 +402,4 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/nightly-fingerprint.json
-          key: nightly-fingerprint-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          key: nightly-fingerprint-v2-${{ github.run_id }}-${{ github.run_attempt }}

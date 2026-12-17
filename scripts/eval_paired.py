@@ -95,7 +95,7 @@ exits 3, else 0. A shard that holds no case exits 0 and its summary says so.
 ``--tier core`` runs the cases whose ``tier`` is ``core``, the set the eval gate runs on
 every pull request, plus every case the change adds, changes or makes eligible
 (``_changed_ids``) whatever its tier, so a new case's failure still shows on the pull
-request; the nightly runs every eligible case. When the base corpus does not load every
+request; the Sunday full run of the nightly runs every eligible case. When the base corpus does not load every
 case counts as new, so the run keeps to the core cases. The case-set diff ignores the tier: it lists every selected case
 deleted, made ineligible or given a new known failure, compares each head case with the
 base case of the same id, and under a tier also lists the cases moved out of the core

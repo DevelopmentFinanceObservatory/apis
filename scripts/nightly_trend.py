@@ -2,21 +2,33 @@
 
 Run `python -m scripts.nightly_trend ROOT` on a local copy of the scheduled
 nightly records under ROOT/apis-search. CI supplies only today's record and
-carries forward the last 14 sets of verdicts. Raw records stay private.
+carries forward the last 14 sets of verdicts, one history per tier, with the
+tier as its `--schedule`. Locally, `--schedule core` or `--schedule full` reads
+only that tier's runs (`nightly-<tier>-*`); any other label reads every
+`nightly-*` run, which mixes the tiers. Raw records stay private.
 """
 
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterable
 from fractions import Fraction
 from pathlib import Path
 from statistics import median
+from typing import get_args
 
 from dfo_evals.records import Run, Verdict, iter_runs, read_run
 from dfo_evals.summary import TrialOutcome, trial_outcome
 from pydantic import BaseModel
 
-from dfo_apis.search.eval.corpus.cases import CHECK_NAMES, load_case_files
+from dfo_apis.search.eval.corpus.cases import (
+    CHECK_NAMES,
+    CORE_TIER,
+    FULL_TIER,
+    Tier,
+    cases_in_tier,
+    load_case_files,
+)
 from dfo_apis.search.eval.corpus.corpus_dataset import SUITE, corpus_dataset, corpus_digest
 from dfo_apis.search.eval.run.degradation import ModalAnswer, degradation_summary
 
@@ -64,13 +76,19 @@ def percent(rate: Fraction | None) -> str:
     return f"{float(rate):.2%}" if rate is not None else "unscored"
 
 
+def run_paths(paths: Iterable[Path], *, schedule: str) -> list[Path]:
+    """The nightly runs a trend over ``schedule`` reads, in ``paths``'s order: a tier's own
+    runs when ``schedule`` names a tier, else every nightly run."""
+    prefix = f"nightly-{schedule}-" if schedule in get_args(Tier.__value__) else "nightly-"
+    return [path for path in paths if path.name.startswith(prefix)]
+
+
 def known_failures(run: Run) -> str:
     """Count failed checks marked known in the corpus that produced this run."""
     files = load_case_files()
-    if (
-        corpus_digest(corpus_dataset(files, implemented_checks=CHECK_NAMES))
-        != run.manifest.dataset_digest
-    ):
+    tier: Tier = CORE_TIER if run.manifest.environment.get("tier") == CORE_TIER else FULL_TIER
+    dataset = corpus_dataset(cases_in_tier(files, tier), implemented_checks=CHECK_NAMES)
+    if corpus_digest(dataset) != run.manifest.dataset_digest:
         return "Known check counts unavailable for this checkout's corpus."
     known = {
         case.id: case.known_failure.checks
@@ -149,9 +167,7 @@ def main() -> None:
     history = History(digest="", schedule=args.schedule, runs={})
     if args.history and args.history.exists():
         history = History.model_validate_json(args.history.read_bytes())
-    paths = [
-        path for path in iter_runs(root=args.root, suite=SUITE) if path.name.startswith("nightly-")
-    ]
+    paths = run_paths(iter_runs(root=args.root, suite=SUITE), schedule=args.schedule)
     if not paths:
         parser.error("No complete nightly records")
     degradation = []

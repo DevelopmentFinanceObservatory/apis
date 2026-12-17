@@ -12,7 +12,8 @@ any other error.
 ``python -m dfo_apis.search.eval.sync --nightly URL`` loads the app's schema and the served graph
 release, syncs the datasets, then runs every eligible case on the app at URL as the corpus
 dataset (``dfo_apis.search.eval.corpus.corpus_dataset``): one post per case, or ``repeat`` posts for a case
-that sets it. It scores each case's modal answer with the gate's checks and the derived
+that sets it. ``--tier core`` runs only the core cases. The sync and the push still read
+every case, since the sync archives an item whose case it is not given. It scores each case's modal answer with the gate's checks and the derived
 ``answer`` check. Unlike the gate, which fails ``task_outcome`` and marks every other check
 n/a, it scores a case with a post that failed on infrastructure on the error body
 ``{"task_error": ...}`` with every check, so checks such as ``disposition`` fail too, even
@@ -26,7 +27,9 @@ failed on infrastructure is a known failure on a case whose `known_failure.check
 ``GRAPH_RELEASE_URI`` or ``LANGFUSE_PROJECT_ID`` among them.
 
 The nightly's results become a ``dfo-evals`` run record (``dfo_apis.search.eval.run.run_record``): one
-trial per eligible case, scored by ``answer`` and tagged with its case file. With
+trial per case run, scored by ``answer`` and tagged with its case file. Its id is
+``nightly-<tier>-<UTC start time>``, and its manifest's environment names the tier and the
+LLM tokens the responses reported (``run_usage``). With
 ``--records DIR`` the record is written under ``DIR/apis-search/<run id>/``. It is then
 pushed to Langfuse as one experiment in each case file's dataset, all under one run name,
 with each case's response body as its output (``dfo_evals.langfuse_sink.push_run``). Each
@@ -70,7 +73,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, get_args
 
 import httpx
 from dfo_evals.langfuse_sink import (
@@ -102,7 +105,10 @@ from dfo_apis.search.eval.checks.base import (
 from dfo_apis.search.eval.corpus.cases import (
     CHECK_NAMES,
     DEFAULT_CORPUS_DIR,
+    FULL_TIER,
     Case,
+    Tier,
+    cases_in_tier,
     expectation_hash,
     load_case_files,
 )
@@ -341,8 +347,29 @@ class NightlyRun:
     outputs: dict[tuple[str, int], dict[str, Any]]
 
 
+def run_usage(states: Sequence[NightlyCase]) -> dict[str, int]:
+    """The run's posts and the LLM tokens its responses reported, summed over every sample.
+
+    Each count in a response's ``diagnostics.llm_usage`` is summed under its key, with
+    ``posts`` counting the posts of every sample that returned an answer, retries included.
+    Both are lower bounds on what the run cost: a sample lost to infrastructure does not
+    keep a count of its posts, a retried post's earlier responses are not kept, and the service
+    leaves its second samples and thinking tokens out of ``llm_usage``.
+    """
+    usage: dict[str, int] = {"posts": 0}
+    for state in states:
+        for sample in state.run.samples if state.run is not None else ():
+            usage["posts"] += sample.attempts
+            diagnostics = sample.body.get("diagnostics")
+            counts = diagnostics.get("llm_usage") if isinstance(diagnostics, dict) else None
+            for key, value in counts.items() if isinstance(counts, dict) else ():
+                if isinstance(value, int) and not isinstance(value, bool):
+                    usage[key] = usage.get(key, 0) + value
+    return usage
+
+
 def nightly(by_file: Mapping[str, Sequence[Case]], *, url: str, ctx: ScoreContext) -> NightlyRun:
-    """Run every eligible case on ``url`` as the corpus dataset.
+    """Run every eligible case of ``by_file`` on ``url`` as the corpus dataset.
 
     Each case's task posts it once, or ``repeat`` times for a case that sets it, with at most
     ``_NIGHTLY_CONCURRENCY`` posts in flight across the run. It scores the modal answer with
@@ -460,9 +487,10 @@ def nightly_markdown(
     experiment: str | None,
     record: Path | None,
     push_error: str | None = None,
+    tier: Tier = FULL_TIER,
 ) -> str:
     """The nightly summary: unmarked failures and infrastructure losses, check by check,
-    then where the run went.
+    then where the run went and the tokens it used.
 
     Args:
         states: The nightly's judged cases.
@@ -470,6 +498,7 @@ def nightly_markdown(
             complete.
         record: The run record's directory, or None when none was written.
         push_error: Why the push did not complete, or None.
+        tier: The tier the run took.
     """
     failures, infra = [], []
     for state in states:
@@ -488,7 +517,7 @@ def nightly_markdown(
     lines = [
         "## Nightly Search eval",
         "",
-        f"{len(states)} eligible cases; {len(failures)} unmarked failing checks; "
+        f"{len(states)} eligible cases ({tier} run); {len(failures)} unmarked failing checks; "
         f"{len(infra)} checks lost to infrastructure.",
         degradation_summary(state.modal_answer() for state in states),
     ]
@@ -510,7 +539,13 @@ def nightly_markdown(
         if record is not None
         else "- Run record: not written"
     )
-    lines += ["", "### Run", "", langfuse, record_line]
+    usage = run_usage(states)
+    tokens = ", ".join(f"{key} {value:,}" for key, value in usage.items() if key != "posts")
+    usage_line = (
+        f"- Usage, lower bounds: {usage['posts']:,} posts, retries included, from samples "
+        f"that answered; tokens the responses reported: {tokens or 'none'}"
+    )
+    lines += ["", "### Run", "", langfuse, record_line, usage_line]
     return "\n".join(lines) + "\n"
 
 
@@ -670,11 +705,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--run-id",
         type=parse_run_id,
-        help="the nightly run record's id (default: nightly-<UTC start time>)",
+        help="the nightly run record's id (default: nightly-<tier>-<UTC start time>)",
+    )
+    parser.add_argument(
+        "--tier",
+        choices=get_args(Tier.__value__),
+        default=FULL_TIER,
+        help="the cases the nightly runs: core, or every eligible case (default: full)",
     )
     args = parser.parse_args(argv)
-    if (args.records or args.run_id) and not args.nightly:
-        parser.error("--records and --run-id are the nightly's")
+    if (args.records or args.run_id or args.tier != FULL_TIER) and not args.nightly:
+        parser.error("--records, --run-id and --tier are the nightly's")
     # A crash must not read as an unmarked failure (1) or infrastructure (3), which the
     # nightly workflow can report and pass, so every unexpected error exits 2.
     try:
@@ -764,17 +805,24 @@ def _nightly_with(
                     unreachable = (
                         f"the dataset sync failed, so the run was not pushed ({_describe(exc)})"
                     )
-        run = run_nightly(by_file, args.nightly, schema, release)
+        # Only the tier's cases run. The sync and the push read every case.
+        run = run_nightly(cases_in_tier(by_file, args.tier), args.nightly, schema, release)
     except _InfraError as exc:
         print(f"eval infrastructure error: {exc}", file=sys.stderr)
         return _EXIT_INFRA
 
+    usage = {f"usage_{key}": str(value) for key, value in run_usage(run.states).items()}
     manifest = record_manifest(
-        run_id=args.run_id or started_at.strftime("nightly-%Y%m%dT%H%M%SZ"),
+        run_id=args.run_id or started_at.strftime(f"nightly-{args.tier}-%Y%m%dT%H%M%SZ"),
         started_at=started_at,
         finished_at=datetime.now(UTC),
         revision=revision,
-        environment={"url": args.nightly, "samples": str(_NIGHTLY_SAMPLES)},
+        environment={
+            "url": args.nightly,
+            "samples": str(_NIGHTLY_SAMPLES),
+            "tier": args.tier,
+            **usage,
+        },
         dataset_digest=run.dataset_digest,
     )
     record = run_record(
@@ -805,7 +853,7 @@ def _nightly_with(
                 crash = exc
 
     markdown = nightly_markdown(
-        run.states, experiment=experiment, record=path, push_error=push_error
+        run.states, experiment=experiment, record=path, push_error=push_error, tier=args.tier
     )
     print(markdown)
     if args.summary:
