@@ -185,9 +185,9 @@ The check leaves the schema in place. It cannot infer runtime compatibility from
 
 ### Rollback floor for the datasets v2 tables
 
-The datasets v2 changes deploy as one train, with the merge of #830 (`088ef3576741a3dee67f9a0a72af031bc49f63e3`) first. That image is the rollback floor. It has no migration after `1001_reference_gate_registry.sql` and approves `1002` through `1017` in `_ROLLBACK_SAFE`. A rollback below it is not supported.
+The rollback floor is the merge of #937 (`c479ef9c2e353907adeef0a120b5afbd61b878d3`), the first image whose `verify-rollback` approves `1018` and `1019`. It has no migration after `1017_v2_version_write.sql` and approves `1002` through `1019` in `_ROLLBACK_SAFE`. A rollback below it is not supported.
 
-Migrations `1018` and `1019` get their approvals in a release of their own on `v2`, one release before the migrations. Once that release has deployed, it is the floor. `FLOOR_COMMIT` and `FLOOR_LAST_MIGRATION` in `dfo_apis.stores.database.rollback_preflight` name the floor and the newest migration it approves, and move together. The deploy reads the floor from that module, and `tests/ci/test_rollback_route.py` holds the landing job's floor ref and this file's commands to it.
+A migration after `1019` gets its approval in a release of its own on `v2`, one release before the migration. Once that release has deployed, it is the floor. `FLOOR_COMMIT` and `FLOOR_LAST_MIGRATION` in `dfo_apis.stores.database.rollback_preflight` name the floor and the newest migration it approves, and move together. The deploy reads the floor from that module, and `tests/ci/test_rollback_route.py` holds the landing job's floor ref and this file's commands to it.
 
 #### Point of no return
 
@@ -214,7 +214,7 @@ The rollback runs from the newer commit, so its workflow and scripts are the rev
 
 ```sh
 gh workflow run deploy-v2.yml -R DevelopmentFinanceObservatory/apis --ref v2 \
-  -f rollback=true -f target_sha=088ef3576741a3dee67f9a0a72af031bc49f63e3
+  -f rollback=true -f target_sha=c479ef9c2e353907adeef0a120b5afbd61b878d3
 ```
 
 A rollback dispatch on v2 waits for no CI on the tip and fails when the `v2` tip moves before the deploy starts, so freeze pushes first. The run fails before the build when a database is not `RUNNABLE` or the preflight refuses. After the first preflight passes it pauses the maintenance schedules, builds the floor image, runs the floor's `verify-rollback` on both stores, probes the floor revision, runs the preflight again, points the maintenance job (on v2, in the worker step) and the worker at the floor image, moves the apis service and the scheduled jobs to it, verifies the datasets store again and runs the floor's `settle` and backfills on the maintenance job, which then runs the floor image. A run that stops before traffic moves resumes the schedules it paused. After a completed rollback the schedules stay paused, since the floor image has no `recover` task, and the run's last step names them with `gcloud scheduler jobs resume <name> --location=<region> --project=<project>` for each; on v2 the Terraform apply of `infra/dfo-v2/apis` also resumes them. A floor rollback needs the deployer's quiesce role (`dfoApisDeployerQuiesce`: Cloud Scheduler list, pause and enable, Cloud Run execution and task reads, and `cloudsql.instances.get`) and a v2 deploy identity that accepts `workflow_dispatch`, in the infra repository's `infra/stacks/apis` and `infra/dfo-v2/deploy-identity`. The `infra/dfo-v2/*` roots apply by hand.
@@ -237,7 +237,7 @@ To roll forward, enable `deploy-v2.yml` and dispatch it with `target_sha` the `v
 
 The `landing` job in `.github/workflows/migrations.yml` proves the store side for each pull request, against the floor and against the pull request's base. The seed writes a row in every table, so `scripts/seed_landing_rows.py release-rollback` empties the pinned map again and writes the missing purge rows, which restores the state before the point of no return; it is CI only because it writes fabricated purge rows. The seed writes no version with a NULL `release`, so `1007` has nothing to refuse. The older image's `verify-rollback` then accepts the head's schema, and its `age-operations`, `settle`, `rewrite-warnings` and `backfill-warnings` exit 0 against it under the runtime role, each without an `ERROR` line in its output. The seed holds one pin under a well-formed `user:` key, and the job fails if the floor's `settle` rewrites its principal. The leg does not run `recover`, since the floor image has no `recover` task and the task needs a Cloud Tasks queue and both buckets, which the job does not have. It does not run `backfill-descriptions`, which needs a graph release.
 
-A migration the floor does not approve, anything after `1017`, fails the floor leg by design, and the preflight refuses a floor rollback once one has applied.
+A migration the floor does not approve, anything after `1019`, fails the floor leg by design, and the preflight refuses a floor rollback once one has applied.
 
 These operator commands run on the current image only, and never during the migrate step: `admin migrate-pins`, `admin takedown`, `admin load-id-map` and `admin prove-ops`. The floor image does not contain them. `reconcile-slot-holds` is a scheduled task, paused with the others.
 

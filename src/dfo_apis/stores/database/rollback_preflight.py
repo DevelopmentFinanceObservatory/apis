@@ -46,15 +46,16 @@ type RefusalCode = Literal[
     "version_held_or_kept", "migration_past_floor", "v2_jobs_active", "pins_migrated"
 ]
 
-FLOOR_COMMIT = "088ef3576741a3dee67f9a0a72af031bc49f63e3"
-"""The rollback floor of the datasets v2 tables: the merge of #830."""
+FLOOR_COMMIT = "c479ef9c2e353907adeef0a120b5afbd61b878d3"
+"""The rollback floor of the datasets v2 tables: the merge of #937, the first image whose
+`verify-rollback` approves `1018` and `1019`."""
 
-FLOOR_LAST_MIGRATION = "1017_v2_version_write.sql"
+FLOOR_LAST_MIGRATION = "1019_held_id.sql"
 """The newest migration `FLOOR_COMMIT`'s `verify-rollback` approves.
 
-The two move together. The approvals of migrations `1018` and `1019` ship in a release of their
-own, one release before the migrations. Once that release has deployed it is the floor: `FLOOR_COMMIT` names it, and
-`FLOOR_LAST_MIGRATION` the newest migration it approves. The deploy workflow and the landing
+The two move together. A migration after `FLOOR_LAST_MIGRATION` gets its approval in a release of
+its own, one release before the migration. Once that release has deployed it is the floor:
+`FLOOR_COMMIT` names it, and `FLOOR_LAST_MIGRATION` the newest migration it approves. The deploy workflow and the landing
 job read `FLOOR_COMMIT` from this file."""
 
 SAMPLE = 10
