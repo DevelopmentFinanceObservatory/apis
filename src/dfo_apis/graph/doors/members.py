@@ -92,6 +92,7 @@ from dfo_apis.graph.doors.node import (
     graph_read_problem,
     holds_node,
     published_membership,
+    request_runtime,
 )
 from dfo_apis.graph.doors.sources import build_source_catalogue
 from dfo_apis.graph.nodes.availability import NO_METHOD, FacetFilter, FacetItem
@@ -103,6 +104,7 @@ from dfo_apis.graph.reads.deps import (
     DcpExecutorShutDown,
     GraphDeps,
     GraphDepsDep,
+    GraphRuntime,
     run_dcp_read,
 )
 from dfo_apis.graph.wire import cursor, routing
@@ -157,6 +159,8 @@ _LABELS_NOT_READ = "labels_not_read"
 _FACETS_NOT_READ = "facets_not_read"
 _FACETS_NOT_SERVED = "facets_not_served"
 _STAT_VAR_TYPE = "StatisticalVariable"
+
+_NO_FACET_FILTER = FacetFilter()
 
 type SortKey = tuple[str, str]
 
@@ -513,8 +517,8 @@ def variables(dcid: str, index: CodeIndex) -> _Listing[str]:
     )
 
 
-def _policy(request: Request) -> MembershipPolicy:
-    if (policy := published_membership(request)) is None:
+def membership_policy(policy: MembershipPolicy | None) -> MembershipPolicy:
+    if policy is None:
         raise MembershipUnavailable()
     return policy
 
@@ -616,8 +620,7 @@ def _facet_filter(
 
 
 async def _listing(
-    request: Request,
-    deps: GraphDeps,
+    runtime: GraphRuntime,
     dcid: str,
     relation: MembersRelation,
     *,
@@ -636,10 +639,10 @@ async def _listing(
             return variables(dcid, get_index())
         case "members" | "countries":
             assert projection is not None, "a membership relation always names its projection"
-            policy = _policy(request)
+            policy = membership_policy(runtime.membership)
             return _membership(dcid, relation, policy, projection=projection, as_of=as_of)
         case "facets":
-            return await _facets(deps, dcid, where)
+            return await _facets(runtime.deps, dcid, where)
 
 
 def _page[R](
@@ -730,10 +733,35 @@ async def list_members(
     ):
         raise ListRequestInvalid(f"/{named}", f"the {relation} list takes no {named} filter")
     where = _facet_filter(source, unit, measurement_method)
+    page, transient = await read_members_page(
+        request_runtime(request, deps),
+        dcid,
+        relation,
+        projection=projection,
+        as_of=as_of,
+        where=where,
+        page_token=cursor_token,
+        page_size=limit,
+    )
+    return gapped_public_json(page.model_dump(mode="json"), request, transient_gap=transient)
+
+
+async def read_members_page(
+    runtime: GraphRuntime,
+    dcid: str,
+    relation: MembersRelation,
+    *,
+    projection: Projection | None,
+    as_of: date | None,
+    page_token: str | None,
+    page_size: int,
+    where: FacetFilter = _NO_FACET_FILTER,
+    listing_build: str | None = None,
+) -> tuple[MembersPage, bool]:
+    """Read one ordered page and report when any of its gaps are transient."""
     try:
         listing = await _listing(
-            request,
-            deps,
+            runtime,
             dcid,
             relation,
             projection=projection,
@@ -741,7 +769,7 @@ async def list_members(
             where=where,
         )
     except RelationLacked:
-        if not await holds_node(request, deps, dcid):
+        if not await holds_node(runtime, dcid):
             raise NodeNotHeld(dcid) from None
         raise
     binding = cursor.Binding(
@@ -751,11 +779,12 @@ async def list_members(
         as_of=as_of,
         order=listing.order,
         filters=_bound_filters(where) if relation == "facets" else None,
+        listing=listing_build,
     )
-    items, next_cursor = _page(listing, binding, cursor_token, limit)
+    items, next_cursor = _page(listing, binding, page_token, page_size)
     unread = False
     if listing.graph_labels:
-        items, unread = await _graph_labels(deps, items)
+        items, unread = await _graph_labels(runtime.deps, items)
     page = MembersPage(
         ref=dcid,
         relation=relation,
@@ -768,12 +797,10 @@ async def list_members(
         gaps=[*listing.gaps, *((_LABELS_NOT_READ,) if unread else ())],
         built_from=listing.built_from,
     )
-    return gapped_public_json(
-        page.model_dump(mode="json"), request, transient_gap=unread or listing.transient
-    )
+    return page, unread or listing.transient
 
 
-def _membership_roots(policy: MembershipPolicy, kind: MembershipKind) -> list[RootEntry]:
+def membership_roots(policy: MembershipPolicy, kind: MembershipKind) -> list[RootEntry]:
     def count(membership: Membership) -> int:
         members = membership.member_count(DEFAULT_PROJECTION)
         return 0 if isinstance(members, NotRecorded) else members
@@ -784,12 +811,9 @@ def _membership_roots(policy: MembershipPolicy, kind: MembershipKind) -> list[Ro
     )
 
 
-async def list_roots(request: Request) -> Response:
-    index = get_index()
-    catalogue = current_catalogue()
-    lists = catalogue_lists(catalogue.build_id)
-    policy = _policy(request)
-    code_systems = sorted(
+def code_roots(index: CodeIndex) -> list[RootEntry]:
+    """The indexed code systems and their member counts."""
+    return sorted(
         (
             RootEntry(
                 ref=declaration.enum_dcid,
@@ -801,10 +825,17 @@ async def list_roots(request: Request) -> Response:
         ),
         key=lambda entry: entry.ref,
     )
+
+
+async def list_roots(request: Request) -> Response:
+    index = get_index()
+    catalogue = current_catalogue()
+    lists = catalogue_lists(catalogue.build_id)
+    policy = membership_policy(published_membership(request))
     roots = Roots(
-        code_systems=code_systems,
-        groups=_membership_roots(policy, "group"),
-        regions=_membership_roots(policy, "region"),
+        code_systems=code_roots(index),
+        groups=membership_roots(policy, "group"),
+        regions=membership_roots(policy, "region"),
         sources=[
             RootEntry(ref=ref, label=label, count=len(lists.datasets_by_source[ref]))
             for ref, label in sorted(lists.sources.items())

@@ -81,7 +81,7 @@ from dfo_apis.graph.config import (
     GraphSettings,
 )
 from dfo_apis.graph.doors.members import build_members_door
-from dfo_apis.graph.doors.node import NODE_MEMBERSHIP_SLOT, build_node_door
+from dfo_apis.graph.doors.node import NODE_ADMISSION_STATE, NODE_MEMBERSHIP_SLOT, build_node_door
 from dfo_apis.graph.doors.resolve import build_resolve_door
 from dfo_apis.graph.doors.schema import (
     NODE_VIEW_FLIGHT_WORKERS,
@@ -111,8 +111,11 @@ from dfo_apis.graph.reads.deps import (
     DcpExecutorShutDown,
     DcpReadExecutor,
     GraphDeps,
+    GraphDepsCell,
     GraphDepsNotSet,
+    GraphRuntime,
     NodeViews,
+    ObservationRead,
     UnTerms,
     new_check_executor,
 )
@@ -128,6 +131,7 @@ from dfo_data_tools.indexes.binding.release import (
     bound_served_release,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import (
     EntityResolver,
 )
@@ -219,7 +223,7 @@ async def _warm(deps: GraphDeps, *, timeout_s: float) -> None:
     )
 
 
-def _classify_deps_exception(exc: BaseException) -> ProblemSpec | None:
+def classify_runtime_exception(exc: BaseException) -> ProblemSpec | None:
     """Classify requests that arrive before the lifespan publishes `GRAPH_DEPS_SLOT`, reads
     refused because every DCP-read worker is busy, and reads submitted after teardown shut
     the DCP-read executor down."""
@@ -265,6 +269,8 @@ def graph_surface(
     view_graph: NodeViewReader | None = None,
     un_view_graph: NodeViewReader | None = None,
     indicators: IndicatorResolver | None = None,
+    deps_cell: GraphDepsCell | None = None,
+    read_observations: ObservationRead | None = None,
 ) -> Surface:
     """Build the Graph surface.
 
@@ -666,8 +672,25 @@ def graph_surface(
             card_reads=card_reads,
         )
         GRAPH_DEPS_SLOT.set(_app, deps)
-        if shared_resolver is not None:
-            NODE_MEMBERSHIP_SLOT.set(_app, shared_resolver.policy)
+        policy = None if shared_resolver is None else shared_resolver.policy
+        if policy is not None:
+            NODE_MEMBERSHIP_SLOT.set(_app, policy)
+        if deps_cell is not None:
+            admission = Admission(
+                deps.graph, graph_executor=dcp_executor, generation=deps.generation
+            )
+            setattr(_app.state, NODE_ADMISSION_STATE, (deps, admission))
+            deps_cell.set(
+                GraphRuntime(
+                    deps,
+                    policy,
+                    admission,
+                    request_scope,
+                    live_reader.observation_facets_batch
+                    if live_reader is not None
+                    else read_observations,
+                )
+            )
         warming: asyncio.Task[None] | None = None
         stop_preparing = contextlib.ExitStack()
         try:
@@ -780,6 +803,10 @@ def graph_surface(
             stop_preparing.close()
             NODE_MEMBERSHIP_SLOT.clear(_app)
             GRAPH_DEPS_SLOT.clear(_app)
+            if deps_cell is not None:
+                deps_cell.clear()
+            if hasattr(_app.state, NODE_ADMISSION_STATE):
+                delattr(_app.state, NODE_ADMISSION_STATE)
             if warming is not None:
                 warming.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -798,7 +825,7 @@ def graph_surface(
         router=router,
         capability_version=GRAPH_CAPABILITY_VERSION,
         codes=GRAPH_CODE_CATALOGUE,
-        classify=classify_by_door(doors, _classify_deps_exception),
+        classify=classify_by_door(doors, classify_runtime_exception),
         exception_types=(
             GraphDepsNotSet,
             DcpExecutorSaturated,
