@@ -33,6 +33,8 @@ from tests.apis.search.test_v2_dataset_options import (
     rig,  # noqa: F401  (fixture)
 )
 from tests.apis.v2.answer.test_route import (
+    PRINCIPAL_HEADER,
+    PUBLISH,
     SPEC_ID,
     Definitions,
     Ledger,
@@ -83,6 +85,24 @@ def test_a_base_alone_is_its_described_part_on_both_transports(rig: Rig):
     assert "closest_match" not in {d["code"] for d in part.get("departures", [])}
     # The second request is served from the kept part: one describe, without coverage.
     assert rig.describes == [False]
+
+
+def test_a_base_with_skip_cache_describes_again_past_a_kept_part(rig: Rig):
+    """The first base keeps its described part; the same base with `skip_cache`, from the
+    publish principal, neither reads nor keeps it and describes again."""
+    app = _app(rig, Definitions(), Ledger())
+    body = _base(GERMANY_TO_GUATEMALA.spec_id)
+
+    async def run() -> list[Reply]:
+        return [
+            await call(app, body),
+            await call(app, body | {"skip_cache": True}, headers={PRINCIPAL_HEADER: PUBLISH}),
+        ]
+
+    kept, skipped = asyncio.run(run())
+    assert (kept.status, skipped.status) == (200, 200)
+    assert rig.describes == [False, False]
+    assert skipped.json()["parts"] == kept.json()["parts"]
 
 
 def test_a_base_alone_calls_no_model_reserves_no_spend_and_meters_read_heavy(rig: Rig):
