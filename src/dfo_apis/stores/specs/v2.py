@@ -191,7 +191,8 @@ class Taxonomy(BaseModel, frozen=True):
         return self
 
     def check_extension(self, frozen: Taxonomy) -> None:
-        """Confirm that additions preserve existing placements and invariants."""
+        """Confirm that additions preserve existing placements and invariants. A family may gain
+        members and datasets, never lose them."""
         by_id = {family.id: family for family in self.families}
         for old in frozen.families:
             current = by_id.get(old.id)
@@ -212,7 +213,18 @@ class Taxonomy(BaseModel, frozen=True):
                 or current.dataset_invariants != old.dataset_invariants
                 or current.invariants != old.invariants
                 or current.composite_sources != old.composite_sources
-                or current.datasets != old.datasets
+                or not old.datasets <= current.datasets
+                # A dataset joins only a family no stored id takes a fixed binding from, such
+                # as the family of undeclared rows a later release's base provenance joins.
+                or (
+                    current.datasets != old.datasets
+                    and (
+                        old.invariants
+                        or old.dataset_invariants
+                        or current.opt_in != old.opt_in
+                        or (current.datasets - old.datasets) & old.members.keys()
+                    )
+                )
                 or not old.properties <= current.properties
                 or not set(old.key_sets) <= set(current.key_sets)
                 or (
