@@ -26,17 +26,8 @@ class RequestedWindow:
     `include` is the identity window's opt-in: the kinds of incomplete rows the read serves,
     `"partial"` and `"projected"`. Empty serves neither.
 
-    `pinned_year` is, for a `latest` window, the year the read serves in place of the year
-    the coverage index elects (`served_rows.family_latest_year`): the year a recorded
-    version served, which a rebuild of it reads again. None elects as usual.
-
-    `pinned_period` is, beside `pinned_year`, the period of that year the recorded version
-    served (`2024-01`), which the read serves in place of the year's newest period while a
-    row has it (`latest_period`). None serves the year's newest period.
-
-    `pinned_unserved` marks a `StatVar` the recorded version served no row of. A rebuild
-    refuses when the read now has rows for it (`generation.require_pinned_period`), since
-    serving them would not reproduce the version.
+    `recorded` is, for a `latest` window, the read of a recorded version a rebuild repeats
+    (`RecordedRead`). None elects and reads as usual.
     """
 
     kind: Literal["all", "latest", "range"]
@@ -44,9 +35,52 @@ class RequestedWindow:
     end_year: int | None = None
     end_unstated: bool = False
     include: frozenset[str] = frozenset()
-    pinned_year: int | None = None
-    pinned_period: str | None = None
-    pinned_unserved: bool = False
+    recorded: RecordedRead | None = None
+
+
+@dataclass(frozen=True)
+class RecordedRead:
+    """What a rebuild of a recorded version reads for one `latest` `StatVar`, and what that
+    read must hold to reproduce the version.
+
+    `year` is the year the read serves in place of the year the coverage index elects
+    (`served_rows.family_latest_year`): the year the version served. None elects as usual.
+
+    `periods` are the exact `TIME_PERIOD` strings every reader sends upstream
+    (`recorded_periods`). A `StatVar` the version served carries the one period its rows had
+    (`2024-01`). A `StatVar` it served no row of carries the periods its siblings served,
+    so the rebuild asks for it at the same periods. Empty for a version recorded before
+    reads recorded their period (`LatestYear.served_period`): such a rebuild reads the
+    whole `year`, as the version's own read did.
+
+    `served` is the expectation the read is checked against
+    (`generation.require_pinned_period`): rows at `periods` alone when True, zero rows when
+    False. Anything else would make a different version.
+    """
+
+    year: int | None
+    periods: tuple[str, ...] = ()
+    served: bool = True
+
+
+def recorded_periods(window: RequestedWindow) -> list[str] | None:
+    """The exact periods a rebuild of a recorded version reads under `window`
+    (`RecordedRead.periods`), sorted. None for a window that is not `latest`, one that
+    repeats no recorded read, and one whose record holds no period, which read as usual."""
+    recorded = window.recorded if window.kind == "latest" else None
+    if recorded is None or not recorded.periods:
+        return None
+    return sorted(set(recorded.periods))
+
+
+def recorded_period(window: RequestedWindow) -> str | None:
+    """The one period a recorded version served a `StatVar` under `window`, which its rows
+    must be at (`columnar.elected_rows`). None for a window with no recorded read, a record
+    holding no period, and a `StatVar` the version served nothing of."""
+    recorded = window.recorded if window.kind == "latest" else None
+    if recorded is None or not recorded.served or len(recorded.periods) != 1:
+        return None
+    return recorded.periods[0]
 
 
 def current_year() -> int:
@@ -116,7 +150,7 @@ def latest_period(
     periods and periods without a leading year are skipped. None when none is left. With
     `year`, the newest of the periods whose leading year it is: the period a `StatVar` that
     elected `year` serves (`LatestYear`). With `year` and `pinned`, a period of `year` a
-    rebuild pins (`RequestedWindow.pinned_period`), `pinned` itself when it is among
+    rebuild pins (`recorded_period`), `pinned` itself when it is among
     `periods`, so a newer period of the same year does not displace it.
 
     A `StatVar` serves its one period on every read, place-keyed and role-bearing alike, and
