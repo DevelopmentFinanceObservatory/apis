@@ -53,6 +53,7 @@ from dfo_apis.search.reading.matches.stated_scope import (
     part_scope_intakes,
     without_scope_phrases,
 )
+from dfo_apis.search.reading.model_reads.extracted import uncued_veto_words
 from dfo_apis.search.reading.words.dates import DateRequest, dates_to_request
 from dfo_apis.search.reading.words.entity_text import (
     ENTITY_LIKE_PHRASING,
@@ -242,13 +243,28 @@ def _entity_roles_for_part(
     A client's role text states its direction. A part the parser service read from
     `parser_query` states it only where the query has a direction word beside the entity's
     words (`role_text.states_direction`); otherwise the direction is inferred, as the
-    raw-text door reads a role whose cue states none (`DoorRole.stated`).
+    raw-text door reads a role whose cue states none (`DoorRole.stated`). Its roles carry
+    the word before each occurrence of the entity's words in `parser_query`
+    (`extracted.uncued_veto_words`), which the direction veto reads
+    (`role_text.role_contradicted`), as the raw-text door's roles do.
 
     Preserve distinct mentions in order, including a repeated name on opposite
     axes. Missing or unrecognised role text leaves the entity undirected.
     """
     roles: dict[str, list[DoorRole]] = {}
-    for entity in part.entities or ():
+    entities = part.entities or []
+    preceding = (
+        uncued_veto_words(
+            [
+                entity.text if role_axis_for_text(entity.role_text) is not None else None
+                for entity in entities
+            ],
+            query=parser_query,
+        )
+        if parser_query is not None
+        else [None] * len(entities)
+    )
+    for entity, words in zip(entities, preceding, strict=True):
         axis = role_axis_for_text(entity.role_text)
         if axis is None:
             continue
@@ -259,6 +275,7 @@ def _entity_roles_for_part(
             stated=parser_query is None or states_direction(parser_query, span=entity.text),
             members=bool(entity.members),
             party=party_for_text(entity.role_text),
+            preceding=words,
         )
         if role not in occurrences:
             occurrences.append(role)

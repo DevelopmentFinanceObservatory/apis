@@ -848,16 +848,46 @@ def veto_words(entities: Sequence[ExtractedEntity], *, query: str) -> list[tuple
     span of "-", say) occurs nowhere, so its role has no veto.
     """
     words = _veto_words(query)
-    cued = [_cued_starts(entity, words) if entity.role else set() for entity in entities]
+    return _tied_veto_words(
+        [_veto_words(entity.span or entity.text) for entity in entities],
+        directed=[bool(entity.role) for entity in entities],
+        cued=[_cued_starts(entity, words) if entity.role else set() for entity in entities],
+        words=words,
+    )
+
+
+def uncued_veto_words(places: Sequence[str | None], *, query: str) -> list[tuple[str, ...]]:
+    """For each of `places`, the words of a place with a role, None for one with none, the
+    word straight before each of its occurrences in `query`, as `veto_words` reads a role
+    whose cue is written with no occurrence: a reader that posts no cue, as the parser
+    service does, ties each role to every occurrence of its place."""
+    return _tied_veto_words(
+        [_veto_words(place or "") for place in places],
+        directed=[place is not None for place in places],
+        cued=[set() for _ in places],
+        words=_veto_words(query),
+    )
+
+
+def _tied_veto_words(
+    places: Sequence[Sequence[str]],
+    *,
+    directed: Sequence[bool],
+    cued: Sequence[set[int]],
+    words: Sequence[str],
+) -> list[tuple[str, ...]]:
+    """For each place's words in `places`, the word of `words` straight before each
+    occurrence its role is tied to: the starts its cue is written with (`cued`), else every
+    occurrence no other role is tied to, else every occurrence. A place not `directed` has
+    no role and gets no words."""
     cued_by_any_role = set().union(*cued)
     preceding: list[tuple[str, ...]] = []
-    for i, entity in enumerate(entities):
-        if not entity.role:
+    for place, has_role, tied in zip(places, directed, cued, strict=True):
+        if not has_role:
             preceding.append(())
             continue
-        tied = cued[i]
         if not tied:
-            starts = set(span_starts(words, _veto_words(entity.span or entity.text)))
+            starts = set(span_starts(words, place))
             tied = (starts - cued_by_any_role) or starts
         preceding.append(tuple(words[start - 1] for start in sorted(tied) if start > 0))
     return preceding

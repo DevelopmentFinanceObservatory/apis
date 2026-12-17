@@ -14,6 +14,7 @@ import time
 import pytest
 
 from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart
+from dfo_apis.search.reading.words.role_text import parsed_role_query, role_contradicted
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group, NotFound, Resolved
 from search.engine.entry import parsed as parsed_entry
@@ -356,3 +357,24 @@ def test_the_query_marks_compared_parts_and_leaves_unclaimed_words(
     reading = read_parser_query(parts, query=query)
     assert [part.separate for part in reading.parts] == separate
     assert reading.unclaimed == unclaimed
+
+
+@pytest.mark.parametrize(
+    ("query", "contradicted"),
+    [("debt service from Kenya", True), ("debt service to Kenya", False)],
+    ids=["contradicting", "agreeing"],
+)
+def test_a_parser_role_the_query_words_against_is_vetoed(query, contradicted) -> None:
+    """A parser-read role carries the word before each occurrence of its place, so the
+    direction veto (`role_text.role_contradicted`) reads the query's own wording: "from
+    Kenya" contradicts Kenya posted as the destination."""
+    (posted,) = _request(
+        query,
+        {
+            "variable_text": "debt service",
+            "entities": [{"text": "Kenya", "role_text": "destination"}],
+        },
+    ).parts
+    read = interpret_parts([posted], pointer_prefixes=["/input/parts/0"], parser_query=query)
+    (role,) = read.entity_roles[0]["Kenya"]
+    assert role_contradicted(role, query=parsed_role_query(posted)) is contradicted
