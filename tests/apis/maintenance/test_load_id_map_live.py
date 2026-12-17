@@ -60,11 +60,13 @@ from tests.apis.v2.test_versions_live import (
     _CONTRACT,
     _JSON,
     _V2_DEFINITION,
-    _enable_v2_identity as _enable_fixture_identity,
     _imported,
     _rig,
     _sql,
     _store_definition,
+)
+from tests.apis.v2.test_versions_live import (
+    _enable_v2_identity as _enable_fixture_identity,
 )
 
 _SOURCE = "spec_" + "a" * 32
