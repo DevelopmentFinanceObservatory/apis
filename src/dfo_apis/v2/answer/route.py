@@ -125,6 +125,7 @@ from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.runtime.executor import holding_threads
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
+from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from search.engine.core import (
     RequestBudget,
@@ -646,11 +647,27 @@ class _Run:
             # The response sends no part after this, and a send in flight is charged.
             delivery.closed.set()
             sent = delivery.sent + delivery.sending
+            log_event(
+                logger,
+                logging.WARNING,
+                "route4_delivery_cut",
+                trace_id=get_trace_id(),
+                sent=delivery.sent,
+                sending=delivery.sending,
+            )
         try:
             await self._spend.settle_parts(sent)
         except Exception:
             logger.exception("route 4's part count was not settled")
         self.record.mark("settled")
+        if self._spend.skipped_settles:
+            log_event(
+                logger,
+                logging.WARNING,
+                "route4_settle_skipped",
+                trace_id=get_trace_id(),
+                skipped=self._spend.skipped_settles,
+            )
 
     async def next(self, timeout: float | None = None) -> _Item:
         """The next event or the failure, or `TimeoutError` after `timeout` seconds."""
@@ -722,27 +739,38 @@ class _AnswerStream(StreamingResponse):
 
 class _BufferedAnswer(Response):
     """The buffered answer's `200` body, which delivers its `parts` parts when the server's
-    send of the body returns on a connection still open (`Delivery`). A run that stopped
-    waiting for it before it started (`DELIVERY_WAIT_S`) answers `service_unavailable`
-    instead, so no part leaves uncharged."""
+    send of the body returns on a connection still open (`Delivery`). The body goes out with
+    `more_body` and the response completes with an empty last chunk after the check, since a
+    server reports every completed response as disconnected (uvicorn's `receive`). A run that
+    stopped waiting for it before it started (`DELIVERY_WAIT_S`) answers
+    `service_unavailable` instead, so no part leaves uncharged."""
 
     def __init__(self, body: bytes, *, parts: int, delivery: Delivery, headers: Mapping[str, str]):
         super().__init__(body, media_type="application/json", headers=headers)
         self._parts = parts
         self._delivery = delivery
+        self._route_headers = headers
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         delivery = self._delivery
         try:
             if delivery.closed.is_set():
                 late = ProblemError("service_unavailable", detail="The answer could not be sent.")
-                await _problem(late, dict(self.headers))(scope, receive, send)
+                await _problem(late, self._route_headers)(scope, receive, send)
                 return
             delivery.sending = self._parts
-            await super().__call__(scope, receive, send)
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": self.status_code,
+                    "headers": self.raw_headers,
+                }
+            )
+            await send({"type": "http.response.body", "body": self.body, "more_body": True})
             delivery.sending = 0
             if not await Request(scope, receive).is_disconnected():
                 delivery.sent = self._parts
+            await send({"type": "http.response.body", "body": b"", "more_body": False})
         finally:
             delivery.closed.set()
 
