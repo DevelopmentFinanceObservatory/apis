@@ -140,6 +140,7 @@ from search.engine.entry.parsed_fields import (
     with_excluded_sources,
     with_posted_quantities,
     without_excluded,
+    without_unmatched_sources,
 )
 from search.engine.entry.parser_parts import (
     parsed_sources_alone,
@@ -564,6 +565,13 @@ def interpret_parts(
             resolvable = resolvable.model_copy(update={"variable_text": measure})
         parts.append(with_excluded_sources(resolvable, exclusions.sources[i]))
         exclusion_warnings.append([] if exclusions.read else warnings)
+    # A reader's posted sources are soft, as the raw-text door's scan is: words naming no
+    # source drop with a warning, and a scope they leave empty refuses its part alone.
+    read_by_parser = parser_query is not None
+    unmatched_sources: list[tuple[str, ...]] = [() for _ in parts]
+    if read_by_parser:
+        for i, part in enumerate(parts):
+            parts[i], unmatched_sources[i] = without_unmatched_sources(part)
     index, measure_index = get_index(), get_measure_index()
     qualifier_readings = [
         read_qualifiers(p, query=query, index=index, measure_index=measure_index) for p in parts
@@ -572,13 +580,14 @@ def interpret_parts(
         unit_text(p.unit) if p.unit is not None else UnitReading(p.unit_text) for p in parts
     ]
     # A source the query's exclusions leave out is the door's reading, as on the raw-text
-    # door, so one that leaves the part no source refuses the part, not the request.
+    # door, and so is every source a reader posts, so one that leaves the part no source
+    # refuses the part, not the request.
     source_scopes = [
         compile_part_sources(
             p,
             catalogue=current_catalogue(),
             pointer_prefix=prefix,
-            refuse_empty=not left_out,
+            refuse_empty=not (left_out or read_by_parser),
         )
         if p.sources
         else None
@@ -663,7 +672,10 @@ def interpret_parts(
         member_entities=[e.member_entities for e in entities],
         unit_texts=[unit.text for unit in unit_readings],
         qualifiers=[reading.coded for reading in qualifier_readings],
-        dropped_phrases=[[*reading.dropped, *unread] for reading in qualifier_readings],
+        dropped_phrases=[
+            [*reading.dropped, *unmatched, *unread]
+            for reading, unmatched in zip(qualifier_readings, unmatched_sources, strict=True)
+        ],
         quantities=[p.quantity for p in parts],
         operations=[
             (*p.operations, *forecasts, *reading.operations, *shares)

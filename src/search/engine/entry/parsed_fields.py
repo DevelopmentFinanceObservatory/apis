@@ -58,7 +58,11 @@ from dfo_apis.search.reading.words.unit_lexicon import AMBIGUOUS_ISO_CODES, CURR
 from dfo_apis.search.reading.words.unit_text import split_unit_phrases
 from dfo_apis.search.reading.words.word_runs import folded_words, holds_run
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
-from dfo_apis.search.scope.sources import normalise_source_text, source_dictionary
+from dfo_apis.search.scope.sources import (
+    match_source_words,
+    normalise_source_text,
+    source_dictionary,
+)
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
@@ -409,6 +413,29 @@ def with_excluded_sources(part: ParsedPart, mentions: Sequence[SourceMention]) -
     if not added:
         return part
     return part.model_copy(update={"sources": [*part.sources, *added]})
+
+
+def without_unmatched_sources(part: ParsedPart) -> tuple[ParsedPart, tuple[str, ...]]:
+    """`part` without the included source mentions whose words name no admitted source
+    (`sources.match_source_words`), and those words. A reader's mention is soft, as the
+    raw-text door's scan is: words that name no source are no mention, and the part warns
+    for them as a dropped phrase in place of refusing `source_not_resolved`."""
+    dictionary = source_dictionary(current_catalogue())
+    kept: list[SourceMention] = []
+    unmatched: list[str] = []
+    for mention in part.sources:
+        if (
+            mention.polarity == "include"
+            and mention.ref is None
+            and mention.text
+            and not match_source_words(dictionary, mention.text)
+        ):
+            unmatched.append(mention.text)
+        else:
+            kept.append(mention)
+    if not unmatched:
+        return part, ()
+    return part.model_copy(update={"sources": kept}), tuple(unmatched)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
