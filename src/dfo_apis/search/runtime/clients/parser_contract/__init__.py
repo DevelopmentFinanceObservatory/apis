@@ -1,0 +1,584 @@
+"""The parser contract: what a raw query reads as, and how it reaches the parsed door.
+
+Two readers turn a raw_text query into a `Target`: the fine-tuned parser service and, when
+it cannot answer, Gemini with the prompt the parser's teacher labelled its training data
+with (`parser_fallback`). `to_parsed` maps either reading onto a parsed-door `ParsedInput`,
+so both take one path from there.
+
+The models are a copy of `parser.target` in search-ft, descriptions verbatim, since the
+descriptions are what a model reads. search-ft exports the contract with `python -m
+parser.contract export DIR`: `schema.json` (the JSON schema of `Target`) and `prompt.md`
+(the fallback's system prompt, `PROMPT`), both committed beside this module. A test fails
+when the models' schema differs from `schema.json`, so a change to the parser's target
+reaches this copy before it reaches production.
+"""
+
+import hashlib
+import json
+from importlib import resources
+from typing import Any, Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from dfo_apis.search.models.doors.request import ParsedInput
+
+SCHEMA_FILE = "schema.json"
+PROMPT_FILE = "prompt.md"
+
+TargetKind = Literal["resolution", "catalogue", "out_of_scope", "requires_analysis"]
+# The kinds whose answers carry parts: measures, or a catalogue's topics.
+PART_KINDS: tuple[TargetKind, ...] = ("resolution", "catalogue")
+Analysis = Literal["none", "helpful", "needed"]
+# The Studio routing value apis takes for each analysis value.
+STUDIO_ROUTES: dict[Analysis, str] = {
+    "none": "none",
+    "helpful": "offer",
+    "needed": "auto",
+}
+Side = Literal["origin", "destination"]
+DateKind = Literal["point", "range", "latest", "recent"]
+QuantityForm = Literal["per_person", "per_head_base", "per_area", "rate", "share"]
+YEAR_PATTERN = r"^(19|20)\d{2}$"
+# The quantity forms that take a base, and those that take a scale.
+BASE_FORMS: tuple[QuantityForm, ...] = ("rate", "share")
+SCALE_FORMS: tuple[QuantityForm, ...] = ("per_head_base",)
+# The characters of a publisher's indicator code, such as DT.TDS.DEGG.CD, and
+# its length bounds. The upper bound is the cap on `ParsedPart.source_code`.
+CODE_CHARS = "A-Za-z0-9._-"
+CODE_PATTERN = rf"^[A-Za-z0-9][{CODE_CHARS}]*$"
+CODE_MIN_LENGTH = 2
+CODE_MAX_LENGTH = 64
+
+
+class TargetEntity(BaseModel):
+    """A place, region, group or organisation the query names."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(
+        min_length=1,
+        description="The place as the query writes it, with spelling fixed and no "
+        "renaming: an acronym stays an acronym and a former name stays as written. "
+        "A demonym becomes its place ('Italian aid' gives 'Italy'), and a "
+        "non-English name its English name ('Timor Oriental' becomes 'East "
+        "Timor', 'Afrique de l'Est' becomes 'East Africa'). A region stays a region. "
+        "A place named only inside an event anchor ('since the Gulf war in "
+        "Kuwait') is not an entity. "
+        "A country group or aggregate is a place under its usual name ('world' is "
+        "'World', 'the G7 average' is 'G7'); a donor agency keeps its own name "
+        "('JICA'). An organisation's acronym or name in another language becomes "
+        "the English one ('FMI' is 'IMF', 'Banco Mundial' is 'World Bank'). A person and a class of people ('voters') are never entities.",
+    )
+    role: Side | None = Field(
+        default=None,
+        description="Set when the measure is a flow of money or a debt between two "
+        "sides. origin gives, lends or is repaid; destination receives, borrows or "
+        "owes. A word that sets the side wins ('to', 'from', 'by' for a giver); "
+        "otherwise the place takes its usual side: a donor country or multilateral "
+        "body gives, any other place receives; a donor named with its aid "
+        "('Dutch ODA', also as a share of GNI) is origin. A country's debt, debt "
+        "ratio or debt service makes it destination, also when 'paid by' it. A "
+        "multilateral body "
+        "a donor contributes to is destination; one that disburses or channels "
+        "money is origin. Null for trade and for measures that are not flows "
+        "('population of Chad', 'exports to Peru').",
+    )
+    members: bool = Field(
+        default=False,
+        description="True when the query names the group with a plural noun for its "
+        "members ('African countries', 'DAC members', 'EU member states'), with a "
+        "plural acronym ('MDBs'), or says each or every. False for a bare group "
+        "name ('Africa', 'the EU', 'DAC').",
+    )
+    excluded: bool = Field(
+        default=False,
+        description="True when the query leaves the place out, as Nigeria in 'aid to "
+        "Africa except Nigeria' or 'not counting Nigeria'.",
+    )
+
+
+class TargetDate(BaseModel):
+    """A time the query names."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: DateKind = Field(
+        description="point: one year. range: a span of years, which may be open at "
+        "one end, as in 'since 2015'. latest: the most recent value. recent: a span "
+        "counted back from the current year, as in 'the last decade' or 'sur "
+        "cinq ans'. A well-known event gives its year ('since the financial crisis' "
+        "starts in 2008, 'after the Arab Spring' in 2011), and a leader's term its "
+        "years. 'During' or 'in' an event gives its span: a range for one that ran "
+        "over several years ('during the Iraq war' is 2003 to 2011), a point for "
+        "a one-year event. A vague anchor ('since the reforms') gives no date."
+    )
+    start: str | None = Field(
+        default=None,
+        pattern=YEAR_PATTERN,
+        description="The first year of a range, or the year of a point, as four "
+        "digits. Null for an open start, latest and recent. Abbreviated years are "
+        "written out: '2003-07' and '2016/17' are ranges 2003 to 2007 and 2016 to "
+        "2017, 'FY19' is 2019, 'the eighties' is 1980 to 1989. A range written "
+        "backwards ('from 2019 to 2009') is put in order, start before end.",
+    )
+    end: str | None = Field(
+        default=None,
+        pattern=YEAR_PATTERN,
+        description="The last year of a range, or the year of a point, as four "
+        "digits. Null for an open end, latest and recent.",
+    )
+    years: int | None = Field(
+        default=None,
+        ge=1,
+        description="For recent, the number of years: 10 for 'the last decade'. Null otherwise.",
+    )
+
+    @model_validator(mode="after")
+    def _range_runs_forward(self) -> Self:
+        if self.start is not None and self.end is not None and self.end < self.start:
+            msg = f"the range ends in {self.end}, before its start in {self.start}"
+            raise ValueError(msg)
+        return self
+
+
+class TargetUnit(BaseModel):
+    """The currency and prices the query asks a measure in."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    currency: str | None = Field(
+        default=None,
+        pattern=r"^([A-Z]{3}|local)$",
+        description="The currency as an ISO 4217 code: 'EUR' for 'euros', 'USD' for "
+        "'US dollars'. A currency named without its country takes the code of the "
+        "country the query names ('birr' for Ethiopia is 'ETB'). 'PPP' for "
+        "purchasing power parity and international dollars. 'local' for each place's "
+        "own currency, as in 'local currency' or 'national currency'. When a "
+        "comparison names one currency word for two countries, each country is its "
+        "own part with its own code. Null when the query names none.",
+    )
+    prices: Literal["current", "constant"] | None = Field(
+        default=None,
+        description="current for nominal prices, constant for real prices ('in real "
+        "terms', 'inflation-adjusted'). Null when the query names neither.",
+    )
+    base_year: int | None = Field(
+        default=None,
+        ge=1900,
+        le=2100,
+        description="The base year of constant prices, as in '2015 US dollars' or "
+        "'constant 2020 prices'. Null when the query names none, as in 'real "
+        "dollars'; never the year of the data.",
+    )
+
+
+class TargetQuantity(BaseModel):
+    """The form a measure takes when it is not a plain amount or count."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    form: QuantityForm = Field(
+        description="per_person: per capita or per person. per_head_base: per a "
+        "number of people or events ('per 1,000 live births'). per_area: per square "
+        "km or density. rate: a ratio of one quantity to another, as in 'debt to "
+        "GDP' or 'relative to GNI'. share: a part of a whole, as in '% of GDP', "
+        "'proportion of ODA', 'as a fraction of GDP' or 'contribution to GDP', "
+        "also when only a filter names it ('countries where tax revenue is under "
+        "8% of GDP')."
+    )
+    base: str | None = Field(
+        default=None,
+        min_length=1,
+        description="For rate and share, the English name of the quantity divided "
+        "by, with its adjectives and without place or possessive: 'GDP' in 'debt to "
+        "GDP', 'overall budget' in 'share of ODA in France's overall budget'. Null "
+        "when the query names none.",
+    )
+    scale: int | None = Field(
+        default=None,
+        ge=2,
+        description="For per_head_base, the count it is per: 1000 for 'per 1,000'. "
+        "Null if unstated.",
+    )
+
+    @model_validator(mode="after")
+    def _fields_fit_form(self) -> Self:
+        if self.base is not None and self.form not in BASE_FORMS:
+            msg = f"a base belongs to {' or '.join(BASE_FORMS)}, not {self.form}"
+            raise ValueError(msg)
+        if self.scale is not None and self.form not in SCALE_FORMS:
+            msg = f"a scale belongs to {' or '.join(SCALE_FORMS)}, not {self.form}"
+            raise ValueError(msg)
+        return self
+
+
+class TargetSource(BaseModel):
+    """A source the query names as where the data comes from."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(
+        min_length=1,
+        description="One name per source the query names as where the data comes "
+        "from ('CRS data', 'according to the WHO'), including a raw dataset id "
+        "('WB.WDI' is 'WDI'): a dataset's standard "
+        "abbreviation without its publisher ('CRS' for 'OECD Creditor Reporting "
+        "System' or 'SNPC', 'IDS', 'WEO'), else its usual English name, also "
+        "when the query writes it in another language. An "
+        "organisation, donor agency or donor group giving the money is an origin "
+        "entity instead ('DAC donors', 'KfW'). A country group is a place, and a "
+        "scheme, facility or method a qualifier, never a source.",
+    )
+    exclude: bool = Field(
+        default=False,
+        description="True when the query asks to leave this source out, as in 'excluding the CRS'.",
+    )
+
+
+class TargetPart(BaseModel):
+    """One measure the query asks for."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    measure: str | None = Field(
+        default=None,
+        min_length=1,
+        description="The measure in the query's words, in plain English, starting "
+        "lower case unless with a name, keeping words such as 'per capita', '%' or "
+        "'real' ('GDP per capita') and what the money is for. Set quantity and unit "
+        "as well when the query signals them. Leave out places, dates, sources, "
+        "currency, the bodies giving, receiving or channelling the money, wrappers "
+        "such as 'data on' or a trailing 'statistics', direction words after a "
+        "flow ('aid given' is 'aid'), thresholds, and PPP, which is a currency. A "
+        "measure the query implies with a verb becomes a noun ('how much does Peru "
+        "spend on roads' is 'road spending'). Expand informal shorthand with one "
+        "clear meaning ('gov' is 'government', 'hh' is 'household', '&' is 'and') "
+        "and keep standard acronyms (GDP, GNI, ODA, FDI, IMF), in English ('AOD' "
+        "is 'ODA'). Keep the query's own noun and hyphenation ('defence spend' "
+        "stays 'defence spend'). A '/' before a divisor is a rate; between "
+        "alternatives it is 'or'; between two separate indicators it makes two "
+        "parts.",
+    )
+    code: str | None = Field(
+        default=None,
+        min_length=CODE_MIN_LENGTH,
+        max_length=CODE_MAX_LENGTH,
+        pattern=CODE_PATTERN,
+        description="A publisher's indicator code the query writes, such as "
+        "DT.TDS.DEGG.CD, copied exactly as written. Null when the query writes "
+        "none. Never infer a code, explain one or turn one into a measure. A part "
+        "with a code needs a measure only when the query also names it in words "
+        "('debt service DT.TDS.DEGG.CD'); the measure then holds those words "
+        "without the code.",
+    )
+    unit: TargetUnit | None = Field(
+        default=None,
+        description="The currency and prices the query asks this measure in. Null "
+        "when the query names neither.",
+    )
+    quantity: TargetQuantity | None = Field(
+        default=None,
+        description="The form the measure asks for, when its words name one. Null "
+        "for a plain amount or count ('debt', 'aid', 'how many'), and for 'X rate' "
+        "('poverty rate') unless the query names what it is per or relative to.",
+    )
+    sources: list[TargetSource] = Field(
+        default_factory=list,
+        description="The sources the query names for this measure's data. Empty "
+        "when it names none.",
+    )
+    qualifiers: list[str] = Field(
+        default_factory=list,
+        description="Phrases that act on this measure without changing which "
+        "measure it is: rankings ('top 5 donors', 'le plus'), 'total', changes "
+        "('drop', 'did it fall'), forecasts, thresholds ('above 2% of GNI'), "
+        "inclusion or exclusion filters with any negation ('excluding loans', 'not "
+        "including grants'), and the schemes, facilities and methods a figure is "
+        "read under ('Atlas method'). Copy each verbatim in the query's language, "
+        "lower case at the start, with a list under one leading word as one phrase. "
+        "Leave out places, dates, units, sources, breakdowns, frequency ('annual'), requests to compare places or follow a "
+        "series over time, 'average', question marks, and chat ('thanks', 'quick "
+        "question').",
+    )
+    breakdowns: list[str] = Field(
+        default_factory=list,
+        description="The dimensions the query splits this measure by, lower case, "
+        "in the query's order and without 'by': 'by age group' gives 'age group', "
+        "'by sex and wealth quintile' gives 'sex' and 'wealth quintile'. Empty "
+        "when it names none.",
+    )
+    entities: list[TargetEntity] = Field(
+        default_factory=list,
+        description="This measure's own places, only when the query pairs places "
+        "with measures differently ('aid to Kenya and GDP of Uganda'). They replace "
+        "the top-level entities for this part, so when every part has its own, a "
+        "place shared by all of them goes on each part ('Japan to Laos in 2010 and "
+        "to Nepal in 2015' gives Japan origin on both parts) and none sits at the "
+        "top. Never repeat a top-level entity.",
+    )
+    dates: list[TargetDate] = Field(
+        default_factory=list,
+        description="This measure's own dates, only when the query pairs dates with "
+        "measures differently: each place with its own year is its own part with "
+        "the same measure ('Germany in 2015 and Japan in 2020'). Never repeat a "
+        "top-level date.",
+    )
+
+    @field_validator("qualifiers", "breakdowns")
+    @classmethod
+    def _phrases_hold_text(cls, phrases: list[str]) -> list[str]:
+        if any(not phrase for phrase in phrases):
+            msg = "a qualifier or breakdown is empty"
+            raise ValueError(msg)
+        return phrases
+
+    @model_validator(mode="after")
+    def _names_measure_or_code(self) -> Self:
+        if self.measure is None and self.code is None:
+            msg = "a part names a measure, a code or both"
+            raise ValueError(msg)
+        return self
+
+
+class Target(BaseModel):
+    """What a statistical search query asks for."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: TargetKind = Field(
+        description="resolution: asks for data on at least one measure or topic. "
+        "catalogue: asks what data exists ('What data do you have on Chad?'), "
+        "also on a topic ('what data do you have on health in Kenya', with a part "
+        "for health). requires_analysis: asks for advice or an argument "
+        "and names no data. out_of_scope: asks for no statistic about a place, "
+        "population, economy or flow of money, or a statistic outside development, "
+        "economics, finance and social data (football scores, pet counts); asks "
+        "for a poem, story or other "
+        "creative text, or only for help; or rests on a prejudiced premise about a "
+        "group of people, even when a measure could be read into it. A data "
+        "question phrased as a question ('who lends the most to Asia') is "
+        "resolution."
+    )
+    parts: list[TargetPart] = Field(
+        default_factory=list,
+        description="One part per measure or topic the query asks for, also when "
+        "it compares two measures ('arms sales versus aid'), and per pairing of a "
+        "measure with its own places or dates. A catalogue answer has one part per "
+        "topic it names, or none. Empty for out_of_scope and requires_analysis.",
+    )
+    entities: list[TargetEntity] = Field(
+        default_factory=list,
+        description="Each place, region or group the query names, including "
+        "income groups, regions and aggregates ('Nordic countries', 'world'), "
+        "and each organisation giving the money. Each side of a comparison is its "
+        "own entity: 'rich or poor countries' is two, never merged. 'Global', "
+        "'worldwide' and 'world' as scope words ('global GDP') name World. List "
+        "them in the order the query names them, a bloc's excluded members after "
+        "the bloc. An ISO3 code in any case names its country ('ken' is Kenya). "
+        "Only places the query names. They apply to every part without its own.",
+    )
+    dates: list[TargetDate] = Field(
+        default_factory=list,
+        description="Each time the query names, past or future. Empty when it names "
+        "none. Do not infer one. They apply to every part without its own.",
+    )
+    analysis: Analysis = Field(
+        default="none",
+        description="none: the data answers the query. helpful: the query asks for "
+        "data and compares ('versus', 'than', 'compared to'), ranks ('top donors to "
+        "Liberia', 'which country ... most'), asks for a change between periods "
+        "or a cut, asks whether a value changed ('did it shrink'), asks which "
+        "countries pass a threshold, or asks for a trend ('trends', 'over time', "
+        "'how has X changed'); a bare date range ('since 2015') is none. needed: "
+        "the query asks why, what effect, what to do, or whether something is sustainable "
+        "or has worked ('has budget support to Rwanda improved service delivery', "
+        "'is Egypt's debt sustainable'); asks what will happen ('will the "
+        "coalition hold', 'growth outlook for China', 'predict', 'likely to'); or "
+        "asks for an argument or an opinion ('write an essay', 'make the case', "
+        "'do you think', 'advise'). A published forecast is data: 'GDP forecast "
+        "2027' and 'IMF projections' are none, with the forecast word as a "
+        "qualifier. Always none for out_of_scope and needed for requires_analysis.",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _analysis_defaults_to_kind(cls, data: Any) -> Any:
+        """Read a requires_analysis answer that leaves analysis out as needed."""
+        if (
+            isinstance(data, dict)
+            and data.get("kind") == "requires_analysis"
+            and "analysis" not in data
+        ):
+            return {**data, "analysis": "needed"}
+        return data
+
+    @model_validator(mode="after")
+    def _analysis_fits_kind(self) -> Self:
+        if self.kind == "requires_analysis" and self.analysis != "needed":
+            msg = f"a requires_analysis answer needs analysis, not {self.analysis}"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _parts_match_kind(self) -> Self:
+        if self.kind == "resolution" and not self.parts:
+            msg = "a resolution names at least one part"
+            raise ValueError(msg)
+        if self.kind not in PART_KINDS and self.parts:
+            msg = f"a {self.kind} answer has no parts"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _scopes_are_unambiguous(self) -> Self:
+        """Refuse a part entry that repeats a top-level one, and unused top entries.
+
+        A part's own entities or dates replace the top-level ones for that part,
+        so a top-level list that every part replaces applies to nothing.
+        """
+        places = {entity.text for entity in self.entities}
+        for part in self.parts:
+            if repeated := sorted(places & {entity.text for entity in part.entities}):
+                msg = f"part {part.measure!r} repeats top-level entities {repeated}"
+                raise ValueError(msg)
+            if any(date in self.dates for date in part.dates):
+                msg = f"part {part.measure!r} repeats a top-level date"
+                raise ValueError(msg)
+        if self.parts and self.entities and all(p.entities for p in self.parts):
+            msg = "every part has its own entities, so the top-level ones apply to none"
+            raise ValueError(msg)
+        if self.parts and self.dates and all(p.dates for p in self.parts):
+            msg = "every part has its own dates, so the top-level ones apply to none"
+            raise ValueError(msg)
+        return self
+
+
+def part_scopes(target: Target) -> list[tuple[list[TargetEntity], list[TargetDate]]]:
+    """Return the entities and dates that apply to each part, in part order.
+
+    A part's own list replaces the top-level one. An empty own list takes it.
+    """
+    return [(part.entities or target.entities, part.dates or target.dates) for part in target.parts]
+
+
+def door_unit(unit: TargetUnit | None) -> dict[str, Any] | None:
+    """Return `unit` as a parsed-door part's `unit`, or None when it states nothing.
+
+    A base year belongs to constant prices only, so current prices drop it.
+    """
+    if unit is None:
+        return None
+    if unit.prices == "current":
+        unit = unit.model_copy(update={"base_year": None})
+    return unit.model_dump(exclude_none=True) or None
+
+
+def door_date(date: TargetDate) -> dict[str, Any] | None:
+    """Return `date` as an entry of a parsed-door part's `dates`, or None.
+
+    Years become integers. A point takes its year from `start`, else `end`. A
+    point or range with no year and a recent span with no count have no entry.
+    """
+    match date.kind:
+        case "latest":
+            return {"kind": "latest"}
+        case "recent":
+            return None if date.years is None else {"kind": "recent", "years": date.years}
+        case "point":
+            year = date.start or date.end
+            return None if year is None else {"kind": "point", "start": int(year)}
+        case "range":
+            bounds = {k: int(v) for k, v in {"start": date.start, "end": date.end}.items() if v}
+            return {"kind": "range", **bounds} if bounds else None
+
+
+def _door_entity(entity: TargetEntity) -> dict[str, Any]:
+    posted: dict[str, Any] = {"text": entity.text}
+    if entity.role is not None:
+        posted["role_text"] = entity.role
+    if entity.members:
+        posted["members"] = True
+    if entity.excluded:
+        posted["excluded"] = True
+    return posted
+
+
+def to_parsed(target: Target, *, query: str) -> ParsedInput:
+    """Return `target` as a parsed-door request.
+
+    A resolution posts one part per part of the target, each with the entities and dates that
+    apply to it (`part_scopes`, dates through `door_date`). Any other kind posts its
+    `target_kind` and its entities at the top, for the answer's place, and a catalogue its
+    topics as parts as well. `query` goes to `raw_query` and to `user_message`, which supplies
+    scope words such as net and bilateral. Fields at their defaults are left out, so the
+    request carries only what the target states. `analysis` goes at the top as its Studio
+    routing value (`STUDIO_ROUTES`), left out at none. A part's code goes to `source_code`,
+    and to `variable_text` as well when the part has no measure.
+
+    Raises:
+        pydantic.ValidationError: The door refuses the request, as for more parts or longer
+            texts than its caps admit.
+    """
+    body: dict[str, Any] = {"kind": "parsed", "raw_query": query, "user_message": query}
+    if target.analysis != "none":
+        body["analysis"] = STUDIO_ROUTES[target.analysis]
+    if target.kind != "resolution":
+        body["target_kind"] = target.kind
+        if target.entities:
+            body["entities"] = [_door_entity(e) for e in target.entities]
+    if target.parts:
+        body["parts"] = [
+            _door_part(part, entities=entities, dates=dates)
+            for part, (entities, dates) in zip(target.parts, part_scopes(target), strict=True)
+        ]
+    return ParsedInput.model_validate(body)
+
+
+def _door_part(
+    part: TargetPart, *, entities: list[TargetEntity], dates: list[TargetDate]
+) -> dict[str, Any]:
+    posted: dict[str, Any] = {"variable_text": part.measure or part.code}
+    if part.code is not None:
+        posted["source_code"] = part.code
+    if entities:
+        posted["entities"] = [_door_entity(e) for e in entities]
+    if entries := [entry for entry in map(door_date, dates) if entry]:
+        posted["dates"] = entries
+    if unit := door_unit(part.unit):
+        posted["unit"] = unit
+    if part.quantity is not None:
+        posted["quantity"] = part.quantity.model_dump(exclude_none=True)
+    if part.sources:
+        posted["sources"] = [
+            {"text": s.name, "polarity": "exclude" if s.exclude else "include"}
+            for s in part.sources
+        ]
+    if part.qualifiers:
+        posted["qualifiers"] = part.qualifiers
+    if part.breakdowns:
+        posted["breakdowns"] = part.breakdowns
+    return posted
+
+
+def _read(name: str) -> str:
+    return resources.files(__package__).joinpath(name).read_text(encoding="utf-8")
+
+
+PROMPT = _read(PROMPT_FILE)
+"""The fallback's system prompt, as search-ft exports it."""
+
+# The fallback's user message: the current year, then the query as a JSON string.
+MESSAGE_TEMPLATE = "The current year is {year}.\n\n{query}"
+
+PROMPT_DIGEST = hashlib.sha256((PROMPT + MESSAGE_TEMPLATE).encode()).hexdigest()[:12]
+"""A short hash of `PROMPT` and `MESSAGE_TEMPLATE`, which names the fallback's reading."""
+
+
+def exported_schema() -> dict[str, Any]:
+    """The committed `schema.json`: the JSON schema of search-ft's `Target`."""
+    return json.loads(_read(SCHEMA_FILE))
+
+
+def fallback_message(query: str, *, year: int) -> str:
+    """The fallback's user message for `query`, asked in `year`."""
+    return MESSAGE_TEMPLATE.format(year=year, query=json.dumps(query, ensure_ascii=False))

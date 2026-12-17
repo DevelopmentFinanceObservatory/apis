@@ -880,14 +880,15 @@ layers =
     concurrency | deadline | heap_weight | leg_phase
 
 [importlinter:contract:search-runtime-clients-layers]
-name = Search runtime.clients: llm on top, jev_split, loop_local at the bottom
+name = Search runtime.clients: parser_fallback on top, jev_split, loop_local, parser_contract at the bottom
 type = layers
 containers = dfo_apis.search.runtime.clients
 exhaustive = True
 layers =
+    parser_fallback
     llm
     jev_client | llm_clients | parser_service
-    jev_split | loop_local
+    jev_split | loop_local | parser_contract
 
 [importlinter:contract:search-scope-layers]
 name = Search scope: build on top, edits, sources, state, vocabulary at the bottom

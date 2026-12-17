@@ -252,6 +252,10 @@ class SearchSettings(BaseSettings):
     # query the service fails still has time to fall back to the Gemini extraction.
     parser_service_timeout_s: float = 8.0
 
+    # The Gemini model that reads a query when the parser service cannot
+    # (`clients.parser_fallback`), with the parser's prompt and target schema.
+    parser_fallback_model: str = "gemini-3.5-flash-lite"
+
     # -- Graph ------------------------------------------------------------
     # Bare host of the Data Commons service, from SEARCH_GRAPH_BASE. Required, so
     # a process with no graph target fails at import rather than reading another

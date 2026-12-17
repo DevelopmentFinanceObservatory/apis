@@ -102,6 +102,18 @@ def reseeded(llm: SupportsLLM) -> SupportsLLM:
     return clone
 
 
+def with_model(llm: SupportsLLM, model: str) -> SupportsLLM:
+    """`llm` answering with `model`: a shallow copy sharing its client, memo, seed and
+    thinking level, or `llm` itself when it already uses `model`. The model enters the memo
+    key (`memo_key`), so the memo keeps the two models' answers apart. Any other
+    `SupportsLLM` comes back as it is."""
+    if not isinstance(llm, LLM) or llm._model == model:
+        return llm
+    clone = copy.copy(llm)
+    clone._model = model
+    return clone
+
+
 class SecondSamples:
     """The second samples one request's reads start (`two_samples`), owned until the
     request ends. `bind` gives a copy of an `LLM` whose reads hand their second sample to
