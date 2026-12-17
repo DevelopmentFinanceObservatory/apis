@@ -15,10 +15,10 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
     ResubmitPlaceholderEntry,
 )
+from dfo_apis.search.models.doors.response import DeclinedAnswer
 from dfo_apis.search.reading.model_reads.extract import (
     _EXTRACTION_SYSTEM_PROMPT,
     Extraction,
-    ExtractionResult,
 )
 from dfo_apis.search.reading.words.role_text import ROLE_TEXT_TO_AXIS, DoorRole
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
@@ -231,21 +231,12 @@ class TestRestatementIsNullPerCase:
         part = offline_resolve(make_request("   ")).parts[0]
         assert part.restatement is None
 
-    def test_no_phrase_inputs_on_no_variables_extracted(self, monkeypatch):
-        """An empty extraction has no variable phrase to echo."""
-
-        async def _empty_extraction(query: str, *, llm):
-            return (
-                ExtractionResult(
-                    extraction=Extraction(kind="resolution", variables=[], entities=[], dates=[]),
-                    qualifiers={},
-                ),
-                None,
-            )
-
-        monkeypatch.setattr("search.engine.entry.raw_text.extract", _empty_extraction)
-        part = offline_resolve(make_request("asdf qwerty")).parts[0]
-        assert part.restatement is None
+    def test_no_restatement_on_a_query_asking_no_statistic(self):
+        """The recorded reading of "asdf qwerty" asks no statistic, so the answer declines
+        it and has no part to restate."""
+        response = offline_resolve(make_request("asdf qwerty"))
+        assert isinstance(response, DeclinedAnswer)
+        assert response.reason == "out_of_scope"
 
     def test_no_phrase_inputs_on_the_quick_no_data_shortcut(self):
         """The unreachable quick no-data fallback has no phrase inputs to echo."""
