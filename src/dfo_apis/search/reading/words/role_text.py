@@ -174,17 +174,35 @@ def _occurrence_neighbours(query: str, span: str) -> list[tuple[str | None, str 
     return neighbours
 
 
+# Prepositions that place a party in a flow without naming its side ("for Kenya", "in
+# Kenya", "received by Malawi"). Beside the role words they state the place's direction,
+# as any cue the raw-text extraction grounds beyond the place's words does
+# (`raw_text._states_direction`). "of" reads the direction off the measure there and is
+# not one.
+_PLACING_PREPOSITIONS: frozenset[str] = frozenset(
+    {
+        "for", "in", "by", "at", "on", "into", "within", "across", "between", "among",
+        "towards", "toward", "via", "through", "with", "against",
+    }
+)  # fmt: skip
+
+
 def states_direction(query: str, *, span: str) -> bool:
     """Whether `query` states the direction of the place it writes as `span`: a role word
-    (`role_axis_for_text`: "from", "to") stands straight before an occurrence of its
-    words, past an article, or a role noun straight after one ("DAC donors", "G20
-    creditors"). A place the query writes with neither ("Ghana debt service", "IDA
-    concessional flows", "Norway's aid"), or does not write at all ("Norwegian aid" read as
-    Norway), takes its direction from the measure. As on the raw-text door, whose cue states
-    a direction whichever side it names (`raw_text._states_direction`), the word need not
-    name the place's own side: "from Kenya" states the debtor of a repayment."""
+    (`role_axis_for_text`: "from", "to") or a preposition placing a party
+    (`_PLACING_PREPOSITIONS`: "for", "in", "by") stands straight before an occurrence of
+    its words, past an article, or a role noun straight after one ("DAC donors", "G20
+    creditors"). A place the query writes with none of these ("Ghana debt service", "IDA
+    concessional flows", "Norway's aid", "debtors of China"), or does not write at all
+    ("Norwegian aid" read as Norway), takes its direction from the measure. As on the
+    raw-text door, whose cue states a direction whichever side it names
+    (`raw_text._states_direction`), the word need not name the place's own side: "from
+    Kenya" states the debtor of a repayment."""
     return any(
-        (before is not None and role_axis_for_text(before) is not None)
+        (
+            before is not None
+            and (before in _PLACING_PREPOSITIONS or role_axis_for_text(before) is not None)
+        )
         or (after is not None and _noun_axis(after) is not None)
         for before, after in _occurrence_neighbours(query, span)
     )

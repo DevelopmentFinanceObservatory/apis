@@ -195,8 +195,32 @@ def test_a_group_a_member_noun_names_lists_its_members(query, text, group) -> No
             },
             {"Kenya": True, "IMF": True},
         ),
+        (
+            "net flows on external debt for Kenya",
+            {
+                "variable_text": "net flows on external debt",
+                "entities": [{"text": "Kenya", "role_text": "destination"}],
+            },
+            {"Kenya": True},
+        ),
+        (
+            "ODA received by the Malawi government",
+            {
+                "variable_text": "ODA",
+                "entities": [{"text": "Malawi", "role_text": "destination"}],
+            },
+            {"Malawi": True},
+        ),
+        (
+            "external debt of Kenya",
+            {
+                "variable_text": "external debt",
+                "entities": [{"text": "Kenya", "role_text": "destination"}],
+            },
+            {"Kenya": False},
+        ),
     ],
-    ids=["dq-crs-008", "dq-ids-009", "dq-mls-006", "dq-ids-066"],
+    ids=["dq-crs-008", "dq-ids-009", "dq-mls-006", "dq-ids-066", "dq-ids-062", "by", "of"],
 )
 def test_a_parser_role_is_stated_only_where_the_query_words_it(query, part, stated) -> None:
     """A client's role text always states its direction; a role the parser read is stated
