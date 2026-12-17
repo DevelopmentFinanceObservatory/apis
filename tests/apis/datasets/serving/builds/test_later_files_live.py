@@ -403,7 +403,7 @@ def test_a_late_xlsx_cannot_outlive_the_pinned_delete(
     def competing_delete(*args, **kwargs):
         with ThreadPoolExecutor(max_workers=1) as pool:
             result = pool.submit(expiry.delete_marked, store, copies.target).result()
-        passes.append(result.versions)
+        passes.append((result.versions, result.deferred))
         return original(*args, **kwargs)
 
     monkeypatch.setattr(target, name, competing_delete)
@@ -411,12 +411,13 @@ def test_a_late_xlsx_cannot_outlive_the_pinned_delete(
 
     assert final.status == "succeeded"
     if delete_first:
-        assert passes == [[version_id]]
+        assert passes == [([version_id], [])]
     else:
-        assert passes == [[]]
+        assert passes == [([], [version_id])]
         recorded = _version(store, version_id).files["xlsx"]
         assert copies.target.sha256(recorded.object_name) == recorded.sha256
-        assert expiry.delete_marked(store, copies.target).versions == [version_id]
+        retry = expiry.delete_marked(store, copies.target)
+        assert (retry.versions, retry.deferred) == ([version_id], [])
     assert copies.target.names() == []
     version = _version(store, version_id)
     assert (version.kept_at, version.delete_marked_at) == (None, None)
