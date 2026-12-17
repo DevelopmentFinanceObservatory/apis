@@ -495,11 +495,13 @@ def door_date(date: TargetDate) -> dict[str, Any] | None:
 def door_dates(dates: list[TargetDate]) -> list[dict[str, Any]]:
     """Return `dates` as a parsed-door part's `dates` (`door_date`), within the door's cap.
 
-    Past `PARSED_MAX_PART_DATES` entries, the points and ranges fold into one range from
-    their earliest start to their latest end, the window the door reads from them
-    (`dates.dates_to_request`), and a latest entry leaves, since the door reads latest only
-    when no date has a year. Recent spans stay. With no point or range, repeated entries
-    leave.
+    Past `PARSED_MAX_PART_DATES` entries, the earliest points and ranges fold into one
+    range from their earliest start to their latest end, and the latest ones stay as posted,
+    as many as the cap leaves room for: the window the door reads from them
+    (`dates.dates_to_request`) is the same, and a wholly future year stays its own entry, so
+    the forecast it asks for (`parsed_fields.forecast_reading`) survives the fold. A latest
+    entry leaves, since the door reads latest only when no date has a year. Recent spans
+    stay. With no point or range, repeated entries leave.
     """
     entries = [entry for entry in map(door_date, dates) if entry]
     if len(entries) <= PARSED_MAX_PART_DATES:
@@ -507,11 +509,31 @@ def door_dates(dates: list[TargetDate]) -> list[dict[str, Any]]:
     bounded = [entry for entry in entries if entry["kind"] in ("point", "range")]
     if not bounded:
         return list({json.dumps(entry, sort_keys=True): entry for entry in entries}.values())
+    recent = [entry for entry in entries if entry["kind"] == "recent"]
+    bounded.sort(key=_last_year)
+    room = max(PARSED_MAX_PART_DATES - len(recent) - 1, 0)
+    early, late = bounded[: len(bounded) - room], bounded[len(bounded) - room :]
+    return [*_folded(early), *late, *recent]
+
+
+def _last_year(entry: dict[str, Any]) -> float:
+    """The last year a point or range entry reads: a point's year, a range's end, and an
+    open-ended range after every bounded one."""
+    if entry["kind"] == "point":
+        return entry["start"]
+    return entry.get("end", float("inf"))
+
+
+def _folded(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`entries`, points and ranges, as the one range from their earliest start to their
+    latest end; a single entry stays as posted."""
+    if len(entries) <= 1:
+        return entries
     # A point posts its year as `start` alone, and it bounds the window at both ends.
-    starts = [entry["start"] for entry in bounded if "start" in entry]
+    starts = [entry["start"] for entry in entries if "start" in entry]
     ends = [
         entry["start"] if entry["kind"] == "point" else entry["end"]
-        for entry in bounded
+        for entry in entries
         if entry["kind"] == "point" or "end" in entry
     ]
     folded: dict[str, Any] = {"kind": "range"}
@@ -519,7 +541,7 @@ def door_dates(dates: list[TargetDate]) -> list[dict[str, Any]]:
         folded["start"] = min(starts)
     if ends:
         folded["end"] = max(ends)
-    return [folded, *(entry for entry in entries if entry["kind"] == "recent")]
+    return [folded]
 
 
 def _door_entity(entity: TargetEntity) -> dict[str, Any]:
