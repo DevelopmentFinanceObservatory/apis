@@ -1968,12 +1968,14 @@
 
 - id: op-sectors-most-aid-kenya-2022
   query: Which sectors got the most aid in Kenya in 2022?
+  studio_routing: true
   why: Which sectors got the most aid in Kenya in 2022 ranks sectors, so the part carries a rank over category.
   tags: {theme: aid, entity: country, direction: destination_only, time: year, operation: rank, breakdown: sector, door: raw_text}
   expect:
     operations:
     - verb: rank
       over: category
+      dimension: crsPurpose
     definite: {}
 
 - id: ra-ida-replenishment

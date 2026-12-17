@@ -50,6 +50,7 @@
 
 - id: dq-mls-010
   query: Which sectors get the most imputed multilateral ODA from the UK?
+  studio_routing: true
   why: Resolves to mls.imputed for country/GBR as origin.
   reuse: panel/mls-015
   tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: none, operation: rank, breakdown: sector, door: raw_text, phrasing: casual}
@@ -57,7 +58,7 @@
     definite:
       measure: {family: mls.imputed, open: [crsPurpose]}
       entities: [{dcid: country/GBR, role: origin}]
-      operations: [{verb: rank, over: category}]
+      operations: [{verb: rank, over: category, dimension: crsPurpose}]
 
 - id: dq-mls-011
   query: Imputed multilateral ODA from Norway to Kenya 2015 to 2020

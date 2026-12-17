@@ -344,9 +344,11 @@ def test_each_shard_runs_its_own_slice_and_uploads_its_code_under_its_index():
     assert upload["if"] == "always()"
     # A re-run of a failed shard uploads the same name again in the same run.
     assert upload["with"]["overwrite"] is True
-    # No deployed build, base migrations that did not apply, a base app that did not
-    # serve, and the driver's own code (0 or 1, and 3).
-    assert eval_step["run"].count('> "$out/code"') == 6
+    # A reader bank that does not cover the base app, a base tree that cannot replay its
+    # fallback, no deployed build, base migrations that did not apply, a base parser
+    # replay or app that did not serve, a reading the base app asked for that the bank
+    # lacks, and the driver's own code (0 or 1, and 3).
+    assert eval_step["run"].count('> "$out/code"') == 9
     assert "GITHUB_OUTPUT" not in eval_step["run"]
 
 
@@ -427,6 +429,9 @@ def test_each_shard_that_could_not_judge_names_its_reason():
     reasons = re.findall(r'echo (\w+) > "\$out/reason"', run)
 
     assert reasons == [
+        "head_crash",  # the reader bank does not cover the head app's readings
+        "infra",  # the reader bank does not cover the base app's readings
+        "infra",  # the base tree cannot replay its fallback
         "infra",  # staging found no deployed build
         "head_crash",  # head could not rebuild the DFO layer
         "crash",  # staging failed otherwise
@@ -437,7 +442,8 @@ def test_each_shard_that_could_not_judge_names_its_reason():
         "head_crash",  # head app did not serve
         "infra",  # base app did not serve
         "head_crash",  # head app died during the run
-        "head_crash",  # the reader bank lacks a reply the head asked for
+        "head_crash",  # the reader bank lacks a reading the head asked for
+        "infra",  # the reader bank lacks a reading the base asked for
         "infra",  # driver exited 3
         "crash",  # driver crashed
     ]

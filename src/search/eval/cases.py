@@ -476,9 +476,21 @@ class Window(_CaseModel):
 
 
 class ExpectedOperation(_CaseModel):
+    """One operation the part asks for: its ``verb``, and the ``over`` axis and
+    ``target_year`` when the case sets them. ``dimension`` names the slot property a rank
+    over category runs over (``crsPurpose`` for "which sectors"); every answer must leave
+    it open."""
+
     verb: OperationVerb
     over: OperationAxis | None = None
     target_year: int | None = None
+    dimension: _NonEmpty | None = None
+
+    @model_validator(mode="after")
+    def _dimension_on_a_category_rank(self) -> Self:
+        if self.dimension is not None and (self.verb, self.over) != ("rank", "category"):
+            raise ValueError("dimension needs verb rank over category")
+        return self
 
 
 class ExpectedAssumption(_CaseModel):

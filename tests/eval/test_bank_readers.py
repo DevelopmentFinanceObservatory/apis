@@ -20,10 +20,12 @@ from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.clients.llm import LLM
 from dfo_apis.search.runtime.clients.parser_contract import PROMPT_DIGEST, Target
 from dfo_apis.search.runtime.clients.parser_fallback import read_with_gemini
+from dfo_apis.search.runtime.errors import LLMInfraError
+from search.engine.entry import parser_read
 from search.eval.bank import Bank, BankError
 from search.eval.bank_cli import offline
 from search.eval.bank_model import BankModel, fetch_parser_reply, parser_reads
-from search.eval.reader_bank import load, record, replay_server
+from search.eval.reader_bank import fallback_reads, load, main, record, replay_server
 
 MODEL = "parser-test"
 QUERY = "aid to Chad in 2020"
@@ -224,5 +226,106 @@ def test_the_gate_replay_records_a_miss(replay: tuple[Path, Path, int]) -> None:
     _, misses, port = replay
     assert _post(port, "broken").status_code == 503
     assert [json.loads(line) for line in misses.read_text().splitlines()] == [
-        {"query": "broken", "year": 2026, "model": MODEL}
+        {"stage": "parser", "query": "broken", "year": 2026, "model": MODEL}
+    ]
+
+
+# A part with no measure is a target the contract refuses, so the app reads its query
+# through the fallback.
+REFUSED = {"status": 200, "model": MODEL, "route": "fast", "target": {**TARGET, "parts": [{}]}}
+
+
+def _bank(store: Path, replies: dict[str, dict]) -> AsyncMock:
+    """Record `replies` by query into `store`, and a fallback sample for each query they
+    send to the fallback. Returns the Gemini call."""
+
+    async def fetch(query: str, *, year: int, model: str) -> dict:
+        return replies[query]
+
+    sample = (json.dumps(TARGET), {"input_tokens": 4})
+    with (
+        patch("search.eval.bank_model.fetch_parser_reply", fetch),
+        patch.object(LLM, "_fetch_text", AsyncMock(return_value=sample)) as gemini,
+    ):
+        assert asyncio.run(record(store, queries=list(replies), year=2026)) == []
+    return gemini
+
+
+@pytest.mark.parametrize(
+    ("reply", "stages"),
+    [
+        (REPLY, ["parser"]),
+        ({"status": 422}, ["parser", "fallback"]),
+        (REFUSED, ["parser", "fallback"]),
+    ],
+    ids=["read", "unparsable", "refused"],
+)
+def test_recording_samples_the_fallback_only_where_the_app_falls_back(
+    tmp_path: Path, reply: dict, stages: list[str]
+) -> None:
+    store = tmp_path / "readers.jsonl"
+    gemini = _bank(store, {QUERY: reply})
+    assert sorted(line["stage"] for line in load(store).values()) == sorted(stages)
+    assert gemini.await_count == stages.count("fallback")
+
+
+def _serve(store: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *extra: str) -> None:
+    queries = tmp_path / "queries.jsonl"
+    queries.write_text(json.dumps(QUERY) + "\n")
+    argv = ["reader_bank", "--store", str(store), "serve", "--port", "0", "--year", "2026"]
+    argv += ["--misses", str(tmp_path / "misses.jsonl"), "--queries", str(queries), *extra]
+    monkeypatch.setattr("sys.argv", argv)
+    main()
+
+
+@pytest.mark.parametrize(
+    "bank",
+    ["missing", "no-parser-reply", "no-fallback-sample"],
+)
+def test_the_gate_replay_refuses_to_start_on_a_gap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, bank: str
+) -> None:
+    store = tmp_path / "readers.jsonl"
+    if bank != "missing":
+        _bank(store, {QUERY: {"status": 422}, "aid to Mali": REPLY})
+        lines = load(store)
+        dropped = "parser" if bank == "no-parser-reply" else "fallback"
+        store.write_text(
+            "".join(json.dumps(line) + "\n" for line in lines.values() if line["stage"] != dropped)
+        )
+    with (
+        patch("search.eval.reader_bank.replay_server") as server,
+        pytest.raises(SystemExit) as exited,
+    ):
+        _serve(store, tmp_path, monkeypatch)
+    assert exited.value.code == 1
+    server.assert_not_called()
+    assert "lacks 1 readings" in capsys.readouterr().err
+
+
+def test_the_gate_replay_serves_a_covered_bank_or_an_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = tmp_path / "readers.jsonl"
+    _bank(store, {QUERY: {"status": 422}})
+    with patch("search.eval.reader_bank.replay_server") as server:
+        _serve(store, tmp_path, monkeypatch)
+        _serve(tmp_path / "absent.jsonl", tmp_path, monkeypatch, "--allow-gaps")
+    assert server.call_count == 2
+
+
+def test_the_app_fallback_replays_from_the_bank_and_records_a_miss(tmp_path: Path) -> None:
+    store, misses = tmp_path / "readers.jsonl", tmp_path / "misses.jsonl"
+    _bank(store, {QUERY: {"status": 422}})
+    with (
+        fallback_reads(store, misses=misses),
+        patch.object(LLM, "_fetch_text", AsyncMock(side_effect=AssertionError("live"))),
+    ):
+        read = asyncio.run(parser_read.read_with_gemini(QUERY, year=2026, llm=LLM()))
+        assert read.target == Target.model_validate(TARGET)
+        with pytest.raises(LLMInfraError, match="not in the reader bank"):
+            asyncio.run(parser_read.read_with_gemini(QUERY, year=2027, llm=LLM()))
+    assert parser_read.read_with_gemini is read_with_gemini
+    assert [json.loads(line) for line in misses.read_text().splitlines()] == [
+        {"stage": "fallback", "query": QUERY, "year": 2027, "model": "gemini-fallback-test"}
     ]
