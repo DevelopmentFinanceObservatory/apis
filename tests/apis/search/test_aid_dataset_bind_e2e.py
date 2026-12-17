@@ -74,6 +74,7 @@ from dfo_apis.search.runtime.errors import (
     EngineInputError,
     GraphInfraError,
 )
+from dfo_apis.search.scope import sources as source_scope
 from dfo_apis.search.scope.sources import SourceRefusal
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
@@ -89,6 +90,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     SourceRef,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import Alias
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
@@ -552,6 +554,16 @@ def source_catalogue(bind_catalogue: Callable[[Catalogue], None]) -> None:
     bind_catalogue(FakeCatalogue(provenances={row.id: row for row in rows}))
 
 
+@pytest.fixture
+def second_table_alias(monkeypatch: pytest.MonkeyPatch, source_catalogue: None) -> None:
+    """Give the second table the names the origin registry gives OECD DAC Table 2a, so a
+    reader's "DAC2a" names it as it names that table in production."""
+    alias = Alias(refs=(_SECOND,), names=("DAC2a", "DAC 2a", _SECOND_LABEL))
+    registry = source_scope.aliases()
+    monkeypatch.setattr(source_scope, "aliases", lambda: (*registry, alias))
+    source_scope.clear_source_dictionaries()
+
+
 def _naming(text: str) -> SourceMention:
     return SourceMention(text=text)
 
@@ -607,9 +619,10 @@ def test_a_second_table_on_the_family_leaves_the_bind_prompt_as_it_was(
 
 @pytest.mark.parametrize("opt_in", [False, True], ids=["default", "opt-in"])
 def test_a_question_naming_the_second_table_answers_from_it(
-    monkeypatch: pytest.MonkeyPatch, source_catalogue: None, opt_in: bool
+    monkeypatch: pytest.MonkeyPatch, second_table_alias: None, opt_in: bool
 ):
-    """The question's words name the second table, opt-in or not, so the part mints the
+    """The reader posts the table the question names as its registry name, "DAC2a", which
+    names the second table, opt-in or not, so the part mints the
     identity of every aid to Kenya naming that table: the plain aid identity with its
     provenance facet bound to the table, in canonical form."""
     _use_second_table(monkeypatch, opt_in=opt_in)
