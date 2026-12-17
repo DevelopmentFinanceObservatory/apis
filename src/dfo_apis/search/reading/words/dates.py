@@ -2,15 +2,17 @@
 
 `dates_to_request` turns the dates extracted from a query into one `DateRequest`, which the
 answer reads as a window, a trailing span or the latest year with data. `target_years` and the
-functions beside it say which years a forecast can project to.
+functions beside it say which years a forecast can project to, `targeted_forecast` sets a
+forecast's target year and `without_forecast_targets` takes its target years out of the window.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
-from dfo_apis.search.models.doors.request import MAX_FORECAST_TARGET_YEAR
+from dfo_apis.search.models.doors.request import MAX_FORECAST_TARGET_YEAR, Operation
 from dfo_apis.search.models.terms.grammar import HeldKind, TimeWindow
 from dfo_apis.search.models.terms.scope_window import scope_window_settings
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
@@ -247,3 +249,30 @@ def is_forecast_target(extracted: ExtractedDate, *, today_year: int) -> bool:
         return False
     bounds = [bound for bound in (extracted.start, extracted.end) if bound]
     return bool(bounds) and all(target_years(bound, today_year=today_year) for bound in bounds)
+
+
+def targeted_forecast(
+    operation: Operation, dates: Sequence[ExtractedDate], *, today_year: int
+) -> Operation:
+    """`operation`, a forecast, with its `target_year` set to the year it projects to: the
+    latest target year (`target_years`) its phrase names ("in 2030", "预测2050年"), or else
+    the latest `dates` give (`date_target_year`). A number past the bound is no year, so
+    "forecast top 5000" beside the date 2030 targets 2030. A forecast naming no target year
+    is returned as it is, and so is any other verb."""
+    if operation.verb != "forecast":
+        return operation
+    phrase_years = target_years(operation.phrase, today_year=today_year)
+    date_years = [
+        year for d in dates if (year := date_target_year(d, today_year=today_year)) is not None
+    ]
+    target = max(phrase_years or date_years, default=None)
+    return operation if target is None else operation.model_copy(update={"target_year": target})
+
+
+def without_forecast_targets(
+    dates: Sequence[ExtractedDate], *, today_year: int
+) -> list[ExtractedDate]:
+    """`dates` less those a forecast targets (`is_forecast_target`), so a forecasting part
+    resolves over the years with data. Earlier dates, ranges that reach back to today or
+    before, and dates past `MAX_FORECAST_TARGET_YEAR` stay, since they choose the data."""
+    return [d for d in dates if not is_forecast_target(d, today_year=today_year)]

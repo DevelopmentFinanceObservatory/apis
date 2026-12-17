@@ -10,6 +10,7 @@ import contextlib
 import pytest
 
 from dfo_apis.search.models.doors.request import (
+    Operation,
     ParsedInput,
     ParsedPart,
     ParsedUnit,
@@ -96,6 +97,44 @@ _PPP = {
     ),
 }
 
+_FORECASTS = {
+    "dq-weo-018": (_PPP["dq-weo-018"], 2029),
+    "dq-weo-019": (
+        _body(
+            "gross capital formation Zambia in 2035",
+            {
+                "variable_text": "gross capital formation",
+                "entities": [{"text": "Zambia"}],
+                "dates": [{"kind": "point", "start": 2035}],
+            },
+        ),
+        2035,
+    ),
+    "op-aid-ethiopia-2030": (
+        _body(
+            "aid to Ethiopia in 2030",
+            {
+                "variable_text": "aid",
+                "entities": [{"text": "Ethiopia", "role_text": "destination"}],
+                "dates": [{"kind": "point", "start": 2030}],
+            },
+        ),
+        2030,
+    ),
+    "op-forecast-kenya-population-2050": (
+        _body(
+            "Forecast Kenya's population in 2050",
+            {
+                "variable_text": "population",
+                "entities": [{"text": "Kenya"}],
+                "dates": [{"kind": "point", "start": 2050}],
+                "qualifiers": ["forecast"],
+            },
+        ),
+        2050,
+    ),
+}
+
 
 class _Captured(Exception):
     """Stops a request once the parsed door has handed the fan-out its inputs."""
@@ -151,3 +190,52 @@ def test_a_unit_member_the_grammar_cannot_state_is_left_for_the_measure(unit, re
     reading = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
     assert reading.variable_texts == [" ".join(["GDP", *read[1]])]
     assert reading.unit_texts == [read[0]]
+
+
+@pytest.mark.parametrize(("body", "target"), _FORECASTS.values(), ids=_FORECASTS.keys())
+def test_a_future_year_reads_as_a_forecast_over_the_years_with_data(
+    monkeypatch, body, target
+) -> None:
+    """A future year leaves the window and becomes a forecast to it, the raw-text door's
+    reading of the same query, which the part echoes."""
+    inputs = _fan_out_inputs(monkeypatch, body)
+    assert inputs["date_request"] is None
+    forecasts = [op for op in inputs["per_variable_operations"][0] if op.verb == "forecast"]
+    assert [(op.target_year, op.over) for op in forecasts] == [(target, None)]
+
+
+@pytest.mark.parametrize(
+    ("part", "window", "operations"),
+    [
+        (
+            {"dates": [{"kind": "point", "start": 2020}, {"kind": "point", "start": 2030}]},
+            (2020, 2020),
+            [Operation(verb="forecast", phrase="2030", target_year=2030)],
+        ),
+        ({"dates": [{"kind": "range", "start": 2020, "end": 2030}]}, (2020, 2030), []),
+        ({"dates": [{"kind": "point", "start": 2026}]}, (2026, 2026), []),
+        (
+            {
+                "dates": [{"kind": "point", "start": 2030}],
+                "operations": [{"verb": "forecast", "phrase": "projected", "target_year": 2040}],
+            },
+            (2030, 2030),
+            [Operation(verb="forecast", phrase="projected", target_year=2040)],
+        ),
+        (
+            {"time_text": "2035"},
+            None,
+            [Operation(verb="forecast", phrase="2035", target_year=2035)],
+        ),
+    ],
+    ids=["past-beside-future", "range-reaching-back", "current-year", "posted-forecast", "text"],
+)
+def test_only_a_wholly_future_date_asks_for_a_forecast(part, window, operations) -> None:
+    """A date reaching back to the current year keeps the window, and a posted forecast is
+    taken as given with its dates."""
+    posted = ParsedPart.model_validate({"variable_text": "aid", **part})
+    reading = interpret_parts([posted], pointer_prefixes=["/input/parts/0"])
+    request = reading.date_requests[0]
+    got = None if request is None or request.window is None else request.window
+    assert (None if got is None else (got.start_year, got.end_year)) == window
+    assert list(reading.operations[0]) == operations

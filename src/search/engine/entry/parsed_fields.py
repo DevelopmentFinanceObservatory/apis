@@ -30,6 +30,11 @@ from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, is_coded_only_phrase
 from dfo_apis.search.reading.matches.quantity import QuantityOutput
+from dfo_apis.search.reading.words.dates import (
+    date_target_year,
+    is_forecast_target,
+    without_forecast_targets,
+)
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.role_text import breakdown_axis, party_nouns_axis
 from dfo_apis.search.reading.words.time_bind import parse_time_text
@@ -110,6 +115,31 @@ def unit_text(unit: ParsedUnit) -> tuple[str | None, list[str]]:
 def measure_text(variable_text: str, unit_words: Sequence[str]) -> str:
     """`variable_text` followed by the `unit_words` its unit could not state (`unit_text`)."""
     return " ".join([variable_text, *unit_words])
+
+
+def forecast_reading(
+    dates: Sequence[ExtractedDate], operations: Sequence[Operation], *, today_year: int
+) -> tuple[list[ExtractedDate], tuple[Operation, ...]]:
+    """A part's dates and the forecast it asks for, as the raw-text door reads a future year.
+
+    A part that posts no forecast and dates a forecast can target, lying wholly after
+    `today_year` (`dates.is_forecast_target`), asks for one: "aid to Ethiopia in 2030". The
+    forecast targets the latest year its dates give (`dates.date_target_year`), as
+    `dates.targeted_forecast` targets a forecast whose phrase names none; its phrase is that
+    year, and its target years leave the dates (`dates.without_forecast_targets`),
+    so the part resolves over the years with data, as `extract.target_forecasts` and
+    `extract.drop_forecast_years` read the extraction's forecast. A posted forecast is taken
+    as given with its dates, and a part with no such date asks for none: both return
+    `dates` and no operation."""
+    if any(op.verb == "forecast" for op in operations) or not any(
+        is_forecast_target(d, today_year=today_year) for d in dates
+    ):
+        return list(dates), ()
+    target = max(
+        year for d in dates if (year := date_target_year(d, today_year=today_year)) is not None
+    )
+    forecast = Operation(verb="forecast", phrase=str(target), target_year=target)
+    return without_forecast_targets(dates, today_year=today_year), (forecast,)
 
 
 def without_excluded(part: ParsedPart) -> tuple[ParsedPart, list[Warning]]:

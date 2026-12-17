@@ -99,6 +99,7 @@ from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
 from search.engine.entry.parsed_fields import (
     extracted_dates,
+    forecast_reading,
     measure_text,
     read_qualifiers,
     unapplied_qualifiers,
@@ -134,18 +135,25 @@ from search.engine.sources.wire import listed_sources
 logger = logging.getLogger(__name__)
 
 
-def _time_for_part(part: ParsedPart) -> tuple[list[ExtractedDate], Warning | None]:
+def _time_for_part(
+    part: ParsedPart,
+) -> tuple[list[ExtractedDate], tuple[Operation, ...], Warning | None]:
     """Read one part's posted dates (`parsed_fields.extracted_dates`), else parse its time
-    text, warning when both are absent.
+    text, warning when both are absent, and the forecast a future year among them asks for
+    (`parsed_fields.forecast_reading`), whose target years leave the dates.
 
     Unparsed text gets its parser warning. `current_year()` keeps date parsing
     pure and testable.
     """
+    year = current_year()
     if part.dates:
-        return extracted_dates(part.dates, current_year=current_year()), None
-    if part.time_text:
-        return parse_time_text(part.time_text, current_year=current_year())
-    return [], time_window_defaulted_warning()
+        dates, warning = extracted_dates(part.dates, current_year=year), None
+    elif part.time_text:
+        dates, warning = parse_time_text(part.time_text, current_year=year)
+    else:
+        return [], (), time_window_defaulted_warning()
+    dates, forecasts = forecast_reading(dates, part.operations, today_year=year)
+    return dates, forecasts, warning
 
 
 def _role_query_for_part(part: ParsedPart) -> tuple[str, list[Warning]]:
@@ -254,7 +262,7 @@ def _entity_text_warning(part: ParsedPart) -> Warning | None:
 
 def _per_part_warnings(
     parts: list[ParsedPart],
-    dates_and_warnings: list[tuple[list[ExtractedDate], Warning | None]],
+    times: list[tuple[list[ExtractedDate], tuple[Operation, ...], Warning | None]],
     role_queries_and_warnings: list[tuple[str, list[Warning]]],
 ) -> list[list[Warning]]:
     """Build one ordered warning list per part.
@@ -264,7 +272,7 @@ def _per_part_warnings(
     Warnings cover time, role text, and entity-like variable text. Helper results
     are passed in to avoid recomputation.
     """
-    per_part: list[list[Warning]] = [[w] if w is not None else [] for _, w in dates_and_warnings]
+    per_part: list[list[Warning]] = [[w] if w is not None else [] for _, _, w in times]
     for i, (_, warnings) in enumerate(role_queries_and_warnings):
         per_part[i].extend(warnings)
     for i, part in enumerate(parts):
@@ -289,7 +297,9 @@ class PartsInterpretation:
     unit member the grammar cannot state ("PPP") joins its `variable_texts`. Its
     `qualifiers` and `dropped_phrases` are its posted qualifiers as coded qualifiers and
     dropped phrases (`parsed_fields.read_qualifiers`), and its `quantities` its posted
-    quantity.
+    quantity. Its `operations` are its posted ones, then the forecast a future year asks
+    for (`parsed_fields.forecast_reading`), whose years leave its `dates`, then those its
+    qualifiers read as.
     """
 
     variable_texts: list[str]
@@ -417,9 +427,9 @@ def interpret_parts(
         if p.source_code is not None:
             text = without_code_words(text, p.source_code)
         variable_texts.append(text)
-    dates_and_warnings = [_time_for_part(p) for p in parts]
+    times = [_time_for_part(p) for p in parts]
     role_queries_and_warnings = [_role_query_for_part(p) for p in parts]
-    warnings = _per_part_warnings(parts, dates_and_warnings, role_queries_and_warnings)
+    warnings = _per_part_warnings(parts, times, role_queries_and_warnings)
     for i, part_warnings in enumerate(exclusion_warnings):
         warnings[i].extend(part_warnings)
     return PartsInterpretation(
@@ -430,8 +440,8 @@ def interpret_parts(
         entities=[[e.identity for e in (p.entities or [])] for p in parts],
         entity_surfaces=[e.surfaces for e in entities],
         entity_words=[e.words for e in entities],
-        dates=[dates for dates, _ in dates_and_warnings],
-        date_requests=[dates_to_request(dates) for dates, _ in dates_and_warnings],
+        dates=[dates for dates, _, _ in times],
+        date_requests=[dates_to_request(dates) for dates, _, _ in times],
         role_queries=[rq for rq, _ in role_queries_and_warnings],
         entity_roles=[_entity_roles_for_part(p) for p in parts],
         member_entities=[e.member_entities for e in entities],
@@ -440,8 +450,8 @@ def interpret_parts(
         dropped_phrases=[list(reading.dropped) for reading in qualifier_readings],
         quantities=[p.quantity for p in parts],
         operations=[
-            (*p.operations, *reading.operations)
-            for p, reading in zip(parts, qualifier_readings, strict=True)
+            (*p.operations, *forecasts, *reading.operations)
+            for p, (_, forecasts, _), reading in zip(parts, times, qualifier_readings, strict=True)
         ],
         open_axes=open_axes,
         separate=[p.separate for p in parts],

@@ -57,10 +57,9 @@ from dfo_apis.search.reading.model_reads.extracted import (
     words_an_operation_accounts_for,
 )
 from dfo_apis.search.reading.words.dates import (
-    date_target_year,
     dated_forecast_years,
-    is_forecast_target,
-    target_years,
+    targeted_forecast,
+    without_forecast_targets,
 )
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.function_words import (
@@ -870,29 +869,16 @@ def target_forecasts(
     *,
     today_year: int,
 ) -> Mapping[str, tuple[Operation, ...]]:
-    """Set each admitted forecast's `target_year` to the year it projects to.
-
-    That is the latest target year (`target_years`) the forecast's phrase names
-    ("in 2030", "预测2050年"), or else the latest the query's dates give
-    (`date_target_year`), read before
-    `drop_forecast_years` takes those years out of the data window. A number past the
-    bound is no year, so "forecast top 5000" beside the date 2030 targets 2030. The
-    target rides on the operation, apart from the window, so reposting a single part preserves its target. "forecast aid to Ethiopia to 2050" with the phrase "forecast" targets
-    2050 while its part resolves over the years with data. A forecast naming no
-    target year has none. `operations` is `admit_operations`' sidecar.
+    """Set each admitted forecast's `target_year` to the year it projects to
+    (`dates.targeted_forecast` over the query's dates), read before `drop_forecast_years`
+    takes those years out of the data window. The target rides on the operation, apart
+    from the window, so reposting a single part preserves its target. "forecast aid to
+    Ethiopia to 2050" with the phrase "forecast" targets 2050 while its part resolves over
+    the years with data. `operations` is `admit_operations`' sidecar.
     """
-    date_years = [
-        year
-        for d in extraction.dates
-        if (year := date_target_year(d, today_year=today_year)) is not None
-    ]
 
     def targeted(operation: Operation) -> Operation:
-        if operation.verb != "forecast":
-            return operation
-        phrase_years = target_years(operation.phrase, today_year=today_year)
-        target = max(phrase_years or date_years, default=None)
-        return operation if target is None else operation.model_copy(update={"target_year": target})
+        return targeted_forecast(operation, extraction.dates, today_year=today_year)
 
     return {variable: tuple(map(targeted, ops)) for variable, ops in operations.items()}
 
@@ -924,7 +910,7 @@ def drop_forecast_years(
     }
     if not forecasting:
         return extraction, {}
-    kept = [d for d in extraction.dates if not is_forecast_target(d, today_year=today_year)]
+    kept = without_forecast_targets(extraction.dates, today_year=today_year)
     if len(kept) == len(extraction.dates):
         return extraction, {}
     if forecasting >= variables_under_cap(extraction.variables):

@@ -680,8 +680,10 @@ class ParsedPart(StrictModel):
             "either end, latest, and recent spans. The engine reads them as the raw-text "
             "door reads extracted dates (`dates.dates_to_request`): one window from the "
             "earliest start to the latest end, latest only when no date has a year, and a "
-            "lone recent span as a trailing request. Posting both dates and time_text "
-            "refuses request_invalid"
+            "lone recent span as a trailing request. On a part posting no forecast, dates "
+            "wholly after the current year ask for a forecast targeting the latest of them "
+            "and leave the window, as the raw-text door reads a future year. Posting both "
+            "dates and time_text refuses request_invalid"
         ),
     )
     unit: ParsedUnit | None = Field(
