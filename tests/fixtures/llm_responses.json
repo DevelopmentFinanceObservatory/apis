@@ -39492,9 +39492,28 @@
     "analysis": "none"
   },
   "Target@64aae2eb512a:66f05f4a6de76f13b51ed1dfdde96217dab5bb91": {
-    "kind": "out_of_scope",
-    "parts": [],
-    "entities": [],
+    "kind": "resolution",
+    "parts": [
+      {
+        "measure": "left-handedness rate",
+        "code": null,
+        "unit": null,
+        "quantity": null,
+        "sources": [],
+        "qualifiers": [],
+        "breakdowns": [],
+        "entities": [],
+        "dates": []
+      }
+    ],
+    "entities": [
+      {
+        "text": "France",
+        "role": null,
+        "members": false,
+        "excluded": false
+      }
+    ],
     "dates": [],
     "analysis": "none"
   },
@@ -47096,12 +47115,14 @@
     "kind": "resolution",
     "parts": [
       {
-        "measure": "total aid",
+        "measure": "aid",
         "code": null,
         "unit": null,
         "quantity": null,
         "sources": [],
-        "qualifiers": [],
+        "qualifiers": [
+          "total"
+        ],
         "breakdowns": [],
         "entities": [],
         "dates": []
@@ -48688,6 +48709,53 @@
       {
         "axis": "how",
         "property_dcid": "economicSector",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      }
+    ],
+    "also_plausible": null,
+    "ask": null,
+    "nearest_refused_index": null,
+    "unplaced": [],
+    "measuring": [
+      {
+        "index": 0,
+        "rating": 1.0
+      }
+    ]
+  },
+  "_UniversalBindOutput@7105c7d81a38:6ac2e4f45e5e5ba1b80f6adddb7c6fce98749bc3": {
+    "chosen_shape_index": 0,
+    "bindings": [
+      {
+        "axis": "how",
+        "property_dcid": "crsCooperationModality",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "crsPurpose",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "crsTypeOfFinance",
+        "kind": "unbound",
+        "value_dcids": [],
+        "evidence": "mentioned",
+        "requested_all_phrase": null
+      },
+      {
+        "axis": "how",
+        "property_dcid": "crsTypeOfFlow",
         "kind": "unbound",
         "value_dcids": [],
         "evidence": "mentioned",
