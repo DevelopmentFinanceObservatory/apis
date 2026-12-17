@@ -235,6 +235,21 @@ def example_actions() -> list[tuple[str, dict]]:
     return found
 
 
+def success_schemas(method: str, href: str) -> dict[int, str]:
+    """The 2xx statuses the contract documents for `method` on `href`, each with the reference
+    of its JSON body's schema."""
+    target = href.split("?", 1)[0]
+    for template, item in SPEC["paths"].items():
+        if re.fullmatch(re.sub(r"\{[^}]+\}", "[^/]+", template), target):
+            responses = item[method.lower()]["responses"]
+            return {
+                int(status): response["content"]["application/json"]["schema"]["$ref"]
+                for status, response in responses.items()
+                if status.startswith("2") and "content" in response
+            }
+    raise AssertionError(f"the contract has no path for {href}")
+
+
 def test_every_example_action_executes_on_the_mock():
     actions = example_actions()
     assert len(actions) >= 4, actions
@@ -247,8 +262,12 @@ def test_every_example_action_executes_on_the_mock():
         if method == "POST" and "body" not in action:
             continue  # the caller writes the body (NextRequest.body)
         r = httpx.request(method, f"{base()}/{world('R01')}{href}", json=action.get("body"))
-        code = r.json().get("code") if r.headers.get("content-type", "").endswith("json") else None
-        assert code != "request_invalid", (path, action, r.text)
+        documented = success_schemas(method, href)
+        assert r.status_code in documented, (path, action, r.status_code, r.text)
+        validator = jsonschema.Draft202012Validator(
+            {"$ref": f"urn:dfo{documented[r.status_code]}"}, registry=SCHEMAS
+        )
+        assert not list(validator.iter_errors(r.json())), (path, action, r.text)
 
 
 def test_answer_request_shapes():

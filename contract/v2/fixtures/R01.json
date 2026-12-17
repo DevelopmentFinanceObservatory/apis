@@ -6,7 +6,8 @@
   "country/DEU": "Germany",
   "country/KEN": "Kenya",
   "country/UGA": "Uganda",
-  "country/FRA": "France"
+  "country/FRA": "France",
+  "country/TZA": "Tanzania"
  },
  "ids": {
   "roles": "spec_66cf5513b37462be52e7fe7b1791b7a6",
@@ -1824,6 +1825,64 @@
     "version": "cv_9742e6f43c8c2813b587b471a9f75072"
    },
    "rows_estimated": 1000
+  },
+  "spec_8e410000000000000000000000000000": {
+   "sentence": "Aid from Germany to East Africa in 2022, in current US dollars, from OECD DAC2a.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "provider": [
+      "country/DEU"
+     ],
+     "recipient": [
+      "country/KEN",
+      "country/TZA"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2022,
+     "to": 2022
+    },
+    "unit": {
+     "currency": "USD",
+     "prices": "current"
+    },
+    "facets": {
+     "provenance": "dc/s/OECD_DAC2a"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_5c020000000000000000000000000000": {
+   "sentence": "Agricultural land of Tanzania, 2022, from the World Bank.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "AgriculturalLand"
+    },
+    "roles": {
+     "place": [
+      "country/TZA"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2022,
+     "to": 2022
+    },
+    "facets": {
+     "provenance": "dc/s/WorldBank"
+    }
+   },
+   "request": {
+    "kind": "stored"
+   }
   }
  },
  "versions": {
