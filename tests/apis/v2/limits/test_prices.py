@@ -25,7 +25,6 @@ _PRICE = TokenPrice(
     output_usd_per_million=Decimal("0.40"),
     call_usd=Decimal("0.0001"),
     max_output_tokens=1_000,
-    assumed=True,
 )
 
 
@@ -47,9 +46,25 @@ def test_jev_bills_input_only_at_its_documented_price():
 
     for model in ("jev-1.13.0", "jev-1.14.0"):
         price = PRICES[model]
-        assert not price.bills_output and not price.assumed
+        assert not price.bills_output
         assert max_cost_micros(price, input_tokens=JEV_REQUEST_TOKENS, calls=2) == 2 * 2_753
         assert cost_micros(price, input_tokens=JEV_REQUEST_TOKENS, output_tokens=10**9) == 2_753
+
+
+@pytest.mark.parametrize(
+    ("model", "input_usd", "output_usd"),
+    [("gemini-3.5-flash-lite", "0.30", "2.50"), ("gemini-decision-1", "0.10", "0")],
+)
+def test_gemini_rows_carry_googles_list_prices(model, input_usd, output_usd):
+    """Flash-Lite bills its thinking tokens as output, so a call at its 16,384-token cap
+    reserves the cap at the output price: 1,000 x 0.30 + 16,384 x 2.50 = 41,260 micro-USD."""
+    price = PRICES[model]
+    assert (price.input_usd_per_million, price.output_usd_per_million) == (
+        Decimal(input_usd),
+        Decimal(output_usd),
+    )
+    if model == "gemini-3.5-flash-lite":
+        assert max_cost_micros(price, input_tokens=1_000) == 41_260
 
 
 def test_every_configured_model_has_a_price_and_an_unknown_one_refuses():

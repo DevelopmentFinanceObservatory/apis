@@ -25,6 +25,11 @@ or delivered and awaiting a retry. Cloud Tasks deletes a task once a delivery an
 a task found gone never comes back. The `recover` task re-dispatches a job left unclaimed only
 once its task is gone (`dispatch.recover_jobs`). The lookup needs `cloudtasks.tasks.get` on the
 queue, and a lookup the queue refuses for want of it raises `TaskLookupDenied`.
+
+The live client makes one attempt per call: it passes `retry=None` to `get_task` and
+`create_task`, so a call never outlasts the `timeout` its caller gave it, and the caller's next
+run is the retry. A call that runs past its timeout raises `TaskCallTimedOut`, which
+`dispatch.recover_jobs` reads as a slow queue to skip for the rest of a recovery class.
 """
 
 from __future__ import annotations
@@ -89,6 +94,15 @@ class TaskLookupDenied(Exception):
         self.queue = queue
 
 
+class TaskCallTimedOut(Exception):
+    """Raised by `TaskClient.enqueue`, `TaskClient.exists` and `enqueue_retry` when the call ran
+    past its timeout, so its outcome is unknown. `queue` names the queue."""
+
+    def __init__(self, *, queue: str) -> None:
+        super().__init__(f"the Cloud Tasks call on queue {queue!r} timed out")
+        self.queue = queue
+
+
 @runtime_checkable
 class TaskClient(Protocol):
     def enqueue(
@@ -103,6 +117,10 @@ class TaskClient(Protocol):
         `timeout` seconds for the create.
 
         The worker reads request data from the store.
+
+        Raises:
+            TaskCallTimedOut: the create ran past `timeout`.
+            Whatever else the create raises.
         """
         ...
 
@@ -118,6 +136,7 @@ class TaskClient(Protocol):
 
         Raises:
             TaskLookupDenied: the queue refused the lookup to the caller's identity.
+            TaskCallTimedOut: the lookup ran past `timeout`.
             Whatever else the lookup raises when the queue cannot answer.
         """
         ...
@@ -267,15 +286,22 @@ class LiveTaskClient:
         queue: TaskQueue = "default",
         timeout: float = ENQUEUE_TIMEOUT_SECONDS,
     ) -> bool:
-        from google.api_core.exceptions import NotFound, PermissionDenied, Unauthenticated
+        from google.api_core.exceptions import (
+            DeadlineExceeded,
+            NotFound,
+            PermissionDenied,
+            Unauthenticated,
+        )
 
         name = f"{self._queues[queue]}/tasks/{operation_id}-{submission_count}"
         try:
-            self._client.get_task(request={"name": name}, timeout=timeout)
+            self._client.get_task(request={"name": name}, timeout=timeout, retry=None)
         except NotFound:
             return False
         except (PermissionDenied, Unauthenticated) as exc:
             raise TaskLookupDenied(queue=self._queues[queue]) from exc
+        except DeadlineExceeded as exc:
+            raise TaskCallTimedOut(queue=self._queues[queue]) from exc
         return True
 
     def enqueue_retry(
@@ -308,7 +334,7 @@ class LiveTaskClient:
     ) -> None:
         """Creates one task on `queue`, scheduled at the epoch second `schedule_at` or else
         at once."""
-        from google.api_core.exceptions import AlreadyExists
+        from google.api_core.exceptions import AlreadyExists, DeadlineExceeded
 
         task_name = f"{queue}/tasks/{task_id}"
         task: dict[str, object] = {
@@ -332,7 +358,11 @@ class LiveTaskClient:
         if schedule_at is not None:
             task["schedule_time"] = {"seconds": int(schedule_at)}
         try:
-            self._client.create_task(request={"parent": queue, "task": task}, timeout=timeout)
+            self._client.create_task(
+                request={"parent": queue, "task": task}, timeout=timeout, retry=None
+            )
+        except DeadlineExceeded as exc:
+            raise TaskCallTimedOut(queue=queue) from exc
         except AlreadyExists:
             # An existing or recently completed task means the earlier create succeeded.
             logger.info(
@@ -373,6 +403,7 @@ __all__ = [
     "LiveTaskClient",
     "NullTaskClient",
     "RetryTaskClient",
+    "TaskCallTimedOut",
     "TaskClient",
     "TaskClientSettings",
     "TaskLookupDenied",

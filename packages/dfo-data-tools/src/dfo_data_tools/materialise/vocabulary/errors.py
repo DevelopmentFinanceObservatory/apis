@@ -245,9 +245,9 @@ class UpstreamVersionChangedError(MaterialisationError):
 
 
 class PinnedPeriodGoneError(UpstreamVersionChangedError):
-    """503 `upstream_version_changed`. Raised when a rebuild of a recorded version pins a
-    period (`RequestedWindow.pinned_period`) that upstream lacks, or holds
-    beside another. A retry reads the same upstream, so the refusal is final for that
+    """503 `upstream_version_changed`. Raised when a rebuild of a recorded version reads
+    something other than the recorded read expects (`RecordedRead`): no row at the period
+    the version served, a row beside it, or a row of a `StatVar` it served nothing of. A retry reads the same upstream, so the refusal is final for that
     version: the caller asks for the dataset's current data."""
 
 

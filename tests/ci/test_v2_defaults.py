@@ -68,7 +68,9 @@ def test_v2_deploy_requires_successful_integration_push() -> None:
     from tests.ci.test_deploy_workflows import _CALLER_PERMISSIONS, _triggers, _workflow
 
     workflow = _workflow("deploy-v2.yml")
-    assert _triggers(workflow) == {"push": {"branches": ["v2"]}}
+    triggers = _triggers(workflow)
+    assert triggers["push"] == {"branches": ["v2"]}
+    assert set(triggers) == {"push", "workflow_dispatch"}
     assert workflow["concurrency"] == {
         "group": "deploy-v2",
         "cancel-in-progress": False,
@@ -82,7 +84,11 @@ def test_v2_deploy_requires_successful_integration_push() -> None:
     job = workflow["jobs"]["deploy"]
     assert job["uses"] == "./.github/workflows/deploy.yml"
     assert job["permissions"] == _CALLER_PERMISSIONS
-    assert job["with"] == {"environment": "v2"}
+    assert job["with"] == {
+        "environment": "v2",
+        "rollback": "${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}",
+        "target_sha": "${{ inputs.target_sha || '' }}",
+    }
     assert job["needs"] == "ci"
     assert job["if"] == "needs.ci.outputs.deploy_attempt == github.run_attempt"
     for name in ("ci", "migrations"):
@@ -151,12 +157,14 @@ def test_v2_waits_for_the_push_run_and_checks_the_tip_again(
     result = subprocess.run(
         ["bash", "-c", api + check["run"]],
         env={
+            "GITHUB_REF": "refs/heads/v2",
             "GITHUB_REPOSITORY": "org/apis",
             "GITHUB_SHA": "abc",
             "GITHUB_RUN_ATTEMPT": "2",
             "GITHUB_OUTPUT": str(output),
             "TIP": tip,
             "CONCLUSION": conclusion,
+            "ROLLBACK": "false",
         },
         cwd=tmp_path,
         timeout=5,
@@ -164,6 +172,47 @@ def test_v2_waits_for_the_push_run_and_checks_the_tip_again(
     assert result.returncode == exit_code
     assert (tmp_path / "waits").read_text().splitlines() == ["wait", "wait"]
     assert output.read_text() == ("deploy_attempt=2\n" if deploy else "")
+
+
+@pytest.mark.parametrize(("tip", "exit_code", "deploy"), [("abc", 0, True), ("newer", 1, False)])
+def test_a_v2_rollback_dispatch_skips_the_ci_wait_and_fails_when_the_tip_moved(
+    tmp_path: Path, tip: str, exit_code: int, deploy: bool
+) -> None:
+    """A rollback deploys an older commit, so the tip's CI does not gate it; a moved tip
+    fails the run, since a later push would deploy over the rollback."""
+    from tests.ci.test_deploy_workflows import _workflow
+
+    check = _workflow("deploy-v2.yml")["jobs"]["ci"]["steps"][0]
+    api = """
+    gh() {
+      [[ "$1 $2 $3" == "api repos/org/apis/git/ref/heads/v2 --jq" ]] || return 91
+      echo "$TIP"
+    }
+    sleep() { echo wait >> waits; }
+    """
+    output = tmp_path / "output"
+    output.touch()
+    result = subprocess.run(
+        ["bash", "-c", api + check["run"]],
+        env={
+            "GITHUB_REF": "refs/heads/v2",
+            "GITHUB_REPOSITORY": "org/apis",
+            "GITHUB_SHA": "abc",
+            "GITHUB_RUN_ATTEMPT": "2",
+            "GITHUB_OUTPUT": str(output),
+            "TIP": tip,
+            "ROLLBACK": "true",
+        },
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+    assert result.returncode == exit_code
+    assert not (tmp_path / "waits").exists()
+    assert output.read_text() == ("deploy_attempt=2\n" if deploy else "")
+    if not deploy:
+        assert "moved from abc to newer" in result.stdout
 
 
 @pytest.mark.parametrize("tip", ["abc", "newer"])
@@ -174,6 +223,7 @@ def test_deploy_rechecks_tip_after_environment_approval(tmp_path, tip):
     script = script.replace(
         "${{ inputs.environment == 'v2' && github.event_name == 'push' }}", "true"
     )
+    script = script.replace("${{ inputs.environment == 'v2' }}", "true")
     script = script.replace("${{ github.event_name }}", "push").replace("${{ github.sha }}", "abc")
     output = tmp_path / "output"
     subprocess.run(
@@ -182,6 +232,8 @@ def test_deploy_rechecks_tip_after_environment_approval(tmp_path, tip):
             "GITHUB_REPOSITORY": "org/apis",
             "GITHUB_SHA": "abc",
             "TIP": tip,
+            "TARGET_SHA": "",
+            "ROLLBACK": "false",
             "GITHUB_OUTPUT": str(output),
         },
         check=True,

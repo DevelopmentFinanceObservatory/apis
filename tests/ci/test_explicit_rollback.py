@@ -15,6 +15,8 @@ def test_dispatch_defaults_to_strict_migrations(environment):
     option = workflow[True]["workflow_dispatch"]["inputs"]["rollback"]
     assert option["type"] == "boolean"
     assert option["default"] is False
+    target = workflow[True]["workflow_dispatch"]["inputs"]["target_sha"]
+    assert (target["type"], target["default"]) == ("string", "")
 
 
 @pytest.mark.parametrize(
@@ -31,7 +33,7 @@ def test_execution_override_is_explicit_and_ephemeral(store, module, rollback):
     )
     assert (
         step["env"]["ROLLBACK"]
-        == "${{ github.event_name == 'workflow_dispatch' && github.event.inputs.rollback == 'true' }}"
+        == "${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}"
     )
     script = step["run"]
     for var in (f"JOB_{store.upper()}_MIGRATE", "REGION", "PROJECT_ID"):
@@ -59,7 +61,7 @@ def test_second_datasets_verification_runs_after_the_switch_on_rollbacks_only():
     assert (
         again["if"]
         == "steps.decide.outputs.deploy == 'true' && github.event_name == 'workflow_dispatch'"
-        " && github.event.inputs.rollback == 'true'"
+        " && inputs.rollback"
     )
     for moved in (
         "Point the datasets worker at the new image",
