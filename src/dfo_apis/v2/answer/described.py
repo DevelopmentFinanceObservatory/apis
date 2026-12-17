@@ -20,30 +20,26 @@ The describe reads the stored definition's definition plan
 (`stores.specs.definition_plan.definition_plan`), the plan a build of it reads. Its family and
 composite datasets limit the engine's reads
 (`search.engine.region.resubmit_request.payload_definition_plan`). A plan that leaves party
-totals out cuts the part's observations as a build cuts its frame
-(`party_totals.cut_party_totals`), so the preview reads only cells a built version of the
-dataset holds (`without_party_totals_preview`).
+totals out has the engine leave the group totals of the open party roles out of the groups
+the preview reads, before it ranks or counts them
+(`search.engine.region.observations.party_totals`), so the preview and its counts read only
+cells a built version of the dataset keeps.
 """
 
 from __future__ import annotations
 
 import asyncio
-import logging
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from cachetools import TLRUCache
-from dfo_frame_grammar import Frame, FrameError
 from dfo_spec_kit.identity import IdentityError
 
-from dfo_apis.datasets.frames.party_totals import cut_party_totals, open_party_roles
-from dfo_apis.search.models.doors.response import DefinitePart, Part, Resolution
-from dfo_apis.search.models.spec.observations import ObservationSeries
+from dfo_apis.search.models.doors.response import Part, Resolution
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.stores.database.store import DatasetStore
-from dfo_apis.stores.specs.definition_plan import DefinitionPlan, definition_plan
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_apis.v2.answer.describe import describe_resolution
 from dfo_apis.v2.answer.identity_entry import NotDescribable, base_definition, is_derived
@@ -56,14 +52,10 @@ from dfo_apis.v2.known import (
 from dfo_apis.v2.naming import Named
 from dfo_apis.v2.problems import ProblemError
 from dfo_data_tools.indexes.binding.release import served_content_key
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 from search.engine.core import RequestBudget
 from search.engine.deps import SearchDeps
 from search.engine.response_cache_keys import is_storable
-
-logger = logging.getLogger(__name__)
 
 CACHE_ENTRIES = 256
 """Entries one instance keeps. A described part with option coverage is tens of kilobytes of
@@ -224,14 +216,11 @@ async def described_part(
         return kept
     try:
         definition = base_definition(stored)
-        plan = definition_plan(stored.identity)
         resolution = await describe_resolution(
             stored, context=deps, option_coverage=coverage, answer=answer, budget=budget
         )
     except (NotDescribable, IdentityError, EngineInputError) as exc:
         raise NotDescribed(dataset_id, _not_described_kind(stored), exc) from exc
-    if plan.party_totals_left_out:
-        resolution = without_party_totals_preview(resolution, plan, parties=get_index().parties)
     described = DescribedPart(
         dataset_id=dataset_id,
         resolution=resolution,
@@ -242,106 +231,6 @@ async def described_part(
     )
     parts.keep(stamp, stored, described, release=release)
     return described
-
-
-def without_party_totals_preview(
-    resolution: Resolution, plan: DefinitionPlan, *, parties: Mapping[str, PartyRow]
-) -> Resolution:
-    """`resolution` with its one part's observations cut as a build of a definition under
-    `plan` cuts its frame (`build.leave_party_totals_out`), when `plan` leaves party totals
-    out (`series_without_party_totals`), kinds coming from the code index's `parties`. When
-    the points cannot be cut (`FrameError`), the part keeps no observations, so the preview
-    shows no scalar where it could show a total a built version leaves out, and the reason
-    is logged with the dataset id. Any other resolution is returned as it is."""
-    if not plan.party_totals_left_out:
-        return resolution
-    (part,) = resolution.parts
-    observations = part.spec.resolved.observations if isinstance(part, DefinitePart) else None
-    if observations is None or not observations.series:
-        return resolution
-    assert isinstance(part, DefinitePart)
-    try:
-        kept = series_without_party_totals(observations.series, query=plan.query, parties=parties)
-    except FrameError as exc:
-        # The v2 wire has no field for why a preview is absent, so the reason is logged.
-        logger.warning(
-            "dataset %s: preview omitted, party totals cannot be cut: %s", part.spec.spec_id, exc
-        )
-        cut = None
-    else:
-        if kept == observations.series:
-            return resolution
-        cut = observations.model_copy(update={"series": kept})
-    resolved = part.spec.resolved.model_copy(update={"observations": cut})
-    spec = part.spec.model_copy(update={"resolved": resolved})
-    return resolution.model_copy(update={"parts": [part.model_copy(update={"spec": spec})]})
-
-
-def series_without_party_totals(
-    series: list[ObservationSeries], *, query: Mapping[str, Any], parties: Mapping[str, PartyRow]
-) -> list[ObservationSeries]:
-    """`series` less the points `cut_party_totals` leaves out of the frame they form, the
-    frame a build of the same observations reads: one row per point with a value, its
-    series' `StatVar`, role entities, unit, measurement method and provenance its
-    observation group. A point with no value is no row of a built version. It stays while
-    its series loses no point to the cut, and a series with no point left leaves the list.
-
-    Raises:
-        FrameError: the points do not form a frame, as a build of the same rows refuses.
-    """
-    role_keys = sorted({entity.role for one in series for entity in one.entities})
-    roles = open_party_roles(query, role_keys)
-    if not roles:
-        return series
-    columns = ("stat_var", *role_keys, "unit", "measurementMethod", "provenance", "time_period")
-
-    def row(one: ObservationSeries, date: str) -> dict[str, object]:
-        entities = {entity.role: entity.ref for entity in one.entities}
-        return {
-            "stat_var": one.stat_var.ref,
-            **{key: entities.get(key) for key in role_keys},
-            "unit": _facet_ref(one, "unit"),
-            "measurementMethod": _facet_ref(one, "measurementMethod"),
-            "provenance": _provenance(one),
-            "time_period": date,
-        }
-
-    frame = Frame.build(
-        role_keys=role_keys,
-        rows=[
-            row(one, point.date) | {"value": point.value}
-            for one in series
-            for point in one.points
-            if point.value is not None
-        ],
-    )
-    cut = cut_party_totals(lambda: iter((frame,)), roles=roles, parties=parties)
-    at = [frame.columns.index(name) for name in columns]
-    kept = {
-        tuple(cells[index] for index in at)
-        for chunk in cut.chunks(lambda: iter((frame,)))()
-        for cells in chunk.rows
-    }
-    out: list[ObservationSeries] = []
-    for one in series:
-        valued = [point for point in one.points if point.value is not None]
-        survivors = [point for point in valued if tuple(row(one, point.date).values()) in kept]
-        if len(survivors) == len(valued):
-            out.append(one)
-        elif survivors:
-            out.append(one.model_copy(update={"points": survivors}))
-    return out
-
-
-def _facet_ref(series: ObservationSeries, axis: str) -> str | None:
-    facet = series.facet.get(axis)
-    return None if facet is None else facet.ref
-
-
-def _provenance(series: ObservationSeries) -> str | None:
-    return _facet_ref(series, "provenance") or (
-        series.source_refs[0].ref if series.source_refs else None
-    )
 
 
 def _stored_definition(store: DatasetStore, dataset_id: str) -> StoredDefinition:
