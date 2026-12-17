@@ -115,10 +115,11 @@ the settings `sweep` reads and the graph release settings.
 `admin migrate-pins [--dry-run]` runs by hand, once, when Presentation switches to v2 ids,
 after `admin load-id-map` and with identity version 2 on. It keeps each version record with live `pin` or `presentation_draft` references as a v2
 version (`dfo_apis.maintenance.pin_migration`): it writes the canonical Parquet and the CSV of
-the pinned rows to the pinned bucket under `{cv}/kept/`, then in one transaction per pin the
-version row kept in place with a file job for its xlsx and its bundle, a `hold` row for the
-principal or component that made each pin, and a `pinned_version_map` row from the v1 pair
-(old dataset, old `cv_`) to the kept one, which `/v2` answers with a `308`. The kept `cv_` is the one a v2 build of
+the pinned rows to the working bucket under `{cv}/kept/{sha}/`, then in one transaction per
+pin the unkept version row with a file job for its xlsx and its bundle and a
+`pinned_version_map` row from the v1 pair (old dataset, old `cv_`) to it, then keeps it with a
+`hold` row for the principal or component that made each pin, copying the files to the pinned
+bucket. `/v2` answers the old pair with a `308` to the kept version. The kept `cv_` is the one a v2 build of
 the same rows mints, and the pinned rows must hash to the old `cv_`. A pin it cannot keep that
 way writes nothing and goes on one `datasets_pin_unmigrated` `WARNING` line with its outcome and
 evidence, and a pin whose migration raises is logged and counted as `error` while the run goes
@@ -139,23 +140,23 @@ not hash to `HEX`, its header's pair count differs from its lines, or it was gen
 slots) and the export as `admin cited-frames-gate` does, acts on each pair it can repair, and
 classes that pair again. A pair a live holder's pin cites is kept from the frame `ai`'s frame
 bucket `BUCKET` keeps under the same pair once its rows mint the old `cv_`: its canonical
-Parquet and CSV go to the pinned bucket under `{cv}/kept/`, and it is kept as `migrate-pins`
-would, with the version row, a file job for its xlsx and its bundle, a `hold` row for each
-holder and a `pinned_version_map` row, in one transaction. Any other pair with no servable
-version is imported: its canonical Parquet and CSV go to the working bucket under `{cv}/kept/`,
-and one transaction writes an unkept version row, its file jobs and a `pinned_version_map` row.
-Every pair with a servable version that is not kept for its citers, an import included, is then
-kept from its stored objects: they are copied to the pinned bucket, and the version takes a
-`hold` row for each pin holder and each live reference's own holder, and for the `pin` holder
-`cited-frames` for a conversation or a reference with no holder of its own, which no door
-releases. A card head's holder is its component. A live share slot cites the pair it serves
-under the slot's holder while the slot pass keeps the slot, and under `cited-frames` otherwise,
-since a settle then ends every hold of that holder; a slot serving a frame other than its card's
-also cites the card's frame under the card's component, since a read draws it `stale`. A slot's
-hold is placed by settling the slot (`slot_pass.settle_slot`), under its lock, on the version it
-then serves. It writes one `datasets_cited_frame_skipped` `WARNING` line per pair whose final
-class fails the gate or whose action was refused, with the action, the class and the evidence,
-the accepted and unmatched lines `admin cited-frames-gate` writes, then one
+Parquet and CSV are staged in the working bucket under `{cv}/kept/{sha}/`, and it is kept as
+`migrate-pins` would, with the version row, a file job for its xlsx and its bundle and a
+`pinned_version_map` row in one transaction, then a `hold` row for each holder. Any other pair
+with no servable version is imported: its canonical Parquet and CSV go to the working bucket
+under `{cv}/kept/{sha}/`, and one transaction writes an unkept version row, its file jobs and a
+`pinned_version_map` row. Every pair with a servable version that is not kept for its citers, an
+import included, is then kept from its stored objects: they are copied to the pinned bucket, and
+the version takes a `hold` row for each pin holder and each live reference's own holder, and for
+the `pin` holder `cited-frames` for a conversation or a reference with no holder of its own,
+which no door releases. A card head's holder is its component. A live share slot cites the pair
+it serves under the slot's holder while the slot pass keeps the slot, and under `cited-frames`
+otherwise, since a settle then ends every hold of that holder; a slot serving a frame other than
+its card's also cites the card's frame under the card's component, since a read draws it
+`stale`. A slot's hold is placed by settling the slot (`slot_pass.settle_slot`), under its lock,
+on the version it then serves. It writes one `datasets_cited_frame_skipped` `WARNING` line per
+pair whose final class fails the gate or whose action was refused, with the action, the class
+and the evidence, the accepted and unmatched lines `admin cited-frames-gate` writes, then one
 `datasets_cited_frames_backfilled` line with the count of each class and each action. An action
 that raises is logged and reported as `error` while the run goes on. An `--accept` takes the
 gate's form and passes the same `v2_expired` pairs. It exits 1 when any final class fails the

@@ -144,8 +144,9 @@ class Version:
     def build_token(self) -> str | None:
         """The object name of the canonical Parquet `files` records, `None` when it records
         none. Every build attempt writes under an attempt prefix (`files.attempt_prefix`) and
-        `admin migrate-pins` under `{cv}/kept/`, so the name changes with every rewrite of the
-        row's build columns and stays when a file job adds an xlsx or a bundle. A finisher that
+        `admin migrate-pins` under a directory of the file's content hash (`{cv}/kept/{sha}/`),
+        so the name changes with every rewrite of the row's build columns that writes other
+        bytes and stays when a file job adds an xlsx or a bundle. A finisher that
         read the row earlier compares it under the row lock (`lock_built`)."""
         parquet = self.files.get("parquet")
         return None if parquet is None else parquet.object_name
