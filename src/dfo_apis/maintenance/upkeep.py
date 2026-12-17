@@ -81,6 +81,7 @@ from dfo_apis.stores.database.v2_versions import (
     get_held_id,
     get_id_mapping,
     insert_id_mapping,
+    lock_old_id,
     put_held_id,
     registered_identity_version,
 )
@@ -883,6 +884,8 @@ def _load_held(tx: Transaction, old_id: str, held: HeldId) -> str:
         _Refused: `conflicting` when the id map has `old_id`, or it is set aside for another reason
             under the same taxonomy.
     """
+    # Every read below sees what a concurrent writer of the old id committed.
+    lock_old_id(tx, old_id)
     if get_id_mapping(tx, old_id) is not None:
         raise _Refused("conflicting")
     recorded = get_held_id(tx, old_id)

@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import threading
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -335,6 +336,45 @@ def test_an_old_id_is_mapped_or_held_never_both(
         assert (outcome.conflicting, outcome.loaded, outcome.held_loaded) == (0, 1, 1)
         assert _mappings() == [(source_id, dataset_id, "spec_v1", "bytes_equal")]
         assert _sql("SELECT old_id FROM datasets.held_id") == [(_HELD,)]
+
+
+@_live
+@pytest.mark.parametrize("first", ["mapping", "held"])
+def test_concurrent_mapping_and_held_writes_leave_the_old_id_mapped_only(store, first: str):
+    """A mapping (`upkeep._write_mapping`) and a held record (`v2.put_held_id`) of one old id,
+    written by two transactions open at once: whichever writes first, the old id ends mapped
+    and not held."""
+    mapping = v2.IdMapping(old_id=_SOURCE, new_id=_NEW, kind="spec_v1", support="single")
+    held = v2.HeldId("no_family", "0" * 64)
+
+    def write_mapping(tx) -> None:
+        upkeep._write_mapping(tx, mapping)
+
+    def write_held(tx) -> None:
+        v2.put_held_id(tx, _SOURCE, held)
+
+    writes = [write_mapping, write_held] if first == "mapping" else [write_held, write_mapping]
+    failures: list[BaseException] = []
+
+    def second() -> None:
+        try:
+            with store.transaction() as tx:
+                writes[1](tx)
+        except BaseException as exc:
+            failures.append(exc)
+
+    with store.transaction() as tx:
+        writes[0](tx)
+        sibling = threading.Thread(target=second)
+        sibling.start()
+        # The sibling reaches its write while this transaction is still open.
+        sibling.join(timeout=0.5)
+    sibling.join(timeout=10)
+
+    assert not sibling.is_alive()
+    assert failures == []
+    assert _mappings() == [(_SOURCE, _NEW, "spec_v1", "single")]
+    assert _sql("SELECT old_id FROM datasets.held_id") == []
 
 
 @_live
