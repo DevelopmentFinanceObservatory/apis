@@ -343,12 +343,12 @@ class SpendLedger:
             raise LedgerUnavailable() from None
         return Reservation(share=share, day=day, hour=hour, amount_micros=max_cost_micros)
 
-    def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
+    def settle(self, reservation: Reservation, actual_cost_micros: int) -> bool:
         """Correct the reservation's rows, its share's and the total row, once, from the amount
         reserved to `actual_cost_micros`, charging at most the amount reserved, so no correction
         takes a row past the ceiling its reservation was admitted under. A store fault skips
-        the correction, which keeps the full reservation. Runs under the ledger's own deadline
-        (`CLEANUP_BOUND_S`)."""
+        the correction, which keeps the full reservation, and returns False. Runs under the
+        ledger's own deadline (`CLEANUP_BOUND_S`)."""
         charged = min(actual_cost_micros, reservation.amount_micros)
         try:
             with self._transaction("settling a reservation", cleanup=True) as tx:
@@ -364,7 +364,8 @@ class SpendLedger:
                     ),
                 )
         except _StoreFailed:
-            return
+            return False
+        return True
 
     def count(
         self,
@@ -412,15 +413,16 @@ class SpendLedger:
         add = self._count_add(caller, parts, utc_day(now))
         return add.day if self._write_count(add, now, deadline=deadline) else None
 
-    def release_parts(self, caller: V2Caller, parts: int, *, day: date) -> None:
+    def release_parts(self, caller: V2Caller, parts: int, *, day: date) -> bool:
         """Take `parts` back from the caller's daily `answer` count of `day`, the day that
         counted them, never below zero. A store fault skips the release, which keeps them
-        counted. Runs under the ledger's own deadline (`CLEANUP_BOUND_S`)."""
+        counted, and returns False. Runs under the ledger's own deadline (`CLEANUP_BOUND_S`)."""
         try:
             with self._transaction(f"releasing parts of {caller.key!r}", cleanup=True) as tx:
                 tx.execute(_RELEASE_SQL, (parts, caller.key, ANSWER_CLASS, day))
         except _StoreFailed:
-            return
+            return False
+        return True
 
     def _write_count(self, add: _Add, now: datetime, *, deadline: float | None) -> bool:
         """Whether `add` was written; `False` when the store skipped it.

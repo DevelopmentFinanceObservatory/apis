@@ -34,6 +34,13 @@ def test_release_requires_separate_working_and_cutover_files(tmp_path):
         gzip.compress((CONTRACT / "taxonomy.fixture.json").read_bytes(), mtime=1)
     )
     assert runtime.load_rules(tmp_path).import_digest == rules.import_digest
+    # The digest reads the parsed taxonomy, so the exporting commit leaves it.
+    for commit in ("a" * 40, "b" * 40):
+        exported = json.loads((CONTRACT / "taxonomy.fixture.json").read_bytes())
+        (tmp_path / "cutover.json.gz").write_bytes(
+            gzip.compress(json.dumps({**exported, "exporter_commit": commit}).encode())
+        )
+        assert runtime.load_rules(tmp_path).import_digest == rules.import_digest
     (tmp_path / "aliases.json").write_text('{"later":"value"}')
     assert runtime.load_rules(tmp_path).import_digest != rules.import_digest
     (tmp_path / "working.json.gz").write_bytes(gzip.compress(b'{"families":[]}'))

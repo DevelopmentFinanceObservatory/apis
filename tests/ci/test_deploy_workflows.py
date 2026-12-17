@@ -83,9 +83,6 @@ def test_each_caller_names_its_environment(caller: str, environment: str):
         "environment": environment,
         "rollback": "${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}",
         "target_sha": "${{ inputs.target_sha || '' }}",
-        "allow_stale_holds": (
-            "${{ github.event_name == 'workflow_dispatch' && inputs.allow_stale_holds }}"
-        ),
     }
     assert job["permissions"] == _CALLER_PERMISSIONS
     assert job["secrets"] == "inherit"
@@ -207,10 +204,11 @@ def test_every_name_comes_from_the_environment_variables():
     ]
     # Only one of the two maintenance updates runs per deployment.
     # Ten job update sites, fourteen job executions, two service updates, two reads of the apis
-    # service, four traffic updates, and three reads of the verify execution: two of its status and one of its task.
+    # service, four traffic updates, and three reads each of the verify and held id check
+    # executions: two of its status and one of its task.
     assert Counter(targets) == {
-        "tasks list \\": 1,
-        'describe "${execution}" \\': 2,
+        "tasks list \\": 2,
+        'describe "${execution}" \\': 4,
         **{
             f'"${{{{ vars.{name} }}}}"': count
             for name, count in {
@@ -951,7 +949,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
                     " && inputs.environment != 'v2'"
                 ),
                 "Verify the datasets rollback again after the switch": rollback,
-                "Refuse held ids recorded under another taxonomy": (
+                "Report held ids recorded under another taxonomy": (
                     " && !(github.event_name == 'workflow_dispatch' && inputs.rollback)"
                 ),
                 "Refuse a floor rollback the store cannot take": floor,
@@ -1148,6 +1146,8 @@ def test_docker_context_only_allows_named_data_files():
             "!src/**/*.md",
             "!packages/dfo-analysis-engine/src/**/*.py",
             "!packages/dfo-data-tools/src/**/*.py",
+            # Every v2 client scenario the generator writes, so a new one needs no edit here.
+            "!packages/client-contract/src/dfo_client_contract/scenarios-v2/*.json",
         }:
             continue
         path = rule[1:]
