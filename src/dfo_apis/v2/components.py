@@ -46,7 +46,7 @@ from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import decode_page_token, encode_page_token, wire_time
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 
-SAMPLE_PATH = "/api/presentation/component-sample"
+SAMPLE_PATH = "/internal/components/sample"
 
 _COMPONENT_ID = re.compile(r"comp_[0-9A-HJKMNP-TV-Z]{26}")
 _OLD_ID = re.compile(r"(?:cmp_[0-9A-HJKMNP-TV-Z]{26}|[A-Za-z0-9]{8})")
