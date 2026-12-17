@@ -1,0 +1,201 @@
+"""Pins what a parsed request's query leaves out (`parsed_fields.parsed_exclusions`): the
+parser's negated qualifiers and excluded entities read as the raw-text door reads Gemini's
+exclusion read, so the fan-out gets the blanked query and the stretches each part discloses.
+Each body is the parser service's reply for the corpus case it is named after."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import pytest
+
+from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart
+from dfo_apis.search.scope.sources import SourceScope
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    Catalogue,
+    ProvenanceRow,
+    SourceRef,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
+from search.engine.entry.parsed import PartsInterpretation, interpret_parts
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
+
+
+def _read(query: str, *qualifiers: str, entities: list[dict] | None = None, **part: object) -> dict:
+    """The parser's reply to `query`, one part on ODA to Kenya unless `part` says otherwise."""
+    return {
+        "kind": "parsed",
+        "raw_query": query,
+        "user_message": query,
+        "parts": [
+            {
+                "variable_text": "ODA",
+                "entities": entities or [{"text": "Kenya", "role_text": "destination"}],
+                "qualifiers": list(qualifiers),
+                **part,
+            }
+        ],
+    }
+
+
+_2022 = {"dates": [{"kind": "point", "start": 2022}]}
+_CRS = {"sources": [{"text": "CRS", "polarity": "include"}]}
+
+_READS = {
+    "exclusion-oda-kenya-humanitarian": _read(
+        "ODA to Kenya excluding humanitarian aid in 2022", "excluding humanitarian aid", **_2022
+    ),
+    "exclusion-crs-oda-kenya-excluding-loans": _read(
+        "CRS data on ODA to Kenya excluding loans", "excluding loans", **_CRS
+    ),
+    "exclusion-oda-kenya-excluding-loans-from-crs": _read(
+        "ODA to Kenya excluding loans, from the CRS", "excluding loans", **_CRS
+    ),
+    "dataset-education-aid-kenya-excluding-multilateral-donors": _read(
+        "education aid to Kenya excluding multilateral donors",
+        "excluding multilateral donors",
+        variable_text="education aid",
+    ),
+    "exclusion-oda-africa-except-kenya": _read(
+        "ODA to Africa except Kenya in 2022",
+        entities=[
+            {"text": "Africa", "role_text": "destination"},
+            {"text": "Kenya", "role_text": "destination", "excluded": True},
+        ],
+        **_2022,
+    ),
+    "exclusion-oda-africa-north-africa": _read(
+        "ODA to Africa excluding North Africa in 2022",
+        entities=[
+            {"text": "Africa", "role_text": "destination"},
+            {"text": "North Africa", "role_text": "destination", "excluded": True},
+        ],
+        **_2022,
+    ),
+    "exclusion-oda-nigeria-not-world-bank": _read(
+        "ODA to Nigeria excluding the World Bank in 2022",
+        entities=[
+            {"text": "Nigeria", "role_text": "destination"},
+            {"text": "World Bank", "role_text": "origin", "excluded": True},
+        ],
+        **_2022,
+    ),
+    "exclusion-control-oda-debt-relief-label": _read(
+        "official development assistance excluding debt relief to Kenya in 2022",
+        "excluding debt relief",
+        variable_text="official development assistance",
+        **_2022,
+    ),
+}
+
+
+def _interpret(case: str) -> PartsInterpretation:
+    inp = ParsedInput.model_validate(_READS[case])
+    return interpret_parts(
+        inp.parts, pointer_prefixes=["/input/parts/0"], query=inp.raw_query or ""
+    )
+
+
+def _dropped_warnings(read: PartsInterpretation) -> list[str]:
+    return [w.message for w in read.warnings[0] if w.code == "query_qualifier_dropped"]
+
+
+@pytest.mark.parametrize(
+    ("case", "text", "stretch", "codes"),
+    [
+        (
+            "exclusion-oda-kenya-humanitarian",
+            "ODA to Kenya ; in 2022",
+            "excluding humanitarian aid",
+            ("CRSPurposeCode700",),
+        ),
+        (
+            "exclusion-crs-oda-kenya-excluding-loans",
+            "CRS data on ODA to Kenya ;",
+            "excluding loans",
+            ("CRSTypeOfFinance400",),
+        ),
+        (
+            "exclusion-oda-kenya-excluding-loans-from-crs",
+            "ODA to Kenya ;, from the CRS",
+            "excluding loans",
+            ("CRSTypeOfFinance400",),
+        ),
+        (
+            "dataset-education-aid-kenya-excluding-multilateral-donors",
+            "education aid to Kenya ;",
+            "excluding multilateral donors",
+            (),
+        ),
+        ("exclusion-oda-africa-except-kenya", "ODA to Africa ; in 2022", "except Kenya", ()),
+        (
+            "exclusion-oda-africa-north-africa",
+            "ODA to Africa ; in 2022",
+            "excluding North Africa",
+            (),
+        ),
+    ],
+)
+def test_what_the_parse_leaves_out_is_a_stretch_its_part_discloses(
+    case: str, text: str, stretch: str, codes: tuple[str, ...]
+) -> None:
+    """A negated qualifier or an excluded place is blanked from the query and qualifies the
+    part as the raw-text door's stretch, with the requirements that judge the answer on it.
+    It neither reaches the bind as a phrase nor warns before the answer is judged."""
+    read = _interpret(case)
+    assert read.query_text == text
+    (part,) = read.exclusions
+    assert [s.phrase for s in part.stretches] == [stretch]
+    assert tuple(code for r in part.requirements for code in r.rule.codes) == codes
+    assert read.dropped_phrases == [[]]
+    assert _dropped_warnings(read) == []
+
+
+def test_a_negated_qualifier_a_label_holds_with_the_measure_joins_it() -> None:
+    """ "official development assistance excluding debt relief" is DAC2a aid type 250's
+    label, so the qualifier is the measure's words and leaves nothing out."""
+    read = _interpret("exclusion-control-oda-debt-relief-label")
+    assert read.variable_texts == ["official development assistance excluding debt relief"]
+    assert read.exclusions[0].stretches == ()
+    assert read.dropped_phrases == [[]]
+    assert read.query_text == _READS["exclusion-control-oda-debt-relief-label"]["raw_query"]
+
+
+def test_an_excluded_organisation_leaves_its_source_out(
+    bind_catalogue: Callable[[Catalogue], None],
+) -> None:
+    """The World Bank, excluded by its bare name, is a source the part's scope leaves out
+    and an organisation whose parties a reading may still count, as on the raw-text door."""
+    rows = [
+        ProvenanceRow(
+            id=f"provenance/{name}",
+            data_commons=DFO,
+            source=SourceRef(ref=f"dc/s/{publisher.replace(' ', '')}", label=publisher),
+            name=name,
+            url="https://example.org",
+        )
+        for name, publisher in [("IDS", "World Bank"), ("CRS", "OECD")]
+    ]
+    bind_catalogue(FakeCatalogue(provenances={row.id: row for row in rows}))
+    read = _interpret("exclusion-oda-nigeria-not-world-bank")
+    scope = read.source_scopes[0]
+    assert isinstance(scope, SourceScope)
+    assert [(m.text, m.polarity) for m in scope.mentions] == [("World Bank", "exclude")]
+    assert read.exclusions[0].stretches == ()
+    (organisation,) = read.organisation_exclusions[0]
+    assert organisation.stretch.phrase == "excluding the World Bank"
+    assert _dropped_warnings(read) == []
+
+
+def test_with_no_query_a_negated_qualifier_warns_and_never_reaches_the_bind() -> None:
+    """A client posting no query gives nothing to blank: the negated qualifier is reported
+    as not applied and is not read as a term the measure must carry."""
+    read = interpret_parts(
+        [ParsedPart(variable_text="ODA", qualifiers=["excluding grants"])],
+        pointer_prefixes=["/p"],
+    )
+    assert read.dropped_phrases == [[]]
+    assert read.exclusions[0].stretches == ()
+    assert _dropped_warnings(read) == [
+        'The requested qualifier "excluding grants" was not applied.'
+    ]

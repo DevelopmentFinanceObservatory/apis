@@ -32,13 +32,6 @@ from dfo_apis.search.models.doors.response import (
     ScopeSource,
     StudioRoute,
 )
-from dfo_apis.search.models.parts.asked import (
-    MAX_EXCLUSION_ORGANISATIONS,
-    MAX_EXCLUSION_PHRASE_CHARS,
-    MAX_ORGANISATION_PARTIES,
-    AskedExclusion,
-    AskedOrganisation,
-)
 from dfo_apis.search.models.parts.envelope import (
     Warning,
 )
@@ -50,7 +43,6 @@ from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
 from dfo_apis.search.reading.matches.exclusion_admission import (
-    ExcludedSource,
     LeftOut,
     QueryReading,
     SourceRequest,
@@ -123,12 +115,10 @@ from dfo_apis.search.reading.words.unit_text import (
 )
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.parts.assumptions import NameCorrection
-from dfo_apis.search.render.parts.no_data import alternate_preserves_bound_role
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.units.departures import (
     WarningKey,
-    exclusion_not_applied,
     measure_not_applied,
     names_request,
     price_basis_not_applied,
@@ -183,6 +173,14 @@ from search.engine.assemble import (
 from search.engine.conjoin import VARIABLES_CLAMPED, assemble_region
 from search.engine.enrichment import _stream_slot_options
 from search.engine.entry import parsed
+from search.engine.entry.exclusions import (
+    OrganisationExclusion,
+    exclusion_fact,
+    exclusion_warning,
+    judged_exclusions,
+    organisation_exclusions,
+    shown_specs,
+)
 from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
 from search.engine.entry.parser_read import read_with_parser
@@ -222,15 +220,8 @@ from search.engine.region.result import (
     with_entity_words,
 )
 from search.engine.region.sentence_events import answer_events
-from search.engine.region.source_choice import (
-    ContestedOrganisation,
-    organisation_exclusion_warning,
-)
-from search.engine.region.state import (
-    PartExclusions,
-    exclusion_requirements,
-    qualifier_dropped_warning,
-)
+from search.engine.region.source_choice import ContestedOrganisation
+from search.engine.region.state import PartExclusions, qualifier_dropped_warning
 from search.engine.response_cache_flow import CacheScope
 from search.engine.response_cache_keys import KeyedExclusion
 from search.engine.sources.wire import listed_sources, with_entry
@@ -1153,7 +1144,7 @@ class _ExtractionPrep:
     exclusions: tuple[LeftOut, ...] = ()
     exclusion_warnings: tuple[Warning, ...] = ()
     exclusion_targets: tuple[tuple[int, ...], ...] = ()
-    organisation_exclusions: tuple[_OrganisationExclusion, ...] = ()
+    organisation_exclusions: tuple[OrganisationExclusion, ...] = ()
     applied_exclusions: tuple[tuple[LeftOut, tuple[int, ...]], ...] = ()
     per_variable_exclusions: list[PartExclusions] | None = None
     name_corrections: tuple[NameCorrection, ...] = ()
@@ -1250,12 +1241,12 @@ class _ExtractionPrep:
         warnings = [qualifier_dropped_warning(phrase) for phrase in unapplied]
         unmet = self._unmet_exclusions([region], parts=[i])
         facts = self.qualifier_facts | {
-            warning_key(warning): _exclusion_fact(exclusion) for warning, exclusion in unmet
+            warning_key(warning): exclusion_fact(exclusion) for warning, exclusion in unmet
         }
         for warning, phrase in zip(warnings, unapplied, strict=True):
             if (fact := _dropped_phrase_fact(phrase)) is not None:
                 facts[warning_key(warning)] = fact
-        shown = _shown_specs(region, max_candidates=max_candidates)
+        shown = shown_specs(region, max_candidates=max_candidates)
         # A stretch the part already reports as not applied does not raise any organisation warning.
         reported = {exclusion for _, exclusion in unmet}
         stated = [
@@ -1297,109 +1288,6 @@ class _ExtractionPrep:
         )
 
 
-def _shown_specs(region: RegionResult, *, max_candidates: int) -> tuple[Spec, ...]:
-    """The readings the part of `region` shows: a definite part's one, the first
-    `max_candidates` of a candidates part's (`assemble.build_candidates_part`), the alternate
-    a no_data part's sentence shows (`assemble.build_no_data_part`), and none for any other
-    refusal."""
-    if region.status == "definite":
-        return region.specs[:1]
-    if region.status == "candidates":
-        return region.specs[:max_candidates]
-    alternate = region.alternate_match
-    if (
-        region.gate == "only_alternate_has_data"
-        and alternate is not None
-        and alternate_preserves_bound_role(alternate, region.no_data_bound_role_dcids)
-    ):
-        return (alternate,)
-    return ()
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class _OrganisationExclusion:
-    """A blanked stretch that leaves out organisations by their bare name, which may name
-    them as parties to the flow, whatever else it leaves out: "excluding the World Bank"
-    and "excluding debt relief and the World Bank", where "excluding data from the World
-    Bank" names the publisher alone (`ExcludedSource.organisation`,
-    `ExcludedSource.publisher`). `organisations` has each such source the entity pack
-    stores parties for (`ExcludedSource.parties`): IDA and IBRD for the World Bank. Search
-    excludes no party (C170a), so a reading that counts or may count one of them on a flow
-    axis (`source_choice.parties_counted`, `source_choice.parties_eligible`) still includes
-    the organisation in that role. `targets` are the positions in `unique` of the measures
-    the stretch qualifies."""
-
-    stretch: LeftOut
-    organisations: tuple[ExcludedSource, ...]
-    targets: tuple[int, ...]
-
-    def left_out(self, scope: SourceScope | None) -> tuple[ExcludedSource, ...]:
-        """Each of `organisations` the part's source scope left out as a source
-        (`_left_out_by`). An exclusion that removed nothing already warns that it was not
-        applied (`source_choice.idle_exclusion_warnings`, or the disclosure of a source the
-        part's cap dropped), so it names none here."""
-        return tuple(source for source in self.organisations if _left_out_by(scope, source))
-
-    def warnings(self, specs: Sequence[Spec], *, scope: SourceScope | None) -> list[Warning]:
-        """One `query_qualifier_dropped` warning for each of `specs` that counts or may count
-        one of the organisations `scope` left out (`left_out`), quoting the stretch up to
-        `config.max_dropped_qualifier_length` characters and naming every such organisation,
-        built as every door builds it (`source_choice.organisation_exclusion_warning`)."""
-        left_out = [(source.text, source.parties) for source in self.left_out(scope)]
-        if not left_out:
-            return []
-        phrase = self.stretch.phrase[: settings().max_dropped_qualifier_length]
-        return [
-            warning
-            for spec in specs
-            if (
-                warning := organisation_exclusion_warning(
-                    spec, phrase=phrase, organisations=left_out
-                )
-            )
-            is not None
-        ]
-
-    def asked(self, scope: SourceScope | None) -> AskedExclusion | None:
-        """This stretch as a part's question records it (`PartAsked.exclusions`): its quoted
-        phrase and each organisation `scope` left out (`left_out`), with its parties, each
-        cut to the record's bounds (`models.asked`). None where the scope left none out. A
-        rebuilt part warns from this record, so an organisation past the bounds is named by
-        the first answer alone."""
-        organisations = [
-            AskedOrganisation(
-                name=source.text[:MAX_EXCLUSION_PHRASE_CHARS],
-                parties=sorted(source.parties)[:MAX_ORGANISATION_PARTIES],
-            )
-            for source in self.left_out(scope)[:MAX_EXCLUSION_ORGANISATIONS]
-        ]
-        if not organisations:
-            return None
-        return AskedExclusion(
-            phrase=self.stretch.phrase[
-                : min(settings().max_dropped_qualifier_length, MAX_EXCLUSION_PHRASE_CHARS)
-            ],
-            organisations=organisations,
-        )
-
-
-def _left_out_by(scope: SourceScope | None, source: ExcludedSource) -> bool:
-    """Whether `scope` leaves `source` out: it has an excluding mention of `source`'s words
-    that resolved and that candidacy did not mark idle (`SourceScope.idle`)."""
-    if scope is None:
-        return False
-    words = normalise_source_text(source.text)
-    return any(
-        mention.polarity == "exclude"
-        and named is not None
-        and position not in scope.idle
-        and normalise_source_text(mention.text or "") == words
-        for position, (mention, named) in enumerate(
-            zip(scope.mentions, scope.references, strict=True)
-        )
-    )
-
-
 def _applied_unplaced(
     phrase: str, left_out: Sequence[LeftOut], *, applied: AbstractSet[LeftOut]
 ) -> bool:
@@ -1422,30 +1310,6 @@ def _holds_run(words: Sequence[str], run: Sequence[str]) -> bool:
     return bool(run) and any(
         list(words[i : i + len(run)]) == list(run) for i in range(len(words) - len(run) + 1)
     )
-
-
-def _organisation_exclusions(
-    left_out: Sequence[LeftOut], targets: Sequence[tuple[int, ...]]
-) -> tuple[_OrganisationExclusion, ...]:
-    """Each blanked stretch of `left_out`, parallel to its `targets`, that leaves out an
-    organisation the entity pack knows by its bare name (`_OrganisationExclusion`)."""
-    found: list[_OrganisationExclusion] = []
-    for stretch, qualified in zip(left_out, targets, strict=True):
-        if not stretch.at:
-            continue
-        organisations = tuple(
-            source
-            for source in stretch.sources
-            if source.organisation and not source.publisher and source.parties
-        )
-        if organisations:
-            found.append(_OrganisationExclusion(stretch, organisations, qualified))
-    return tuple(found)
-
-
-def _exclusion_fact(stretch: LeftOut) -> DepartureFact:
-    """The `measure_not_applied` departure of a stretch a part's answer does not leave out."""
-    return exclusion_not_applied(asked=stretch.phrase[: settings().max_dropped_qualifier_length])
 
 
 def _binds_value_named(phrase: str, spec: Spec) -> bool:
@@ -1509,11 +1373,6 @@ def _dropped_phrase_fact(phrase: str) -> DepartureFact | None:
     if names_price_basis(phrase):
         return price_basis_not_applied(asked=phrase, shown=None)
     return measure_not_applied(asked=phrase, property_dcid=None) if names_request(phrase) else None
-
-
-def _exclusion_warning(phrase: str) -> Warning:
-    """Quote an explicit exclusion in a `query_qualifier_dropped` warning."""
-    return qualifier_dropped_warning(phrase[: settings().max_dropped_qualifier_length])
 
 
 def _breakdown_under(phrase: str, *, verbs: Collection[str], query: str) -> RoleAxis | None:
@@ -1581,28 +1440,8 @@ def _prepare_extraction(
     )
     per_variable_sources = scan.per_measure
     # Each stretch qualifies the measures of the clause its blank lies in, else every one.
-    disclosed = [
-        *(
-            (stretch, targets)
-            for stretch, targets in zip(left_out, scan.stretch_targets, strict=True)
-            if stretch not in scan.source_stretches
-        ),
-        *scan.dropped_sources,
-    ]
-    exclusions = tuple(stretch for stretch, _ in disclosed)
-    exclusion_targets = tuple(targets for _, targets in disclosed)
-    exclusion_warnings = tuple(_exclusion_warning(stretch.phrase) for stretch in exclusions)
-    per_part_stretches = [
-        tuple(stretch for stretch, targets in disclosed if i in targets) for i in range(len(unique))
-    ]
-    per_variable_exclusions = [
-        PartExclusions(stretches=stretches, requirements=requirements)
-        for stretches, requirements in zip(
-            per_part_stretches,
-            exclusion_requirements(per_part_stretches, variables=unique),
-            strict=True,
-        )
-    ]
+    judged = judged_exclusions(left_out, scan, variables=unique)
+    exclusion_warnings = tuple(exclusion_warning(stretch.phrase) for stretch in judged.stretches)
     # Publisher codes come from the query tokens, independent of extraction.
     per_variable_source_codes = scan_source_codes(query, measures=unique, index=get_index())
     # An entity that only asks for one value per member of a flow role (`"every donor"`,
@@ -1819,16 +1658,16 @@ def _prepare_extraction(
         unclaimed=unclaimed_stretches(
             query, claimed=claimed, read_connectives=reading.read_connectives
         ),
-        exclusions=exclusions,
+        exclusions=judged.stretches,
         exclusion_warnings=exclusion_warnings,
-        exclusion_targets=exclusion_targets,
-        organisation_exclusions=_organisation_exclusions(left_out, scan.stretch_targets),
+        exclusion_targets=judged.targets,
+        organisation_exclusions=organisation_exclusions(left_out, scan.stretch_targets),
         applied_exclusions=tuple(
             (stretch, targets)
             for stretch, targets in zip(left_out, scan.stretch_targets, strict=True)
             if stretch in scan.source_stretches
         ),
-        per_variable_exclusions=per_variable_exclusions,
+        per_variable_exclusions=judged.per_part,
         per_variable_party_readings=_party_readings(
             scan,
             extraction,
@@ -2736,7 +2575,7 @@ async def handle(
     # beside the disposition the rest of the query reads as: text left without a measure once
     # a stretch is blanked refuses as any query naming none does.
     unapplied = (
-        [_exclusion_warning(stretch.phrase) for stretch in _disclosed_exclusions(left_out)]
+        [exclusion_warning(stretch.phrase) for stretch in _disclosed_exclusions(left_out)]
         if left_out and (extraction.kind != "resolution" or not extraction.variables)
         else []
     )

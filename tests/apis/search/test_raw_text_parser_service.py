@@ -12,6 +12,7 @@ import httpx
 import pytest
 
 from dfo_apis.search.models.doors.request import ParsedInput, RawTextInput, ResolveRequest
+from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import parser_service
 from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMinter
@@ -217,3 +218,78 @@ def test_the_parser_path_runs_the_fan_out_as_raw_text(monkeypatch) -> None:
     assert [(k["door"], k["query"], k.get("query_text")) for k in seen] == [
         ("raw_text", _QUERY, _QUERY)
     ]
+
+
+def _reply(query: str, variable: str, entity: dict, qualifier: str) -> dict:
+    return {
+        "kind": "parsed",
+        "raw_query": query,
+        "user_message": query,
+        "parts": [
+            {
+                "variable_text": variable,
+                "entities": [entity],
+                "qualifiers": [qualifier],
+            }
+        ],
+    }
+
+
+def _resolve_query(monkeypatch, query: str, reply: dict) -> tuple[ResolveResponse, list[dict]]:
+    """Resolve `query` with the service answering `reply`, and the fan-out's keywords."""
+    seen: list[dict] = []
+    original = parsed_entry._run_variables_streaming
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(parsed_entry, "_run_variables_streaming", spy)
+    _serve(monkeypatch, _ok(reply))
+    request = ResolveRequest(input=RawTextInput(query=query))
+    response = asyncio.run(
+        resolve_async(request, graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient())
+    )
+    return response, seen
+
+
+def test_the_parser_path_blanks_what_the_query_leaves_out(monkeypatch) -> None:
+    """The service's reply to "education aid to Kenya excluding multilateral donors" leaves
+    the stretch out as the raw-text door does: the fan-out reads the query with it blanked,
+    its stated scope reads no bilateral provider from it, the part is judged on it, and the
+    bind never reads it as a term."""
+    query = "education aid to Kenya excluding multilateral donors"
+    _, seen = _resolve_query(
+        monkeypatch,
+        query,
+        _reply(
+            query,
+            "education aid",
+            {"text": "Kenya", "role_text": "destination"},
+            "excluding multilateral donors",
+        ),
+    )
+    (kwargs,) = seen
+    assert (kwargs["query"], kwargs["query_text"]) == ("education aid to Kenya ;",) * 2
+    assert kwargs["per_variable_dropped_qualifier_phrases"] == [[]]
+    (exclusions,) = kwargs["per_variable_exclusions"]
+    assert [s.phrase for s in exclusions.stretches] == ["excluding multilateral donors"]
+    (intake,) = kwargs["per_variable_scope_intakes"]
+    assert intake.entries == ()
+
+
+def test_an_answer_that_keeps_what_the_query_leaves_out_discloses_it(monkeypatch) -> None:
+    """A definite answer that does not leave the stretch out warns once and departs
+    `measure_not_applied` quoting it, as on the raw-text door."""
+    query = "fertility rate in Kenya excluding urban areas"
+    response, _ = _resolve_query(
+        monkeypatch,
+        query,
+        _reply(query, "fertility rate", {"text": "Kenya"}, "excluding urban areas"),
+    )
+    (part,) = response.parts
+    assert part.status == "definite"
+    warned = [w.message for w in part.warnings or () if w.code == "query_qualifier_dropped"]
+    assert warned == ['The requested qualifier "excluding urban areas" was not applied.']
+    departures = [d.asked for d in part.departures or () if d.code == "measure_not_applied"]
+    assert departures == ["excluding urban areas"]

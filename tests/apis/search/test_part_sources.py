@@ -84,7 +84,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine import core as search_core
 from search.engine import enrichment
 from search.engine.asked import measure_id, noting_left_out_once
-from search.engine.entry import raw_text
+from search.engine.entry import exclusions, raw_text
 from search.engine.envelope import make_query_echo
 from search.engine.events import FacetOptionsEvent, ResponseEvent, serialize_sse
 from search.engine.region import option_coverage, phase_election
@@ -1920,9 +1920,9 @@ def _excluding_the_fcdo(
         parties=parties,
     )
     stretch = LeftOut(_EXCLUDING_THE_FCDO, ("FCDO",), (0,), _EXCLUDING_THE_FCDO)
-    found = (raw_text._OrganisationExclusion(stretch, (fcdo,), (0, 1)),)
-    monkeypatch.setattr(raw_text, "_organisation_exclusions", lambda *_args: found)
-    monkeypatch.setattr(raw_text, "_left_out_by", lambda _scope, _source: True)
+    found = (exclusions.OrganisationExclusion(stretch, (fcdo,), (0, 1)),)
+    monkeypatch.setattr(raw_text, "organisation_exclusions", lambda *_args: found)
+    monkeypatch.setattr(exclusions, "left_out_by", lambda _scope, _source: True)
     response = resolve(
         "ODA to Kenya and basic nutrition aid to Kenya in 2024",
         DefaultSeatLLM("ODA", "basic nutrition aid", date=IN_2024, entities=(TO_KENYA,)),

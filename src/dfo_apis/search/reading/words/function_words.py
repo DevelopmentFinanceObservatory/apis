@@ -119,7 +119,7 @@ INTERJECTION = re.compile(
 
 # The words that negate or exclude what follows: an exclusion read starts each stretch it
 # leaves out at one (`exclusion_admission._pieces`), a scope phrase's origin starts at the one
-# before it (`stated_scope._cue_start`), and a measure value's name after one in its stretch
+# before it (`stated_scope.negation_start`), and a measure value's name after one in its stretch
 # names nothing (`qualifier_match.measure_values_named`). An interjection (`INTERJECTION`)
 # is no cue.
 NEGATION_CUE = re.compile(

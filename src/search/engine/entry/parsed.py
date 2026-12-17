@@ -64,6 +64,7 @@ from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
 from dfo_apis.search.retrieval.plans.read_plan import current_year
+from dfo_apis.search.retrieval.units.departures import warning_key
 from dfo_apis.search.runtime.budgets.deadline import await_bounded, gather_cancelling_siblings
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.config import settings
@@ -95,15 +96,24 @@ from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
 from search.engine.conjoin import assemble_region
 from search.engine.enrichment import _stream_slot_options
+from search.engine.entry.exclusions import (
+    OrganisationExclusion,
+    exclusion_fact,
+    exclusion_warning,
+    shown_specs,
+)
 from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
 from search.engine.entry.parsed_fields import (
+    ParsedExclusions,
     extracted_dates,
     forecast_reading,
     measure_text,
+    parsed_exclusions,
     read_qualifiers,
     unapplied_qualifiers,
     unit_text,
+    with_excluded_sources,
     with_posted_quantities,
     without_excluded,
 )
@@ -127,8 +137,14 @@ from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.composite_answer import ComponentReads
 from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
 from search.engine.region.refs import confirm_dcids_present
-from search.engine.region.result import RegionResult, any_degraded, with_entity_words
+from search.engine.region.result import (
+    RegionResult,
+    any_degraded,
+    with_departure_facts,
+    with_entity_words,
+)
 from search.engine.region.sentence_events import answer_events
+from search.engine.region.state import PartExclusions
 from search.engine.response_cache_flow import CacheScope
 from search.engine.sources.wire import listed_sources
 
@@ -299,7 +315,10 @@ class PartsInterpretation:
     dropped phrases (`parsed_fields.read_qualifiers`), and its `quantities` its posted
     quantity. Its `operations` are its posted ones, then the forecast a future year asks
     for (`parsed_fields.forecast_reading`), whose years leave its `dates`, then those its
-    qualifiers read as.
+    qualifiers read as. Its `exclusions` are the stretches of the query it discloses with
+    the requirements judging its answers on them, and its `organisation_exclusions` those
+    leaving out an organisation by its bare name (`parsed_fields.parsed_exclusions`).
+    `query_text` is the request's query with each admitted stretch blanked.
     """
 
     variable_texts: list[str]
@@ -322,13 +341,27 @@ class PartsInterpretation:
     source_codes: list[PartCode | None]
     warnings: list[list[Warning]]
     restatements: list[ParsedPart | None]
+    exclusions: list[PartExclusions]
+    organisation_exclusions: list[tuple[OrganisationExclusion, ...]]
+    query_text: str = ""
 
-    def interpreted(self, region: RegionResult, position: int) -> RegionResult:
+    def interpreted(
+        self, region: RegionResult, position: int, *, max_candidates: int | None = None
+    ) -> RegionResult:
         """`region`, the fan-out leg of part `position`, including the part's warnings after the region's warnings, the words of each entity (`with_entity_words`), and its
         restatement including the part's source mentions with their resolved references, or
         for a part naming none the dataset the leg's answer binds
         (`fanout.restated_sources`). A posted qualifier the leg's answer did not admit adds
-        a `query_qualifier_dropped` warning (`parsed_fields.unapplied_qualifiers`)."""
+        a `query_qualifier_dropped` warning (`parsed_fields.unapplied_qualifiers`), and so
+        does each stretch of `exclusions` the answer does not leave out, with its
+        `measure_not_applied` departure (`exclusions.exclusion_fact`), as on the raw-text
+        door. Each reading the part shows warns for an organisation a stretch left out as a
+        source that it still counts as a party (`exclusions.OrganisationExclusion`), which
+        the region records as asked (`RegionResult.asked_exclusions`): a definite part's
+        one, the first `max_candidates` of a candidates part's (`exclusions.shown_specs`),
+        the setting's when None."""
+        if max_candidates is None:
+            max_candidates = settings().max_candidates
         restatement = self.restatements[position]
         if restatement is not None:
             restatement = restatement.model_copy(
@@ -338,9 +371,36 @@ class PartsInterpretation:
                     )
                 }
             )
+        unmet = [
+            stretch
+            for stretch in self.exclusions[position].stretches
+            if not (region.specs and stretch.phrase in region.met_exclusions)
+        ]
+        unmet_warnings = [exclusion_warning(stretch.phrase) for stretch in unmet]
+        facts = {
+            warning_key(warning): exclusion_fact(stretch)
+            for warning, stretch in zip(unmet_warnings, unmet, strict=True)
+        }
+        # A stretch the part already reports as not applied raises no organisation warning.
+        stated = [
+            exclusion
+            for exclusion in self.organisation_exclusions[position]
+            if exclusion.stretch not in unmet
+        ]
+        shown = shown_specs(region, max_candidates=max_candidates)
+        organisation_warnings = [
+            warning
+            for exclusion in stated
+            for warning in exclusion.warnings(shown, scope=region.source_scope)
+        ]
+        asked = tuple(
+            read for exclusion in stated if (read := exclusion.asked(region.source_scope))
+        )
         return dataclasses.replace(
             with_entity_words(
-                region, self.entity_words[position], surfaces=self.entity_surfaces[position]
+                with_departure_facts(region, facts),
+                self.entity_words[position],
+                surfaces=self.entity_surfaces[position],
             ),
             warnings=(
                 *region.warnings,
@@ -352,14 +412,21 @@ class PartsInterpretation:
                     ],
                     admitted=region.admitted_qualifier_phrases,
                 ),
+                *unmet_warnings,
+                *organisation_warnings,
             ),
+            asked_exclusions=asked or region.asked_exclusions,
             restatement=restatement,
             parsed_form=restatement,
         )
 
 
 def interpret_parts(
-    posted: list[ParsedPart], *, pointer_prefixes: Sequence[str], query: str = ""
+    posted: list[ParsedPart],
+    *,
+    pointer_prefixes: Sequence[str],
+    query: str = "",
+    exclusions: ParsedExclusions | None = None,
 ) -> PartsInterpretation:
     """Interpret posted parts for the parsed door and for `dataset_resubmit`'s parsed
     entries, so identical parts include the same inputs and warnings on either door.
@@ -378,24 +445,42 @@ def interpret_parts(
 
     A part resolves without the entities it leaves out (`parsed_fields.without_excluded`),
     which its restatement keeps. `query`, the request's text, is what a breakdown qualifier
-    reads every-member wording against (`parsed_fields.read_qualifiers`).
+    reads every-member wording against (`parsed_fields.read_qualifiers`), and what the
+    part's negated qualifiers and excluded entities leave out of, read as the raw-text door
+    reads its exclusions (`exclusions`, `parsed_fields.parsed_exclusions` when None): a part
+    discloses each stretch qualifying it that its answer does not leave out
+    (`PartsInterpretation.interpreted`), its source scope leaves out the sources a stretch
+    names, and a negated qualifier a label of the query holds with the measure joins the
+    measure's words. A request with no query reads none of them: a negated qualifier and an
+    excluded entity each warn `query_qualifier_dropped`, and neither reaches the bind.
     """
+    if exclusions is None:
+        exclusions = parsed_exclusions(posted, query=query)
     parts: list[ParsedPart] = []
     exclusion_warnings: list[list[Warning]] = []
-    for part in posted:
+    for i, part in enumerate(posted):
         resolvable, warnings = without_excluded(part)
-        parts.append(resolvable)
-        exclusion_warnings.append(warnings)
+        if (measure := exclusions.measures[i]) is not None:
+            resolvable = resolvable.model_copy(update={"variable_text": measure})
+        parts.append(with_excluded_sources(resolvable, exclusions.sources[i]))
+        exclusion_warnings.append([] if exclusions.read else warnings)
     index, measure_index = get_index(), get_measure_index()
     qualifier_readings = [
         read_qualifiers(p, query=query, index=index, measure_index=measure_index) for p in parts
     ]
     unit_readings = [unit_text(p.unit) if p.unit is not None else (p.unit_text, []) for p in parts]
+    # A source the query's exclusions leave out is the door's reading, as on the raw-text
+    # door, so one that leaves the part no source refuses the part, not the request.
     source_scopes = [
-        compile_part_sources(p, catalogue=current_catalogue(), pointer_prefix=prefix)
+        compile_part_sources(
+            p,
+            catalogue=current_catalogue(),
+            pointer_prefix=prefix,
+            refuse_empty=not left_out,
+        )
         if p.sources
         else None
-        for p, prefix in zip(parts, pointer_prefixes, strict=True)
+        for p, prefix, left_out in zip(parts, pointer_prefixes, exclusions.sources, strict=True)
     ]
     open_axes = [
         _open_axes_for_part(p, pointer_prefix=prefix) | reading.open_axes
@@ -432,6 +517,10 @@ def interpret_parts(
     warnings = _per_part_warnings(parts, times, role_queries_and_warnings)
     for i, part_warnings in enumerate(exclusion_warnings):
         warnings[i].extend(part_warnings)
+        if not exclusions.read:
+            warnings[i].extend(
+                exclusion_warning(phrase) for phrase in qualifier_readings[i].negated
+            )
     return PartsInterpretation(
         variable_texts=[
             measure_text(text, unit_words)
@@ -462,6 +551,9 @@ def interpret_parts(
             _part_restatement(p, variable_text=v)
             for p, v in zip(posted, variable_texts, strict=True)
         ],
+        exclusions=exclusions.per_part,
+        organisation_exclusions=exclusions.organisations,
+        query_text=exclusions.text,
     )
 
 
@@ -648,16 +740,20 @@ async def confirm_and_interpret(
     resolver: EntityResolver,
     pointer_prefixes: Sequence[str],
     query: str = "",
+    exclusions: ParsedExclusions | None = None,
 ) -> ConfirmedParts:
     """`parts` with their pins confirmed and their inputs interpreted, each step timed, a
     refusal pointing into its part's entry of `pointer_prefixes`. `query` is the request's
-    text (`interpret_parts`)."""
+    text and `exclusions` what it leaves out, read from `parts` when None
+    (`interpret_parts`)."""
     pins_t0 = now_ms()
     pins = await confirm_part_pins(
         parts, graph=graph, resolver=resolver, pointer_prefixes=pointer_prefixes
     )
     interpret_t0 = now_ms()
-    interpretation = interpret_parts(parts, pointer_prefixes=pointer_prefixes, query=query)
+    interpretation = interpret_parts(
+        parts, pointer_prefixes=pointer_prefixes, query=query, exclusions=exclusions
+    )
     timing = {"confirm_pins": interpret_t0 - pins_t0, "interpret_parts": now_ms() - interpret_t0}
     return ConfirmedParts(pins=pins, interpretation=interpretation, timing=timing)
 
@@ -896,8 +992,17 @@ async def _answer(
     parts_with_indices = _dedupe_parts_with_indices(inp.parts)
     original_indices = [i for i, _ in parts_with_indices]
     parts = [p for _, p in parts_with_indices]
+    # What the query leaves out is read before the stated scope, which reads the user's
+    # message with each admitted stretch blanked where the message is the query, as the
+    # raw-text door reads the blanked text.
+    exclusions = parsed_exclusions(parts, query=inp.raw_query or "")
+    message = (
+        exclusions.text
+        if inp.user_message is not None and inp.user_message == inp.raw_query
+        else inp.user_message
+    )
     scope_intakes = part_scope_intakes(
-        message=inp.user_message,
+        message=message,
         part_texts=[part.variable_text for part in parts],
         carried=inp.carried_entries or (),
     )
@@ -938,6 +1043,7 @@ async def _answer(
         resolver=resolver,
         pointer_prefixes=pointer_prefixes,
         query=inp.raw_query or "",
+        exclusions=exclusions,
     )
     pins, interpretation = confirmed.pins, confirmed.interpretation
     confirmed.timing.update(_parser_timing(params))
@@ -975,8 +1081,8 @@ async def _answer(
                 variable_texts,
                 entities=interpretation.entities[0],
                 date_request=interpretation.date_requests[0],
-                query=read_query,
-                query_text=read_query or None,
+                query=interpretation.query_text if read_query else "",
+                query_text=(interpretation.query_text or None) if read_query else None,
                 door=door,
                 pac=params.pac,
                 graph=graph,
@@ -1011,6 +1117,7 @@ async def _answer(
                 per_variable_source_codes=interpretation.source_codes,
                 per_variable_qualifiers=interpretation.qualifiers,
                 per_variable_dropped_qualifier_phrases=interpretation.dropped_phrases,
+                per_variable_exclusions=interpretation.exclusions,
                 per_variable_operations=interpretation.operations,
                 per_variable_open_axes=interpretation.open_axes,
                 per_variable_separate=interpretation.separate,
@@ -1020,7 +1127,7 @@ async def _answer(
         ) as events:
             async for ev in events:
                 yield ev
-        region = interpretation.interpreted(out.regions[0], 0)
+        region = interpretation.interpreted(out.regions[0], 0, max_candidates=params.max_candidates)
         if scope is not None:
             scope.note_health(timed_out=out.timed_out, degraded_leg=any_degraded(out.regions))
         total_usage = region.llm_usage
@@ -1088,7 +1195,7 @@ async def _answer(
             variable_texts,
             entities=[],
             date_request=None,
-            query=read_query,
+            query=interpretation.query_text if read_query else "",
             door=door,
             pac=params.pac,
             graph=graph,
@@ -1125,6 +1232,7 @@ async def _answer(
             per_variable_source_codes=interpretation.source_codes,
             per_variable_qualifiers=interpretation.qualifiers,
             per_variable_dropped_qualifier_phrases=interpretation.dropped_phrases,
+            per_variable_exclusions=interpretation.exclusions,
             per_variable_pre_resolved=per_variable_pre_resolved,
             per_variable_operations=interpretation.operations,
             per_variable_open_axes=interpretation.open_axes,
@@ -1136,7 +1244,10 @@ async def _answer(
         async for ev in events:
             yield ev
 
-    regions = [interpretation.interpreted(region, i) for i, region in enumerate(out.regions)]
+    regions = [
+        interpretation.interpreted(region, i, max_candidates=params.max_candidates)
+        for i, region in enumerate(out.regions)
+    ]
 
     async with aclosing(
         _stream_combined_regions(

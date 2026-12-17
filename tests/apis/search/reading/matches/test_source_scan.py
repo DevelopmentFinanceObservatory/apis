@@ -102,7 +102,7 @@ from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from scripts.stage_origin_catalogue_fixture import stage_fixture
 from search.engine.conjoin import combine_regions
 from search.engine.core import resolve_events
-from search.engine.entry import raw_text
+from search.engine.entry import exclusions, raw_text
 from search.engine.envelope import now_ms
 from search.engine.events import (
     DoneEvent,
@@ -5523,7 +5523,7 @@ def test_a_no_data_part_warns_on_the_alternate_it_shows():
         },
     )
 
-    assert raw_text._shown_specs(region, max_candidates=6) == (alternate,)
+    assert exclusions.shown_specs(region, max_candidates=6) == (alternate,)
 
 
 def test_an_organisation_warning_quotes_the_phrase_up_to_the_qualifier_cap(
