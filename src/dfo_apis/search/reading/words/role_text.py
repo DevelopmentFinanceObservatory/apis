@@ -154,6 +154,51 @@ def role_contradicted(role: DoorRole, *, query: str) -> bool:
     return _preceding_contradicts(role.preceding, axis=role.axis, party=role.party)
 
 
+def _occurrence_neighbours(query: str, span: str) -> list[tuple[str | None, str | None]]:
+    """The word straight before each whole-word occurrence of `span` in `query`, past an
+    article "the", and the word straight after it, each `None` at the query's edge."""
+    query_tokens = _tokenize(query)
+    span_tokens = _tokenize(span)
+    neighbours: list[tuple[str | None, str | None]] = []
+    for start in span_starts(query_tokens, span_tokens):
+        before = start - 1
+        if before >= 0 and query_tokens[before] == "the":
+            before -= 1
+        after = start + len(span_tokens)
+        neighbours.append(
+            (
+                query_tokens[before] if before >= 0 else None,
+                query_tokens[after] if after < len(query_tokens) else None,
+            )
+        )
+    return neighbours
+
+
+def states_direction(query: str, *, span: str) -> bool:
+    """Whether `query` states the direction of the place it writes as `span`: a role word
+    (`role_axis_for_text`: "from", "to") stands straight before an occurrence of its
+    words, past an article, or a role noun straight after one ("DAC donors", "G20
+    creditors"). A place the query writes with neither ("Ghana debt service", "IDA
+    concessional flows", "Norway's aid"), or does not write at all ("Norwegian aid" read as
+    Norway), takes its direction from the measure. As on the raw-text door, whose cue states
+    a direction whichever side it names (`raw_text._states_direction`), the word need not
+    name the place's own side: "from Kenya" states the debtor of a repayment."""
+    return any(
+        (before is not None and role_axis_for_text(before) is not None)
+        or (after is not None and _noun_axis(after) is not None)
+        for before, after in _occurrence_neighbours(query, span)
+    )
+
+
+def party_noun_after(query: str, *, span: str, axis: RoleAxis) -> bool:
+    """Whether a role noun naming `axis` follows an occurrence of `span` in `query`: "DAC
+    donors" names the DAC as a donor, "EU members" and "DAC countries" name no role."""
+    return any(
+        after is not None and _noun_axis(after) == axis
+        for _, after in _occurrence_neighbours(query, span)
+    )
+
+
 def parsed_role_query(part: ParsedPart) -> str:
     """The query the parsed door checks `part`'s role text against: its variable text and
     each entity's text, space-separated so direction cues stay local."""

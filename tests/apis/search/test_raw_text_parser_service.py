@@ -293,3 +293,35 @@ def test_an_answer_that_keeps_what_the_query_leaves_out_discloses_it(monkeypatch
     assert warned == ['The requested qualifier "excluding urban areas" was not applied.']
     departures = [d.asked for d in part.departures or () if d.code == "measure_not_applied"]
     assert departures == ["excluding urban areas"]
+
+
+def test_only_the_parser_path_reads_its_parts_against_the_query(monkeypatch) -> None:
+    """The parser path reads its parts against the query it read them from
+    (`parser_parts.read_parser_parts`, `role_text.states_direction`); a parsed client's same
+    post is read as posted."""
+    read: list[str] = []
+    interpreted: list[str | None] = []
+    original_read, original_interpret = parsed_entry.read_parser_parts, parsed_entry.interpret_parts
+
+    async def read_spy(parts, *, query, resolver, deadline):
+        read.append(query)
+        return await original_read(parts, query=query, resolver=resolver, deadline=deadline)
+
+    def interpret_spy(posted, *, pointer_prefixes, query="", exclusions=None, parser_query=None):
+        interpreted.append(parser_query)
+        return original_interpret(
+            posted,
+            pointer_prefixes=pointer_prefixes,
+            query=query,
+            exclusions=exclusions,
+            parser_query=parser_query,
+        )
+
+    monkeypatch.setattr(parsed_entry, "read_parser_parts", read_spy)
+    monkeypatch.setattr(parsed_entry, "interpret_parts", interpret_spy)
+    _serve(monkeypatch, _ok(_parsed()))
+    _resolve()
+    request = ResolveRequest(input=ParsedInput.model_validate(_parsed()))
+    asyncio.run(resolve_async(request, graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient()))
+    assert read == [_QUERY]
+    assert interpreted == [_QUERY, None]

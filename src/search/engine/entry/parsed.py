@@ -58,6 +58,7 @@ from dfo_apis.search.reading.words.role_text import (
     DoorRole,
     parsed_role_query,
     party_for_text,
+    states_direction,
 )
 from dfo_apis.search.reading.words.time_bind import parse_time_text, time_window_defaulted_warning
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -117,6 +118,7 @@ from search.engine.entry.parsed_fields import (
     with_posted_quantities,
     without_excluded,
 )
+from search.engine.entry.parser_parts import read_parser_parts
 from search.engine.envelope import _terminal_events, make_diagnostics, make_query_echo, now_ms
 from search.engine.events import (
     DoneEvent,
@@ -198,10 +200,17 @@ def _role_query_for_part(part: ParsedPart) -> tuple[str, list[Warning]]:
     return parsed_role_query(part), warnings
 
 
-def _entity_roles_for_part(part: ParsedPart) -> dict[str, list[DoorRole]]:
+def _entity_roles_for_part(
+    part: ParsedPart, *, parser_query: str | None = None
+) -> dict[str, list[DoorRole]]:
     """Map each entity's identity (`ParsedEntity.identity`) to its declared axes, each with
     the entity's text as its verbatim span and whether the row requests its members
     (`DoorRole.members`), for one part.
+
+    A client's role text states its direction. A part the parser service read from
+    `parser_query` states it only where the query has a direction word beside the entity's
+    words (`role_text.states_direction`); otherwise the direction is inferred, as the
+    raw-text door reads a role whose cue states none (`DoorRole.stated`).
 
     Preserve distinct mentions in order, including a repeated name on opposite
     axes. Missing or unrecognised role text leaves the entity undirected.
@@ -215,6 +224,7 @@ def _entity_roles_for_part(part: ParsedPart) -> dict[str, list[DoorRole]]:
         role = DoorRole(
             axis=axis,
             span=entity.text,
+            stated=parser_query is None or states_direction(parser_query, span=entity.text),
             members=bool(entity.members),
             party=party_for_text(entity.role_text),
         )
@@ -427,6 +437,7 @@ def interpret_parts(
     pointer_prefixes: Sequence[str],
     query: str = "",
     exclusions: ParsedExclusions | None = None,
+    parser_query: str | None = None,
 ) -> PartsInterpretation:
     """Interpret posted parts for the parsed door and for `dataset_resubmit`'s parsed
     entries, so identical parts include the same inputs and warnings on either door.
@@ -453,6 +464,9 @@ def interpret_parts(
     names, and a negated qualifier a label of the query holds with the measure joins the
     measure's words. A request with no query reads none of them: a negated qualifier and an
     excluded entity each warn `query_qualifier_dropped`, and neither reaches the bind.
+    `parser_query` is the query the parser service read the parts from, `None` for a
+    client's post: its parts state a role only where the query words one
+    (`_entity_roles_for_part`).
     """
     if exclusions is None:
         exclusions = parsed_exclusions(posted, query=query)
@@ -532,7 +546,7 @@ def interpret_parts(
         dates=[dates for dates, _, _ in times],
         date_requests=[dates_to_request(dates) for dates, _, _ in times],
         role_queries=[rq for rq, _ in role_queries_and_warnings],
-        entity_roles=[_entity_roles_for_part(p) for p in parts],
+        entity_roles=[_entity_roles_for_part(p, parser_query=parser_query) for p in parts],
         member_entities=[e.member_entities for e in entities],
         unit_texts=[text for text, _ in unit_readings],
         qualifiers=[reading.coded for reading in qualifier_readings],
@@ -741,18 +755,23 @@ async def confirm_and_interpret(
     pointer_prefixes: Sequence[str],
     query: str = "",
     exclusions: ParsedExclusions | None = None,
+    parser_query: str | None = None,
 ) -> ConfirmedParts:
     """`parts` with their pins confirmed and their inputs interpreted, each step timed, a
     refusal pointing into its part's entry of `pointer_prefixes`. `query` is the request's
-    text and `exclusions` what it leaves out, read from `parts` when None
-    (`interpret_parts`)."""
+    text, `exclusions` what it leaves out, read from `parts` when None, and `parser_query`
+    the query the parser service read (`interpret_parts`)."""
     pins_t0 = now_ms()
     pins = await confirm_part_pins(
         parts, graph=graph, resolver=resolver, pointer_prefixes=pointer_prefixes
     )
     interpret_t0 = now_ms()
     interpretation = interpret_parts(
-        parts, pointer_prefixes=pointer_prefixes, query=query, exclusions=exclusions
+        parts,
+        pointer_prefixes=pointer_prefixes,
+        query=query,
+        exclusions=exclusions,
+        parser_query=parser_query,
     )
     timing = {"confirm_pins": interpret_t0 - pins_t0, "interpret_parts": now_ms() - interpret_t0}
     return ConfirmedParts(pins=pins, interpretation=interpretation, timing=timing)
@@ -951,6 +970,15 @@ async def handle(
             yield ev
 
 
+def _intake_message(inp: ParsedInput, exclusions: ParsedExclusions) -> str | None:
+    """The message the stated scope reads: the query with each stretch `exclusions`
+    admitted blanked where the message is the query, as the raw-text door reads the
+    blanked text, else the user's message as posted."""
+    if inp.user_message is not None and inp.user_message == inp.raw_query:
+        return exclusions.text
+    return inp.user_message
+
+
 async def _answer(
     inp: ParsedInput,
     *,
@@ -996,13 +1024,8 @@ async def _answer(
     # message with each admitted stretch blanked where the message is the query, as the
     # raw-text door reads the blanked text.
     exclusions = parsed_exclusions(parts, query=inp.raw_query or "")
-    message = (
-        exclusions.text
-        if inp.user_message is not None and inp.user_message == inp.raw_query
-        else inp.user_message
-    )
     scope_intakes = part_scope_intakes(
-        message=message,
+        message=_intake_message(inp, exclusions),
         part_texts=[part.variable_text for part in parts],
         carried=inp.carried_entries or (),
     )
@@ -1034,6 +1057,22 @@ async def _answer(
                     yield ev
             return
 
+    # A request the parser service read reads its parts as the raw-text door's extraction
+    # reads the query (`parser_parts.read_parser_parts`), and its stated scope from them.
+    parser_query = (read_query or None) if params.parser_read_ms is not None else None
+    if parser_query is not None:
+        read = await read_parser_parts(
+            parts, query=parser_query, resolver=resolver, deadline=params.deadline
+        )
+        if read != parts:
+            parts = read
+            exclusions = parsed_exclusions(parts, query=inp.raw_query or "")
+            scope_intakes = part_scope_intakes(
+                message=_intake_message(inp, exclusions),
+                part_texts=[part.variable_text for part in parts],
+                carried=inp.carried_entries or (),
+            )
+
     # Confirm pins before fan-out, preserving original indices for refusal pointers.
     check_entity_count(parts, pointer="/input/parts")
     pointer_prefixes = [f"/input/parts/{i}" for i in original_indices]
@@ -1044,6 +1083,7 @@ async def _answer(
         pointer_prefixes=pointer_prefixes,
         query=inp.raw_query or "",
         exclusions=exclusions,
+        parser_query=parser_query,
     )
     pins, interpretation = confirmed.pins, confirmed.interpretation
     confirmed.timing.update(_parser_timing(params))
