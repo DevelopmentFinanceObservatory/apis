@@ -4572,13 +4572,23 @@ def _ref_rule(ref: dict[str, Any]) -> str | None:
     """The first ref rule `ref` breaks, or None."""
     seen: set[str] = set()
     for member in ref["members"]:
-        spec = member["spec"]
-        if "definition" in spec and spec["definition"]["spec_id"] != spec["spec_id"]:
-            return "definition_spec_id_mismatch"
-        if spec["spec_id"] in seen:
+        if _version_member(member):
+            spec_id = member["dataset"]
+        else:
+            spec = member["spec"]
+            if "definition" in spec and spec["definition"]["spec_id"] != spec["spec_id"]:
+                return "definition_spec_id_mismatch"
+            spec_id = spec["spec_id"]
+        if spec_id in seen:
             return "repeated_spec_id"
-        seen.add(spec["spec_id"])
+        seen.add(spec_id)
     return None
+
+
+def _version_member(member: Any) -> bool:
+    """Whether a ref member is a version member, a /v2 dataset version named by
+    its `dataset` and `version` ids alone."""
+    return isinstance(member, dict) and "dataset" in member
 
 
 def _derived(member: Any) -> bool:
@@ -4596,7 +4606,7 @@ def _served_by(label: str, record: dict[str, Any]) -> list[str]:
     names no scenario."""
     ref = record.get("ref")
     members = ref.get("members") if isinstance(ref, dict) else None
-    if not isinstance(members, list) or not members:
+    if not isinstance(members, list) or not members or any(map(_version_member, members)):
         return []
     name = record.get("scenario")
     directory = PACKAGE_DIR / "scenarios"
@@ -4726,6 +4736,8 @@ def _posted_by(label: str, record: dict[str, Any]) -> list[str]:
     members = ref.get("members") if isinstance(ref, dict) else None
     name = record.get("scenario")
     path = PACKAGE_DIR / "scenarios" / f"{name}.json"
+    if any(map(_version_member, members or [])):
+        return []  # no scenario serves a /v2 version
     if not isinstance(members, list) or not isinstance(name, str) or not path.is_file():
         return []  # `_served_by` reports a ref that names no scenario
     scenario = _load(path)
@@ -4883,7 +4895,9 @@ def _saved_file_rule(version: str, decoded: Mapping[str, Any]) -> str | None:
     loaders read them; `dfo.ref`'s ref rules; `dfo.format_version` "3"
     when a `dfo.steps` item holds `per`, which only a derived member's recipe
     has and which names no role the item's `by` names, "2" or "3" when
-    `dfo.ref` holds a derived member and none does, and "1" when it is absent;
+    `dfo.ref` holds a derived member and none does, "4" when it holds /v2
+    version members, whose `dfo.version_files` holds one entry each and which a
+    file without them leaves without the key, and "1" when it is absent;
     one member citation and
     one row count per member of `dfo.ref`, none when it is absent; one
     `dfo.retention` entry per member when the key is present; the members'
@@ -4902,13 +4916,16 @@ def _saved_file_rule(version: str, decoded: Mapping[str, Any]) -> str | None:
         return broken
     members = ref["members"] if ref is not None else []
     derived = any(map(_derived, members))
+    versions = sum(map(_version_member, members))
+    if len(decoded.get("dfo.version_files", [])) != versions:
+        return "format_invalid"
     steps = decoded.get("dfo.steps", [])
     partitioned = [step for step in steps if "per" in step]
     if partitioned and not derived:
         return "format_invalid"
     if any(set(step["per"]) & set(step["by"]) for step in partitioned):
         return "format_invalid"
-    allowed = ("3",) if partitioned else ("2", "3") if derived else ("1",)
+    allowed = ("4",) if versions else ("3",) if partitioned else ("2", "3") if derived else ("1",)
     if version not in allowed:
         return "format_invalid"
     dataset = decoded["dfo.dataset"]
@@ -4959,7 +4976,7 @@ def _party_totals_in_order(
         for spec_id in (
             [root["spec_id"] for root in member["roots"]]
             if _derived(member)
-            else [member["spec"]["spec_id"]]
+            else [member["dataset"] if _version_member(member) else member["spec"]["spec_id"]]
         )
     ]
     position = 0
@@ -5023,7 +5040,9 @@ def _provenance_rule(provenance: Mapping[str, Any]) -> str | None:
     None: a `fetched_at` or any `held_until` that is no real time or date;
     `ref`'s ref rules; one `members` entry per member of `ref`, none when it
     is null, each naming its ref member's `spec_id`, `content_version`,
-    artifact digest, `parts` and `sentence`; the record's `pinned` and
+    artifact digest, `parts` and `sentence`, a version member's `spec_id` being
+    its `dataset`, its `content_version` its `version`, its `parts` empty, and
+    its `digest` and `sentence` the entry's own; the record's `pinned` and
     `held_until` agreeing with its members' (`_retention_agrees`); and
     `complete` true exactly when `missing` is empty. A key the format does not
     name is ignored, at the top level and in a member."""
@@ -5039,19 +5058,32 @@ def _provenance_rule(provenance: Mapping[str, Any]) -> str | None:
     ref = provenance["ref"]
     if ref is not None and (broken := _ref_rule(ref)) is not None:
         return broken
-    named = [
-        {
-            "spec_id": member["spec"]["spec_id"],
-            "content_version": member["content_version"],
-            "digest": member["artifact"]["digest"],
-            "parts": member["parts"],
-            "sentence": member["sentence"],
-        }
-        for member in (ref["members"] if ref is not None else [])
-    ]
-    given = [{key: entry[key] for key in _PROVENANCE_NAMED_KEYS} for entry in provenance["members"]]
-    if given != named:
+    members = ref["members"] if ref is not None else []
+    if len(members) != len(provenance["members"]):
         return "format_invalid"
+    for member, entry in zip(members, provenance["members"], strict=True):
+        if _version_member(member):
+            # The ref names the dataset and version alone, so the entry holds the
+            # member's digest and sentence, and no parts.
+            named = {
+                "spec_id": member["dataset"],
+                "content_version": member["version"],
+                "digest": entry["digest"],
+                "parts": [],
+                "sentence": entry["sentence"],
+            }
+            if not re.fullmatch(r"sha256:[0-9a-f]{64}", str(entry["digest"])):
+                return "format_invalid"
+        else:
+            named = {
+                "spec_id": member["spec"]["spec_id"],
+                "content_version": member["content_version"],
+                "digest": member["artifact"]["digest"],
+                "parts": member["parts"],
+                "sentence": member["sentence"],
+            }
+        if {key: entry[key] for key in _PROVENANCE_NAMED_KEYS} != named:
+            return "format_invalid"
     agrees = _retention_agrees(
         provenance["pinned"], provenance["held_until"], provenance["members"]
     )
