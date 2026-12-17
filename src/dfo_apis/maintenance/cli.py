@@ -181,20 +181,27 @@ version with a live `hold` row older than `KEEP_RETRY_AFTER` (10 minutes) and no
 its files copied to the pinned bucket and `kept_at` set, up to `keeping.RECOVER_BATCH` versions a
 run. A version whose working object has gone ends its `hold` rows. It then recovers v2 jobs
 (`dispatch.recover_jobs`) within one budget, `dispatch.RECOVER_JOBS_BUDGET` (two minutes), in
-this order. First, up to `dispatch.RECOVER_JOBS_BATCH` jobs whose lease lapsed or whose task
-create was lost: a lapsed job is settled and dispatched again, and a lost create is dispatched
-again under the same name. Second, up to as many queued jobs left unclaimed for
-`jobs.QUEUED_REDISPATCH_AFTER` (10 minutes), least recently asked first: it asks the queue
+this order. First, up to `dispatch.RECOVER_JOBS_BATCH` jobs per queue whose lease lapsed or
+whose task create was lost: a lapsed job is settled and dispatched again, and a lost create is dispatched
+again under the same name. Second, up to as many queued jobs per queue left unclaimed for
+`jobs.QUEUED_REDISPATCH_AFTER` (10 minutes), least recently asked first, and at most
+`dispatch.RECOVER_JOBS_BATCH` lookups across both queues: it asks the queue
 for each job's task, and only a task found gone moves its job to a new submission that is
 dispatched. A lookup moves only the job's `updated_at`, so the next run starts with the jobs
 this one did not reach, and the operation deadline keeps counting from the dispatch. A queue
 that denies a lookup is asked nothing more in the run, goes on one
 `datasets_task_lookups_denied` `ERROR` line, and fails the run, so a missing grant fails
 loudly whatever the other lookups answered. Other failed lookups fail it, on
-one `datasets_task_lookups_failed` `ERROR` line, only when every lookup of the run failed;
-otherwise each is a warning. Reads and joins never look a task up, so this run is what
-recovers a lost task. The first two steps leave a quarter of the budget
-(`dispatch.RECOVER_FILE_JOBS_SHARE`) to the third. Third, the file jobs of v2 versions: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed xlsx or bundle jobs, each
+one `datasets_task_lookups_failed` `ERROR` line, only when every lookup of the run failed
+and the run made more than one or one that did not time out;
+otherwise each is a warning. A listing of one queue's jobs that the store cannot answer
+leaves that queue's jobs of that step to the next run, goes on one
+`datasets_job_listings_failed` `ERROR` line, and fails the run; the other queue's jobs are
+still recovered. Reads and joins never look a task up, so this run is what
+recovers a lost task. Each step has its own share of the budget, `dispatch.RECOVER_LOOKUPS_SHARE`
+for the second and `dispatch.RECOVER_FILE_JOBS_SHARE` for the third, and time a step leaves
+unspent passes to the next. A queue whose create or lookup times out gets no further call in that
+step, and each Cloud Tasks call makes one attempt. Third, the file jobs of v2 versions: it restarts up to `dispatch.RECOVER_JOBS_BATCH` failed xlsx or bundle jobs, each
 the newest of its file, failed with action `retry` after fewer than `jobs.JOB_MAX_ATTEMPTS`
 attempts, and inserts a job for up to as many files of live versions that have no file job, or
 whose newest job failed with action `retry` at that cap at least `jobs.FILE_RESTART_BACKOFF` (a
