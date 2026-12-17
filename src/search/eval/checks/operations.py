@@ -1,4 +1,4 @@
-"""``operations``: the part's operations, echoed or carried by the answer.
+"""``operations``: the part's operations, echoed by the answer or met by what it shows.
 
 Reads ``parts[].operations[].{verb,over,target_year}``, ``route.mode`` and, on each answer,
 ``definition.identity.{open_roles,slots,requested_window}`` and ``resolved.entity_groups``.
@@ -17,24 +17,24 @@ operation as well as the axis it runs over:
   there as its members, and place when it reads the subject entity as its members. A rank
   with no ``over`` is met by any of these.
 - A rank over category is met when the case names its ``dimension``, every answer leaves
-  that slot open, and the response carries a Studio route, ``offer`` or ``auto``, which
+  that slot open, and the response has a Studio route, ``offer`` or ``auto``, which
   ranks what the answer lists. Search ranks no category itself, so an open slot alone is
   a listing, and an open slot other than the dimension lists something else.
-- ``growth`` is met by a Studio route when the series it hands to Studio spans more than
+- ``growth`` is met by a Studio route when the data it hands to Studio spans more than
   one year: ``auto``, or ``offer`` with every answer reading every year or a range of
   years. An ``offer`` beside one year is the one any comparison or rank gets.
 - ``explain`` and ``report`` are met by an ``auto`` route alone: the question needs
-  analysis, so the answer declines and moves to Studio. An ``offer`` beside data says
+  analysis, so the answer declines and moves to Studio. An ``offer`` beside data means
   only that Studio may help.
 - Any other verb, such as ``forecast``, must be echoed.
 
 A Studio route needs the case to ask for routing (``studio_routing``).
 
-``[]`` asserts no echoed operation. A breakdown ("by donor", "each donor") is no
+``[]`` asserts no echoed operation. A breakdown (`"by donor"`, `"each donor"`) is no
 operation, so a case asserts one through ``open_roles``: the flow sides every answer's
 identity opens, as a set, ``[]`` asserting none.
 
-A group read whole (an ``entity_groups`` entry with a ``total``, such as the DAC donors
+A group read whole (an ``entity_groups`` entry with a ``total``, such as the DAC providers
 read as ``DACOfficialDonors``) lists none of its members, so it meets no rank.
 """
 
@@ -65,7 +65,7 @@ _STUDIO_MODES = frozenset({"offer", "auto"})
 def listed_axes(answer: Answer, ctx: ScoreContext) -> frozenset[str]:
     """The flow and place axes `answer` gives one value per member on: its open roles, and
     the roles whose entities it reads as a group's members (``observationAbout`` as
-    place). A group read whole (``total``) lists no member."""
+    place). A group read whole (``total``) does not list its members."""
     axes: set[str] = set(answer.identity("open_roles", ctx) or ())
     if answer.is_spec:
         groups = answer.read("resolved.entity_groups", ctx) or {}

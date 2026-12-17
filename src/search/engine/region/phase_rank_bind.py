@@ -539,7 +539,7 @@ def _names_base(state: ResolveState, words: str | None, shapes: Sequence[ShapeDr
     service to private creditors" leave nothing or "to" outside the span of the creditor
     type in a shape's slot. "total government spending" leaves "total spending" outside the
     value "Government", and "GDP of private creditors" leaves "GDP of", so both name a
-    base. A filter on the value names its base in a qualifier: "GDP" grounds in the
+    base. A filter on the value states its base in a qualifier: "GDP" grounds in the
     qualifier "above 60% of GDP" of the measure "debt". The quote matches with hyphens read
     as spaces in both, so "GDP" grounds in "debt-to-GDP ratio", which the tokeniser treats
     as one word. The swap keeps every offset, so the owned spans still apply."""

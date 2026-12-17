@@ -154,7 +154,7 @@ class CacheScope:
     A request without trailing events publishes layer 2 at `response` and layer 1 at
     `done`. Cache clearing belongs to app wiring.
     Layer 1 keys a raw_text query on the reader expected to read it (`lookup_raw`) and
-    stores its answer only when that reader read it (`note_reader`); layer 2 keys a reading
+    stores its answer only when that reader read it (`note_reader`). Layer 2 keys a reading
     on the reader that made it (`lookup_parsed_input`). A fallback reading therefore never
     serves a request the parser reads, nor a parser reading one the fallback reads.
     `studio_routing` is whether the request routes to Studio (`studio_routing.routes`), and

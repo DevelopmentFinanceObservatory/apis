@@ -8,7 +8,7 @@ bank under a key that names its stage and reader:
   (`Settings.parser_service_model`) and a digest of the query and the year.
 - ``fallback-<model>@<prompt digest>-<digest>``: the fallback's raw Gemini sample, keyed on
   its reader id (`parser_fallback.fallback_reader`) and a digest of its user message, which
-  holds the query and the year, the `Target` schema and the sampling.
+  contains the query and the year, the `Target` schema and the sampling.
 - ``<stage>-<version>-<digest>`` for the other stages, whose version digests the system
   prompt and schema.
 """
@@ -62,7 +62,7 @@ def stage_versions() -> dict[str, str]:
     versions["decision"] = digest(
         [decision_body({}, template, model="model"), TypeAdapter(DecisionAnswers).json_schema()]
     )
-    # A banked reply holds the service's `target`, which `parser_reply` reads.
+    # A banked reply contains the service's `target`, which `parser_reply` reads.
     versions["parser"] = digest(
         {
             "path": parser_service.PARSE_PATH,
@@ -152,7 +152,7 @@ async def fetch_parser_reply(query: str, *, year: int, model: str) -> dict[str, 
         raise BankError("SEARCH_PARSER_SERVICE_URL is not set")
     url = httpx.URL(base + parser_service.PARSE_PATH)
     try:
-        # The app's own Cloud Run auth, so a recording reaches a deployed service.
+        # The app's Cloud Run auth, so a recording reaches a deployed service.
         headers = await parser_service._auth_headers(url, minter=id_token_minter())  # noqa: SLF001
         async with httpx.AsyncClient(timeout=_RECORD_PARSE_SECONDS) as client:
             response = await client.post(url, json={"query": query, "year": year}, headers=headers)

@@ -478,7 +478,7 @@ class Window(_CaseModel):
 class ExpectedOperation(_CaseModel):
     """One operation the part asks for: its ``verb``, and the ``over`` axis and
     ``target_year`` when the case sets them. ``dimension`` names the slot property a rank
-    over category runs over (``crsPurpose`` for "which sectors"); every answer must leave
+    over category runs over (``crsPurpose`` for "which sectors"). Every answer must leave
     it open."""
 
     verb: OperationVerb

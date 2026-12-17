@@ -1,6 +1,6 @@
 """The committed bank of raw_text readings: record it, check it, and replay it in the gate.
 
-``corpus/readers.jsonl`` holds one line per recorded reading of an eligible raw_text case's
+``corpus/readers.jsonl`` has one line per recorded reading of an eligible raw_text case's
 query: the parser service's `/parse` reply (stage ``parser``) and, for each query the app
 reads through the Gemini fallback (`needs_fallback`), the fallback's raw sample (stage
 ``fallback``). Each line is ``{"key", "stage", "reader", "query", "year", "value"}``:
@@ -22,7 +22,7 @@ failure records nothing for that query and exits 1 after writing what did record
 would ask for: a parser reply for each query, on the configured parser model and year, and
 a fallback sample for each query that needs one. ``queries`` prints the eligible raw_text
 queries, one JSON string per line, and ``--queries PATH`` reads that list in place of the
-tree's own corpus, so a base tree checks the queries head's driver posts.
+tree's corpus, so a base tree checks the queries head's driver posts.
 
 ``python -m search.eval.reader_bank serve --port N --misses PATH`` checks coverage first and
 refuses to start on any gap, unless ``--allow-gaps`` is given. It then answers
