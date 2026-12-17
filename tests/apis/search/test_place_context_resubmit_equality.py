@@ -55,7 +55,6 @@ from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.parts.warning_codes import PLACE_SCOPE_DEFAULTED
 from dfo_apis.search.models.spec.spec import NearestRealSpec, Spec
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, scope_of_places
 from search.engine.region import (
@@ -77,7 +76,6 @@ from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import door_roles_for_test_query
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, make_resolver
@@ -674,8 +672,6 @@ class _Bind:
         self._route = route
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return elected_reply(
             self._route.chosen,
             bindings=list(self._route.bindings),

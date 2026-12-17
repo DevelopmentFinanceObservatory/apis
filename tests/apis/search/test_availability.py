@@ -23,7 +23,6 @@ from dfo_apis.search.models.doors.request import (
 )
 from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_HAS_DATA_AT_PLACE
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.materialise.results import Materialised
@@ -53,7 +52,6 @@ from tests.apis.search.support._fail_open_deadline import (
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve, walk_options
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.test_admission import admitted_place_set, pruning_state
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -222,8 +220,6 @@ class TestMemberProbeRunsNearestReal:
         """Elects the sole shape and binds gender directly to Female."""
 
         async def generate_structured(self, *, prompt, system, schema):
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             assert schema.__name__ == "_UniversalBindOutput"
             return elected_reply(
                 0,
@@ -394,8 +390,6 @@ class _NoEntityBindLLM:
     """Elects the sole shape with no bindings, a plain, unqualified ask."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[], also_plausible=[]), None
 

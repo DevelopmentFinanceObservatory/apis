@@ -8,7 +8,6 @@ import httpx
 import pytest
 
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
@@ -32,7 +31,6 @@ from tests.apis.search.support._harness import (
     csv_row,
     sdmx_double,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -142,8 +140,6 @@ class _FixedBindLLM:
     """Elects shape index 0 unconditionally, with no constraint bindings."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
 
@@ -447,8 +443,6 @@ class _CandidatesBindLLM:
     """Elect the first shape and flag the second as also plausible."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=[1]), None
 

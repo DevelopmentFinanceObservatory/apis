@@ -941,7 +941,7 @@ def main() -> None:
         # Pin the current year so recorded relative dates and forecast years match replay.
         with (
             bound_catalogue(catalogue),
-            patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date,
+            patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date,
         ):
             mock_date.today.return_value = PINNED_DATE
             mock_date.side_effect = lambda *a, **kw: date(*a, **kw)

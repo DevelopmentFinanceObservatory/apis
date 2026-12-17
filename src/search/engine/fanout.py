@@ -10,7 +10,7 @@ import asyncio
 import dataclasses
 import logging
 import time
-from collections.abc import AsyncGenerator, Callable, Collection, Mapping, Sequence
+from collections.abc import AsyncGenerator, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, get_args
 
@@ -27,6 +27,7 @@ from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedEntity,
     ParsedPart,
+    ParsedQuantity,
     SourceMention,
     asked_open_axes,
 )
@@ -44,7 +45,6 @@ from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole, Party, asks_members, role_text_for
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.graph_reads.interpret import Detected
 from dfo_apis.search.runtime.budgets.concurrency import bounded_semaphore
 from dfo_apis.search.runtime.budgets.deadline import await_bounded, cancel_trailing_tasks
 from dfo_apis.search.runtime.budgets.leg_phase import LegPhase, enter_phase, track_leg_phase
@@ -81,12 +81,6 @@ from search.engine.region.result import (
     with_dropped_open_roles,
     with_runnable_operations,
 )
-from search.engine.region.source_choice import (
-    ContestedOrganisation,
-    read_as_party,
-    read_as_source,
-    read_organisations,
-)
 from search.engine.region.state import EngineOptions
 
 if TYPE_CHECKING:
@@ -107,19 +101,6 @@ class LegReading:
     member_entities: frozenset[str]
     source_scope: SourceScope | SourceRefusal | None
     source_code: PartCode | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class PartyReading:
-    """The readings of a leg whose reading reads its `contested` organisations as its
-    source (`raw_text._ExtractionPrep.per_variable_party_readings`), one per organisation the
-    query names: `reading`, with every one of them as a party to the flow, named as an entity
-    and left out of the leg's sources, and `reading_with`, with those whose words it is given
-    as parties and the rest as sources."""
-
-    contested: tuple[ContestedOrganisation, ...]
-    reading: LegReading
-    reading_with: Callable[[frozenset[str]], LegReading]
 
 
 # The directional role axes ParsedPart's role_text-less generic echo cannot
@@ -506,8 +487,8 @@ async def _stream_one_variable(
     phase: LegPhase,
     door: EntryPath = "parsed",
     scope_intake: ScopeIntake | None = None,
-    party_reading: PartyReading | None = None,
     table_words: str | None = None,
+    posted_quantity: ParsedQuantity | None = None,
     hold: HeldEvents | None = None,
 ) -> None:
     """Run one variable leg, queue its events, then send one terminal marker.
@@ -543,13 +524,10 @@ async def _stream_one_variable(
     its terminal marker is queued. `phase` records the step the leg is in
     (`dfo_apis.search.runtime.budgets.leg_phase`). `door` is the door the leg was posted on
     (`resolve_variable`). `scope_intake` is the leg's posted scope entries and total
-    intent (`resolve_variable`). `party_reading` is the leg's reading with contested
-    organisations as parties where its reads them as its source: before any pass the leg
-    decides how it reads each organisation (`source_choice.read_organisations`) and runs the
-    one reading that assigns them so. The answer discloses each organisation's reading and
-    the restatement states it. `table_words` are the request's words for the tables
+    intent (`resolve_variable`). `table_words` are the request's words for the tables
     the part covers (`source_scan.SourcesAlone.table_words`), set when the request's text
-    names sources and nothing else (`resolve_variable`). `hold` buffers the leg's first
+    names sources and nothing else (`resolve_variable`). `posted_quantity` is the quantity
+    the leg's part posts (`resolve_variable`). `hold` buffers the leg's first
     `frame` or `shape` event and all events that follow (`HeldEvents`). Release them before
     the completion marker if the final region has a matching measure and an
     elected measure appears in its wording (`RegionResult.no_measure_matched`,
@@ -594,7 +572,7 @@ async def _stream_one_variable(
 
     emit = hold.emit if hold is not None else to_queue
 
-    async def _run(reading: LegReading, detected: Detected | None = None) -> RegionResult:
+    async def _run(reading: LegReading) -> RegionResult:
         scope = reading.source_scope
         part_code = reading.source_code
         words = texts(reading)[0]
@@ -614,7 +592,6 @@ async def _stream_one_variable(
             entities=reading.entities,
             date_request=date_request,
             detect_query=detect_text(reading),
-            detected=detected,
             role_query=without_scope_phrases(asked_roles, scope_intake) or asked_roles,
             entity_roles=reading.entity_roles,
             member_entities=reading.member_entities,
@@ -647,6 +624,7 @@ async def _stream_one_variable(
             door=door,
             scope_intake=scope_intake,
             sources_alone=table_words,
+            posted_quantity=posted_quantity,
             options=EngineOptions(
                 deadline=deadline,
                 include_option_coverage=include_option_coverage,
@@ -661,56 +639,13 @@ async def _stream_one_variable(
             ),
         )
 
-    async def _read() -> tuple[RegionResult, LegReading]:
-        """The leg's answer and the reading it stands on: its original reading, where the data read every
-        contested organisation as its source (`source_choice.read_organisations`), the
-        reading with every one as an entity where they read every one as a party, and else
-        the reading with those they read as parties as entities and the rest as sources.
-        The answer discloses each organisation's reading where its words or data call for
-        it (`source_choice.read_as_source`, `source_choice.read_as_party`)."""
-        if party_reading is None:
-            return await _run(own), own
-        contested = party_reading.contested
-        organisations = await read_organisations(
-            contested,
-            party_text=detect_text(party_reading.reading),
-            party_variable=pass_variable(party_reading.reading),
-            party_scope=party_reading.reading.source_scope,
-            party_code=party_reading.reading.source_code,
-            source_text=detect_text(own),
-            source_variable=pass_variable(own),
-            source_scope=own.source_scope,
-            source_code=own.source_code,
-            graph=graph,
-        )
-        parties = frozenset(
-            organisation.words
-            for organisation, reading in zip(contested, organisations.readings, strict=True)
-            if reading.role == "party"
-        )
-        if not parties:
-            leg = own
-        elif len(parties) == len(contested):
-            leg = party_reading.reading
-        else:
-            leg = party_reading.reading_with(parties)
-        # A uniform reading's pass recalls from the detection that chose it, so its text is
-        # searched once (`interpret.recall`). A mixed one detects its text.
-        region = await _run(leg, organisations.detected)
-        for organisation, reading in zip(contested, organisations.readings, strict=True):
-            if reading.role == "party":
-                region = read_as_party(region, organisation, reading)
-            else:
-                region = read_as_source(region, organisation)
-        return region, leg
-
     try:
         if sem is not None:
             enter_phase("variable_slot")
             async with sem:
-                region, reading = await _read()
+                region = await _run(own)
         else:
-            region, reading = await _read()
+            region = await _run(own)
     except Exception as exc:
         # Shared graph readers can raise the data-tools deadline directly.
         # A required read has no truthful fallback, even in a multi-part answer.
@@ -743,12 +678,12 @@ async def _stream_one_variable(
     else:
         # See RegionResult.restatement -- resolve_variable itself builds no
         # restatement (it has no ParsedPart dependency), so the leg's
-        # echo is attached here, from the inputs of the reading the answer stands on.
-        variable_text = texts(reading)[1]
-        sources = restated_sources(reading.source_scope, answered_provenance(region))
+        # echo is attached here, from the leg's inputs.
+        variable_text = texts(own)[1]
+        sources = restated_sources(own.source_scope, answered_provenance(region))
         restatement = _leg_restatement(
             variable_text,
-            entities=reading.entities,
+            entities=own.entities,
             date_request=date_request,
             unit_text=unit_text,
             sources=sources,
@@ -756,11 +691,11 @@ async def _stream_one_variable(
             directional=_success_directional(
                 region,
                 role_query=role_query if role_query is not None else query,
-                entities=reading.entities,
-                entity_roles=reading.entity_roles,
+                entities=own.entities,
+                entity_roles=own.entity_roles,
             ),
-            entity_roles=reading.entity_roles,
-            member_entities=reading.member_entities,
+            entity_roles=own.entity_roles,
+            member_entities=own.member_entities,
             operations=operations,
             open_axes=open_axes,
             separate=separate,
@@ -772,13 +707,13 @@ async def _stream_one_variable(
             restatement=restatement,
             parsed_form=_leg_parsed_form(
                 variable_text,
-                entities=reading.entities,
+                entities=own.entities,
                 date_request=date_request,
                 unit_text=unit_text,
                 sources=sources,
                 source_code=code,
-                entity_roles=reading.entity_roles,
-                member_entities=reading.member_entities,
+                entity_roles=own.entity_roles,
+                member_entities=own.member_entities,
                 operations=operations,
                 open_axes=open_axes,
                 separate=separate,
@@ -834,8 +769,8 @@ class _LegOverrides:
     per_variable_exclusions: list[PartExclusions] | None
     per_variable_scope_intakes: list[ScopeIntake] | None
     door: EntryPath
-    per_variable_party_readings: list[PartyReading | None] | None = None
     per_variable_table_words: Sequence[str] | None = None
+    per_variable_quantities: Sequence[ParsedQuantity | None] | None = None
 
 
 def _leg_entities(overrides: _LegOverrides, i: int) -> list[str]:
@@ -1103,14 +1038,14 @@ def _launch_variable_tasks(
                 phase=phases[i],
                 door=overrides.door,
                 scope_intake=_leg_scope_intake(overrides, i),
-                party_reading=(
-                    overrides.per_variable_party_readings[i]
-                    if overrides.per_variable_party_readings is not None
-                    else None
-                ),
                 table_words=(
                     overrides.per_variable_table_words[i]
                     if overrides.per_variable_table_words is not None
+                    else None
+                ),
+                posted_quantity=(
+                    overrides.per_variable_quantities[i]
+                    if overrides.per_variable_quantities is not None
                     else None
                 ),
                 hold=holds.get(i),
@@ -1208,8 +1143,8 @@ async def _run_variables_streaming(
     place_options_pool: PlaceOptionsPool | None = None,
     coverage: CoverageSnapshot,
     door: EntryPath = "parsed",
-    per_variable_party_readings: list[PartyReading | None] | None = None,
     per_variable_table_words: Sequence[str] | None = None,
+    per_variable_quantities: Sequence[ParsedQuantity | None] | None = None,
 ) -> AsyncGenerator[Event]:
     """Run one task per variable and yield each leg's events as they arrive.
 
@@ -1245,18 +1180,16 @@ async def _run_variables_streaming(
     `per_variable_scope_intakes` gives each leg its posted scope entries and total intent,
     and `None` gives every leg none.
     `query_text` is supplied only for a single-variable request, and so are `unclaimed`, the
-    stretches of it no reader of the extraction claims (`source_spans.unclaimed_stretches`).
+    stretches of it no field of the reading claims (`source_spans.unclaimed_stretches`).
     `unit_text_best_effort` marks every leg's unit text as the raw-text door's typed phrase.
     `door` is the door every leg was posted on (`resolve_variable`).
-    `per_variable_party_readings` gives each leg whose reading reads contested
-    organisations as its source its second reading (`_stream_one_variable`). `None` gives
-    every leg none.
     `per_variable_table_words`, set when the request's text names sources and nothing else,
     gives each leg the request's words for the tables its part covers
     (`source_scan.SourcesAlone.table_words`), and each leg has its `frame` and `shape`
     events until its final region shows those words name its elected measure. Once every leg
     has finished or been cancelled at the deadline, the unreleased events go into
-    `out.withheld` (`_stream_one_variable`).
+    `out.withheld` (`_stream_one_variable`). `per_variable_quantities` gives each leg the
+    quantity its part posts; None, or a None entry, reads as a plain amount or count.
     """
     overrides = _LegOverrides(
         unique=unique,
@@ -1288,8 +1221,8 @@ async def _run_variables_streaming(
         per_variable_exclusions=per_variable_exclusions,
         per_variable_scope_intakes=per_variable_scope_intakes,
         door=door,
-        per_variable_party_readings=per_variable_party_readings,
         per_variable_table_words=per_variable_table_words,
+        per_variable_quantities=per_variable_quantities,
     )
 
     queue: asyncio.Queue = asyncio.Queue()
@@ -1425,21 +1358,6 @@ def _log_unfinished_legs(tasks: Sequence[asyncio.Task], phases: Sequence[LegPhas
             )
 
 
-def leg_runs(
-    source_scope: SourceScope | SourceRefusal | None, source_code: PartCode | None
-) -> bool:
-    """Whether a leg with this source scope and publisher code runs its pipeline.
-
-    A source refusal, an empty scope, or a publisher-code refusal settles the leg
-    no_data before any step runs (`_stream_one_variable`).
-    """
-    return not (
-        isinstance(source_scope, SourceRefusal)
-        or (source_scope is not None and not source_scope.allowed)
-        or isinstance(source_code, SourceCodeRefusal)
-    )
-
-
 async def _resolve_entities_bounded(
     unique_entities: list[str],
     *,
@@ -1450,7 +1368,7 @@ async def _resolve_entities_bounded(
     """Resolve the deduplicated names in one resolver call before fan-out.
 
     Caller-side limits cap the names at `SEARCH_MAX_ENTITIES` on every door
-    (`extract._bound_entities`, `entity_checks.check_entity_count`). `surfaces` maps a
+    (`entity_checks.check_entity_count`). `surfaces` maps a
     name to the query words it resolves through (`surface_resolution.resolve_names`).
     `await_bounded` bounds the wait by the shared monotonic deadline.
     """

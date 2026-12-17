@@ -41,8 +41,6 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
 )
-from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
-from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
@@ -53,6 +51,7 @@ from search.engine.sources.mint import GreyedSource, MintedSource, SourceOffer, 
 from tests.apis.search.support._fake_coverage import CoverageRow, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
+from tests.apis.search.support._reading import date, entity
 from tests.apis.search.test_aid_dataset_bind_e2e import arcs
 from tests.apis.search.test_composite_resubmit_mint import dac2a as _dac2a_resubmits
 from tests.apis.search.test_dac2a_destination_populations import IMPUTED_ONLY
@@ -100,10 +99,10 @@ _CRS_EMERGENCY = "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow21_CRSTyp
 _CRS_RECONSTRUCTION = "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow21_CRSTypeOfFinance421_CRSPurposeCode730_Nominal"
 _HUMANITARIAN_PURPOSES = ["CRSPurposeCode720", "CRSPurposeCode730", "CRSPurposeCode740"]
 YEARS = [2022, 2023, 2024, 2025]
-TO_KENYA = ExtractedEntity(text="Kenya", span="Kenya", role="recipient", cue="to")
-_FROM_THE_UK = ExtractedEntity(text="the UK", span="the UK", role="source", cue="from")
-IN_2024 = ExtractedDate(kind="point", start="2024")
-LATEST = ExtractedDate(kind="latest")
+TO_KENYA = entity("Kenya", "destination")
+_FROM_THE_UK = entity("the UK", "origin")
+IN_2024 = date("point", "2024")
+LATEST = date("latest")
 MEMBERS = (
     DAC2A_NET_ODA,
     DAC2A_GROSS_ODA,
@@ -177,12 +176,11 @@ def _snapshot():
     return search_core.get_coverage_service().snapshot()
 
 
-def asked_part(
-    variable: str, date: ExtractedDate, entities: Sequence[ExtractedEntity], *recalled: str
-) -> DefinitePart:
+def asked_part(variable: str, date: dict, entities: Sequence[dict], *recalled: str) -> DefinitePart:
     """The one part answering "`variable` `entities`" over `date`."""
     llm = DefaultSeatLLM(variable, date=date, entities=tuple(entities))
-    places = " ".join(f"{entity.cue} {entity.text}" for entity in entities)
+    cues = {"origin": "from", "destination": "to"}
+    places = " ".join(f"{cues[e['role']]} {e['text']}" for e in entities)
     response = resolve(f"{variable} {places}", llm, minted_graph(variable, *recalled))
     (part,) = response.parts
     assert isinstance(part, DefinitePart), part
@@ -289,7 +287,7 @@ def _slots(offer: SourceOffer) -> dict[str, object]:
     return out
 
 
-def _asked_oda(date: ExtractedDate = IN_2024, *entities: ExtractedEntity) -> PartOrigin:
+def _asked_oda(date: dict = IN_2024, *entities: dict) -> PartOrigin:
     return _origin(
         asked_part("ODA", date, entities or (TO_KENYA,), DAC2A_NET_ODA, IATI_DISBURSEMENTS)
     )

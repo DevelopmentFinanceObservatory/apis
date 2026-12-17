@@ -13,23 +13,19 @@ excluded places leave out of the query (`parsed_exclusions`). `parsed.interpret_
 
 from __future__ import annotations
 
-import copy
 import dataclasses
 import re
 from collections.abc import Sequence
 
-from dfo_apis.search.binding.binders.base import Binder, QuantityRequest
 from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedDate,
     ParsedEntity,
     ParsedPart,
-    ParsedQuantity,
     ParsedUnit,
     SourceMention,
 )
 from dfo_apis.search.models.parts.envelope import Warning
-from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.exclusion_admission import (
     ExcludedItem,
     Exclusion,
@@ -42,7 +38,7 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     is_coded_only_phrase,
     label_runs,
 )
-from dfo_apis.search.reading.matches.quantity import SHARE_FORMS, QuantityOutput
+from dfo_apis.search.reading.matches.quantity import SHARE_FORMS
 from dfo_apis.search.reading.matches.source_scan import scan_sources
 from dfo_apis.search.reading.matches.stated_scope import negation_start
 from dfo_apis.search.reading.words.dates import (
@@ -65,7 +61,6 @@ from dfo_apis.search.reading.words.unit_text import (
     split_unit_phrases,
 )
 from dfo_apis.search.reading.words.word_runs import folded_words, holds_run
-from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.scope.sources import (
     match_source_words,
     normalise_source_text,
@@ -145,13 +140,12 @@ def unit_text(unit: ParsedUnit) -> UnitReading:
     unit grammar (`unit_text.bind_unit_text`), and the members the grammar cannot state.
 
     Each member is written as a phrase (a currency, then "constant 2015 prices" or "current
-    prices") and split as the raw-text door splits its dropped phrases
-    (`unit_text.split_unit_phrases`). The text names each member it claims and nothing else,
+    prices") and split as `unit_text.split_unit_phrases` splits unit phrases. The text names each member it claims and nothing else,
     so completion fills the rest from the deployment's defaults as it fills an unnamed
     member of typed unit text; None when it claims none. A local currency is claimed
     without the split, since the grammar binds it only once the answer's roles are bound.
     A member left over that names a measure family ("PPP", `_MEASURE_UNIT_WORDS`) stays with
-    the measure's words, as the raw-text door's variable keeps it (`extracted.peeled_variable`):
+    the measure's words:
     "GDP per capita" in PPP reads as the measure "GDP per capita PPP". Any other member left
     over, such as a currency the registry lacks, is dropped, and its part warns
     `query_qualifier_dropped`."""
@@ -218,17 +212,15 @@ def _shares_a_sibling(part: ParsedPart, others: Sequence[ParsedPart]) -> bool:
 def forecast_reading(
     dates: Sequence[ExtractedDate], operations: Sequence[Operation], *, today_year: int
 ) -> tuple[list[ExtractedDate], tuple[Operation, ...]]:
-    """A part's dates and the forecast it asks for, as the raw-text door reads a future year.
+    """A part's dates and the forecast it asks for.
 
     A part that posts no forecast and dates a forecast can target, lying wholly after
     `today_year` (`dates.is_forecast_target`), asks for one: "aid to Ethiopia in 2030". The
-    forecast targets the latest year its dates give (`dates.date_target_year`), as
-    `dates.targeted_forecast` targets a forecast whose phrase names none; its phrase is that
-    year, and its target years leave the dates (`dates.without_forecast_targets`),
-    so the part resolves over the years with data, as `extract.target_forecasts` and
-    `extract.drop_forecast_years` read the extraction's forecast. A posted forecast is taken
-    as given with its dates, and a part with no such date asks for none: both return
-    `dates` and no operation."""
+    forecast targets the latest year its dates give (`dates.date_target_year`); its phrase
+    is that year, and its target years leave the dates (`dates.without_forecast_targets`),
+    so the part resolves over the years with data. A posted forecast is taken as given with
+    its dates, and a part with no such date asks for none: both return `dates` and no
+    operation."""
     if any(op.verb == "forecast" for op in operations) or not any(
         is_forecast_target(d, today_year=today_year) for d in dates
     ):
@@ -351,8 +343,7 @@ def _no_exclusions(query: str, count: int, *, read: bool) -> ParsedExclusions:
 
 
 def parsed_exclusions(parts: Sequence[ParsedPart], *, query: str) -> ParsedExclusions:
-    """Read what `query` leaves out from `parts`, as `raw_text._prepare_extraction` reads it
-    from Gemini's exclusion read.
+    """Read what `query` leaves out from `parts`.
 
     The parts' negated qualifiers (`negated_words`) and excluded entities
     (`_entity_exclusions`) are the exclusions of one `ExclusionRead`, which
@@ -608,89 +599,3 @@ def read_qualifiers(
         operations=tuple(operations),
         negated=tuple(negated),
     )
-
-
-def _denominator_index(
-    base: str, denominators: Sequence[GraphRef], *, aliases: dict[str, str]
-) -> int:
-    """The index in `denominators` of the one `base` names, else `len(denominators)`, the
-    "none of these" entry. A name matches a denominator's label whole, case-folded, or as
-    its opening words before a space or parenthesis when one label alone opens so; a code
-    index alias ("gdp" for "gross domestic product") reads as the term it stands for."""
-    names = {normalize(base)}
-    if (term := aliases.get(normalize(base))) is not None:
-        names.add(normalize(term))
-    labels = [normalize(ref.label or ref.ref) for ref in denominators]
-    exact = [i for i, label in enumerate(labels) if label in names]
-    if exact:
-        return exact[0]
-    opening = [
-        i
-        for i, label in enumerate(labels)
-        if any(label.startswith((f"{name} ", f"{name}(")) for name in names)
-    ]
-    return opening[0] if len(opening) == 1 else len(denominators)
-
-
-def quantity_output(
-    quantity: ParsedQuantity, denominators: Sequence[GraphRef], *, aliases: dict[str, str]
-) -> QuantityOutput:
-    """The quantity read's output for a posted `quantity`: its form, its base as the quoted
-    words, and the denominator the base names (`_denominator_index`)."""
-    if quantity.base is None:
-        return QuantityOutput(stated_form=quantity.form)
-    return QuantityOutput(
-        stated_form=quantity.form,
-        base_words=quantity.base,
-        denominator_index=_denominator_index(quantity.base, denominators, aliases=aliases),
-    )
-
-
-def with_posted_quantities(
-    binder: Binder,
-    quantities: Sequence[ParsedQuantity | None],
-    *,
-    aliases: dict[str, str],
-    plain_when_none: bool = False,
-) -> Binder:
-    """`binder`, reading the quantity of each part that posts one from the post
-    (`quantity_output`) in place of a model call, with no usage. A part posting none reads
-    through `binder`, or under `plain_when_none` reads as a plain amount or count
-    (`QuantityOutput()`) with no call: the parser service leaves `quantity` out exactly when
-    it read the measure so. `quantities` runs parallel to the fan-out's parts, which a
-    `QuantityRequest.part` indexes.
-
-    The result is a shallow copy of `binder` with its `read_quantity` replaced, so the
-    engine's checks of the binder's class (`FallbackBinder`, `JevBinder`) read as they do
-    for `binder`. The copy's `start_quantity`, where `binder` has one, sends no early read
-    for a part the copy answers itself. `binder` itself is left unchanged. With nothing to
-    answer it is returned as is."""
-    if not plain_when_none and all(quantity is None for quantity in quantities):
-        return binder
-    read_through = binder.read_quantity
-
-    def answers(part: int | None) -> bool:
-        return part is not None and (plain_when_none or quantities[part] is not None)
-
-    async def read_quantity(
-        request: QuantityRequest, *, llm: SupportsLLM
-    ) -> tuple[QuantityOutput, dict | None]:
-        if not answers(request.part):
-            return await read_through(request, llm=llm)
-        assert request.part is not None
-        posted = quantities[request.part]
-        if posted is None:
-            return QuantityOutput(), None
-        return quantity_output(posted, request.denominators, aliases=aliases), None
-
-    reading = copy.copy(binder)
-    setattr(reading, "read_quantity", read_quantity)  # noqa: B010  (shadows the method on the copy)
-    start_through = getattr(binder, "start_quantity", None)
-    if start_through is not None:
-
-        def start_quantity(request: QuantityRequest) -> None:
-            if not answers(request.part):
-                start_through(request)
-
-        setattr(reading, "start_quantity", start_quantity)  # noqa: B010  (as above)
-    return reading

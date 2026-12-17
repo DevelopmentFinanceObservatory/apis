@@ -33,7 +33,7 @@ request, including separate model seeds. Concurrent copies of one read share
 one fetch. The recorder allows three requests in flight by default. Use
 `--concurrency` with a value from 1 to 8 to set a different maximum. Each
 completed request reports its identifier, HTTP status and progress on stderr.
-Recording and replay disable the response cache, extraction store and model
+Recording and replay disable the response cache and the model
 memo. Both modes also bypass caches for individual Graph results, settled
 variable scopes, entity lookups and SDMX facets. Otherwise, an earlier
 case can remove items from a later request and change its batch boundaries.
@@ -70,12 +70,6 @@ environment variables. Override `--concurrency` to test a different limit.
 PYTHONHASHSEED=0 .venv/bin/python -m search.eval.bank_cli replay "$bank"
 PYTHONHASHSEED=987654 .venv/bin/python -m search.eval.bank_cli replay "$bank"
 ```
-
-Recording and replay wait for each second model sample once its first
-sample has supplied the judge. They also wait for a speculative extraction
-before discarding it when the exclusion read rewrites the question. This
-keeps both seeds and the discarded call's usage in the bank. Normal live
-requests retain their cancellation behaviour.
 
 The runner uses a ten-minute watchdog per request. Auxiliary waits exceed the
 watchdog so a slow machine fails the run instead of changing an answer.

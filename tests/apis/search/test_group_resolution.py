@@ -26,7 +26,6 @@ from dfo_apis.search.models.spec.resolved_facts import (
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
 from dfo_apis.search.runtime.config import settings
@@ -46,7 +45,6 @@ from tests.apis.search.support._fake_coverage import (
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import walk_options
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -100,8 +98,6 @@ class _FixedBindLLM:
     """Elects the sole shape without a recorded LLM response."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[], also_plausible=None), None
 

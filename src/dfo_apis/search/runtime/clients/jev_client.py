@@ -22,10 +22,6 @@ failure particular to the request (a refusal, a missing key, an unanswered quest
 cut that a wait for a slot shares in (``slot_wait``, ``queued_timeout``) or a cut by a
 caller's shorter ceiling (``deadline_cut``) moves the breaker neither way, since the
 process's queue or the caller's deadline spent the ceiling.
-
-The breaker and the concurrency slots belong to a `JevLane`. The binder's calls take the
-process's default lane. A caller whose failures must not open the binder's breaker or take
-its slots, such as the Studio router (`dfo_apis.search.reading.model_reads.studio_router`), passes a separate lane.
 """
 
 from __future__ import annotations
@@ -271,29 +267,6 @@ BREAKER = CircuitBreaker()
 SEMAPHORES: LoopLocal[asyncio.Semaphore] = LoopLocal()
 
 
-def _binder_slots(settings: SearchSettings) -> int:
-    return settings.jev_max_concurrency
-
-
-@dataclass(frozen=True, slots=True)
-class JevLane:
-    """A circuit breaker and per-loop concurrency slots shared by one caller's calls and kept
-    apart from the binder's, each loop's semaphore sized by `slots` from the settings. Every
-    lane shares the client and its one connection pool (`_LIMITS`), and the lanes' slots
-    together stay below the pool's connections (`SearchSettings._validate_bounds`). A call
-    past its lane's slots waits for a slot and fails as ``slot_wait``, which no breaker
-    counts, and never waits in the pool, where a cut call fails as ``timeout``."""
-
-    breaker: CircuitBreaker
-    semaphores: LoopLocal[asyncio.Semaphore]
-    slots: Callable[[SearchSettings], int] = _binder_slots
-
-    @classmethod
-    def fresh(cls, *, slots: Callable[[SearchSettings], int] = _binder_slots) -> JevLane:
-        """A lane with a closed breaker and no slots taken, each loop using `slots`."""
-        return cls(breaker=CircuitBreaker(), semaphores=LoopLocal(), slots=slots)
-
-
 def _client(settings: SearchSettings) -> AsyncTypeSafeClient:
     global CLIENT
     with _CLIENT_LOCK:
@@ -343,7 +316,6 @@ async def _send(
     state: JSONContent,
     questions: dict[str, JevQuestion],
     *,
-    model: str | None,
     deadline: float,
     semaphore: asyncio.Semaphore,
     attempt: _Attempt,
@@ -366,7 +338,7 @@ async def _send(
         )
         attempt.sent = True
         try:
-            return await client.system_one(state, questions, model=model, retry=retry)
+            return await client.system_one(state, questions, retry=retry)
         except TypeSafeError as exc:
             raise _jev_error(exc) from exc
 
@@ -376,7 +348,6 @@ async def _ask_chunks(
     chunks: list[dict[str, JevQuestion]],
     *,
     settings: SearchSettings,
-    model: str | None,
     semaphores: LoopLocal[asyncio.Semaphore],
     slots: int,
     ceiling: float,
@@ -402,7 +373,6 @@ async def _ask_chunks(
                             client,
                             state,
                             chunk,
-                            model=model,
                             deadline=deadline,
                             semaphore=semaphore,
                             attempt=attempt,
@@ -447,13 +417,10 @@ async def ask(
     questions: Mapping[str, JevQuestion],
     *,
     settings: SearchSettings,
-    model: str | None = None,
-    lane: JevLane | None = None,
     ceiling: float | None = None,
 ) -> JevResponse:
-    """Jev's answers to `questions` over `state`, from `model`, `Settings.jev_model` when
-    None, on `lane`'s breaker and slots, the binder's when None, within `ceiling` seconds
-    where that is shorter than `Settings.jev_ceiling_s`.
+    """Jev's answers to `questions` over `state`, from `Settings.jev_model`, within
+    `ceiling` seconds where that is shorter than `Settings.jev_ceiling_s`.
 
     Raises:
         ValueError: `state`, or `state` with one question, exceeds the request budget.
@@ -463,9 +430,9 @@ async def ask(
     """
     chunks = split_questions(state, questions)
     # Read at call time, so a test that installs a fresh default breaker or slots reaches it.
-    breaker = lane.breaker if lane is not None else BREAKER
-    semaphores = lane.semaphores if lane is not None else SEMAPHORES
-    slots = lane.slots(settings) if lane is not None else settings.jev_max_concurrency
+    breaker = BREAKER
+    semaphores = SEMAPHORES
+    slots = settings.jev_max_concurrency
     probe = breaker.enter()
     ok: bool | None = None
     started = time.perf_counter()
@@ -474,7 +441,6 @@ async def ask(
             state,
             chunks,
             settings=settings,
-            model=model,
             semaphores=semaphores,
             slots=slots,
             ceiling=settings.jev_ceiling_s

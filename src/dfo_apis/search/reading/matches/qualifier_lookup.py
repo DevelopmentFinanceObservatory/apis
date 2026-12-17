@@ -108,8 +108,7 @@ JoinKind = Literal["union", "exclusion", "comparison", "other"]
 
 class Located(Protocol):
     """A span of a text by its character offsets, such as a `QualifierMatch` in its
-    variable or an extracted variable in the raw query (`source_spans.VariableSpan`).
-    `None` offsets locate nothing."""
+    variable. `None` offsets locate nothing."""
 
     @property
     def start(self) -> int | None: ...

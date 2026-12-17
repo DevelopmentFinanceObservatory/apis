@@ -21,7 +21,6 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
 from dfo_apis.search.retrieval.units.base_year import TABLE_PROVENANCES
 from dfo_apis.search.runtime.config import settings
@@ -48,7 +47,6 @@ from tests.apis.search.support._harness import (
     materialise_double_from_obs,
     offline_resolve,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,
@@ -58,6 +56,7 @@ from tests.data_tools.materialise._rate_table_support import (
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
+    "common_readings",
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
     "_pin_extract_date",
@@ -1054,8 +1053,6 @@ class _FixedBindLLM:
     """Elects shape 0 with no bindings for the unrecorded role-bearing fixture."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
 

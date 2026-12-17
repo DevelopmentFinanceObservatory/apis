@@ -22,8 +22,7 @@ from dfo_apis.search.models.doors.response import (
     DefinitePart,
     NoDataPart,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
-from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from search.engine.assemble import OBSERVATIONS_OMITTED
 from search.engine.conjoin import BINDING_FOLDED, NESTED_SHAPE_STEPS
 from tests.apis.search.support._axis_doubles import (
@@ -43,12 +42,12 @@ from tests.apis.search.support._harness import (
     offline_resolve,
     parse_sse,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._reading import ReadingLLM, target
+from tests.apis.search.support._replies import NO_RATING
 from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_availability import TestMemberProbeRunsNearestReal
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
-from tests.fixtures.keys import fixture_key
+from tests.fixtures import FakeGraph, _load_json, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -59,23 +58,9 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-def _extract_key(query: str) -> str:
-    return fixture_key(Extraction, _EXTRACTION_SYSTEM_PROMPT, query)
-
-
-def llm_with_extraction(query: str, *, variables: list[str], entities: list[str]) -> FakeLLM:
-    """Add an extraction fixture while retaining recorded bind and confirm replies."""
-    return FakeLLM(
-        responses={
-            **_load_json("llm_responses.json"),
-            _extract_key(query): {
-                "kind": "resolution",
-                "variables": variables,
-                "entities": [{"text": e} for e in entities],
-                "dates": [],
-            },
-        }
-    )
+def llm_with_reading(variables: list[str], entities: list[str]) -> ReadingLLM:
+    """Read every query as `variables` at `entities`, keeping the recorded bind replies."""
+    return ReadingLLM(target(measures=variables, entities=entities))
 
 
 # ---------------------------------------------------------------------------
@@ -88,9 +73,7 @@ MIDDLE_FAILS_VARIABLES = ["population", "left-handedness", "birth rate"]
 
 def test_three_variable_query_middle_fails():
     """The missing detect entry makes the middle leg fail independently."""
-    fake_llm = llm_with_extraction(
-        MIDDLE_FAILS_QUERY, variables=MIDDLE_FAILS_VARIABLES, entities=["Ethiopia"]
-    )
+    fake_llm = llm_with_reading(MIDDLE_FAILS_VARIABLES, ["Ethiopia"])
     result = offline_resolve(make_request(MIDDLE_FAILS_QUERY), llm=fake_llm)
 
     assert result.status == "mixed"
@@ -112,51 +95,12 @@ def test_clamp_truncates_parts_to_the_unique_clamped_list():
     """Seven variables clamp to six parts in input order."""
     query = "test clamp parts seven variables in Brazil"
     seven = ["v0", "v1", "v2", "v3", "v4", "v5", "v6"]
-    fake_llm = FakeLLM(
-        responses={
-            _extract_key(query): {
-                "kind": "resolution",
-                "variables": seven,
-                "entities": [{"text": "Brazil"}],
-                "dates": [],
-            }
-        }
-    )
+    fake_llm = ReadingLLM(target(measures=seven, entities=[{"text": "Brazil"}]))
     fake_graph = FakeGraph(detect={}, resolve={"Brazil": "country/BRA"})
     result = offline_resolve(make_request(query), graph=fake_graph, llm=fake_llm)
 
     assert len(result.parts) == 6
     assert [part.variable_text for part in result.parts] == seven[:6]
-
-
-# ---------------------------------------------------------------------------
-# Zero-variable extraction: one no_data part, variable_text is the whole query
-# ---------------------------------------------------------------------------
-
-
-def test_no_variable_extracted_yields_one_part_with_the_whole_query_as_variable_text():
-    """A resolution naming an operation and no variable produces one `no_data` part with
-    the query text. With no operation either it would answer as a catalogue."""
-    query = "rank asdfghjkl qwertyuiop no variable here"
-    fake_llm = FakeLLM(
-        responses={
-            _extract_key(query): {
-                "kind": "resolution",
-                "variables": [],
-                "entities": [],
-                "operations": [{"verb": "rank", "variable": 0, "phrase": "rank", "over": None}],
-                "dates": [],
-            }
-        }
-    )
-    result = offline_resolve(make_request(query), llm=fake_llm)
-
-    assert result.status == "no_data"
-    assert len(result.parts) == 1
-    part = result.parts[0]
-    assert isinstance(part, NoDataPart)
-    assert part.no_data.reason == "variable_not_resolved"
-    assert part.variable_text == query.strip()
 
 
 # ---------------------------------------------------------------------------
@@ -169,20 +113,18 @@ _SAME_SHAPE_VARIABLES = ["population", "total population"]
 
 
 class _FixedShapeBindLLM:
-    """Extraction from a small scripted dict; elects the sole candidate shape
+    """Reading from a small scripted dict; elects the sole candidate shape
     with no constraint bindings for the universal choose+bind call, exactly
     the trick test_conjunction.py's own _DedupLLM uses. Count_Person carries
     no constraint slots, so a fixed zero-binding election is always correct
     here regardless of which of the two identical-shape variables is asked."""
 
-    def __init__(self, extraction_responses: dict):
-        self._fake = FakeLLM(responses=extraction_responses)
+    def __init__(self, reading: dict):
+        self._fake = ReadingLLM(reading)
 
     async def generate_structured(self, *, prompt, system, schema):
         if schema.__name__ == "_UniversalBindOutput":
             return elected_reply(0, also_plausible=None), None
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         return await self._fake.generate_structured(prompt=prompt, system=system, schema=schema)
@@ -190,16 +132,7 @@ class _FixedShapeBindLLM:
 
 def test_two_identical_shapes_remain_unfolded_when_collapse_refuses_them_through_fanout():
     """Distinct phrases resolve to one shape but remain separate without differing values."""
-    fake_llm = _FixedShapeBindLLM(
-        {
-            _extract_key(_SAME_SHAPE_QUERY): {
-                "kind": "resolution",
-                "variables": _SAME_SHAPE_VARIABLES,
-                "entities": [{"text": "Brazil"}],
-                "dates": [],
-            }
-        }
-    )
+    fake_llm = _FixedShapeBindLLM(target(measures=_SAME_SHAPE_VARIABLES, entities=["Brazil"]))
     fake_graph = FakeGraph(
         detect={
             "population": {"svs": ["Count_Person"]},
@@ -259,7 +192,10 @@ def test_candidates_part_carries_observations_omitted_alongside_definite_with_ob
     result = offline_resolve(
         request,
         graph=graph,
-        llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES),
+        llm=KeyedBindReplyLLM(
+            BIRTH_RATE_CANDIDATES,
+            delegate=llm_with_reading(["population", "birth rate"], ["Ethiopia"]),
+        ),
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
     )
@@ -283,17 +219,7 @@ def mixed_obs_app(graph, materialise_graph, materialise_sdmx):
         resolver=make_resolver(graph),
         llm=KeyedBindReplyLLM(
             BIRTH_RATE_CANDIDATES,
-            delegate=FakeLLM(
-                responses={
-                    **_load_json("llm_responses.json"),
-                    _extract_key(_MIXED_OBS_QUERY): {
-                        "kind": "resolution",
-                        "variables": ["population", "birth rate"],
-                        "entities": [{"text": "Ethiopia"}],
-                        "dates": [],
-                    },
-                }
-            ),
+            delegate=llm_with_reading(["population", "birth rate"], ["Ethiopia"]),
         ),
         sdmx=FakeSdmxClient(observations={}, availability={}),
         materialise_graph=materialise_graph,
@@ -303,7 +229,7 @@ def mixed_obs_app(graph, materialise_graph, materialise_sdmx):
 
 def post_mixed_sse(app) -> list[tuple[str, dict]]:
     client = TestClient(app, raise_server_exceptions=False)
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+    with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
         resp = client.post(
@@ -389,25 +315,15 @@ class _CountingReader(FakeGraphReader):
 
 
 class _ExtractThenGenderLLM:
-    """Extract from recordings and bind gender to exercise nearest-real relaxation."""
+    """Read "population" at Zeta and bind gender to exercise nearest-real relaxation."""
 
     def __init__(self, query: str) -> None:
         self.bound_schemas: list[str] = []
-        self._inner = FakeLLM(
-            responses={
-                **_load_json("llm_responses.json"),
-                _extract_key(query): {
-                    "kind": "resolution",
-                    "variables": ["population"],
-                    "entities": [{"text": "Zeta"}],
-                    "dates": [],
-                },
-            }
-        )
+        self._inner = llm_with_reading(["population"], ["Zeta"])
         self._gender = TestMemberProbeRunsNearestReal._GenderBoundLLM()
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema.__name__ == "Extraction":
+        if schema is Target:
             return await self._inner.generate_structured(
                 prompt=prompt, system=system, schema=schema
             )
@@ -511,7 +427,10 @@ def test_nearest_real_observation_fetch_is_buffered_only():
 
 
 def test_single_variable_parts0_equals_envelope():
-    result = offline_resolve(make_request("total population India"))
+    result = offline_resolve(
+        make_request("total population India"),
+        llm=llm_with_reading(["total population"], ["India"]),
+    )
     assert len(result.parts) == 1
     part = result.parts[0]
     assert result.status == part.status
@@ -549,6 +468,7 @@ def test_resubmit_part_echoes_the_entry_variable_text():
 
     base = offline_resolve(
         make_request("total population India"),
+        llm=llm_with_reading(["total population"], ["India"]),
         graph=graph,
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
@@ -586,17 +506,18 @@ def test_resubmit_part_echoes_the_entry_variable_text():
 
 
 def test_per_part_timing_by_step_excludes_the_envelopes_shared_step():
-    fake_llm = llm_with_extraction(
-        MIDDLE_FAILS_QUERY, variables=MIDDLE_FAILS_VARIABLES, entities=["Ethiopia"]
-    )
+    fake_llm = llm_with_reading(MIDDLE_FAILS_VARIABLES, ["Ethiopia"])
     result = offline_resolve(make_request(MIDDLE_FAILS_QUERY), llm=fake_llm)
 
     assert result.diagnostics.timing_ms is not None
     assert result.diagnostics.timing_ms.by_step is not None
     assert set(result.diagnostics.timing_ms.by_step) == {
+        "confirm_pins",
         "coverage",
         "extract",
-        "exclusion_read",
+        "fallback_read",
+        "interpret_parts",
+        "resolve_entities",
         "sources",
     }
     assert result.diagnostics.timing_ms.by_step["extract"] >= 0
@@ -605,7 +526,7 @@ def test_per_part_timing_by_step_excludes_the_envelopes_shared_step():
     for part in result.parts:
         assert part.timing_ms is not None
         assert part.timing_ms.by_step
-        assert not {"extract", "exclusion_read", "sources"} & set(part.timing_ms.by_step)
+        assert not {"extract", "fallback_read", "sources"} & set(part.timing_ms.by_step)
         assert part.timing_ms.total == sum(
             ms for step, ms in part.timing_ms.by_step.items() if step not in NESTED_SHAPE_STEPS
         )

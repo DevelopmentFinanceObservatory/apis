@@ -26,7 +26,6 @@ from dfo_apis.search.models.parts.warning_codes import (
 )
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityUnitRequest
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.render.observations import (
     OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
@@ -95,7 +94,6 @@ from tests.apis.search.support._harness import (
     sdmx_double,
     unit_check_planned,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.support._role_candidates import role_candidate
 from tests.data_tools.indexes.series_coverage.support import BUILD_EPOCH_YEAR
 from tests.data_tools.materialise.conftest import FakeGraphReader
@@ -2530,8 +2528,6 @@ class _FixedBindLLM:
     """Elects shape index 0 unconditionally, with no constraint bindings."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[]), None
 

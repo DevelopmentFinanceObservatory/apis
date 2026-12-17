@@ -12,7 +12,6 @@ import asyncio
 import httpx
 import pytest
 
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
@@ -30,7 +29,6 @@ from tests.apis.search.support._harness import (
     csv_row,
     facet_from_fixture,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,
@@ -107,8 +105,6 @@ class _FixedBindLLM:
     """Elect shape 0 without narrowing either StatVar."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
 

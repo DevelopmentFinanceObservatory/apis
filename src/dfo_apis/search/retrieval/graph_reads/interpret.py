@@ -319,35 +319,6 @@ def _with_reading_families(
     )
 
 
-@dataclass(frozen=True, slots=True)
-class Detected:
-    """The graph's detection of `text` for the part variable `variable`, as `recall` makes
-    it with no party word removed, made under the catalogue bound when it ran
-    (`detect_measure`). `recall` takes it in place of its detection of the same text and
-    variable (`recall`'s `detected`)."""
-
-    text: str
-    variable: str
-    detection: Detection
-
-    @property
-    def candidates(self) -> list[DetectedSV]:
-        """The candidates `recall` keeps of the detection: those above the recall floor."""
-        return _above_recall_floor(self.detection.candidates)
-
-
-async def detect_measure(graph: EngineGraphClient, text: str, *, variable: str) -> Detected:
-    """The graph's detection of `text` for the part variable `variable` under the bound
-    catalogue, as `recall` makes it with no entity resolved and no party word removed. A
-    failed search raises."""
-    canonical = _canonicalize_acronyms(text)
-    return Detected(
-        text=canonical,
-        variable=variable,
-        detection=await detect(graph, canonical, variable=variable),
-    )
-
-
 def member_detection(members: Sequence[str]) -> Detection:
     """`members` as a detection whose hits the request's catalogue admits (`cut_hits`),
     with supersession resolved by `stand_candidates` as in `detect_svs`, and an empty UN leg."""
@@ -373,7 +344,6 @@ async def recall(
     entity_surfaces: Mapping[str, str] | None = None,
     members: Sequence[str] | None = None,
     party_words: AbstractSet[str] = frozenset(),
-    detected: Detected | None = None,
 ) -> Recall:
     """Recall candidate statistical variables and resolve entity names concurrently.
 
@@ -398,12 +368,6 @@ async def recall(
     `members` are the statistical variables a part's publisher code names (`dfo_apis.search.binding.source_code`).
     They are the candidates, each at score 1.0 and admitted by the request's catalogue as a
     resolve's hits are, and neither resolver is asked, so the part has no UN candidate.
-
-    `detected` is a detection already made under the catalogue recall reads through
-    (`detect_measure`). Recall takes it in place of searching the graph when it detected the
-    text and variable recall would and recall removes no party word, so a part whose reading
-    was chosen from that detection (`region.source_choice.read_organisations`) searches the
-    graph once.
     """
     detect_query = raw_query or variable
     _pre = pre_resolved or {}
@@ -414,13 +378,6 @@ async def recall(
     canonical = _canonicalize_acronyms(detect_query)
     if members is not None:
         detection = member_detection(members)
-        miss_resolutions = await resolve_names(misses, resolver=resolver, surfaces=surfaces)
-    elif (
-        detected is not None
-        and (detected.text, detected.variable) == (canonical, variable)
-        and not party_words
-    ):
-        detection = detected.detection
         miss_resolutions = await resolve_names(misses, resolver=resolver, surfaces=surfaces)
     else:
         detection, miss_resolutions = await asyncio.gather(

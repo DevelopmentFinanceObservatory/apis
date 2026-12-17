@@ -11,7 +11,6 @@ import pytest
 
 from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.role_resolve import graph_confirm_resolve
@@ -26,7 +25,6 @@ from tests.apis.search.support._fake_coverage import (
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._index_slots import index_slot_keys
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.test_standard_resolve import (
     RECIPIENT,
     SET_SV_A,
@@ -287,8 +285,6 @@ class _NoBindingLLM:
     """Returns no bindings, so no member is excluded by a bound value."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return (
             elected_reply(0, bindings=[], also_plausible=None),

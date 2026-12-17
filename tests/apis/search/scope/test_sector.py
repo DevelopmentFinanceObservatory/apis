@@ -45,7 +45,6 @@ from dfo_apis.search.models.terms.vocab import (
     EntryProvenance,
 )
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.sector import read_sector, sector_concept, sector_rule
 from dfo_apis.search.scope.build import build_part_scope
@@ -58,7 +57,7 @@ from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
 from tests.fixtures import FakeGraph
 
@@ -162,12 +161,10 @@ def _graph(variable: str) -> FakeGraph:
 
 
 class _ElectingLLM:
-    """Elects the first shape with no bindings of its own, reads no quantity and rates no
-    word, so every sector binding is the text's."""
+    """Elects the first shape with no bindings of its own and rates no word, so every sector
+    binding is the text's."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         assert issubclass(schema, _UniversalBindOutput), schema.__name__

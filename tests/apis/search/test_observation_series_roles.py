@@ -26,7 +26,6 @@ from dfo_apis.search.models.spec.observations import (
     SeriesEntityRef,
     SeriesStatVarRef,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime.errors import GraphCapExceededError
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.vocabulary.errors import (
@@ -54,7 +53,6 @@ from tests.apis.search.support._harness import (
     stub_preview_result,
     walk_options,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -516,8 +514,6 @@ class _TextDoorFixedBindLLM:
     """Elects the sole candidate shape with no constraint bindings, unconditionally."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return _UniversalBindOutput(chosen_shape_index=0, bindings=[]), None
 
 

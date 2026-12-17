@@ -17,9 +17,7 @@ import pytest
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.departure import UNIT_REF
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
-from dfo_apis.search.reading.model_reads.extract import Extraction
-from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.binding.test_bind import (
     RESOLVE_DETECT_QUERY,
@@ -31,7 +29,7 @@ from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY
+from tests.apis.search.support._reading import entity, target
 from tests.apis.search.test_declared_default_e2e import filter_for
 from tests.apis.search.test_qualifier_suppression_and_provenance import (
     E2E_KEN_DCID,
@@ -68,8 +66,6 @@ class _FlowRequestedAllLLM:
         self._property_dcid = property_dcid
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(
             0,
@@ -100,13 +96,12 @@ class _ExtractAndFlowRequestedAllLLM(_FlowRequestedAllLLM):
         self._dropped = dropped_qualifiers
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema.__name__ == "Extraction":
-            return Extraction(
-                kind="resolution",
-                variables=[_QUERY],
-                entities=[ExtractedEntity(text="Kenya")],
-                dates=[],
-                dropped_qualifiers=self._dropped,
+        if schema is Target:
+            return Target.model_validate(
+                target(
+                    measures=[{"measure": m, "qualifiers": list(self._dropped)} for m in [_QUERY]],
+                    entities=[entity("Kenya")],
+                )
             ), None
         return await super().generate_structured(prompt=prompt, system=system, schema=schema)
 
@@ -178,7 +173,10 @@ def test_applied_dropped_qualifier_suppresses_its_warning_unapplied_one_keeps_it
         if d.code == "measure_not_applied"
     ] == [("measure_not_applied", None, _UNRELATED_PHRASE)]
     # The fixture's family has no total, so the part shows its closest measure.
-    assert [w.code for w in response.parts[0].warnings] == ["family_total_absent"]
+    assert [w.code for w in response.parts[0].warnings] == [
+        "family_total_absent",
+        QUERY_QUALIFIER_DROPPED,
+    ]
     assert [
         (d.code, d.binding_ref, d.asked, d.shown)
         for d in response.parts[0].departures
@@ -262,16 +260,19 @@ class _TwoLegLLM:
         self._second = second
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema.__name__ == "Extraction":
-            return Extraction(
-                kind="resolution",
-                variables=[_QUERY, self._second],
-                entities=[ExtractedEntity(text="Kenya")],
-                dates=[],
-                dropped_qualifiers=self._dropped,
+        if schema is Target:
+            # A reader posts a narrowing word on the part whose measure holds it, and a
+            # request-wide phrase on every part.
+            first = [phrase for phrase in self._dropped if phrase not in self._second.split()]
+            return Target.model_validate(
+                target(
+                    measures=[
+                        {"measure": _QUERY, "qualifiers": first},
+                        {"measure": self._second, "qualifiers": list(self._dropped)},
+                    ],
+                    entities=[entity("Kenya")],
+                )
             ), None
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         variable = next(
             line.removeprefix("Variable phrase: ")

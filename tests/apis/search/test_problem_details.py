@@ -23,6 +23,7 @@ from tests.apis.search.support._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
+    "common_readings",
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
     "_pin_extract_date",
@@ -996,7 +997,7 @@ class TestInfraRefusals:
             sdmx=FakeSdmxClient(observations={}, availability={}),
         )
         client = TestClient(app, raise_server_exceptions=False)
-        with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+        with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
             mock_date.today.return_value = PINNED_DATE
             mock_date.side_effect = None
             resp = client.post(
@@ -1025,7 +1026,7 @@ class TestInfraRefusals:
             sdmx=FakeSdmxClient(observations={}, availability={}),
         )
         client = TestClient(app, raise_server_exceptions=False)
-        with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+        with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
             mock_date.today.return_value = PINNED_DATE
             mock_date.side_effect = None
             resp = client.post(

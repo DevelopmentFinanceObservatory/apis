@@ -104,7 +104,6 @@ VARIABLES_CLAMPED = "variables_clamped"
 _SHARED_TIMING_STEPS = frozenset(
     {
         "extract",
-        "exclusion_read",
         "parser_read",
         "fallback_read",
         "confirm_pins",

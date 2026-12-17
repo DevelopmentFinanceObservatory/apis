@@ -12,8 +12,6 @@ from typing import Literal
 
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.models.parts.envelope import Warning
-from dfo_apis.search.reading.model_reads.studio_router import StudioRouting
-from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 
@@ -72,13 +70,9 @@ class EntryParams:
     # of every door reads its quantity and binds through, and the cache keys name.
     binder: Binder
 
-    # The client both raw-text parses call, None for the request's LLM. Only a parser
-    # replay (`search.engine.parser_replay`) sets it.
-    extract_llm: SupportsLLM | None = None
-
-    # The routing a raw_text request that asked for it runs under
-    # (`studio_router.routing_for`), None for every other request.
-    studio_routing: StudioRouting | None = None
+    # Whether a raw_text request routes to Studio (`studio_routing.routes`), False for every
+    # other request.
+    studio_routing: bool = False
 
     # How a raw_text query the parsed door answers was read (`entry.parser_read`), None for
     # every other request. Set, the parsed door answers as the raw_text door: its echo names

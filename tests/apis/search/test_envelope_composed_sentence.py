@@ -35,11 +35,12 @@ from tests.apis.search.support._harness import (
     offline_resolve,
     with_member_arcs,
 )
+from tests.apis.search.support._reading import script_readings, target
 from tests.apis.search.support._search_app import search_app
 from tests.apis.search.test_parts_shape import (
     MIDDLE_FAILS_QUERY,
     MIDDLE_FAILS_VARIABLES,
-    llm_with_extraction,
+    llm_with_reading,
 )
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
@@ -49,7 +50,26 @@ pytestmark = pytest.mark.usefixtures(
     "_pin_extract_date",
     "_related_reads_inline",
     "_reset_trace_id",
+    "_scripted_readings",
 )
+
+# The reading of each raw-text query the tests post; bind answers from the recorded bank.
+_READINGS = {
+    "total population India": target(measures=["total population"], entities=["India"]),
+    "population and GDP in Brazil": target(measures=["population", "GDP"], entities=["Brazil"]),
+    "population and birth rate in Ethiopia": target(
+        measures=["population", "birth rate"], entities=["Ethiopia"]
+    ),
+    "population and fertility rate in Brazil": target(
+        measures=["population", "fertility rate"], entities=["Brazil"]
+    ),
+}
+
+
+@pytest.fixture
+def _scripted_readings(monkeypatch):
+    """Answer the fallback read of each query in `_READINGS` with its reading."""
+    script_readings(monkeypatch, _READINGS)
 
 
 def _client(*, walk: bool = False, llm: SupportsLLM | None = None) -> TestClient:
@@ -226,9 +246,7 @@ def test_raw_text_three_variable_composed_sentence_names_middle_variable_once():
     repeating the term. The variable appears once.
     The sibling CandidatesPart names its variable once too, as the slot before its
     count of readings."""
-    fake_llm = llm_with_extraction(
-        MIDDLE_FAILS_QUERY, variables=MIDDLE_FAILS_VARIABLES, entities=["Ethiopia"]
-    )
+    fake_llm = llm_with_reading(MIDDLE_FAILS_VARIABLES, ["Ethiopia"])
     result = offline_resolve(
         make_request(MIDDLE_FAILS_QUERY),
         llm=KeyedBindReplyLLM(BIRTH_RATE_CANDIDATES, delegate=fake_llm),

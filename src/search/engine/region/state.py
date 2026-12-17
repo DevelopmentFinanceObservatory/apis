@@ -54,6 +54,7 @@ from dfo_apis.search.models.doors.outcomes import (
 )
 from dfo_apis.search.models.doors.request import (
     Operation,
+    ParsedQuantity,
 )
 from dfo_apis.search.models.parts.envelope import (
     Warning,
@@ -134,7 +135,7 @@ from dfo_apis.search.reading.words.unit_text import BoundUnitRequest, RequestBas
 from dfo_apis.search.render.facts.departure_fact import DepartureFact, UndirectedReading
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
-from dfo_apis.search.retrieval.graph_reads.interpret import Detected, PinnedResolved, Recall
+from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved, Recall
 from dfo_apis.search.retrieval.materialise.results import (
     FamilyTotalAbsent,
     Materialised,
@@ -681,7 +682,7 @@ def exclusion_requirements(
     A stretch is judged on its words alone (`LeftOut.shown`), the words its blank
     removed, so an applied scope phrase it is quoted beside judges nothing. Each run of those
     words that names codes, read in every code system as
-    `match_qualifiers` and `match_qualifier_ties` read them (a tie giving each of its rows),
+    `qualifier_match.read_qualifiers` reads them (a tie giving each of its rows),
     gives one rule per property, `excluded` associated with the run. When every word in a run also
     occurs in the part's variable, skip the run. For example, skip "ODA" in "not net ODA" for the
     variable "ODA". A value of an axis the measure's shape includes
@@ -1092,8 +1093,8 @@ class ResolveState:
     # Verbatim query for qualifier matching. Set only for a single-variable
     # raw-text request, where query-level phrases have an unambiguous owner.
     query_text: str | None = None
-    # The stretches of `query_text` no reader of the extraction claims, set with it by the
-    # raw-text door's `source_spans.unclaimed_stretches`. The part names the measure values
+    # The stretches of `query_text` no field of the reader's reading claims, set with it
+    # by the raw-text door (`source_spans.unclaimed_stretches`). The part names the measure values
     # they name as it names those of its variable (`phase_rank_bind._phase_bind`), so
     # "attributed" left outside the variable names attributed amounts as well.
     unclaimed: tuple[str, ...] = ()
@@ -1132,6 +1133,9 @@ class ResolveState:
     # these words name a measure it rests on (`phase_election.elected_measure_unnamed`). None
     # on any other text.
     sources_alone: str | None = None
+    # The quantity the part posts: its form and base (`ParsedPart.quantity`). None reads as
+    # a plain amount or count (`quantity.posted_quantity_answer`).
+    posted_quantity: ParsedQuantity | None = None
     # Whether `sources_alone` names none of the measure the election settled, read once its
     # shape is installed, whether or not the install refuses the part
     # (`phase_election._phase_settle`). A copy settled on a stand-in records its reading, which
@@ -1293,8 +1297,8 @@ class ResolveState:
     share_spans_variable: bool = field(init=False)
     # The kind and name of each `StatVar` denominator the shapes admitted on their measure
     # and roles divide by, read in one batch before the form rule
-    # (`phase_rank_bind._read_denominators`). The quantity read lists them
-    # (`quantity_read.read_stated_quantity`).
+    # (`phase_rank_bind._read_denominators`). The quantity read matches a stated base among
+    # them (`quantity.posted_quantity_answer`).
     denominator_reads: dict[str, DenominatorRead] = field(default_factory=dict)
     # The error a failed denominator read raised on a leg that named no form, stored so the
     # read fails the part once the quantity read states a form or names a denominator
@@ -1398,9 +1402,6 @@ class ResolveState:
     # The bind then calls no model when its request leaves the model nothing to decide
     # (`binders.code_pinned.binds_on_code`).
     code_pinned: bool = False
-    # A detection of `detect_query` the door made under the part's scope, which recall takes
-    # in place of the usual recall (`interpret.recall`), or `None`.
-    detected: Detected | None = None
     # Whether the part's scope removed a reading where it applies: candidacy for a part that
     # names a source, and for one that only excludes a reading the menu would have offered
     # without the exclusion and does not offer with it

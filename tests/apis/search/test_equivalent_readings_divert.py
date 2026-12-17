@@ -14,7 +14,6 @@ import pytest
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.models.parts.warning_codes import ELECTED_SHAPE_NO_DATA
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime.config import SearchSettings
 from dfo_apis.search.runtime.degraded_reads import recording_degraded_reads
 from dfo_data_tools.materialise.reads import default_presence
@@ -25,7 +24,7 @@ from search.engine.region.state import EngineOptions
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -103,8 +102,6 @@ class _CandidateBindLLM:
         self._also_plausible = also_plausible
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         assert schema.__name__ == "_UniversalBindOutput"

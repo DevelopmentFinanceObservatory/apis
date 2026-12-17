@@ -68,7 +68,6 @@ from dfo_apis.search.families.values import bound_values
 from dfo_apis.search.models.doors.response import Resolution
 from dfo_apis.search.models.parts.assumption import Assumption
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.render.parts.assumptions import assumptions_for
 from dfo_apis.search.retrieval.clients import materialise_bridge
@@ -99,7 +98,6 @@ from tests.apis.search.support._fake_coverage import (
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import door_roles_for_test_query
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.support._request_log import UNRECORDED_METHODS, RequestLog, plain
 from tests.apis.search.support._virtual_clock import VirtualRequests
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, listing
@@ -409,8 +407,6 @@ class Bind:
         self._also_plausible = list(also_plausible)
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(self._chosen, bindings=[], also_plausible=self._also_plausible), None
 

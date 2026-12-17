@@ -25,7 +25,6 @@ from dfo_apis.search.models.terms.grammar import (
     GraphRef,
     SlotValue,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
@@ -43,7 +42,6 @@ from tests.apis.search.support._harness import (
     materialise_double_from_obs,
     offline_resolve,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -164,8 +162,6 @@ class _FixedBindLLM:
     """Elects shape 0 without bindings."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[]), None
 
@@ -330,8 +326,6 @@ class _CollapseBindLLM:
     """Elects shape 0 and includes the no-data sibling as plausible."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[], also_plausible=[1]), None
 

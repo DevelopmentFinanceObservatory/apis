@@ -149,19 +149,17 @@ def wired(monkeypatch):
     """Wire the real app fallback to a replay client, avoiding credentials and network access.
 
     Patching `warm` and `_get_client` preserves the shared `LLM(memo=...)` path."""
-    import dfo_apis.search.reading.model_reads.extracted as extracted_module
     import dfo_apis.search.runtime.clients.llm as llm_module
     import dfo_apis.search.runtime.clients.llm_clients as llm_clients_module
     import search.engine.app as app_module
 
     capture = _LogCapture()
-    # The loggers of the modules whose records the tests assert on: the app ("LLM memo built"),
-    # extraction ("Extraction store hit") and the LLM client ("LLM memo hit"), each named by its
+    # The loggers of the modules whose records the tests assert on: the app ("LLM memo built")
+    # and the LLM client ("LLM memo hit"), each named by its
     # module so it follows the module. An existing handler skips the app's setLevel call, so set
     # INFO for capture.
     search_loggers = [
-        logging.getLogger(module.__name__)
-        for module in (app_module, extracted_module, llm_clients_module)
+        logging.getLogger(module.__name__) for module in (app_module, llm_clients_module)
     ]
     previous_levels = [search_logger.level for search_logger in search_loggers]
     for search_logger in search_loggers:
@@ -173,7 +171,7 @@ def wired(monkeypatch):
     # The app's own LLM symbol, restored to the real class.
     monkeypatch.setattr(app_module, "LLM", llm_module.LLM)
     try:
-        with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+        with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
             mock_date.today.return_value = PINNED_DATE
             mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
             with TestClient(app, raise_server_exceptions=False) as test_client:
@@ -306,7 +304,7 @@ def test_an_injected_llm_without_a_memo_still_calls_the_model(wired, monkeypatch
             generation=FakeGeneration(),
         )
 
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+    with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
         with TestClient(_unmemoised_app(), raise_server_exceptions=False) as plain_client:

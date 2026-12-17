@@ -12,7 +12,6 @@ from dfo_apis.search.families.shape import ShapeDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.spec.coverage import CoverageBare
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.dates import DateRequest, dates_to_request
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.retrieval.materialise import standard_members
@@ -42,7 +41,7 @@ from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import walk_options
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -495,8 +494,6 @@ def _resolve_unemployment(
 
     class _GenderLLM:
         async def generate_structured(self, *, prompt, system, schema):
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             assert schema.__name__ == "_UniversalBindOutput"
             return elected_reply(0, bindings=[binding, *also], also_plausible=None), None
 
@@ -561,13 +558,13 @@ class TestUnrealisableValuesUnbound:
         assert _departures(result) == []
 
     def test_a_dropped_phrase_the_raw_text_bound_refuses_once_in_its_own_words(self, monkeypatch):
-        """Extraction dropped "for women" and the raw text bound it to Female, which no
+        """The reading dropped "for women" and the raw text bound it to Female, which no
         member holds. The part refuses on it once, in the request's words, on its slot; the
         phrase stays admitted, so the request-wide dropped-qualifier warning does not
         return beside it."""
         from dfo_apis.search.models.parts.envelope import Warning
         from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
-        from search.engine.assemble import _surviving_qualifier_warnings
+        from search.engine.assemble import unapplied_qualifier_warnings
         from search.engine.region import phase_rank_bind
 
         phrase = "for women"
@@ -591,7 +588,8 @@ class TestUnrealisableValuesUnbound:
 
         assert _refusal(result) == ("qualifier_not_bound", [(phrase, "gender")])
         assert _departures(result) == []
-        assert _surviving_qualifier_warnings([dropped], [phrase], [result]) == []
+        admitted = frozenset(result.admitted_qualifier_phrases)
+        assert unapplied_qualifier_warnings([dropped], [phrase], admitted=admitted) == []
 
     def test_an_engine_chosen_value_no_member_holds_is_dropped_silently(self, monkeypatch):
         without = _resolve_unemployment(_gender_binding("unbound"))
@@ -2029,8 +2027,6 @@ class TestFamilyTotalAbsentWarning:
 
         class _BindLLM:
             async def generate_structured(self, *, prompt, system, schema):
-                if schema is QuantityOutput:
-                    return NO_QUANTITY
                 return elected_reply(0, bindings=bindings, also_plausible=None), None
 
         first = asyncio.run(
@@ -2163,8 +2159,6 @@ def resolve_child_mortality_in_chad(members: dict[str, dict], *, with_data: tupl
 
     class _UnboundAgeAndSexLLM:
         async def generate_structured(self, *, prompt, system, schema):
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             assert schema.__name__ == "_UniversalBindOutput"
             return elected_reply(
                 0, bindings=[_unbound("undataAge"), _unbound("undataSex")], also_plausible=None
@@ -3341,8 +3335,6 @@ def _resolve_gdp(
         async def generate_structured(self, *, prompt, system, schema):
             if schema is StatedWordsOutput:
                 return NO_RATING
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             assert schema.__name__ == "_UniversalBindOutput"
             return elected_reply(0, bindings=[binding], also_plausible=None), None
 

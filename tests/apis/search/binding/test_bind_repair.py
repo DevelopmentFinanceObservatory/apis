@@ -15,7 +15,6 @@ from dfo_apis.search.binding.bind_repair import (
     FiredDefault,
     apply_declared_defaults,
     apply_named_exclusions,
-    declared_default_slots_named,
     defaulted_slot_notes,
     defaulted_slots_named,
     label_named_in_text,
@@ -35,7 +34,6 @@ from dfo_apis.search.reading.matches.exclusion_admission import (
     admit_exclusions,
 )
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierTie
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.negation import (
     occurrence_negated,
 )
@@ -46,7 +44,6 @@ from search.engine.region.pipeline import resolve_variable
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -100,8 +97,6 @@ class TestGenderedQueryWhereOnlyTheAggregateHasData:
         menu whose gender taxonomy does not offer it."""
 
         async def generate_structured(self, *, prompt, system, schema):
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             assert schema.__name__ == "_UniversalBindOutput"
             assert "'Female'" in prompt, "the gender taxonomy must offer Female"
             return elected_reply(
@@ -818,12 +813,6 @@ class TestDefaultedSlotsNamed:
         assert defaulted_slots_named(defaulted, index=get_index(), texts=texts) == expected
         # The CRS default declares no note, so it speaks only where the query names its slot.
         assert defaulted_slot_notes(defaulted, index=get_index()) == []
-
-    def test_declared_default_slots_named_reads_only_slots_with_a_default(self):
-        """Every declared plain name appears, but only the flow slot has a default."""
-        text = "aid flows by sector, instrument and modality"
-
-        assert declared_default_slots_named(text, index=get_index()) == ("crsTypeOfFlow",)
 
 
 def _dac1_shape() -> ShapeDraft:

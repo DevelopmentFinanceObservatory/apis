@@ -8,15 +8,13 @@ from __future__ import annotations
 import pytest
 
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
-from dfo_apis.search.reading.model_reads.extract import Extraction
-from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.words.role_text import Party
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY
+from tests.apis.search.support._reading import entity, target
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
@@ -50,6 +48,10 @@ _RANKING_QUERY = "top 10 countries by population"
 _RANKING_QUALIFIER = "top 10 countries by population"
 
 
+# The flow side each party word stands on.
+_SIDES = {"source": "origin", "recipient": "destination"}
+
+
 class _UnfixedExtractionLLM:
     """Leaves coded qualifiers dropped and drafts no bindings, isolating admission behaviour."""
 
@@ -64,20 +66,17 @@ class _UnfixedExtractionLLM:
         self._entities = entities
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema.__name__ == "Extraction":
-            return Extraction(
-                kind="resolution",
-                variables=self._variables,
-                entities=[
-                    # span is the place's own surface, cue the "to" before it
-                    ExtractedEntity(text=text, span=text, role=role, cue=cue)
-                    for text, cue, role in self._entities
-                ],
-                dates=[],
-                dropped_qualifiers=self._dropped,
+        if schema is Target:
+            return Target.model_validate(
+                target(
+                    measures=[
+                        {"measure": m, "qualifiers": list(self._dropped)} for m in self._variables
+                    ],
+                    entities=[
+                        entity(text, _SIDES.get(role)) for text, _cue, role in self._entities
+                    ],
+                )
             ), None
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=[]), None
 
@@ -196,7 +195,12 @@ def test_ranking_qualifier_still_ships_query_qualifier_dropped():
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
 
-    warnings = [w for w in response.diagnostics.warnings if w.code == QUERY_QUALIFIER_DROPPED]
+    # The parsed door files a dropped qualifier's warning on its part.
+    warnings = [
+        w
+        for w in [*response.diagnostics.warnings, *(w for p in response.parts for w in p.warnings)]
+        if w.code == QUERY_QUALIFIER_DROPPED
+    ]
     assert [w.message for w in warnings] == [
         f'The requested qualifier "{_RANKING_QUALIFIER}" was not applied.'
     ]
@@ -205,7 +209,7 @@ def test_ranking_qualifier_still_ships_query_qualifier_dropped():
 def test_detect_query_is_composed_and_differs_from_the_bare_variable():
     """Recall receives `_VARIABLE_WITH_CODES`; the bind prompt keeps `_UNFIXED_VARIABLE`.
 
-    Reattachment adds codes to `detect_query`, not `Extraction.variables`.
+    Reattachment adds codes to `detect_query`, not the reading's measures.
     """
     graph = _crs_graph()
     response = _resolve_coded_qualifier_query(graph)

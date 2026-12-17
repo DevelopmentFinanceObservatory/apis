@@ -71,20 +71,16 @@ from dfo_apis.search.models.terms.identity import (
     IdentityWindowRange,
 )
 from dfo_apis.search.reading.matches.exclusion_admission import (
-    ExcludedItem,
     ExcludedSource,
     LeftOut,
-    SourceRequest,
 )
-from dfo_apis.search.reading.model_reads.extract import Extraction
-from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.runtime.config import settings as search_settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine import core as search_core
 from search.engine import enrichment
 from search.engine.asked import measure_id, noting_left_out_once
-from search.engine.entry import exclusions, raw_text
+from search.engine.entry import exclusions, parsed_fields
 from search.engine.envelope import make_query_echo
 from search.engine.events import FacetOptionsEvent, ResponseEvent, serialize_sse
 from search.engine.region import option_coverage, phase_election
@@ -96,6 +92,7 @@ from search.engine.sources.wire import with_sources
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_events, offline_resolve
+from tests.apis.search.support._reading import entity
 from tests.apis.search.test_iati_dataset import (
     CRS,
     CRS_DISBURSEMENTS,
@@ -144,7 +141,7 @@ pytestmark = pytest.mark.usefixtures(
 
 _DAC1 = "provenance/OECDDAC1"
 _DAC2B = "provenance/OECDDAC2B"
-_TO_UGANDA = ExtractedEntity(text="Uganda", span="Uganda", role="recipient", cue="to")
+_TO_UGANDA = entity("Uganda", "destination")
 
 
 def _respond(request: DatasetResubmitInput) -> list[Part]:
@@ -1452,26 +1449,11 @@ def test_a_question_naming_a_dataset_offers_the_others_as_equivalent_rows(
 ):
     """ "ODA to Kenya from the CRS in 2024" answers the CRS. It lists no default row: its
     equivalent rows offer the other datasets of its quantity, DAC2a and IATI among them,
-    each as a minted identity whose request answers its row. The door's read asks for the
-    CRS, as a live read of the query does."""
-    admit = raw_text.admit_exclusions
-    crs = SourceRequest(
-        phrase="from the CRS",
-        items=[
-            ExcludedItem(
-                span="CRS", text="Creditor Reporting System", kind="source", publisher=True
-            )
-        ],
-    )
-    monkeypatch.setattr(
-        raw_text,
-        "admit_exclusions",
-        lambda query, read, **kwargs: admit(
-            query, read.model_copy(update={"requests": [crs]}), **kwargs
-        ),
-    )
+    each as a minted identity whose request answers its row. The reading names the CRS as
+    the part's source."""
     graph = minted_graph("ODA", DAC2A_NET_ODA, CRS_DISBURSEMENTS, IATI_DISBURSEMENTS)
     llm = DefaultSeatLLM("ODA", date=IN_2024, entities=(TO_KENYA,))
+    llm._reading["parts"][0]["sources"] = [{"name": "CRS"}]
     (named,) = _definite(resolve("ODA to Kenya from the CRS in 2024", llm, graph).parts)
 
     assert [row.key for row in named.sources if row.current] == [CRS]
@@ -1909,7 +1891,8 @@ def _excluding_the_fcdo(
     """ "ODA to Kenya and basic nutrition aid to Kenya in 2024", answered by the raw-text
     door from DAC2a and the CRS, with "excluding the FCDO" read as leaving the FCDO out of
     both parts as a source, by its bare name, the entity pack storing `parties` for it. The
-    offline extraction reads no exclusion, so the stretch is the one the read would admit."""
+    reading posts "excluding the FCDO" on both parts, and the stretch is the one the door
+    would admit."""
     fcdo = ExcludedSource(
         "FCDO",
         "FCDO",
@@ -1921,11 +1904,17 @@ def _excluding_the_fcdo(
     )
     stretch = LeftOut(_EXCLUDING_THE_FCDO, ("FCDO",), (0,), _EXCLUDING_THE_FCDO)
     found = (exclusions.OrganisationExclusion(stretch, (fcdo,), (0, 1)),)
-    monkeypatch.setattr(raw_text, "organisation_exclusions", lambda *_args: found)
+    monkeypatch.setattr(parsed_fields, "organisation_exclusions", lambda *_args: found)
     monkeypatch.setattr(exclusions, "left_out_by", lambda _scope, _source: True)
     response = resolve(
         "ODA to Kenya and basic nutrition aid to Kenya in 2024",
-        DefaultSeatLLM("ODA", "basic nutrition aid", date=IN_2024, entities=(TO_KENYA,)),
+        DefaultSeatLLM(
+            "ODA",
+            "basic nutrition aid",
+            date=IN_2024,
+            entities=(TO_KENYA,),
+            dropped=(_EXCLUDING_THE_FCDO,),
+        ),
         _oda_and_nutrition(),
     )
     return _definite(response.parts)
@@ -2241,7 +2230,7 @@ def test_a_verbatim_replay_and_a_click_keep_every_parts_warnings(
         assert _all_warnings(sibling) == _all_warnings(nutrition), row.key
 
 
-_IN_KENYA = ExtractedEntity(text="Kenya", span="Kenya", role=None, cue=None)
+_IN_KENYA = entity("Kenya")
 
 
 def _departures(part: Part) -> list[tuple[str, str | None, str | None, str | None, str]]:
@@ -2283,46 +2272,36 @@ def test_a_verbatim_replay_and_a_click_keep_every_parts_direction():
     assert clicks
 
 
-class _DroppingLLM(DefaultSeatLLM):
-    """`_DefaultSeatLLM`, its extraction dropping `phrase` as no part's qualifier."""
-
-    def __init__(self, *variables: str, phrase: str, **kwargs: Any) -> None:
-        super().__init__(*variables, **kwargs)
-        self._phrase = phrase
-
-    async def generate_structured(self, *, prompt, system, schema):
-        reply = await super().generate_structured(prompt=prompt, system=system, schema=schema)
-        if schema is Extraction:
-            extraction, usage = reply
-            return extraction.model_copy(update={"dropped_qualifiers": [self._phrase]}), usage
-        return reply
-
-
 def _response_warnings(response: Resolution) -> list[tuple[str, str, str]]:
+    """The response's warnings and each part's, where the parsed door files a dropped
+    qualifier's."""
+    warnings = [*response.diagnostics.warnings, *(w for p in response.parts for w in p.warnings)]
     return sorted(
         (w.code, w.message, json.dumps(w.params, sort_keys=True))
-        for w in response.diagnostics.warnings
+        for w in warnings
+        if w.code == "query_qualifier_dropped"
     )
 
 
 def test_a_replay_and_a_click_keep_the_responses_not_applied_qualifier():
     """ "ODA to Kenya and basic nutrition aid to Kenya in 2024 in fragile states", the
-    extraction dropping "in fragile states", which no part applies, so the response warns
-    once that it was not applied. Each part records it under its measure, so posting every
-    entry verbatim states it again exactly, and a click on a row of the ODA part, which
-    keeps the nutrition part's measure, keeps it too."""
+    reading posting "in fragile states" on both parts, which neither applies, so each part
+    warns that it was not applied. Each part records it under its measure, so posting every
+    entry verbatim states it again exactly, and a click on a row of the ODA part keeps the
+    nutrition part's, as on the parsed door
+    (`test_a_replay_and_a_click_keep_a_parsed_parts_not_applied_qualifier`)."""
     phrase = "in fragile states"
     first = resolve(
         "ODA to Kenya and basic nutrition aid to Kenya in 2024 in fragile states",
-        _DroppingLLM(
-            "ODA", "basic nutrition aid", phrase=phrase, date=IN_2024, entities=(TO_KENYA,)
+        DefaultSeatLLM(
+            "ODA", "basic nutrition aid", dropped=(phrase,), date=IN_2024, entities=(TO_KENYA,)
         ),
         _oda_and_nutrition(),
     )
     stated = _response_warnings(first)
     assert [(code, phrase in message) for code, message, _ in stated] == [
         ("query_qualifier_dropped", True)
-    ]
+    ] * 2
     parts = _definite(first.parts)
 
     def replayed(request: DatasetResubmitInput) -> Resolution:
@@ -2339,8 +2318,11 @@ def test_a_replay_and_a_click_keep_the_responses_not_applied_qualifier():
     assert _response_warnings(verbatim) == stated
     offered = [row for row in parts[0].sources if row.request is not None]
     assert offered
+    nutrition = [w.message for w in parts[1].warnings if w.code == "query_qualifier_dropped"]
     for row in offered:
-        assert _response_warnings(replayed(cast("DatasetResubmitInput", row.request))) == stated
+        _, sibling = replayed(cast("DatasetResubmitInput", row.request)).parts
+        kept = [w.message for w in sibling.warnings if w.code == "query_qualifier_dropped"]
+        assert kept == nutrition, row.key
 
 
 def test_a_replay_and_a_click_keep_a_parsed_parts_not_applied_qualifier():

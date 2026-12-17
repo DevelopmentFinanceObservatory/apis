@@ -130,7 +130,6 @@ async def _phase_recall(state: ResolveState) -> None:
         entity_surfaces=state.entity_surfaces,
         members=None if state.source_code is None else state.source_code.dcids,
         party_words=frozenset(named.word for named in stated_party_words(state)),
-        detected=state.detected,
     )
     state.rcl = rcl
     state.timing["recall"] = now_ms() - t0

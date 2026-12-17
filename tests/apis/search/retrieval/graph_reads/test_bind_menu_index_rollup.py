@@ -16,7 +16,6 @@ import pytest
 from dfo_apis.search.binding.bind import _build_universal_bind_prompt
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierTie
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -27,7 +26,6 @@ from tests.apis.search.support._discover_fixtures import PROP_PURPOSE as _DEMO_P
 from tests.apis.search.support._discover_fixtures import fake_graph_with_svs, three_constraint_arcs
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -381,8 +379,6 @@ class _BindPurposeMentionedFlowSoleOption:
     """Bind `crsPurpose` as mentioned and model `crsTypeOfFlow` as a sole option."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(
             0,

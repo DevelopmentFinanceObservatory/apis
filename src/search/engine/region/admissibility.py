@@ -15,7 +15,7 @@ at the first that refuses it, so a shape refused on a pinned part passed every o
    divides by the other party's total, as DAC2a's ODA per capita of the recipient for
    "ODA per capita from Norway" (``role_incompatible``. `place_roles.lacks_query_axis`).
 3. form: every normalisation form the question names must be honoured, a form a wording
-   pattern names or, where none does, the one the quantity read's model states
+   pattern names or, where none does, the one the part's posted quantity states
    (`phase_rank_bind._read_stated_quantity`; `quantity.serves_every_form`;
    ``denominator_not_available``, pinned part `form`);
 4. named measure: a name of measure nouns in the question, by a label, an

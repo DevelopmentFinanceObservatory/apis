@@ -215,10 +215,8 @@ def _occurrence_neighbours(query: str, span: str) -> list[tuple[str | None, str 
 
 
 # Prepositions that place a party in a flow without naming its side ("for Kenya", "in
-# Kenya", "received by Malawi"). Beside the role words they state the place's direction,
-# as any cue the raw-text extraction grounds beyond the place's words does
-# (`raw_text._states_direction`). "of" reads the direction off the measure there and is
-# not one.
+# Kenya", "received by Malawi"). Beside the role words they state the place's direction.
+# "of" reads the direction off the measure and is not one.
 _PLACING_PREPOSITIONS: frozenset[str] = frozenset(
     {
         "for", "in", "by", "at", "on", "into", "within", "across", "between", "among",
@@ -234,10 +232,8 @@ def states_direction(query: str, *, span: str) -> bool:
     its words, past an article, or a role noun straight after one (`"DAC donors"`, "G20
     creditors"). A place the query writes with none of these ("Ghana debt service", "IDA
     concessional flows", "Norway's aid", "debtors of China"), or does not write at all
-    ("Norwegian aid" read as Norway), takes its direction from the measure. As on the
-    raw-text door, whose cue states a direction whichever side it names
-    (`raw_text._states_direction`), the word need not name the side the place is on: "from
-    Kenya" states the debtor of a repayment."""
+    ("Norwegian aid" read as Norway), takes its direction from the measure. The word need
+    not name the side the place is on: "from Kenya" states the debtor of a repayment."""
     return any(
         (
             before is not None
@@ -483,20 +479,16 @@ def every_member_breakdown_axis(phrase: str, *, query: str) -> RoleAxis | None:
 class DoorRole:
     """One occurrence of a door-supplied flow axis and its verbatim text span.
 
-    Raw-text spans fall back to entity text after translation. Parsed text is
-    preserved in its role query. A name can occur on both axes, so each
+    The span is preserved in the part's role query. A name can occur on both axes, so each
     occurrence has its entry. ``stated`` is whether the request's words give
-    the place its direction. A parsed part's role text always does. On raw text a direction
-    is stated when the extractor's cue (`ExtractedEntity.cue`) reaches beyond the place name (`raw_text._states_direction`). A possessive, "of" or a national adjective
-    reads the direction off the measure, so it states none. ``members`` is
+    the place its direction. A parsed part's role text always does. ``members`` is
     whether the occurrence asks for the members of the set the name names
-    (`ExtractedEntity.members`, `ParsedEntity.members`), on its end alone
-    (`asks_members`). ``party`` is the place's party when the door names one
-    (`ExtractedEntity.role`, `party_for_text`), which `contradicts` reads. ``preceding``
-    is the word straight before each occurrence of the place the raw-text door ties the
-    role to (`extracted.veto_words`), which `role_contradicted` reads in place of the role
-    query, so another measure's wording of the same place does not veto it. None reads
-    every occurrence in the role query, as the parsed door's part-local query does.
+    (`ParsedEntity.members`), on its end alone (`asks_members`). ``party`` is the place's
+    party when the door names one (`party_for_text`), which `contradicts` reads.
+    ``preceding`` is the word straight before each occurrence of the place the role is tied
+    to, which `role_contradicted` reads in place of the role query, so another measure's
+    wording of the same place does not veto it. None reads every occurrence in the role
+    query, as the parsed door's part-local query does.
     """
 
     axis: RoleAxis
@@ -521,3 +513,60 @@ def asks_members(roles: Sequence[DoorRole], axis: RoleAxis | None, *, asked: boo
     if not any(role.members for role in roles):
         return asked
     return any(role.members and role.axis == axis for role in roles)
+
+
+# A word of the direction veto: letters and digits, joined across a hyphen or apostrophe,
+# so a place inside a longer name ("Guinea" in "Guinea-Bissau") is no occurrence of it.
+_VETO_WORD_RE = re.compile(r"[^\W_]+(?:['\u2019-][^\W_]+)*")
+
+_POSSESSIVE_RE = re.compile(r"(.+)['\u2019]s")
+
+
+def _veto_words(text: str) -> list[str]:
+    """The casefolded words of `text` the direction veto reads (`_VETO_WORD_RE`), a
+    possessive split from its place ("Kenya's" as "kenya", "s"), so the place is an
+    occurrence and the cue "Kenya's" or "'s" a run written with it."""
+    tokens: list[str] = []
+    for word in _VETO_WORD_RE.findall(text.casefold()):
+        if possessive := _POSSESSIVE_RE.fullmatch(word):
+            tokens += [possessive.group(1), "s"]
+        else:
+            tokens.append(word)
+    return tokens
+
+
+def uncued_veto_words(places: Sequence[str | None], *, query: str) -> list[tuple[str, ...]]:
+    """For each of `places`, the words of a place with a role, None for one with none, the
+    word straight before each of its occurrences in `query`, which the direction veto
+    reads (`role_contradicted`). A reader that posts no cue, as the parser service does,
+    ties each role to every occurrence of its place."""
+    return _tied_veto_words(
+        [_veto_words(place or "") for place in places],
+        directed=[place is not None for place in places],
+        cued=[set() for _ in places],
+        words=_veto_words(query),
+    )
+
+
+def _tied_veto_words(
+    places: Sequence[Sequence[str]],
+    *,
+    directed: Sequence[bool],
+    cued: Sequence[set[int]],
+    words: Sequence[str],
+) -> list[tuple[str, ...]]:
+    """For each place's words in `places`, the word of `words` straight before each
+    occurrence its role is tied to: the starts its cue is written with (`cued`), else every
+    occurrence no other role is tied to, else every occurrence. A place not `directed` has
+    no role and gets no words."""
+    cued_by_any_role = set().union(*cued)
+    preceding: list[tuple[str, ...]] = []
+    for place, has_role, tied in zip(places, directed, cued, strict=True):
+        if not has_role:
+            preceding.append(())
+            continue
+        if not tied:
+            starts = set(span_starts(words, place))
+            tied = (starts - cued_by_any_role) or starts
+        preceding.append(tuple(words[start - 1] for start in sorted(tied) if start > 0))
+    return preceding

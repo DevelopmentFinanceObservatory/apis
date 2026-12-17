@@ -90,6 +90,7 @@ from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, _load_json
 
 pytestmark = pytest.mark.usefixtures(
+    "common_readings",
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
     "_pin_extract_date",
@@ -906,7 +907,7 @@ def test_the_related_reads_add_no_serial_step(monkeypatch, search_settings, door
                 executors=EXECUTORS,
                 free=FREE_CALLS,
             )
-            patched.setattr("dfo_apis.search.reading.model_reads.extract.date", _PinnedDate)
+            patched.setattr("dfo_apis.search.retrieval.plans.read_plan.date", _PinnedDate)
             requests.run(door())
         return requests.serial_depth(), [name for name, *_ in requests.spans]
 

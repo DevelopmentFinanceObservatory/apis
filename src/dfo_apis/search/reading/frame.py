@@ -70,10 +70,9 @@ if TYPE_CHECKING:
     # The region package imports this module through `events`.
     from search.engine.region.place_set import PlaceSet
 
-type StatedBy = Literal["caller", "extraction", "reader", "model", "default"]
-"""Who stated a frame field: the caller, the extraction model, a code reader over the
-request's words, the quantity read's model over the variable phrase
-(`quantity_read.read_stated_quantity`), or the default the question left in place."""
+type StatedBy = Literal["caller", "extraction", "reader", "default"]
+"""Who stated a frame field: the caller, the reader of a raw_text query, a code reader over
+the request's words, or the default the question left in place."""
 
 type Direction = Literal["origin", "destination", "both", "undirected"]
 """The flow axis a place is named on. `both` is a place the door put on both axes, as a
@@ -384,24 +383,26 @@ def _normalisation(
     requirement: QuantityRequirement,
     stated_form: NamedNormalisation | None,
     denominator: NamedDenominator | None,
+    *,
+    posted_by: StatedBy,
 ) -> FrameNormalisation:
     """The forms the leg's quantity requirement names, else a level by default; and
-    `denominator`, the base the quantity read chose, by its graph name, else by the words
-    that name it. A form a wording pattern names is stated by the reader, and
-    `stated_form`, the form the quantity read joined when none did
-    (`quantity.with_stated_form`), by the model."""
+    `denominator`, the base the part's posted quantity names, by its graph name, else by the
+    words that name it. A form a wording pattern names is stated by the reader, and
+    `stated_form`, the posted form joined when none did (`quantity.with_stated_form`), and
+    the base by `posted_by`, who stated the part (`_language`)."""
     named = tuple(sorted(requirement.named))
     if not named:
         form = Stated[tuple[str, ...]](value=(_DEFAULT_FORM,), stated_by="default")
     else:
-        stated_by: StatedBy = "reader" if stated_form is None else "model"
+        stated_by: StatedBy = "reader" if stated_form is None else posted_by
         form = Stated[tuple[str, ...]](value=named, stated_by=stated_by)
     base = (
         None
         if denominator is None
         else Stated[str](
             value=denominator.base_words if denominator.ref is None else denominator.ref.label,
-            stated_by="model",
+            stated_by=posted_by,
         )
     )
     return FrameNormalisation(form=form, denominator=base)
@@ -517,7 +518,12 @@ def with_recall(
         update={
             "places": places,
             "measure": measure,
-            "normalisation": _normalisation(requirement, stated_form, named_denominator),
+            "normalisation": _normalisation(
+                requirement,
+                stated_form,
+                named_denominator,
+                posted_by=frame.variable.stated_by,
+            ),
             "price_basis": _price_basis(
                 match for vocabulary_matches in matches.values() for match in vocabulary_matches
             ),

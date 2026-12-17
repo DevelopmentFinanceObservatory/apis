@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import ClassVar
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -25,14 +25,6 @@ from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingValue,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
-from dfo_apis.search.reading.model_reads.extract import (
-    Extraction,
-    ExtractionResult,
-)
-from dfo_apis.search.reading.model_reads.extracted import (
-    ExtractedEntity,
-)
 from dfo_apis.search.render.parts.no_data import no_data_phrase
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
@@ -49,7 +41,12 @@ from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._builders import bound_place_context, subject_place_roles
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY
+from tests.apis.search.support._reading import (
+    READ_WITH_GEMINI,
+    ReadingLLM,
+    fallback_read,
+    target,
+)
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver, with_regions
 
 pytestmark = pytest.mark.usefixtures(
@@ -61,7 +58,22 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-_FAKE_LLM = FakeLLM()
+_TO_ATLANTIS = target(
+    measures=["health ODA grants"],
+    entities=[{"text": "USA", "role": "origin"}, {"text": "Atlantis", "role": "destination"}],
+)
+# The reading of each raw-text query the tests post; other schemas answer from the recorded bank.
+_FAKE_LLM = ReadingLLM(
+    {
+        "health ODA grants from USA to Atlantis": _TO_ATLANTIS,
+        "health ODA from USA to Atlantis": {
+            **_TO_ATLANTIS,
+            "parts": [{"measure": "health ODA"}],
+        },
+        "health ODA grants Kenya": target(measures=["health ODA grants"], entities=["Kenya"]),
+    },
+    per_query=True,
+)
 
 # The graph names a provenance on every facet it serves; `select_facet` refuses one without.
 _SOURCE = "dc/base/PlaceFixture"
@@ -72,14 +84,12 @@ class _FixedBindLLM:
     """Elects shape 0 without bindings."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, bindings=[], also_plausible=None), None
 
 
 def _resolve(query: str, graph: FakeGraph | None = None) -> ResolveResponse:
-    """Runs ``resolve_async`` offline with a fixed extraction date."""
+    """Runs ``resolve_async`` offline with a fixed reading date."""
     req = ResolveRequest(input=RawTextInput(query=query))
     g = graph if graph is not None else FakeGraph()
     return asyncio.run(resolve_async(req, graph=g, llm=_FAKE_LLM, sdmx=FakeSdmxClient()))
@@ -166,9 +176,11 @@ class TestPreResolvedDedup:
 
         _original_resolve = resolver.resolve
 
-        async def _tracked_resolve(texts: list[str]) -> list[Resolution]:
-            resolve_calls.append(list(texts))
-            return await _original_resolve(texts)
+        async def _tracked_resolve(texts: list[str], **kwargs) -> list[Resolution]:
+            # The parser path's name-correction read (`near_matches`) is a read of its own.
+            if not kwargs.get("near_matches"):
+                resolve_calls.append(list(texts))
+            return await _original_resolve(texts, **kwargs)
 
         resolver.resolve = _tracked_resolve  # ty: ignore[invalid-assignment]
 
@@ -182,23 +194,10 @@ class TestPreResolvedDedup:
                 timing_by_step={},
             )
 
-        fake_extraction = AsyncMock(
-            return_value=(
-                ExtractionResult(
-                    extraction=Extraction(
-                        kind="resolution",
-                        variables=["v1", "v2"],
-                        entities=[ExtractedEntity(text=t) for t in ("Kenya", "Kenya")],
-                        dates=[],
-                    ),
-                    qualifiers={},
-                ),
-                None,
-            )
-        )
+        fake_extraction = fallback_read(target(measures=["v1", "v2"], entities=["Kenya", "Kenya"]))
         req = ResolveRequest(input=RawTextInput(query="test"))
         with (
-            patch("search.engine.entry.raw_text.extract", fake_extraction),
+            patch(READ_WITH_GEMINI, fake_extraction),
             patch("search.engine.fanout.resolve_variable", new=_stub_resolve),
         ):
             asyncio.run(
@@ -221,9 +220,11 @@ class TestPreResolvedDedup:
 
         _original_resolve = resolver.resolve
 
-        async def _tracked_resolve(texts: list[str]) -> list[Resolution]:
-            resolve_calls.append(list(texts))
-            return await _original_resolve(texts)
+        async def _tracked_resolve(texts: list[str], **kwargs) -> list[Resolution]:
+            # The parser path's name-correction read (`near_matches`) is a read of its own.
+            if not kwargs.get("near_matches"):
+                resolve_calls.append(list(texts))
+            return await _original_resolve(texts, **kwargs)
 
         resolver.resolve = _tracked_resolve  # ty: ignore[invalid-assignment]
 
@@ -237,23 +238,10 @@ class TestPreResolvedDedup:
                 timing_by_step={},
             )
 
-        fake_extraction = AsyncMock(
-            return_value=(
-                ExtractionResult(
-                    extraction=Extraction(
-                        kind="resolution",
-                        variables=["v1", "v2"],
-                        entities=[ExtractedEntity(text=t) for t in ("Kenya", "Uganda")],
-                        dates=[],
-                    ),
-                    qualifiers={},
-                ),
-                None,
-            )
-        )
+        fake_extraction = fallback_read(target(measures=["v1", "v2"], entities=["Kenya", "Uganda"]))
         req = ResolveRequest(input=RawTextInput(query="test"))
         with (
-            patch("search.engine.entry.raw_text.extract", fake_extraction),
+            patch(READ_WITH_GEMINI, fake_extraction),
             patch("search.engine.fanout.resolve_variable", new=_stub_resolve),
         ):
             asyncio.run(

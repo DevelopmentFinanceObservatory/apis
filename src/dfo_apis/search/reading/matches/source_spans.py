@@ -1,6 +1,6 @@
-"""Where the raw-text door's extracted variables sit in the raw query, and what that says.
+"""Where the raw-text door's read variables sit in the raw query, and what that says.
 
-Extraction rewrites a variable's text: "compare aid to health and education" yields
+A reader rewrites a variable's text: "compare aid to health and education" yields
 "health aid" and "education aid". A variable is located by its content words (the words
 of its text that are not `FUNCTION_WORDS`), from a word unique to that variable, when it
 has one, else aligned to the raw query left to right in variable order
@@ -71,7 +71,7 @@ def locate_variables(query: str, variables: Sequence[str]) -> tuple[VariableSpan
     education" locates "education ODA" and then "health ODA". The span widens left over
     the variable's words and function words beside it. A variable whose every word
     also appears in another variable starts at the first of its words past the span before it, falling
-    back to an earlier unclaimed occurrence where extraction returns a later, containing
+    back to an earlier unclaimed occurrence where the reader returns a later, containing
     variable first: "compare health ODA with basic health ODA" still locates both.
 
     From its start a span reads on, each of its words once, until it has read them all,

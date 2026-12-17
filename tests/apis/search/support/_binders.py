@@ -19,7 +19,6 @@ from dfo_apis.search.binding.binders.base import (
     Binder,
     BindRequest,
     BindResult,
-    QuantityRequest,
     StatedWordsRequest,
 )
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
@@ -119,8 +118,7 @@ class MenuRecordingBinder(GeminiBinder):
 class FixedBinder(GeminiBinder):
     """Answers every bind call with `output` and `usage`, without a model call, and keeps
     each request it was sent. An output that elects a shape goes through the house policies
-    once, over a pool of that shape alone, so they keep it. The quantity read stays the
-    Gemini binder's."""
+    once, over a pool of that shape alone, so they keep it."""
 
     def __init__(
         self, output: _UniversalBindOutput, *, usage: dict | None = None, name: str = "fixed"
@@ -273,9 +271,6 @@ class RatingBinder:
     @property
     def reads_query_text(self) -> bool:
         return self.binder.reads_query_text
-
-    async def read_quantity(self, request: QuantityRequest, *, llm):
-        return await self.binder.read_quantity(request, llm=llm)
 
     async def bind(self, request: BindRequest, *, llm) -> tuple[BindResult, dict | None]:
         return await self.binder.bind(request, llm=llm)

@@ -8,7 +8,6 @@ import asyncio
 
 import pytest
 
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.units.departures import warning_key
 from search.engine.region.pipeline import resolve_variable
@@ -25,7 +24,6 @@ from tests.apis.search.binding.test_candidates_member_count_ordering import (
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.test_qualifier_suppression_and_provenance import (
     E2E_KEN_DCID,
     E2E_SV_DCID,
@@ -90,8 +88,6 @@ class _ElectShape0AlsoPlausibleShape1LLM:
     also_plausible."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return (
             elected_reply(0, bindings=[], also_plausible=[1]),

@@ -49,6 +49,7 @@ from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
+    "common_readings",
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
     "_pin_extract_date",
@@ -638,7 +639,7 @@ def test_sse_streams_trailing_slot_options_after_response_before_done():
         materialise_sdmx=materialise_sdmx,
     )
     client = TestClient(app, raise_server_exceptions=False)
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+    with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         resp = client.post(
@@ -709,7 +710,7 @@ def test_response_event_arrives_before_slow_probe_completes(monkeypatch):
         response_seen = False
         probe_finished_at_response: bool | None = None
         slot_options_at: float | None = None
-        with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+        with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
             mock_date.today.return_value = PINNED_DATE
             mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
             async for ev in resolve_events(
@@ -796,7 +797,7 @@ def test_buffered_probe_does_not_block_a_concurrent_plain_request(monkeypatch):
             "the buffered probe appears to be blocking the event loop"
         )
 
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+    with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         asyncio.run(_body())
@@ -890,7 +891,7 @@ def test_deadline_cancelled_probe_preserves_primary_completion(monkeypatch):
         pending = {t for t in asyncio.all_tasks() if t is not current and not t.done()}
         assert not pending, f"Orphaned tasks remain: {pending}"
 
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+    with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         asyncio.run(_body())
@@ -952,7 +953,7 @@ def test_probe_failure_still_streams_the_event_and_surfaces_a_warning(monkeypatc
             "'probed, nothing found' via a warning on the terminal event"
         )
 
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+    with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         asyncio.run(_body())

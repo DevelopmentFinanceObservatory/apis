@@ -1,6 +1,5 @@
 """A word narrowing one measure is judged on its own part, and applied when the part's answer
-binds a value it names, on the raw-text door and the parsed door alike
-(`entry.dropped_phrases`)."""
+binds a value it names (`entry.dropped_phrases`)."""
 
 from __future__ import annotations
 
@@ -17,7 +16,6 @@ from dfo_apis.search.retrieval.units.departures import (
 )
 from search.engine.entry.dropped_phrases import binds_value_named, narrowing_words
 from search.engine.entry.parsed import interpret_parts
-from search.engine.entry.raw_text import _held_by_one
 from search.engine.region.result import RegionResult
 
 pytestmark = pytest.mark.usefixtures(
@@ -112,20 +110,6 @@ def test_a_variable_holds_its_narrowing_words_as_whole_words(variable, words):
     assert narrowing_words(variable) == words
 
 
-@pytest.mark.parametrize(
-    ("phrase", "narrowing", "held"),
-    [
-        ("bilateral", [("bilateral",), ()], True),
-        ("Bilateral", [(), ("bilateral",)], True),
-        # Two variables hold it, so it stays with the request.
-        ("multilateral", [("multilateral",), ("multilateral",)], False),
-        ("across all flows", [("bilateral",), ()], False),
-    ],
-)
-def test_a_dropped_narrowing_word_moves_to_the_one_variable_holding_it(phrase, narrowing, held):
-    assert _held_by_one(phrase, narrowing) is held
-
-
 def _answered(variable_text: str, qualifiers: list[str], spec: SimpleNamespace) -> RegionResult:
     """The parsed door's part for `variable_text` with `qualifiers`, as interpreted onto a
     definite answer with `spec`, a stand-in carrying the fields the judgments read."""
@@ -162,7 +146,7 @@ def test_the_parsed_door_judges_a_narrowing_word_by_the_values_its_answer_binds(
 ) -> None:
     """A narrowing word in the measure warns when the answer does not apply it, and a
     narrowing word the answer binds a value for warns for neither the measure nor a posted
-    qualifier, as on the raw-text door."""
+    qualifier."""
     region = _answered(variable, qualifiers, _spec("dac1AidType", *refs))
     assert _dropped(region) == [
         f'The requested qualifier "{word}" was not applied.' for word in dropped
@@ -182,7 +166,7 @@ def test_the_parsed_door_judges_a_narrowing_word_by_the_values_its_answer_binds(
 )
 def test_a_dropped_phrase_on_the_parsed_door_departs_for_what_it_asks(phrase, fact) -> None:
     """A dropped phrase naming a request departs as a measure not applied, and a price
-    basis as a unit not applied, under its warning, as on the raw-text door."""
+    basis as a unit not applied, under its warning."""
     region = _answered("aid", [phrase], _spec("dac1AidType", _ref("DAC1AidType1015")))
     (warning,) = [w for w in region.warnings if w.code == "query_qualifier_dropped"]
     assert region.departure_facts[warning_key(warning)] == fact

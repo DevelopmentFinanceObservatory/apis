@@ -38,7 +38,7 @@ from search.engine.region.state import ResolveState
 from tests.apis.search.support._binders import as_bound, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._index_slots import index_slot_keys
-from tests.apis.search.support._quantity import QuantityReadOnlyLLM
+from tests.apis.search.support._replies import NoCallLLM
 from tests.apis.search.support._requirements import depart_requirements
 from tests.apis.search.test_admissibility_table import node, resolve_gdp_of_kenya
 
@@ -133,7 +133,7 @@ def collapse_state(
         graph=cast(EngineGraphClient, None),
         resolver=cast(EntityResolver, None),
         admission=cast(Admission, None),
-        llm=QuantityReadOnlyLLM(),
+        llm=NoCallLLM(),
         sdmx=cast(EngineSdmxClient, None),
         deadline=None,
         pre_resolved=None,

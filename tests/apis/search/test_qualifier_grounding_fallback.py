@@ -16,14 +16,12 @@ from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.models.doors.response import DefinitePart, NoDataPart, Resolution
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
-from dfo_apis.search.reading.model_reads.extract import Extraction
-from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from search.engine.events import Event, FrameEvent, ResponseEvent
 from tests.apis.search.support._binders import ReplyBinder, elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_events
-from tests.apis.search.support._quantity import NO_QUANTITY
+from tests.apis.search.support._reading import entity, target
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
@@ -75,13 +73,9 @@ class _LLM:
         self._nearest = nearest
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
-        if schema is Extraction:
-            return Extraction(
-                kind="resolution",
-                variables=[_VARIABLE],
-                entities=[ExtractedEntity(text="Kenya", span="Kenya")],
+        if schema is Target:
+            return Target.model_validate(
+                target(measures=[_VARIABLE], entities=[entity("Kenya")])
             ), None
         if self._nearest and "NOT ELECTABLE" in prompt:
             return _UniversalBindOutput(

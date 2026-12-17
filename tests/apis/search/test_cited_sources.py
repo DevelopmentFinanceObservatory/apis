@@ -31,7 +31,6 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.render.plan import render_sentence, render_sentence_plan
 from dfo_apis.search.retrieval.plans.coverage import citable_source_ids
@@ -64,7 +63,6 @@ from tests.apis.search.support._harness import (
     walk_options,
     with_member_arcs,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -133,8 +131,6 @@ class BindLLM:
         self._also_plausible = list(also_plausible)
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return (
             elected_reply(0, bindings=[], also_plausible=self._also_plausible),

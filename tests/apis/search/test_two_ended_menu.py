@@ -49,7 +49,6 @@ from dfo_apis.search.binding.binders.jev.menu import jev_menu
 from dfo_apis.search.binding.binders.jev.request import bind_request
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import Operation
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime.clients.llm_clients import sum_usage
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, note_degraded_read
 from dfo_apis.search.scope.sources import SourceScope
@@ -67,7 +66,6 @@ from tests.apis.search.support._binders import MenuRecordingBinder, elected_repl
 from tests.apis.search.support._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import door_roles_for_test_query
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.apis.search.support._source_scopes import part_scope
 from tests.data_tools.release.support import serving_index
 from tests.fixtures import FakeGraph, make_resolver
@@ -263,8 +261,6 @@ class _ElectFirst:
     """Elects the first shape on the menu with no bindings."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0), None
 
@@ -740,8 +736,6 @@ class _Replying:
         self.reply = reply
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return self.reply, None
 
 
@@ -820,9 +814,6 @@ class _JevDouble(JevBinder):
         self.calls: list[list[tuple[str, ...]]] = []
         self.requests: list[BindRequest] = []
         self.judged: list[tuple[dict, dict]] = []
-
-    async def read_quantity(self, request, *, llm):
-        return NO_QUANTITY
 
     async def rate_words_stated(self, request, *, llm):
         return {}, None
@@ -1759,42 +1750,6 @@ def test_a_seated_menu_sends_its_frame_before_the_availability_read(
     )
 
     assert order.index("FrameEvent") < order.index("availability")
-
-
-@pytest.mark.parametrize("binder", ["gemini", "jev"])
-@pytest.mark.parametrize("fails", [False, True], ids=["answered", "failed"])
-def test_a_part_run_again_reads_its_quantity_once(
-    monkeypatch: pytest.MonkeyPatch, binder: str, fails: bool
-) -> None:
-    """ "ODA to Kenya excluding the CRS" seats no menu, so the phase runs again with
-    DAC2a's derived shapes. The second run's quantity request is the first's, so it
-    reuses the first answer, and the part reads the quantity once. A read that failed
-    marks the answer that reuses it degraded, as it marks the run that made it."""
-    bound: MenuRecordingBinder | _JevDouble = _JevDouble() if binder == "jev" else _PickingBinder()
-    reads: list[str] = []
-    read_quantity = type(bound).read_quantity
-
-    async def counted(self, request, *, llm):
-        reads.append(request.variable)
-        if fails:
-            note_degraded_read("quantity read")
-            return NO_QUANTITY
-        return await read_quantity(self, request, llm=llm)
-
-    monkeypatch.setattr(type(bound), "read_quantity", counted)
-
-    result, _menu = resolve_two_ended(
-        "ODA to Kenya excluding the CRS",
-        ["Kenya"],
-        variable="ODA",
-        recalled=((CRS_SV, 0.9), (_DAC1_SV, 0.9)),
-        query_text="ODA to Kenya excluding the CRS",
-        source_scope=part_scope(excluded=[_CRS]),
-        binder=bound,
-    )
-
-    assert len(reads) == 1
-    assert result.degraded is fails
 
 
 @pytest.mark.parametrize(

@@ -57,7 +57,7 @@ from dfo_apis.search.families.values.slot_drafts import (
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.reading.frame import Frame, door_frame
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, declared_measures_named
-from dfo_apis.search.reading.matches.quantity import NamedDenominator, QuantityOutput
+from dfo_apis.search.reading.matches.quantity import NamedDenominator
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -95,7 +95,6 @@ from search.engine.region.state import ResolveState
 from tests.apis.search.binding.test_bind import EDUCATION_AMOUNT, EDUCATION_LEAVES
 from tests.apis.search.support._binders import FakeAsk
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
-from tests.apis.search.support._quantity import NO_QUANTITY
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -177,8 +176,6 @@ class _StubLLM:
         self.reply = reply
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if self.reply is None:
             raise LLMOutputRefused("response.parsed is None")
         return self.reply, None
@@ -1057,8 +1054,7 @@ class _RecordingLLM(_StubLLM):
         self.requests: list[tuple[str, str, type]] = []
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is not QuantityOutput:
-            self.requests.append((prompt, system, schema))
+        self.requests.append((prompt, system, schema))
         return await super().generate_structured(prompt=prompt, system=system, schema=schema)
 
 
@@ -1572,21 +1568,18 @@ def _cf_bind(
     variable: str,
     binder: GeminiBinder | JevBinder,
     reply: _UniversalBindOutput | None,
-    unclaimed: tuple[str, ...] = (),
 ) -> int:
     """The menu index the part answers with for `variable` through `_phase_bind`, the
-    Gemini binder answering `reply`, with `unclaimed` the query's stretches no reader of
-    the extraction claims."""
+    Gemini binder answering `reply`."""
     state = _state(shapes, llm=_StubLLM(reply))
     state.variable = variable
-    state.unclaimed = unclaimed
     state.binder = binder
     assert asyncio.run(_phase_bind(state)) is None
     return _elected_index(state)
 
 
 @pytest.mark.parametrize(
-    ("shapes", "variable", "binder", "reply", "elected", "unclaimed"),
+    ("shapes", "variable", "binder", "reply", "elected"),
     [
         pytest.param(
             _CF_DISBURSEMENTS_MENU,
@@ -1594,7 +1587,6 @@ def _cf_bind(
             _cf_jev(_CF_DISBURSEMENTS_JEV, {0: 0.55, 1: 0.445, 2: 0.0}),
             None,
             0,
-            (),
             id="jev-disbursements-read-as-attributed",
         ),
         pytest.param(
@@ -1603,7 +1595,6 @@ def _cf_bind(
             _cf_jev(_CF_COMMITMENTS_JEV, {0: 0.35, 1: 0.01, 2: 0.61}),
             None,
             0,
-            (),
             id="jev-commitments-electing-attributed",
         ),
         pytest.param(
@@ -1612,7 +1603,6 @@ def _cf_bind(
             GeminiBinder(),
             _reply(2, rated=(2,)),
             0,
-            (),
             id="gemini-commitments-rating-attributed-alone",
         ),
         pytest.param(
@@ -1621,7 +1611,6 @@ def _cf_bind(
             _cf_jev(_CF_COMMITMENTS_JEV | {"mv|attributedAmount": 0.1}, {0: 0.9, 2: 0.1}),
             None,
             2,
-            (),
             id="jev-attributed-commitments-electing-amounts",
         ),
         pytest.param(
@@ -1630,7 +1619,6 @@ def _cf_bind(
             _cf_jev(_CF_DISBURSEMENTS_JEV | {"mv|attributedAmount": 0.1}, {0: 0.9, 1: 0.1}),
             None,
             1,
-            (),
             id="jev-attributed-aid-electing-amounts",
         ),
         pytest.param(
@@ -1639,17 +1627,7 @@ def _cf_bind(
             GeminiBinder(),
             _reply(0, rated=(0,)),
             1,
-            (),
             id="gemini-attributed-aid-rating-amounts-alone",
-        ),
-        pytest.param(
-            _CF_COMMITMENTS_MENU,
-            "climate finance commitments",
-            _cf_jev(_CF_COMMITMENTS_JEV, {0: 0.35, 1: 0.01, 2: 0.61}),
-            None,
-            2,
-            ("attributed",),
-            id="jev-attributed-left-outside-the-variable",
         ),
         pytest.param(
             _CF_COMMITMENTS_MENU,
@@ -1657,7 +1635,6 @@ def _cf_bind(
             _cf_jev(_CF_COMMITMENTS_JEV | {"mv|attributedAmount": 0.9}, {0: 0.05, 2: 0.95}),
             None,
             2,
-            (),
             id="jev-imputed-multilateral-electing-attributed",
         ),
         pytest.param(
@@ -1666,7 +1643,6 @@ def _cf_bind(
             _cf_jev(_CF_COMMITMENTS_JEV, {0: 0.95, 2: 0.05}),
             None,
             0,
-            (),
             id="jev-attributed-amounts-excluded",
         ),
     ],
@@ -1677,16 +1653,13 @@ def test_an_unnamed_basis_value_follows_the_declared_preference(
     binder: GeminiBinder | JevBinder,
     reply: _UniversalBindOutput | None,
     elected: int,
-    unclaimed: tuple[str, ...],
 ):
     """Amounts and attributed amounts of one dataset's flow differ on the basis axis alone,
     and ``prefer`` lists the amount. A phrase that names no attribution answers with the
     amounts, whatever the binder scored, read or rated; one naming attributed amounts, by
     "attributed", "attributed aid" or "imputed multilateral", answers with them, whatever the
-    binder elected, and one that excludes them answers with the amounts. A word extraction
-    left outside the variable names them as one inside it does: "Germany attributed climate
-    finance commitments 2022" leaves "attributed" unclaimed."""
-    assert _cf_bind(shapes, variable, binder, reply, unclaimed) == elected
+    binder elected, and one that excludes them answers with the amounts."""
+    assert _cf_bind(shapes, variable, binder, reply) == elected
 
 
 def test_a_move_to_a_menu_shape_holds_through_the_rank_after_the_election():
@@ -2102,7 +2075,7 @@ def test_every_record_the_phase_keeps_apart_reaches_the_part(
         note_degraded_read(record)
         note_unsettled_scope(record)
 
-    async def prune_and_rank(state, *, query_text, held, quantity_reads):
+    async def prune_and_rank(state, *, query_text, held):
         runs.append(len(runs))
         note("first run" if len(runs) == 1 else "second run")
         if (len(runs), second) in {(1, "raise-first"), (2, "raise")}:

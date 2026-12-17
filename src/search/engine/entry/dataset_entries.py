@@ -511,6 +511,7 @@ async def resolve_parsed_entries(
         per_variable_operations=interpretation.operations,
         per_variable_open_axes=interpretation.open_axes,
         per_variable_separate=interpretation.separate,
+        per_variable_quantities=interpretation.quantities,
         coverage=coverage,
     ):
         # Drain local-index progress events. The fan-out cleans up its regions

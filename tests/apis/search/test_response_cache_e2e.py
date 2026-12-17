@@ -20,19 +20,10 @@ from dfo_apis.search.models.doors.request import (
     ResolveOptions,
     ResolveRequest,
 )
-from dfo_apis.search.reading.matches.exclusion_admission import (
-    ExcludedItem,
-    Exclusion,
-    ExclusionRead,
-)
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
-from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.runtime.clients import jev_client
-from dfo_apis.search.runtime.clients.llm import LLM
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_degraded_read
-from dfo_apis.search.runtime.errors import GraphInfraError, LLMInfraError
-from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
+from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.platform.generation.fake import (
@@ -58,7 +49,7 @@ from tests.apis.search.support._harness import (
     member_walk_reader,
     offline_events,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY
+from tests.apis.search.support._reading import ReadingLLM, target
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
 
 pytestmark = pytest.mark.usefixtures(
@@ -90,18 +81,26 @@ class CountingLLM:
         return parsed, usage
 
 
-class AliasedLLM(FakeLLM):
-    """Return the canonical query's extraction for an alias query."""
+# The reading of each raw-text query the tests post; bind answers from the recorded bank.
+READINGS = {
+    QUERY_A: target(measures=["fertility rate"], entities=["Kenya"]),
+    QUERY_B: target(measures=["fertility rate"], entities=["Kenya"]),
+    "population of Kenya": target(measures=["population"], entities=["Kenya"]),
+    "total population India": target(measures=["total population"], entities=["India"]),
+}
+
+
+def reader() -> ReadingLLM:
+    """Reads each query of `READINGS` as its reading, and answers the rest from the bank."""
+    return ReadingLLM(READINGS, per_query=True)
+
+
+class AliasedLLM(ReadingLLM):
+    """Reads an alias query as the canonical query's reading."""
 
     def __init__(self, *, alias_query: str, canonical_query: str) -> None:
-        super().__init__()
-        self._alias_query = alias_query
-        self._canonical_query = canonical_query
-
-    async def generate_structured(self, *, prompt: str, system: str, schema):
-        if schema is Extraction and prompt == self._alias_query:
-            prompt = self._canonical_query
-        return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+        reading = READINGS[canonical_query]
+        super().__init__({alias_query: reading, canonical_query: reading}, per_query=True)
 
 
 def _run(
@@ -118,7 +117,7 @@ def _run(
     """Run `resolve_async` with offline fakes and a pinned date. The mint's member walk reads
     `graph` unless `materialise_graph` replaces it."""
     graph = graph if graph is not None else FakeGraph()
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+    with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         return asyncio.run(
@@ -140,9 +139,9 @@ def _run(
 
 
 def test_identical_requests_share_one_warm_cache():
-    """Two identical requests cost four LLM calls in total, not eight: two extraction samples,
-    one quantity read and one bind on the first, none on the second."""
-    llm = CountingLLM(FakeLLM())
+    """Two identical requests cost two LLM calls in total, not four: one reading and one
+    bind on the first, none on the second."""
+    llm = CountingLLM(reader())
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache)
@@ -153,7 +152,7 @@ def test_identical_requests_share_one_warm_cache():
 
 
 def test_differently_worded_single_variable_queries_keep_separate_results():
-    """The full query grounds graph values, so matching extractions can answer differently."""
+    """The full query grounds graph values, so matching readings can answer differently."""
     llm = CountingLLM(AliasedLLM(alias_query=QUERY_B, canonical_query=QUERY_A))
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)
@@ -172,150 +171,11 @@ def test_differently_worded_single_variable_queries_keep_separate_results():
     assert r1.rendered_sentence == r2.rendered_sentence
 
 
-_SECOND_USAGE = {"input_tokens": 7, "output_tokens": 3, "cached_tokens": 0}
-
-
-class _SeededLLM(LLM):
-    """The recorded bank answered under this client's seed. With `disagreeing` set, a sample
-    under any seed but 1 reads the measure as `disagreeing`. The exclusion read finds nothing
-    left out, and with `read_disagreeing` set a sample under any seed but 1 reads a stretch
-    the query does not hold, which is disclosed and so changes the reading. Every sample under
-    a seed but 1 reports `_SECOND_USAGE`. Records each extraction's and each read's seed, in
-    lists its reseeded copies share."""
-
-    def __init__(
-        self,
-        *,
-        disagreeing: str | None,
-        store: MemoryExtractionStore,
-        read_disagreeing: bool = False,
-    ) -> None:
-        super().__init__(seed=1, extraction_store=store)
-        self._bank = FakeLLM()
-        self._disagreeing = disagreeing
-        self._read_disagreeing = read_disagreeing
-        self.extraction_seeds: list[int | None] = []
-        self.read_seeds: list[int | None] = []
-
-    async def generate_structured(self, *, prompt: str, system: str, schema):
-        if schema is ExclusionRead:
-            self.read_seeds.append(self._seed)
-            usage = None if self._seed == 1 else dict(_SECOND_USAGE)
-            if self._read_disagreeing and self._seed != 1:
-                stretch = Exclusion(
-                    phrase="excluding grants",
-                    items=[
-                        ExcludedItem(span="grants", text="grants", kind="other", publisher=False)
-                    ],
-                )
-                return ExclusionRead(exclusions=[stretch]), usage
-            return ExclusionRead(exclusions=[]), usage
-        answer, usage = await self._bank.generate_structured(
-            prompt=prompt, system=system, schema=schema
-        )
-        if schema is Extraction:
-            self.extraction_seeds.append(self._seed)
-            if self._seed != 1:
-                usage = dict(_SECOND_USAGE)
-            if self._disagreeing is not None and self._seed != 1:
-                answer = answer.model_copy(update={"variables": [self._disagreeing]})
-        return answer, usage
-
-
-# The raw_text door reads a query once, with the parser or its fallback, so the two-sample
-# extraction and exclusion reads these pin are no longer reached; they go with them.
-_TWO_SAMPLE_READS_UNREACHED = pytest.mark.skip(
-    reason="the raw_text door no longer reads two extraction samples; the test goes with "
-    "the extraction read"
-)
-
-
-def _served_from(response) -> str | None:
-    steps = set(response.diagnostics.timing_ms.by_step or {})
-    return next((step for step in steps if step.startswith("response_cache_layer")), None)
-
-
-@_TWO_SAMPLE_READS_UNREACHED
-def test_samples_that_disagree_publish_no_layer1_entry_and_store_no_reading():
-    """Two samples that read the query apart serve the first. Layer 1 and the extraction
-    store keep nothing under the wording, so the repeat extracts again, and layer 2, keyed on
-    the reading itself, answers it."""
-    store = MemoryExtractionStore(max_bytes=1024 * 1024)
-    llm = _SeededLLM(disagreeing="birth rate", store=store)
-    cache = ResponseCache()
-    record = ResolveRecord()
-
-    first = _run(make_request(QUERY_A), llm=llm, cache=cache, record=record)
-    second = _run(make_request(QUERY_A), llm=llm, cache=cache)
-
-    assert sorted(llm.extraction_seeds) == [1, 1, 2, 2]
-    assert store._entries == {}
-    # The response leaves the second samples out; the request's record carries them.
-    assert record.second_sample_usage == _SECOND_USAGE
-    assert record.extraction_agreed is False
-    assert _served_from(first) is None
-    assert _served_from(second) == "response_cache_layer2"
-    assert second.parts == first.parts
-
-
-@_TWO_SAMPLE_READS_UNREACHED
-def test_samples_that_agree_publish_both_layers_and_a_stored_reading_publishes_layer1():
-    """Agreeing samples store the reading and both layers. A later request whose cache lost
-    the answer reads the stored reading with no model call, which counts as agreed, so its
-    answer reaches layer 1 again."""
-    store = MemoryExtractionStore(max_bytes=1024 * 1024)
-    llm = _SeededLLM(disagreeing=None, store=store)
-    cache = ResponseCache()
-
-    _run(make_request(QUERY_A), llm=llm, cache=cache)
-    repeat = _run(make_request(QUERY_A), llm=llm, cache=cache)
-    assert sorted(llm.extraction_seeds) == [1, 2]
-    assert len(store._entries) == 1
-    assert _served_from(repeat) == "response_cache_layer1"
-
-    fresh_cache = ResponseCache()
-    from_store = _run(make_request(QUERY_A), llm=llm, cache=fresh_cache)
-    from_layer1 = _run(make_request(QUERY_A), llm=llm, cache=fresh_cache)
-
-    assert sorted(llm.extraction_seeds) == [1, 2], "the store answered without a model call"
-    assert _served_from(from_store) is None
-    assert _served_from(from_layer1) == "response_cache_layer1"
-    assert from_layer1.parts == from_store.parts
-
-
-@_TWO_SAMPLE_READS_UNREACHED
-@pytest.mark.reads_exclusions
-@pytest.mark.parametrize("read_disagreeing", [True, False], ids=["read-disagrees", "both-agree"])
-def test_an_exclusion_read_whose_samples_disagree_publishes_no_layer1_entry(read_disagreeing):
-    """The exclusion read decides the text extraction reads, so its two samples must agree
-    too. A disagreeing read answers from its first sample and the extraction of that text
-    agrees and is stored, but neither layer 1 nor the store keeps the read, so the repeat
-    reads again and layer 2 answers it. A read that agrees is stored beside the extraction
-    and the repeat is a layer-1 hit."""
-    store = MemoryExtractionStore(max_bytes=1024 * 1024)
-    llm = _SeededLLM(disagreeing=None, store=store, read_disagreeing=read_disagreeing)
-    cache = ResponseCache()
-
-    first = _run(make_request(QUERY_A), llm=llm, cache=cache)
-    second = _run(make_request(QUERY_A), llm=llm, cache=cache)
-
-    assert sorted(llm.read_seeds) == ([1, 1, 2, 2] if read_disagreeing else [1, 2])
-    assert sorted(llm.extraction_seeds) == [1, 2]
-    stored_reads = [value for value in store._entries.values() if "exclusions" in value]
-    assert len(stored_reads) == (0 if read_disagreeing else 1)
-    assert first.status == "definite"
-    assert _served_from(first) is None
-    assert _served_from(second) == (
-        "response_cache_layer2" if read_disagreeing else "response_cache_layer1"
-    )
-    assert second.parts == first.parts
-
-
 def test_buffered_include_observations_is_cached():
     """A buffered request carries its observations in the response it stores, so two
-    identical requests cost one extraction, one quantity read and one bind, and the hit equals
+    identical requests cost one reading and one bind, and the hit equals
     the fresh answer except for its timing."""
-    llm = CountingLLM(FakeLLM())
+    llm = CountingLLM(reader())
     cache = ResponseCache()
     request = ResolveRequest(
         input=RawTextInput(query=QUERY_A),
@@ -333,7 +193,7 @@ def test_a_transport_with_trailing_events_replays_its_bundle():
     """Over SSE, observations stream after the response event. The scope stores the whole
     event bundle at `done`, and an identical streamed request replays it without a model
     call, trailing events included."""
-    llm = CountingLLM(FakeLLM())
+    llm = CountingLLM(reader())
     cache = ResponseCache()
     request = ResolveRequest(
         input=RawTextInput(query=QUERY_A),
@@ -354,7 +214,7 @@ def test_a_transport_with_trailing_events_replays_its_bundle():
             )
         ]
 
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+    with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         first = asyncio.run(_drain())
@@ -365,16 +225,7 @@ def test_a_transport_with_trailing_events_replays_its_bundle():
     assert cache.stats().hits == 1
 
 
-class _QuantityReadFailsLLM(FakeLLM):
-    """The recorded bank, with every quantity read failing as a transport error does."""
-
-    async def generate_structured(self, *, prompt: str, system: str, schema):
-        if schema is QuantityOutput:
-            raise LLMInfraError("the quantity read failed")
-        return await super().generate_structured(prompt=prompt, system=system, schema=schema)
-
-
-def _lose_withheld_re_read(monkeypatch) -> FakeLLM:
+def _lose_withheld_re_read(monkeypatch) -> ReadingLLM:
     from search.engine.region import pipeline
 
     async def _lost_re_read(result, graph, *, deadline):
@@ -382,32 +233,14 @@ def _lose_withheld_re_read(monkeypatch) -> FakeLLM:
         return result
 
     monkeypatch.setattr(pipeline, "with_withheld_warning", _lost_re_read)
-    return FakeLLM()
+    return reader()
 
 
-def _lose_quantity_read(monkeypatch) -> FakeLLM:
-    return _QuantityReadFailsLLM()
-
-
-@pytest.mark.parametrize(
-    "lose",
-    [
-        _lose_withheld_re_read,
-        pytest.param(
-            _lose_quantity_read,
-            marks=pytest.mark.skip(
-                reason="the parsed door reads no quantity for a reading that states none "
-                "(`plain_when_none`), so the raw_text door has no quantity read to lose"
-            ),
-        ),
-    ],
-    ids=["withheld-re-read", "quantity-read"],
-)
-def test_a_first_answer_that_swallowed_a_read_is_not_stored(monkeypatch, lose):
-    """A read the pipeline swallows with no warning, the withheld-registry re-read or the
-    quantity read, marks the part degraded, so neither layer stores the answer and the same
-    request runs the pipeline again. Without the lost read the second request is a hit."""
-    llm = CountingLLM(lose(monkeypatch))
+def test_a_first_answer_that_swallowed_a_read_is_not_stored(monkeypatch):
+    """A read the pipeline swallows with no warning, the withheld-registry re-read, marks
+    the part degraded, so neither layer stores the answer and the same request runs the
+    pipeline again. Without the lost read the second request is a hit."""
+    llm = CountingLLM(_lose_withheld_re_read(monkeypatch))
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache)
@@ -440,6 +273,7 @@ def _buffered(cache: ResponseCache | None) -> tuple[dict, DoneEvent]:
     events = offline_events(
         make_request(QUERY_A),
         graph=graph,
+        llm=reader(),
         materialise_graph=member_walk_reader(graph),
         response_cache=cache,
     )
@@ -496,7 +330,7 @@ def test_a_first_answer_whose_related_read_failed_is_not_stored(graph_type, entr
     cache = ResponseCache()
     response = _run(
         make_request("population of Kenya"),
-        llm=FakeLLM(),
+        llm=reader(),
         cache=cache,
         graph=graph_type(),
     )
@@ -517,7 +351,7 @@ def test_cache_disabled_by_config_behaves_as_uncached(search_settings):
     # via its own fresh import, which is not guaranteed to land on the same
     # object CacheScope's own `config` name is bound to.
     search_settings(response_cache_enabled=False)
-    llm = CountingLLM(FakeLLM())
+    llm = CountingLLM(reader())
     cache = ResponseCache()
     _run(make_request(QUERY_A), llm=llm, cache=cache)
     _run(make_request(QUERY_A), llm=llm, cache=cache)
@@ -532,7 +366,7 @@ def test_identical_parsed_requests_hit_layer2():
     """A parsed request keys layer 2 on its whole input: the second identical request
     reads no model, keeps the parsed echo and equals the first."""
     cache = ResponseCache()
-    llm = CountingLLM(FakeLLM())
+    llm = CountingLLM(reader())
     request = ResolveRequest(
         input=ParsedInput(
             parts=[
@@ -564,7 +398,7 @@ def _streamed_kinds_and_response(request: ResolveRequest, *, cache: ResponseCach
             async for event in resolve_events(
                 request,
                 graph=FakeGraph(),
-                llm=FakeLLM(),
+                llm=reader(),
                 sdmx=EMPTY_SDMX,
                 response_cache=cache,
                 stream_slot_options=True,
@@ -572,7 +406,7 @@ def _streamed_kinds_and_response(request: ResolveRequest, *, cache: ResponseCach
             )
         ]
 
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+    with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *args, **kwargs: date(*args, **kwargs)
         events = asyncio.run(_drain())
@@ -628,14 +462,14 @@ def test_parsed_requests_differing_in_one_field_miss_layer2():
             )
         )
 
-    _run(_request(None), llm=FakeLLM(), cache=cache)
-    _run(_request("percent"), llm=FakeLLM(), cache=cache)
+    _run(_request(None), llm=reader(), cache=cache)
+    _run(_request("percent"), llm=reader(), cache=cache)
     stats = cache.stats()
     assert (stats.hits, stats.entries) == (0, 2)
 
 
 # ---------------------------------------------------------------------------
-# role_text.contradicts: a raw-text signal Extraction alone does not carry
+# role_text.contradicts: a raw-text signal the reading alone does not carry
 # ---------------------------------------------------------------------------
 
 _ROLE_SV_DCID = "TESTFIXTURE/ResponseCacheE2E/Aid"
@@ -663,8 +497,6 @@ class _FixedReadingLLM:
     async def generate_structured(self, *, prompt: str, system: str, schema):
         if schema is Target:
             return self.target(prompt), None
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert issubclass(schema, _UniversalBindOutput)
         return elected_reply(0), None
 
@@ -921,7 +753,7 @@ def test_a_reading_with_a_date_keeps_its_own_layer2_entry(monkeypatch, first, se
 
 def test_same_query_under_the_same_token_still_hits():
     """Identical requests under one generation token reuse both cache layers."""
-    llm = CountingLLM(FakeLLM())
+    llm = CountingLLM(reader())
     cache = ResponseCache()
     generation = FakeGeneration(token="gen-a")
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
@@ -932,7 +764,7 @@ def test_same_query_under_the_same_token_still_hits():
 
 def test_advancing_the_token_between_requests_misses_both_layers():
     """Advancing the generation token changes both keys and reruns the pipeline."""
-    llm = CountingLLM(FakeLLM())
+    llm = CountingLLM(reader())
     cache = ResponseCache()
     generation = FakeGeneration(token="gen-a")
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
@@ -949,7 +781,7 @@ def test_advancing_the_token_between_requests_misses_both_layers():
 
 def test_unknown_and_known_stamps_never_share_an_entry():
     """Unknown and known generation stamps produce separate cache entries."""
-    llm = CountingLLM(FakeLLM())
+    llm = CountingLLM(reader())
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)  # generation defaults to unknown
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache, generation=FakeGeneration(token="gen-a"))
@@ -963,7 +795,7 @@ def test_written_entry_lifetime_matches_the_known_generations_max_age():
     `GRAPH_CACHE_MAX_AGE_SECONDS`, not the store's own constructor `ttl_s`
     default (unknown-generation, much shorter): `CacheScope.store` always
     passes `max_age_s=stamp.max_age_s`."""
-    llm = CountingLLM(FakeLLM())
+    llm = CountingLLM(reader())
     cache = ResponseCache()
     generation = FakeGeneration(token="gen-a")
     before = time.monotonic()
@@ -987,7 +819,7 @@ def jev_routed(search_settings, monkeypatch):
 def test_a_request_whose_jev_calls_fell_back_is_not_cached(jev_routed):
     """With no TypeSafe key every Jev call falls back to Gemini, so the answer is not the
     Jev binder's its key names: the repeat runs the whole pipeline again."""
-    llm = CountingLLM(FakeLLM())
+    llm = CountingLLM(reader())
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache)
@@ -1004,7 +836,7 @@ def test_a_repeated_query_under_jev_hits_layer1_and_never_a_gemini_entry(
     monkeypatch.setattr(jev_client, "BREAKER", jev_client.CircuitBreaker())
     ask = FakeAsk()
     monkeypatch.setattr(binder_choice, "JevBinder", lambda: JevBinder(ask=ask))
-    llm = CountingLLM(FakeLLM())
+    llm = CountingLLM(reader())
     cache = ResponseCache()
     _run(make_request(QUERY_A), llm=llm, cache=cache)
     search_settings(binder="jev")
@@ -1015,7 +847,7 @@ def test_a_repeated_query_under_jev_hits_layer1_and_never_a_gemini_entry(
     second = _run(make_request(QUERY_A), llm=llm, cache=cache)
 
     assert llm.calls[gemini_calls:] == ["Target"]
-    # The bind alone: the parsed door reads no quantity for a reading that states none.
+    # The bind: a reading's part makes no quantity read.
     assert jev_requests == 1
     assert len(ask.requests) == jev_requests
     assert set(second.diagnostics.timing_ms.by_step or {}) == {"coverage", "response_cache_layer1"}

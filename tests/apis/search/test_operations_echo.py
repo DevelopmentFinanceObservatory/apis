@@ -21,7 +21,6 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.doors.response import (
     Resolution,
 )
-from dfo_apis.search.reading.model_reads.extracted import MAX_OPERATIONS
 from dfo_apis.search.runtime.config import SearchSettings
 from search.engine.entry.parsed import _dedupe_parts_with_indices
 from search.engine.fanout import _placeholder_no_data
@@ -120,13 +119,6 @@ def test_parts_that_differ_only_in_a_forecast_target_stay_distinct():
     ]
 
     assert [part for _, part in _dedupe_parts_with_indices(parts)] == parts
-
-
-def test_the_part_cap_admits_every_operation_extract_can_keep():
-    """A raw-text part carries at most MAX_OPERATIONS, so its echo always posts back."""
-    assert PARSED_MAX_PART_OPERATIONS >= MAX_OPERATIONS
-    operations = [_GROWTH] * MAX_OPERATIONS
-    assert ParsedPart(variable_text="aid", operations=operations).operations == operations
 
 
 @pytest.mark.parametrize(

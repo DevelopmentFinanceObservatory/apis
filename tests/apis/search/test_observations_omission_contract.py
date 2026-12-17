@@ -34,6 +34,7 @@ from tests.apis.search.support._harness import PINNED_DATE, parse_sse
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
+    "common_readings",
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
     "_pin_extract_date",
@@ -311,7 +312,7 @@ def test_deadline_synthesized_event_is_emitted_through_the_real_pipeline(
             # Free the worker thread before `asyncio.run` waits for its executor.
             released.set()
 
-    with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+    with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
         mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
         events = asyncio.run(_body())

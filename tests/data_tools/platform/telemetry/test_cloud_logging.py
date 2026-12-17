@@ -14,14 +14,11 @@ import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
-from dfo_data_tools.platform.runtime.request_deadline import detached_context
 from dfo_data_tools.platform.telemetry.cloud_logging import (
     PROJECT_ENV,
     TRACE_FIELD,
     JsonFormatter,
-    replay_log_filter,
     stdout_handler,
-    suppress_replay_logs,
 )
 from dfo_data_tools.platform.telemetry.trace import cloud_trace_id_from_headers
 from dfo_data_tools.platform.web.app import Surface, create_app
@@ -111,34 +108,6 @@ def test_a_traceback_is_folded_into_the_message():
 
     assert message.startswith("failed\nTraceback")
     assert "ValueError: boom" in message
-
-
-def test_replay_filter_drops_only_records_inside_the_suppressed_block_less_shared_flights():
-    output = io.StringIO()
-    handler = logging.StreamHandler(output)
-    handler.setFormatter(logging.Formatter("%(message)s"))
-    handler.addFilter(replay_log_filter())
-    log = logging.getLogger("tests.platform.replay_filter")
-    previous_level = log.level
-    log.setLevel(logging.INFO)
-    log.addHandler(handler)
-    log.propagate = False
-    try:
-        log.warning("normal request log")
-        with suppress_replay_logs(enabled=True):
-            log.warning("pipeline log: production search words")
-            detached_context().run(log.warning, "shared flight log")
-        log.info('resolve {"parser_replay":{"replay_id":"canary_01"}}')
-    finally:
-        log.handlers.clear()
-        log.propagate = True
-        log.setLevel(previous_level)
-
-    assert output.getvalue().splitlines() == [
-        "normal request log",
-        "shared flight log",
-        'resolve {"parser_replay":{"replay_id":"canary_01"}}',
-    ]
 
 
 @pytest.mark.parametrize(

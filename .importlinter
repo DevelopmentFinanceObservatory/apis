@@ -707,7 +707,6 @@ containers = dfo_apis.search.reading
 exhaustive = True
 layers =
     frame
-    model_reads
     matches
     interpretation | words
 ignore_imports =
@@ -727,15 +726,6 @@ layers =
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
     dfo_apis.search.reading.matches.source_scan -> dfo_apis.search.reading.matches.exclusion_admission
-
-[importlinter:contract:search-reading-model_reads-layers]
-name = Search reading.model_reads: exclusion_read, extract on top, extracted, quantity_read, studio_router at the bottom
-type = layers
-containers = dfo_apis.search.reading.model_reads
-exhaustive = True
-layers =
-    exclusion_read | extract
-    extracted | quantity_read | studio_router
 
 [importlinter:contract:search-reading-words-layers]
 name = Search reading.words: dates, negation, time_bind, unit_text on top, entity_text, extracted_date, function_words, normalise, role_text, unit_lexicon, word_runs, written_phrase at the bottom
@@ -861,7 +851,7 @@ layers =
     base_year | departures | unit_refs
 
 [importlinter:contract:search-runtime-layers]
-name = Search runtime: clients on top, errors, extraction_store, observation_settings at the bottom
+name = Search runtime: clients on top, errors, observation_settings at the bottom
 type = layers
 containers = dfo_apis.search.runtime
 exhaustive = True
@@ -869,7 +859,7 @@ layers =
     clients
     budgets | response_cache
     config | degraded_reads
-    errors | extraction_store | observation_settings
+    errors | observation_settings
 
 [importlinter:contract:search-runtime-budgets-layers]
 name = Search runtime.budgets: concurrency, deadline, heap_weight, leg_phase import none of each other

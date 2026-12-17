@@ -31,10 +31,7 @@ from dfo_apis.search.models.terms.statvar import (
 from dfo_apis.search.models.terms.vocab import (
     StatusLiteral,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
-from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
-from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.runtime.errors import EngineInputError, GraphInfraError
+from dfo_apis.search.runtime.errors import GraphInfraError
 from search.engine.conjoin import BINDING_FOLDED, VARIABLES_CLAMPED, combine_regions
 from search.engine.envelope import now_ms
 from search.engine.region.result import RegionResult
@@ -53,9 +50,8 @@ from tests.apis.search.support._builders import (
     shape_five_tuple as _shape,
 )
 from tests.apis.search.support._harness import make_request, offline_resolve
-from tests.apis.search.support._quantity import NO_QUANTITY
-from tests.fixtures import FakeGraph, FakeLLM, _load_json
-from tests.fixtures.keys import fixture_key
+from tests.apis.search.support._reading import ReadingLLM, target
+from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -64,15 +60,6 @@ pytestmark = pytest.mark.usefixtures(
     "_related_reads_inline",
     "_reset_trace_id",
 )
-
-
-# ---------------------------------------------------------------------------
-# Extraction key helper for per-test FakeLLM fixtures
-# ---------------------------------------------------------------------------
-
-
-def _extract_key(query: str) -> str:
-    return fixture_key(Extraction, _EXTRACTION_SYSTEM_PROMPT, query)
 
 
 def _rr(
@@ -129,7 +116,10 @@ _ECON_SHAPE = _shape("EconomicActivity", "amount", mq="Nominal")
 
 def test_single_variable_regression():
     """N=1: one part, no binding_folded warning."""
-    result = offline_resolve(make_request("total population India"))
+    result = offline_resolve(
+        make_request("total population India"),
+        llm=ReadingLLM(target(measures=["total population"], entities=["India"])),
+    )
     assert result.status == "definite"
     assert len(result.parts) == 1
     part = result.parts[0]
@@ -146,7 +136,10 @@ def test_single_variable_regression():
 
 def test_cross_shape_both_definite():
     """Two definite cross-shape regions each become their own part, in query order."""
-    result = offline_resolve(make_request("population and fertility rate in Brazil"))
+    result = offline_resolve(
+        make_request("population and fertility rate in Brazil"),
+        llm=ReadingLLM(target(measures=["population", "fertility rate"], entities=["Brazil"])),
+    )
     assert result.status == "definite"
     assert len(result.parts) == 2
 
@@ -479,15 +472,8 @@ _CLAMP_QUERY = "a and b and c and d and e and f and g in Brazil"
 
 def test_clamp():
     """7 variables → clamped to 6; VARIABLES_CLAMPED emitted on the envelope."""
-    fake_llm = FakeLLM(
-        responses={
-            _extract_key(_CLAMP_QUERY): {
-                "kind": "resolution",
-                "variables": ["a", "b", "c", "d", "e", "f", "g"],
-                "entities": [{"text": "Brazil"}],
-                "dates": [],
-            }
-        }
+    fake_llm = ReadingLLM(
+        target(measures=["a", "b", "c", "d", "e", "f", "g"], entities=[{"text": "Brazil"}])
     )
     fake_graph = FakeGraph(
         detect={},  # empty → all variables no_data
@@ -500,143 +486,31 @@ def test_clamp():
     assert "7" in w.message and "6" in w.message
 
 
-# ---------------------------------------------------------------------------
-# Entity cap / entity dedupe (per-test FakeLLM + FakeGraph via offline_resolve)
-# ---------------------------------------------------------------------------
-
-# Real country names drawn from the shared graph_nodes.json fixture
-# (tests/fixtures/graph_nodes.json, 160 Country nodes), reused rather than
-# invented. The cap check itself runs on raw text length before any
-# resolution attempt, so these need not be resolvable through
-# graph_resolve.json too -- only genuinely real place names, not placeholders.
-_REAL_COUNTRIES: list[str] = sorted(
-    node["label"]
-    for dcid, node in _load_json("graph_nodes.json").items()
-    if dcid.startswith("country/") and isinstance(node, dict) and node.get("type") == "Country"
-)[: settings().max_entities + 1]
-assert len(_REAL_COUNTRIES) == settings().max_entities + 1
-
-
-def _entity_cap_result(entities: list[str], *, query: str):
-    fake_llm = FakeLLM(
-        responses={
-            _extract_key(query): {
-                "kind": "resolution",
-                "variables": ["population"],
-                "entities": [{"text": e} for e in entities],
-                "dates": [],
-            }
-        }
-    )
-    fake_graph = FakeGraph(detect={})  # empty → the one variable goes no_data
-    return offline_resolve(make_request(query), graph=fake_graph, llm=fake_llm)
-
-
-def test_entity_cap_refuses_over_limit():
-    """settings().max_entities + 1 entities → request_invalid, naming both counts."""
-    query = "population in many countries"
-    with pytest.raises(EngineInputError) as exc_info:
-        _entity_cap_result(_REAL_COUNTRIES, query=query)
-    assert exc_info.value.code == "request_invalid"
-    assert str(len(_REAL_COUNTRIES)) in str(exc_info.value)
-    assert str(settings().max_entities) in str(exc_info.value)
-
-
-def test_entity_cap_at_boundary_does_not_refuse():
-    """Exactly settings().max_entities unique entities → resolves normally."""
-    query = "population at exactly the cap"
-    entities = _REAL_COUNTRIES[: settings().max_entities]
-    assert len(entities) == settings().max_entities
-    result = _entity_cap_result(entities, query=query)
-    assert result.status == "no_data"  # detect={} -- the cap itself is what's under test
-
-
-def test_entity_dedup_before_cap():
-    """Repeated names count once toward `max_entities`."""
-    query = "population in Kenya repeated many times"
-    # 17 raw entries, 1 unique text -- would refuse if dedupe ran after the cap
-    # check (or not at all), instead of before it.
-    entities = ["Kenya"] * (settings().max_entities + 1)
-    result = _entity_cap_result(entities, query=query)
-    assert result.status == "no_data"
-
-
-def test_entity_occurrence_cap_refuses_over_limit():
-    """`max_entity_occurrences` limits raw repeats separately from distinct names."""
-    query = "population in Kenya repeated far too many times"
-    entities = ["Kenya"] * (settings().max_entity_occurrences + 1)
-    with pytest.raises(EngineInputError) as exc_info:
-        _entity_cap_result(entities, query=query)
-    assert exc_info.value.code == "request_invalid"
-    assert str(len(entities)) in str(exc_info.value)
-    assert str(settings().max_entity_occurrences) in str(exc_info.value)
-
-
 @pytest.mark.parametrize(
     "variables", [["unsupported metric"], ["unsupported metric", "other metric"]]
 )
 def test_dropped_qualifiers_warn_once_on_direct_and_combined_paths(variables):
-    """N=1 and N>=2 retain each nonempty dropped qualifier as an envelope warning."""
+    """N=1 and N>=2 warn once for a qualifier the first part's reading posts."""
     query = "unsupported metrics for top 10 countries by population"
     qualifier = "top 10 countries by population"
-    fake_llm = FakeLLM(
-        responses={
-            _extract_key(query): {
-                "kind": "resolution",
-                "variables": variables,
-                "entities": [],
-                "dates": [],
-                "dropped_qualifiers": [qualifier, qualifier, ""],
-            }
-        }
-    )
+    measures = [{"measure": variables[0], "qualifiers": [qualifier]}, *variables[1:]]
     result = offline_resolve(
         make_request(query),
         graph=FakeGraph(detect={}),
-        llm=fake_llm,
+        llm=ReadingLLM(target(measures=measures)),
     )
 
     warnings = [
         warning
-        for warning in result.diagnostics.warnings
+        for warning in [
+            *result.diagnostics.warnings,
+            *(w for part in result.parts for w in part.warnings),
+        ]
         if warning.code == QUERY_QUALIFIER_DROPPED
     ]
     assert len(warnings) == 1
     assert warnings[0].severity == "degraded"
     assert warnings[0].message == f'The requested qualifier "{qualifier}" was not applied.'
-
-
-def test_dropped_qualifiers_count_cap_overflow_reported_as_a_count():
-    """Overflow emits its count warning plus one warning per retained phrase."""
-    n = settings().max_dropped_qualifiers + 5
-    query = "a query naming an excessive number of unsupported qualifiers"
-    fake_llm = FakeLLM(
-        responses={
-            _extract_key(query): {
-                "kind": "resolution",
-                "variables": ["population"],
-                "entities": [],
-                "dates": [],
-                "dropped_qualifiers": [
-                    f"unsupported qualifier phrase number {i}" for i in range(n)
-                ],
-            }
-        }
-    )
-    result = offline_resolve(
-        make_request(query),
-        graph=FakeGraph(detect={}),
-        llm=fake_llm,
-    )
-
-    warnings = [w for w in result.diagnostics.warnings if w.code == QUERY_QUALIFIER_DROPPED]
-    overflow = n - settings().max_dropped_qualifiers
-    overflow_warnings = [w for w in warnings if w.message.startswith(f"{overflow} additional")]
-    assert len(overflow_warnings) == 1
-    assert overflow_warnings[0].severity == "degraded"
-    # One overflow notice plus one per-phrase warning for each of the
-    # settings().max_dropped_qualifiers surviving phrases.
-    assert len(warnings) == settings().max_dropped_qualifiers + 1
 
 
 # ---------------------------------------------------------------------------
@@ -647,34 +521,23 @@ _DEDUP_QUERY = "population and population in India"
 
 
 class _DedupLLM:
-    """Extraction from a small scripted dict; elects the sole candidate shape with
+    """Reading from a small scripted dict; elects the sole candidate shape with
     no constraint bindings for the universal choose+bind call (Count_Person carries
     none)."""
 
-    def __init__(self, extraction_responses: dict):
-        self._fake = FakeLLM(responses=extraction_responses)
+    def __init__(self, reading: dict):
+        self._fake = ReadingLLM(reading)
 
     async def generate_structured(self, *, prompt, system, schema):
         if schema.__name__ == "_UniversalBindOutput":
             return elected_reply(0, bindings=[], also_plausible=None), None
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         return await self._fake.generate_structured(prompt=prompt, system=system, schema=schema)
 
 
 def test_duplicate_dedupe():
     """Duplicate variable names dedupe to one region before the fan-out even
     runs, so this is the plain N=1 path: one part, no binding_folded warning."""
-    fake_llm = _DedupLLM(
-        {
-            _extract_key(_DEDUP_QUERY): {
-                "kind": "resolution",
-                "variables": ["population", "population"],
-                "entities": [{"text": "India"}],
-                "dates": [],
-            }
-        }
-    )
+    fake_llm = _DedupLLM(target(measures=["population", "population"], entities=["India"]))
     # N=1 after dedup: detect_query = the bare deduped variable ("population")
     fake_graph = FakeGraph(
         detect={"population": {"svs": ["Count_Person"]}},
@@ -697,16 +560,7 @@ _INFRA_QUERY = "population and GDP in Brazil"
 
 def test_infra_error_reraises_in_multi_variable():
     """A GraphInfraError from one variable leg propagates instead of becoming no_data."""
-    fake_llm = FakeLLM(
-        responses={
-            _extract_key(_INFRA_QUERY): {
-                "kind": "resolution",
-                "variables": ["population", "GDP"],
-                "entities": [{"text": "Brazil"}],
-                "dates": [],
-            }
-        }
-    )
+    fake_llm = ReadingLLM(target(measures=["population", "GDP"], entities=[{"text": "Brazil"}]))
     # raise_on_call=True makes every graph method raise GraphInfraError, simulating
     # a transport/timeout failure on any leg of the concurrent resolve.
     fake_graph = FakeGraph(raise_on_call=True)

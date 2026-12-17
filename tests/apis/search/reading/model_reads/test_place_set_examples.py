@@ -22,7 +22,6 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
-from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity, ExtractedOperation
 from dfo_data_tools.indexes.entity_resolution import resolver as entity_resolver
 from dfo_data_tools.indexes.entity_resolution.group_wordings import QueryAlias
 from dfo_data_tools.indexes.entity_resolution.pack.membership import NotRecorded
@@ -60,6 +59,7 @@ from tests.apis.search.support._place_set_world import (
     the_spec,
     warning_codes,
 )
+from tests.apis.search.support._reading import entity
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -166,16 +166,16 @@ def test_wording_that_names_a_groups_members_binds_them_without_the_flag(doors: 
 
 
 def test_raw_text_that_asks_for_africas_members_binds_them(doors: Doors) -> None:
-    """ "how much do African countries spend on their own health care?" The extractor
+    """ "how much do African countries spend on their own health care?" The reader
     states `members` on Africa, so the Spec binds Africa's members though the node holds
-    the series, and the part's restatement states the reading. The same extraction
+    the series, and the part's restatement states the reading. The same reading
     without the flag binds the node, and its restatement carries no `members`. Two mentions
     of Africa fold to one reading, and the one that asks for the members decides it, under
     the same spelling or another."""
     query = "how much do African countries spend on their own health care?"
-    as_members = ExtractedEntity(text="Africa", span="African", members=True)
-    as_one_place = ExtractedEntity(text="Africa", span="African")
-    respelled = ExtractedEntity(text="africa", span="African", members=True)
+    as_members = entity("Africa", members=True)
+    as_one_place = entity("Africa")
+    respelled = entity("africa", members=True)
 
     asked = doors.raw_text(query, WHO, as_members)
     spec = the_spec(asked)
@@ -199,31 +199,18 @@ def test_raw_text_that_asks_for_africas_members_binds_them(doors: Doors) -> None
         assert merged.spec_id == spec.spec_id
 
 
-@pytest.mark.parametrize(
-    "provider_direction",
-    [
-        pytest.param({"role": "source", "cue": "from"}, id="provider-directed"),
-        pytest.param(
-            {"role": "source", "cue": "Sub-Saharan African"},
-            id="provider-cue-overlaps-span",
-        ),
-    ],
-)
 def test_raw_text_asking_for_a_regions_members_on_one_end_reads_it_whole_on_the_other(
-    doors: Doors, provider_direction: dict
+    doors: Doors,
 ) -> None:
     """ "aid from Sub-Saharan African countries to Sub-Saharan Africa" names one place on
-    both ends, and the extractor states `members` on the provider's mention alone. The Spec
+    both ends, and the reader states `members` on the provider's mention alone. The Spec
     binds the region's members as the providers and its node as the recipient, the
     restatement asks for the members on the provider's end alone, and posted back it
-    answers with the same Spec. A provider's mention whose cue is its own span, as a
-    national adjective's is, reads the same."""
+    answers with the same Spec."""
     query = "aid from Sub-Saharan African countries to Sub-Saharan Africa"
     name = LABEL[SUB_SAHARAN]
-    providers = ExtractedEntity(
-        text=name, span="Sub-Saharan African", members=True, **provider_direction
-    )
-    recipient = ExtractedEntity(text=name, span="Sub-Saharan Africa", role="recipient", cue="to")
+    providers = entity(name, "origin", members=True)
+    recipient = entity(name, "destination")
 
     response = doors.raw_text(query, AID, providers, recipient)
 
@@ -236,29 +223,6 @@ def test_raw_text_asking_for_a_regions_members_on_one_end_reads_it_whole_on_the_
     (part,) = response.parts
     assert part.restatement is not None
     assert the_spec(doors.post(part.restatement)).spec_id == spec.spec_id
-
-
-@pytest.mark.parametrize("members", [True, False], ids=["members-stated", "members-unstated"])
-def test_raw_text_ranking_africas_recipients_binds_its_members(doors: Doors, members: bool) -> None:
-    """ "which African countries received the most aid" ranks the recipients with Africa
-    as the recipient, and binds Africa's members whether or not the extractor states
-    `members`."""
-    africa = ExtractedEntity(
-        text="Africa",
-        span="African",
-        role="recipient",
-        cue="received",
-        members=members,
-    )
-    most = ExtractedOperation(
-        verb="rank", variable=0, phrase="which received the most", over="destination"
-    )
-
-    response = doors.raw_text(
-        "which African countries received the most aid", AID, africa, operations=[most]
-    )
-
-    assert bound(the_spec(response)) == {"destination": _AFRICAS_MEMBERS}
 
 
 def test_a_total_over_africa_is_the_figure_its_node_holds(doors: Doors) -> None:
@@ -301,15 +265,18 @@ def test_a_rank_over_recipients_offers_both_readings_of_africa_named_with_no_dir
     ] == [(None, ["origin"]), ("direction", ["destination"])]
 
 
+@pytest.mark.parametrize("members", [True, False], ids=["members-stated", "members-unstated"])
 def test_a_rank_over_recipients_binds_the_members_of_africa_named_as_the_recipient(
-    doors: Doors,
+    doors: Doors, members: bool
 ) -> None:
     """Africa is named as the recipient beside a rank over the recipients. The rank runs over
-    the axis Africa fills, so Africa's members bind as destinations and the provider role
-    binds nothing."""
+    the axis Africa fills, so Africa's members bind as destinations, whether or not the part
+    states `members`, and the provider role binds nothing."""
     most = Operation(verb="rank", phrase="received the most", over="destination")
 
-    spec = the_spec(doors.first_answer(AID, destination("Africa"), operations=[most]))
+    spec = the_spec(
+        doors.first_answer(AID, destination("Africa", members=members), operations=[most])
+    )
 
     assert bound(spec) == {"destination": _AFRICAS_MEMBERS}
 

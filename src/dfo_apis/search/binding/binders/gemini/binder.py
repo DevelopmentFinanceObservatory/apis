@@ -1,5 +1,4 @@
-"""The Gemini binder: the engine's quantity read, choose-and-bind call and stated-words
-read."""
+"""The Gemini binder: the engine's choose-and-bind call and stated-words read."""
 
 from __future__ import annotations
 
@@ -17,18 +16,15 @@ from dfo_apis.search.binding.binders.assembly import elected_result
 from dfo_apis.search.binding.binders.base import (
     BindRequest,
     BindResult,
-    QuantityRequest,
     StatedWordsRequest,
 )
 from dfo_apis.search.binding.binders.election import holds_mentioned_values, reelect
 from dfo_apis.search.binding.binders.house_policy import PolicyPool
 from dfo_apis.search.binding.stated_words_read import read_stated_words
-from dfo_apis.search.reading.model_reads.quantity_read import read_stated_quantity
 from dfo_apis.search.runtime.config import settings
 
 if TYPE_CHECKING:
     from dfo_apis.search.families.shape import ShapeDraft
-    from dfo_apis.search.reading.matches.quantity import QuantityOutput
     from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 
 # The rated pool's bounds (`rated_pool`): a shape joins with a rating above
@@ -46,8 +42,7 @@ _BOUND_SLACK = 1e-9
 
 
 class GeminiBinder:
-    """Reads the quantity with `quantity_read.read_stated_quantity`, elects and binds with
-    `bind.bind_universal`, and rates the words the coverage rule leaves unread with
+    """Elects and binds with `bind.bind_universal`, and rates the words the coverage rule leaves unread with
     `stated_words_read.read_stated_words`, on the injected LLM client. A reply that elects a
     shape goes through the house policies over its pool, and a moved election takes the
     reply's drafts onto the shape the policies elect (`reelect`), and the result is
@@ -77,11 +72,6 @@ class GeminiBinder:
     @property
     def reads_query_text(self) -> bool:
         return False
-
-    async def read_quantity(
-        self, request: QuantityRequest, *, llm: SupportsLLM
-    ) -> tuple[QuantityOutput, dict | None]:
-        return await read_stated_quantity(request.variable, request.denominators, llm=llm)
 
     async def rate_words_stated(
         self, request: StatedWordsRequest, *, llm: SupportsLLM

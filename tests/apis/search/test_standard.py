@@ -18,15 +18,26 @@ from dfo_apis.search.models.doors.response import (
     NoDataPart,
     ResolveResponse,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
-from dfo_apis.search.reading.model_reads.extract import Extraction
-from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from search.engine.core import resolve_async
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._harness import EMPTY_SDMX, offline_resolve
 from tests.apis.search.support._harness import make_request as _req
-from tests.apis.search.support._quantity import NO_QUANTITY
+from tests.apis.search.support._reading import ReadingLLM, entity, target
 from tests.fixtures import FakeGraph
+
+# The reading of each query the tests post; bind answers from the recorded bank.
+_READER = ReadingLLM(
+    {
+        "total population India": target(measures=["total population"], entities=["India"]),
+        "teacher count in Nauru": target(measures=["teacher count"], entities=["Nauru"]),
+        "left-handedness rate in France": target(
+            measures=["left-handedness rate"], entities=["France"]
+        ),
+    },
+    per_query=True,
+)
+
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -44,11 +55,11 @@ class TestStd01TotalPopulationIndia:
     """std-01 resolves total population in India with Count_Person."""
 
     def test_status_is_definite(self):
-        result = offline_resolve(_req("total population India"))
+        result = offline_resolve(_req("total population India"), llm=_READER)
         assert result.status == "definite"
 
     def test_shape_is_person_count(self):
-        result = offline_resolve(_req("total population India"))
+        result = offline_resolve(_req("total population India"), llm=_READER)
         inner = result.parts[0]
         assert isinstance(inner, DefinitePart)
         spec = inner.spec
@@ -58,14 +69,14 @@ class TestStd01TotalPopulationIndia:
         assert shape.stat_type and shape.stat_type.ref == "measuredValue"
 
     def test_sv_is_count_person(self):
-        result = offline_resolve(_req("total population India"))
+        result = offline_resolve(_req("total population India"), llm=_READER)
         inner = result.parts[0]
         assert isinstance(inner, DefinitePart)
         sv_dcids = [sv.ref.ref for sv in inner.spec.resolved.members]
         assert "Count_Person" in sv_dcids
 
     def test_entity_is_india(self):
-        result = offline_resolve(_req("total population India"))
+        result = offline_resolve(_req("total population India"), llm=_READER)
         inner = result.parts[0]
         assert isinstance(inner, DefinitePart)
         entity_dcids = [e.ref for e in inner.spec.resolved.entities]
@@ -73,12 +84,12 @@ class TestStd01TotalPopulationIndia:
 
     def test_entity_role_is_subject(self):
         """Standard entities use subject role when the query names no flow direction."""
-        result = offline_resolve(_req("total population India"))
+        result = offline_resolve(_req("total population India"), llm=_READER)
         inner = result.parts[0]
         assert isinstance(inner, DefinitePart)
-        for entity in inner.spec.resolved.entities:
-            if entity.ref == "country/IND":
-                assert entity.role == "observationAbout"
+        for resolved in inner.spec.resolved.entities:
+            if resolved.ref == "country/IND":
+                assert resolved.role == "observationAbout"
 
 
 # nd-01 has no observations for Nauru's teacher count.
@@ -88,17 +99,17 @@ class TestNd01TeacherCountNauru:
     """Count_Teacher matches but has no observations for Nauru, so it appears as `flagged_match`."""
 
     def test_status_is_no_data(self):
-        result = offline_resolve(_req("teacher count in Nauru"))
+        result = offline_resolve(_req("teacher count in Nauru"), llm=_READER)
         assert result.status == "no_data"
 
     def test_reason_is_no_observations(self):
-        result = offline_resolve(_req("teacher count in Nauru"))
+        result = offline_resolve(_req("teacher count in Nauru"), llm=_READER)
         inner = result.parts[0]
         assert isinstance(inner, NoDataPart)
         assert inner.no_data.reason == "no_observations"
 
     def test_flagged_match_is_populated(self):
-        result = offline_resolve(_req("teacher count in Nauru"))
+        result = offline_resolve(_req("teacher count in Nauru"), llm=_READER)
         inner = result.parts[0]
         assert isinstance(inner, NoDataPart)
         flagged = inner.no_data.flagged_match
@@ -115,11 +126,11 @@ class TestNd03LeftHandednessFrance:
     """Recall scores near 0.42 fall below the 0.5 threshold; no left-handedness StatVar exists."""
 
     def test_status_is_no_data(self):
-        result = offline_resolve(_req("left-handedness rate in France"))
+        result = offline_resolve(_req("left-handedness rate in France"), llm=_READER)
         assert result.status == "no_data"
 
     def test_reason_is_variable_not_resolved(self):
-        result = offline_resolve(_req("left-handedness rate in France"))
+        result = offline_resolve(_req("left-handedness rate in France"), llm=_READER)
         inner = result.parts[0]
         assert isinstance(inner, NoDataPart)
         assert inner.no_data.reason == "variable_not_resolved"
@@ -132,19 +143,15 @@ class _ExtractOnlyLLM:
     """Returns a fixed extraction and elects the highest-scoring shape without bindings."""
 
     def __init__(self, variable: str, entities: list[str]):
-        self._extraction = Extraction(
-            kind="resolution",
-            variables=[variable],
-            entities=[ExtractedEntity(text=e) for e in entities],
+        self._extraction = Target.model_validate(
+            target(measures=[variable], entities=[entity(e) for e in entities])
         )
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema.__name__ == "Extraction":
+        if schema is Target:
             return self._extraction, None
         if schema.__name__ == "_UniversalBindOutput":
             return elected_reply(0, also_plausible=None), None
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         raise AssertionError(f"unexpected schema {schema.__name__!r}")
 
 
@@ -280,7 +287,7 @@ class TestStd01SlotValuesArcDerived:
     """
 
     def _result(self):
-        return offline_resolve(_req("total population India"))
+        return offline_resolve(_req("total population India"), llm=_READER)
 
     def test_count_person_slot_values_is_empty(self):
         """Count_Person has no constraint axes, so slot_values is empty."""

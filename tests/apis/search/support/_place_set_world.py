@@ -64,15 +64,10 @@ from dfo_apis.search.models.terms.entity import (
 from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
-from dfo_apis.search.reading.model_reads.extract import (
-    Extraction,
-)
-from dfo_apis.search.reading.model_reads.extracted import (
-    ExtractedEntity,
-    ExtractedOperation,
-)
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
+from dfo_apis.search.runtime.clients.parser_contract import (
+    Target,
+)
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
@@ -92,7 +87,7 @@ from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import FakeCoverageService, patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import run_pinned
-from tests.apis.search.support._quantity import NO_QUANTITY
+from tests.apis.search.support._reading import target
 from tests.fixtures import FakeGraph, declare_regions, make_resolver
 
 # Places.
@@ -573,22 +568,20 @@ class _Bind:
         self._also_plausible = list(also_plausible) or None
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return elected_reply(0, also_plausible=self._also_plausible), None
 
 
-class _Extract(_Bind):
-    """Reads every query as one extraction, and binds as `_Bind` does."""
+class _Read(_Bind):
+    """Reads every query as `reading`, a `Target`, and binds as `_Bind` does."""
 
-    def __init__(self, extraction: Extraction) -> None:
+    def __init__(self, reading: Mapping[str, Any]) -> None:
         super().__init__()
-        self._extraction = extraction
+        self._reading = reading
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is Extraction:
-            return self._extraction, None
+        if schema is Target:
+            return Target.model_validate(self._reading), None
         return await super().generate_structured(prompt=prompt, system=system, schema=schema)
 
 
@@ -749,16 +742,14 @@ class Doors:
         self,
         query: str,
         stat_var: str,
-        *entities: ExtractedEntity,
-        operations: Sequence[ExtractedOperation] = (),
+        *entities: Mapping[str, Any],
+        qualifiers: Sequence[str] = (),
     ) -> ResolveResponse:
-        """The raw-text door's answer to `query`, whose extraction is `stat_var`'s measure
-        at `entities` with `operations`, with its observations."""
-        extraction = Extraction(
-            kind="resolution",
-            variables=[VARIABLE_TEXT[stat_var]],
-            entities=list(entities),
-            operations=list(operations),
+        """The raw-text door's answer to `query`, read as `stat_var`'s measure with
+        `qualifiers` at `entities` (`TargetEntity` fields), with its observations."""
+        reading = target(
+            measures=[{"measure": VARIABLE_TEXT[stat_var], "qualifiers": list(qualifiers)}],
+            entities=entities,
         )
         return self._resolve(
             "first_answer",
@@ -766,7 +757,7 @@ class Doors:
                 input=RawTextInput(query=query),
                 response_options=ResolveOptions(include_observations=True),
             ),
-            llm=_Extract(extraction),
+            llm=_Read(reading),
         )
 
     def identity(

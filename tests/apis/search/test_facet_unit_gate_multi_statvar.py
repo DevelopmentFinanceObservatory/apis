@@ -22,7 +22,6 @@ from dfo_apis.search.models.parts.warning_codes import (
     OBSERVATIONS_TIMED_OUT,
 )
 from dfo_apis.search.models.terms.identity import IdentityUnitRequest
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.render.observations import OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -54,7 +53,7 @@ from tests.apis.search.support._harness import (
     materialise_double_from_obs,
     preview_and_plan,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._replies import NO_RATING
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,
@@ -157,8 +156,6 @@ def _member_arcs(node_arcs: dict) -> dict[str, tuple[str, ...]]:
 def _set_bind_llm() -> object:
     class _SetBindLLM:
         async def generate_structured(self, *, prompt, system, schema):
-            if schema is QuantityOutput:
-                return NO_QUANTITY
             if schema is StatedWordsOutput:
                 return NO_RATING
             assert schema.__name__ == "_UniversalBindOutput"
@@ -424,8 +421,6 @@ class SetPlusAltBindLLM:
     fan-out this drop test exercises."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         if schema is StatedWordsOutput:
             return NO_RATING
         assert schema.__name__ == "_UniversalBindOutput"

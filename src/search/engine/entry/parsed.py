@@ -53,7 +53,6 @@ from dfo_apis.search.reading.matches.stated_scope import (
     part_scope_intakes,
     without_scope_phrases,
 )
-from dfo_apis.search.reading.model_reads.extracted import uncued_veto_words
 from dfo_apis.search.reading.words.dates import (
     DateRequest,
     dates_to_request,
@@ -70,6 +69,7 @@ from dfo_apis.search.reading.words.role_text import (
     parsed_role_query,
     party_for_text,
     states_direction,
+    uncued_veto_words,
 )
 from dfo_apis.search.reading.words.time_bind import parse_time_text, time_window_defaulted_warning
 from dfo_apis.search.reading.words.word_runs import writes_words
@@ -143,7 +143,6 @@ from search.engine.entry.parsed_fields import (
     unit_text,
     with_currency_qualifier,
     with_excluded_sources,
-    with_posted_quantities,
     with_price_basis,
     without_excluded,
     without_unmatched_sources,
@@ -253,7 +252,7 @@ def _entity_roles_for_part(
     words (`role_text.states_direction`); otherwise the direction is inferred, as the
     raw-text door reads a role whose cue states none (`DoorRole.stated`). Its roles carry
     the word before each occurrence of the entity's words in `parser_query`
-    (`extracted.uncued_veto_words`), which the direction veto reads
+    (`role_text.uncued_veto_words`), which the direction veto reads
     (`role_text.role_contradicted`), as the raw-text door's roles do.
 
     Preserve distinct mentions in order, including a repeated name on opposite
@@ -388,8 +387,10 @@ class PartsInterpretation:
     `organisation_exclusions` those leaving out an organisation by its bare name
     (`parsed_fields.parsed_exclusions`). Its `measure_qualifiers` are the words narrowing
     its measure (`dropped_phrases.narrowing_words`) that no posted qualifier states, less
-    the phrases stating its provider scope (`stated_scope.without_scope_phrases`), as on the
-    raw-text door. `query_text` is the request's query with each admitted stretch blanked.
+    the phrases stating its provider scope (`stated_scope.without_scope_phrases`).
+    `query_text` is the request's query with each admitted stretch blanked.
+    `members_in_words` is whether the parts were read from a query, whose asker lists a
+    side's members in words (`RegionResult.members_in_words`).
     """
 
     variable_texts: list[str]
@@ -416,6 +417,7 @@ class PartsInterpretation:
     organisation_exclusions: list[tuple[OrganisationExclusion, ...]]
     measure_qualifiers: list[tuple[str, ...]]
     query_text: str = ""
+    members_in_words: bool = False
 
     def interpreted(
         self, region: RegionResult, position: int, *, max_candidates: int | None = None
@@ -489,6 +491,7 @@ class PartsInterpretation:
             ),
             asked_exclusions=asked or region.asked_exclusions,
             restatement=restatement,
+            members_in_words=self.members_in_words or region.members_in_words,
             parsed_form=restatement,
         )
 
@@ -715,6 +718,7 @@ def interpret_parts(
         organisation_exclusions=exclusions.organisations,
         measure_qualifiers=measure_qualifiers,
         query_text=exclusions.text,
+        members_in_words=parser_query is not None,
     )
 
 
@@ -1241,9 +1245,9 @@ async def _answer(
 
     A request whose `target_kind` is not resolution answers before any part is read
     (`_disposition_events`). Parts that post their unit as `ParsedPart.unit` read it best
-    effort, as the raw-text door reads its typed unit phrase, and parts that post a
-    `ParsedPart.quantity` read it in place of the model's quantity read
-    (`parsed_fields.with_posted_quantities`)."""
+    effort, as the raw-text door reads its typed unit phrase. A part reads the form and base
+    it posts as `ParsedPart.quantity`, and one that posts none reads as a plain amount or
+    count (`quantity.posted_quantity_answer`)."""
     if inp.target_kind != "resolution":
         async with aclosing(
             _disposition_events(
@@ -1347,12 +1351,6 @@ async def _answer(
     alone = parsed_sources_alone(parts, query=parser_query) if parser_query is not None else None
     table_words = alone.table_words if alone is not None else None
     confirmed.timing.update(_read_timing(params))
-    binder = with_posted_quantities(
-        params.binder,
-        interpretation.quantities,
-        aliases=get_index().variable_aliases,
-        plain_when_none=params.read_by is not None,
-    )
     unit_best_effort = any(part.unit is not None for part in parts)
     variable_texts = interpretation.variable_texts
     all_dates = [d for dates in interpretation.dates for d in dates]
@@ -1390,7 +1388,7 @@ async def _answer(
                 resolver=resolver,
                 admission=admission,
                 llm=llm,
-                binder=binder,
+                binder=params.binder,
                 sdmx=sdmx,
                 materialise_graph=materialise_graph,
                 materialise_sdmx=materialise_sdmx,
@@ -1424,6 +1422,7 @@ async def _answer(
                 per_variable_separate=interpretation.separate,
                 per_variable_scope_intakes=scope_intakes,
                 per_variable_table_words=table_words,
+                per_variable_quantities=interpretation.quantities,
                 coverage=params.coverage,
             )
         ) as events:
@@ -1527,7 +1526,7 @@ async def _answer(
             resolver=resolver,
             admission=admission,
             llm=llm,
-            binder=binder,
+            binder=params.binder,
             sdmx=sdmx,
             materialise_graph=materialise_graph,
             materialise_sdmx=materialise_sdmx,
@@ -1564,6 +1563,7 @@ async def _answer(
             per_variable_separate=interpretation.separate,
             per_variable_scope_intakes=scope_intakes,
             per_variable_table_words=table_words,
+            per_variable_quantities=interpretation.quantities,
             coverage=params.coverage,
         )
     ) as events:
@@ -1663,8 +1663,7 @@ async def _catalogue_answer_events(
 ) -> AsyncGenerator[Event]:
     """The catalogue answer of a parser-read resolution whose text names sources alone
     and whose every part reads as a catalogue question (`region.result.read_as_catalogue`),
-    once its recall in `out` ends, as the raw-text door gives it
-    (`raw_text._catalogue_answer_events`): the sources its parts' mentions resolved to
+    once its recall in `out` ends: the sources its parts' mentions resolved to
     (`compile_part_sources`), the place its entities confirm, its legs' usage and health.
 
     Buffered `step` events go out ahead of the answer, in order; the other buffered events

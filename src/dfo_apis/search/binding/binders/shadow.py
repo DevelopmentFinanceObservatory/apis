@@ -1,6 +1,6 @@
 """The Gemini binder answering, with a second binder run beside it on a sample of calls.
 
-`ShadowBinder` serves every quantity read and bind call from Gemini. On a sampled call
+`ShadowBinder` serves every bind call from Gemini. On a sampled call
 (`Settings.jev_shadow_sample`) it also starts the same request as a detached task before it
 awaits Gemini: to Jev, or on the control share of sampled calls
 (`Settings.jev_shadow_control`) to Gemini again, so the comparison has Gemini's
@@ -20,8 +20,8 @@ the served call's step counts the served call alone.
 Once the shadow task ends, the call's ``binder_part`` line is logged with the Jev request's
 time, questions, chunks and tokens, and one ``binder_shadow`` line with a JSON object
 including what an offline replay reads: the part and pass that join it to the part's
-``bind_decision`` line, whether it is the control, the phrase and the menu's shape ids or
-the denominators, both readings and whether they agree (on a bind call the shape and ask,
+``bind_decision`` line, whether it is the control, the phrase and the menu's shape ids,
+both readings and whether they agree (on a bind call the shape and ask,
 the bindings and the alternates apiece), and the shadow request's time, question and chunk
 counts and tokens.
 """
@@ -42,7 +42,6 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 from dfo_apis.search.binding.binders.base import (
     BindRequest,
     BindResult,
-    QuantityRequest,
     StatedWordsRequest,
 )
 from dfo_apis.search.binding.binders.jev.binder import JevFailure
@@ -59,7 +58,6 @@ if TYPE_CHECKING:
     from dfo_apis.search.binding.binders.jev.binder import JevBinder, JevCall
     from dfo_apis.search.families.shape import ShapeDraft
     from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-    from dfo_apis.search.reading.matches.quantity import QuantityOutput
     from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 
 logger = logging.getLogger(__name__)
@@ -127,40 +125,6 @@ class ShadowBinder:
     @property
     def reads_query_text(self) -> bool:
         return self.served.reads_query_text
-
-    async def read_quantity(
-        self, request: QuantityRequest, *, llm: SupportsLLM
-    ) -> tuple[QuantityOutput, dict | None]:
-        mode = self._mode()
-        shadow = None
-        if mode == "jev":
-            shadow = _detach(_jev(self.shadow.quantity(request)))
-        elif mode == "control":
-            shadow = _detach(_control(self.served.read_quantity(request, llm=detached(llm))))
-        started = time.perf_counter()
-        answer = await _served(shadow, self.served.read_quantity(request, llm=llm))
-        ms = elapsed_ms(started)
-        if shadow is None:
-            log_binder_part(call="quantity", binder="shadow", served_by=self.served.name, ms=ms)
-            return answer
-        record: dict[str, object] = {
-            "call": "quantity",
-            "part": request.part,
-            "pass": request.pool,
-            "control": mode == "control",
-            "phrase": request.variable,
-            "bind_phrase": request.bind_variable,
-            "denominators": [ref.ref for ref in request.denominators],
-        }
-        _log_when_done(
-            shadow,
-            record,
-            served=_quantity_reading(answer[0]),
-            reading=_quantity_reading,
-            served_by=self.served.name,
-            started=started,
-        )
-        return answer
 
     async def bind(
         self, request: BindRequest, *, llm: SupportsLLM
@@ -275,7 +239,7 @@ def _log_when_done[R](
     shadow request's cost, or why it did not give any answer. A cancelled shadow logs the
     ``binder_part`` line alone. `started` is when both calls began, and the served call's
     time ends when `_log_when_done` is called."""
-    call: Call = "bind" if record["call"] == "bind" else "quantity"
+    call: Call = "bind"
     ms = elapsed_ms(started)
 
     def done(task: asyncio.Task[tuple[R, _Spent]]) -> None:
@@ -296,7 +260,7 @@ def _log_when_done[R](
         log_binder_part(call=call, binder="shadow", served_by=served_by, ms=ms, jev=spent.jev)
         line = record | {
             "shadow_binder": "gemini" if record["control"] else "jev",
-            **_agreement(call, served, shadow_reading),
+            **_agreement(served, shadow_reading),
             "failure": failure,
             "served": served,
             "shadow": shadow_reading,
@@ -313,29 +277,20 @@ def _log_when_done[R](
 
 
 def _agreement(
-    call: Call, served: dict[str, object], shadow: dict[str, object] | None
+    served: dict[str, object], shadow: dict[str, object] | None
 ) -> dict[str, bool | None]:
     """Whether the shadow read what Gemini read, each None when the shadow did not give any answer.
 
-    ``agree`` compares the elected shape and the ask on a bind call, the form and base on a
-    quantity read. A bind call also states ``agree_bindings``, the same constraining
-    bindings, and ``agree_also_plausible``, the same alternates in any order."""
-    keys = ("shape", "ask") if call == "bind" else ("form", "denominator")
-    agree = None if shadow is None else all(served[key] == shadow[key] for key in keys)
-    if call != "bind":
-        return {"agree": agree}
+    ``agree`` compares the elected shape and the ask, ``agree_bindings`` the constraining
+    bindings, and ``agree_also_plausible`` the alternates in any order."""
     if shadow is None:
         return {"agree": None, "agree_bindings": None, "agree_also_plausible": None}
     return {
-        "agree": agree,
+        "agree": all(served[key] == shadow[key] for key in ("shape", "ask")),
         "agree_bindings": served["bindings"] == shadow["bindings"],
         "agree_also_plausible": sorted(cast("list[str]", served["also_plausible"]))
         == sorted(cast("list[str]", shadow["also_plausible"])),
     }
-
-
-def _quantity_reading(output: QuantityOutput) -> dict[str, object]:
-    return {"form": output.stated_form, "denominator": output.denominator_index}
 
 
 def _bind_reading(output: _UniversalBindOutput, shapes: list[ShapeDraft]) -> dict[str, object]:

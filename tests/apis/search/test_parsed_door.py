@@ -44,6 +44,7 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
+    "common_readings",
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
     "_pin_extract_date",
@@ -478,7 +479,7 @@ class TestQueryEchoShape:
 class TestRefusalStatusParityWithRawText:
     def test_same_utterance_resolves_the_same_status(self):
         client = make_client()
-        with patch("dfo_apis.search.reading.model_reads.extract.date") as mock_date:
+        with patch("dfo_apis.search.retrieval.plans.read_plan.date") as mock_date:
             mock_date.today.return_value = PINNED_DATE
             mock_date.side_effect = None
             raw_resp = client.post(

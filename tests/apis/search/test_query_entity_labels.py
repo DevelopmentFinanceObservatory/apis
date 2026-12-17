@@ -10,7 +10,6 @@ from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import ENTITY_LABEL_UNRESOLVED
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.render.heading import heading_from_parts
 from dfo_apis.search.render.plan import render_sentence, render_sentence_plan
 from dfo_apis.search.render.tokens import plan_tokens, sentence_from_plan
@@ -23,7 +22,6 @@ from search.engine.spec_build import build_shape_model
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.support._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
@@ -170,8 +168,6 @@ def test_query_entity_text_never_relabels_stat_vars_or_sources() -> None:
 
 class _FixedBindLLM:
     async def generate_structured(self, *, prompt: str, system: str, schema: type):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert issubclass(schema, _UniversalBindOutput)
         return elected_reply(0), None
 

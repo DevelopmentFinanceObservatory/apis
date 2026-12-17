@@ -36,7 +36,6 @@ from dfo_apis.search.models.doors.request import (
 )
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
-from dfo_apis.search.reading.model_reads.studio_router import RouteRecord, StudioRouting
 from dfo_apis.search.retrieval.plans.read_plan import current_year
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_apis.search.runtime.clients import parser_service
@@ -48,6 +47,7 @@ from dfo_apis.search.runtime.errors import EngineInputError
 from search.engine.conjoin import VARIABLES_CLAMPED
 from search.engine.entry.params import ReadRecord
 from search.engine.entry.parsed import refuse_unanswerable, studio_route
+from search.engine.entry.studio_routing import RouteRecord
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +165,7 @@ def _request(
     target: Target,
     *,
     query: str,
-    routing: StudioRouting | None,
+    routing: bool,
     route_record: RouteRecord | None,
 ) -> tuple[ParsedInput, tuple[Warning, ...]]:
     """`target` as the parsed door's request for `query` (`parser_contract.door_request`),
@@ -180,12 +180,10 @@ def _request(
     body, warnings = clamped(door_request(target, query=query))
     request = ParsedInput.model_validate(body)
     refuse_unanswerable(request)
-    if routing is None:
+    if not routing:
         request = request.model_copy(update={"analysis": "none"})
     elif route_record is not None:
-        route = studio_route(request)
-        route_record.decision = route.mode if route is not None else "none"
-        route_record.extract_kind = request.target_kind
+        route_record.note(request.target_kind, studio_route(request))
     return request, warnings
 
 
@@ -194,7 +192,7 @@ async def read_query(
     *,
     llm: SupportsLLM,
     deadline: float,
-    routing: StudioRouting | None,
+    routing: bool,
     route_record: RouteRecord | None = None,
 ) -> QueryRead:
     """`query`'s parsed-door request, read by the parser service or else the fallback.

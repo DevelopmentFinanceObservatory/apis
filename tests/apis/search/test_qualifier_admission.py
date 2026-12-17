@@ -45,10 +45,10 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierTie,
     declared_measures_named,
     governing_connectives,
-    match_qualifier_ties,
     match_qualifiers,
+    read_qualifiers,
 )
-from dfo_apis.search.reading.matches.quantity import DenominatorRead, QuantityOutput
+from dfo_apis.search.reading.matches.quantity import DenominatorRead
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -115,7 +115,7 @@ from tests.apis.search.support._index_slots import (
     query_qualifiers,
     read_text,
 )
-from tests.apis.search.support._quantity import NO_QUANTITY, QuantityReadOnlyLLM
+from tests.apis.search.support._replies import NoCallLLM
 from tests.apis.search.support._requirements import depart_requirements
 from tests.apis.search.support._source_scopes import part_scope
 from tests.apis.search.test_two_ended_menu import CRS_SV as _TWO_ENDED_CRS_SV
@@ -761,7 +761,7 @@ def test_admit_qualifier_ties_keeps_a_tie_the_variable_and_the_query_text_both_c
 
 
 def test_admit_qualifier_ties_drops_when_no_shape_declares_either_property():
-    ties = match_qualifier_ties("budget support", _REAL_INDEX)
+    ties = read_qualifiers("budget support", _REAL_INDEX)[1]
     promoted, admitted_ties, _unheld = _admit_qualifier_ties(
         [_DEMOGRAPHIC_SHAPE], {shape_vocabulary(_DEMOGRAPHIC_SHAPE): ties}, holds=held_codes
     )
@@ -945,7 +945,7 @@ def _vet_state(
         graph=cast(EngineGraphClient, None),
         resolver=cast(EntityResolver, None),
         admission=cast(Admission, None),
-        llm=QuantityReadOnlyLLM(),
+        llm=NoCallLLM(),
         sdmx=cast(EngineSdmxClient, None),
         deadline=None,
         pre_resolved=None,
@@ -1028,7 +1028,7 @@ def test_vet_election_drops_a_tie_the_model_never_bound():
 
 def test_vet_election_zero_count_stays_silent_when_the_tie_is_owned_elsewhere():
     # variable_matched_qualifier_phrases empty here mirrors a tie found only
-    # in a dropped_qualifier_phrase -- entry/raw_text.py already warns on
+    # in a dropped_qualifier_phrase -- the entry door already warns on
     # that phrase unconditionally, so `_phase_settle` must not warn a
     # second time.
     state = _vet_state(
@@ -1606,7 +1606,7 @@ def test_query_text_none_matches_nothing_the_same_as_before_this_fix():
 def test_query_text_ownership_set_credits_a_query_text_only_match():
     # The second return value -- the set QUERY_QUALIFIER_DROPPED restricts
     # itself to -- must carry a query_text-only match too: nothing else ever
-    # warns on query_text's own phrases the way entry/raw_text.py already
+    # warns on query_text's own phrases the way the entry door already
     # warns on dropped_qualifier_phrases.
     owned = query_qualifiers(
         "agricultural funding",
@@ -2053,8 +2053,6 @@ class _NoBindingLLM:
     """Elect the shape with no bindings, so admitted values come from forcing."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         # The raw phrase appears only in the echoed variable line, not fixed context.
         fixed_context = prompt.split("FIXED CONTEXT")[1].split("CANDIDATE")[0]
@@ -2183,8 +2181,6 @@ class _PermissiveNoBindingLLM:
     """Elect the shape without bindings, accepting a prompt with tie alternatives."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return (
             elected_reply(0, also_plausible=[]),
@@ -2214,8 +2210,6 @@ class _StandardGrantLLM:
     """Elect the shape and bind the finance type to the standard grant, row 110."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         return (
             elected_reply(
@@ -2621,8 +2615,6 @@ class _MenuChoosingLLM:
     education policy and administrative management, 11110, which the fixture row holds."""
 
     async def generate_structured(self, *, prompt, system, schema):
-        if schema is QuantityOutput:
-            return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
         menu = prompt.split('    phrase "school governance":\n')[1].split("\n\n")[0]
         assert "value_dcid=CRSPurposeCode11110 (" in menu

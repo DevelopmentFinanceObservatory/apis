@@ -15,7 +15,7 @@ reads those arcs for every `StatVar` denominator in one batch. The schema terms 
 `honours`.
 
 A question can also name the denominator itself ("debt to GDP"). The quantity read
-(`quantity_read`) picks it from the `StatVar` denominators the menu's shapes divide by
+(`posted_quantity_answer`) matches the part's stated base among the `StatVar` denominators the menu's shapes divide by
 (`NamedDenominator`), and
 `check_denominator` checks the elected shape against it.
 
@@ -29,7 +29,7 @@ read it.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -50,10 +50,11 @@ from dfo_apis.search.families.shape import (
 )
 from dfo_apis.search.families.values.measure_families import shape_five_tuple
 from dfo_apis.search.families.values.walked_members import ratio_twins_of
-from dfo_apis.search.models.doors.request import Operation
+from dfo_apis.search.models.doors.request import Operation, ParsedQuantity
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import QuantityForm
 from dfo_apis.search.reading.matches.measure_verdict import shape_pairs
+from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS, JOINING_WORDS
 from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from dfo_data_tools.indexes.unit_words.unit_class import is_per_head_denominator
@@ -644,4 +645,46 @@ class QuantityOutput(BaseModel):
             "The normalised form the variable phrase asks for; null when it asks for a "
             "plain amount or count."
         ),
+    )
+
+
+def _denominator_index(
+    base: str, denominators: Sequence[GraphRef], *, aliases: Mapping[str, str]
+) -> int:
+    """The index in `denominators` of the one `base` names, else `len(denominators)`, the
+    "none of these" entry. A name matches a denominator's label whole, case-folded, or as
+    its opening words before a space or parenthesis when one label alone opens so; a code
+    index alias ("gdp" for "gross domestic product") reads as the term it stands for."""
+    names = {normalize(base)}
+    if (term := aliases.get(normalize(base))) is not None:
+        names.add(normalize(term))
+    labels = [normalize(ref.label or ref.ref) for ref in denominators]
+    exact = [i for i, label in enumerate(labels) if label in names]
+    if exact:
+        return exact[0]
+    opening = [
+        i
+        for i, label in enumerate(labels)
+        if any(label.startswith((f"{name} ", f"{name}(")) for name in names)
+    ]
+    return opening[0] if len(opening) == 1 else len(denominators)
+
+
+def posted_quantity_answer(
+    quantity: ParsedQuantity | None,
+    denominators: Sequence[GraphRef],
+    *,
+    aliases: Mapping[str, str],
+) -> QuantityOutput:
+    """The quantity a part posts, read over `denominators`: its form, its base as the
+    quoted words, and the denominator the base names (`_denominator_index`). A part that
+    posts none reads as a plain amount or count (`QuantityOutput()`)."""
+    if quantity is None:
+        return QuantityOutput()
+    if quantity.base is None:
+        return QuantityOutput(stated_form=quantity.form)
+    return QuantityOutput(
+        stated_form=quantity.form,
+        base_words=quantity.base,
+        denominator_index=_denominator_index(quantity.base, denominators, aliases=aliases),
     )
