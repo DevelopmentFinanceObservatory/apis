@@ -25,6 +25,7 @@ from dfo_apis.search.retrieval.plans.plan_series import PlanRoles
 from dfo_apis.search.retrieval.units.conversion import CountedConversion
 from dfo_apis.stores.specs.definition_plan import DefinitionPlan
 from dfo_data_tools.datacommons.sdmx.results import VARIABLE_COLUMN as SDMX_VARIABLE_COLUMN
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.code_index.model.types import PartyRow, WholeMarker
 from dfo_data_tools.indexes.series_coverage.schema import (
     DONOR_COLUMN,
@@ -41,6 +42,7 @@ from search.engine import response_cache_keys
 from search.engine.region.observations import party_totals
 from search.engine.region.observations.bulk_role_series import (
     _assemble_role_bulk_series,
+    _coverage_kept,
     _plan_role_bulk_fetch,
     _RoleBulkFetchPlan,
 )
@@ -55,6 +57,10 @@ from search.engine.region.observations.party_totals import (
 )
 from search.engine.region.option_coverage import RoleServedFilter
 from tests.apis.search.support._fake_coverage import build_coverage_index
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    dev_provenance_nodes,
+    documenting,
+)
 from tests.fixtures import FakeGraph
 
 pytestmark = pytest.mark.usefixtures("_label_reads_inline")
@@ -390,8 +396,10 @@ _EU = "DACEUMembers"
 _MIXED = "EUInstitutions"
 _SV_UNSTATED = "dcid:GrantEquivalent"
 _SV_MONTHLY = "dcid:MonthlyFlows"
+_CRS = "provenance/OECDCreditorReportingSystem"
+"""A dataset the dev graph marks partial for 2025 (`dev_provenance_nodes`)."""
 _PUBLISHED = tuple(
-    (dataset, axis) for dataset in (_P, _Q, _D) for axis in ("origin", "destination")
+    (dataset, axis) for dataset in (_P, _Q, _D, _CRS) for axis in ("origin", "destination")
 )
 _PIN_PARTIES = {
     party.dcid: party
@@ -420,11 +428,17 @@ _PIN_PARTIES = {
 }
 
 
-def _facet(provenance: str, *, unit: str | None = "USDollar", period: str = "P1Y"):
+def _facet(
+    provenance: str,
+    *,
+    unit: str | None = "USDollar",
+    period: str = "P1Y",
+    method: str = "OECD_Disbursement",
+):
     return FacetMetadata(
         provenance_id=provenance,
         unit=unit,
-        measurement_method="OECD_Disbursement",
+        measurement_method=method,
         observation_period=period,
     )
 
@@ -436,6 +450,9 @@ _PIN_FACETS = {
     "b": _facet(_B),
     "n": _facet(_Q, unit=None),
     "m": _facet(_Q, period="P1M"),
+    "p2": _facet(_P),
+    "pc": _facet(_P, method="OECD_Estimate"),
+    "crs": _facet(_CRS),
 }
 # The variable each facet's rows measure: the null-unit facet and the monthly facet each
 # serve a variable of their own.
@@ -888,7 +905,7 @@ def test_a_sampled_preview_keeps_the_totals_the_build_keeps(
     monkeypatch, search_settings, caplog, over_cap
 ):
     """A `fixed` read of aid to Kenya over coverage-backed pairs decides the build's cut from
-    the plan's coverage rows (`bulk_role_series._coverage_kept`, `PairRows.facet_years`): it
+    the plan's coverage rows (`bulk_role_series._coverage_kept`, `CoverageIndex.series_years`): it
     passes over the G7 and DAC totals, which the build empties, keeps the official donors'
     2020 point, a whole total alone in its year, drops their 2021 point beside France, and
     counts the groups and rows the build keeps. Over `party_totals.SAMPLED_CUT_ROWS` coverage rows the cut is not decided, which
@@ -918,7 +935,7 @@ def test_a_sampled_preview_keeps_the_totals_the_build_keeps(
     )
     every = _sampled_points()
     with caplog.at_level("INFO", logger=party_totals.__name__):
-        fetch_plan = _plan_role_bulk_fetch(plan, left_out=_OPEN_PROVIDER)
+        fetch_plan = _plan_role_bulk_fetch(plan, left_out=_OPEN_PROVIDER, coverage=coverage)
     sampled = {pair: every[pair] for pair in fetch_plan.to_fetch}
     observations, _warning = _assemble_role_bulk_series(
         dict.fromkeys(sampled, _SAMPLED_FACETS),
@@ -939,7 +956,8 @@ def test_a_sampled_preview_keeps_the_totals_the_build_keeps(
     built = _built(every)
     assert fetch_plan.order == "fixed"
     assert built == {(_OFFICIAL, "2020"), (_FRANCE, "2021")}
-    assert [r.name for r in caplog.records] == ([party_totals.__name__] if over_cap else [])
+    logged = [r.name for r in caplog.records if r.name == party_totals.__name__]
+    assert logged == ([party_totals.__name__] if over_cap else [])
     assert shown == ({(_FRANCE, "2021")} if over_cap else built)
     # The decided cut counts the groups and rows the build keeps; the fallback's are the uncut
     # population's, an upper bound.
@@ -977,3 +995,110 @@ def test_a_pair_preview_cut_by_a_row_limit_keeps_the_years_the_build_keeps():
         _DAC_TOTAL: 1,
         _FRANCE: 0,
     }
+
+
+def _pair_plan(facets: frozenset[str]):
+    return SimpleNamespace(
+        roles=_SAMPLED_ROLES,
+        years=None,
+        series=[SimpleNamespace(stat_var=_SV, group_ids=facets)],
+    )
+
+
+def _kept_points(kept, rows: list[_PinRow]) -> dict[str, set[str]]:
+    """The years each provider's points keep through `kept`, over every year of `rows`."""
+    every: dict = {}
+    for provider, recipient, _facet_id, years in rows:
+        every.setdefault(_pair(provider, recipient), set()).update(years)
+    return {
+        dict(roles)["provider"]: {date for date, _value in found}
+        for (sv, roles), years in every.items()
+        if (found := kept.points(sv, roles, [(str(y), 1.0) for y in sorted(years)]))
+    }
+
+
+def test_a_sampled_preview_leaves_held_back_years_out_of_its_cut(monkeypatch):
+    """A sampled preview reads its population as a count does, under the held-back cut: France's
+    flows to Kenya in CRS's partial 2025 are not served, so the DAC total's 2020 and 2021
+    flows are its group's only party and stay, as a build keeps them."""
+    _bind(monkeypatch, _PIN_PARTIES, _MEMBERS)
+    rows = [(_DAC_TOTAL, _KENYA, "crs", [2020, 2021]), (_FRANCE, _KENYA, "crs", [2025])]
+    coverage = _pin_coverage(rows)
+    with bound_catalogue(documenting({_CRS: dev_provenance_nodes()[_CRS]})):
+        kept = _pair_kept(cast("Any", _pair_plan(frozenset({"crs"}))), coverage, _OPEN_PROVIDER)
+    assert kept is not None
+    assert _kept_points(kept, rows)[_DAC_TOTAL] == {"2020", "2021"}
+
+
+def test_a_bulk_preview_cuts_a_continuing_facet_past_its_cutover(monkeypatch):
+    """The served method runs to 2020 for France and the DAC total. A continuing method holds
+    France to 2018 and the DAC total to 2023, of which a build keeps only the years past
+    each group's last served year: the DAC total's 2021 to 2023, alone in their group, stay,
+    and its served years beside France go."""
+    _bind(monkeypatch, _PIN_PARTIES, _MEMBERS)
+    served = list(range(2015, 2021))
+    rows = [
+        (_DAC_TOTAL, _KENYA, "p", served),
+        (_FRANCE, _KENYA, "p", served),
+        (_DAC_TOTAL, _KENYA, "pc", list(range(2015, 2024))),
+        (_FRANCE, _KENYA, "pc", list(range(2015, 2019))),
+    ]
+    coverage = _pin_coverage(rows)
+    candidates = _role_index_from_coverage(
+        [_SV],
+        coverage.pair_rows(variables=[_SV], bound=_SAMPLED_ROLES.bound),
+        facet_metadata=coverage.facet_metadata,
+        role_name="provider",
+        opposite_role_name="recipient",
+        member_is_donor=True,
+    )
+    plan = BulkPlan(
+        members=(_SV,),
+        years=None,
+        facet_id="p",
+        selected={_SV: ("p",)},
+        continuing=("pc",),
+        candidates=merge_role_candidates(candidates, [_SV]),
+        declared=NO_DECLARED_POLICIES,
+        roles=_SAMPLED_ROLES,
+    )
+
+    kept = _coverage_kept(plan, _OPEN_PROVIDER, coverage)
+
+    assert kept is not None
+    assert _kept_points(kept, rows) == {
+        _DAC_TOTAL: {"2021", "2022", "2023"},
+        _FRANCE: {str(y) for y in served},
+    }
+
+
+def test_a_sampled_cut_counts_each_lost_year_once():
+    """A year a group holds in two facets of its elected group and loses counts once, as the
+    population's observation count counts it."""
+    rows = [
+        (_DAC_TOTAL, _KENYA, "p", [2021]),
+        (_DAC_TOTAL, _KENYA, "p2", [2021]),
+        (_FRANCE, _KENYA, "p", [2021]),
+    ]
+    with pytest.MonkeyPatch.context() as patch:
+        _bind(patch, _PIN_PARTIES, _MEMBERS)
+        kept = _pair_kept(
+            cast("Any", _pair_plan(frozenset({"p", "p2"}))), _pin_coverage(rows), _OPEN_PROVIDER
+        )
+    assert kept is not None
+    assert (kept.lost(*_pair(_DAC_TOTAL)), kept.lost_rows()) == (1, 1)
+
+
+def test_one_refused_variable_leaves_the_others_cut(monkeypatch):
+    """A monthly variable that coverage cannot cut leaves the counts of another variable under
+    the same role names exact."""
+    _bind(monkeypatch, _PIN_PARTIES, _MEMBERS)
+    rows = [
+        (_DAC_TOTAL, _KENYA, "p", [2021, 2022]),
+        (_FRANCE, _KENYA, "p", [2022]),
+        (_DAC_TOTAL, _KENYA, "m", [2021, 2022]),
+    ]
+    counted = _counted(rows, [_KENYA], [_SV, _SV_MONTHLY])
+    assert counted[_SV, _KENYA, _FRANCE] == (1, True)
+    assert (_SV, _KENYA, _DAC_TOTAL) not in counted
+    assert counted[_SV_MONTHLY, _KENYA, _DAC_TOTAL] == (2, False)

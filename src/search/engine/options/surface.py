@@ -124,7 +124,7 @@ from search.engine.region.convertibility import (
 from search.engine.region.facets import binding_admits_value
 from search.engine.region.observations.party_totals import (
     LeftOutTotals,
-    coverage_cut,
+    cut_by_variable,
     plan_party_totals,
 )
 from search.engine.region.resubmit_request import (
@@ -919,7 +919,8 @@ def _cut_axis_years(
     on `axis` cuts the totals of the party roles the definition leaves open
     (`party_totals.coverage_cut`), each coverage row narrowed to the years it keeps. An option
     whose rows hold no total on an open role keeps its years, and so do the rows of a variable
-    whose cut coverage cannot decide, which `coverage_cut` logs. The rows read are those of
+    whose cut coverage cannot decide, which `coverage_cut` logs, each variable decided on its own
+    (`party_totals.cut_by_variable`). The rows read are those of
     every dataset the target's facets admit, which can be more than an edit's build reads, so
     a total's group can hold another party only those extra datasets list and lose years the
     build would keep."""
@@ -961,15 +962,14 @@ def _cut_axis_years(
         if cut is None:
             continue
         taken = np.array(rows, dtype=np.int64)
-        kept = coverage_cut(
+        kept, _refused = cut_by_variable(
             FacetYears(rows=found.rows.take(taken), masks=found.masks[taken]),
             role_columns=role_columns,
             cut=cut,
             facet_metadata=coverage_index.facet_metadata,
             horizon=coverage_index.horizon,
         )
-        if kept is not None:
-            masks[taken] = kept
+        masks[taken] = kept
     narrowed: dict[str, tuple[int, int]] = {}
     epoch = coverage_index.horizon.epoch_year
     for (_sv, recipient, donor), row in zip(keys, masks.tolist(), strict=True):

@@ -47,10 +47,6 @@ class ListedRolePairs:
         """Role-pair counts carry no years, so no tuple holds a known one."""
         return []
 
-    def facet_years(self, *, first_year: int | None, last_year: int | None) -> None:
-        """Role-pair counts carry no years, so they read no coverage rows."""
-        return None
-
     def members_with_data(
         self, *, first_year: int | None, last_year: int | None, role: str | None = None
     ) -> frozenset[str]:
