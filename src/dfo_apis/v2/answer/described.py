@@ -13,7 +13,8 @@ binds, the content key of the release it binds (`served_content_key`), whose cod
 coverage decide each option's availability, the dataset id, its definition's digest and the
 coverage and answer flags, so a visitor who opens several pickers on one dataset costs one
 describe. An entry built with coverage or answer reads also serves an ask without them. A
-part built from a cut read (`DescribedPart.cut`) is returned uncached. The lookup runs before
+part built from a cut read (`DescribedPart.cut`) is returned uncached, and a request that
+sets `skip_cache` neither reads nor writes the cache. The lookup runs before
 the cache, so a moved or quarantined id is refused before the cache is read.
 
 The describe reads the stored definition's definition plan
@@ -182,6 +183,7 @@ async def described_part(
     deps: SearchDeps,
     store: DatasetStore,
     answer: bool = False,
+    skip_cache: bool = False,
     parts: DescribedParts = PARTS,
     named: Named | None = None,
     budget: RequestBudget | None = None,
@@ -193,8 +195,10 @@ async def described_part(
     engine runs, so the run does not take a pool connection, and before `parts`, so a moved or
     quarantined id is refused before the cache is read. `named` keeps the stored definition,
     which route 4 writes as the dataset's definition row before it names the id, a refusal's
-    links included. `answer` asks for the observations and skills a route 4 answer shows. A
-    describe runs under `budget`, the caller's request budget, or a new one when omitted.
+    links included. `answer` asks for the observations and skills a route 4 answer shows.
+    `skip_cache` is the request's cache policy: with it the describe neither reads nor
+    writes `parts`. A describe runs under `budget`, the caller's request budget, or a new
+    one when omitted.
 
     Raises:
         DatasetMoved: the id map has `dataset_id`.
@@ -211,9 +215,10 @@ async def described_part(
         named.put_stored(stored)
     stamp = deps.generation.stamp().key
     release = served_content_key()
-    kept = parts.lookup(stamp, stored, release=release, coverage=coverage, answer=answer)
-    if kept is not None:
-        return kept
+    if not skip_cache:
+        kept = parts.lookup(stamp, stored, release=release, coverage=coverage, answer=answer)
+        if kept is not None:
+            return kept
     try:
         definition = base_definition(stored)
         resolution = await describe_resolution(
@@ -229,7 +234,8 @@ async def described_part(
         cut=_cut(resolution),
         definition=definition,
     )
-    parts.keep(stamp, stored, described, release=release)
+    if not skip_cache:
+        parts.keep(stamp, stored, described, release=release)
     return described
 
 
