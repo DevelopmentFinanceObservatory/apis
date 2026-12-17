@@ -15,6 +15,7 @@ from dfo_apis.search.binding.whole_reading import (
     whole_groups_over_identity,
 )
 from dfo_apis.search.families.axis import classify_axis
+from dfo_apis.search.families.identity_edit import validate_edited_identity
 from dfo_apis.search.families.places.named_group import NamedGroup
 from dfo_apis.search.families.places.place import expand_places
 from dfo_apis.search.families.series.facts import read_constraints
@@ -239,14 +240,17 @@ def pinned_provenance_scope(
     return scoped_reads(read_provenances(pinned, code_index=code_index) or None)
 
 
-def posted_definition_plan(identity: BaseIdentity) -> DefinitionPlan:
+def posted_definition_plan(
+    identity: BaseIdentity, *, pointer: str = "/input/identity"
+) -> DefinitionPlan:
     """The definition plan of the posted `identity`
-    (`stores.specs.definition_plan.definition_plan`).
+    (`stores.specs.definition_plan.definition_plan`), which the caller has validated
+    (`validate_edited_identity`). `pointer` is the identity's path in the door's body.
 
     Raises:
-        EngineInputError: `requested_option_unavailable` (422) for a definition whose family
-            the working taxonomy does not state, the refusal a build of it gives
-            (`dfo_apis.datasets.doors.worker.v2_jobs.not_buildable_problem`).
+        EngineInputError: `requested_option_unavailable` (422) at `{pointer}/family` for a
+            definition whose family the working taxonomy does not state, the refusal a build
+            of it gives (`dfo_apis.datasets.doors.worker.v2_jobs.not_buildable_problem`).
     """
     try:
         return definition_plan(identity.model_dump(mode="json", exclude_none=True))
@@ -255,8 +259,25 @@ def posted_definition_plan(identity: BaseIdentity) -> DefinitionPlan:
             f"the definition cannot be read as a member query: {exc}",
             code="requested_option_unavailable",
             status=422,
-            pointer="/input/identity/family",
+            pointer=f"{pointer}/family",
         ) from exc
+
+
+def options_definition_plan(identity: BaseIdentity | None) -> DefinitionPlan | None:
+    """The definition plan of the options door's posted identity version 2 `identity`, read
+    once the identity core accepts it (`validate_edited_identity`, at `/identity`), so a
+    malformed identity refuses as the door refuses it before its family is read. `None` for a
+    spec1 identity or none.
+
+    Raises:
+        EngineInputError: what `validate_edited_identity` raises, and
+            `requested_option_unavailable` (422) at `/identity/family`
+            (`posted_definition_plan`).
+    """
+    if identity is None or identity.identity_version != 2:
+        return None
+    validate_edited_identity(identity, pointer="/identity")
+    return posted_definition_plan(identity, pointer="/identity")
 
 
 def payload_definition_plan(inp: ResubmitIdentityPayload) -> DefinitionPlan | None:

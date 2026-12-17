@@ -136,6 +136,7 @@ def _reader(rate_cache: RateTableCache) -> PreviewReader:
             unit_request=None,
             elected=None,
             years=None,
+            party_totals=None,
         ),
         graph=FakeGraph(),
         sdmx=None,

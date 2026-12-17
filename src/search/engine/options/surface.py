@@ -107,7 +107,9 @@ from search.engine.region.convertibility import (
 )
 from search.engine.region.resubmit_request import (
     _source_dcids_from_facets_provenance,
+    options_definition_plan,
     pinned_provenance_scope,
+    plan_scoped_reads,
 )
 from search.engine.region.un_system import NO_LABELS, un_unavailable_warning
 
@@ -897,12 +899,17 @@ def compute_options(
     branches. Warnings report coverage-probe failures and UN System Data
     Commons reads that could not serve (`un_system_unavailable`). The target's
     provenance pin scopes every read (`resubmit_request.pinned_provenance_scope`), so a
-    base pin answers at a place a DFO table also contains.
+    base pin answers at a place a DFO table also contains. An identity version 2
+    `req.identity` reads under its definition plan's scope (`resubmit_request.
+    plan_scoped_reads`), bound here so every caller of the options response cache key
+    computes under it, a place-options prefetch included.
     """
+    plan = options_definition_plan(req.identity)
     # A provenance pin scopes every read before DFO precedence, as resubmit reads it.
     with (
         recording_un_blocked_places() as un_blocked,
         pinned_provenance_scope(target.facets, code_index=get_index()),
+        plan_scoped_reads(plan),
     ):
         if req.for_.role == "observationAbout":
             options, probe_warning = _observation_about_options_set(

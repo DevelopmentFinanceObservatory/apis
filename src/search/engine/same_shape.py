@@ -1298,9 +1298,9 @@ def _merged_preview_read(group: list[RegionResult], plan: ReadPlan) -> PreviewRe
     statistical variables and member facts unioned, and their entities unioned by role, each in group
     order. The preview reads the variables `plan` serves from that union
     (`fetch._build_observations`). The facet filter, the places a scope-defaulted bulk read
-    names, the request-form unit and the elected unit selections apply to the whole merged
-    identity, so the members must agree on each. The result is None where a member has no
-    preview read, the members name different roles, or they disagree on any of those four."""
+    names, the request-form unit, the elected unit selections and the party-totals cut apply to
+    the whole merged identity, so the members must agree on each. The result is None where a member has no
+    preview read, the members name different roles, or they disagree on any of those five."""
     reads = [region.preview_read for region in group]
     if any(read is None for read in reads):
         return None
@@ -1311,6 +1311,7 @@ def _merged_preview_read(group: list[RegionResult], plan: ReadPlan) -> PreviewRe
         or read.bulk_places != first.bulk_places
         or read.unit_request != first.unit_request
         or read.elected != first.elected
+        or read.party_totals != first.party_totals
         for read in rest
     ):
         return None
@@ -1331,6 +1332,7 @@ def _merged_preview_read(group: list[RegionResult], plan: ReadPlan) -> PreviewRe
         unit_request=first.unit_request,
         elected=first.elected,
         years=None,
+        party_totals=first.party_totals,
     )
 
 

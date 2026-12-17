@@ -240,7 +240,7 @@ from search.engine.parser_replay import (
     replay_extraction_llm,
 )
 from search.engine.region.place_options import PlaceOptionsPool
-from search.engine.region.resubmit_request import plan_scoped_reads, posted_definition_plan
+from search.engine.region.resubmit_request import options_definition_plan, plan_scoped_reads
 from search.engine.resolve_trace import drain_resolve_traces
 from search.engine.response_cache_memo import PartMemo
 from search.engine.sources.mint import warm_target_rows
@@ -726,15 +726,11 @@ async def list_options(
     """
     # An identity version 2 `body.identity` is read under its definition plan's scope
     # (`resubmit_request.plan_scoped_reads`), the datasets a build and a describe of it read.
-    # The plan follows from the identity, which the cache key holds. A family the working
-    # taxonomy does not state refuses with `requested_option_unavailable`
-    # (`resubmit_request.posted_definition_plan`).
-    identity = body.identity
-    plan = (
-        posted_definition_plan(identity)
-        if identity is not None and identity.identity_version == 2
-        else None
-    )
+    # The plan follows from the identity, which the cache key holds, and is read once the
+    # identity validates: the identity core's refusals come first at `/identity`, and a family
+    # the working taxonomy does not state refuses with `requested_option_unavailable` at
+    # `/identity/family` (`resubmit_request.options_definition_plan`).
+    plan = options_definition_plan(body.identity)
     with plan_scoped_reads(plan):
         return await _list_options(body, deps)
 

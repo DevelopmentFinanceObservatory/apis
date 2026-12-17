@@ -96,6 +96,7 @@ from search.engine.region.observations.dispatch import (
     PreviewReader,
     _attach_observations,
 )
+from search.engine.region.observations.party_totals import fresh_party_totals
 from search.engine.region.phase_answer import component_reads, failed_closed, finished_scope
 from search.engine.region.phase_election import judge_answer_coverage, require_narrowed_out
 from search.engine.region.phase_place_materialise import (
@@ -671,6 +672,7 @@ async def _assemble_definite(
         unit_request=state.unit_request,
         elected=_entry.elected,
         years=None,
+        party_totals=fresh_party_totals(state.place.roles.open_axes),
     )
     _reader = PreviewReader(
         read=_preview,

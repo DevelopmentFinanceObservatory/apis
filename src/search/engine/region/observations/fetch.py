@@ -176,6 +176,7 @@ from search.engine.region.observations.bulk_conversion import (
 from search.engine.region.observations.bulk_pair_reads import BulkPairSdmx, PlannedRead
 from search.engine.region.observations.bulk_role_series import _bulk_role_series
 from search.engine.region.observations.bulk_scope import BulkScope, _bulk_scope_series
+from search.engine.region.observations.party_totals import LeftOutTotals, without_party_totals
 from search.engine.region.observations.served_years import (
     no_points_in_served_years,
     year_count,
@@ -510,6 +511,7 @@ def _role_bearing_bulk_dispatch(
     stated_units: Mapping[str, str],
     deadline: float | None,
     years: frozenset[int] | None = None,
+    left_out: LeftOutTotals | None = None,
 ) -> tuple[SpecObservations, Warning | None]:
     """Read a role-bearing answer in bulk (`PreviewMode.ROLE_BULK`).
 
@@ -577,6 +579,7 @@ def _role_bearing_bulk_dispatch(
         member_constraints=member_constraints,
         stated_units=stated_units,
         conversion=conversion,
+        left_out=left_out,
     )
 
 
@@ -1723,18 +1726,26 @@ def _assemble_pair_series(
     target_currency_ref: str | None,
     facet_filter: Mapping[str, FacetAxisFilter] | None,
     elected_mode: bool,
+    left_out: LeftOutTotals | None = None,
 ) -> tuple[SpecObservations, Warning | None]:
     """Build observation groups from successful pairs (`dfo_apis.search.render.observations.assemble_per_series`) and
     add any partial-result warning.
 
     A `GraphInfraError` from the label batch returns `OBSERVATIONS_PROBE_FAILED` rather than
     failing the resolved answer. Warning priority is hard failure, timeout, then rejected
-    filter/conversion when other pairs succeeded.
+    filter/conversion when other pairs succeeded. `left_out` leaves the group totals of the
+    read's open party roles out of the groups before they are assembled
+    (`party_totals.without_party_totals`), cutting their frame when every group has all its
+    rows and dropping every declared total when a row limit cut one.
     """
     pair_results = outcome.pair_results
+    reads = {key: _series_read(read) for key, read in pair_results.items()}
+    if left_out is not None and (cut := left_out.cut([key[1] for key in reads])) is not None:
+        whole = all(len(read.points) >= read.total_rows for read in reads.values())
+        reads = without_party_totals(reads, cut, whole=whole)
     try:
         observations = assemble_per_series(
-            {key: _series_read(read) for key, read in pair_results.items()},
+            reads,
             label_source=graph,
             on_names_unread=partial(note_degraded_read, "provenance names"),
             index=get_index(),
@@ -1861,6 +1872,7 @@ def _fetch_pair_observations(
     elected: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None,
     coverage: CoverageSnapshot,
     member_constraints: Mapping[str, Mapping[str, str]],
+    left_out: LeftOutTotals | None = None,
 ) -> tuple[SpecObservations, Warning | None]:
     """Fetch each observation group `plan` serves over the plan's years, one read per member and bound
     role tuple (`_dispatches`), reduce a `latest` read's groups to its one period
@@ -1985,6 +1997,7 @@ def _fetch_pair_observations(
         target_currency_ref=target_currency_ref,
         facet_filter=facet_filter,
         elected_mode=elected_mode,
+        left_out=left_out,
     )
     # Restate the headline if the read falls back or finds that a group has no data in the year.
     read_series = outcome.read_series
@@ -2017,9 +2030,12 @@ def _build_observations(
     elected: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None = None,
     coverage: CoverageSnapshot,
     years: frozenset[int] | None = None,
+    party_totals: LeftOutTotals | None = None,
 ) -> tuple[SpecObservations, Warning | None]:
     """The preview `_read_observations` reads, with the headline it restates when its plan's
-    `latest` read fell back to the newest period across the read (`_restated_headline`)."""
+    `latest` read fell back to the newest period across the read (`_restated_headline`).
+    `party_totals`, for an answer whose definition leaves party totals out, reads it as a
+    build of that definition reads its frame (`party_totals`)."""
     observations, warning = _read_observations(
         plan,
         sv_dcids,
@@ -2037,6 +2053,7 @@ def _build_observations(
         elected=elected,
         coverage=coverage,
         years=years,
+        party_totals=party_totals,
     )
     served = observations.served_latest
     if (
@@ -2153,6 +2170,7 @@ def _read_observations(
     elected: Mapping[str, tuple[Mapping[str, FacetSelection], ...]] | None = None,
     coverage: CoverageSnapshot,
     years: frozenset[int] | None = None,
+    party_totals: LeftOutTotals | None = None,
 ) -> tuple[SpecObservations, Warning | None]:
     """Fetch a resolved query's observation preview from its read plan. Every path returns
     `SpecObservations`; omissions include a reason code, which matches any accompanying
@@ -2200,6 +2218,11 @@ def _read_observations(
     point per place, which served years cannot narrow, so it refuses
     `OBSERVATIONS_PROBE_FAILED` with a warning and an error log (`_scope_read_in_years`).
     None reads the plan's years.
+
+    With `party_totals`, both role-bearing reads leave the group totals of their open
+    party roles out of the groups they read before they rank, sample or count them
+    (`party_totals.without_party_totals`), as a build of a definition that leaves party totals
+    out cuts its frame.
     """
     if not sv_dcids or not obs_entities:
         return (
@@ -2250,6 +2273,7 @@ def _read_observations(
     mode = _preview_mode(
         narrowed, sv_dcids, role_bearing=role_bearing, scope=scope, bound_pairs=len(pairs)
     )
+    left_out = party_totals if role_bearing else None
     if mode is PreviewMode.SCOPE_BULK:
         assert isinstance(plan, PairPlan) and scope is not None  # `_preview_mode`
         return _bulk_scope_dispatch(
@@ -2286,6 +2310,7 @@ def _read_observations(
             stated_units=stated_units,
             deadline=deadline,
             years=years,
+            left_out=left_out,
         )
     plan = narrowed
     if not isinstance(plan, PairPlan):
@@ -2331,4 +2356,5 @@ def _read_observations(
         elected=elected,
         coverage=coverage,
         member_constraints=member_constraints,
+        left_out=left_out,
     )

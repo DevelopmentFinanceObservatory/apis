@@ -150,6 +150,7 @@ from search.engine.region.observations.entities import (
     open_role_axis,
     scope_axis_dcids,
 )
+from search.engine.region.observations.party_totals import fresh_party_totals
 from search.engine.region.option_coverage import (
     CountedSlotOptions,
     RoleServedFilter,
@@ -873,6 +874,7 @@ def _start_assemble_definite(state: ResolveState, mat_result: Materialised) -> _
         unit_request=state.unit_request,
         elected=state.unit_elected_selections,
         years=None,
+        party_totals=fresh_party_totals(state.place.roles.open_axes),
     )
 
     facet_bindings = _answer_facet_bindings(state, mat_result)
