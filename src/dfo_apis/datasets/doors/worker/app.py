@@ -80,7 +80,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_apis.datasets.admission.admission import RebuildFlights
 from dfo_apis.datasets.admission.ledger import ByteLedger
-from dfo_apis.datasets.doors.worker.oidc import LiveOidcVerifier, OidcRejected, OidcVerifier
+from dfo_apis.datasets.admission.oidc import LiveOidcVerifier, OidcRejected, OidcVerifier
 from dfo_apis.datasets.doors.worker.runner import (
     OperationRequeued,
     OperationSuperseded,
