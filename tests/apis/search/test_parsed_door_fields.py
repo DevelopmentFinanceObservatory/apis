@@ -312,11 +312,7 @@ _DENOMINATORS = [
     ids=["alias", "opening-words", "exact-label", "two-labels-open-so", "unheld"],
 )
 def test_a_posted_base_names_the_denominator_its_name_matches(base, index) -> None:
-    output = quantity_output(
-        ParsedQuantity(form="rate", base=base),
-        _DENOMINATORS,
-        aliases={"gdp": "gross domestic product"},
-    )
+    output = quantity_output(ParsedQuantity(form="rate", base=base), _DENOMINATORS)
     assert output == QuantityOutput(stated_form="rate", base_words=base, denominator_index=index)
 
 
@@ -347,7 +343,6 @@ def test_a_posted_quantity_is_read_without_the_binder_and_the_rest_through_it(
     binder = with_posted_quantities(
         inner,
         [ParsedQuantity(form="per_person"), None],
-        aliases={},
         plain_when_none=plain_when_none,
     )
     request = QuantityRequest(variable="x", denominators=(), bind_variable="x", query_text=None)
@@ -362,8 +357,7 @@ def test_a_posted_quantity_is_read_without_the_binder_and_the_rest_through_it(
     assert inner.reads == inner.starts == model_reads
     assert type(binder) is _Binder
     assert (
-        with_posted_quantities(inner, [None, None], aliases={}, plain_when_none=plain_when_none)
-        is inner
+        with_posted_quantities(inner, [None, None], plain_when_none=plain_when_none) is inner
     ) is not plain_when_none
 
 

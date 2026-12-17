@@ -39,6 +39,7 @@ from dfo_apis.search.reading.matches.exclusion_admission import (
 from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.qualifier_match import (
     CodedQualifier,
+    declared_measures_named,
     is_coded_only_phrase,
     label_runs,
 )
@@ -74,7 +75,7 @@ from dfo_apis.search.scope.sources import (
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
+from dfo_data_tools.indexes.code_index.model.types import MeasureIndex, MeasurePartitionLabel
 from dfo_data_tools.indexes.entity_resolution.pack.pack import organisations_named
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_axis_for_text
@@ -610,31 +611,46 @@ def read_qualifiers(
     )
 
 
-def _denominator_index(
-    base: str, denominators: Sequence[GraphRef], *, aliases: dict[str, str]
-) -> int:
+def _denominator_index(base: str, denominators: Sequence[GraphRef]) -> int:
     """The index in `denominators` of the one `base` names, else `len(denominators)`, the
     "none of these" entry. A name matches a denominator's label whole, case-folded, or as
-    its opening words before a space or parenthesis when one label alone opens so; a code
-    index alias ("gdp" for "gross domestic product") reads as the term it stands for."""
-    names = {normalize(base)}
-    if (term := aliases.get(normalize(base))) is not None:
-        names.add(normalize(term))
+    its opening words before a space or parenthesis when one label alone opens so. Failing
+    both, a base that is wholly a declared measure's name (`_declared_measures`: "GDP",
+    "gross domestic product", the acronym "GNI") matches the one denominator whose label
+    names that measure, so "GDP" names "Nominal gross domestic product"."""
+    name = normalize(base)
     labels = [normalize(ref.label or ref.ref) for ref in denominators]
-    exact = [i for i, label in enumerate(labels) if label in names]
+    exact = [i for i, label in enumerate(labels) if label == name]
     if exact:
         return exact[0]
-    opening = [
-        i
-        for i, label in enumerate(labels)
-        if any(label.startswith((f"{name} ", f"{name}(")) for name in names)
-    ]
-    return opening[0] if len(opening) == 1 else len(denominators)
+    opening = [i for i, label in enumerate(labels) if label.startswith((f"{name} ", f"{name}("))]
+    if len(opening) == 1:
+        return opening[0]
+    if measures := _declared_measures(base, whole=True):
+        named = [
+            i
+            for i, ref in enumerate(denominators)
+            if measures & _declared_measures(ref.label or ref.ref)
+        ]
+        if len(named) == 1:
+            return named[0]
+    return len(denominators)
 
 
-def quantity_output(
-    quantity: ParsedQuantity, denominators: Sequence[GraphRef], *, aliases: dict[str, str]
-) -> QuantityOutput:
+def _declared_measures(text: str, *, whole: bool = False) -> frozenset[MeasurePartitionLabel]:
+    """The declared measures `text` names (`declared_measures_named`), each the label or
+    noun of the bound release; under `whole`, only those a name spanning all of `text`
+    names."""
+    stripped = text.strip()
+    return frozenset(
+        entry
+        for named in declared_measures_named(stripped)
+        if not whole or (0, len(stripped)) in named.occurrences
+        for entry in named.alternatives
+    )
+
+
+def quantity_output(quantity: ParsedQuantity, denominators: Sequence[GraphRef]) -> QuantityOutput:
     """The quantity read's output for a posted `quantity`: its form, its base as the quoted
     words, and the denominator the base names (`_denominator_index`)."""
     if quantity.base is None:
@@ -642,7 +658,7 @@ def quantity_output(
     return QuantityOutput(
         stated_form=quantity.form,
         base_words=quantity.base,
-        denominator_index=_denominator_index(quantity.base, denominators, aliases=aliases),
+        denominator_index=_denominator_index(quantity.base, denominators),
     )
 
 
@@ -650,7 +666,6 @@ def with_posted_quantities(
     binder: Binder,
     quantities: Sequence[ParsedQuantity | None],
     *,
-    aliases: dict[str, str],
     plain_when_none: bool = False,
 ) -> Binder:
     """`binder`, reading the quantity of each part that posts one from the post
@@ -681,7 +696,7 @@ def with_posted_quantities(
         posted = quantities[request.part]
         if posted is None:
             return QuantityOutput(), None
-        return quantity_output(posted, request.denominators, aliases=aliases), None
+        return quantity_output(posted, request.denominators), None
 
     reading = copy.copy(binder)
     setattr(reading, "read_quantity", read_quantity)  # noqa: B010  (shadows the method on the copy)

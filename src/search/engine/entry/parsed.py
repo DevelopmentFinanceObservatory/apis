@@ -1350,7 +1350,6 @@ async def _answer(
     binder = with_posted_quantities(
         params.binder,
         interpretation.quantities,
-        aliases=get_index().variable_aliases,
         plain_when_none=params.read_by is not None,
     )
     unit_best_effort = any(part.unit is not None for part in parts)

@@ -349,9 +349,9 @@ def test_only_the_parser_path_reads_a_missing_quantity_as_plain(monkeypatch) -> 
     seen: list[bool] = []
     original = parsed_entry.with_posted_quantities
 
-    def spy(binder, quantities, *, aliases, plain_when_none=False):
+    def spy(binder, quantities, *, plain_when_none=False):
         seen.append(plain_when_none)
-        return original(binder, quantities, aliases=aliases, plain_when_none=plain_when_none)
+        return original(binder, quantities, plain_when_none=plain_when_none)
 
     monkeypatch.setattr(parsed_entry, "with_posted_quantities", spy)
     _serve(monkeypatch, _ok(_target()))
