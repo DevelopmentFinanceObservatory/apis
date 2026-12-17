@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/DevelopmentFinanceObservatory/spec-kit/main/python/client-contract/src/dfo_client_contract/dataset-ref.schema.json",
   "title": "DatasetRef",
-  "description": "The frozen reference to the exact versions a dataset holds. Every DFO client writes and reads this format, so a ref saved by one language loads in another. Format 1 holds dataset members, format 2 derived members, each the result of an analysis recipe.",
+  "description": "The frozen reference to the exact versions a dataset holds. Every DFO client writes and reads this format, so a ref saved by one language loads in another. Format 1 holds dataset members, format 2 derived members, each the result of an analysis recipe, and format 3 version members, each a dataset version fetched through the /v2 data path and named by its dataset and version ids alone.",
   "if": {
     "type": "object",
     "required": [
@@ -18,7 +18,23 @@
     "$ref": "#/$defs/format_2"
   },
   "else": {
-    "$ref": "#/$defs/format_1"
+    "if": {
+      "type": "object",
+      "required": [
+        "format_version"
+      ],
+      "properties": {
+        "format_version": {
+          "const": 3
+        }
+      }
+    },
+    "then": {
+      "$ref": "#/$defs/format_3"
+    },
+    "else": {
+      "$ref": "#/$defs/format_1"
+    }
   },
   "$defs": {
     "format_1": {
@@ -57,6 +73,26 @@
           "minItems": 1,
           "items": {
             "$ref": "#/$defs/derived_member"
+          }
+        }
+      }
+    },
+    "format_3": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format_version",
+        "members"
+      ],
+      "properties": {
+        "format_version": {
+          "const": 3
+        },
+        "members": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/version_member"
           }
         }
       }
@@ -270,6 +306,24 @@
               "$ref": "#/$defs/rendering"
             }
           }
+        }
+      }
+    },
+    "version_member": {
+      "description": "One dataset version fetched through the /v2 data path. A client reads it again at GET /v2/datasets/{dataset}/versions/{version}, or the dataset's latest version when it fetches the ref with latest. Each dataset is a member once.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dataset",
+        "version"
+      ],
+      "properties": {
+        "dataset": {
+          "$ref": "#/$defs/spec_id"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^cv_[0-9a-f]{32}$"
         }
       }
     },

@@ -1,0 +1,17 @@
+{
+  "format_version": 1,
+  "name": "ref-version-member-bad-id-rejected",
+  "description": "A version member's ids match the spec id and content version patterns.",
+  "ref": {
+    "format_version": 3,
+    "members": [
+      {
+        "dataset": "spec_123",
+        "version": "cv_0123456789abcdef0123456789abcdef"
+      }
+    ]
+  },
+  "error": {
+    "by": "schema"
+  }
+}

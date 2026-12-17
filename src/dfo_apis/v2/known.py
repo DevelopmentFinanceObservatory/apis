@@ -21,7 +21,12 @@ A version is addressed by its row, since a cited version URL must keep answering
 (`resolve_version`). A row under the path's dataset id is served there, moved dataset or not.
 Without one, an old `cv_` the pinned map (`datasets.pinned_version_map`) maps under the path's
 dataset, as the v1 pair's dataset or as the dataset it moved to, answers `308` to the kept
-version under that version's dataset (`Relocated`). Two v1 datasets with the same rows share
+version under that version's dataset (`Relocated`) while that version's own route serves it,
+and that route's refusal otherwise: the map row is written with the unkept version row
+(`keeping.store_in_place`), or before the keep of a version already built
+(`pin_migration.map_pair`), so a keep that failed or is still running leaves a row naming a
+version that is stored unkept and past its expiry, or withdrawn, and a rerun of the keep
+brings the `308` back. Two v1 datasets with the same rows share
 an old `cv_`, and each path follows its pair. A version of a moved dataset with no mapping
 answers `404 not_found` with `next` naming the dataset it moved to. An `ocv_` under a
 mapped `ops_` answers `308` to that dataset alone, since no version succeeds it
@@ -172,17 +177,24 @@ def resolve_version(tx: Transaction, *, dataset_id: str, version_id: str) -> Ver
 
     Raises:
         Relocated: the version has no row under `dataset_id` and the pinned map maps it
-            under `dataset_id` (`pinned_map.pinned_version_under`). The path names the kept
-            version under its dataset.
+            under `dataset_id` (`pinned_map.pinned_version_under`) to a version its own route
+            serves. The path names that version under its dataset.
         ProblemError: `410` for a withdrawn, replaced or expired version, `404 not_found` with
             `next` naming the moved-to dataset when the id map has `dataset_id` and not the
-            version, and `404 not_found` for any other id with no row of this dataset.
+            version, and `404 not_found` for any other id with no row of this dataset. A
+            mapped version its own route does not serve answers that route's refusal: `410`
+            for one withdrawn or expired, and `404 not_found` for one with no row yet.
     """
     version = v2_versions.get_version(tx, version_id)
     if version is None or version.dataset_id != dataset_id:
         mapping = pinned_map.pinned_version_under(tx, dataset_id, version_id)
-        kept = None if mapping is None else v2_versions.get_version(tx, mapping.new_version)
-        if kept is not None:
+        if mapping is not None:
+            # The map row is written with the unkept row (`keeping.store_in_place`) or before
+            # the keep of a built version (`pin_migration.map_pair`), so the target may be
+            # stored unkept and past its expiry, or withdrawn: its own route's refusal answers.
+            kept = available_version(
+                tx, dataset_id=mapping.dataset_id, version_id=mapping.new_version
+            )
             raise Relocated(
                 f"/v2/datasets/{dataset_id}/versions/{version_id}",
                 f"/v2/datasets/{kept.dataset_id}/versions/{kept.version_id}",
