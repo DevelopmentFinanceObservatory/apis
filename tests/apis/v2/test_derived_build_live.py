@@ -24,6 +24,7 @@ from dfo_apis.datasets.serving.operations.jobs import JOB_MAX_ATTEMPTS
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import canonicalize
 from dfo_apis.v2 import builds
@@ -344,6 +345,70 @@ def _old_pair(rig, base: str, first: str) -> tuple[str, str]:
             tx, pinned_map.PinnedMapping(old, cv, base, first, "single")
         )
     return old, cv
+
+
+@pytest.mark.parametrize("with_pin", [False, True], ids=["unmapped-version", "also-pinned"])
+def test_a_fixed_input_keeps_its_native_version_after_its_dataset_moves(rig, with_pin):
+    original, target, definition = _imported(rig)
+    _store_definition(rig.store, target, definition)
+    assert _build(rig, original).status_code == 201
+    first = _latest(rig, original)
+    # Sum two aliases of the same version. The v1 definition has no dimensions to rank by.
+    fixed = _fixed_derive(rig, (original, first), (original, first))
+    before = tree_estimate(fixed, deps=rig.deps, store=rig.store)
+    assert not before.uncounted
+
+    if with_pin:
+        assert _build(rig, target).status_code == 201
+    with rig.store.transaction() as tx:
+        assert v2_versions.insert_id_mapping(
+            tx,
+            v2_versions.IdMapping(old_id=original, new_id=target, kind="spec_v1", support="single"),
+        )
+        if with_pin:
+            assert pinned_map.insert_pinned_mapping(
+                tx,
+                pinned_map.PinnedMapping(original, first, target, _latest(rig, target), "single"),
+            )
+
+    assert tree_estimate(fixed, deps=rig.deps, store=rig.store) == before
+    built = _build(rig, fixed)
+    assert built.status_code == 201, built.text
+    assert built.json()["inputs"] == {"f0": first, "f1": first}
+
+
+def test_a_version_under_another_old_id_cannot_override_a_pin_for_the_same_target(rig):
+    original, target, definition = _imported(rig)
+    _store_definition(rig.store, target, definition)
+    assert _build(rig, original).status_code == 201
+    assert _build(rig, target).status_code == 201
+    first, kept = _latest(rig, original), _latest(rig, target)
+    other = "spec_" + "a" * 32
+    native = {"dataset": original, "version": first}
+    legacy = {"dataset": other, "version": first}
+    current = {"dataset": original, "version": kept}
+    absent = {"dataset": other, "version": "cv_" + "b" * 32}
+    with rig.store.transaction() as tx:
+        for old in (original, other):
+            assert v2_versions.insert_id_mapping(
+                tx,
+                v2_versions.IdMapping(old_id=old, new_id=target, kind="spec_v1", support="single"),
+            )
+        # Without a pin, neither an unrelated owner nor a missing row supplies a version.
+        unresolved = resolved_inputs(tx, {"legacy": legacy, "absent": absent})
+        assert unresolved["legacy"] == {"dataset": target, "version": first}
+        assert unresolved["absent"] == {"dataset": target, "version": absent["version"]}
+
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(other, first, target, kept, "single")
+        )
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(other, kept, target, absent["version"], "single")
+        )
+        resolved = resolved_inputs(tx, {"native": native, "legacy": legacy, "current": current})
+
+    assert resolved["native"] == native
+    assert resolved["legacy"] == resolved["current"] == {"dataset": target, "version": kept}
 
 
 def test_a_restored_derive_builds_a_mapped_input_without_an_old_registry_row(rig):

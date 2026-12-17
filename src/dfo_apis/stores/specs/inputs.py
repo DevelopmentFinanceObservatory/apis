@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import cast
 
-from dfo_apis.stores.database import pinned_map, v2_versions
+from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database.store import Transaction
 
 
@@ -25,20 +25,22 @@ def resolved_datasets(tx: Transaction, datasets: Mapping[str, str]) -> dict[str,
     return {name: moved.get(dataset, dataset) for name, dataset in datasets.items()}
 
 
-def _fixed(tx: Transaction, dataset: str, version: str) -> dict[str, str]:
-    """As in route 5, a native version under this dataset takes precedence over a pin."""
+def _fixed(tx: Transaction, original: str, dataset: str, version: str) -> dict[str, str]:
+    """A native version stays under the id it was built under, even after a move.
+    A pin applies only when neither the original nor the target owns that version."""
+    native = tx.fetch_one("SELECT dataset_id FROM datasets.v2_version WHERE id = %s", (version,))
+    if native is not None and native["dataset_id"] in (original, dataset):
+        return {"dataset": cast(str, native["dataset_id"]), "version": version}
     mapping = pinned_map.pinned_version_under(tx, dataset, version)
     if mapping is not None:
-        native = v2_versions.get_version(tx, version)
-        if native is None or native.dataset_id != dataset:
-            return {"dataset": mapping.dataset_id, "version": mapping.new_version}
+        return {"dataset": mapping.dataset_id, "version": mapping.new_version}
     return {"dataset": dataset, "version": version}
 
 
 def resolved_inputs(
     tx: Transaction, inputs: Mapping[str, str | dict[str, str]]
 ) -> dict[str, str | dict[str, str]]:
-    """Follow dataset moves and resolve fixed versions under their dataset, once per pair."""
+    """Follow dataset moves and resolve fixed versions once per submitted pair."""
     datasets = resolved_datasets(
         tx,
         {
@@ -46,15 +48,15 @@ def resolved_inputs(
             for name, value in inputs.items()
         },
     )
-    fixed: dict[tuple[str, str], dict[str, str]] = {}
+    fixed: dict[tuple[str, str, str], dict[str, str]] = {}
     resolved: dict[str, str | dict[str, str]] = {}
     for name, value in inputs.items():
         dataset = datasets[name]
         if isinstance(value, str):
             resolved[name] = dataset
         else:
-            pair = dataset, value["version"]
-            if pair not in fixed:
-                fixed[pair] = _fixed(tx, *pair)
-            resolved[name] = fixed[pair]
+            key = value["dataset"], dataset, value["version"]
+            if key not in fixed:
+                fixed[key] = _fixed(tx, *key)
+            resolved[name] = fixed[key]
     return resolved

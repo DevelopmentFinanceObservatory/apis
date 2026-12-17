@@ -685,6 +685,37 @@ def test_an_input_the_daily_delete_removes_before_the_store_is_refused(
     assert problem["pointer"] == ("/derive/inputs/a/version" if fixed else "/derive/inputs/a")
 
 
+def test_a_restore_names_the_original_version_when_its_pin_disappears_before_store(
+    client: TestClient, store: LiveDatasetStore, monkeypatch: pytest.MonkeyPatch
+):
+    base = _stored(client, _V2_DEFINITION)
+    old = "spec_" + "f" * 32
+    version, kept = "cv_" + "c" * 32, "cv_" + "d" * 32
+    _version(store, base, kept)
+    with store.transaction() as tx:
+        assert v2.insert_id_mapping(
+            tx, v2.IdMapping(old_id=old, new_id=base, kind="spec_v1", support="single")
+        )
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(old, version, base, kept, "rows_equal")
+        )
+    value = {"dataset": old, "version": version}
+    definition = {"identity_version": 2, "inputs": {"a": value}, "steps": [_rank("a")]}
+    body = {"id": _canonical(definition)[0], "definition": definition}
+    real_store = definitions.store_definition
+
+    def expired_then_stored(*args, **kwargs):
+        _sql("DELETE FROM datasets.v2_version WHERE id = %s", kept)
+        return real_store(*args, **kwargs)
+
+    monkeypatch.setattr(definitions, "store_definition", expired_then_stored)
+    response = client.post("/v2/datasets", json=body)
+
+    problem = _problem(response, 404, "dataset_unknown")
+    assert problem["pointer"] == "/definition/inputs/a/version"
+    assert problem["detail"] == f"{version} is not stored."
+
+
 @pytest.mark.parametrize("withdrawn", ["input", "lineage"])
 def test_a_fixed_input_withdrawn_before_the_store_answers_its_410(
     client: TestClient, store: LiveDatasetStore, monkeypatch: pytest.MonkeyPatch, withdrawn: str
