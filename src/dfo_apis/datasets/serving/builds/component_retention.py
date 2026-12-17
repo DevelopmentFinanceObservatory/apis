@@ -16,8 +16,9 @@ from functools import partial
 from typing import Literal, cast
 
 from dfo_apis.datasets.serving.builds import keeping, permanent_bytes
+from dfo_apis.datasets.serving.operations.jobs import insert_pass_job
 from dfo_apis.stores.artifacts.named import NamedCopies
-from dfo_apis.stores.database import component_counts, v2_versions
+from dfo_apis.stores.database import component_counts, component_live, v2_versions
 from dfo_apis.stores.database.component_counts import Count
 from dfo_apis.stores.database.component_counts import CountRefused as CountRefused
 from dfo_apis.stores.database.store import DatasetStore, Transaction
@@ -59,11 +60,14 @@ class Write:
     cite: str | None = None
     counts: tuple[Count, ...] = ()
     withdraw: bool = False
+    live_dataset_id: str | None = None
+    live_drawn_on: str | None = None
+    live_checked_on: str | None = None
 
     def __post_init__(self) -> None:
         if self.cite is not None and (not self.keep or self.cite not in self.versions):
             raise ValueError("a citation must name a kept source")
-        if self.withdraw and (self.versions or self.counts):
+        if self.withdraw and (self.versions or self.counts or self.live_dataset_id):
             raise ValueError("a withdrawal has no sources or daily counts")
 
 
@@ -107,6 +111,8 @@ def reserve(store: DatasetStore, copies: NamedCopies, *, write: Write) -> None:
             _insert_reservation(tx, write, versions=versions, kept=kept, cited=cited)
         elif row["state"] == "reserved":
             kept = cast(list[str], row["kept_versions"])
+            if write.live_dataset_id is not None and row.get("live_dataset_id") is None:
+                _record_live_request(tx, write)
         elif row["state"] == "settled":
             return
         else:
@@ -143,6 +149,14 @@ def settle(
         if row is not None and outcome == "committed" and row["state"] == "reserved":
             candidate_ids.update(cast(list[str], row["versions"]))
         v2_versions.lock_versions(tx, sorted(candidate_ids))
+        live_dataset = cast(str | None, row.get("live_dataset_id")) if row else None
+        if (
+            row is not None
+            and live_dataset is not None
+            and outcome == "committed"
+            and row["state"] == "reserved"
+        ):
+            _lock_live_datasets(tx, live_dataset, sorted(candidate_ids))
         if row is None:
             if outcome == "committed":
                 raise LookupError(f"committed intent {intent_key} has no reservation")
@@ -290,7 +304,54 @@ def _insert_reservation(
             json.dumps(counts),
         ),
     )
+    if write.live_dataset_id is not None:
+        _record_live_request(tx, write)
     component_counts.charge(tx, write.counts, day=day, now=now)
+
+
+def _record_live_request(tx: Transaction, write: Write) -> None:
+    if not component_live.present(tx):
+        raise RuntimeError("live component subscriptions require Datasets migration 1021")
+    tx.execute(
+        "UPDATE datasets.component_settlement "
+        "SET live_dataset_id = %s, live_drawn_on = %s, live_checked_on = %s WHERE intent_key = %s",
+        (write.live_dataset_id, write.live_drawn_on, write.live_checked_on, write.intent_key),
+    )
+
+
+def _lock_live_datasets(tx: Transaction, live_dataset: str, version_ids: list[str]) -> None:
+    # Publication locks its version rows before the dataset row. Take every dataset
+    # row affected by this draw or release in id order before changing subscriptions.
+    tx.execute(
+        "SELECT dataset_id FROM datasets.v2_dataset WHERE dataset_id = %s OR dataset_id IN ("
+        "  SELECT dataset_id FROM datasets.v2_version WHERE id = ANY(%s::text[])"
+        ") ORDER BY dataset_id FOR NO KEY UPDATE",
+        (live_dataset, version_ids),
+    )
+
+
+def _update_live_subscription(
+    tx: Transaction, row: Mapping[str, object], component_id: str
+) -> None:
+    dataset_id = cast(str | None, row.get("live_dataset_id"))
+    if dataset_id is None:
+        component_live.remove(tx, component_id)
+        return
+    drawn_on = cast(str | None, row["live_drawn_on"])
+    checked_on = cast(str | None, row["live_checked_on"])
+    cursor = component_live.update(
+        tx,
+        component_id=component_id,
+        dataset_id=dataset_id,
+        drawn_on=drawn_on,
+        checked_on=checked_on,
+    )
+    dataset = v2_versions.get_dataset(tx, dataset_id)
+    latest = dataset.latest_version if dataset else None
+    if component_live.scheduling_enabled() and latest and latest not in (drawn_on, checked_on):
+        insert_pass_job(
+            tx, dataset=dataset_id, version_id=latest, kind="component_pass", rewind_to=cursor - 1
+        )
 
 
 def _finish_reservation(
@@ -330,10 +391,12 @@ def _finish_reservation(
             "UPDATE datasets.component_hold SET drawn_seq = %s, drawn = %s WHERE component_id = %s",
             (seq, kept, component_id),
         )
+        _update_live_subscription(tx, row, component_id)
     return Settlement("settled"), total
 
 
 def _mark_withdrawn(tx: Transaction, component_id: str, *, state_seq: int) -> None:
+    component_live.remove(tx, component_id)
     tx.execute(
         "UPDATE datasets.component_hold SET withdrawn_at = COALESCE(withdrawn_at, now()), "
         "drawn_seq = GREATEST(drawn_seq, %s), drawn = '{}' WHERE component_id = %s",

@@ -116,7 +116,7 @@ from dfo_apis.datasets.serving.operations.jobs import (
 )
 from dfo_apis.datasets.serving.operations.lease import RUN_DEADLINE_SECONDS
 from dfo_apis.stores.artifacts.named import NamedCopies, ObjectNameTaken
-from dfo_apis.stores.database import v2_versions, write_grants
+from dfo_apis.stores.database import component_live, v2_versions, write_grants
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import FileFormat, RecordedFile, VersionSource
 
@@ -180,7 +180,8 @@ class Published:
     `file_jobs` are the version's live file jobs when this publication wrote, refreshed,
     completed or repaired the row, for the caller to dispatch, and empty otherwise. `pass_job` is the pass
     job to the version when this publication moved the head of a dataset that live share slots
-    keep a version of, for the caller to dispatch too, and `None` otherwise."""
+    keep a version of, for the caller to dispatch too, and `None` otherwise.
+    `component_pass_job` is the independent pass over live component subscribers."""
 
     version_id: str
     inserted: bool
@@ -190,6 +191,7 @@ class Published:
     job: Job
     file_jobs: tuple[Job, ...] = ()
     pass_job: Job | None = None
+    component_pass_job: Job | None = None
     completed: bool = False
     repaired: bool = False
 
@@ -387,7 +389,7 @@ def _publish(
             observation=observation,
             sources=built.sources,
         )
-        pass_job = None
+        pass_job = component_pass_job = None
         if observed:
             v2_versions.clear_stale(tx, dataset_id=built.dataset_id, read_at=built.read_at)
             # A derived head is judged by its recorded inputs (`staleness`), which `stale`
@@ -401,6 +403,12 @@ def _publish(
             if v2_versions.has_live_share_holds(tx, built.dataset_id):
                 pass_job = insert_pass_job(
                     tx, dataset=built.dataset_id, version_id=built.version_id
+                )
+            if component_live.scheduling_enabled() and component_live.has_subscribers(
+                tx, built.dataset_id
+            ):
+                component_pass_job = insert_pass_job(
+                    tx, dataset=built.dataset_id, version_id=built.version_id, kind="component_pass"
                 )
         head = v2_versions.get_head(tx, built.dataset_id)
         # The dataset row was inserted above when there was none.
@@ -419,6 +427,7 @@ def _publish(
             job=succeeded,
             file_jobs=tuple(file_jobs),
             pass_job=pass_job,
+            component_pass_job=component_pass_job,
             completed=written.completed,
             repaired=written.repaired,
         )

@@ -1031,6 +1031,7 @@ from dfo_apis.maintenance.upkeep import (
     map_components_command,
     purge_memo,
     recover_command,
+    refresh_live_components_command,
     rewrite_warnings,
     settle,
     sweep_command,
@@ -1078,6 +1079,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "age-operations",
         help="fail abandoned operations and delete done and failed ones past their retention",
     ).set_defaults(run=age_operations)
+    tasks.add_parser(
+        "refresh-live-components", help="enqueue stale v2 live datasets without v1 slots"
+    ).set_defaults(run=refresh_live_components_command)
     admin = tasks.add_parser(
         "admin",
         help="maintain the Search memo and the id map, migrate pins, back-fill cited frames, "

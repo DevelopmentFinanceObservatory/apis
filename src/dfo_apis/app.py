@@ -391,8 +391,8 @@ def _install_readiness(app: FastAPI) -> None:
 
 def create_app(*, with_doors: bool = True) -> FastAPI:
     """Build the service app. `DFO_WORKER_SURFACE` selects the separate worker app with
-    `POST /internal/datasets/operations/{operation_id}/run`, which runs a `pass` job through
-    Presentation's slot pass (`LiveSlotPass`). Enabled API surfaces
+    `POST /internal/datasets/operations/{operation_id}/run` and its Presentation pass runners
+    for v1 slots and v2 components. Enabled API surfaces
     share the platform's RFC 9457 envelope, code registry, and trace id. When Datasets mounts,
     the platform names each request's delivery identity under the caller settings the Datasets
     surface resolves callers under, read once.
@@ -406,13 +406,23 @@ def create_app(*, with_doors: bool = True) -> FastAPI:
     if flags.worker_surface:
         from dfo_apis.datasets.doors.worker.app import build_worker_app
         from dfo_apis.datasets.doors.worker.v2_jobs import JOB_RUNNERS
+        from dfo_apis.presentation.components.component_pass import LiveComponentPass
         from dfo_apis.presentation.shares.slot_pass import LiveSlotPass
 
         # The slot pass draws cards and writes slot checks in Presentation's database, which
         # the Datasets worker cannot import, so the composed app adds its entry point.
         slot_pass = LiveSlotPass()
+        component_pass = LiveComponentPass()
+
+        def close_passes() -> None:
+            try:
+                slot_pass.close()
+            finally:
+                component_pass.close()
+
         app = build_worker_app(
-            job_runners={**JOB_RUNNERS, "pass": slot_pass}, on_close=slot_pass.close
+            job_runners={**JOB_RUNNERS, "pass": slot_pass, "component_pass": component_pass},
+            on_close=close_passes,
         )
     else:
         groups = v2_route_groups()
