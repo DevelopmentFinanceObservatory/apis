@@ -14,7 +14,6 @@ from fastapi.testclient import TestClient
 from dfo_apis.search.models.doors.request import ResubmitIdentityEntry
 from dfo_apis.search.models.parts.envelope import QueryEcho
 from dfo_apis.search.models.terms.grammar import Slot
-from dfo_apis.search.reading.model_reads.extract import Extraction, ExtractionResult
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from search.engine.assemble import build_no_data_part
 from search.engine.core import _quick_no_data
@@ -168,22 +167,17 @@ def test_empty_query_no_data_envelope_sentence():
     _assert_envelope_sentence(client, request)
 
 
-def test_no_variables_extracted_no_data_envelope_sentence(monkeypatch):
-    """An empty extraction carries the envelope sentence."""
-
-    async def _empty_extraction(query: str, *, llm):
-        return (
-            ExtractionResult(
-                extraction=Extraction(kind="resolution", variables=[], entities=[], dates=[]),
-                qualifiers={},
-            ),
-            None,
-        )
-
-    monkeypatch.setattr("search.engine.entry.raw_text.extract", _empty_extraction)
+def test_a_query_asking_no_statistic_is_declined_on_both_transports():
+    """The recorded reading of "asdf qwerty" asks no statistic (out_of_scope), so the
+    buffered and SSE responses both decline it as out of scope."""
     client = _client()
     request = {"input": {"kind": "raw_text", "query": "asdf qwerty"}}
-    _assert_envelope_sentence(client, request)
+    buffered = client.post("/api/search/resolve", json=request)
+    sse = client.post("/api/search/resolve", json=request, headers={"Accept": "text/event-stream"})
+    assert (buffered.status_code, sse.status_code) == (200, 200)
+    sse_response = next(d for ev, d in _parse_sse(sse.text) if ev == "response")["response"]
+    for body in (buffered.json(), sse_response):
+        assert (body["kind"], body["reason"]) == ("declined", "out_of_scope")
 
 
 def test_quick_no_data_shortcut_envelope_sentence():

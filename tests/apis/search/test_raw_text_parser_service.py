@@ -1,7 +1,7 @@
-"""Pins the raw_text door's read through the parser service (`entry.parser_read`): a
-configured service's request answers through the parsed door, and the Gemini extraction
-reads the query when the service is unset, fails, times out, answers 422 or posts a request
-the parsed door refuses."""
+"""Pins the raw_text door's one read path (`entry.parser_read`): the parser service's
+reading answers through the parsed door, and the Gemini fallback on the parser's contract
+reads every query the service does not answer, through the same door. The Gemini extraction
+is never called."""
 
 from __future__ import annotations
 
@@ -13,12 +13,18 @@ import pytest
 
 from dfo_apis.search.models.doors.request import ParsedInput, RawTextInput, ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
+from dfo_apis.search.reading.model_reads import extract as extract_module
+from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.clients import parser_service
+from dfo_apis.search.runtime.clients.parser_contract import PROMPT_DIGEST, Target, to_parsed
+from dfo_apis.search.runtime.response_cache import ResponseCache
 from dfo_data_tools.platform.cloud_run_auth import CloudRunAuthError, IdTokenMinter
-from search.engine.core import resolve_async
+from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.entry import parsed as parsed_entry
+from search.engine.entry import raw_text
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._harness import member_walk_reader
 from tests.fixtures import FakeGraph, FakeLLM
 
 pytestmark = pytest.mark.usefixtures(
@@ -30,32 +36,82 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 _QUERY = "fertility rate in Kenya"
+_MODEL = "exp8-test"
+_FALLBACK_MODEL = "gemini-fallback-test"
+_PARSER_READER = f"parser:{_MODEL}"
+_FALLBACK_READER = f"fallback:{_FALLBACK_MODEL}@{PROMPT_DIGEST}"
+_LOGGER = "search.engine.entry.parser_read"
 
 
-def _parsed(**top: object) -> dict:
+def _target(**top: object) -> dict:
     return {
-        "kind": "parsed",
-        "raw_query": _QUERY,
-        "user_message": _QUERY,
-        "parts": [{"variable_text": "fertility rate", "entities": [{"text": "Kenya"}]}],
+        "kind": "resolution",
+        "parts": [{"measure": "fertility rate"}],
+        "entities": [{"text": "Kenya"}],
         **top,
     }
 
 
-def _ok(parsed: dict) -> httpx.Response:
-    body = {"parsed": parsed, "target": {}, "route": "fast", "ms": {"total": 40, "generate": 30}}
+def _parsed_post() -> ParsedInput:
+    """The parsed door's request the reading of `_QUERY` maps to, as a client would post it."""
+    return to_parsed(Target.model_validate(_target()), query=_QUERY)
+
+
+def _ok(target: dict, *, model: str = _MODEL) -> httpx.Response:
+    body = {
+        "parsed": {},
+        "target": target,
+        "route": "fast",
+        "model": model,
+        "ms": {"total": 40, "generate": 30},
+    }
     return httpx.Response(200, json=body)
+
+
+class _ReadingLLM(FakeLLM):
+    """The recorded bank, with the contract prompt answered by `target` for every query.
+    `reads` lists the fallback's user messages. An Extraction call fails the test."""
+
+    def __init__(self, target: dict | None = None) -> None:
+        super().__init__()
+        self.target = target if target is not None else _target()
+        self.reads: list[str] = []
+
+    async def generate_structured(self, *, prompt: str, system: str, schema):
+        if schema is Extraction:
+            raise AssertionError("the Gemini extraction was called")
+        if schema is Target:
+            self.reads.append(prompt)
+            usage = {"input_tokens": 7, "output_tokens": 3, "cached_tokens": 0}
+            return Target.model_validate(self.target), usage
+        return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+
+
+@pytest.fixture(autouse=True)
+def _no_extraction(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail any call of the Gemini extraction, whatever client it is given."""
+
+    async def refuse(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the Gemini extraction was called")
+
+    monkeypatch.setattr(extract_module, "extract", refuse)
+    monkeypatch.setattr(raw_text, "extract", refuse)
 
 
 def _serve(
     monkeypatch: pytest.MonkeyPatch,
-    *replies: httpx.Response | None,
+    *replies: httpx.Response | type[httpx.TransportError] | None,
     url: str = "http://parser.test",
 ):
     """Configure the service at `url` to answer `replies` in turn, None hanging past the
-    ceiling, and return the list of requests it received. No ID token can be minted, so an
-    https `url` fails as auth."""
-    update = {"parser_service_url": url, "parser_service_timeout_s": 0.3}
+    ceiling and a transport error class raised, and return the list of requests it
+    received. No ID token can be minted, so an https `url` fails as auth."""
+    update = {
+        "parser_service_url": url,
+        "parser_service_timeout_s": 0.3,
+        "parser_service_model": _MODEL,
+        "parser_fallback_model": _FALLBACK_MODEL,
+    }
     monkeypatch.setattr(config, "SETTINGS", config.settings().model_copy(update=update))
     queue = list(replies)
     sent: list[httpx.Request] = []
@@ -66,7 +122,9 @@ def _serve(
         if reply is None:
             await asyncio.sleep(5)
             raise AssertionError("the ceiling cuts a hanging call")
-        return reply
+        if isinstance(reply, httpx.Response):
+            return reply
+        raise reply("refused", request=request)
 
     monkeypatch.setattr(
         parser_service,
@@ -82,91 +140,193 @@ def _no_token(audience: str) -> str:
     raise CloudRunAuthError(f"no service account for {audience}")
 
 
-def _resolve(*, studio_routing: bool = False):
+def _resolve(
+    *,
+    studio_routing: bool = False,
+    llm: FakeLLM | None = None,
+    cache: ResponseCache | None = None,
+    record: ResolveRecord | None = None,
+) -> ResolveResponse:
     request = ResolveRequest(input=RawTextInput(query=_QUERY, studio_routing=studio_routing))
+    graph = FakeGraph()
     return asyncio.run(
-        resolve_async(request, graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient())
+        resolve_async(
+            request,
+            graph=graph,
+            llm=llm if llm is not None else _ReadingLLM(),
+            sdmx=FakeSdmxClient(),
+            response_cache=cache,
+            record=record,
+            # The member walk settles the answer's members, so a cached answer is storable.
+            materialise_graph=member_walk_reader(graph),
+        )
     )
 
 
 def test_the_service_reading_answers_through_the_parsed_door(monkeypatch, caplog) -> None:
-    """The parsed door answers the service's request as the raw_text door would echo it,
-    booking the read as the extract step and naming the parser as its reader."""
-    sent = _serve(monkeypatch, _ok(_parsed()))
-    with caplog.at_level(logging.INFO, logger="search.engine.entry.parser_read"):
-        response = _resolve()
+    """The parsed door answers the service's reading as the raw_text door would echo it,
+    booking the read as the extract step and as parser_read, and naming the parser as its
+    reader; the fallback is not asked."""
+    sent = _serve(monkeypatch, _ok(_target()))
+    llm = _ReadingLLM()
+    record = ResolveRecord()
+    with caplog.at_level(logging.INFO, logger=_LOGGER):
+        response = _resolve(llm=llm, record=record)
     assert len(sent) == 1
+    assert llm.reads == []
     assert response.query_echo.entry_path == "raw_text"
     assert response.query_echo.raw_query == _QUERY
     assert response.query_echo.extract_skipped is False
     timing = response.diagnostics.timing_ms
     assert timing is not None and timing.by_step is not None
     assert {"extract", "parser_read"} <= set(timing.by_step)
+    assert "fallback_read" not in timing.by_step
     part = response.parts[0]
     assert part.status == "definite"
     assert [e.ref for e in part.spec.resolved.entities] == ["country/KEN"]
-    assert any("read by parser" in r.getMessage() for r in caplog.records)
+    assert record.reader is not None
+    assert (record.reader.reader, record.reader.fallback_reason) == (_PARSER_READER, None)
+    assert any(f"read by {_PARSER_READER}" in r.getMessage() for r in caplog.records)
+
+
+def _open_breaker() -> None:
+    for _ in range(config.settings().parser_breaker_failures):
+        parser_service.BREAKER.leave(False, probe=parser_service.BREAKER.enter())
 
 
 @pytest.mark.parametrize(
     ("url", "replies", "calls", "reason"),
     [
-        ("", [], 0, None),
+        ("", [], 0, "no_url"),
         (
             "http://parser.test",
             [httpx.Response(422, json={"error": "unparsable"})],
             1,
             "unparsable",
         ),
-        ("http://parser.test", [httpx.Response(503), httpx.Response(503)], 2, "server"),
+        (
+            "http://parser.test",
+            [httpx.Response(422, json={"error": "too_long", "tokens": 900, "limit": 512})],
+            1,
+            "too_long",
+        ),
+        ("http://parser.test", [httpx.Response(503)], 1, "server"),
+        ("http://parser.test", [httpx.ConnectError], 1, "connection"),
         ("http://parser.test", [None], 1, "timeout"),
-        ("http://parser.test", [_ok(_parsed(parts=[]))], 1, "refused by the parsed door"),
+        ("http://parser.test", [_ok(_target(), model="another-model")], 1, "model_mismatch"),
+        ("http://parser.test", [_ok({"kind": "resolution"})], 1, "invalid_response"),
         ("https://parser-abc.run.app", [], 0, "auth"),
+        ("http://parser.test", [], 0, "breaker_open"),
         (
             "http://parser.test",
             [
                 _ok(
-                    _parsed(
-                        parts=[
-                            {
-                                "variable_text": "ODA",
-                                "entities": [
-                                    {"text": "EU", "role_text": "donor"},
-                                    {"text": "EU", "role_text": "donor", "members": True},
-                                ],
-                            }
-                        ]
-                    )
+                    {
+                        "kind": "resolution",
+                        "parts": [{"measure": "ODA"}],
+                        "entities": [
+                            # Past the door's 128-character cap on an entity's text.
+                            {"text": "European Union " * 10, "role": "origin"},
+                        ],
+                    }
                 )
             ],
             1,
-            "parser refused",
+            "refused",
         ),
     ],
     ids=[
         "unset",
         "422",
-        "5xx-after-retry",
+        "422-too-long",
+        "5xx-no-retry",
+        "connection",
         "timeout",
-        "request-the-door-refuses",
+        "model-mismatch",
+        "invalid-target",
         "auth",
-        "members-both-ways",
+        "breaker-open",
+        "reading-the-door-refuses",
     ],
 )
-def test_the_gemini_extraction_reads_what_the_service_does_not(
+def test_the_fallback_reads_what_the_service_does_not(
     monkeypatch, caplog, url, replies, calls, reason
 ) -> None:
+    """Gemini reads the query on the contract prompt, and the parsed door answers its
+    reading; the step, the log line and the request's record name the fallback reader and
+    the reason, and its tokens reach the answer's usage."""
     sent = _serve(monkeypatch, *replies, url=url)
-    with caplog.at_level(logging.INFO, logger="search.engine.entry.parser_read"):
-        response = _resolve()
+    if reason == "breaker_open":
+        _open_breaker()
+    llm = _ReadingLLM()
+    record = ResolveRecord()
+    with caplog.at_level(logging.INFO, logger=_LOGGER):
+        response = _resolve(llm=llm, record=record)
     assert len(sent) == calls
+    assert llm.reads == [f'The current year is 2026.\n\n"{_QUERY}"']
     assert response.query_echo.entry_path == "raw_text"
     assert response.parts[0].status == "definite"
+    timing = response.diagnostics.timing_ms
+    assert timing is not None and timing.by_step is not None
+    assert {"extract", "fallback_read"} <= set(timing.by_step)
+    assert "parser_read" not in timing.by_step
+    assert (response.diagnostics.llm_usage or {}).get("input_tokens", 0) >= 7
+    assert record.reader is not None
+    assert (record.reader.reader, record.reader.fallback_reason) == (_FALLBACK_READER, reason)
     logged = [r.getMessage() for r in caplog.records]
-    gemini = [m for m in logged if "read by gemini" in m]
-    assert len(gemini) == (1 if reason else 0)
-    assert all(reason in m for m in gemini)
-    assert not any("read by parser" in m for m in logged)
+    assert any(f"read by {_FALLBACK_READER} (parser {reason})" in m for m in logged)
+    assert not any(f"read by {_PARSER_READER}" in m for m in logged)
+
+
+def test_a_fallback_reading_the_door_refuses_answers_as_naming_no_measure(monkeypatch) -> None:
+    sent = _serve(monkeypatch, url="")
+    llm = _ReadingLLM(
+        {
+            "kind": "resolution",
+            "parts": [{"measure": "ODA"}],
+            "entities": [
+                # Past the door's 128-character cap on an entity's text.
+                {"text": "European Union " * 10, "role": "origin"},
+            ],
+        }
+    )
+    response = _resolve(llm=llm)
+    assert sent == []
+    (part,) = response.parts
+    assert part.status == "no_data"
+    assert part.no_data.reason == "variable_not_resolved"
+    timing = response.diagnostics.timing_ms
+    assert timing is not None and timing.by_step is not None
+    assert "fallback_read" in timing.by_step
+
+
+def test_each_reader_keeps_its_own_cache_entries(monkeypatch) -> None:
+    """A fallback reading made while the parser failed is stored under no parser key: the
+    next request, which the parser reads, misses both layers, and its repeat hits layer 1.
+    With no service configured, the fallback misses the parser's layer-1 entry and is served
+    its own reading's layer-2 entry, then its own layer-1 entry."""
+    sent = _serve(monkeypatch, httpx.Response(503), _ok(_target()))
+    cache = ResponseCache()
+    outcomes = []
+    for _ in range(3):
+        record = ResolveRecord()
+        _resolve(cache=cache, record=record)
+        assert record.reader is not None
+        outcomes.append((record.cache, record.reader.reader))
+    _serve(monkeypatch, url="")
+    for _ in range(2):
+        record = ResolveRecord()
+        _resolve(cache=cache, record=record)
+        assert record.reader is not None
+        outcomes.append((record.cache, record.reader.reader))
+    assert len(sent) == 2
+    assert outcomes == [
+        ("miss", _FALLBACK_READER),
+        ("miss", _PARSER_READER),
+        ("hit layer1", _PARSER_READER),
+        ("hit layer2", _FALLBACK_READER),
+        ("hit layer1", _FALLBACK_READER),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -177,7 +337,7 @@ def test_a_reading_needing_analysis_still_answers_its_data(
 ) -> None:
     """A resolution the parser reads as needing analysis resolves its parts, and offers
     Studio only on a request that asks for routing."""
-    _serve(monkeypatch, _ok(_parsed(analysis="auto")))
+    _serve(monkeypatch, _ok(_target(analysis="needed")))
     response = _resolve(studio_routing=studio_routing)
     assert response.parts[0].status == "definite"
     assert (response.route.mode if response.route is not None else None) == route
@@ -194,9 +354,9 @@ def test_only_the_parser_path_reads_a_missing_quantity_as_plain(monkeypatch) -> 
         return original(binder, quantities, aliases=aliases, plain_when_none=plain_when_none)
 
     monkeypatch.setattr(parsed_entry, "with_posted_quantities", spy)
-    _serve(monkeypatch, _ok(_parsed()))
+    _serve(monkeypatch, _ok(_target()))
     _resolve()
-    request = ResolveRequest(input=ParsedInput.model_validate(_parsed()))
+    request = ResolveRequest(input=_parsed_post())
     asyncio.run(resolve_async(request, graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient()))
     assert seen == [True, False]
 
@@ -213,25 +373,18 @@ def test_the_parser_path_runs_the_fan_out_as_raw_text(monkeypatch) -> None:
         return original(*args, **kwargs)
 
     monkeypatch.setattr(parsed_entry, "_run_variables_streaming", spy)
-    _serve(monkeypatch, _ok(_parsed()))
+    _serve(monkeypatch, _ok(_target()))
     _resolve()
     assert [(k["door"], k["query"], k.get("query_text")) for k in seen] == [
         ("raw_text", _QUERY, _QUERY)
     ]
 
 
-def _reply(query: str, variable: str, entity: dict, qualifier: str) -> dict:
+def _reply(variable: str, entity: dict, qualifier: str) -> dict:
     return {
-        "kind": "parsed",
-        "raw_query": query,
-        "user_message": query,
-        "parts": [
-            {
-                "variable_text": variable,
-                "entities": [entity],
-                "qualifiers": [qualifier],
-            }
-        ],
+        "kind": "resolution",
+        "parts": [{"measure": variable, "qualifiers": [qualifier]}],
+        "entities": [entity],
     }
 
 
@@ -248,7 +401,7 @@ def _resolve_query(monkeypatch, query: str, reply: dict) -> tuple[ResolveRespons
     _serve(monkeypatch, _ok(reply))
     request = ResolveRequest(input=RawTextInput(query=query))
     response = asyncio.run(
-        resolve_async(request, graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient())
+        resolve_async(request, graph=FakeGraph(), llm=_ReadingLLM(), sdmx=FakeSdmxClient())
     )
     return response, seen
 
@@ -263,9 +416,8 @@ def test_the_parser_path_blanks_what_the_query_leaves_out(monkeypatch) -> None:
         monkeypatch,
         query,
         _reply(
-            query,
             "education aid",
-            {"text": "Kenya", "role_text": "destination"},
+            {"text": "Kenya", "role": "destination"},
             "excluding multilateral donors",
         ),
     )
@@ -285,7 +437,7 @@ def test_an_answer_that_keeps_what_the_query_leaves_out_discloses_it(monkeypatch
     response, _ = _resolve_query(
         monkeypatch,
         query,
-        _reply(query, "fertility rate", {"text": "Kenya"}, "excluding urban areas"),
+        _reply("fertility rate", {"text": "Kenya"}, "excluding urban areas"),
     )
     (part,) = response.parts
     assert part.status == "definite"
@@ -307,13 +459,9 @@ def test_the_parser_path_keeps_compared_measures_apart(monkeypatch, query, separ
     """Measures the query compares reach the fan-out as separate parts, as the raw-text
     door reads them (`source_spans.read_sources`); joined ones may fold into one answer."""
     reply = {
-        "kind": "parsed",
-        "raw_query": query,
-        "user_message": query,
-        "parts": [
-            {"variable_text": text, "entities": [{"text": "Kenya", "role_text": "destination"}]}
-            for text in ("health ODA", "education ODA")
-        ],
+        "kind": "resolution",
+        "parts": [{"measure": "health ODA"}, {"measure": "education ODA"}],
+        "entities": [{"text": "Kenya", "role": "destination"}],
     }
     _, seen = _resolve_query(monkeypatch, query, reply)
     assert [kwargs["per_variable_separate"] for kwargs in seen] == [separate]
@@ -325,16 +473,9 @@ def test_a_code_pinned_parser_part_hands_the_bind_its_unclaimed_words(monkeypatc
     (`phase_rank_bind._pins_on_code`)."""
     query = "DT.TDS.DEGG.CD for Kenya excluding arrears"
     reply = {
-        "kind": "parsed",
-        "raw_query": query,
-        "user_message": query,
-        "parts": [
-            {
-                "variable_text": "DT.TDS.DEGG.CD",
-                "source_code": "DT.TDS.DEGG.CD",
-                "entities": [{"text": "Kenya"}],
-            }
-        ],
+        "kind": "resolution",
+        "parts": [{"code": "DT.TDS.DEGG.CD"}],
+        "entities": [{"text": "Kenya"}],
     }
     _, seen = _resolve_query(monkeypatch, query, reply)
     assert [kwargs.get("unclaimed") for kwargs in seen] == [("excluding arrears",)]
@@ -358,9 +499,9 @@ def test_only_the_parser_path_reads_its_parts_against_the_query(monkeypatch) -> 
 
     monkeypatch.setattr(parsed_entry, "read_parser_parts", read_spy)
     monkeypatch.setattr(parsed_entry, "interpret_parts", interpret_spy)
-    _serve(monkeypatch, _ok(_parsed()))
+    _serve(monkeypatch, _ok(_target()))
     _resolve()
-    request = ResolveRequest(input=ParsedInput.model_validate(_parsed()))
+    request = ResolveRequest(input=_parsed_post())
     asyncio.run(resolve_async(request, graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient()))
     assert read == [_QUERY]
     assert interpreted == [_QUERY, None]
@@ -369,54 +510,62 @@ def test_only_the_parser_path_reads_its_parts_against_the_query(monkeypatch) -> 
 @pytest.mark.parametrize(
     ("parts", "code"),
     [
+        ([{"measure": f"measure {i}"} for i in range(7)], "variables_clamped"),
         (
-            [{"variable_text": f"measure {i}", "entities": [{"text": "Kenya"}]} for i in range(7)],
-            "variables_clamped",
-        ),
-        (
-            [
-                {
-                    "variable_text": "measure 0",
-                    "entities": [{"text": "Kenya"}],
-                    "qualifiers": [f"qualifier {i}" for i in range(9)],
-                }
-            ],
+            [{"measure": "measure 0", "qualifiers": [f"qualifier {i}" for i in range(9)]}],
             "query_qualifier_dropped",
         ),
         *(
-            (
-                [
-                    {
-                        "variable_text": "measure 0",
-                        "entities": [{"text": "Kenya"}],
-                        field: entries,
-                    }
-                ],
-                "query_qualifier_dropped",
-            )
+            ([{"measure": "measure 0", field: entries}], "query_qualifier_dropped")
             for field, entries in (
                 ("breakdowns", [f"by axis {i}" for i in range(9)]),
-                ("sources", [{"text": f"source {i}", "polarity": "include"} for i in range(9)]),
-                ("operations", [{"verb": "report", "phrase": f"report {i}"} for i in range(9)]),
+                ("sources", [{"name": f"source {i}"} for i in range(9)]),
             )
         ),
         (
-            [
-                {
-                    "variable_text": "measure 0",
-                    "entities": [{"text": f"place {i}"} for i in range(17)],
-                }
-            ],
+            [{"measure": "measure 0", "entities": [{"text": f"place {i}"} for i in range(17)]}],
             "query_qualifier_dropped",
         ),
     ],
-    ids=["parts", "qualifiers", "breakdowns", "sources", "operations", "entities"],
+    ids=["parts", "qualifiers", "breakdowns", "sources", "entities"],
 )
 def test_a_reading_past_the_caps_degrades_with_a_warning(monkeypatch, caplog, parts, code) -> None:
     """The parsed door answers the first parts and qualifiers a request admits and warns
     for the rest; the reading does not fall back as refused."""
-    _serve(monkeypatch, _ok(_parsed(parts=parts)))
-    with caplog.at_level(logging.INFO, logger="search.engine.entry.parser_read"):
+    # A part posting its own places leaves none at the top, which would apply to no part.
+    entities = [] if any("entities" in part for part in parts) else [{"text": "Kenya"}]
+    _serve(monkeypatch, _ok(_target(parts=parts, entities=entities)))
+    with caplog.at_level(logging.INFO, logger=_LOGGER):
         response = _resolve()
-    assert any("read by parser" in r.getMessage() for r in caplog.records)
+    assert any(f"read by {_PARSER_READER}" in r.getMessage() for r in caplog.records)
     assert code in {warning.code for warning in response.diagnostics.warnings}
+
+
+def test_a_layer1_hit_on_a_reader_route_streams_as_the_fresh_answer(monkeypatch) -> None:
+    """A reader's Studio offer states no probability, so neither a fresh answer nor a
+    layer-1 hit on it sends a `route` frame; both responses carry the offer."""
+    _serve(monkeypatch, _ok(_target(analysis="needed")), _ok(_target(analysis="needed")))
+    cache = ResponseCache()
+
+    async def run(record: ResolveRecord) -> list:
+        request = ResolveRequest(input=RawTextInput(query=_QUERY, studio_routing=True))
+        graph = FakeGraph()
+        events = resolve_events(
+            request,
+            graph=graph,
+            llm=_ReadingLLM(),
+            sdmx=FakeSdmxClient(),
+            response_cache=cache,
+            materialise_graph=member_walk_reader(graph),
+            record=record,
+        )
+        return [event async for event in events]
+
+    records = [ResolveRecord(), ResolveRecord()]
+    runs = [asyncio.run(run(record)) for record in records]
+    assert [record.cache for record in records] == ["miss", "hit layer1"]
+    for events in runs:
+        assert "route" not in [event.kind for event in events]
+        (response,) = [event.response for event in events if event.kind == "response"]
+        assert response.route is not None
+        assert (response.route.mode, response.route.probability) == ("offer", None)

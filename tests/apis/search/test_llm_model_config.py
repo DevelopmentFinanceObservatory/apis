@@ -229,7 +229,7 @@ class TestForStageClone:
 
 
 class TestForStageWiring:
-    """Extraction and bind calls receive the thinking levels configured for their stages."""
+    """The fallback reading and bind calls receive the thinking levels configured for them."""
 
     def test_extract_and_bind_calls_see_configured_thinking_levels(self, search_settings):
         # Force the instance's own thinking_level to None regardless of ambient
@@ -252,13 +252,8 @@ class TestForStageWiring:
 
         recorder = _RecordingLLM()
         offline_resolve(make_request("total population India"), llm=recorder)
-        # Both extraction samples, the reseeded one too, keep extract's own level.
-        assert recorder.calls == [
-            ("Extraction", None),
-            ("Extraction", None),
-            ("QuantityOutput", "minimal"),
-            ("_UniversalBindOutput", "minimal"),
-        ]
+        # The fallback reading keeps the client's own level, as `read_with_gemini` sets none.
+        assert recorder.calls == [("Target", None), ("_UniversalBindOutput", "minimal")]
 
 
 class TestConfigSeedAndThinkingLevelEnvBinding:

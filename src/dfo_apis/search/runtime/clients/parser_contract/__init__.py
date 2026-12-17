@@ -26,7 +26,7 @@ SCHEMA_FILE = "schema.json"
 PROMPT_FILE = "prompt.md"
 
 TargetKind = Literal["resolution", "catalogue", "out_of_scope", "requires_analysis"]
-# The kinds whose answers carry parts: measures, or a catalogue's topics.
+# The kinds whose answers have parts: measures, or a catalogue's topics.
 PART_KINDS: tuple[TargetKind, ...] = ("resolution", "catalogue")
 Analysis = Literal["none", "helpful", "needed"]
 # The Studio routing value apis takes for each analysis value.
@@ -433,8 +433,8 @@ class Target(BaseModel):
     def _scopes_are_unambiguous(self) -> Self:
         """Refuse a part entry that repeats a top-level one, and unused top entries.
 
-        A part's own entities or dates replace the top-level ones for that part,
-        so a top-level list that every part replaces applies to nothing.
+        A part's entities or dates replace the top-level ones for that part, so a
+        top-level list that every part replaces applies to nothing.
         """
         places = {entity.text for entity in self.entities}
         for part in self.parts:
@@ -456,7 +456,7 @@ class Target(BaseModel):
 def part_scopes(target: Target) -> list[tuple[list[TargetEntity], list[TargetDate]]]:
     """Return the entities and dates that apply to each part, in part order.
 
-    A part's own list replaces the top-level one. An empty own list takes it.
+    A part's non-empty list replaces the top-level one, and an empty one takes it.
     """
     return [(part.entities or target.entities, part.dates or target.dates) for part in target.parts]
 
@@ -498,7 +498,7 @@ def door_dates(dates: list[TargetDate]) -> list[dict[str, Any]]:
     Past `PARSED_MAX_PART_DATES` entries, the earliest points and ranges fold into one
     range from their earliest start to their latest end, and the latest ones stay as posted,
     as many as the cap leaves room for: the window the door reads from them
-    (`dates.dates_to_request`) is the same, and a wholly future year stays its own entry, so
+    (`dates.dates_to_request`) is the same, and a wholly future year stays a separate entry, so
     the forecast it asks for (`parsed_fields.forecast_reading`) survives the fold. A latest
     entry leaves, since the door reads latest only when no date has a year. Recent spans
     stay. With no point or range, repeated entries leave.
@@ -526,7 +526,7 @@ def _last_year(entry: dict[str, Any]) -> float:
 
 def _folded(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """`entries`, points and ranges, as the one range from their earliest start to their
-    latest end; a single entry stays as posted."""
+    latest end. A single entry stays as posted."""
     if len(entries) <= 1:
         return entries
     # A point posts its year as `start` alone, and it bounds the window at both ends.
@@ -577,22 +577,29 @@ def _folded_entities(posted: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def to_parsed(target: Target, *, query: str) -> ParsedInput:
-    """Return `target` as a parsed-door request.
+    """Return `target` as a parsed-door request (`door_request`).
+
+    Raises:
+        pydantic.ValidationError: The door refuses the request, as for more parts or longer
+            texts than its caps admit.
+    """
+    return ParsedInput.model_validate(door_request(target, query=query))
+
+
+def door_request(target: Target, *, query: str) -> dict[str, Any]:
+    """Return `target` as a parsed-door request body, unvalidated, so a caller can clamp it
+    to the door's caps first (`parser_read.clamped`).
 
     A resolution posts one part per part of the target, each with the entities and dates that
     apply to it (`part_scopes`, dates through `door_date`). Any other kind posts its
     `target_kind` and its entities at the top, for the answer's place, and a catalogue its
     topics as parts as well. `query` goes to `raw_query` and to `user_message`, which supplies
     scope words such as net and bilateral. Fields at their defaults are left out, so the
-    request carries only what the target states. `analysis` goes at the top as its Studio
+    request has only what the target states. `analysis` goes at the top as its Studio
     routing value (`STUDIO_ROUTES`), left out at none. A part's code goes to `source_code`,
     and to `variable_text` as well when the part has no measure. A part's mentions of one
     place on one side post as one entity (`_folded_entities`), each side as the role
     word the door reads back to it, "from" or "to" (`SIDE_ROLE_TEXT`).
-
-    Raises:
-        pydantic.ValidationError: The door refuses the request, as for more parts or longer
-            texts than its caps admit.
     """
     body: dict[str, Any] = {"kind": "parsed", "raw_query": query, "user_message": query}
     if target.analysis != "none":
@@ -606,7 +613,7 @@ def to_parsed(target: Target, *, query: str) -> ParsedInput:
             _door_part(part, entities=entities, dates=dates)
             for part, (entities, dates) in zip(target.parts, part_scopes(target), strict=True)
         ]
-    return ParsedInput.model_validate(body)
+    return body
 
 
 def _door_part(

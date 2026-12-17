@@ -144,6 +144,7 @@ from search.engine.entry.parsed_fields import (
     with_currency_qualifier,
     with_excluded_sources,
     with_posted_quantities,
+    with_price_basis,
     without_excluded,
     without_unmatched_sources,
 )
@@ -190,15 +191,16 @@ logger = logging.getLogger(__name__)
 
 
 def _time_for_part(
-    part: ParsedPart, *, forecasts: bool
+    part: ParsedPart, *, read: bool
 ) -> tuple[list[ExtractedDate], tuple[Operation, ...], Warning | None]:
     """Read one part's posted dates (`parsed_fields.extracted_dates`), else parse its time
-    text, warning when both are absent. Under `forecasts`, a part the parser service read,
-    also the forecast a future year among them asks for (`parsed_fields.forecast_reading`),
-    whose target years leave the dates; a client's posted time is the window it fetches.
+    text. Under `read`, a part a reader read on the parser contract, also the forecast a
+    future year among them asks for (`parsed_fields.forecast_reading`), whose target years
+    leave the dates; a client's posted time is the window it fetches.
 
-    Unparsed text gets its parser warning. `current_year()` keeps date parsing
-    pure and testable.
+    A client's part with neither warns `time_window_defaulted`. A reader's does not, as the
+    raw-text door does not for a query that asks for no years. Unparsed text gets its
+    parser warning. `current_year()` keeps date parsing pure and testable.
     """
     year = current_year()
     if part.dates:
@@ -206,8 +208,8 @@ def _time_for_part(
     elif part.time_text:
         dates, warning = parse_time_text(part.time_text, current_year=year)
     else:
-        return [], (), time_window_defaulted_warning()
-    if not forecasts:
+        return [], (), None if read else time_window_defaulted_warning()
+    if not read:
         return dates, (), warning
     dates, forecast = forecast_reading(dates, part.operations, today_year=year)
     return dates, forecast, warning
@@ -246,8 +248,8 @@ def _entity_roles_for_part(
     the entity's text as its verbatim span and whether the row requests its members
     (`DoorRole.members`), for one part.
 
-    A client's role text states its direction. A part the parser service read from
-    `parser_query` states it only where the query has a direction word beside the entity's
+    A client's role text states its direction. A part a reader read from `parser_query`
+    states it only where the query has a direction word beside the entity's
     words (`role_text.states_direction`); otherwise the direction is inferred, as the
     raw-text door reads a role whose cue states none (`DoorRole.stated`). Its roles carry
     the word before each occurrence of the entity's words in `parser_query`
@@ -378,8 +380,8 @@ class PartsInterpretation:
     unit member the grammar cannot state ("PPP") joins its `variable_texts`. Its
     `qualifiers` and `dropped_phrases` are its posted qualifiers as coded qualifiers and
     dropped phrases (`parsed_fields.read_qualifiers`), and its `quantities` its posted
-    quantity. Its `operations` are its posted ones, then on a parser-read part the forecast
-    a future year asks for (`parsed_fields.forecast_reading`), whose years leave its
+    quantity. Its `operations` are its posted ones, then on a part read on the parser
+    contract the forecast a future year asks for (`parsed_fields.forecast_reading`), whose years leave its
     `dates`, then those its qualifiers read as, then the share of another part its quantity
     asks for (`parsed_fields.sibling_share_operations`). Its `exclusions` are the stretches
     of the query it discloses with the requirements judging its answers on them, and its
@@ -523,7 +525,6 @@ def interpret_parts(
     exclusions: ParsedExclusions | None = None,
     parser_query: str | None = None,
     unclaimed: Sequence[str] = (),
-    forecasts: bool = False,
     scope_intakes: Sequence[ScopeIntake] | None = None,
 ) -> PartsInterpretation:
     """Interpret posted parts for the parsed door and for `dataset_resubmit`'s parsed
@@ -551,23 +552,26 @@ def interpret_parts(
     names, and a negated qualifier a label of the query holds with the measure joins the
     measure's words. A request with no query reads none of them: a negated qualifier and an
     excluded entity each warn `query_qualifier_dropped`, and neither reaches the bind.
-    `parser_query` is the query the parser service read the parts from, `None` for a
-    client's post: its parts state a role only where the query words one
+    `parser_query` is the query a reader on the parser contract read the parts from, the
+    parser service or its Gemini fallback (`EntryParams.read_by`), `None` for a client's
+    post, a dataset resubmit or a replay: its parts state a role only where the query words one
     (`_entity_roles_for_part`), and each part takes, among its dropped phrases, the words
     of each source the query, with each admitted stretch blanked, writes that no part reads
     (`_unread_sources`), which its answer warns for as not applied. `unclaimed` are the
     stretches of `parser_query` no field claims, from which a posted currency the query
     writes as the measure's qualifier joins its part's qualifiers
-    (`parsed_fields.with_currency_qualifier`).
-    `forecasts` reads a wholly future year as a forecast, as the raw-text door does
-    (`_time_for_part`); only parts the parser service read set it. `scope_intakes`, each
+    (`parsed_fields.with_currency_qualifier`). A reader's wholly future year reads as a
+    forecast, as the raw-text door reads it (`_time_for_part`). `scope_intakes`, each
     part's stated scope, takes the phrases stating a provider scope out of the words judged
     as narrowing its measure (`PartsInterpretation.measure_qualifiers`).
     """
     if parser_query is not None:
         # A reader's currency the query writes as a measure's qualifier is that qualifier,
-        # in the answer and in its restatement.
-        posted = [with_currency_qualifier(part, unclaimed=unclaimed) for part in posted]
+        # and its constant prices alone the price basis "real" names, in the answer and in
+        # its restatement.
+        posted = [
+            with_price_basis(with_currency_qualifier(part, unclaimed=unclaimed)) for part in posted
+        ]
     if exclusions is None:
         exclusions = parsed_exclusions(posted, query=query)
     parts: list[ParsedPart] = []
@@ -649,7 +653,7 @@ def interpret_parts(
         if parser_query is not None
         else ()
     )
-    times = [_time_for_part(p, forecasts=forecasts) for p in parts]
+    times = [_time_for_part(p, read=parser_query is not None) for p in parts]
     role_queries_and_warnings = [_role_query_for_part(p) for p in parts]
     warnings = _per_part_warnings(parts, times, role_queries_and_warnings)
     for i, part_warnings in enumerate(exclusion_warnings):
@@ -971,15 +975,13 @@ async def confirm_and_interpret(
     exclusions: ParsedExclusions | None = None,
     parser_query: str | None = None,
     unclaimed: Sequence[str] = (),
-    forecasts: bool = False,
     scope_intakes: Sequence[ScopeIntake] | None = None,
 ) -> ConfirmedParts:
     """`parts` with their pins confirmed and their inputs interpreted, each step timed, a
     refusal pointing into its part's entry of `pointer_prefixes`. `query` is the request's
     text, `exclusions` what it leaves out, read from `parts` when None, `parser_query`
-    the query the parser service read, `unclaimed` the stretches of it no field claims,
-    `forecasts` whether a future year reads as a forecast, and `scope_intakes` each part's
-    stated scope (`interpret_parts`)."""
+    the query a reader read, `unclaimed` the stretches of it no field claims, and
+    `scope_intakes` each part's stated scope (`interpret_parts`)."""
     pins_t0 = now_ms()
     pins = await confirm_part_pins(
         parts, graph=graph, resolver=resolver, pointer_prefixes=pointer_prefixes
@@ -992,7 +994,6 @@ async def confirm_and_interpret(
         exclusions=exclusions,
         parser_query=parser_query,
         unclaimed=unclaimed,
-        forecasts=forecasts,
         scope_intakes=scope_intakes,
     )
     timing = {"confirm_pins": interpret_t0 - pins_t0, "interpret_parts": now_ms() - interpret_t0}
@@ -1082,22 +1083,34 @@ async def per_part_pre_resolved(
 
 
 def _echo(inp: ParsedInput, *, params: EntryParams) -> QueryEcho:
-    """The answer's echo: the parsed door's, or for a raw_text query the parser service read
-    (`EntryParams.parser_read_ms`) the raw_text door's, its extraction run."""
-    if params.parser_read_ms is not None:
+    """The answer's echo: the parsed door's, or for a raw_text query a reader read
+    (`EntryParams.read_by`) the raw_text door's, its extraction run."""
+    if params.read_by is not None:
         return make_query_echo(inp.raw_query or "", extract_skipped=False)
     return QueryEcho(
         entry_path="parsed", raw_query=inp.raw_query, normalized_query=None, extract_skipped=True
     )
 
 
-def _parser_timing(params: EntryParams) -> dict[str, int]:
-    """The steps a parser-read request books before the door's own: the read as
-    `extract`, as the raw_text door books its extraction, and as `parser_read`, which names
-    the parser service as its reader. Empty for every other request."""
-    if params.parser_read_ms is None:
+def _read_timing(params: EntryParams) -> dict[str, int]:
+    """The steps a raw_text request read by a reader books before the door's own: the read
+    as `extract`, as the raw_text door books its extraction, and under the reader's step,
+    `parser_read` or `fallback_read`. Empty for every other request."""
+    read_by = params.read_by
+    if read_by is None:
         return {}
-    return {"extract": params.parser_read_ms, "parser_read": params.parser_read_ms}
+    return {"extract": read_by.ms, read_by.step: read_by.ms}
+
+
+def _read_warnings(params: EntryParams) -> list[Warning]:
+    """The warnings of what a raw_text request's reading left out, empty for any other."""
+    return list(params.read_by.warnings) if params.read_by is not None else []
+
+
+def _read_usage(params: EntryParams) -> dict | None:
+    """The tokens a raw_text request's read spent, None for any other request and for a
+    read that spent none."""
+    return params.read_by.usage if params.read_by is not None else None
 
 
 def refuse_unanswerable(inp: ParsedInput) -> None:
@@ -1162,9 +1175,10 @@ async def handle(
     """Answer a parsed request (`_answer`), its response carrying the Studio route its
     `analysis` reads as (`studio_route`), whatever a layer-2 entry stored.
 
-    A raw_text query the parser service read passes its text as `read_query` and
-    `door="raw_text"`, so the fan-out reads the query and labels the fields as the raw_text
-    door does. A request a client posts to the parsed door leaves both at their defaults."""
+    A raw_text query a reader read on the parser contract passes its text as `read_query`
+    with `door="raw_text"`, so the fan-out reads the query and labels the fields as the
+    raw_text door does. A request a client posts to the parsed door leaves both at their
+    defaults."""
     route = studio_route(inp)
     async with aclosing(
         _answer(
@@ -1256,7 +1270,8 @@ async def _answer(
         cached = await scope.lookup_parsed_input(
             inp,
             stated_scopes=scope_intakes,
-            read_by_parser=params.parser_read_ms is not None,
+            reader=params.read_by.reader if params.read_by is not None else None,
+            llm_usage=_read_usage(params),
         )
         if cached is not None:
             async with aclosing(
@@ -1279,9 +1294,9 @@ async def _answer(
                     yield ev
             return
 
-    # A request the parser service read reads its parts as the raw-text door's extraction
-    # reads the query (`parser_parts.read_parser_parts`), and its stated scope from them.
-    parser_query = (read_query or None) if params.parser_read_ms is not None else None
+    # A raw_text request a reader read reads its parts as the raw-text door's extraction
+    # read the query (`parser_parts.read_parser_parts`), and its stated scope from them.
+    parser_query = (read_query or None) if params.read_by is not None else None
     name_corrections: tuple[NameCorrection, ...] = ()
     unclaimed: tuple[str, ...] = ()
     if parser_query is not None:
@@ -1326,18 +1341,17 @@ async def _answer(
         exclusions=exclusions,
         parser_query=parser_query,
         unclaimed=unclaimed,
-        forecasts=params.parser_read_ms is not None,
         scope_intakes=scope_intakes,
     )
     pins, interpretation = confirmed.pins, confirmed.interpretation
     alone = parsed_sources_alone(parts, query=parser_query) if parser_query is not None else None
     table_words = alone.table_words if alone is not None else None
-    confirmed.timing.update(_parser_timing(params))
+    confirmed.timing.update(_read_timing(params))
     binder = with_posted_quantities(
         params.binder,
         interpretation.quantities,
         aliases=get_index().variable_aliases,
-        plain_when_none=params.parser_read_ms is not None,
+        plain_when_none=params.read_by is not None,
     )
     unit_best_effort = any(part.unit is not None for part in parts)
     variable_texts = interpretation.variable_texts
@@ -1441,11 +1455,11 @@ async def _answer(
             region = dataclasses.replace(region, name_corrections=name_corrections)
         if scope is not None:
             scope.note_health(timed_out=out.timed_out, degraded_leg=any_degraded(out.regions))
-        total_usage = region.llm_usage
+        total_usage = sum_usage(_read_usage(params), region.llm_usage)
         response = assemble_region(
             region,
             query="",
-            extra_warnings=list(params.parser_warnings),
+            extra_warnings=_read_warnings(params),
             start_ms=start_ms,
             engine_build=build_commit(),
             max_candidates=params.max_candidates,
@@ -1589,9 +1603,9 @@ async def _answer(
     async with aclosing(
         _stream_combined_regions(
             regions,
-            initial_llm_usage=None,
+            initial_llm_usage=_read_usage(params),
             query="",
-            extra_warnings=list(params.parser_warnings),
+            extra_warnings=_read_warnings(params),
             echo=echo,
             timed_out=out.timed_out,
             graph=graph,
@@ -1741,7 +1755,7 @@ async def _disposition_events(
     posted = [*(inp.entities or ()), *(e for part in inp.parts for e in part.entities or ())]
     places = list(dict.fromkeys(e.text for e in posted if not e.excluded))
     measures = [part.variable_text for part in inp.parts]
-    timing: dict[str, int] = _parser_timing(params)
+    timing: dict[str, int] = _read_timing(params)
     named: tuple[SourceReference, ...] = tuple(sources or ())
     if sources is None and inp.raw_query:
         scan_t0 = now_ms()
@@ -1780,10 +1794,10 @@ async def _disposition_events(
     echo = _echo(inp, params=params)
     diag = make_diagnostics(
         build_commit(),
-        list(params.parser_warnings),
+        _read_warnings(params),
         timing,
         now_ms() - start_ms,
-        llm_usage=llm_usage,
+        llm_usage=sum_usage(_read_usage(params), llm_usage),
     )
     answer_scope = Scope(
         place=place,

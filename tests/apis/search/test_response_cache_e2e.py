@@ -27,11 +27,9 @@ from dfo_apis.search.reading.matches.exclusion_admission import (
 )
 from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.model_reads.extract import Extraction
-from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
-from dfo_apis.search.reading.words.extracted_date import ExtractedDate
-from dfo_apis.search.reading.words.time_bind import TIME_TEXT_NOT_PARSED
 from dfo_apis.search.runtime.clients import jev_client
 from dfo_apis.search.runtime.clients.llm import LLM
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_degraded_read
 from dfo_apis.search.runtime.errors import GraphInfraError, LLMInfraError
 from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
@@ -49,7 +47,7 @@ from dfo_data_tools.platform.generation.provider import (
 from search.engine import response_cache_flow
 from search.engine.core import ResolveRecord, resolve_async, resolve_events
 from search.engine.events import DoneEvent, ResponseEvent
-from search.engine.response_cache_keys import layer2_key
+from search.engine.response_cache_keys import parsed_key
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.search.support._binders import FakeAsk, elected_reply
 from tests.apis.search.support._fake_coverage import patch_coverage
@@ -148,7 +146,7 @@ def test_identical_requests_share_one_warm_cache():
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache)
-    assert llm.calls == ["Extraction", "Extraction", "QuantityOutput", "_UniversalBindOutput"]
+    assert llm.calls == ["Target", "_UniversalBindOutput"]
     assert r1.status == "definite"
     assert r2.status == "definite"
     assert r2.parts == r1.parts
@@ -160,7 +158,7 @@ def test_differently_worded_single_variable_queries_keep_separate_results():
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)
     r2 = _run(make_request(QUERY_B), llm=llm, cache=cache)
-    assert llm.calls == ["Extraction", "Extraction", "QuantityOutput", "_UniversalBindOutput"] * 2
+    assert llm.calls == ["Target", "_UniversalBindOutput"] * 2
 
     # Each response retains its request's wording.
     assert r2.query_echo.raw_query == QUERY_B
@@ -224,11 +222,20 @@ class _SeededLLM(LLM):
         return answer, usage
 
 
+# The raw_text door reads a query once, with the parser or its fallback, so the two-sample
+# extraction and exclusion reads these pin are no longer reached; they go with them.
+_TWO_SAMPLE_READS_UNREACHED = pytest.mark.skip(
+    reason="the raw_text door no longer reads two extraction samples; the test goes with "
+    "the extraction read"
+)
+
+
 def _served_from(response) -> str | None:
     steps = set(response.diagnostics.timing_ms.by_step or {})
     return next((step for step in steps if step.startswith("response_cache_layer")), None)
 
 
+@_TWO_SAMPLE_READS_UNREACHED
 def test_samples_that_disagree_publish_no_layer1_entry_and_store_no_reading():
     """Two samples that read the query apart serve the first. Layer 1 and the extraction
     store keep nothing under the wording, so the repeat extracts again, and layer 2, keyed on
@@ -251,6 +258,7 @@ def test_samples_that_disagree_publish_no_layer1_entry_and_store_no_reading():
     assert second.parts == first.parts
 
 
+@_TWO_SAMPLE_READS_UNREACHED
 def test_samples_that_agree_publish_both_layers_and_a_stored_reading_publishes_layer1():
     """Agreeing samples store the reading and both layers. A later request whose cache lost
     the answer reads the stored reading with no model call, which counts as agreed, so its
@@ -275,6 +283,7 @@ def test_samples_that_agree_publish_both_layers_and_a_stored_reading_publishes_l
     assert from_layer1.parts == from_store.parts
 
 
+@_TWO_SAMPLE_READS_UNREACHED
 @pytest.mark.reads_exclusions
 @pytest.mark.parametrize("read_disagreeing", [True, False], ids=["read-disagrees", "both-agree"])
 def test_an_exclusion_read_whose_samples_disagree_publishes_no_layer1_entry(read_disagreeing):
@@ -314,7 +323,7 @@ def test_buffered_include_observations_is_cached():
     )
     r1 = _run(request, llm=llm, cache=cache)
     r2 = _run(request, llm=llm, cache=cache)
-    assert llm.calls == ["Extraction", "Extraction", "QuantityOutput", "_UniversalBindOutput"]
+    assert llm.calls == ["Target", "_UniversalBindOutput"]
     assert r1.status == "definite"
     assert r2.parts == r1.parts
     assert set(r2.diagnostics.timing_ms.by_step or {}) == {"coverage", "response_cache_layer1"}
@@ -351,7 +360,7 @@ def test_a_transport_with_trailing_events_replays_its_bundle():
         first = asyncio.run(_drain())
         second = asyncio.run(_drain())
     assert "observations" in first
-    assert llm.calls == ["Extraction", "Extraction", "QuantityOutput", "_UniversalBindOutput"]
+    assert llm.calls == ["Target", "_UniversalBindOutput"]
     assert second == first[first.index("response") :]
     assert cache.stats().hits == 1
 
@@ -381,7 +390,18 @@ def _lose_quantity_read(monkeypatch) -> FakeLLM:
 
 
 @pytest.mark.parametrize(
-    "lose", [_lose_withheld_re_read, _lose_quantity_read], ids=["withheld-re-read", "quantity-read"]
+    "lose",
+    [
+        _lose_withheld_re_read,
+        pytest.param(
+            _lose_quantity_read,
+            marks=pytest.mark.skip(
+                reason="the parsed door reads no quantity for a reading that states none "
+                "(`plain_when_none`), so the raw_text door has no quantity read to lose"
+            ),
+        ),
+    ],
+    ids=["withheld-re-read", "quantity-read"],
 )
 def test_a_first_answer_that_swallowed_a_read_is_not_stored(monkeypatch, lose):
     """A read the pipeline swallows with no warning, the withheld-registry re-read or the
@@ -393,16 +413,7 @@ def test_a_first_answer_that_swallowed_a_read_is_not_stored(monkeypatch, lose):
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache)
     assert r1.status == r2.status == "definite"
     assert r1.diagnostics.warnings == r2.diagnostics.warnings == []
-    assert llm.calls == [
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-    ]
+    assert llm.calls == ["Target", "_UniversalBindOutput"] * 2
     assert cache.stats().entries == 0
 
 
@@ -510,16 +521,7 @@ def test_cache_disabled_by_config_behaves_as_uncached(search_settings):
     cache = ResponseCache()
     _run(make_request(QUERY_A), llm=llm, cache=cache)
     _run(make_request(QUERY_A), llm=llm, cache=cache)
-    assert llm.calls == [
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-    ]
+    assert llm.calls == ["Target", "_UniversalBindOutput"] * 2
     stats = cache.stats()
     assert stats.hits == 0
     assert stats.misses == 0
@@ -640,29 +642,27 @@ _ROLE_SV_DCID = "TESTFIXTURE/ResponseCacheE2E/Aid"
 _KEN = "country/KEN"
 
 
-class _FixedExtractionLLM:
-    """Ignores the prompt for both LLM stages: Extraction always names one
-    role-bearing entity (Kenya, the recipient, with the query's own "aid"
-    token as cue so extract()'s cue grounding keeps the role for every
-    wording this suite tries), and the bind stage always elects the sole
-    candidate shape with no constraint bindings. Extraction, and everything
-    derived from it, is byte-identical on every call. The only thing
-    that can differ between two calls is the door's own reading of the raw
-    query text (`extracted.veto_words`, `raw_text._states_direction`), which
-    this double never touches.
+class _FixedReadingLLM:
+    """Ignores the prompt for both LLM stages: the fallback's reading always names one
+    role-bearing entity (Kenya, the destination) on "aid", and the bind stage always elects
+    the sole candidate shape with no constraint bindings. The reading, and everything
+    derived from it, is byte-identical on every call. The only thing that can differ
+    between two calls is the door's own reading of the raw query text against it
+    (`parser_parts.read_parser_parts`), which this double never touches.
     """
 
+    reading: dict = {  # noqa: RUF012  # a class-level constant the subclasses replace
+        "kind": "resolution",
+        "parts": [{"measure": "aid"}],
+        "entities": [{"text": "Kenya", "role": "destination"}],
+    }
+
+    def target(self, prompt: str) -> Target:
+        return Target.model_validate(self.reading)
+
     async def generate_structured(self, *, prompt: str, system: str, schema):
-        if schema is Extraction:
-            entity = ExtractedEntity(text="Kenya", span="Kenya", role="recipient", cue="aid")
-            extraction = Extraction(
-                kind="resolution",
-                variables=["aid"],
-                entities=[entity],
-                dates=[],
-                dropped_qualifiers=[],
-            )
-            return extraction, None
+        if schema is Target:
+            return self.target(prompt), None
         if schema is QuantityOutput:
             return NO_QUANTITY
         assert issubclass(schema, _UniversalBindOutput)
@@ -711,89 +711,60 @@ _ROLE_NAMES = {_ROLE_SV_DCID: RoleNames(donor="creditor", recipient="debtor")}
 _ROLE_COVERAGE_ROWS = [(_ROLE_SV_DCID, "f1", "country/FRA", _KEN, [2020])]
 
 
-def test_role_direction_contradiction_is_not_masked_by_a_shared_extraction(monkeypatch):
-    """The same extraction with opposing role words must not share a layer-2 result."""
-    _auto_coverage_index_1 = patch_coverage(
-        monkeypatch, _ROLE_COVERAGE_ROWS, role_names=_ROLE_NAMES
-    )
-    llm = CountingLLM(_FixedExtractionLLM())
-    cache = ResponseCache()
-    r1 = _run(
-        make_request("aid to Kenya"),
+def _run_role_bearing(query: str, *, llm, cache: ResponseCache | None):
+    return _run(
+        make_request(query),
         llm=llm,
         cache=cache,
         graph=_role_bearing_graph(),
         sdmx=FakeSdmxClient(observations={}),
         materialise_graph=_role_bearing_member_graph(),
     )
-    assert r1.status == "definite", r1
 
-    r2 = _run(
-        make_request("aid from Kenya"),
-        llm=llm,
-        cache=cache,
-        graph=_role_bearing_graph(),
-        sdmx=FakeSdmxClient(observations={}),
-        materialise_graph=_role_bearing_member_graph(),
+
+def test_role_direction_contradiction_is_not_masked_by_a_shared_reading(monkeypatch):
+    """The same reading under opposing role words must not share a layer-2 result: each
+    wording runs its own bind, and answers as it does uncached. The door takes a reader's
+    stated role as read, so both wordings answer the reading's direction."""
+    patch_coverage(monkeypatch, _ROLE_COVERAGE_ROWS, role_names=_ROLE_NAMES)
+    queries = ("aid to Kenya", "aid from Kenya")
+    cold = {q: _run_role_bearing(q, llm=_FixedReadingLLM(), cache=None) for q in queries}
+    llm = CountingLLM(_FixedReadingLLM())
+    cache = ResponseCache()
+    r1, r2 = (_run_role_bearing(q, llm=llm, cache=cache) for q in queries)
+    assert r1.status == "definite", r1
+    assert llm.calls == ["Target", "_UniversalBindOutput"] * 2
+    assert (r2.status, r2.rendered_sentence) == (
+        cold["aid from Kenya"].status,
+        cold["aid from Kenya"].rendered_sentence,
     )
-    # The role contradiction changes the layer-2 key, so bind runs again.
-    assert llm.calls == [
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-    ]
-    assert r2.status == "no_data", r2
 
 
 def test_role_direction_agreement_keeps_distinct_query_sources_separate(monkeypatch):
     """A shared role verdict leaves each query's graph-value grounding independent."""
-    _auto_coverage_index_1 = patch_coverage(
-        monkeypatch, _ROLE_COVERAGE_ROWS, role_names=_ROLE_NAMES
-    )
-    llm = CountingLLM(_FixedExtractionLLM())
+    patch_coverage(monkeypatch, _ROLE_COVERAGE_ROWS, role_names=_ROLE_NAMES)
+    llm = CountingLLM(_FixedReadingLLM())
     cache = ResponseCache()
-    r1 = _run(
-        make_request("aid to Kenya"),
-        llm=llm,
-        cache=cache,
-        graph=_role_bearing_graph(),
-        sdmx=FakeSdmxClient(observations={}),
-        materialise_graph=_role_bearing_member_graph(),
-    )
-    r2 = _run(
-        make_request("please show the aid to Kenya"),
-        llm=llm,
-        cache=cache,
-        graph=_role_bearing_graph(),
-        sdmx=FakeSdmxClient(observations={}),
-        materialise_graph=_role_bearing_member_graph(),
-    )
-    assert llm.calls == ["Extraction", "Extraction", "QuantityOutput", "_UniversalBindOutput"] * 2
+    r1 = _run_role_bearing("aid to Kenya", llm=llm, cache=cache)
+    r2 = _run_role_bearing("please show the aid to Kenya", llm=llm, cache=cache)
+    assert llm.calls == ["Target", "_UniversalBindOutput"] * 2
     assert r1.status == "definite", r1
     assert r2.status == "definite", r2
     assert r1.rendered_sentence == r2.rendered_sentence
 
 
-class _CuedRecipientLLM(_FixedExtractionLLM):
-    """`_FixedExtractionLLM` reading two measures, aid with Kenya's cue "to" and GDP with
-    Uganda. "aid to Kenya" holds the cue and so states Kenya's direction; "aid for Kenya"
-    does not, so its role is read off the measure."""
+class _CuedRecipientLLM(_FixedReadingLLM):
+    """`_FixedReadingLLM` reading two measures, aid with Kenya as its destination and GDP
+    with Uganda. "aid to Kenya" states Kenya's direction; "Kenya aid" does not, so its
+    role is read off the measure (`role_text.states_direction`)."""
 
-    async def generate_structured(self, *, prompt: str, system: str, schema):
-        if schema is Extraction:
-            entities = [
-                ExtractedEntity(
-                    text="Kenya", span="Kenya", variables=[0], role="recipient", cue="to"
-                ),
-                ExtractedEntity(text="Uganda", span="Uganda", variables=[1]),
-            ]
-            return Extraction(kind="resolution", variables=["aid", "GDP"], entities=entities), None
-        return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+    reading = {  # noqa: RUF012
+        "kind": "resolution",
+        "parts": [
+            {"measure": "aid", "entities": [{"text": "Kenya", "role": "destination"}]},
+            {"measure": "GDP", "entities": [{"text": "Uganda"}]},
+        ],
+    }
 
 
 _UGA = "country/UGA"
@@ -827,14 +798,14 @@ def _subject_graph() -> FakeGraph:
 @pytest.mark.parametrize(
     "queries",
     [
-        ("aid to Kenya and GDP of Uganda", "aid for Kenya and GDP of Uganda"),
-        ("aid for Kenya and GDP of Uganda", "aid to Kenya and GDP of Uganda"),
+        ("aid to Kenya and GDP of Uganda", "Kenya aid and GDP of Uganda"),
+        ("Kenya aid and GDP of Uganda", "aid to Kenya and GDP of Uganda"),
     ],
 )
 def test_a_stated_direction_keeps_its_own_layer2_entry(queries):
-    """One extraction whose cue one wording holds and the other does not shares no layer-2
-    entry: the sentence discloses only the stated direction as discarded, so each warm
-    answer reads as its cold one, in either order."""
+    """One reading whose direction one wording states and the other does not shares no
+    layer-2 entry: the sentence discloses only the stated direction as discarded, so each
+    warm answer reads as its cold one, in either order."""
 
     def run(query: str, cache: ResponseCache | None) -> str:
         response = _run(
@@ -844,37 +815,34 @@ def test_a_stated_direction_keeps_its_own_layer2_entry(queries):
 
     cold = {query: run(query, None) for query in queries}
     assert "You named Kenya as a recipient" in cold["aid to Kenya and GDP of Uganda"], cold
-    assert "You named" not in cold["aid for Kenya and GDP of Uganda"], cold
+    assert "You named" not in cold["Kenya aid and GDP of Uganda"], cold
     cache = ResponseCache()
     assert {query: run(query, cache) for query in queries} == cold
 
 
-class _ReadingLLM:
-    """Reads each query as the extraction `readings` holds for it; the bind stage elects
+class _ReadingLLM(_FixedReadingLLM):
+    """Reads each query as the reading `readings` holds for it; the bind stage elects
     the sole candidate."""
 
-    def __init__(self, readings: dict[str, Extraction]) -> None:
+    def __init__(self, readings: dict[str, dict]) -> None:
         self._readings = readings
 
-    async def generate_structured(self, *, prompt: str, system: str, schema):
-        if schema is Extraction:
-            return self._readings[prompt], None
-        if schema is QuantityOutput:
-            return NO_QUANTITY
-        return elected_reply(0), None
+    def target(self, prompt: str) -> Target:
+        (query,) = (query for query in self._readings if f'"{query}"' in prompt)
+        return Target.model_validate(self._readings[query])
 
 
-def _repeated_measure_reading(variables: list[str]) -> Extraction:
-    """Kenya, the recipient, on the measure at position 1 of `variables`, and Uganda on the
-    one at position 2."""
-    return Extraction(
-        kind="resolution",
-        variables=variables,
-        entities=[
-            ExtractedEntity(text="Kenya", span="Kenya", variables=[1], cue="to", role="recipient"),
-            ExtractedEntity(text="Uganda", span="Uganda", variables=[2]),
+def _repeated_measure_reading(measures: list[str]) -> dict:
+    """Kenya, the destination, on the measure at position 1 of `measures`, and Uganda on
+    the one at position 2."""
+    return {
+        "kind": "resolution",
+        "parts": [
+            {"measure": measures[0], "entities": [{"text": "Senegal"}]},
+            {"measure": measures[1], "entities": [{"text": "Kenya", "role": "destination"}]},
+            {"measure": measures[2], "entities": [{"text": "Uganda"}]},
         ],
-    )
+    }
 
 
 @pytest.mark.parametrize(
@@ -886,45 +854,33 @@ def _repeated_measure_reading(variables: list[str]) -> Extraction:
     ],
 )
 def test_the_layer2_key_states_the_parts_each_place_scopes(monkeypatch, second, same_key):
-    """Two readings with the same distinct measures and the same entities, whose repeated
-    measure moves Kenya onto another part, key apart; the same reading under the other
-    wording shares its key."""
+    """Two readings of one query with the same distinct measures and the same entities,
+    whose repeated measure moves Kenya onto another part, key apart; the same reading
+    shares its key."""
     keys: list[str] = []
 
     def recording_key(**kwargs):
-        keys.append(layer2_key(**kwargs))
+        keys.append(parsed_key(**kwargs))
         return keys[-1]
 
-    monkeypatch.setattr(response_cache_flow, "layer2_key", recording_key)
-    first_query, second_query = "ODA to Kenya and GDP of Uganda", "ODA to Kenya, GDP of Uganda"
-    llm = _ReadingLLM(
-        {
-            first_query: _repeated_measure_reading(["ODA", "ODA", "GDP"]),
-            second_query: _repeated_measure_reading(second),
-        }
-    )
-    cache = ResponseCache()
-    for query in (first_query, second_query):
-        _run(make_request(query), llm=llm, cache=cache)
+    monkeypatch.setattr(response_cache_flow, "parsed_key", recording_key)
+    query = "ODA to Senegal and Kenya and GDP of Uganda"
+    for measures in (["ODA", "ODA", "GDP"], second):
+        llm = _ReadingLLM({query: _repeated_measure_reading(measures)})
+        _run(make_request(query), llm=llm, cache=ResponseCache())
 
     first, other = keys
     assert (first == other) is same_key
 
 
-class _UnparsedDateLLM(_FixedExtractionLLM):
-    """`_FixedExtractionLLM`, adding a relative date worded "lately" to a query holding the
-    word. The time parser cannot read it, so extraction drops the date and warns: the
-    resolved extraction matches the dateless query's, and only the warning differs."""
+class _RecentDateLLM(_FixedReadingLLM):
+    """`_FixedReadingLLM`, adding a recent date to a query holding the word "lately"."""
 
-    async def generate_structured(self, *, prompt: str, system: str, schema):
-        parsed, usage = await super().generate_structured(
-            prompt=prompt, system=system, schema=schema
-        )
-        if schema is Extraction and "lately" in prompt:
-            parsed = parsed.model_copy(
-                update={"dates": [ExtractedDate(kind="range", relative="lately")]}
-            )
-        return parsed, usage
+    def target(self, prompt: str) -> Target:
+        reading = dict(self.reading)
+        if "lately" in prompt:
+            reading["dates"] = [{"kind": "recent"}]
+        return Target.model_validate(reading)
 
 
 def _warning_codes(response) -> list[str]:
@@ -936,31 +892,26 @@ def _warning_codes(response) -> list[str]:
 @pytest.mark.parametrize(
     "first, second",
     [("aid to Kenya", "aid to Kenya lately"), ("aid to Kenya lately", "aid to Kenya")],
-    ids=["dateless-first", "unparsed-first"],
+    ids=["dateless-first", "dated-first"],
 )
-def test_an_unparsed_date_warning_keeps_its_own_layer2_entry(monkeypatch, first, second):
-    """A dropped relative date leaves the extraction the dateless query has, so only its
-    `time_text_not_parsed` warning tells the two apart. Each answer carries the warning
-    exactly when its own query held the wording, in either order."""
+def test_a_reading_with_a_date_keeps_its_own_layer2_entry(monkeypatch, first, second):
+    """Two wordings whose readings differ only in a recent date run their own binds, and
+    each warm answer, its warnings included, reads as its cold one, in either order."""
     patch_coverage(monkeypatch, _ROLE_COVERAGE_ROWS, role_names=_ROLE_NAMES)
-    llm = CountingLLM(_UnparsedDateLLM())
-    cache = ResponseCache()
-    responses = [
-        _run(
-            make_request(query),
-            llm=llm,
-            cache=cache,
-            graph=_role_bearing_graph(),
-            sdmx=FakeSdmxClient(observations={}),
-            materialise_graph=_role_bearing_member_graph(),
-        )
-        for query in (first, second)
-    ]
 
-    assert llm.calls == ["Extraction", "Extraction", "QuantityOutput", "_UniversalBindOutput"] * 2
-    for query, response in zip((first, second), responses, strict=True):
-        assert response.status == "definite", response
-        assert (TIME_TEXT_NOT_PARSED in _warning_codes(response)) == ("lately" in query)
+    def seen(response) -> tuple[str, str | None, list[str]]:
+        return response.status, response.rendered_sentence, _warning_codes(response)
+
+    cold = {
+        q: seen(_run_role_bearing(q, llm=_RecentDateLLM(), cache=None)) for q in (first, second)
+    }
+    llm = CountingLLM(_RecentDateLLM())
+    cache = ResponseCache()
+    warm = {q: seen(_run_role_bearing(q, llm=llm, cache=cache)) for q in (first, second)}
+
+    assert llm.calls == ["Target", "_UniversalBindOutput"] * 2
+    assert warm == cold
+    assert all(status == "definite" for status, _, _ in warm.values()), warm
 
 
 # ---------------------------------------------------------------------------
@@ -975,7 +926,7 @@ def test_same_query_under_the_same_token_still_hits():
     generation = FakeGeneration(token="gen-a")
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
-    assert llm.calls == ["Extraction", "Extraction", "QuantityOutput", "_UniversalBindOutput"]
+    assert llm.calls == ["Target", "_UniversalBindOutput"]
     assert r1.parts == r2.parts
 
 
@@ -989,16 +940,7 @@ def test_advancing_the_token_between_requests_misses_both_layers():
     generation.advance("gen-b")
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
 
-    assert llm.calls == [
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-    ]
+    assert llm.calls == ["Target", "_UniversalBindOutput"] * 2
     # Per-run timing differs; compare stable spec IDs.
     assert [p.spec.spec_id for p in r1.parts] == [p.spec.spec_id for p in r2.parts]
     # Both requests retain separate layer-1 and layer-2 entries.
@@ -1011,16 +953,7 @@ def test_unknown_and_known_stamps_never_share_an_entry():
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)  # generation defaults to unknown
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache, generation=FakeGeneration(token="gen-a"))
-    assert llm.calls == [
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-    ]
+    assert llm.calls == ["Target", "_UniversalBindOutput"] * 2
     # Per-run timing differs; compare stable spec IDs.
     assert [p.spec.spec_id for p in r1.parts] == [p.spec.spec_id for p in r2.parts]
 
@@ -1058,7 +991,7 @@ def test_a_request_whose_jev_calls_fell_back_is_not_cached(jev_routed):
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache)
-    assert llm.calls == ["Extraction", "Extraction", "QuantityOutput", "_UniversalBindOutput"] * 2
+    assert llm.calls == ["Target", "_UniversalBindOutput"] * 2
     assert r1.status == r2.status == "definite"
 
 
@@ -1081,10 +1014,9 @@ def test_a_repeated_query_under_jev_hits_layer1_and_never_a_gemini_entry(
     jev_requests = len(ask.requests)
     second = _run(make_request(QUERY_A), llm=llm, cache=cache)
 
-    assert llm.calls[gemini_calls:] == ["Extraction", "Extraction"]
-    # The early quantity read, which the part's own read does not take since its shapes
-    # divide by a denominator, the part's quantity read, and the bind.
-    assert jev_requests == 3
+    assert llm.calls[gemini_calls:] == ["Target"]
+    # The bind alone: the parsed door reads no quantity for a reading that states none.
+    assert jev_requests == 1
     assert len(ask.requests) == jev_requests
     assert set(second.diagnostics.timing_ms.by_step or {}) == {"coverage", "response_cache_layer1"}
     assert second.parts == first.parts

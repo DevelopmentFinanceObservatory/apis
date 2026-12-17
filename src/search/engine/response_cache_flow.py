@@ -328,6 +328,10 @@ class CacheScope:
     awaits any second sample still running. The LLM memo replays each sample of a
     wording for `llm_memo_ttl_s` whether or not they agreed. Cache clearing belongs to
     app wiring.
+    Layer 1 keys a raw_text query on the reader expected to read it (`lookup_raw`) and
+    stores its answer only when that reader read it (`note_reader`); layer 2 keys a reading
+    on the reader that made it (`lookup_parsed_input`). A fallback reading therefore never
+    serves a request the parser reads, nor a parser reading one the fallback reads.
     `studio_routing` is the routing a routed request runs under
     (`studio_router.StudioRouting.key_document`), None for any other, and joins the scope.
     A routed request whose router had not answered when its parse returned, or failed in a
@@ -412,6 +416,8 @@ class CacheScope:
             else None
         )
         self._layer1_lease: Lease | None = None
+        # The reader layer 1 was looked up under (`lookup_raw`).
+        self._layer1_reader: str | None = None
         self._layer2_lease: Lease | None = None
         self._layer2_key: str | None = None
         # Normalised texts covered by the layer-2 key, set during key construction.
@@ -479,17 +485,35 @@ class CacheScope:
             assert lease is not None
         return None, lease
 
-    async def lookup_raw(self, query: str) -> ResolveResponse | None:
-        """Look up layer 1 by normalised query.
+    async def lookup_raw(self, query: str, *, reader: str) -> ResolveResponse | None:
+        """Look up layer 1 by normalised query and the reader expected to read it
+        (`parser_read.expected_reader`).
 
         A hit restores the response. The first miss gets the leader lease
-        (`_acquire`).
+        (`_acquire`), which publishes only when that reader reads the query
+        (`note_reader`).
         """
         if not self.active:
             return None
         assert self._scope is not None
-        value, self._layer1_lease = await self._acquire(layer1_key(query=query, scope=self._scope))
+        self._layer1_reader = reader
+        value, self._layer1_lease = await self._acquire(
+            layer1_key(query=query, reader=reader, scope=self._scope)
+        )
         return self._hit(value, query=query) if value is not None else None
+
+    async def note_reader(self, reader: str) -> None:
+        """Record the reader that read the query. One other than the reader layer 1 was
+        looked up under, such as the fallback after a parser call failed, abandons the
+        layer-1 lease, so its answer is never stored under another reader's key."""
+        if self._layer1_lease is None or reader == self._layer1_reader:
+            return
+        assert self._cache is not None
+        lease, self._layer1_lease = self._layer1_lease, None
+        try:
+            await self._cache.abandon(lease)
+        except Exception:
+            logger.exception("response cache abandon failed")
 
     def _hit(self, value: bytes, *, query: str) -> ResolveResponse:
         self._outcome = "hit layer1"
@@ -619,14 +643,16 @@ class CacheScope:
         parsed: ParsedInput,
         *,
         stated_scopes: Sequence[ScopeIntake] = (),
-        read_by_parser: bool = False,
+        reader: str | None = None,
+        llm_usage: dict | None = None,
     ) -> ResolveResponse | None:
         """Look up layer 2 by a parsed request's input (`parsed_key`) and the scope each
         part is posted with, `stated_scopes`, in part order (`stated_scope.part_scope_intakes`),
-        apart for a request the parser service read (`read_by_parser`).
+        and for a raw_text query the `reader` that read it.
 
-        A hit skips binding, keeps the stored echo and spends no
-        tokens. The first miss owns the layer-2 lease (`_acquire`).
+        A hit skips binding and keeps the stored echo. It reports `llm_usage`, the tokens
+        the read spent, and no tokens without it. The first miss owns the layer-2 lease
+        (`_acquire`).
         """
         if not self.active:
             return None
@@ -637,12 +663,13 @@ class CacheScope:
                 parsed=parsed,
                 scope=self._scope,
                 stated_scopes=[intake_key_document(intake) for intake in stated_scopes],
-                read_by_parser=read_by_parser,
+                reader=reader,
             )
         )
         if value is None:
             return None
-        return self._hit_layer2(value, query=None, llm_usage=dict(_NO_USAGE))
+        usage = llm_usage if llm_usage is not None else dict(_NO_USAGE)
+        return self._hit_layer2(value, query=None, llm_usage=usage)
 
     def _hit_layer2(
         self, value: bytes, *, query: str | None, llm_usage: dict[str, int] | None
@@ -936,8 +963,8 @@ class CacheScope:
     ) -> AsyncGenerator[Event]:
         """The events a cache hit sends for the `response` a lookup returned.
 
-        With `route_frame`, a response whose route offers Studio is preceded by the `route`
-        event a fresh run sends before it. Layer 1 sets `route_frame`. Layer 2 runs after
+        With `route_frame`, a response whose route offers Studio with a probability is
+        preceded by the `route` event a fresh run sends before it. Layer 1 sets `route_frame`. Layer 2 runs after
         the live route decision and reuses any route event already sent.
 
         The `response` and `done` events are fresh (trace id, timing, usage). A bundle hit
@@ -951,8 +978,15 @@ class CacheScope:
         layer-1 or layer-2 hit has no leader and reports neither, and neither applies: no
         layer stores a timed-out or degraded answer (`is_storable`).
         """
-        if route_frame and response.route is not None and response.route.mode == "offer":
-            yield RouteEvent.of(response.route, trace_id=response.diagnostics.trace_id)
+        route = response.route
+        # A reader's route carries no probability and a fresh run sends no frame for it.
+        if (
+            route_frame
+            and route is not None
+            and route.mode == "offer"
+            and route.probability is not None
+        ):
+            yield RouteEvent.of(route, trace_id=response.diagnostics.trace_id)
         yield ResponseEvent(response=response)
         if self._replay is not None:
             for event in self._replay.trailing:

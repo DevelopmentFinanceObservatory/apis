@@ -27,14 +27,13 @@ from search.eval.reader_bank import load, record, replay_server
 
 MODEL = "parser-test"
 QUERY = "aid to Chad in 2020"
-PARSED = {"kind": "parsed", "parts": [{"variable_text": "aid", "entities": [{"text": "Chad"}]}]}
-REPLY = {"status": 200, "model": MODEL, "route": "fast", "parsed": PARSED}
 TARGET = {
     "kind": "resolution",
     "parts": [{"measure": "aid"}],
     "entities": [{"text": "Chad", "role": "destination"}],
     "dates": [{"kind": "point", "start": "2020", "end": "2020"}],
 }
+REPLY = {"status": 200, "model": MODEL, "route": "fast", "target": TARGET}
 
 
 def _settings(monkeypatch: pytest.MonkeyPatch, **update: object) -> None:
@@ -77,7 +76,11 @@ def test_a_parser_reply_replays_without_the_service(tmp_path: Path) -> None:
     replay = Bank(path, recording=False)
     with offline(replay):
         reply = _parse(replay)
-    assert (reply.parsed, reply.route) == (PARSED, "fast")
+    assert (reply.target, reply.model, reply.route) == (
+        Target.model_validate(TARGET),
+        MODEL,
+        "fast",
+    )
     fetch.assert_awaited_once_with(QUERY, year=2026, model=MODEL)
     replay.check()
 
@@ -144,9 +147,10 @@ def test_a_fallback_sample_replays_under_its_reader(tmp_path: Path) -> None:
         (httpx.Response(200, json={**REPLY, "ms": {"total": 9.0}}), REPLY),
         (httpx.Response(422, json={"detail": "unparsable"}), {"status": 422}),
         (httpx.Response(200, json={**REPLY, "model": "parser-old"}), "serves 'parser-old'"),
+        (httpx.Response(200, json={**REPLY, "target": None}), "has no target"),
         (httpx.Response(503), "HTTP 503"),
     ],
-    ids=["reply", "unparsable", "other-model", "unavailable"],
+    ids=["reply", "unparsable", "other-model", "no-target", "unavailable"],
 )
 def test_recording_keeps_only_the_configured_models_replies(
     response: httpx.Response, outcome: dict | str
@@ -208,7 +212,11 @@ def test_the_gate_replay_serves_the_recorded_reply(replay: tuple[Path, Path, int
         2026,
     )
     reply = parser_service._reply(_post(port, QUERY))
-    assert (reply.parsed, reply.route) == (PARSED, "fast")
+    assert (reply.target, reply.model, reply.route) == (
+        Target.model_validate(TARGET),
+        MODEL,
+        "fast",
+    )
     assert not misses.exists()
 
 

@@ -18,6 +18,7 @@ from dfo_apis.search.binding.bind import _UniversalBindOutput, bind_schema
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.model_reads.extract import Extraction
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from tests._harvest_outcome_plugin import (
     OUTCOME_PATH_ENV,
     SCHEMA_VERSION,
@@ -215,6 +216,7 @@ def test_schema_and_stage_known_schemas():
     assert m._schema_and_stage("_UniversalBindOutput") == (_UniversalBindOutput, "bind")
     assert m._schema_and_stage("QuantityOutput") == (QuantityOutput, "quantity")
     assert m._schema_and_stage("StatedWordsOutput") == (StatedWordsOutput, "stated_words")
+    assert m._schema_and_stage("Target") == (Target, "fallback")
 
 
 def test_schema_and_stage_unknown_name_fails_closed():
@@ -359,6 +361,62 @@ def test_harvest_aborts_and_leaves_bank_unmodified_when_schema_rejects_response(
     assert writes == []
 
 
+def test_a_spent_budget_writes_what_it_paid_for_and_stops():
+    """A harvest at its call cap starts no further call, writes the answers it has, and
+    raises with the spend."""
+    first, second = (_miss(Extraction, "sys", f"prompt {n}") for n in (1, 2))
+    answer = Extraction(kind="resolution", variables=["aid"])
+    caller = _FakeCaller(results={first.key: answer, second.key: answer})
+    writes: list[dict] = []
+
+    with pytest.raises(m.HarvestError, match="budget spent"):
+        asyncio.run(
+            m.harvest(
+                existing={},
+                llm=caller,
+                collect_pass=lambda: _obs({first.key: first, second.key: second}),
+                write_bank=writes.append,
+                budget=m.Budget(max_calls=1),
+            )
+        )
+
+    assert len(caller.calls) == 1
+    assert [len(bank) for bank in writes] == [1]
+
+
+def test_a_key_refused_on_every_attempt_is_set_aside_and_the_rest_converge():
+    """An answer the schema refuses is asked again under the next seed; a key refused on
+    every attempt is set aside, the others are written, and the run converges without it."""
+    from dfo_apis.search.runtime.errors import LLMInfraError
+
+    good, bad = (_miss(Extraction, "sys", f"prompt {n}") for n in (1, 2))
+
+    class _Refusing(_FakeCaller):
+        async def generate_structured(self, *, prompt: str, system: str, schema):
+            if prompt == bad.prompt:
+                self.calls.append(bad.key)
+                raise LLMInfraError("LLM output failed schema validation")
+            return await super().generate_structured(prompt=prompt, system=system, schema=schema)
+
+    caller = _Refusing(results={good.key: Extraction(kind="resolution", variables=["aid"])})
+    writes: list[dict] = []
+
+    result = asyncio.run(
+        m.harvest(
+            existing={},
+            llm=caller,
+            collect_pass=lambda: _obs({good.key: good, bad.key: bad}),
+            write_bank=writes.append,
+            attempts=2,
+        )
+    )
+
+    assert caller.calls.count(bad.key) == 2
+    assert set(result.bank) == {good.key}
+    assert set(result.unanswerable) == {bad.key}
+    assert result.passes_run == 2
+
+
 def test_harvest_bound_exceeded_fails_loudly_without_writing():
     """A new key on every pass raises at `--max-passes` without a call or write."""
     caller = _FakeCaller(results={})
@@ -501,6 +559,7 @@ def _check(
     failures: list[dict],
     harvest_keys: set[str] | frozenset[str] = frozenset(),
     summary_json: str | None = None,
+    accept_failures: bool = False,
 ):
     """_check_pytest_outcome over a summary and harvest file built from
     `failures` -- `harvest_keys` names the keys the same pass wrote miss
@@ -521,6 +580,7 @@ def _check(
         outcome_path=outcome_path,
         harvest_file=harvest_path,
         where="pytest collector",
+        accept_failures=accept_failures,
     )
 
 
@@ -587,6 +647,21 @@ def test_check_pytest_outcome_refuses_every_unrelated_failure_in_one_error(tmp_p
     assert "tests/x.py::test_a" in message
     assert "test_corpus_case_resolves_offline[dq-weo-015]" in message
     assert "tests/x.py::test_b" not in message
+
+
+def test_accepted_failures_are_listed_and_the_pass_goes_on(tmp_path, capsys):
+    """Under `accept_failures` a test failing without a miss is listed, not refused."""
+    failures = [
+        {
+            "nodeid": "tests/x.py::test_a",
+            "when": "call",
+            "exception_type": "AssertionError",
+            "fixture_key": None,
+        }
+    ]
+
+    assert _check(tmp_path, returncode=1, failures=failures, accept_failures=True) is None
+    assert "tests/x.py::test_a" in capsys.readouterr().out
 
 
 def test_check_pytest_outcome_accepts_a_failure_that_followed_a_logged_miss(tmp_path):

@@ -1,4 +1,4 @@
-"""The date window a query asks for, and the forecast target years its dates name.
+"""The date window a query's dates give, and the forecast target years they name.
 
 `dates_to_request` turns the dates extracted from a query into one `DateRequest`, which the
 answer reads as a window, a trailing span or the latest year with data. `target_years` and the

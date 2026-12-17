@@ -70,8 +70,13 @@ def stage_versions() -> dict[str, str]:
     versions["decision"] = digest(
         [decision_body({}, template, model="model"), TypeAdapter(DecisionAnswers).json_schema()]
     )
+    # A banked reply holds the service's `target`, which `parser_reply` reads.
     versions["parser"] = digest(
-        {"path": parser_service.PARSE_PATH, "model": settings().parser_service_model}
+        {
+            "path": parser_service.PARSE_PATH,
+            "model": settings().parser_service_model,
+            "value": "target",
+        }
     )
     versions["fallback"] = digest({"system": FALLBACK_PROMPT, "schema": schema_digest(Target)})
     return versions
@@ -147,7 +152,7 @@ _RECORD_PARSE_SECONDS = 120.0
 
 async def fetch_parser_reply(query: str, *, year: int, model: str) -> dict[str, Any]:
     """The service at `Settings.parser_service_url` reading `query`, asked in `year`, as a
-    bank value: ``{"status": 200, "model", "route", "parsed"}``, or ``{"status": 422}``
+    bank value: ``{"status": 200, "model", "route", "target"}``, or ``{"status": 422}``
     for a query the service cannot parse, which the app answers through the fallback.
 
     Raises:
@@ -172,7 +177,9 @@ async def fetch_parser_reply(query: str, *, year: int, model: str) -> dict[str, 
     body = response.json()
     if body.get("model") != model:
         raise BankError(f"parser service serves {body.get('model')!r}, expected {model!r}")
-    return {"status": 200, "model": model, "route": body["route"], "parsed": body["parsed"]}
+    if not isinstance(body.get("target"), dict):
+        raise BankError("parser service reply has no target")
+    return {"status": 200, "model": model, "route": body["route"], "target": body["target"]}
 
 
 def parser_reply(saved: Mapping[str, Any]) -> parser_service.ParserReply:
@@ -183,7 +190,12 @@ def parser_reply(saved: Mapping[str, Any]) -> parser_service.ParserReply:
     """
     if saved["status"] == 422:
         raise parser_service.ParserUnavailable("unparsable", status=422)
-    return parser_service.ParserReply(parsed=saved["parsed"], route=saved["route"], service_ms=0.0)
+    return parser_service.ParserReply(
+        target=Target.model_validate(saved["target"]),
+        model=saved["model"],
+        route=saved["route"],
+        service_ms=0.0,
+    )
 
 
 @contextmanager

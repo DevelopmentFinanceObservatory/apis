@@ -58,6 +58,8 @@ class TestNumericBounds:
             ("SEARCH_STUDIO_ROUTER_OFFER", "nan"),
             ("SEARCH_PARSER_SERVICE_TIMEOUT_S", "0"),
             ("SEARCH_PARSER_SERVICE_TIMEOUT_S", "10"),
+            ("SEARCH_PARSER_BREAKER_FAILURES", "0"),
+            ("SEARCH_PARSER_BREAKER_OPEN_S", "0"),
             ("SEARCH_MAX_QUERY_CHARS", "0"),
             ("SEARCH_REQUEST_TIMEOUT_S", "0"),
             ("SEARCH_REQUEST_TIMEOUT_S", "-1"),

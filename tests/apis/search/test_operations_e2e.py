@@ -112,6 +112,10 @@ class ScriptedLLM:
         return elected_reply(0, bindings=bindings, also_plausible=[]), None
 
 
+# The query a reader read the parts of `interpret_parts` from (`parser_query`).
+_READER_QUERY = "standard grants in Kenya in 2050"
+
+
 def extraction(**fields) -> Extraction:
     return Extraction(
         kind="resolution",
@@ -179,13 +183,14 @@ def test_a_rank_operation_rides_on_its_part_with_the_donor_axis_open_and_no_warn
 
 
 def test_the_recorded_top_5_donors_reading_carries_its_rank_with_no_warning():
-    """The recorded model output for the design's headline query reads "Top 5 donors" as a
-    rank over origin on "education aid"; the rank and the variable account for every word of
-    it, so the answer carries the rank and no unapplied-qualifier warning."""
+    """The recorded reading of the design's headline query posts "top 5 donors" as a
+    qualifier of "education aid", which the door reads as a rank over origin; the rank and
+    the measure account for every word of it, so the answer carries the rank and no
+    unapplied-qualifier warning."""
     response = offline_resolve(make_request("Top 5 donors for education aid"))
 
     assert [p.operations for p in response.parts] == [
-        [Operation(verb="rank", phrase="Top 5", over="origin")]
+        [Operation(verb="rank", phrase="top 5 donors", over="origin")]
     ]
     assert _query_qualifier_warnings(response) == []
     assert "was not applied" not in (response.rendered_sentence or "")
@@ -818,7 +823,9 @@ def test_a_reposted_reader_forecast_keeps_its_target_year(door):
         entities=[ParsedEntity(text="Kenya")],
         dates=[ParsedDate(kind="point", start=2050)],
     )
-    reading = interpret_parts([posted], pointer_prefixes=["/input/parts/0"], forecasts=True)
+    reading = interpret_parts(
+        [posted], pointer_prefixes=["/input/parts/0"], parser_query=_READER_QUERY
+    )
     forecast = Operation(verb="forecast", phrase="2050", target_year=2050)
     (restatement,) = reading.restatements
     assert restatement is not None

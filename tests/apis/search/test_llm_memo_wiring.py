@@ -18,7 +18,7 @@ from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import create_app
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import materialise_double_from_obs, parse_sse
-from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, make_resolver
+from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, config_schema, make_resolver
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -75,7 +75,7 @@ class _ReplayingModels:
         self.calls: list[str] = []
 
     async def generate_content(self, *, model, contents, config):
-        schema = config.response_schema
+        schema = config_schema(config)
         self.calls.append(schema.__name__)
         parsed, _usage = await self._fixtures.generate_structured(
             prompt=contents, system=config.system_instruction, schema=schema
@@ -235,17 +235,11 @@ def test_app_builds_a_shared_memoised_llm_and_a_repeat_costs_no_gemini_call(wire
 
     second = _body(_resolve(client, sse=False))
 
-    # Two extraction samples, one bind and one quantity read, on the first request only.
-    assert calls_after_first == [
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-    ]
+    # One fallback reading and one bind, on the first request only.
+    assert calls_after_first == ["Target", "_UniversalBindOutput"]
     assert replay_client.models.calls == calls_after_first
-    assert "Extraction store hit" in capture.messages
+    assert "LLM memo hit: schema=Target" in capture.messages
     assert "LLM memo hit: schema=_UniversalBindOutput" in capture.messages
-    assert "LLM memo hit: schema=QuantityOutput" in capture.messages
 
     # The repeat's own answer, with observations recomputed live: every graph
     # and SDMX probe the first request made runs again.
@@ -278,12 +272,7 @@ def test_sse_transport_shares_the_same_memo(wired):
     assert response.status_code == 200, response.text
     frames = parse_sse(response.text)
     assert replay_client.models.calls == calls_after_first
-    assert calls_after_first == [
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-    ]
+    assert calls_after_first == ["Target", "_UniversalBindOutput"]
 
     event_types = [event for event, _ in frames]
     response_idx = event_types.index("response")
@@ -330,16 +319,7 @@ def test_an_injected_llm_without_a_memo_still_calls_the_model(wired, monkeypatch
             _body(_resolve(plain_client, sse=False))
             _body(_resolve(plain_client, sse=False))
 
-    assert (
-        replay_client.models.calls
-        == [
-            "Extraction",
-            "Extraction",
-            "QuantityOutput",
-            "_UniversalBindOutput",
-        ]
-        * 2
-    )
+    assert replay_client.models.calls == ["Target", "_UniversalBindOutput"] * 2
 
 
 def test_a_live_answer_without_usage_metadata_is_not_logged_as_a_memo_hit(wired) -> None:
@@ -349,22 +329,12 @@ def test_a_live_answer_without_usage_metadata_is_not_logged_as_a_memo_hit(wired)
     replay_client.models.generate_content = _no_usage_generate(replay_client)
 
     _body(_resolve(client, sse=False))
-    assert replay_client.models.calls == [
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-    ]
+    assert replay_client.models.calls == ["Target", "_UniversalBindOutput"]
     assert "LLM memo hit" not in capture.messages
 
     _body(_resolve(client, sse=False))
-    assert replay_client.models.calls == [
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-    ]
-    assert "LLM memo hit: schema=QuantityOutput" in capture.messages
+    assert replay_client.models.calls == ["Target", "_UniversalBindOutput"]
+    assert "LLM memo hit: schema=Target" in capture.messages
 
 
 def _no_usage_generate(replay_client):

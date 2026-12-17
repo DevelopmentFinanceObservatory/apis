@@ -398,6 +398,7 @@ _JAPAN = ParsedEntity(text="Japan", role_text="donor")
     ("qualifier", "entity", "side"),
     [
         ("top 10 donors", _SRI_LANKA, "origin"),
+        ("top donors", _SRI_LANKA, "origin"),
         ("top 5 recipients", _JAPAN, "destination"),
         ("the largest donor countries", _SRI_LANKA, "origin"),
         ("top ten creditors.", _SRI_LANKA, "origin"),
@@ -413,6 +414,7 @@ _JAPAN = ParsedEntity(text="Japan", role_text="donor")
     ],
     ids=[
         "top-donors",
+        "top-donors-no-count",
         "top-recipients",
         "largest-donor-countries",
         "number-word",

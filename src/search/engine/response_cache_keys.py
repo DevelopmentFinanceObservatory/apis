@@ -4,9 +4,10 @@ Every key hashes RFC 8785 canonical JSON with SHA-256. The layers' shared scope
 includes request options, the engine fingerprint, day, graph generation,
 coverage stamp, and conversion catalogue revision; token changes invalidate
 both layers.
-Layer 1 adds the normalised query. Layer 2 adds the effective extraction
-and raw-text signals, or a parsed request's input with the scope each part states in
-place of the user's message and included entries (`parsed_key`). The part memo keys a
+Layer 1 adds the normalised query and the reader expected to read it. Layer 2 adds the
+effective extraction and raw-text signals, or a parsed request's input with the scope each
+part states in place of the user's message and included entries, and for a raw_text query
+the reader that read it (`parsed_key`). The part memo keys a
 resubmitted identity on its whole payload, the engine options and the same stamps.
 The `l1_`, `l2_` and `m_` prefixes separate keys.
 Entry encoding and storability checks also live here.
@@ -266,9 +267,11 @@ def _excluded_source_document(source: ExcludedSource) -> dict[str, object]:
     }
 
 
-def layer1_key(*, query: str, scope: dict) -> str:
-    """Key on the normalised query string alone, on top of the shared scope."""
-    document = {"scope": scope, "query": normalise_query(query)}
+def layer1_key(*, query: str, reader: str, scope: dict) -> str:
+    """Key on the normalised query string and the `reader` that reads it
+    (`EntryParams.read_by`), on top of the shared scope, so a reading by one reader never
+    serves a request another reader would read."""
+    document = {"scope": scope, "query": normalise_query(query), "reader": reader}
     return _digest("l1", document)
 
 
@@ -506,7 +509,7 @@ def parsed_key(
     parsed: ParsedInput,
     scope: dict,
     stated_scopes: Sequence[Mapping[str, object] | None] = (),
-    read_by_parser: bool = False,
+    reader: str | None = None,
 ) -> str:
     """Key a parsed request's input over the shared scope, on layer 2.
 
@@ -518,17 +521,18 @@ def parsed_key(
     door keys them (`layer2_key`). Two messages that state no scope share an entry. A
     stated entry includes its words' offsets in the message (`Entry.origin`), so messages
     worded apart key apart even where they state the same scope. The key states them and
-    adds nothing when no part is posted any. A request the parser service read from a
-    raw_text query (`read_by_parser`) keys apart from the same post by a parsed client,
-    since its echo differs and it reads a part posting no quantity without a model."""
+    adds nothing when no part is posted any. A request a reader read from a raw_text query
+    keys on its `reader` (`EntryParams.read_by`), apart from the same post by a parsed
+    client, whose echo differs and which reads a part posting no quantity with a model, and
+    apart from another reader's reading."""
     document: dict[str, object] = {
         "scope": scope,
         "parsed": parsed.model_dump(mode="json", exclude={"user_message", "carried_entries"}),
     }
     if any(stated is not None for stated in stated_scopes):
         document["stated_scopes"] = list(stated_scopes)
-    if read_by_parser:
-        document["read_by_parser"] = True
+    if reader is not None:
+        document["reader"] = reader
     return _digest("l2", document)
 
 

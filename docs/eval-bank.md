@@ -106,7 +106,7 @@ The `fallback` stage keeps the Gemini fallback's raw sample under
 `parser_fallback.fallback_reader`, then a digest of the user message (query
 and year), the `Target` schema and the sampling. Set
 `SEARCH_PARSER_SERVICE_URL` while recording to read raw_text through a parser
-service. The manifest names its model, and replay serves the parser from the
+service. The manifest records the model, and replay serves the parser from the
 bank with no service. The recorder refuses a reply from another model. It
 records a 422, which replay raises as the client does, so the fallback reads
 that query.

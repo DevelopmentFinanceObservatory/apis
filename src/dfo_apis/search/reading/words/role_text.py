@@ -231,12 +231,12 @@ def states_direction(query: str, *, span: str) -> bool:
     """Whether `query` states the direction of the place it writes as `span`: a role word
     (`role_axis_for_text`: "from", "to") or a preposition placing a party
     (`_PLACING_PREPOSITIONS`: "for", "in", "by") stands straight before an occurrence of
-    its words, past an article, or a role noun straight after one ("DAC donors", "G20
+    its words, past an article, or a role noun straight after one (`"DAC donors"`, "G20
     creditors"). A place the query writes with none of these ("Ghana debt service", "IDA
     concessional flows", "Norway's aid", "debtors of China"), or does not write at all
     ("Norwegian aid" read as Norway), takes its direction from the measure. As on the
     raw-text door, whose cue states a direction whichever side it names
-    (`raw_text._states_direction`), the word need not name the place's own side: "from
+    (`raw_text._states_direction`), the word need not name the side the place is on: "from
     Kenya" states the debtor of a repayment."""
     return any(
         (

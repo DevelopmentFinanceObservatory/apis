@@ -96,7 +96,7 @@ from dfo_apis.search.reading.model_reads.extracted import (
     scoped_measures,
     veto_words,
 )
-from dfo_apis.search.reading.model_reads.studio_router import JevRead, RouteRecord, decide
+from dfo_apis.search.reading.model_reads.studio_router import RouteRecord
 from dfo_apis.search.reading.words.dates import DateRequest, dates_to_request
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.normalise import dedupe_stripped
@@ -182,7 +182,7 @@ from search.engine.entry.exclusions import (
 )
 from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
-from search.engine.entry.parser_read import read_with_parser
+from search.engine.entry.parser_read import ReaderNote, read_query
 from search.engine.envelope import (
     _terminal_events,
     make_diagnostics,
@@ -194,10 +194,8 @@ from search.engine.events import (
     DoneEvent,
     DoneTelemetry,
     Event,
-    InterpretationEvent,
     LateDepartures,
     ResponseEvent,
-    RouteEvent,
     StepEvent,
 )
 from search.engine.fanout import (
@@ -210,7 +208,7 @@ from search.engine.fanout import (
 )
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.region.composite_answer import ComponentReads
-from search.engine.region.place_options import PlaceOptionsPool, replayed_place_options
+from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.result import (
     RegionResult,
     any_degraded,
@@ -2394,21 +2392,16 @@ async def handle(
     place_options_pool: PlaceOptionsPool | None = None,
     scope: CacheScope | None = None,
     route_record: RouteRecord | None = None,
+    reader_note: ReaderNote | None = None,
 ) -> AsyncGenerator[Event]:
     """The raw_text door's events for `inp`.
 
-    Under `params.studio_routing` the router's Jev read starts beside the door read
-    (`studio_router.JevRead`) and the route is decided when the door read returns
-    (`studio_router.decide`), recorded in `route_record`. An `auto` route answers as a
-    requires-analysis question does, with a declined answer. An `offer` route sends its
-    `route` event after the extract step and the run goes on. Every response a routed request
-    sends includes its route, or none, whatever a layer-2 entry stored.
-
-    With a parser service configured (`Settings.parser_service_url`) the service reads the
-    query in place of the exclusion read, the extraction and Jev, and the parsed door answers
-    the request it reads as (`parser_read.read_with_parser`, `parsed.handle`), its route read
-    from the parser's analysis. The Gemini extraction reads a query the service does not
-    answer.
+    The parser service reads the query, or the Gemini fallback on the parser's contract when
+    it cannot (`parser_read.read_query`), and the parsed door answers the request the
+    reading maps to (`parsed.handle`), its route read from the reading's analysis. A
+    fallback reading the parsed door refuses answers as a query naming no measure. The
+    reader is noted in `reader_note`, for the request's log line, and in `scope`, which
+    stores layer 1 only under the reader it was looked up for (`CacheScope.note_reader`).
     """
     query: str = inp.query
 
@@ -2420,258 +2413,34 @@ async def handle(
                 yield ev
         return
 
-    parser_read = await read_with_parser(
+    read = await read_query(
         query,
+        llm=llm,
         deadline=params.deadline,
         routing=params.studio_routing,
         route_record=route_record,
     )
-    if parser_read is not None:
-        yield StepEvent(variable_index=None, step="extract", ran=True, ms=parser_read.ms)
-        async with aclosing(
-            parsed.handle(
-                parser_read.request,
-                graph=graph,
-                resolver=resolver,
-                admission=admission,
-                llm=llm,
-                sdmx=sdmx,
-                materialise_graph=materialise_graph,
-                materialise_sdmx=materialise_sdmx,
-                start_ms=start_ms,
-                params=dataclasses.replace(
-                    params, parser_read_ms=parser_read.ms, parser_warnings=parser_read.warnings
-                ),
-                rate_cache=rate_cache,
-                population_memo=population_memo,
-                place_options_pool=place_options_pool,
-                scope=scope,
-                read_query=query,
-                door="raw_text",
-            )
-        ) as events:
-            async for ev in events:
-                yield ev
-        return
-
-    door_llm = scope.hold_samples(llm) if scope is not None else llm
-    # `hold_samples` notes whether its client stores readings, so a replay's extraction
-    # client is wrapped second if supplied.
-    extract_llm = door_llm
-    if params.extract_llm is not None:
-        extract_llm = (
-            scope.hold_samples(params.extract_llm) if scope is not None else params.extract_llm
-        )
-    routing = params.studio_routing
-    jev_read = JevRead.start(query, routing=routing) if routing is not None else None
-    door_read = await _read_and_extract(
-        query, llm=door_llm, extract_llm=extract_llm, deadline=params.deadline
-    )
-    extract_result, extract_usage, timing = (
-        door_read.extract_result,
-        door_read.usage,
-        door_read.timing,
-    )
-    text, left_out = door_read.reading.text, door_read.reading.left_out
-    requests = door_read.reading.requests
+    if reader_note is not None:
+        reader_note.reader, reader_note.fallback_reason = read.by.reader, read.fallback_reason
     if scope is not None:
-        scope.note_extraction(*door_read.agreed)
-    # Record extraction once before the per-variable fan-out.
-    yield StepEvent(variable_index=None, step="extract", ran=True, ms=timing["extract"])
-    extraction = extract_result.extraction
-
-    route = None
-    if routing is not None and jev_read is not None:
-        outcome = jev_read.outcome()
-        # A resolution naming no variable refuses as `variable_not_resolved` below. Studio
-        # does not get any route for it, whatever Jev said.
-        routed_resolution = extraction.kind == "resolution" and bool(extraction.variables)
-        if routed_resolution or extraction.kind != "resolution":
-            route = decide(extraction.kind, outcome, routing=routing)
-        if route_record is not None:
-            route_record.note(extraction.kind, outcome, route)
-        if routed_resolution and outcome.unsettled and scope is not None:
-            scope.note_route_unsettled()
-        if route is not None and route.mode == "offer":
-            yield RouteEvent.of(route, trace_id=get_trace_id())
-        elif route is not None and extraction.kind == "resolution":
-            # Moved to Studio, so answered as the parse answers a question requiring analysis.
-            extraction = extraction.model_copy(update={"kind": "requires_analysis"})
-    stamp = functools.partial(_with_route, route=route, routed=routing is not None)
-
-    # An answer with no parts reports unapplied exclusions,
-    # beside the disposition the rest of the query reads as: text left without a measure once
-    # a stretch is blanked refuses as any query naming none does.
-    unapplied = (
-        [exclusion_warning(stretch.phrase) for stretch in _disclosed_exclusions(left_out)]
-        if left_out and (extraction.kind != "resolution" or not extraction.variables)
-        else []
-    )
-
-    # `extract` turns a catalogue or requires-analysis question that names a
-    # measure into a resolution.
-    if extraction.kind != "resolution":
-        async with aclosing(
-            _disposition_response(
-                query,
-                extraction,
-                text=text,
-                measures=extraction.variables,
-                resolver=resolver,
-                start_ms=start_ms,
-                params=params,
-                extract_usage=extract_usage,
-                timing=timing,
-                scope=scope,
-                warnings=unapplied,
-                requests=requests,
-            )
-        ) as events:
-            async for ev in events:
-                yield stamp(ev)
-        return
-
-    if not extraction.variables:
+        await scope.note_reader(read.by.reader)
+    yield StepEvent(variable_index=None, step="extract", ran=True, ms=read.by.ms)
+    if read.request is None:
         async with aclosing(
             _no_variables_response(
                 query,
                 start_ms=start_ms,
                 params=params,
-                extract_usage=extract_usage,
-                timing=timing,
-                warnings=unapplied,
+                extract_usage=read.by.usage,
+                timing={"extract": read.by.ms, read.by.step: read.by.ms},
             )
         ) as events:
             async for ev in events:
-                yield stamp(ev)
+                yield ev
         return
-
-    extraction = extraction.model_copy(
-        update={
-            "entities": await _recover_entity_surfaces(
-                extraction.entities,
-                query=text,
-                resolver=resolver,
-                deadline=params.deadline,
-            )
-        }
-    )
-    prep = _prepare_extraction(
-        extraction, extract_result, query=text, left_out=left_out, requests=requests
-    )
-    # The prep's extraction has the organisations the query names. Nothing reads the
-    # extraction it was prepared from.
-    extraction = prep.extraction
-    prep = dataclasses.replace(
-        prep,
-        name_corrections=await _name_corrections(
-            extraction.entities, query=text, resolver=resolver, deadline=params.deadline
-        ),
-    )
-
-    yield InterpretationEvent(
-        variables=prep.interpretation_variables,
-        entities=prep.entities,
-        dates=[date.restated() for date in extraction.dates],
-        expected_results=len(prep.unique),
-    )
-
-    # Include entities, roles, dates, qualifiers, operations, sources, the read's source
-    # requests, the unit text peeled
-    # from each variable, the scope each part's words state, raw-text signals and the
-    # extraction's warnings in the cache key so semantically distinct queries retain
-    # separate entries.
-    # `query_text` applies only to N=1, matching the single-variable cache readers.
-    # A cache hit returns before binding. Core always supplies `scope`.
-    # Direct tests may omit it.
-    cached = None
-    if scope is not None:
-        cached = await scope.lookup_parsed(
-            query=query,
-            text=text,
-            exclusions=prep.keyed_exclusions(),
-            variables=prep.unique,
-            entities=_scoping_parts(
-                extraction.entities, variables=extraction.variables, parts=prep.unique
-            ),
-            dates=extraction.dates,
-            dropped_qualifiers=extraction.dropped_qualifiers,
-            unit_texts=[extract_result.unit_texts.get(v) for v in prep.unique],
-            variable_qualifiers=prep.per_variable_qualifiers,
-            operations=prep.per_variable_operations,
-            entity_roles=prep.per_variable_entity_roles,
-            sources=prep.per_variable_sources,
-            source_codes=prep.per_variable_source_codes,
-            query_text=text if len(prep.unique) == 1 else None,
-            sources_alone=(
-                prep.sources_alone.table_words
-                if prep.sources_alone is not None and len(prep.unique) > 1
-                else None
-            ),
-            separate=prep.separate,
-            extraction_warnings=prep.clamp_warnings,
-            measure_qualifiers=prep.per_variable_measure_qualifiers,
-            open_axes=prep.per_variable_open_axes,
-            stated_scopes=prep.per_variable_scope_intakes,
-            source_requests=door_read.reading.requested,
-            unread_sources=prep.unread_sources,
-            llm_usage=extract_usage,
-        )
-    _log_unclaimed_words(prep)
-    if scope is not None and cached is not None:
-        async with aclosing(
-            scope.hit_events(
-                cached,
-                start_ms=start_ms,
-                llm_usage=extract_usage,
-                place_options=replayed_place_options(
-                    stream=params.stream_option_coverage,
-                    graph=graph,
-                    sdmx=sdmx,
-                    materialise_graph=materialise_graph,
-                    materialise_sdmx=materialise_sdmx,
-                    pool=place_options_pool,
-                    coverage=params.coverage,
-                    population_memo=population_memo,
-                ),
-            )
-        ) as hit:
-            async for ev in hit:
-                yield stamp(ev)
-        return
-
-    if len(prep.unique) == 1:
-        async with aclosing(
-            _handle_single_variable(
-                prep,
-                query=query,
-                timing=timing,
-                extract_usage=extract_usage,
-                graph=graph,
-                resolver=resolver,
-                admission=admission,
-                llm=llm,
-                sdmx=sdmx,
-                materialise_graph=materialise_graph,
-                materialise_sdmx=materialise_sdmx,
-                rate_cache=rate_cache,
-                population_memo=population_memo,
-                place_options_pool=place_options_pool,
-                params=params,
-                start_ms=start_ms,
-                scope=scope,
-            )
-        ) as events:
-            async for ev in events:
-                yield stamp(ev)
-        return
-
     async with aclosing(
-        _handle_multi_variable(
-            prep,
-            query=query,
-            timing=timing,
-            extract_usage=extract_usage,
+        parsed.handle(
+            read.request,
             graph=graph,
             resolver=resolver,
             admission=admission,
@@ -2679,13 +2448,15 @@ async def handle(
             sdmx=sdmx,
             materialise_graph=materialise_graph,
             materialise_sdmx=materialise_sdmx,
+            start_ms=start_ms,
+            params=dataclasses.replace(params, read_by=read.by),
             rate_cache=rate_cache,
             population_memo=population_memo,
             place_options_pool=place_options_pool,
-            params=params,
-            start_ms=start_ms,
             scope=scope,
+            read_query=query,
+            door="raw_text",
         )
     ) as events:
         async for ev in events:
-            yield stamp(ev)
+            yield ev

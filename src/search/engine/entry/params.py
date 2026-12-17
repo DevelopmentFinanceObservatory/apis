@@ -8,6 +8,7 @@ entry.dataset_resubmit.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.models.parts.envelope import Warning
@@ -15,6 +16,25 @@ from dfo_apis.search.reading.model_reads.studio_router import StudioRouting
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
+
+
+@dataclass(frozen=True, slots=True)
+class ReadRecord:
+    """How a raw_text query was read into the parsed door's request.
+
+    `reader` names the reader for logs and cache keys: ``parser:<model>`` for the parser
+    service, ``fallback:<model>@<prompt digest>`` for the Gemini fallback on the parser's
+    contract (`entry.parser_read`). `step` is the timing step the read is booked under,
+    ``parser_read`` or ``fallback_read``, and `ms` its wall time. `warnings` are what the
+    reading left out (`parser_read.clamped`), and `usage` the tokens the read spent, None for
+    the parser service, which reports none.
+    """
+
+    reader: str
+    step: Literal["parser_read", "fallback_read"]
+    ms: int
+    warnings: tuple[Warning, ...] = ()
+    usage: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -60,13 +80,10 @@ class EntryParams:
     # (`studio_router.routing_for`), None for every other request.
     studio_routing: StudioRouting | None = None
 
-    # The time the parser service took to read a raw_text query the parsed door answers
-    # (`entry.parser_read`), None for every other request. Set, the parsed door answers as
-    # the raw_text door: its echo names raw_text with the extraction run, it books the read
-    # as `extract` and `parser_read`, keys layer 2 apart from a parsed client's post, and
-    # reads a part posting no quantity as a plain amount or count without a model call.
-    parser_read_ms: int | None = None
-
-    # The warnings of what the parser service's reading left out (`parser_read.clamped`),
-    # which the parsed door's answer carries beside its own. Empty for every other request.
-    parser_warnings: tuple[Warning, ...] = ()
+    # How a raw_text query the parsed door answers was read (`entry.parser_read`), None for
+    # every other request. Set, the parsed door answers as the raw_text door: its echo names
+    # raw_text with the extraction run, it books the read as `extract` and under the
+    # reader's step, keys layer 2 on the reader, carries the reading's warnings and token
+    # usage, and reads a part posting no quantity as a plain amount or count without a
+    # model call.
+    read_by: ReadRecord | None = None

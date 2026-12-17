@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from typing import Literal
 
 import pytest
 
@@ -22,7 +23,7 @@ from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.parsed import interpret_parts
 from search.engine.entry.parsed_fields import unit_text
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
-from tests.apis.search.test_raw_text_parser_service import _ok, _serve
+from tests.apis.search.test_raw_text_parser_service import _ok, _ReadingLLM, _serve
 from tests.fixtures import FakeGraph, FakeLLM
 
 pytestmark = pytest.mark.usefixtures(
@@ -32,6 +33,10 @@ pytestmark = pytest.mark.usefixtures(
     "_related_reads_inline",
     "_reset_trace_id",
 )
+
+
+# The query a reader read the parts of `interpret_parts` from (`parser_query`).
+_READER_QUERY = "aid in the years posted"
 
 
 def _body(query: str, part: dict) -> dict:
@@ -138,14 +143,36 @@ _FORECASTS = {
 }
 
 
+def _target_of(body: dict) -> dict:
+    """The parser contract's reading of `body`'s one part, which `to_parsed` maps back to it."""
+    (part,) = body["parts"]
+    read = {"measure": part["variable_text"]}
+    read |= {key: part[key] for key in ("unit", "quantity", "qualifiers") if key in part}
+    entities = [
+        {"text": e["text"], "role": e.get("role_text"), "members": e.get("members", False)}
+        for e in part.get("entities", [])
+    ]
+    dates = [
+        {"kind": "point", "start": str(d["start"]), "end": str(d["start"])}
+        for d in part.get("dates", [])
+    ]
+    return {"kind": "resolution", "parts": [read], "entities": entities, "dates": dates}
+
+
 class _Captured(Exception):
     """Stops a request once the parsed door has handed the fan-out its inputs."""
 
 
-def _fan_out_inputs(monkeypatch: pytest.MonkeyPatch, body: dict, *, parser: bool = False) -> dict:
+def _fan_out_inputs(
+    monkeypatch: pytest.MonkeyPatch,
+    body: dict,
+    *,
+    reader: Literal["parser", "fallback"] | None = None,
+) -> dict:
     """The keyword inputs the parsed door hands the fan-out for `body`, with the measures
-    as `variables`: posted by a client, or under `parser` read by the parser service from
-    a raw_text query. The fan-out does not run."""
+    as `variables`: posted by a client, or read from a raw_text query on the parser
+    contract by `reader`, the parser service or the Gemini fallback. The fan-out does not
+    run."""
     seen: list[dict] = []
 
     def spy(variables, *args, **kwargs):
@@ -153,13 +180,18 @@ def _fan_out_inputs(monkeypatch: pytest.MonkeyPatch, body: dict, *, parser: bool
         raise _Captured
 
     monkeypatch.setattr(parsed_entry, "_run_variables_streaming", spy)
-    if parser:
-        _serve(monkeypatch, _ok(body))
-        request = ResolveRequest(input=RawTextInput(query=body["raw_query"]))
-    else:
+    llm = FakeLLM()
+    if reader == "parser":
+        _serve(monkeypatch, _ok(_target_of(body)))
+    elif reader == "fallback":
+        _serve(monkeypatch, url="")
+        llm = _ReadingLLM(_target_of(body))
+    if reader is None:
         request = ResolveRequest(input=ParsedInput.model_validate(body))
+    else:
+        request = ResolveRequest(input=RawTextInput(query=body["raw_query"]))
     with contextlib.suppress(_Captured):
-        asyncio.run(resolve_async(request, graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient()))
+        asyncio.run(resolve_async(request, graph=FakeGraph(), llm=llm, sdmx=FakeSdmxClient()))
     (inputs,) = seen
     return inputs
 
@@ -232,19 +264,20 @@ def test_a_read_currency_the_query_writes_as_a_qualifier_reaches_the_bind(
             "unit": {"currency": "USD"},
         },
     )
-    inputs = _fan_out_inputs(monkeypatch, body, parser=True)
+    inputs = _fan_out_inputs(monkeypatch, body, reader="parser")
     assert inputs["per_variable_unit_texts"] == unit_texts
     assert inputs["per_variable_dropped_qualifier_phrases"] == dropped
 
 
+@pytest.mark.parametrize("reader", ["parser", "fallback"])
 @pytest.mark.parametrize(("body", "target"), _FORECASTS.values(), ids=_FORECASTS.keys())
 def test_a_future_year_reads_as_a_forecast_over_the_years_with_data(
-    monkeypatch, body, target
+    monkeypatch, body, target, reader
 ) -> None:
-    """Read by the parser, a future year leaves the window and becomes a forecast to it, the
-    raw-text door's reading of the same query, which the part echoes. Posted by a client,
-    the same year is the window the part fetches."""
-    read = _fan_out_inputs(monkeypatch, body, parser=True)
+    """Read on the parser contract, by the parser service or its Gemini fallback, a future
+    year leaves the window and becomes a forecast to it, which the part echoes. Posted by a
+    client, the same year is the window the part fetches."""
+    read = _fan_out_inputs(monkeypatch, body, reader=reader)
     assert read["date_request"] is None
     forecasts = [op for op in read["per_variable_operations"][0] if op.verb == "forecast"]
     assert [(op.target_year, op.over) for op in forecasts] == [(target, None)]
@@ -285,8 +318,52 @@ def test_only_a_wholly_future_date_asks_for_a_forecast(part, window, operations)
     """A date reaching back to the current year keeps the window, and a posted forecast is
     taken as given with its dates."""
     posted = ParsedPart.model_validate({"variable_text": "aid", **part})
-    reading = interpret_parts([posted], pointer_prefixes=["/input/parts/0"], forecasts=True)
+    reading = interpret_parts(
+        [posted], pointer_prefixes=["/input/parts/0"], parser_query=_READER_QUERY
+    )
     request = reading.date_requests[0]
     got = None if request is None or request.window is None else request.window
     assert (None if got is None else (got.start_year, got.end_year)) == window
     assert list(reading.operations[0]) == operations
+
+
+@pytest.mark.parametrize(
+    ("parser_query", "warned"), [(None, True), (_READER_QUERY, False)], ids=["client", "reader"]
+)
+def test_only_a_clients_dateless_part_warns_its_window_defaulted(parser_query, warned) -> None:
+    """A client's part posting no time warns that its window defaulted. A part a reader
+    read from a query asking for no years does not, as the raw-text door does not."""
+    reading = interpret_parts(
+        [ParsedPart(variable_text="aid")],
+        pointer_prefixes=["/input/parts/0"],
+        parser_query=parser_query,
+    )
+    codes = {warning.code for warning in reading.warnings[0]}
+    assert ("time_window_defaulted" in codes) is warned
+
+
+@pytest.mark.parametrize(
+    ("parser_query", "measure", "unit"),
+    [
+        (None, "GDP", "constant prices"),
+        ("GDP in constant prices", "real GDP", None),
+        ("real GDP", "real GDP", None),
+    ],
+    ids=["client", "reader", "reader-real-in-measure"],
+)
+def test_constant_prices_alone_are_a_readers_price_basis(parser_query, measure, unit) -> None:
+    """A reader's unit stating constant prices alone reads as the price basis "real" names,
+    with no unit to complete to the tables' base year, and its restatement states that
+    reading, so a client's repost asks for the published constant series. A client's post
+    keeps its unit request, which completes to that year."""
+    posted = ParsedPart(
+        variable_text="real GDP" if parser_query == "real GDP" else "GDP",
+        unit=ParsedUnit(prices="constant"),
+    )
+    reading = interpret_parts(
+        [posted], pointer_prefixes=["/input/parts/0"], parser_query=parser_query
+    )
+    assert (reading.variable_texts, reading.unit_texts) == ([measure], [unit])
+    (restatement,) = reading.restatements
+    assert restatement is not None
+    assert (restatement.variable_text, restatement.unit is None) == (measure, unit is None)

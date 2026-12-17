@@ -105,6 +105,7 @@ from search.engine.assemble import (
 )
 from search.engine.entry import dataset_resubmit, parsed, raw_text
 from search.engine.entry.params import EntryParams
+from search.engine.entry.parser_read import ReaderNote, expected_reader
 from search.engine.envelope import (
     _terminal_events,
     make_diagnostics,
@@ -169,6 +170,8 @@ class ResolveRecord:
     (`studio_router.RouteRecord`), None for a request that is not routed. `graph_reads`
     tallies the graph requests the pipeline sent, by the leg phase that sent them
     (`dfo_data_tools.datacommons.graph.read_tally`), None until `resolve_events` binds it.
+    `reader` is a raw_text request's reader and the reason the fallback read it
+    (`parser_read.ReaderNote`), None for every other input kind.
     """
 
     cache: str = "inactive"
@@ -185,6 +188,7 @@ class ResolveRecord:
     parser_replay: ReplayRecord | None = None
     studio_route: RouteRecord | None = None
     graph_reads: ReadTally | None = None
+    reader: ReaderNote | None = None
 
 
 @asynccontextmanager
@@ -319,6 +323,11 @@ def _log_resolve(
     returned with its failure kind and wall time (`studio_router.RouteRecord.log_fields`).
     A raw_text request that set `studio_routing` while the router is off logs `decision`
     ``none`` and `jev` ``off``.
+
+    `reader` names the reader of a raw_text query (`parser:<model>` or
+    `fallback:<model>@<prompt digest>`, `entry.parser_read`), the one its layer-1 key names
+    on a layer-1 hit, and `fallback_reason` why the fallback read it (a parser failure kind,
+    `no_url` or `refused`), both null on other input kinds and before the read.
 
     `parser_replay` is null on every request but a dev parser replay, which logs its
     `ReplayRecord.log_fields` there. Replays use the stored `ReplayRecord.extraction_agreed`
@@ -462,6 +471,10 @@ def _log_resolve(
                 ),
                 "studio_route": (
                     record.studio_route.log_fields() if record.studio_route is not None else None
+                ),
+                "reader": record.reader.reader if record.reader is not None else None,
+                "fallback_reason": (
+                    record.reader.fallback_reason if record.reader is not None else None
                 ),
                 "error_code": record.error_code,
                 "timed_out": timed_out,
@@ -964,11 +977,15 @@ async def _resolve_pipeline_events(
     lookup_ms: int | None = None
     try:
         if isinstance(inp, RawTextInput):
-            # Key the first lookup by raw query string. A hit skips extraction and binding.
+            # Key the first lookup by raw query string and the reader expected to read it. A
+            # hit skips the read and binding.
+            reader, fallback_reason = expected_reader()
+            record.reader = ReaderNote()
             lookup_t0 = now_ms()
-            cached = await scope.lookup_raw(inp.query)
+            cached = await scope.lookup_raw(inp.query, reader=reader)
             lookup_ms = now_ms() - lookup_t0
             if cached is not None:
+                record.reader.reader, record.reader.fallback_reason = reader, fallback_reason
                 if record.studio_route is not None:
                     record.studio_route.note_cached(cached.route, shared=scope.served_unstored)
                 async with aclosing(
@@ -1007,6 +1024,7 @@ async def _resolve_pipeline_events(
                 place_options_pool=place_options_pool,
                 scope=scope,
                 route_record=record.studio_route,
+                reader_note=record.reader,
             )
         else:
             # A parsed request looks up layer 2 by its input (`parsed_key`) before any work.

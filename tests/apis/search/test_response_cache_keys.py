@@ -42,6 +42,9 @@ from search.engine.response_cache_keys import (
     scope_document,
 )
 
+# The reader every raw_text lookup here is keyed on (`CacheScope.lookup_raw`).
+READER = "parser:test-model"
+
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
@@ -818,13 +821,25 @@ def test_both_spellings_of_a_series_code_share_the_parsed_key() -> None:
     assert key(" ") == key(None)
 
 
-def test_a_parser_read_request_keys_apart_from_the_same_post() -> None:
-    """A request the parser service read answers with the raw_text echo and reads a part
-    posting no quantity as plain, so it keys apart from a parsed client's same post."""
+_PARSER = "parser:exp8-test"
+_FALLBACK = "fallback:gemini-test@0123456789ab"
+
+
+def test_each_reader_keys_its_reading_apart_on_both_layers() -> None:
+    """A raw_text query keys layer 1 on the reader expected to read it, and a reading keys
+    layer 2 on the reader that made it, apart from a parsed client's same post, so a
+    fallback reading never serves a parser request, nor the reverse."""
     parsed = ParsedInput(parts=[ParsedPart(variable_text="ODA")])
-    assert parsed_key(parsed=parsed, scope=_scope(), read_by_parser=True) != parsed_key(
-        parsed=parsed, scope=_scope()
-    )
+    layer2 = {
+        reader: parsed_key(parsed=parsed, scope=_scope(), reader=reader)
+        for reader in (_PARSER, _FALLBACK, None)
+    }
+    assert len(set(layer2.values())) == 3
+    layer1 = {
+        reader: layer1_key(reader=reader, query="gdp kenya", scope=_scope())
+        for reader in (_PARSER, _FALLBACK)
+    }
+    assert len(set(layer1.values())) == 2
 
 
 def test_a_separate_part_changes_the_parsed_key() -> None:
@@ -905,8 +920,9 @@ def test_an_entitys_members_flag_changes_the_parsed_key() -> None:
 
 def test_include_observations_changes_key() -> None:
     """Requests with different observation options produce different keys."""
-    off = layer1_key(query="gdp kenya", scope=_scope(options=None))
+    off = layer1_key(reader=READER, query="gdp kenya", scope=_scope(options=None))
     on = layer1_key(
+        reader=READER,
         query="gdp kenya",
         scope=_scope(options=ResolveOptions(include_observations=True)),
     )
@@ -914,8 +930,9 @@ def test_include_observations_changes_key() -> None:
 
 
 def test_include_skills_changes_key() -> None:
-    off = layer1_key(query="gdp kenya", scope=_scope(options=None))
+    off = layer1_key(reader=READER, query="gdp kenya", scope=_scope(options=None))
     on = layer1_key(
+        reader=READER,
         query="gdp kenya",
         scope=_scope(options=ResolveOptions(include_skills=True)),
     )
@@ -925,8 +942,10 @@ def test_include_skills_changes_key() -> None:
 def test_different_max_candidates_changes_key() -> None:
     """The key folds in the server's candidate cap (`SEARCH_MAX_CANDIDATES`), which
     changes answers without moving the build commit."""
-    lower = layer1_key(query="gdp kenya", scope=_scope(max_candidates=2))
-    higher = layer1_key(query="gdp kenya", scope=_scope(max_candidates=settings().max_candidates))
+    lower = layer1_key(reader=READER, query="gdp kenya", scope=_scope(max_candidates=2))
+    higher = layer1_key(
+        reader=READER, query="gdp kenya", scope=_scope(max_candidates=settings().max_candidates)
+    )
     assert lower != higher
 
 
@@ -934,43 +953,43 @@ def test_different_seam_default_changes_key() -> None:
     """SEARCH_SEAM_DEFAULT gates directional binding on every request with no
     per-request override on the wire, so it changes the answer without
     moving build_commit. It must be part of the key."""
-    on = layer1_key(query="gdp kenya", scope=_scope(seam_default=True))
-    off = layer1_key(query="gdp kenya", scope=_scope(seam_default=False))
+    on = layer1_key(reader=READER, query="gdp kenya", scope=_scope(seam_default=True))
+    off = layer1_key(reader=READER, query="gdp kenya", scope=_scope(seam_default=False))
     assert on != off
 
 
 def test_different_qualifier_coverage_changes_key() -> None:
     """SEARCH_QUALIFIER_COVERAGE decides whether an uncovered word refuses, with no
     per-request override, so it changes the answer without moving build_commit."""
-    log = layer1_key(query="gdp kenya", scope=_scope(qualifier_coverage="log"))
-    refuse = layer1_key(query="gdp kenya", scope=_scope(qualifier_coverage="refuse"))
+    log = layer1_key(reader=READER, query="gdp kenya", scope=_scope(qualifier_coverage="log"))
+    refuse = layer1_key(reader=READER, query="gdp kenya", scope=_scope(qualifier_coverage="refuse"))
     assert log != refuse
 
 
 def test_different_stated_word_bar_changes_key() -> None:
     """SEARCH_STATED_WORD_BAR decides which rated word refuses, with no per-request
     override, so it changes the answer without moving build_commit."""
-    low = layer1_key(query="gdp kenya", scope=_scope(stated_word_bar=0.4))
-    high = layer1_key(query="gdp kenya", scope=_scope(stated_word_bar=0.6))
+    low = layer1_key(reader=READER, query="gdp kenya", scope=_scope(stated_word_bar=0.4))
+    high = layer1_key(reader=READER, query="gdp kenya", scope=_scope(stated_word_bar=0.6))
     assert low != high
 
 
 def test_different_today_changes_key() -> None:
     """The current day changes an open-ended window's result and belongs in the key."""
-    day_one = layer1_key(query="gdp kenya", scope=_scope(today="2026-09-20"))
-    day_two = layer1_key(query="gdp kenya", scope=_scope(today="2026-09-21"))
+    day_one = layer1_key(reader=READER, query="gdp kenya", scope=_scope(today="2026-09-20"))
+    day_two = layer1_key(reader=READER, query="gdp kenya", scope=_scope(today="2026-09-21"))
     assert day_one != day_two
 
 
 def test_different_build_commit_changes_key() -> None:
-    a = layer1_key(query="gdp kenya", scope=_scope(build_commit="commit-a"))
-    b = layer1_key(query="gdp kenya", scope=_scope(build_commit="commit-b"))
+    a = layer1_key(reader=READER, query="gdp kenya", scope=_scope(build_commit="commit-a"))
+    b = layer1_key(reader=READER, query="gdp kenya", scope=_scope(build_commit="commit-b"))
     assert a != b
 
 
 def test_different_model_changes_key() -> None:
-    a = layer1_key(query="gdp kenya", scope=_scope(model="model-a"))
-    b = layer1_key(query="gdp kenya", scope=_scope(model="model-b"))
+    a = layer1_key(reader=READER, query="gdp kenya", scope=_scope(model="model-a"))
+    b = layer1_key(reader=READER, query="gdp kenya", scope=_scope(model="model-b"))
     assert a != b
 
 
@@ -979,7 +998,9 @@ def test_two_binders_never_share_a_key() -> None:
     the same model, so each binder's answers are served only to its own requests."""
     gemini = _scope(binder="gemini", model="model-a")
     other = _scope(binder="jev", model="model-a")
-    assert layer1_key(query="gdp kenya", scope=gemini) != layer1_key(query="gdp kenya", scope=other)
+    assert layer1_key(reader=READER, query="gdp kenya", scope=gemini) != layer1_key(
+        reader=READER, query="gdp kenya", scope=other
+    )
     assert _layer2_key(scope=gemini) != _layer2_key(scope=other)
 
 
@@ -990,21 +1011,25 @@ def test_a_model_beside_the_binder_s_keys_the_answer(field: str) -> None:
     either changes the key under a binder whose own model stays the same."""
     a = _scope(binder="jev", model="jev-1.13.0", **{field: "model-x"})
     b = _scope(binder="jev", model="jev-1.13.0", **{field: "model-y"})
-    assert layer1_key(query="gdp kenya", scope=a) != layer1_key(query="gdp kenya", scope=b)
+    assert layer1_key(reader=READER, query="gdp kenya", scope=a) != layer1_key(
+        reader=READER, query="gdp kenya", scope=b
+    )
     assert _layer2_key(scope=a) != _layer2_key(scope=b)
 
 
 def test_different_seed_changes_key() -> None:
-    a = layer1_key(query="gdp kenya", scope=_scope(seed=1))
-    b = layer1_key(query="gdp kenya", scope=_scope(seed=2))
+    a = layer1_key(reader=READER, query="gdp kenya", scope=_scope(seed=1))
+    b = layer1_key(reader=READER, query="gdp kenya", scope=_scope(seed=2))
     assert a != b
 
 
 def test_different_graph_generation_changes_key() -> None:
     """Known and unreadable generation stamps each produce distinct keys."""
-    known = layer1_key(query="gdp kenya", scope=_scope(graph_generation="gen-a"))
-    known_other = layer1_key(query="gdp kenya", scope=_scope(graph_generation="gen-b"))
-    unknown = layer1_key(query="gdp kenya", scope=_scope(graph_generation="unknown"))
+    known = layer1_key(reader=READER, query="gdp kenya", scope=_scope(graph_generation="gen-a"))
+    known_other = layer1_key(
+        reader=READER, query="gdp kenya", scope=_scope(graph_generation="gen-b")
+    )
+    unknown = layer1_key(reader=READER, query="gdp kenya", scope=_scope(graph_generation="unknown"))
     assert known != known_other
     assert known != unknown
     assert known_other != unknown
@@ -1012,8 +1037,8 @@ def test_different_graph_generation_changes_key() -> None:
 
 def test_different_coverage_stamp_changes_key() -> None:
     """A new coverage stamp changes both keys for role-bearing answers."""
-    a = layer1_key(query="gdp kenya", scope=_scope(coverage_stamp="stamp-a"))
-    b = layer1_key(query="gdp kenya", scope=_scope(coverage_stamp="stamp-b"))
+    a = layer1_key(reader=READER, query="gdp kenya", scope=_scope(coverage_stamp="stamp-a"))
+    b = layer1_key(reader=READER, query="gdp kenya", scope=_scope(coverage_stamp="stamp-b"))
     assert a != b
 
 
@@ -1025,15 +1050,15 @@ def test_different_coverage_stamp_changes_key() -> None:
 def test_a_different_origin_catalogue_changes_both_keys(changed: dict) -> None:
     """The origin catalogue decides which provenances an answer admits, and it reloads
     without a new graph generation, so its build and UN System setting key both layers."""
-    assert layer1_key(query="gdp kenya", scope=_scope(**changed)) != layer1_key(
-        query="gdp kenya", scope=_scope()
+    assert layer1_key(reader=READER, query="gdp kenya", scope=_scope(**changed)) != layer1_key(
+        reader=READER, query="gdp kenya", scope=_scope()
     )
     assert _layer2_key(scope=_scope(**changed)) != _layer2_key(scope=_scope())
 
 
 def test_layer1_and_layer2_keys_never_collide_for_the_same_scope() -> None:
     scope = _scope()
-    l1 = layer1_key(query="gdp kenya", scope=scope)
+    l1 = layer1_key(reader=READER, query="gdp kenya", scope=scope)
     l2 = _layer2_key(scope=scope)
     assert l1 != l2
     assert l1.startswith("l1_")
@@ -1082,6 +1107,6 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
         origin_catalogue="build-a",
         un_system_enabled=True,
     )
-    key_forward = layer1_key(query="gdp kenya", scope=scope_forward)
-    key_reversed = layer1_key(query="gdp kenya", scope=scope_reversed)
+    key_forward = layer1_key(reader=READER, query="gdp kenya", scope=scope_forward)
+    key_reversed = layer1_key(reader=READER, query="gdp kenya", scope=scope_reversed)
     assert key_forward == key_reversed
