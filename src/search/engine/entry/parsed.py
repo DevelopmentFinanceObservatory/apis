@@ -686,8 +686,10 @@ def interpret_parts(
         unit_texts=[unit.text for unit in unit_readings],
         qualifiers=[reading.coded for reading in qualifier_readings],
         dropped_phrases=[
-            [*reading.dropped, *unmatched, *unread]
-            for reading, unmatched in zip(qualifier_readings, unmatched_sources, strict=True)
+            [*_unscoped(reading.dropped, intake), *unmatched, *unread]
+            for reading, unmatched, intake in zip(
+                qualifier_readings, unmatched_sources, intakes, strict=True
+            )
         ],
         quantities=[p.quantity for p in parts],
         operations=[
@@ -709,6 +711,18 @@ def interpret_parts(
         organisation_exclusions=exclusions.organisations,
         measure_qualifiers=measure_qualifiers,
         query_text=exclusions.text,
+    )
+
+
+def _unscoped(phrases: Sequence[str], intake: ScopeIntake | None) -> tuple[str, ...]:
+    """`phrases`, a part's dropped qualifiers, without the words stating its provider scope
+    entry (`stated_scope.without_scope_phrases`), as the raw-text door reads its dropped
+    phrases: "including imputed multilateral" is the inclusive scope the part's intake
+    reads, so it leaves the phrases the bind reads and warns for."""
+    return tuple(
+        unscoped
+        for phrase in phrases
+        if (unscoped := without_scope_phrases(phrase.strip(), intake))
     )
 
 
