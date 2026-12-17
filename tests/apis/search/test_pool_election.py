@@ -726,9 +726,11 @@ def test_a_weak_shape_waits_for_the_un_leg_and_an_answer_warns_on_a_miss(
     """Under `SEARCH_UN_ON_FIRST_MENU` our pass's only shape is weak, so it waits for the
     UN leg: out to the bound for a resolve that never settles, or not at all for one that
     failed. The menu is ours alone, and the answer it serves carries
-    `un_system_unavailable`."""
+    `un_system_unavailable`. The UN leg's budget is 30 s, so a pass that waits it out takes at
+    least 30 s and one that stops at the wait stays under the 15 s bound however loaded the
+    runner is."""
     wait = 0.3
-    search_settings(un_first_pass_wait_s=wait, un_on_first_menu=True)
+    search_settings(un_first_pass_wait_s=wait, un_resolve_timeout_s=30.0, un_on_first_menu=True)
     leg = _Leg()
     llm = ElectLLM()
     graph = (
@@ -739,10 +741,10 @@ def test_a_weak_shape_waits_for_the_un_leg_and_an_answer_warns_on_a_miss(
     started = time.monotonic()
 
     with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
-        result = asyncio.run(asyncio.wait_for(_resolving(graph, llm=llm), 5))
+        result = asyncio.run(asyncio.wait_for(_resolving(graph, llm=llm), 60))
 
     took = time.monotonic() - started
-    assert took < 2.0
+    assert took < 15.0
     if leg_state == "late":
         assert took >= wait
     assert (result.status, elected_stat_vars(result)) == ("definite", [OURS])
