@@ -2539,6 +2539,15 @@
       }
      },
      {
+      "name": "view",
+      "in": "query",
+      "description": "The model view includes neighbours for any held node, including a value. Use it without place.",
+      "schema": {
+       "type": "string",
+       "const": "model"
+      }
+     },
+     {
       "$ref": "#/components/parameters/IfNoneMatch"
      }
     ],
@@ -9678,6 +9687,10 @@
      },
      "origin": {
       "$ref": "#/components/schemas/NodeOrigin"
+     },
+     "description": {
+      "type": "string",
+      "description": "The prose held on the node. Omitted when absent."
      }
     }
    },
@@ -9702,6 +9715,10 @@
      },
      "origin": {
       "$ref": "#/components/schemas/NodeOrigin"
+     },
+     "description": {
+      "type": "string",
+      "description": "The prose held on the node. Omitted when absent."
      },
      "documentation": {
       "description": "The catalogue entry for a publisher or the documentation for a Dataset or Provenance.",
@@ -10050,6 +10067,36 @@
          "type": "integer",
          "minimum": 0,
          "description": "The number of entries under a browse root."
+        },
+        "catalogue": {
+         "type": "object",
+         "description": "The source catalogue entry for a source root, including its dataset cards.",
+         "required": [
+          "source",
+          "data_commons",
+          "datasets",
+          "exclusions"
+         ],
+         "properties": {
+          "source": {
+           "type": "object"
+          },
+          "data_commons": {
+           "type": "object"
+          },
+          "datasets": {
+           "type": "array",
+           "items": {
+            "type": "object"
+           }
+          },
+          "exclusions": {
+           "type": "array",
+           "items": {
+            "type": "object"
+           }
+          }
+         }
         }
        }
       }

@@ -73,7 +73,12 @@ def graph_client(
             "country/KEN": {"typeOf": ("Country",), "name": ("Kenya",)},
             GDP: {"typeOf": ("StatisticalVariable",), "name": ("GDP",)},
             WDI: {"typeOf": ("Provenance",), "name": ("World Development Indicators",)},
-            "Person": {"typeOf": ("Class",), "name": ("Person",)},
+            "Person": {
+                "typeOf": ("Class",),
+                "name": ("Person",),
+                "description": ("A person.",),
+            },
+            "Male": {"typeOf": ("Gender",), "name": ("Male",)},
             source.source.ref: {"typeOf": ("Source",), "name": (source.source.label,)},
         }
     )
@@ -215,12 +220,25 @@ def test_graph_details_use_the_place_read_and_refuse_missing_nodes(graph_client)
     source = next(item for item in roots.json()["items"] if item["label"] == "World Bank")
     root = client.get(f"{_PATH}/detail", params={"id": source["id"]})
     assert root.status_code == 200, root.text
-    assert len(root.json()["documentation"]["datasets"]) == source["count"]
+    assert source["catalogue"] == root.json()["documentation"]
+    assert len(source["catalogue"]["datasets"]) == source["count"]
 
     model = client.get(f"{_PATH}/detail", params={"id": "Person"})
     assert model.status_code == 200, model.text
     assert model.json()["kind"] == "class"
     assert model.json()["neighbours"]["centre"]["ref"] == "Person"
+    batch = client.get(_PATH, params={"id": "Person"}).json()["items"][0]
+    assert batch["description"] == model.json()["description"] == "A person."
+
+    value = client.get(f"{_PATH}/detail", params={"id": "Male", "view": "model"})
+    assert value.status_code == 200, value.text
+    legacy = client.get("/api/graph/schema/node/Male")
+    assert legacy.status_code == 200, legacy.text
+    assert value.json()["neighbours"] == legacy.json()
+
+    bad = client.get(f"{_PATH}/detail", params={"id": GDP, "view": "model", "place": "country/KEN"})
+    assert bad.status_code == 400
+    assert bad.json()["pointer"] == "/place"
 
 
 @pytest.mark.parametrize(

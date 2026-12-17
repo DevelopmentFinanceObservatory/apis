@@ -208,7 +208,10 @@ def _summarize_node(node: NodeResponse) -> dict[str, Any]:
         origin = node.dataset.data_commons.id
     elif isinstance(node, ProvenanceNode) and node.provenance.data_commons is not None:
         origin = node.provenance.data_commons.id
-    return _summary(node.ref, _kind(node.kind, node.types), node.label, origin=origin)
+    summary = _summary(node.ref, _kind(node.kind, node.types), node.label, origin=origin)
+    if node.description:
+        summary["description"] = node.description
+    return summary
 
 
 def _walk_build() -> str:
@@ -317,7 +320,7 @@ async def _browse(
             catalogue = SourceCatalogue.model_validate_json(frozen.identity)
             items = [
                 _summary(e.source.ref, kind, e.source.label, origin=e.data_commons.id)
-                | {"count": len(e.datasets)}
+                | {"count": len(e.datasets), "catalogue": e.model_dump(mode="json")}
                 for e in catalogue.sources
             ]
         case "code" | "group" | "place":
@@ -506,17 +509,31 @@ def graph_router(
                 return _json(request, {"kind": kind, **page})
 
     @router.get(f"{_PATH}/detail")
-    async def get_detail(request: Request, id: str, place: str | None = None) -> Response:
+    async def get_detail(
+        request: Request,
+        id: str,
+        place: str | None = None,
+        view: Literal["model"] | None = None,
+    ) -> Response:
         _node_id(id, "id")
         if place is not None:
             _node_id(place, "place")
+            if view is not None:
+                raise _invalid("place", "place applies to indicator coverage and takes no view.")
         with _read(cell, classifier=_classify_detail) as runtime:
             async with asyncio.timeout(GRAPH_NODE_TIMEOUT_SECONDS):
                 node, cut = await build_node_response(runtime, id, None)
                 body = _summarize_node(node)
                 if place is not None and not isinstance(node, StatVarNode):
                     raise _invalid("place", "place applies to indicator coverage.")
-                if isinstance(node, StatVarNode):
+                if view == "model" or body["kind"] in {"class", "property"}:
+                    frozen = await frozen_node_view(runtime.deps, id)
+                    model = SchemaNodeView.model_validate_json(frozen.identity)
+                    body["neighbours"] = model.model_dump(mode="json")
+                    if model.centre.declared_by is not None:
+                        body["origin"] = model.centre.declared_by
+                    cut |= bool(model.capped)
+                elif isinstance(node, StatVarNode):
                     body["coverage"], coverage_cut = await _indicator_coverage(runtime, node, place)
                     cut |= coverage_cut
                 elif isinstance(node, SourceNode):
@@ -529,13 +546,6 @@ def graph_router(
                     doc, doc_cut = await read_source_documentation(runtime.deps, id)
                     body["documentation"] = doc.model_dump(mode="json")
                     cut |= doc_cut
-                elif body["kind"] in {"class", "property"}:
-                    frozen = await frozen_node_view(runtime.deps, id)
-                    view = SchemaNodeView.model_validate_json(frozen.identity)
-                    body["neighbours"] = view.model_dump(mode="json")
-                    if view.centre.declared_by is not None:
-                        body["origin"] = view.centre.declared_by
-                    cut |= bool(view.capped)
                 return _json(request, body, cut=cut)
 
     @router.get(f"{_PATH}/members")
