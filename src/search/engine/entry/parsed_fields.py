@@ -193,13 +193,21 @@ def measure_text(variable_text: str, unit_words: Sequence[str]) -> str:
 
 
 def sibling_share_operations(parts: Sequence[ParsedPart]) -> list[tuple[Operation, ...]]:
-    """For each of `parts`, the `share_of` its posted share or rate asks for when the base
-    is another part's measure, casefolded: "health aid" posted as a share of "aid" beside a
-    part "aid" with the qualifier "total". Search computes no such share, so the operation
-    spans the part's variable (`quantity.share_spans_variable`): the part binds as its
-    plain amount, the posted form and base are set aside, and the answer says the share was
-    not computed (`operation_not_applied`). A share whose base names no other part, as
-    "% of GNI", asks for none and reads the published share."""
+    """For each of `parts`, the `share_of` its posted share or rate asks for when no
+    published series has that form and the base is another part over the same scope:
+    "health aid" posted as a share of "total aid" beside a part "aid" with the qualifier
+    "total", both about Kenya. Search computes no such share, so the operation spans the
+    part's variable (`quantity.share_spans_variable`): the part binds as its plain amount,
+    the posted form and base are set aside, and the answer says the share was not computed
+    (`operation_not_applied`).
+
+    A base naming a declared measure (`declared_measures_named`: "GDP", "GNI") is one
+    published ratios divide by, so the published series wins and "debt to GDP" beside
+    "GDP" asks for none. The base names a sibling by its measure, alone or with its
+    qualifiers (`scope_text`), casefolded. The sibling must have the share's places,
+    dates and sources (`_part_scope`), since a share of an amount about another place or
+    year divides by nothing the share is about. A share whose base names no other part,
+    as "% of GNI", asks for none and reads the published share."""
     return [
         (Operation(verb="share_of", phrase=part.variable_text),)
         if _shares_a_sibling(part, [other for j, other in enumerate(parts) if j != i])
@@ -212,8 +220,39 @@ def _shares_a_sibling(part: ParsedPart, others: Sequence[ParsedPart]) -> bool:
     quantity = part.quantity
     if quantity is None or quantity.base is None or quantity.form not in SHARE_FORMS:
         return False
-    base = quantity.base.casefold()
-    return any(other.variable_text.casefold() == base for other in others)
+    if declared_measures_named(quantity.base):
+        return False
+    base = _folded(quantity.base)
+    return any(
+        base in {_folded(other.variable_text), _folded(scope_text(other))}
+        and _part_scope(other) == _part_scope(part)
+        for other in others
+    )
+
+
+def scope_text(part: ParsedPart) -> str:
+    """`part`'s measure with its qualifiers before it, as a query writes "total aid": the
+    words a part of a request of several states its scope in
+    (`stated_scope.part_scope_intakes`)."""
+    return " ".join([*part.qualifiers, part.variable_text])
+
+
+def _part_scope(part: ParsedPart) -> tuple[object, ...]:
+    """The places, dates and sources `part` is posted with, equal for two parts exactly
+    when they post the same ones."""
+    return (
+        [entity.model_dump() for entity in part.entities or ()],
+        [date.model_dump() for date in part.dates or ()],
+        part.time_text,
+        [source.model_dump() for source in part.sources],
+        part.source_text,
+        part.provenance,
+        part.source_code,
+    )
+
+
+def _folded(text: str) -> str:
+    return " ".join(text.casefold().split())
 
 
 def forecast_reading(

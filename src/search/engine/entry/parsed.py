@@ -139,6 +139,7 @@ from search.engine.entry.parsed_fields import (
     parsed_exclusions,
     qualifier_phrases,
     read_qualifiers,
+    scope_text,
     sibling_share_operations,
     unit_text,
     with_currency_qualifier,
@@ -1262,7 +1263,7 @@ async def _answer(
     exclusions = parsed_exclusions(parts, query=inp.raw_query or "")
     scope_intakes = part_scope_intakes(
         message=_intake_message(inp, exclusions),
-        part_texts=[part.variable_text for part in parts],
+        part_texts=[scope_text(part) for part in parts],
         carried=inp.carried_entries or (),
     )
 
@@ -1325,7 +1326,7 @@ async def _answer(
             exclusions = parsed_exclusions(parts, query=inp.raw_query or "")
             scope_intakes = part_scope_intakes(
                 message=_intake_message(inp, exclusions),
-                part_texts=[part.variable_text for part in parts],
+                part_texts=[scope_text(part) for part in parts],
                 carried=inp.carried_entries or (),
             )
 
