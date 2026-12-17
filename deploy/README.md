@@ -490,6 +490,8 @@ The run withdraws the version and every version derived from it in one transacti
 
 `admin load-id-map REPORT SNAPSHOT` maps only an old id whose every reference the rehearsal report marks `publishable` with one target. It refuses a report whose `snapshot_sha256` differs from the snapshot's SHA-256. A `spec_` id maps once its version 1 definition imports to the target. The load writes no `ops_` mapping: an `ops_` id counts as `already_present` when `admin prove-ops --map` wrote its redirect, and as `unproven` otherwise, which exits 1.
 
+`admin load-id-map` alone writes and replaces `datasets.held_id` records, each with the import digest of the image it runs (`IdentityRules.import_digest`), and refuses a rehearsal made under another cutover taxonomy or other aliases (`rehearsal_taxonomy_differs`). Route 5's import form answers a record's reason whatever its digest. Every deploy except a rollback runs `python -m dfo_apis.stores.specs.held_digests` on the new image as an execution of the datasets migration job, after the migrations: a record whose digest differs from the image's writes a `datasets_held_digest_stale` line naming both and the count, and fails the deploy. Load a rehearsal made under the new image's taxonomy to clear it, or dispatch the deploy with `allow_stale_holds` to log the records and go on. With identity version 2 on, the service writes the same lines at startup.
+
 Both commands run with identity version 2 on, in three steps:
 
 1. `admin load-id-map` maps the `spec_` ids. Every `ops_` id counts as `unproven` and the run exits 1; that is expected on this pass.
