@@ -11,8 +11,9 @@ import pytest
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.reading.matches.qualifier_lookup import NamedMeasure
-from dfo_apis.search.resolve.election.phase_election import _install_reply, _settle_reply
+from dfo_apis.search.resolve.election.phase_election import _install_reply
 from dfo_apis.search.resolve.election.rank_bind.phase import _with_named_values
+from dfo_apis.search.resolve.election.vetted_reply import _settle_reply
 from dfo_data_tools.indexes.code_index.model.types import MeasurePartitionLabel
 from tests.apis.search.resolve.answer.test_qualifier_guard import qualifier_state
 

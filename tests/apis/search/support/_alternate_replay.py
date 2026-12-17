@@ -39,9 +39,7 @@ from dfo_apis.search.resolve.answer.candidates import (
 from dfo_apis.search.resolve.answer.candidates import (
     phase_place_materialise,
 )
-from dfo_apis.search.resolve.election import (
-    phase_election,
-)
+from dfo_apis.search.resolve.election import phase_election, vetted_reply
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.records.result import RegionResult
 from dfo_apis.search.retrieval.materialise.results import Materialised
@@ -177,7 +175,7 @@ def observed(
     run = _Run()
     materialised: dict[int, Any] = {}
     with monkeypatch.context() as patch:
-        elect = phase_election._elect
+        elect = vetted_reply._elect
 
         def recording_elect(state: ResolveState) -> None:
             elect(state)

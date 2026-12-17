@@ -222,11 +222,11 @@ if TYPE_CHECKING:
     from dfo_apis.search.resolve.answer.reading import ReadingDecision
     from dfo_apis.search.resolve.election.alternate_guard import AlternateJudge
 
-    # `phase_election` imports this module.
-    from dfo_apis.search.resolve.election.phase_election import SettledShape
-
     # `requirements` imports this module.
     from dfo_apis.search.resolve.election.requirements import Judgement
+
+    # `phase_election` imports this module.
+    from dfo_apis.search.resolve.election.vetted_reply import SettledShape
     from dfo_apis.search.resolve.grounding.related_read import RelatedRead
 
     # Shares the same runtime cycle, so this import is type-checking only.
@@ -1132,14 +1132,14 @@ class ResolveState:
     # its text names (`source_scan.SourcesAlone.table_words`), when the request's text names
     # sources and nothing else, so its parts may answer as a catalogue; "" where it covers
     # none, as "World Bank data" names a publisher alone. The pass's result records whether
-    # these words name a measure it rests on (`phase_election.elected_measure_unnamed`). None
+    # these words name a measure it rests on (`vetted_reply.elected_measure_unnamed`). None
     # on any other text.
     sources_alone: str | None = None
     # Whether `sources_alone` names none of the measure the election settled, read once its
     # shape is installed, whether or not the install refuses the part
     # (`phase_election._phase_settle`). A copy settled on a stand-in records its reading, which
     # the part takes when it adopts the copy. A result with no specs rests on it
-    # (`phase_election.elected_measure_unnamed`), so a later rewrite of `shape_draft` (a
+    # (`vetted_reply.elected_measure_unnamed`), so a later rewrite of `shape_draft` (a
     # ratio's aggregate class, a promoted label) leaves it as settled.
     settled_measure_unnamed: bool = False
     include_option_coverage: bool
@@ -1487,7 +1487,7 @@ class ResolveState:
     bind_result: _UniversalBindOutput = field(default=cast(_UniversalBindOutput, None))
     # The elected reply's drafts as the binder wrote them, before any grounding on a shape
     # (`bind._UniversalBindOutput.drafted`), which vetting settles in their place on
-    # `bind_result` (`phase_election._elect`). Each alternate grounds them on its shape.
+    # `bind_result` (`vetted_reply._elect`). Each alternate grounds them on its shape.
     # Empty before election.
     reply_drafts: tuple[SlotBindingDraft, ...] = ()
     # The reply's drafts that bind a value on a property the shape it elects has no slot
@@ -1505,7 +1505,7 @@ class ResolveState:
     menu_availability: list[bool | None] = field(default_factory=list)
     # The capped-shape index of the shape in play: at election, the first shape the menu
     # states as the reading the model chose (`bind.rank_elected`,
-    # `phase_election._elect`), and the winner's once re-election installs a
+    # `vetted_reply._elect`), and the winner's once re-election installs a
     # stand-in (`phase_place_materialise._install_shape`). Every reader of which menu
     # reading is P reads it. `bind_result.chosen_shape_index` stays the model's answer.
     # -1 before election.
@@ -1548,7 +1548,7 @@ class ResolveState:
     # (`phase_rank_bind._force_qualifier_bindings`). `build_spec` marks their provenance.
     text_recognized_properties: frozenset[str] = frozenset()
     # The text-recognised properties a sector concept the text named bound to its declared
-    # grouping (`phase_election._bind_query_codes`). `build_spec` marks their provenance
+    # grouping (`vetted_reply._bind_query_codes`). `build_spec` marks their provenance
     # `declared_grouping`. A subset of `text_recognized_properties`, since the text bound them.
     grouped_properties: frozenset[str] = frozenset()
     # Measure properties inserted by family election. `build_spec` marks their provenance.
@@ -2193,7 +2193,7 @@ class ResolveState:
         """The dataset the part's run has settled on for `candidate`, else for the elected
         shape: the one the shape names (`ShapeDraft.named_dataset`), which is the dataset
         the part's scope leaves serving it or the opt-in dataset electing it chose
-        (`phase_election._name_served_dataset`). `None` when it names none, and before
+        (`vetted_reply._name_served_dataset`). `None` when it names none, and before
         bind elects a shape. A candidate's shape names its dataset, since vetting
         stamps every shape the part is offered.
         """

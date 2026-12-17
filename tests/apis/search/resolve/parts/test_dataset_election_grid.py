@@ -143,6 +143,7 @@ from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.resolve.answer.candidates.build.alternates import walk_alternate
 from dfo_apis.search.resolve.answer.phase_shared import settle_unjudged_refusal
 from dfo_apis.search.resolve.election import phase_election as phase_election_module
+from dfo_apis.search.resolve.election import vetted_reply
 from dfo_apis.search.resolve.election.alternate_guard import (
     AlternateJudge,
     inadmissible_reason,
@@ -1547,6 +1548,11 @@ def test_a_named_part_refuses_a_code_only_another_table_holds_once_bound(
         "get_measure_index",
         lambda: MeasureIndex(axes=(), values=(), partition_labels=()),
     )
+    monkeypatch.setattr(
+        vetted_reply,
+        "get_measure_index",
+        lambda: MeasureIndex(axes=(), values=(), partition_labels=()),
+    )
     sector = variable.split()[-2]
 
     assert asyncio.run(_phase_prune_and_rank(state)) is None
@@ -1774,6 +1780,11 @@ def _repair(
     given (`_settle_repair`, `_install_repaired`), so vetting pins no dataset invariant."""
     monkeypatch.setattr(
         phase_election_module,
+        "get_measure_index",
+        lambda: MeasureIndex(axes=axes, values=(), partition_labels=()),
+    )
+    monkeypatch.setattr(
+        vetted_reply,
         "get_measure_index",
         lambda: MeasureIndex(axes=axes, values=(), partition_labels=()),
     )
@@ -3506,6 +3517,11 @@ def _settle(monkeypatch: pytest.MonkeyPatch, state: ResolveState) -> RegionResul
         "get_measure_index",
         lambda: MeasureIndex(axes=(), values=(), partition_labels=()),
     )
+    monkeypatch.setattr(
+        vetted_reply,
+        "get_measure_index",
+        lambda: MeasureIndex(axes=(), values=(), partition_labels=()),
+    )
     monkeypatch.setattr(phase_election_module, "_query_records", lambda _state: [])
     monkeypatch.setattr(phase_election_module, "_resolve_query_qualifiers", lambda _state: [])
     return asyncio.run(_phase_settle(as_bound(state)))
@@ -3741,7 +3757,7 @@ def _early_refusal_state(monkeypatch: pytest.MonkeyPatch, case: str) -> ResolveS
         def _not_served(*_args: object) -> None:
             raise PartNotServed
 
-        monkeypatch.setattr(phase_election_module, "_name_served_dataset", _not_served)
+        monkeypatch.setattr(vetted_reply, "_name_served_dataset", _not_served)
         shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, index_rows=ROWS)
         return _part_state(shape, "donor-recipient", {})
     model = {"sector": "A"} if case == "unheld-code" else {"sector": "C", "channel": "K1"}

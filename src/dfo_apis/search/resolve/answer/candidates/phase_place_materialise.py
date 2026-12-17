@@ -137,17 +137,11 @@ from dfo_apis.search.resolve.election.alternate_guard import (
     query_pins,
 )
 from dfo_apis.search.resolve.election.phase_election import (
-    NAMED_PROVENANCE,
-    BindingProvenance,
-    SettledShape,
     _phase_settle,
     _settle_served_dataset,
-    binding_provenance,
     narrowed_to_breakdown,
     require_narrowed_out,
-    sampled_claims,
     settle_shape,
-    without_sampled_claims,
 )
 from dfo_apis.search.resolve.election.phase_intake import not_admitted_entity
 from dfo_apis.search.resolve.election.rank_bind.phase import _query_records, elect_reply
@@ -155,6 +149,16 @@ from dfo_apis.search.resolve.election.requirements import (
     record_reading,
     settle_answer,
     stray_values,
+)
+from dfo_apis.search.resolve.election.sampled_claims import (
+    sampled_claims,
+    without_sampled_claims,
+)
+from dfo_apis.search.resolve.election.vetted_reply import (
+    NAMED_PROVENANCE,
+    BindingProvenance,
+    SettledShape,
+    binding_provenance,
 )
 from dfo_apis.search.resolve.facets.arcs import standard_bindings_from_arcs
 from dfo_apis.search.resolve.facets.filters import CurrencyHold, cluster_currency
@@ -388,7 +392,7 @@ async def _phase_place_bindings(state: ResolveState) -> RegionResult | None:
     answer states. `membership_unverified` then says only that a family could not be read.
 
     The walk reads each slot a recall sample alone claimed open
-    (`phase_election.without_sampled_claims`), so the family it settles has the members
+    (`sampled_claims.without_sampled_claims`), so the family it settles has the members
     the claim would exclude, and the claim is confirmed or refuted on that family
     (`_judge_sampled_claims`). A family no walk settles leaves the claim standing on the
     sample, under `membership_unverified`. A set the reply drafted on a recall sample,
@@ -1350,7 +1354,7 @@ def _named_properties(
     scope: SourceScope | None, shape: ShapeDraft, provenance: Mapping[str, BindingProvenance]
 ) -> frozenset[str]:
     """The properties the question names on `shape` under bindings from `provenance`
-    (`phase_election.NAMED_PROVENANCE`), and those a declared default fired on as open slots
+    (`vetted_reply.NAMED_PROVENANCE`), and those a declared default fired on as open slots
     where the part's source scope names the dataset `shape` is served from
     (`_scope_names_dataset`)."""
     scope_named = _scope_names_dataset(scope, shape)
@@ -1483,7 +1487,7 @@ class _WalkedAlternate:
 class _WalkPlan:
     """What the walk of an alternate reads (`_walk_plan`): the shape it walks, its
     bindings, the assignment of the query's places it is walked under, where each binding
-    came from (`phase_election.binding_provenance`), and what rides on the alternate the
+    came from (`vetted_reply.binding_provenance`), and what rides on the alternate the
     walk returns (`candidates._Alternate`): the properties its settling binds as the query's
     text reads them, those that bound a grouping, those its measure election forced and
     those its declared and slot defaults bound. A breakdown or a registry twin includes
@@ -2622,10 +2626,10 @@ def _narrowed_on_walked(
 
 def _judge_sampled_claims(state: ResolveState, role_keys: RoleKeys) -> frozenset[str]:
     """The properties of the claims a recall sample alone backs
-    (`phase_election.sampled_claims`) that the family the walk settled refutes, once each
+    (`sampled_claims.sampled_claims`) that the family the walk settled refutes, once each
     claim it confirms is not marked sampled.
 
-    The walk read each claimed slot open (`phase_election.without_sampled_claims`), and its
+    The walk read each claimed slot open (`sampled_claims.without_sampled_claims`), and its
     family (`ShapeDraft.sv_arc_facts` of the shape it settled) confirms a claim when every
     member asserts the claimed value (`sole_shared_value`), the rule a claim on a complete
     population meets at settle. A confirmed claim keys the walk (`ResolveState.walked`) to

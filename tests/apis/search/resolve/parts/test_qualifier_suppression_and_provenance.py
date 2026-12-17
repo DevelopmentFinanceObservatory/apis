@@ -19,6 +19,7 @@ from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.election import phase_election as phase_election_module
+from dfo_apis.search.resolve.election import vetted_reply
 from dfo_apis.search.resolve.election.rank_bind import phase as phase_rank_bind_module
 from dfo_apis.search.resolve.grounding import related_read as related_read_module
 from dfo_apis.search.resolve.parts.assemble import (
@@ -812,6 +813,7 @@ def test_synthetic_code_system_admission_reaches_both_halves(monkeypatch, search
     index = _synthetic_index()
     monkeypatch.setattr(phase_rank_bind_module, "get_index", lambda: index)
     monkeypatch.setattr(phase_election_module, "get_index", lambda: index)
+    monkeypatch.setattr(vetted_reply, "get_index", lambda: index)
     monkeypatch.setattr(related_read_module, "get_index", lambda: index)
     graph = FakeGraph(
         nodes=_SYN_NODES, detect=_SYN_DETECT, resolve={"Kenya": _SYN_KEN_DCID}, obs=_SYN_OBS

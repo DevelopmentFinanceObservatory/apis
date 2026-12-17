@@ -15,7 +15,7 @@ import pytest
 from dfo_apis.search.binding.bind import claim_needs_walk
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import DraftBindingEvidence, SlotBindingDraft
-from dfo_apis.search.resolve.election.phase_election import (
+from dfo_apis.search.resolve.election.vetted_reply import (
     _keep_the_noun_pinned_property,
     _settle_sole_options,
     _unbind_implied_values,

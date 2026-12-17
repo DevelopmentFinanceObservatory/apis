@@ -11,7 +11,7 @@ import pytest
 
 from dfo_apis.search.resolve.answer.candidates import phase_place_materialise
 from dfo_apis.search.resolve.election import phase_election
-from dfo_apis.search.resolve.election.phase_election import SettledShape
+from dfo_apis.search.resolve.election.vetted_reply import SettledShape
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts import pipeline as pipeline_module
 from dfo_apis.search.resolve.places.place_roles import PlacedRoles

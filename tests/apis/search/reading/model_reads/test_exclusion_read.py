@@ -39,7 +39,7 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
 )
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
-from dfo_apis.search.resolve.election import phase_election
+from dfo_apis.search.resolve.election import vetted_reply
 from dfo_apis.search.resolve.election.requirements import excluded_run, judge, met_measure_phrases
 from dfo_apis.search.resolve.grounding.state import ResolveState, exclusion_requirements
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
@@ -1088,7 +1088,7 @@ def test_a_stretch_binding_repair_bound_is_met_by_an_answer_binding_it(monkeypat
         seen.extend(stretch.phrase for stretch in exclusions)
         return list(bindings), ((_STRETCH, "crsTypeOfFinance", value),)
 
-    monkeypatch.setattr(phase_election, "apply_named_exclusions", bind_it)
+    monkeypatch.setattr(vetted_reply, "apply_named_exclusions", bind_it)
 
     answered = _resolve(f"{E2E_QUERY} to Kenya {_STRETCH}", _ScriptedLLM(_read(_STRETCH)))
 

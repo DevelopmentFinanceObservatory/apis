@@ -98,6 +98,7 @@ from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import (
 )
 from dfo_apis.search.resolve.election import (
     phase_election,
+    vetted_reply,
 )
 from dfo_apis.search.resolve.election.rank_bind.phase import _phase_prune_and_rank
 from dfo_apis.search.resolve.grounding.state import EngineOptions, shape_vocabulary
@@ -3293,7 +3294,7 @@ def test_a_standard_part_unbinds_a_sole_option_value_before_a_named_one(
         "Pop_B": role_node("Males aged X", [], positionType="Stock", gender="Male", age="X"),
     }
     monkeypatch.setattr(
-        phase_election, "_validate_sole_option_bindings", lambda bindings, shape: bindings
+        vetted_reply, "_validate_sole_option_bindings", lambda bindings, shape: bindings
     )
     binder = RatingBinder(GeminiBinder(), {"female": 0.0})
 
@@ -3315,7 +3316,7 @@ def test_a_part_no_table_serves_after_an_unbinding_names_the_word_it_leaves_unre
     monkeypatch,
 ):
     """The unbinding of the sole-option Female leaves "female" on no bound code, and no
-    table serves the part under the bindings left (`phase_election._served`). Coverage is
+    table serves the part under the bindings left (`vetted_reply._served`). Coverage is
     judged before that refusal, on the shape's named members since no read served one, so
     the binder rates "female" and the refusal names it."""
     nodes = {
@@ -3323,7 +3324,7 @@ def test_a_part_no_table_serves_after_an_unbinding_names_the_word_it_leaves_unre
         "Pop_B": role_node("Males aged X", [], positionType="Stock", gender="Male", age="X"),
     }
     monkeypatch.setattr(
-        phase_election, "_validate_sole_option_bindings", lambda bindings, shape: bindings
+        vetted_reply, "_validate_sole_option_bindings", lambda bindings, shape: bindings
     )
     unbound = []
 
@@ -3331,7 +3332,7 @@ def test_a_part_no_table_serves_after_an_unbinding_names_the_word_it_leaves_unre
         unbind_unrealisable(state, unrealisable)
         unbound.append(state)
 
-    served = phase_election._served
+    served = vetted_reply._served
 
     def not_served(state, shape, bindings, role_keys):
         if unbound:

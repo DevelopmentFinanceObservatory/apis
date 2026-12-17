@@ -16,6 +16,7 @@ import dfo_apis.search.resolve.election.rank_bind.phase as phase_rank_bind_modul
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import DraftBindingKind, SlotBindingDraft
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.resolve.election import vetted_reply
 from dfo_apis.search.resolve.election.phase_election import _install, settle_shape
 from dfo_apis.search.resolve.election.rank_bind.phase import _phase_bind
 from dfo_apis.search.resolve.grounding.state import ResolveState
@@ -221,7 +222,9 @@ def test_no_measure_binding_forces_the_elected_pair_as_value(monkeypatch):
     monkeypatch.setattr(
         phase_election_module, "get_index", lambda: _index([_row("SV1", finish="Matte")])
     )
+    monkeypatch.setattr(vetted_reply, "get_index", lambda: _index([_row("SV1", finish="Matte")]))
     monkeypatch.setattr(phase_election_module, "get_measure_index", lambda: _measure_index(_FINISH))
+    monkeypatch.setattr(vetted_reply, "get_measure_index", lambda: _measure_index(_FINISH))
     shape = _shape(slot_keys=(_FINISH_SLOT,))
     state = _state(shape_draft=shape, bindings=[_binding("finish", kind="unbound")])
 
@@ -238,7 +241,9 @@ def test_a_forced_axis_replaces_an_absent_draft_and_only_one_binding_survives(mo
     monkeypatch.setattr(
         phase_election_module, "get_index", lambda: _index([_row("SV1", finish="Matte")])
     )
+    monkeypatch.setattr(vetted_reply, "get_index", lambda: _index([_row("SV1", finish="Matte")]))
     monkeypatch.setattr(phase_election_module, "get_measure_index", lambda: _measure_index(_FINISH))
+    monkeypatch.setattr(vetted_reply, "get_measure_index", lambda: _measure_index(_FINISH))
     shape = _shape(slot_keys=(_FINISH_SLOT,))
     state = _state(shape_draft=shape, bindings=[_binding("finish", kind="absent")])
 
@@ -265,7 +270,20 @@ def test_a_query_named_value_is_not_re_elected_but_every_other_open_axis_still_i
         ),
     )
     monkeypatch.setattr(
+        vetted_reply,
+        "get_index",
+        lambda: _index(
+            [
+                _row("SV_METAL", material="Metal", finish="Glossy"),
+                _row("SV_PLASTIC", material="Plastic", finish="Matte"),
+            ]
+        ),
+    )
+    monkeypatch.setattr(
         phase_election_module, "get_measure_index", lambda: _measure_index(_MATERIAL, _FINISH)
+    )
+    monkeypatch.setattr(
+        vetted_reply, "get_measure_index", lambda: _measure_index(_MATERIAL, _FINISH)
     )
     shape = _shape(slot_keys=(_MATERIAL_SLOT, _FINISH_SLOT))
     already_forced = _binding("material", kind="value", value_dcids=["Metal"])
@@ -285,7 +303,9 @@ def test_a_query_named_value_is_not_re_elected_but_every_other_open_axis_still_i
 def test_a_scope_that_populates_no_partition_forces_nothing(monkeypatch):
     # An empty index produces no election, so the seed binding remains unchanged.
     monkeypatch.setattr(phase_election_module, "get_index", lambda: _index([]))
+    monkeypatch.setattr(vetted_reply, "get_index", lambda: _index([]))
     monkeypatch.setattr(phase_election_module, "get_measure_index", lambda: _measure_index(_FINISH))
+    monkeypatch.setattr(vetted_reply, "get_measure_index", lambda: _measure_index(_FINISH))
     shape = _shape(slot_keys=(_FINISH_SLOT,))
     seed = _binding("finish", kind="unbound")
     state = _state(shape_draft=shape, bindings=[seed])
@@ -306,8 +326,12 @@ def test_dropped_axis_reaches_state_beside_forced(monkeypatch):
     monkeypatch.setattr(
         phase_election_module, "get_index", lambda: _index([_row("SV1", finish="Matte")])
     )
+    monkeypatch.setattr(vetted_reply, "get_index", lambda: _index([_row("SV1", finish="Matte")]))
     monkeypatch.setattr(
         phase_election_module, "get_measure_index", lambda: _measure_index(_FINISH, _WARRANTY)
+    )
+    monkeypatch.setattr(
+        vetted_reply, "get_measure_index", lambda: _measure_index(_FINISH, _WARRANTY)
     )
     shape = _shape(slot_keys=(_FINISH_SLOT, _WARRANTY_SLOT))
     state = _state(

@@ -64,7 +64,7 @@ from dfo_apis.search.resolve.answer.reading import (
     ReadBinding,
     ReadingDecision,
 )
-from dfo_apis.search.resolve.election.phase_election import sampled_claims, without_sampled_claims
+from dfo_apis.search.resolve.election.sampled_claims import sampled_claims, without_sampled_claims
 from dfo_apis.search.resolve.grounding.materialise_step import Departed
 from dfo_apis.search.resolve.grounding.state import (
     presence_stat_vars,
@@ -202,7 +202,7 @@ class _Alternate:
     mints. `text_recognized` and `grouped` are the properties that settling binds as the
     query's text reads them, with those that bound a sector concept's grouping;
     `measure_elected` those its measure election forced
-    (`phase_election._SettledBindings.measure_forced`), and `defaulted` those its fired
+    (`vetted_reply._SettledBindings.measure_forced`), and `defaulted` those its fired
     declared defaults and the shape's slot defaults bound, as a question electing the
     shape installs them (`phase_election._install_repaired`, `_install_settled`). A twin
     or a breakdown includes none."""
@@ -333,7 +333,7 @@ def _judged_claims(
     walked: WalkedMembers | None,
     role_keys: RoleKeys,
 ) -> tuple[list[SlotBindingDraft], WalkedMembers | None]:
-    """`bindings` with each claim a recall sample alone backs (`phase_election.sampled_claims`)
+    """`bindings` with each claim a recall sample alone backs (`sampled_claims.sampled_claims`)
     judged on the family the walk settled (`shape`'s members), as the elected shape's are
     (`phase_place_materialise._judge_sampled_claims`). A claim every member asserts is
     confirmed. It binds with `sampled` false (`SlotBindingDraft.sampled`) and keys the walk

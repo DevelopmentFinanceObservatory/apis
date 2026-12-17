@@ -38,7 +38,7 @@ from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
-from dfo_apis.search.resolve.election.phase_election import _settle_sole_options
+from dfo_apis.search.resolve.election.vetted_reply import _settle_sole_options
 from dfo_apis.search.resolve.grounding.materialise_step import Departed
 from dfo_apis.search.resolve.grounding.state import (
     Requirement,
@@ -147,7 +147,7 @@ def _with_forced_values(
     released: Mapping[str | None, Sequence[str]],
 ) -> list[SlotBindingDraft]:
     """`bindings` with each single-member slot the unbinding left open bound to the value
-    its population forces (`phase_election._settle_sole_options`), so the answer states
+    its population forces (`vetted_reply._settle_sole_options`), so the answer states
     what the elected shape forces whatever path opened the slot. "Female unemployment rate"
     over a shape whose one member is male reads `gender=Male`, as it does when the bind
     reply leaves gender unbound. A slot keeps open when the forced value is one the

@@ -25,9 +25,9 @@ from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.answer.candidates import phase_place_materialise
 from dfo_apis.search.resolve.answer.candidates.build import alternates as candidates_module
 from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import Drop
-from dfo_apis.search.resolve.election import alternate_guard
+from dfo_apis.search.resolve.election import alternate_guard, vetted_reply
 from dfo_apis.search.resolve.election import phase_election as phase_election_module
-from dfo_apis.search.resolve.election.phase_election import SettledShape
+from dfo_apis.search.resolve.election.vetted_reply import SettledShape
 from dfo_apis.search.resolve.grounding.state import CodeRule, ResolveState
 from dfo_apis.search.resolve.parts import pipeline as pipeline_module
 from dfo_apis.search.resolve.readings import value_labels as value_labels_module
@@ -850,7 +850,7 @@ def _population_kind(monkeypatch: pytest.MonkeyPatch, kind: str) -> ShapeDraft:
         pop_type="Person", meas_prop="count", stat_type="measuredValue", label="f", gender="Female"
     )
     population = {"Count_Person_Female": ArcsMemberFacts(arcs=female)}
-    for module in (bind_module, phase_election_module):
+    for module in (bind_module, vetted_reply):
         monkeypatch.setattr(
             module, "identity_member_facts", lambda _shape: (population, index_rows)
         )
@@ -884,7 +884,7 @@ def test_each_population_kind_answers_each_question_by_one_table(
     it by one table: whether a drafted set narrows at grounding (`bind.narrowed_to_held`)
     or on the walked family (`_narrow_to_walked`, `_alternate_on_walked`), whether a
     ``sole_option`` claim is judged on the whole family or marked sampled for the walk
-    (`phase_election._validate_sole_option_bindings`), and whether a bound value no member
+    (`vetted_reply._validate_sole_option_bindings`), and whether a bound value no member
     holds reads open in the alternate guard (`AlternateJudge.selected_members`). The guard
     reads the members its query selects, so a read the index decides and an exact elected
     set (`ShapeDraft.sv_arc_facts_complete`) close it whatever the kind."""
@@ -932,7 +932,7 @@ def test_each_population_kind_answers_each_question_by_one_table(
         value_dcids=["Female"],
         evidence="sole_option",
     )
-    (validated,) = phase_election_module._validate_sole_option_bindings([claim], shape)
+    (validated,) = vetted_reply._validate_sole_option_bindings([claim], shape)
     assert validated.value_dcids == ["Female"]
     assert validated.sampled is not claim_whole
 

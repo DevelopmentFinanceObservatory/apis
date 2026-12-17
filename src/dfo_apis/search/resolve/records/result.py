@@ -254,7 +254,7 @@ class RegionResult:
     no_measure_matched: bool = False
     # Whether the part, on a text naming sources alone (`ResolveState.sources_alone`), rests
     # only on measures the request's words for its tables do not name
-    # (`phase_election.elected_measure_unnamed`), whatever its outcome: "Kenya census"
+    # (`vetted_reply.elected_measure_unnamed`), whatever its outcome: "Kenya census"
     # elects the population count as the closest available measure. A result with specs
     # rests on them, so one reading the words name clears it; a refusal rests on the
     # election its pass settled or the stand-in it adopted. The entry door reads it with

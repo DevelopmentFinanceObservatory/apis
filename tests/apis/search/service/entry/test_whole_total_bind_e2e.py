@@ -82,6 +82,7 @@ from dfo_apis.search.resolve.answer.candidates import (
 )
 from dfo_apis.search.resolve.election import (
     phase_election,
+    vetted_reply,
 )
 from dfo_apis.search.resolve.facets import trailing as trailing_module
 from dfo_apis.search.resolve.grounding.resubmit_request import resubmit_named_groups
@@ -1261,6 +1262,7 @@ def test_a_declared_default_settles_the_bindings_before_the_places_bind(
         return pin(shape, bindings, role_keys)
 
     monkeypatch.setattr(phase_election, "canonical_pin_bindings", recording_pin)
+    monkeypatch.setattr(vetted_reply, "canonical_pin_bindings", recording_pin)
 
     answer = _part(
         _resolve(
@@ -1314,6 +1316,7 @@ def test_a_total_the_measure_vote_leaves_without_series_settles_as_never_offered
         return pin(shape, bindings, role_keys)
 
     monkeypatch.setattr(phase_election, "canonical_pin_bindings", recording_pin)
+    monkeypatch.setattr(vetted_reply, "canonical_pin_bindings", recording_pin)
     part = {"entities": [TO_ETHIOPIA], "time": "2021", "variable": VARIABLE}
 
     members = (DAC2A_MEMBER, net, CRS_MEMBER)
@@ -1342,13 +1345,13 @@ def test_the_election_names_its_dataset_from_the_named_places_alone(
     total."""
     coverage(monkeypatch)
     read_under: list[frozenset[str]] = []
-    name = phase_election._name_served_dataset
+    name = vetted_reply._name_served_dataset
 
     def recording_name(*args: Any) -> Any:
         read_under.append(args[-1]().bound)
         return name(*args)
 
-    monkeypatch.setattr(phase_election, "_name_served_dataset", recording_name)
+    monkeypatch.setattr(vetted_reply, "_name_served_dataset", recording_name)
 
     answer = _part(_resolve({"entities": [TO_ETHIOPIA], "time": "2021", "variable": VARIABLE}))
 
@@ -1384,13 +1387,13 @@ def test_settling_the_elected_shape_writes_nothing_to_the_state(
     async def settle(state: ResolveState) -> Any:
         state.pre_election = state.fork()
         await phase_election.read_held_families(state.capped_shapes)
-        phase_election._elect(state)
+        vetted_reply._elect(state)
         before = field_copies(state)
         settled = phase_election.settle_shape(
             state,
             state.shape_draft,
             state.bind_result.bindings,
-            phase_election._place_binder(state),
+            vetted_reply._place_binder(state),
         )
         after = field_copies(state)
         changed.append({name for name in before if before[name] != after[name]})
@@ -3938,7 +3941,7 @@ def test_an_alternate_is_walked_once_under_the_assignment_judged_before_its_walk
 def test_naming_the_served_dataset_leaves_the_declared_datasets_as_they_were():
     """Binding repair binds the query's places (`place_roles.bind_place_roles`) and offers
     whole totals (`place_roles.whole_total_candidates`) on the elected shape before it
-    names the dataset the part is served from (`phase_election._served`), and both read
+    names the dataset the part is served from (`vetted_reply._served`), and both read
     the shape's declared datasets (`measure_election.declared_datasets`). Naming picks one of
     the datasets publishing the shape's family, so it leaves them unchanged only while
     every family of the packaged index has one publisher."""

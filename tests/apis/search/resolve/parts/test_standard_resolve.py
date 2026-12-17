@@ -15,6 +15,7 @@ from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_request
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.time_bind import parse_time_text
+from dfo_apis.search.resolve.election import vetted_reply
 from dfo_apis.search.resolve.facets.filters import FilteredAnswer
 from dfo_apis.search.resolve.facets.trailing import settle_trailing
 from dfo_apis.search.resolve.parts.conjoin import assemble_region
@@ -487,7 +488,6 @@ def _resolve_unemployment(
     dropped."""
     import asyncio
 
-    from dfo_apis.search.resolve.election import phase_election
     from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 
     detect_query = "unemployment rate"
@@ -507,7 +507,7 @@ def _resolve_unemployment(
             declared = DeclaredDefault(code=default.value_dcids[0], when_bound_under=())
             return [*kept, default], [FiredDefault(entry=default, default=declared)]
 
-        monkeypatch.setattr(phase_election, "apply_declared_defaults", _defaults)
+        monkeypatch.setattr(vetted_reply, "apply_declared_defaults", _defaults)
 
     return asyncio.run(
         resolve_variable(

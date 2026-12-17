@@ -480,7 +480,7 @@ class DerivedReading:
     """An alternate as a question electing it reads: the shape and bindings the election's
     pipeline settles the reply on it (`phase_election.settle_shape`), the role keys its
     places bind under, and the properties those bindings name (`named`), from where each
-    binding came (`phase_election.binding_provenance`)."""
+    binding came (`vetted_reply.binding_provenance`)."""
 
     shape: ShapeDraft
     bindings: tuple[SlotBindingDraft, ...]
@@ -669,7 +669,7 @@ class AlternateJudge:
         """The members of `reading.shape` its bindings select under its role keys
         (`shape_query`, `shape_member_facts`), each applying every value they bind. Each
         claim resting on a recall sample reads open, as the walk reads it until it confirms
-        the claim (`phase_election.without_sampled_claims`, `candidates.walk_alternate`).
+        the claim (`sampled_claims.without_sampled_claims`, `candidates.walk_alternate`).
 
         On an incomplete family, treat a bound value as open if none of the known
         members includes it (`bind.missing_value_reads_open`). If none of the known members
@@ -679,7 +679,7 @@ class AlternateJudge:
         `members`. A whole population none of whose members has the bound values together
         selects none, and `_judge` refuses it."""
         # Imported here because `phase_election` imports this module through `phase_rank_bind`.
-        from dfo_apis.search.resolve.election.phase_election import without_sampled_claims
+        from dfo_apis.search.resolve.election.sampled_claims import without_sampled_claims
 
         shape = reading.shape
         bindings = without_sampled_claims(reading.bindings)

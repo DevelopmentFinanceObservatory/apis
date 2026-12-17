@@ -70,7 +70,6 @@ from dfo_apis.search.resolve.answer.refusals import _unsupported
 from dfo_apis.search.resolve.answer.withheld import elected_series, with_withheld_warning
 from dfo_apis.search.resolve.election.phase_election import (
     _phase_settle,
-    elected_measure_unnamed,
     judge_coverage,
     log_would_refuse,
 )
@@ -104,6 +103,9 @@ from dfo_apis.search.resolve.election.source_choice import (
     idle_inclusion_warnings,
     with_idle_inclusions,
     with_withheld_composites,
+)
+from dfo_apis.search.resolve.election.vetted_reply import (
+    elected_measure_unnamed,
 )
 from dfo_apis.search.resolve.facets.filters import identity_unit_hold, unit_binding_unheld
 from dfo_apis.search.resolve.facets.scope_decision import (
@@ -1828,7 +1830,7 @@ def _stated_direction(state: ResolveState) -> StatedDirection | None:
 def _with_pass_facts(result: RegionResult, state: ResolveState) -> RegionResult:
     """`result`, the pass's terminal result, including whether it rests only on measures the
     request's words for the part's tables do not name
-    (`phase_election.elected_measure_unnamed`), whatever exit produced it: from its specs,
+    (`vetted_reply.elected_measure_unnamed`), whatever exit produced it: from its specs,
     or for a refusal from the election the pass settled. The entry door reads it to answer a text naming sources alone as a
     catalogue question, whatever the part's outcome (`raw_text._answers_as_catalogue`)."""
     return dataclasses.replace(

@@ -37,7 +37,7 @@ from dfo_apis.search.models.spec.scope import (
 from dfo_apis.search.models.spec.spec import (
     Spec,
 )
-from dfo_apis.search.resolve.election import phase_election
+from dfo_apis.search.resolve.election import phase_election, vetted_reply
 from dfo_apis.search.resolve.facets import scope_decision
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.parts import pipeline as pipeline_module
@@ -199,14 +199,14 @@ def test_settling_the_elected_shape_leaves_the_region_record_to_the_install(
 
     async def settle(state: ResolveState) -> Any:
         await phase_election.read_held_families(state.capped_shapes)
-        phase_election._elect(state)
+        vetted_reply._elect(state)
         del state.scope_selection.records["region"]
         before = field_copies(state)
         settled = phase_election.settle_shape(
             state,
             state.shape_draft,
             state.bind_result.bindings,
-            phase_election._place_binder(state),
+            vetted_reply._place_binder(state),
         )
         changed.append(
             {name for name, value in field_copies(state).items() if before[name] != value}

@@ -274,7 +274,7 @@ async def _elected_flagged_match(
     materialise elected, else every confirmed member of the shape, and states `open_roles`
     as its open axes: those materialise confirmed the elected members declare
     (`Materialised.open_axes`) on a quantity refusal, none on a role refusal, where no
-    member serving the bound roles is elected (`phase_election._query_role_keys`). The
+    member serving the bound roles is elected (`vetted_reply._query_role_keys`). The
     refusal's departures and its trace derive from one judgement of the elected answer
     (`requirements.settle_flagged`): the trace records the query terms it leaves unmet,
     which the refusal does not name, and each of them departs.

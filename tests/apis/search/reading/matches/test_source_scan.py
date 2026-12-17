@@ -76,7 +76,7 @@ from dfo_apis.search.reading.model_reads.extracted import (
 )
 from dfo_apis.search.render.facts.departure_fact import PartyReason
 from dfo_apis.search.resolve.answer.candidates.phase_place_materialise import _election_refusal
-from dfo_apis.search.resolve.election import phase_election, source_choice
+from dfo_apis.search.resolve.election import phase_election, source_choice, vetted_reply
 from dfo_apis.search.resolve.election.phase_election import _phase_settle
 from dfo_apis.search.resolve.election.rank_bind.phase import (
     _declined_terminal,
@@ -1301,12 +1301,12 @@ async def _elected_region(
         )
         replay.bind_result = elected_reply(named, bindings=[], also_plausible=[])
         assert await _phase_settle(as_bound(replay)) is None
-        words_name = phase_election._words_name_the_election
+        words_name = vetted_reply._words_name_the_election
         assert not words_name(state) and words_name(replay)
         if recall.startswith("elected-replay-adopted"):
             state.adopt(replay)
     if recall == "elected-named-relabelled":
-        words_name = phase_election._words_name_the_election
+        words_name = vetted_reply._words_name_the_election
         assert words_name(state)
         state.shape_draft = dataclasses.replace(state.shape_draft, label="Fertility")
         assert not words_name(state)

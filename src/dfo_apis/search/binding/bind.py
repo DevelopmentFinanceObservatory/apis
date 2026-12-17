@@ -1152,7 +1152,7 @@ def narrows_at(shape: ShapeDraft) -> Literal["grounding", "walk"]:
 def claim_needs_walk(shape: ShapeDraft) -> bool:
     """Whether a ``sole_option`` claim on `shape` rests on a recall sample, so a claim the
     sample does not refute is marked `SlotBindingDraft.sampled` for the walk to settle
-    (`phase_election._validate_sole_option_bindings`). A claim on the index's rows or on any
+    (`vetted_reply._validate_sole_option_bindings`). A claim on the index's rows or on any
     family the catalogue has a member of is judged on that family as whole.
 
     The walk may extend a catalogue family of base variables (`narrows_at`). Judge a

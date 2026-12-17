@@ -26,7 +26,7 @@ from dfo_apis.search.resolve.election.alternate_guard import (
     inadmissible_alternates,
     query_pins,
 )
-from dfo_apis.search.resolve.election.phase_election import BindingProvenance
+from dfo_apis.search.resolve.election.vetted_reply import BindingProvenance
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.scope.sources import SourceScope
 from tests.apis.search.support._binders import elected_reply
