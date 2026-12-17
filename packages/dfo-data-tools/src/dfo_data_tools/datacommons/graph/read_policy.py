@@ -3,7 +3,7 @@
 from collections.abc import Callable, Generator
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
-from contextvars import ContextVar, copy_context
+from contextvars import ContextVar
 from threading import Condition, Event
 from time import monotonic
 
@@ -15,6 +15,7 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
     ReadErrorFactory,
 )
+from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.telemetry.request_metrics import current_metrics
 
@@ -147,7 +148,7 @@ class ReadPolicy(BaseSettings):
             try:
                 if start >= end:
                     raise error("graph caller deadline expired")
-                primary = self._pool.submit(copy_context().run, attempt, False)
+                primary = submit_with_context(self._pool, attempt, False)
             except BaseException:
                 self._release()
                 raise
@@ -157,7 +158,7 @@ class ReadPolicy(BaseSettings):
             if delay is not None and start + delay / 1000 < end:
                 ready, _ = wait(pending, timeout=max(0, start + delay / 1000 - monotonic()))
                 if not ready and not primary.done() and monotonic() < end:
-                    pending.add(_DUPLICATES.submit(copy_context().run, attempt, True))
+                    pending.add(submit_with_context(_DUPLICATES, attempt, True))
             while pending:
                 ready, _ = wait(
                     pending, timeout=max(0, end - monotonic()), return_when=FIRST_COMPLETED

@@ -230,7 +230,7 @@ def related_measures(related: Related, elected: BaseIdentity) -> list[RelatedMea
         ]
         projection = {**base, "shape": shape, "slots": slots}
         if projection.get("identity_version") == 2:
-            projection = import_search_query(projection, sources=read)
+            projection = import_search_query(projection, near_family=read)
         spec_id, identity = mint_identity(projection)
         measures.append(
             RelatedMeasure(
