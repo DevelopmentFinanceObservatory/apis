@@ -1514,3 +1514,243 @@ def test_a_pin_capacity_refusal_answers_the_pin_doors_detail(refusal: Refusal, d
     spec = shares_door.classify_shares_exception(refusal)
 
     assert (spec.status, spec.code, spec.detail) == (503, "service_unavailable", detail)
+
+
+_ANSWER_DATASETS = ("spec_" + "1" * 32, "spec_" + "2" * 32)
+_ANSWER_VERSIONS = {_ANSWER_DATASETS[0]: "cv_" + "a" * 32, _ANSWER_DATASETS[1]: "cv_" + "b" * 32}
+_CSV_SHA = {_ANSWER_DATASETS[0]: "c" * 64, _ANSWER_DATASETS[1]: "d" * 64}
+
+
+def _answer_body(*, latest: bool) -> dict[str, object]:
+    # Parts 0 and 2 fold onto one dataset, sent out of order.
+    return {
+        "kind": "search",
+        "latest": latest,
+        "answer": {
+            "query": "aid to Kenya",
+            "parts": [
+                {"part_index": 2, "dataset": _ANSWER_DATASETS[0], "question": "health aid"},
+                {"part_index": 1, "dataset": _ANSWER_DATASETS[1], "question": None},
+                {"part_index": 0, "dataset": _ANSWER_DATASETS[0], "question": "aid"},
+            ],
+        },
+    }
+
+
+class _CountingDatasetStore:
+    """A dataset store that counts its transactions. The v2 reads over it are the fakes
+    `_answer_door` installs."""
+
+    def __init__(self) -> None:
+        self.transactions = 0
+
+    @contextmanager
+    def transaction(self):
+        self.transactions += 1
+        yield object()
+
+
+class _AnswerPins:
+    """The frame store a snapshot of a v2 answer keeps its versions through."""
+
+    def __init__(self) -> None:
+        self.kept: list[tuple[str, str, str]] = []
+
+    def pin(self, *, frame_ref, component_id, caller=None, holder=None):
+        assert holder is not None
+        self.kept.append((frame_ref.spec_id, frame_ref.content_version, holder.id))
+        return True
+
+
+def _install_answer_reads(monkeypatch: pytest.MonkeyPatch, *, versioned: set[str]) -> None:
+    """Fake the registry and v2 version reads `search_parts` makes: every answer dataset is
+    registered as a spec1 identity, and those in `versioned` have a latest version."""
+    from types import SimpleNamespace
+
+    from dfo_apis.presentation.shares import search_parts
+    from dfo_apis.stores.database import v2_versions
+    from dfo_apis.stores.specs.reader import StoredDefinition
+
+    def read_stored_definitions(tx, spec_ids):
+        return set(), {
+            spec_id: StoredDefinition(
+                spec_id=spec_id,
+                schema_version=1,
+                identity={"identity_version": "spec1", "stat_var": f"dcid:{spec_id}"},
+                identity_bytes=b"{}",
+                identity_digest="",
+            )
+            for spec_id in spec_ids
+        }
+
+    def get_head(tx, dataset_id):
+        latest = _ANSWER_VERSIONS[dataset_id] if dataset_id in versioned else None
+        return SimpleNamespace(dataset=SimpleNamespace(latest_version=latest))
+
+    def get_version(tx, version_id):
+        dataset_id = next(d for d, v in _ANSWER_VERSIONS.items() if v == version_id)
+        sha = _CSV_SHA[dataset_id]
+        return SimpleNamespace(
+            version_id=version_id,
+            expires_at=None,
+            files={"csv": v2_versions.RecordedFile(object_name="o", bytes=1, sha256=sha)},
+        )
+
+    monkeypatch.setattr(search_parts, "read_stored_definitions", read_stored_definitions)
+    monkeypatch.setattr(
+        search_parts,
+        "v2_versions",
+        SimpleNamespace(
+            get_head=get_head,
+            get_version=get_version,
+            get_withdrawal=lambda tx, version_id: None,
+            database_now=lambda tx: _DAY,
+        ),
+    )
+
+
+@contextmanager
+def _answer_door(
+    release_registry: FakeReleaseRegistry, frame_store: FakeFrameStore, *, limit: int
+) -> Iterator[tuple[_Door, _CountingDatasetStore, _AnswerPins]]:
+    share_store = LiveShareStore(store=FakePresentationStore())
+    allowances = Allowances(limit=limit)
+    dataset_store = _CountingDatasetStore()
+    pins = _AnswerPins()
+    surface = presentation_surface(
+        frame_store=frame_store,
+        revision_store=FakeRevisionStore(),
+        release_registry=release_registry,
+        share_store=share_store,
+        allowances=allowances,
+        caller_settings=CallerSettings(caller_hmac_key=SecretStr(_HMAC_KEY)),
+        principals=_PRINCIPALS,
+        dataset_store=dataset_store,
+    )
+    with TestClient(create_app([surface]), raise_server_exceptions=False) as client:
+        getattr(client.app.state, shares_door.SHARES_DEPS_SLOT.name).slot_pins = pins
+        door = _Door.__new__(_Door)
+        door.client, door.share_store, door.allowances = client, share_store, allowances
+        door.frame_store, door.cards = frame_store, {}
+        yield door, dataset_store, pins
+
+
+def _no_outbound_http(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail any HTTP request the process sends, so a create that asks Search or a model fails."""
+    import httpx
+
+    def refuse(self, request, **kwargs):
+        raise AssertionError(f"the share create sent {request.method} {request.url}")
+
+    monkeypatch.setattr(httpx.Client, "send", refuse)
+    monkeypatch.setattr(httpx.AsyncClient, "send", refuse)
+
+
+def test_an_answer_share_past_the_allowance_refuses_before_any_dataset_read(
+    release_registry: FakeReleaseRegistry,
+    frame_store: FakeFrameStore,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    _install_answer_reads(monkeypatch, versioned=set(_ANSWER_DATASETS))
+    with _answer_door(release_registry, frame_store, limit=0) as (door, datasets, pins):
+        resp = door.client.post(
+            "/api/presentation/shares", json=_answer_body(latest=False), headers=_HEADERS
+        )
+
+    _assert_refused(resp, status=429, code="allowance_exhausted")
+    assert (datasets.transactions, pins.kept) == (0, [])
+
+
+def test_a_live_answer_share_keeps_nothing_and_points_the_v1_parts_at_the_current_version(
+    release_registry: FakeReleaseRegistry,
+    frame_store: FakeFrameStore,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    _install_answer_reads(monkeypatch, versioned=set(_ANSWER_DATASETS))
+    _no_outbound_http(monkeypatch)
+    with _answer_door(release_registry, frame_store, limit=5) as (door, datasets, pins):
+        resp = door.client.post(
+            "/api/presentation/shares", json=_answer_body(latest=True), headers=_HEADERS
+        )
+        assert resp.status_code == 201, resp.json()
+        payload = door.read(resp.json()["id"]).json()["payload"]
+
+    assert (datasets.transactions, pins.kept) == (1, [])
+    assert payload["identity_version"] == 2
+    assert [
+        (p["part_index"], p["spec_id"], p["content_version"], p["artifact_digest"], "version" in p)
+        for p in payload["version_parts"]
+    ] == [
+        (0, _ANSWER_DATASETS[0], None, None, False),
+        (1, _ANSWER_DATASETS[1], None, None, False),
+        (2, _ANSWER_DATASETS[0], None, None, False),
+    ]
+    assert [
+        (p["part_index"], p["spec_id"], p["content_version"], p["artifact_digest"])
+        for p in payload["parts"]
+    ] == [
+        (i, d, _ANSWER_VERSIONS[d], f"sha256:{_CSV_SHA[d]}")
+        for i, d in ((0, _ANSWER_DATASETS[0]), (1, _ANSWER_DATASETS[1]), (2, _ANSWER_DATASETS[0]))
+    ]
+
+
+def test_a_snapshot_answer_share_keeps_each_version_once_for_the_share(
+    release_registry: FakeReleaseRegistry,
+    frame_store: FakeFrameStore,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("DFO_V2_KEEPING", "1")
+    _install_answer_reads(monkeypatch, versioned=set(_ANSWER_DATASETS))
+    _no_outbound_http(monkeypatch)
+    with _answer_door(release_registry, frame_store, limit=5) as (door, _, pins):
+        resp = door.client.post(
+            "/api/presentation/shares", json=_answer_body(latest=False), headers=_HEADERS
+        )
+        assert resp.status_code == 201, resp.json()
+        share_id = resp.json()["id"]
+        shared = door.read(share_id).json()
+
+    holder = shares_door.answer_holder(share_id).id
+    assert pins.kept == [(d, _ANSWER_VERSIONS[d], holder) for d in _ANSWER_DATASETS]
+    assert (shared["mode"], shared["title"]) == ("snapshot", "aid to Kenya")
+    assert [
+        (p["spec_id"], p["content_version"], p["version"])
+        for p in shared["payload"]["version_parts"]
+    ] == [
+        (d, _ANSWER_VERSIONS[d], _ANSWER_VERSIONS[d])
+        for d in (*_ANSWER_DATASETS, _ANSWER_DATASETS[0])
+    ]
+
+
+@pytest.mark.parametrize("latest", [True, False], ids=["live", "snapshot"])
+def test_an_answer_share_of_a_dataset_with_no_version_refuses_and_gives_the_unit_back(
+    release_registry: FakeReleaseRegistry,
+    frame_store: FakeFrameStore,
+    monkeypatch: pytest.MonkeyPatch,
+    latest: bool,
+):
+    monkeypatch.setenv("DFO_V2_KEEPING", "1")
+    _install_answer_reads(monkeypatch, versioned={_ANSWER_DATASETS[0]})
+    with _answer_door(release_registry, frame_store, limit=5) as (door, _, pins):
+        resp = door.client.post(
+            "/api/presentation/shares", json=_answer_body(latest=latest), headers=_HEADERS
+        )
+
+    body = _assert_refused(resp, status=404, code="frame_unavailable")
+    assert body["cause"]["code"] == "unknown"
+    assert f"/v2/datasets/{_ANSWER_DATASETS[1]}/versions" in body["detail"]
+    assert (door.allowances.spent, pins.kept) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {**_answer_body(latest=True), "kind": "canvas"},
+        {**_answer_body(latest=True), "payload": {"query": "x"}},
+    ],
+    ids=["not-search", "with-payload"],
+)
+def test_an_answer_outside_a_search_share_without_payload_is_refused(door: _Door, body: dict):
+    resp = door.client.post("/api/presentation/shares", json=body, headers=_HEADERS)
+
+    _assert_refused(resp, status=400, code="request_invalid")

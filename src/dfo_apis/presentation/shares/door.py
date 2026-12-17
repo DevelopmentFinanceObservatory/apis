@@ -24,6 +24,18 @@ pins it. A pin or write that then fails gives the unit back (`dfo_apis.datasets.
 so a retry spends one unit in all. The reply includes the share's page, embed and per-slot data
 URLs under the public site, and the `shw_` write token. The store keeps its SHA-256 digest.
 
+A create of `kind: search` may name `answer`, a v2 answer's `{query, parts: [{part_index,
+dataset, question}]}`, in place of `payload`. The door spends the share unit first, then reads
+each distinct dataset's definition and latest version in one transaction
+(`search_parts.current_versions`) and writes the payload from them (`search_parts.answer_payload`);
+it builds nothing and calls no model. A snapshot (`latest` false) keeps each version, under
+`DFO_V2_KEEPING` and through the frame store the slot pass pins with (`SharesDeps.slot_pins`), for
+the holder `answer_holder` names for the share's minted id, spending as a pinned copy does; a
+create that then fails releases those keeps. A live share keeps nothing. A dataset with no
+servable latest version refuses `frame_unavailable` before any keep, and a snapshot on a door
+that keeps no v2 version refuses `frame_unavailable` with cause `unknown`. Each refusal gives the
+unit back. `title` defaults to the query.
+
 A create may include its `shw_` token in `write_token`, in the form the server mints
 (`dfo_data_tools.assembler.core.write_token.require_client_write_token`). The token keys the create. A retry with
 the same token and the same body, defaults filled, answers the share the first create made,
@@ -253,6 +265,7 @@ from dfo_apis.datasets.admission.retention_admission import (
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
+from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.share_holds import (
     live_slot_pass_enabled,
@@ -297,6 +310,7 @@ from dfo_apis.presentation.shares.access import (
 from dfo_apis.presentation.shares.models import (
     MAX_LIVE_SHARE_DATA_CARDS,
     CreateShareBody,
+    SearchAnswerBody,
     ShareCardBody,
     ShareCardsBody,
     card_count_refusal,
@@ -316,6 +330,7 @@ from dfo_apis.presentation.shares.responses import (
     slot_headers,
     slot_response,
 )
+from dfo_apis.presentation.shares.search_parts import answer_payload, current_versions
 from dfo_apis.presentation.shares.slot_pass import SlotDeps, settle_slot, unservable
 from dfo_apis.presentation.shares.slots import (
     HISTORY_PAGE_DEFAULT,
@@ -411,7 +426,7 @@ from dfo_apis.presentation.wire.routes import (
 from dfo_apis.presentation.wire.stored_intent import StoredIntentRefused
 from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
 from dfo_apis.stores.database.provider import shared_pool as dataset_shared_pool
-from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import SnapshotReader
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
@@ -538,8 +553,12 @@ class SharesDeps:
     # Dispatches the pass job a settle inserts. `None` leaves it to the `recover` task.
     dispatch_pass: Callable[[Job], object] | None = None
     # What a live slot the pass keeps is kept through for the slot's holder before the share
-    # commits. `None` pins every card for its component.
+    # commits, and a snapshot of a v2 answer keeps its versions through. `None` pins every card
+    # for its component, and refuses a snapshot of a v2 answer.
     slot_pins: SlotPins | None = None
+    # Where a v2 answer's share reads its datasets' definitions and versions. `None` refuses
+    # such a create with retryable 503 `service_unavailable`.
+    dataset_store: DatasetStore | None = None
 
 
 logger = logging.getLogger(__name__)
@@ -821,6 +840,81 @@ def _created_share(
     raise GeneratedIdCollision(subject_kind="share")
 
 
+def answer_holder(share_id: str) -> Holder:
+    """The holder that keeps the versions a snapshot of a v2 answer, share `share_id`, names.
+    Its kind is `pin`, which the slot pass does not settle, so the keep lasts as a pin's
+    does."""
+    return Holder(kind="pin", id=f"share:{share_id}")
+
+
+def _release_answer_keeps(versions: Iterable[str], holder: Holder, *, deps: SharesDeps) -> None:
+    """End `holder`'s `hold` rows on `versions`, for a create that did not commit. A release
+    that fails is logged, and the hold stays as a pin's does."""
+    assert deps.dataset_store is not None
+    for version_id in versions:
+        try:
+            keeping.release(deps.dataset_store, version_id=version_id, holder=holder)
+        except Exception:
+            logger.exception("releasing %s for %s failed", version_id, holder.id)
+
+
+def _answer_share(
+    answer: SearchAnswerBody,
+    *,
+    live: bool,
+    caller: Caller,
+    deps: SharesDeps,
+    create: Callable[[str | None, object], ShareRecord],
+) -> ShareRecord:
+    """Read `answer`'s datasets, keep each version for a snapshot, and store the share through
+    `create`, given the share id the door minted or `None` and the payload, by the rules of the
+    module docstring.
+
+    Raises:
+        SharesUnavailable: The door has no dataset store.
+        FrameUnavailable: A dataset has no servable latest version, or a snapshot cannot keep
+            one.
+        GeneratedIdCollision: Every id minted for a snapshot was taken.
+    """
+    if deps.dataset_store is None:
+        raise SharesUnavailable
+    ordered = sorted(answer.parts, key=lambda part: part.part_index)
+    datasets = list(dict.fromkeys(part.dataset for part in ordered))
+    versions = current_versions(deps.dataset_store, datasets)
+    payload = answer_payload(answer, versions, live=live)
+    if live:
+        return create(None, payload)
+    pins = deps.slot_pins
+    if pins is None or not keeping.keeping_enabled():
+        raise FrameUnavailable(
+            reason="unknown",
+            detail="this deployment keeps no v2 version, so it stores no snapshot of a v2 answer",
+        )
+    for _ in range(MINT_ATTEMPTS):
+        share_id = deps.share_store.mint_share_id()
+        holder = answer_holder(share_id)
+        kept: list[str] = []
+        try:
+            for version in versions.values():
+                pins.pin(
+                    frame_ref=FrameRef(
+                        spec_id=version.dataset_id, content_version=version.version_id
+                    ),
+                    component_id=holder.id,
+                    caller=caller,
+                    holder=holder,
+                )
+                kept.append(version.version_id)
+            return create(share_id, payload)
+        except ShareIdTaken:
+            _release_answer_keeps(kept, holder, deps=deps)
+            continue
+        except BaseException:
+            _release_answer_keeps(kept, holder, deps=deps)
+            raise
+    raise GeneratedIdCollision(subject_kind="share")
+
+
 async def _run[R: Response](deps: SharesDeps, job: Callable[[], R], /) -> R:
     # A live slot's newest frame offers the refill queue of any file whose move facts are
     # unread, which runs before the response.
@@ -892,25 +986,39 @@ async def create_share(
         cards, renderings = _read_cards(body.cards, revision_store=deps.revision_store)
         if body.latest:
             _require_live_data_cards(cards)
+
+        def create(share_id: str | None, payload: object, title: str | None) -> ShareRecord:
+            return deps.share_store.create_share(
+                kind=body.share_kind,
+                mode="live" if body.latest else "snapshot",
+                title=title,
+                write_token_sha256=token_sha256,
+                cards=cards,
+                renderings=renderings,
+                payload=payload,
+                create_request_sha256=request_sha256,
+                share_id=share_id,
+            )
+
         try:
             with spending(deps.allowances, caller, AllowanceKind.share, deps.now()):
-                share = _created_share(
-                    cards,
-                    live=body.latest,
-                    caller=caller,
-                    deps=deps,
-                    create=lambda share_id: deps.share_store.create_share(
-                        kind=body.share_kind,
-                        mode="live" if body.latest else "snapshot",
-                        title=body.title,
-                        write_token_sha256=token_sha256,
-                        cards=cards,
-                        renderings=renderings,
-                        payload=body.payload,
-                        create_request_sha256=request_sha256,
-                        share_id=share_id,
-                    ),
-                )
+                if (answer := body.answer) is not None:
+                    title = body.title if body.title is not None else answer.query
+                    share = _answer_share(
+                        answer,
+                        live=body.latest,
+                        caller=caller,
+                        deps=deps,
+                        create=lambda share_id, payload: create(share_id, payload, title),
+                    )
+                else:
+                    share = _created_share(
+                        cards,
+                        live=body.latest,
+                        caller=caller,
+                        deps=deps,
+                        create=lambda share_id: create(share_id, body.payload, body.title),
+                    )
         except ShareWriteTokenInUse:
             # A create with the same token committed first, so this one replays it. A collision of
             # a server-minted token, 128 random bits, means the minter is broken. The unit went
@@ -1512,6 +1620,7 @@ def build_shares_door(
     allowances: SharedAllowanceLedger | None = None,
     caller: CallerSettings | None = None,
     principals: Principals | None = None,
+    dataset_store: DatasetStore | None = None,
     now: Callable[[], datetime] | None = None,
     pool_size: int | None = None,
     budget: ShutdownBudget | None = None,
@@ -1534,7 +1643,9 @@ def build_shares_door(
     admits the principal `principals` grants `verify`, and with no `principals` refuses every
     caller. A door that builds its frame store keeps live slots' versions through that store's
     keeping deps (`SharesDeps.slot_pass`) and pins them through that store
-    (`SharesDeps.slot_pins`), and a door given a frame store keeps none.
+    (`SharesDeps.slot_pins`), and a door given a frame store keeps none. A v2 answer's share
+    reads `dataset_store`, or the dataset store of the frame store the door builds; a door given
+    a frame store and no `dataset_store` refuses such a create.
     """
     _budget = budget if budget is not None else ShutdownBudget()
     executor = build_door_executor(
@@ -1589,6 +1700,7 @@ def build_shares_door(
             )
             effective_slot_pass: SlotDeps | None = None
             slot_pins: SlotPins | None = None
+            effective_dataset_store = dataset_store
             if effective_frame_store is None:
                 live = build_live_frame_store(
                     settings=PresentationSettings.from_env(), allowances=effective_allowances
@@ -1601,6 +1713,8 @@ def build_shares_door(
                 if live.keeping is not None:
                     effective_slot_pass = SlotDeps.over(live.keeping, effective_share_store)
                     slot_pins = live.frame_store
+                    if effective_dataset_store is None:
+                        effective_dataset_store = live.keeping.store
             deps = SharesDeps(
                 share_store=effective_share_store,
                 revision_store=(
@@ -1625,6 +1739,7 @@ def build_shares_door(
                 slot_pass=effective_slot_pass,
                 dispatch_pass=dispatch_pass,
                 slot_pins=slot_pins,
+                dataset_store=effective_dataset_store,
             )
             if now is not None:
                 deps.now = now

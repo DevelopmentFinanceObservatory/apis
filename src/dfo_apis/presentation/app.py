@@ -47,6 +47,7 @@ from dfo_apis.presentation.store.shares import ShareStore
 from dfo_apis.presentation.version import compute_presentation_capability_version
 from dfo_apis.presentation.wire.codes import PRESENTATION_CODE_CATALOGUE, SHARE_CODE_CATALOGUE
 from dfo_apis.presentation.wire.refusals import request_validation_spec, with_retry_mode
+from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.dataset_records.snapshot import SnapshotReader
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import (
@@ -91,6 +92,7 @@ def presentation_surface(
     principals: Principals | None = None,
     newest_frames: NewestFrames | None = None,
     dispatch_pass: Callable[[Job], object] | None = None,
+    dataset_store: DatasetStore | None = None,
 ) -> Surface:
     """Build the Presentation `Surface`. Unset stores use live dependencies. Injected stores
     are shared across doors. The pinned release supplies the surface capability version.
@@ -116,7 +118,9 @@ def presentation_surface(
     frame and states it stale. The frames door's bare `spec_id` route and a component create
     whose `frame_ref` names a dataset id alone resolve through it too, and refuse
     `frame_unavailable` without one. `dispatch_pass` dispatches the pass job a share write's
-    settle inserts. Without one the job waits for the `recover` task.
+    settle inserts. Without one the job waits for the `recover` task. `dataset_store` is where a
+    v2 answer's share reads its datasets (`dfo_apis.presentation.shares.search_parts`), the
+    built frame store's when left out with no `frame_store` given.
 
     Each request binds the origin catalogue's loaded snapshot and the release service's served
     graph release, so an unset `GRAPH_RELEASE_URI` or an unreadable release fails startup.
@@ -173,6 +177,7 @@ def presentation_surface(
                 allowances=allowances,
                 caller=caller_settings,
                 principals=principals,
+                dataset_store=dataset_store,
             ),
         )
 
