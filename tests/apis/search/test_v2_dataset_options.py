@@ -606,6 +606,20 @@ def test_pages_follow_their_token_and_refuse_another_roles(rig: Rig):
         assert other.json()["pointer"] == "/page_token"
 
 
+def test_a_token_from_the_moved_to_id_on_the_old_id_answers_308(rig: Rig):
+    """A client that follows a 308 and pages with the token appended to its original URL
+    is redirected again, since the id resolves before the token is compared with it."""
+    rig.datasets.id_map[GERMANY_TO_GUATEMALA.spec_id] = ANY_DONOR_TO_GUATEMALA.spec_id
+    with rig.v2() as v2:
+        first = _options(v2, ANY_DONOR_TO_GUATEMALA, _PURPOSE, page_size=1).json()
+        moved = v2.get(
+            f"/v2/datasets/{GERMANY_TO_GUATEMALA.spec_id}/options",
+            params={"role": _PURPOSE, "page_size": 1, "page_token": first["next_page_token"]},
+            follow_redirects=False,
+        )
+    assert moved.status_code == 308
+
+
 def test_a_repeat_naming_the_etag_answers_304(rig: Rig):
     with rig.v2() as v2:
         first = _options(v2, GERMANY_TO_GUATEMALA, _PURPOSE)

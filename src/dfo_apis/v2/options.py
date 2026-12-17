@@ -42,7 +42,8 @@ roles it takes, an entity role whose options the options door refuses answers th
 problem, except a bound place its peers scope cannot anchor on, which lists none, and so does `currency` with any role but `base_year`, `base_year` without it,
 or a currency the part does not convert to. A page has at most `page_size` items, and
 `page_token` names the next page of the same dataset, role and currency, and a token issued
-for another answers `400 request_invalid` at `/page_token`. A page is in the `short` cache
+for another answers `400 request_invalid` at `/page_token`, compared with the dataset once
+its id is resolved, so a token appended to an id that moved still answers `308`. A page is in the `short` cache
 class with an `ETag`, or `no-store` when a read behind the part or behind an entity role's
 options was cut. The whole read runs under the request deadline
 (`settings().request_timeout_s`), past which it answers a retryable `503
@@ -138,7 +139,7 @@ def options_router(
     ) -> Response:
         admitted = await admission.admit(request, READ_HEAVY_CLASS)
         _check_currency(role, currency)
-        offset = 0 if page_token is None else _offset(page_token, dataset_id, role, currency)
+        token = None if page_token is None else _page_token(page_token, role, currency)
         try:
             async with bound_search_deps(search) as deps, _within_deadline():
                 items, cut, clear = await _role_page_items(
@@ -148,6 +149,9 @@ def options_router(
             raise ProblemError(
                 "service_unavailable", detail="The options read did not finish in time."
             ) from None
+        # The read answers 308 for an id that is not canonical, so the token is compared with
+        # the canonical id here.
+        offset = 0 if token is None else _offset(token, dataset_id)
         page: dict[str, Any] = {"items": items[offset : offset + page_size]} | clear
         headers: dict[str, str] = {}
         if offset + page_size < len(items):
@@ -256,26 +260,35 @@ def _check_currency(role: str, currency: str | None) -> None:
         )
 
 
-def _offset(page_token: str, dataset_id: str, role: str, currency: str | None) -> int:
-    """The offset `page_token` names, refusing a token issued for another dataset, role or
-    currency."""
+def _page_token(page_token: str, role: str, currency: str | None) -> Mapping[str, Any]:
+    """The decoded `page_token`, refusing one that is not a token this route issued for `role`
+    and `currency`. Its dataset is compared once the path's id is resolved (`_offset`)."""
     decoded = decode_page_token(page_token)
     if (
         not isinstance(decoded, dict)
-        or decoded.get("d") != dataset_id
         or decoded.get("r") != role
         or decoded.get("c") != currency
         or not isinstance(offset := decoded.get("o"), int)
         or offset < 0
     ):
-        raise ProblemError(
-            "request_invalid",
-            detail=(
-                "The page_token is not one this route issued for this dataset, role and currency."
-            ),
-            pointer="/page_token",
-        )
-    return offset
+        raise _token_refused()
+    return decoded
+
+
+def _offset(token: Mapping[str, Any], dataset_id: str) -> int:
+    """The offset the decoded page token `token` names, refusing one issued for another
+    dataset than `dataset_id`, the canonical id."""
+    if token.get("d") != dataset_id:
+        raise _token_refused()
+    return token["o"]
+
+
+def _token_refused() -> ProblemError:
+    return ProblemError(
+        "request_invalid",
+        detail="The page_token is not one this route issued for this dataset, role and currency.",
+        pointer="/page_token",
+    )
 
 
 async def entity_items(
