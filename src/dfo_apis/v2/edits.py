@@ -60,6 +60,8 @@ SET_MEMBERS = frozenset(
 _MERGED = ("roles", "facets")
 _CLEAR_MEMBERS = ("roles", "open_roles", "facets")
 _FACET_AXIS = r"^[A-Za-z0-9_]+$"
+_MAX_SLOTS = 64
+"""The most slots a set binds (`DefinitionSet.slots` maxProperties)."""
 
 
 def apply_edit(base: Mapping[str, Any], edit: Mapping[str, Any]) -> dict[str, Any]:
@@ -204,7 +206,9 @@ def _measure(shape: object, *, rules: IdentityRules) -> object:
 
 
 def _checked_set(changes: object) -> dict[str, Any]:
-    """`changes` with each key of its `roles` in NFC form, the form a canonical base stores.
+    """`changes` with each key of its `roles` in NFC form, the form a canonical base stores,
+    after refusing a set of the wrong form, its bounds in the contract's `DefinitionSet`
+    included.
 
     Raises:
         ProblemError: `400 request_invalid` at the member of the wrong form, or at the second
@@ -221,8 +225,11 @@ def _checked_set(changes: object) -> dict[str, Any]:
             raise _invalid(f"The set's {member} is a JSON object.", pointer=f"/set/{member}")
     if "slots" in changes and "shape" in changes:
         raise _invalid("An edit sets either slots or a shape.", pointer="/set/slots")
-    if not all(isinstance(code, str) for code in changes.get("slots", {}).values()):
+    slots = changes.get("slots", {})
+    if not all(isinstance(code, str) and code for code in slots.values()):
         raise _invalid("The set's slots bind each slot to one code.", pointer="/set/slots")
+    if "slots" in changes and not 1 <= len(slots) <= _MAX_SLOTS:
+        raise _invalid(f"The set's slots bind from 1 to {_MAX_SLOTS} slots.", pointer="/set/slots")
     if "roles" not in changes:
         return changes
     roles: dict[str, Any] = {}
