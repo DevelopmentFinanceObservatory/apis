@@ -12,6 +12,12 @@ from dfo_apis.search.binding.bind import (
     _build_universal_bind_prompt,
     _UniversalBindOutput,
 )
+from dfo_apis.search.models.doors.request import (
+    ParsedEntity,
+    ParsedInput,
+    ParsedPart,
+    ResolveRequest,
+)
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.model_reads.quantity_read import build_quantity_prompt
@@ -82,9 +88,13 @@ class _OrderLLM(FakeLLM):
 
 def test_the_quantity_read_returns_before_the_bind_call_starts():
     """Admissibility refuses on the form the read states, so the read ends before the bind
-    menu exists and the part waits for both calls in turn."""
+    menu exists and the part waits for both calls in turn. A client's parsed post reads its
+    quantity with the model; a raw_text reading that states none reads as a plain amount
+    with no call (`parsed_fields.with_posted_quantities`)."""
     llm = _OrderLLM()
-    response = offline_resolve(make_request("fertility rate in Kenya"), llm=llm)
+    part = ParsedPart(variable_text="fertility rate", entities=[ParsedEntity(text="Kenya")])
+    request = ResolveRequest(input=ParsedInput(parts=[part], raw_query="fertility rate in Kenya"))
+    response = offline_resolve(request, llm=llm)
     assert response.status == "definite"
     assert llm.events == ["quantity-start", "quantity-end", "bind-start", "bind-end"]
 

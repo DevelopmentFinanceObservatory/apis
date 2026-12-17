@@ -24,6 +24,7 @@ from dfo_apis.search.runtime.clients.llm import (
     for_stage,
     generate_structured_async,
     reseeded,
+    wire_config,
 )
 from dfo_apis.search.runtime.clients.llm_clients import (
     LLMMemo,
@@ -31,6 +32,7 @@ from dfo_apis.search.runtime.clients.llm_clients import (
     memo_key,
     recording_llm_usage,
 )
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.errors import LLMInfraError, LLMOutputRefused
 from tests.fixtures import FakeLLM
 from tests.fixtures.keys import fixture_key
@@ -456,6 +458,22 @@ def test_the_key_is_built_from_the_config_the_call_sends(monkeypatch):
         mode="json", exclude={"response_schema"}
     )
     assert sent.seed == 1234
+
+
+def test_a_schema_forbidding_extra_fields_goes_as_a_json_schema(monkeypatch):
+    """Gemini's `response_schema` refuses `additionalProperties`, so the call sends a schema
+    that forbids extra fields, as the parser contract's `Target` does, as
+    `response_json_schema`; any other schema still goes as `response_schema`."""
+    llm, _client = _llm(monkeypatch, _response(), memo=_memo())
+
+    strict = wire_config(llm._resolve_config(system="s", schema=Target))
+    plain = wire_config(llm._resolve_config(system="s", schema=_DummySchema))
+
+    assert (strict.response_schema, strict.response_json_schema) == (
+        None,
+        Target.model_json_schema(),
+    )
+    assert (plain.response_schema, plain.response_json_schema) == (_DummySchema, None)
 
 
 # ---------------------------------------------------------------------------

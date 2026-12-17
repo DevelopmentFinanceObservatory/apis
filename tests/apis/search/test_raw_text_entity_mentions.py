@@ -1078,7 +1078,7 @@ class _MeasuresFromKenia(ShapeZeroLLM):
 @pytest.mark.xfail(
     strict=True,
     reason="a reader's entity carries no span, so the warning quotes the read name, Kenya, "
-    "where the query wrote Kenia",
+    "where the query wrote Kenia; the name-correction notice will disclose the change",
 )
 @pytest.mark.parametrize(
     "variables", [[FERTILITY], [FERTILITY, "population"]], ids=["one measure", "two measures"]

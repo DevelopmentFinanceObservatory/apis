@@ -69,6 +69,18 @@ _T = TypeVar("_T", bound=BaseModel)
 _FIXTURES_DIR = Path(__file__).parent
 
 
+def config_schema(config: Any) -> type[BaseModel]:
+    """The schema a Gemini call's `config` asks for: its `response_schema` class, or for a
+    schema sent as `response_json_schema` (one forbidding extra fields, `LLM._resolve_config`)
+    the class its title names. A fake Gemini client replays the recorded bank by it."""
+    if config.response_schema is not None:
+        return config.response_schema
+    from dfo_apis.search.runtime.clients.parser_contract import Target
+
+    by_title = {Target.__name__: Target}
+    return by_title[config.response_json_schema["title"]]
+
+
 def make_resolver(graph: GraphLookup) -> EntityResolver:
     """Build an EntityResolver over `graph` using the session's shared resolver and the code
     index production Search passes, so a node's kind follows `dfo_data_tools.indexes.entity_resolution.kinds.classify`."""

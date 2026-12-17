@@ -102,6 +102,21 @@ def reseeded(llm: SupportsLLM) -> SupportsLLM:
     return clone
 
 
+def wire_config(config: GenerateContentConfig) -> GenerateContentConfig:
+    """`config` as Gemini takes it. Gemini's `response_schema` refuses the
+    `additionalProperties` a model forbidding extra fields states (400 INVALID_ARGUMENT), as
+    the parser contract's `Target` does, so such a schema goes as `response_json_schema`;
+    any other config goes as it is."""
+    schema = config.response_schema
+    if not (isinstance(schema, type) and issubclass(schema, BaseModel)):
+        return config
+    if schema.model_config.get("extra") != "forbid":
+        return config
+    return config.model_copy(
+        update={"response_schema": None, "response_json_schema": schema.model_json_schema()}
+    )
+
+
 def with_model(llm: SupportsLLM, model: str) -> SupportsLLM:
     """`llm` answering with `model`: a shallow copy sharing its client, memo, seed and
     thinking level, or `llm` itself when it already uses `model`. The model enters the memo
@@ -581,7 +596,7 @@ class LLM:
             response = await client.aio.models.generate_content(
                 model=self._model,
                 contents=prompt,
-                config=config,
+                config=wire_config(config),
             )
         except Exception as exc:
             raise LLMInfraError(f"Gemini API error: {exc}") from exc

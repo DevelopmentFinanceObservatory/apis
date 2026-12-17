@@ -832,10 +832,10 @@ def test_deadline_cancelled_probe_preserves_primary_completion(monkeypatch):
 
     from dfo_apis.search.models.parts.warning_codes import OPTION_COVERAGE_TIMED_OUT
     from search.engine.core import resolve_events
-    from search.engine.entry import raw_text
+    from search.engine.entry import parsed
 
     real_option_coverage = standard_option_coverage
-    real_stream_slot_options = raw_text._stream_slot_options
+    real_stream_slot_options = parsed._stream_slot_options
     release_probe = threading.Event()
 
     def _hanging_option_coverage(*args, **kwargs):
@@ -850,7 +850,8 @@ def test_deadline_cancelled_probe_preserves_primary_completion(monkeypatch):
     monkeypatch.setattr(
         "search.engine.region.option_coverage.standard_option_coverage", _hanging_option_coverage
     )
-    monkeypatch.setattr(raw_text, "_stream_slot_options", _expired_stream_slot_options)
+    # The raw_text door answers through the parsed door, which streams the slot options.
+    monkeypatch.setattr(parsed, "_stream_slot_options", _expired_stream_slot_options)
 
     async def _body():
         try:

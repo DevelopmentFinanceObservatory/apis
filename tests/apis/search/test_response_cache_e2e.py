@@ -146,7 +146,7 @@ def test_identical_requests_share_one_warm_cache():
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache)
-    assert llm.calls == ["Extraction", "Extraction", "QuantityOutput", "_UniversalBindOutput"]
+    assert llm.calls == ["Target", "_UniversalBindOutput"]
     assert r1.status == "definite"
     assert r2.status == "definite"
     assert r2.parts == r1.parts
@@ -158,7 +158,7 @@ def test_differently_worded_single_variable_queries_keep_separate_results():
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)
     r2 = _run(make_request(QUERY_B), llm=llm, cache=cache)
-    assert llm.calls == ["Extraction", "Extraction", "QuantityOutput", "_UniversalBindOutput"] * 2
+    assert llm.calls == ["Target", "_UniversalBindOutput"] * 2
 
     # Each response retains its request's wording.
     assert r2.query_echo.raw_query == QUERY_B
@@ -222,11 +222,20 @@ class _SeededLLM(LLM):
         return answer, usage
 
 
+# The raw_text door reads a query once, with the parser or its fallback, so the two-sample
+# extraction and exclusion reads these pin are no longer reached; they go with them.
+_TWO_SAMPLE_READS_UNREACHED = pytest.mark.skip(
+    reason="the raw_text door no longer reads two extraction samples; the test goes with "
+    "the extraction read"
+)
+
+
 def _served_from(response) -> str | None:
     steps = set(response.diagnostics.timing_ms.by_step or {})
     return next((step for step in steps if step.startswith("response_cache_layer")), None)
 
 
+@_TWO_SAMPLE_READS_UNREACHED
 def test_samples_that_disagree_publish_no_layer1_entry_and_store_no_reading():
     """Two samples that read the query apart serve the first. Layer 1 and the extraction
     store keep nothing under the wording, so the repeat extracts again, and layer 2, keyed on
@@ -249,6 +258,7 @@ def test_samples_that_disagree_publish_no_layer1_entry_and_store_no_reading():
     assert second.parts == first.parts
 
 
+@_TWO_SAMPLE_READS_UNREACHED
 def test_samples_that_agree_publish_both_layers_and_a_stored_reading_publishes_layer1():
     """Agreeing samples store the reading and both layers. A later request whose cache lost
     the answer reads the stored reading with no model call, which counts as agreed, so its
@@ -273,6 +283,7 @@ def test_samples_that_agree_publish_both_layers_and_a_stored_reading_publishes_l
     assert from_layer1.parts == from_store.parts
 
 
+@_TWO_SAMPLE_READS_UNREACHED
 @pytest.mark.reads_exclusions
 @pytest.mark.parametrize("read_disagreeing", [True, False], ids=["read-disagrees", "both-agree"])
 def test_an_exclusion_read_whose_samples_disagree_publishes_no_layer1_entry(read_disagreeing):
@@ -312,7 +323,7 @@ def test_buffered_include_observations_is_cached():
     )
     r1 = _run(request, llm=llm, cache=cache)
     r2 = _run(request, llm=llm, cache=cache)
-    assert llm.calls == ["Extraction", "Extraction", "QuantityOutput", "_UniversalBindOutput"]
+    assert llm.calls == ["Target", "_UniversalBindOutput"]
     assert r1.status == "definite"
     assert r2.parts == r1.parts
     assert set(r2.diagnostics.timing_ms.by_step or {}) == {"coverage", "response_cache_layer1"}
@@ -349,7 +360,7 @@ def test_a_transport_with_trailing_events_replays_its_bundle():
         first = asyncio.run(_drain())
         second = asyncio.run(_drain())
     assert "observations" in first
-    assert llm.calls == ["Extraction", "Extraction", "QuantityOutput", "_UniversalBindOutput"]
+    assert llm.calls == ["Target", "_UniversalBindOutput"]
     assert second == first[first.index("response") :]
     assert cache.stats().hits == 1
 
@@ -379,7 +390,18 @@ def _lose_quantity_read(monkeypatch) -> FakeLLM:
 
 
 @pytest.mark.parametrize(
-    "lose", [_lose_withheld_re_read, _lose_quantity_read], ids=["withheld-re-read", "quantity-read"]
+    "lose",
+    [
+        _lose_withheld_re_read,
+        pytest.param(
+            _lose_quantity_read,
+            marks=pytest.mark.skip(
+                reason="the parsed door reads no quantity for a reading that states none "
+                "(`plain_when_none`), so the raw_text door has no quantity read to lose"
+            ),
+        ),
+    ],
+    ids=["withheld-re-read", "quantity-read"],
 )
 def test_a_first_answer_that_swallowed_a_read_is_not_stored(monkeypatch, lose):
     """A read the pipeline swallows with no warning, the withheld-registry re-read or the
@@ -391,16 +413,7 @@ def test_a_first_answer_that_swallowed_a_read_is_not_stored(monkeypatch, lose):
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache)
     assert r1.status == r2.status == "definite"
     assert r1.diagnostics.warnings == r2.diagnostics.warnings == []
-    assert llm.calls == [
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-    ]
+    assert llm.calls == ["Target", "_UniversalBindOutput"] * 2
     assert cache.stats().entries == 0
 
 
@@ -508,16 +521,7 @@ def test_cache_disabled_by_config_behaves_as_uncached(search_settings):
     cache = ResponseCache()
     _run(make_request(QUERY_A), llm=llm, cache=cache)
     _run(make_request(QUERY_A), llm=llm, cache=cache)
-    assert llm.calls == [
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-    ]
+    assert llm.calls == ["Target", "_UniversalBindOutput"] * 2
     stats = cache.stats()
     assert stats.hits == 0
     assert stats.misses == 0
@@ -922,7 +926,7 @@ def test_same_query_under_the_same_token_still_hits():
     generation = FakeGeneration(token="gen-a")
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
-    assert llm.calls == ["Extraction", "Extraction", "QuantityOutput", "_UniversalBindOutput"]
+    assert llm.calls == ["Target", "_UniversalBindOutput"]
     assert r1.parts == r2.parts
 
 
@@ -936,16 +940,7 @@ def test_advancing_the_token_between_requests_misses_both_layers():
     generation.advance("gen-b")
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache, generation=generation)
 
-    assert llm.calls == [
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-    ]
+    assert llm.calls == ["Target", "_UniversalBindOutput"] * 2
     # Per-run timing differs; compare stable spec IDs.
     assert [p.spec.spec_id for p in r1.parts] == [p.spec.spec_id for p in r2.parts]
     # Both requests retain separate layer-1 and layer-2 entries.
@@ -958,16 +953,7 @@ def test_unknown_and_known_stamps_never_share_an_entry():
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)  # generation defaults to unknown
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache, generation=FakeGeneration(token="gen-a"))
-    assert llm.calls == [
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-        "Extraction",
-        "Extraction",
-        "QuantityOutput",
-        "_UniversalBindOutput",
-    ]
+    assert llm.calls == ["Target", "_UniversalBindOutput"] * 2
     # Per-run timing differs; compare stable spec IDs.
     assert [p.spec.spec_id for p in r1.parts] == [p.spec.spec_id for p in r2.parts]
 
@@ -1005,7 +991,7 @@ def test_a_request_whose_jev_calls_fell_back_is_not_cached(jev_routed):
     cache = ResponseCache()
     r1 = _run(make_request(QUERY_A), llm=llm, cache=cache)
     r2 = _run(make_request(QUERY_A), llm=llm, cache=cache)
-    assert llm.calls == ["Extraction", "Extraction", "QuantityOutput", "_UniversalBindOutput"] * 2
+    assert llm.calls == ["Target", "_UniversalBindOutput"] * 2
     assert r1.status == r2.status == "definite"
 
 
@@ -1028,10 +1014,9 @@ def test_a_repeated_query_under_jev_hits_layer1_and_never_a_gemini_entry(
     jev_requests = len(ask.requests)
     second = _run(make_request(QUERY_A), llm=llm, cache=cache)
 
-    assert llm.calls[gemini_calls:] == ["Extraction", "Extraction"]
-    # The early quantity read, which the part's own read does not take since its shapes
-    # divide by a denominator, the part's quantity read, and the bind.
-    assert jev_requests == 3
+    assert llm.calls[gemini_calls:] == ["Target"]
+    # The bind alone: the parsed door reads no quantity for a reading that states none.
+    assert jev_requests == 1
     assert len(ask.requests) == jev_requests
     assert set(second.diagnostics.timing_ms.by_step or {}) == {"coverage", "response_cache_layer1"}
     assert second.parts == first.parts

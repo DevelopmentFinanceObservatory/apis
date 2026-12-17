@@ -1328,8 +1328,8 @@ class _StoredLLM(LLM):
 
 
 def test_skip_cache_reads_no_llm_memo_and_no_extraction_store(monkeypatch):
-    """A default request reads the production client's LLM memo and extraction store.
-    A skip_cache request reads neither."""
+    """A default request reads the production client's LLM memo; the raw_text door's
+    reading goes through no extraction store. A skip_cache request reads neither."""
     monkeypatch.setenv("DFO_CALLER_PRINCIPAL", _PRINCIPAL)
     memo, store = _CountingMemo(), _CountingStore()
     graph = FakeGraph()
@@ -1350,7 +1350,7 @@ def test_skip_cache_reads_no_llm_memo_and_no_extraction_store(monkeypatch):
         reads.append((memo.reads - before[0], store.reads - before[1]))
 
     assert reads[0][0] > 0
-    assert reads[0][1] > 0
+    assert reads[0][1] == 0
     assert reads[1] == (0, 0)
 
 

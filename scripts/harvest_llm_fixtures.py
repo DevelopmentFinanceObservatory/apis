@@ -65,7 +65,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -207,6 +207,7 @@ def _parse_requested_keys(harvest_file: Path, lines: Iterable[str]) -> frozenset
 
 _RECORDED_SCHEMA_NAMES = (
     "Extraction",
+    "Target",
     "_UniversalBindOutput",
     "QuantityOutput",
     "StatedWordsOutput",
@@ -214,16 +215,22 @@ _RECORDED_SCHEMA_NAMES = (
 )
 
 
-def _schema_and_stage(
-    schema_name: str,
-) -> tuple[
-    type[BaseModel], Literal["extract", "bind", "quantity", "stated_words", "exclusion_read"]
-]:
-    """Map `Extraction`, `_UniversalBindOutput`, `QuantityOutput`, `StatedWordsOutput` and
-    `ExclusionRead` to a schema and stage.
+type Stage = Literal["extract", "bind", "quantity", "stated_words", "exclusion_read", "fallback"]
+
+
+def _schema_and_stage(schema_name: str) -> tuple[type[BaseModel], Stage]:
+    """Map `Extraction`, `Target`, `_UniversalBindOutput`, `QuantityOutput`,
+    `StatedWordsOutput` and `ExclusionRead` to a schema and stage.
+
+    `Target` is the parser contract's reading, which the raw_text door asks the Gemini
+    fallback for (`parser_fallback.read_with_gemini`) when no parser service answers.
 
     Unknown names raise `HarvestError`.
     """
+    if schema_name == "Target":
+        from dfo_apis.search.runtime.clients.parser_contract import Target
+
+        return Target, "fallback"
     if schema_name == "Extraction":
         from dfo_apis.search.reading.model_reads.extract import Extraction
 
@@ -250,6 +257,62 @@ def _schema_and_stage(
     )
 
 
+@dataclass
+class Budget:
+    """The live calls a harvest may make: at most `max_calls`, and at most `max_cost` US
+    dollars at `price_in` and `price_out` per million input and output tokens (thinking
+    tokens bill as output). `calls`, `input_tokens` and `output_tokens` count what the run
+    has spent so far."""
+
+    max_calls: int | None = None
+    max_cost: float | None = None
+    price_in: float = 0.0
+    price_out: float = 0.0
+    calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+    @property
+    def cost(self) -> float:
+        return (self.input_tokens * self.price_in + self.output_tokens * self.price_out) / 1e6
+
+    def spent(self) -> bool:
+        """Whether the next call would start past either cap."""
+        return (self.max_calls is not None and self.calls >= self.max_calls) or (
+            self.max_cost is not None and self.cost >= self.max_cost
+        )
+
+    def charge(self, usage: Mapping[str, int] | None) -> None:
+        self.calls += 1
+        if usage:
+            self.input_tokens += usage.get("input_tokens", 0)
+            self.output_tokens += usage.get("output_tokens", 0) + usage.get("thought_tokens", 0)
+
+    def charge_failed(self, miss: Miss) -> None:
+        """Count a call whose answer the schema refused. It reports no usage, so its input
+        is estimated at four characters a token and its output at none."""
+        self.calls += 1
+        self.input_tokens += (len(miss.system) + len(miss.prompt)) // 4
+
+    def line(self) -> str:
+        return (
+            f"{self.calls} call(s), {self.input_tokens} input and {self.output_tokens} output "
+            f"token(s), ${self.cost:.2f}"
+        )
+
+
+def _stage_llm(llm: SupportsLLM, stage: Stage) -> SupportsLLM:
+    """`llm` as `stage` calls it: the fallback's model (`Settings.parser_fallback_model`)
+    for a `Target`, which sets no thinking level, as `read_with_gemini` calls it; every other
+    stage on its own thinking level (`for_stage`)."""
+    from dfo_apis.search.runtime.clients.llm import for_stage, with_model
+    from dfo_apis.search.runtime.config import settings
+
+    if stage == "fallback":
+        return with_model(llm, settings().parser_fallback_model)
+    return for_stage(llm, stage)
+
+
 @dataclass(frozen=True)
 class HarvestResult:
     bank: dict
@@ -261,7 +324,10 @@ class HarvestResult:
     PassObservations.requested. This is the "still live" set _prune_bank
     uses to drop keys nothing reaches anymore; it is deliberately not the
     final pass's miss set, which is empty by definition on convergence."""
-    newly_recorded: frozenset[str]
+    unanswerable: Mapping[str, str] = field(default_factory=dict)
+    """Each key whose every attempt the schema refused, with the last refusal's reason. No
+    fixture records it, so the tests that request it still miss."""
+    newly_recorded: frozenset[str] = frozenset()
     """Every key THIS run resolved via a live call, across every pass --
     not `bank`'s full contents, which also holds keys `existing` already
     had. `_prune_with_safeguards` refuses if the drop set ever intersects
@@ -281,26 +347,40 @@ async def harvest(
     collect_pass: Callable[[], PassObservations],
     write_bank: Callable[[dict], None],
     max_passes: int = 10,
+    budget: Budget | None = None,
+    concurrency: int = 1,
+    attempts: int = 1,
 ) -> HarvestResult:
     """Collect and resolve misses until a pass finds no key absent from `bank`.
 
     `collect_pass` returns deduplicated misses and every requested key. The final requested set
     supports pruning. Convergence succeeds even when this run adds no keys.
 
-    Resolve each new key once with its stage's thinking-level pin. Merge and write only after all
-    calls succeed, leaving the prior bank intact on failure. New keys on `max_passes` raise
-    `HarvestError` before those keys are sent to the LLM.
+    Resolve each new key once with its stage's thinking-level pin, at most `concurrency` calls
+    at a time. Merge and write only after all calls succeed, leaving the prior bank intact on
+    failure. New keys on `max_passes` raise `HarvestError` before those keys are sent to the
+    LLM. A spent `budget` starts no further call: the answers already paid for are written,
+    and `HarvestError` reports the spend. An answer the schema refuses (`LLMInfraError`) is
+    asked again under the next seed, up to `attempts` calls in all; a key refused every time
+    is set aside as unanswerable and not asked again. The bank is also written after every
+    hundred answers, so a failure later in a pass keeps what was paid for.
     """
-    from dfo_apis.search.runtime.clients.llm import for_stage
+    from dfo_apis.search.runtime.clients.llm import reseeded
+    from dfo_apis.search.runtime.errors import LLMInfraError
 
+    budget = budget or Budget()
+    gate = asyncio.Semaphore(concurrency)
     bank = dict(existing)
     added_per_pass: list[int] = []
     newly_recorded: set[str] = set()
+    unanswerable: dict[str, str] = {}
     for pass_num in range(1, max_passes + 1):
         # The direction collector calls `asyncio.run`, which needs a thread with no running loop.
         obs = await asyncio.to_thread(collect_pass)
         misses = obs.misses
-        new = {key: miss for key, miss in misses.items() if key not in bank}
+        new = {
+            key: miss for key, miss in misses.items() if key not in bank and key not in unanswerable
+        }
         if not new:
             added_per_pass.append(0)
             return HarvestResult(
@@ -308,6 +388,7 @@ async def harvest(
                 added_per_pass=added_per_pass,
                 passes_run=pass_num,
                 final_pass_keys=obs.requested,
+                unanswerable=unanswerable,
                 newly_recorded=frozenset(newly_recorded),
             )
         if pass_num == max_passes:
@@ -319,16 +400,51 @@ async def harvest(
                 "why collection keeps finding new keys (e.g. a non-deterministic prompt)."
             )
         resolved: dict[str, object] = {}
-        for key, miss in new.items():
-            schema, stage = _schema_and_stage(miss.schema_name)
-            parsed, _usage = await for_stage(llm, stage).generate_structured(
-                prompt=miss.prompt, system=miss.system, schema=schema
-            )
-            resolved[key] = parsed.model_dump(mode="json")
+
+        async def resolve(key: str, miss: Miss, resolved: dict[str, object]) -> None:
+            async with gate:
+                schema, stage = _schema_and_stage(miss.schema_name)
+                caller = _stage_llm(llm, stage)
+                for _ in range(attempts):
+                    if budget.spent():
+                        return
+                    try:
+                        parsed, usage = await caller.generate_structured(
+                            prompt=miss.prompt, system=miss.system, schema=schema
+                        )
+                    except LLMInfraError as exc:
+                        budget.charge_failed(miss)
+                        unanswerable[key] = f"{exc}: {exc.__cause__}"
+                        caller = reseeded(caller)
+                        continue
+                    budget.charge(usage)
+                    unanswerable.pop(key, None)
+                    resolved[key] = parsed.model_dump(mode="json")
+                    if len(resolved) % 100 == 0:
+                        write_bank({**bank, **resolved})
+                        print(f"{len(resolved)} answer(s) this pass; {budget.line()}", flush=True)
+                    return
+
+        try:
+            async with asyncio.TaskGroup() as group:
+                for key, miss in new.items():
+                    group.create_task(resolve(key, miss, resolved))
+        except ExceptionGroup as failed:
+            # The first failure stands for the pass, as it did when calls ran one at a time.
+            raise failed.exceptions[0] from None
         bank.update(resolved)
         newly_recorded.update(resolved)
         write_bank(bank)
-        added_per_pass.append(len(new))
+        added_per_pass.append(len(resolved))
+        print(
+            f"pass {pass_num}: resolved {len(resolved)}/{len(new)} new key(s), "
+            f"{len(unanswerable)} unanswerable so far; {budget.line()}"
+        )
+        if len(resolved) + sum(key in unanswerable for key in new) < len(new):
+            raise HarvestError(
+                f"budget spent on pass {pass_num} ({budget.line()}); {len(new) - len(resolved)} "
+                "key(s) left unresolved. The answers paid for are written to the bank."
+            )
     # Unreachable: the pass_num == max_passes branch above always returns or
     # raises before the loop would otherwise exhaust.
     raise AssertionError("unreachable")
@@ -421,7 +537,12 @@ def _read_outcome_summary(outcome_path: Path) -> dict:
 
 
 def _check_pytest_outcome(
-    *, returncode: int, outcome_path: Path, harvest_file: Path, where: str
+    *,
+    returncode: int,
+    outcome_path: Path,
+    harvest_file: Path,
+    where: str,
+    accept_failures: bool = False,
 ) -> None:
     """Accept exit 0 with no failures, or exit 1 when every failure traces to a collected miss.
 
@@ -430,6 +551,9 @@ def _check_pytest_outcome(
     (`misses_during`). Other exits, malformed summaries, unrelated failures (a module that failed
     to collect among them), missing keys, and a run that reported fewer tests than it collected
     raise `HarvestError` before any LLM call. One error lists every unrelated failure.
+    Under `accept_failures` the unrelated failures are listed and the pass goes on: a run
+    that changes what a model reads lets tests fail on their assertions once the reading is
+    recorded, and the misses the rest of the suite logs still need answers.
     """
     # Validate the summary for both accepted exit codes.
     summary = _read_outcome_summary(outcome_path)
@@ -485,6 +609,10 @@ def _check_pytest_outcome(
             f"  {failure.get('nodeid')!r}: {failure.get('exception_type')!r}"
             for failure in unexplained
         )
+        if accept_failures:
+            print(f"{where}: {len(unexplained)} test(s) failed without a miss:\n{listed}")
+            unexplained = []
+    if unexplained:
         raise HarvestError(
             f"{where}: {len(unexplained)} test(s) failed with neither a missing FakeLLM fixture "
             f"nor a failure that followed one:\n{listed}\nThe suite is broken for a reason this "
@@ -579,7 +707,11 @@ def _merge_worker_harvest_files(harvest_path: Path) -> None:
 
 
 def _live_collect_pass(
-    *, harvest_path: Path, pytest_args: Sequence[str], workers: str = "auto"
+    *,
+    harvest_path: Path,
+    pytest_args: Sequence[str],
+    workers: str = "auto",
+    accept_failures: bool = False,
 ) -> PassObservations:
     """Run the pytest and direction-query collectors into a fresh harvest file.
 
@@ -620,6 +752,7 @@ def _live_collect_pass(
         outcome_path=outcome_path,
         harvest_file=harvest_path,
         where="pytest collector",
+        accept_failures=accept_failures,
     )
     _direction_corpus_collect(harvest_path=harvest_path)
     lines = _read_harvest_lines(harvest_path)
@@ -817,7 +950,51 @@ def main() -> None:
             "SEARCH_RECORD_BASELINE_DEPTH is 1."
         ),
     )
+    parser.add_argument(
+        "--max-calls", type=int, default=None, help="Stop before the live call past this count."
+    )
+    parser.add_argument(
+        "--max-cost",
+        type=float,
+        default=None,
+        help="Stop before a live call once the spend reaches this many US dollars.",
+    )
+    parser.add_argument(
+        "--price-in",
+        type=float,
+        default=0.0,
+        help="US dollars per million input tokens, for --max-cost and the spend report.",
+    )
+    parser.add_argument(
+        "--price-out",
+        type=float,
+        default=0.0,
+        help="US dollars per million output and thinking tokens.",
+    )
+    parser.add_argument(
+        "--concurrency", type=int, default=1, help="Live calls in flight at once (default 1)."
+    )
+    parser.add_argument(
+        "--accept-failures",
+        action="store_true",
+        help=(
+            "List tests that fail without a miss and harvest the rest, for a run that changes "
+            "what a model reads. A run under it skips the prune."
+        ),
+    )
+    parser.add_argument(
+        "--attempts",
+        type=int,
+        default=1,
+        help="Calls per key before an answer the schema refuses sets the key aside.",
+    )
     args = parser.parse_args()
+    budget = Budget(
+        max_calls=args.max_calls,
+        max_cost=args.max_cost,
+        price_in=args.price_in,
+        price_out=args.price_out,
+    )
 
     recorded = json.loads(_BANK_PATH.read_text())
     existing = _drop_stale_fingerprints(recorded, bank_path=_BANK_PATH)
@@ -835,7 +1012,10 @@ def main() -> None:
 
         def collect_pass() -> PassObservations:
             return _live_collect_pass(
-                harvest_path=harvest_path, pytest_args=pytest_args, workers=args.workers
+                harvest_path=harvest_path,
+                pytest_args=pytest_args,
+                workers=args.workers,
+                accept_failures=args.accept_failures,
             )
 
         try:
@@ -846,13 +1026,20 @@ def main() -> None:
                     collect_pass=collect_pass,
                     write_bank=_write_bank,
                     max_passes=args.max_passes,
+                    budget=budget,
+                    concurrency=args.concurrency,
+                    attempts=args.attempts,
                 )
             )
         except HarvestError as exc:
             print(f"HARVEST FAILED: {exc}", file=sys.stderr)
+            print(f"Live spend: {budget.line()}", file=sys.stderr)
             sys.exit(1)
+    print(f"Live spend: {budget.line()}")
+    for key, reason in result.unanswerable.items():
+        print(f"Unanswerable: {key}: {reason}")
 
-    if pytest_args:
+    if pytest_args or args.accept_failures:
         print(
             "Pruning skipped: --pytest-args narrows the pytest collector, so this "
             "run's reached set is not a full harvest's -- run without --pytest-args "
