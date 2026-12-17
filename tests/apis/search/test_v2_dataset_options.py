@@ -72,6 +72,7 @@ from tests.apis.search.test_served_slot_options import (
 )
 from tests.apis.v2.answer.test_route import _SKILLS, Ledger
 from tests.apis.v2.options_support import FailingLLM, StoredDatasets, stored_definition
+from tests.apis.v2.support import fake_graph_checks
 from tests.data_tools.materialise._rate_table_support import CONVERTIBLE_STAT_VAR_ARCS
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
@@ -222,6 +223,7 @@ class Rig:
             groups,
             datasets=self.datasets.runtime(graph=graph or self.graph),
             search_deps=self.cell,
+            edit_checks=fake_graph_checks(graph or self.graph),
             search_answers=services,  # type: ignore[arg-type]
         )
         return TestClient(app, raise_server_exceptions=True)

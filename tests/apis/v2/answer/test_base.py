@@ -46,6 +46,7 @@ from tests.apis.v2.answer.test_route import (
     _services,
     call,
 )
+from tests.apis.v2.support import fake_graph_checks
 
 
 def _app(rig: Rig, definitions: Definitions, ledger: Ledger):
@@ -54,6 +55,7 @@ def _app(rig: Rig, definitions: Definitions, ledger: Ledger):
         datasets=rig.datasets.runtime(graph=rig.graph),
         search_deps=rig.cell,
         search_answers=_services(definitions, ledger),
+        edit_checks=fake_graph_checks(rig.graph),
     )
 
 
@@ -241,7 +243,10 @@ def test_a_quarantined_base_answers_identity_quarantined(rig: Rig):
 
 def test_a_base_without_the_datasets_surface_answers_service_unavailable(rig: Rig):
     app = build_v2_app(
-        [RouteGroup.SEARCH], search_deps=rig.cell, search_answers=_services(Definitions(), Ledger())
+        [RouteGroup.SEARCH],
+        search_deps=rig.cell,
+        search_answers=_services(Definitions(), Ledger()),
+        edit_checks=fake_graph_checks(rig.graph),
     )
 
     async def run() -> Reply:

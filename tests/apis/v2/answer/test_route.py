@@ -57,6 +57,7 @@ from tests.apis.search.test_response_cache_e2e import QUERY_A, _SeededLLM
 from tests.apis.v2.answer.conftest import RELEASE
 from tests.apis.v2.answer.doubles import Definitions, Ledger
 from tests.apis.v2.answer.test_projection import PANEL, _offline
+from tests.apis.v2.support import fake_graph_checks
 from tests.fixtures import PINNED_DATE, FakeGraph
 
 PUBLISH = "publish-secret"
@@ -156,7 +157,12 @@ def _cell(*, llm: object | None = None, durable: Rows | None = None) -> SearchDe
 
 
 def _app(services: AnswerServices, cell: SearchDepsCell | None = None):
-    return build_v2_app([RouteGroup.SEARCH], search_deps=cell or _cell(), search_answers=services)
+    return build_v2_app(
+        [RouteGroup.SEARCH],
+        search_deps=cell or _cell(),
+        search_answers=services,
+        edit_checks=fake_graph_checks(),
+    )
 
 
 @contextmanager
@@ -1043,6 +1049,7 @@ def test_an_unregistered_base_answers_dataset_unknown_before_any_read():
         datasets=StoredDatasets({}).runtime(),
         search_deps=_cell(),
         search_answers=_services(Definitions(), Ledger()),
+        edit_checks=fake_graph_checks(),
     )
     with _recorded({}):
         reply = asyncio.run(call(app, body))
@@ -1274,6 +1281,7 @@ def test_a_worker_thread_cut_at_the_hard_deadline_keeps_the_answers_permit(monke
         datasets=StoredDatasets({}).runtime(),
         search_deps=_cell(),
         search_answers=services,
+        edit_checks=fake_graph_checks(),
     )
 
     async def run() -> tuple[Reply, int]:
