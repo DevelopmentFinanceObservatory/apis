@@ -222,8 +222,10 @@ async def call(
     sse: bool = False,
     headers: Mapping[str, str] | None = None,
     leave_after: str | None = None,
+    gone: bool = False,
 ) -> Reply:
-    """POST `body` to route 4. `leave_after` disconnects once the named event has arrived."""
+    """POST `body` to route 4. `leave_after` disconnects once the named event has arrived, and
+    `gone` once the body has been read."""
     raw = json.dumps(body).encode()
     sent = [(b"content-type", b"application/json")]
     if sse:
@@ -244,7 +246,9 @@ async def call(
         "server": ("testserver", 80),
     }
     delivered = False
-    gone = asyncio.Event()
+    left = asyncio.Event()
+    if gone:
+        left.set()
     status = 0
     reply_headers: dict[str, str] = {}
     chunks: list[bytes] = []
@@ -254,7 +258,7 @@ async def call(
         if not delivered:
             delivered = True
             return {"type": "http.request", "body": raw, "more_body": False}
-        await gone.wait()
+        await left.wait()
         return {"type": "http.disconnect"}
 
     async def send(message: dict) -> None:
@@ -265,7 +269,7 @@ async def call(
         elif message["type"] == "http.response.body":
             chunks.append(message.get("body", b""))
             if leave_after is not None and f"event: {leave_after}\n".encode() in b"".join(chunks):
-                gone.set()
+                left.set()
 
     await app(scope, receive, send)
     return Reply(status, reply_headers, b"".join(chunks))
@@ -563,6 +567,51 @@ def test_an_answer_that_called_a_model_is_charged_the_parts_it_delivered(
     assert (replies["buffered"].status == 200) is (ending == "answered")
 
 
+class _StalledSecondPart(Definitions):
+    """Definition rows whose second write, the second part's, stalls for `STALL_S`."""
+
+    STALL_S = 0.2
+
+    def execute(self, sql: str, params: Any) -> None:
+        if "INSERT INTO datasets.memo" in sql and len(self.calls) == 1:
+            time.sleep(self.STALL_S)
+        super().execute(sql, params)
+
+
+def test_the_resolve_line_records_each_stage_after_the_engine_in_order(caplog):
+    """A fast first part and a stalled second: the line lists each stage once it ends, the
+    first part sent before the second part's rows are written."""
+    response, _, _ = _two_parts_apart()
+    caplog.set_level("INFO", logger="search.engine.core")
+    with _recorded({"main": response}):
+
+        async def run() -> None:
+            await call(_app(_services(_StalledSecondPart(), Ledger())), {"question": "q"}, sse=True)
+            await _drained()
+
+        asyncio.run(run())
+    [line] = [
+        json.loads(r.getMessage().removeprefix("resolve "))
+        for r in caplog.records
+        if r.getMessage().startswith("resolve {")
+    ]
+    stages = [stage["stage"] for stage in line["stages"]]
+    parts = stages.count("stored_rows")
+    assert parts >= 2
+    assert stages == [
+        "project_checked",
+        "withhold_quarantined",
+        "stored_rows",
+        "count_to",
+        "first_part_emitted",
+        "first_part_sent",
+        *["stored_rows", "count_to"] * (parts - 1),
+        "settled",
+    ]
+    ms = [stage["ms"] for stage in line["stages"]]
+    assert ms == sorted(ms)
+
+
 def test_a_failed_row_write_on_a_candidate_id_is_an_error_on_both_transports():
     response = _offline("cand-r3")
     assert isinstance(response, Resolution)
@@ -598,10 +647,11 @@ def test_a_client_that_leaves_mid_run_still_gets_its_rows_and_memo_written():
     gone, writes every row the answer names, and stores the answer in the memo."""
     rows = Rows()
     definitions = Definitions()
+    ledger = Ledger()
 
     async def run() -> Reply:
         reply = await call(
-            _app(_services(definitions, Ledger()), _cell(durable=rows)),
+            _app(_services(definitions, ledger), _cell(durable=rows)),
             {"question": QUERY_A},
             sse=True,
             leave_after="accepted",
@@ -615,6 +665,26 @@ def test_a_client_that_leaves_mid_run_still_gets_its_rows_and_memo_written():
     assert [kind for kind, _ in reply.events()] == ["accepted"]
     assert definitions.written
     assert any(write["kind"] == "answer" for write in rows.writes)
+    # Each part was counted before its event left, and no `part` frame was sent.
+    assert ledger.counted
+    assert ledger.charged == 0
+
+
+def test_a_buffered_client_gone_before_the_body_is_charged_no_part():
+    """The server sends the body to a connection already closed, so no part is delivered and
+    the parts counted are taken back."""
+    ledger = Ledger()
+    with _recorded({"main": _PANEL["weo-044"]}):
+
+        async def run() -> Reply:
+            reply = await call(_app(_services(Definitions(), ledger)), {"question": "q"}, gone=True)
+            await _drained()
+            return reply
+
+        reply = asyncio.run(run())
+    assert reply.status == 200
+    assert ledger.counted == [1, 1, 1]
+    assert ledger.charged == 0
 
 
 @pytest.mark.parametrize(
@@ -899,7 +969,7 @@ def test_a_parts_body_with_no_model_call_counts_its_parts_when_emitted():
     with _recorded({"main": response}):
         reply = asyncio.run(call(_app(_services(Definitions(), ledger)), body))
     assert reply.status == 200
-    assert ledger.counted == [2]
+    assert ledger.counted == [1, 1]
     assert reply.json()["question"] == "aid to Kenya; aid to Ghana"
 
 
@@ -908,7 +978,8 @@ def test_a_question_with_no_model_call_counts_every_part_of_its_answer_once():
     with _recorded({"main": _PANEL["weo-044"]}):
         asyncio.run(call(_app(_services(Definitions(), ledger)), {"question": "q"}))
     assert ledger.reserved_parts == []
-    assert ledger.counted == [3]
+    assert ledger.counted == [1, 1, 1]
+    assert ledger.charged == 3
 
 
 def test_the_minute_bucket_refuses_rate_limited_with_its_headers():
