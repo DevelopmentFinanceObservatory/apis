@@ -12,7 +12,6 @@ import threading
 import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -561,62 +560,63 @@ def test_the_memo_keeps_a_calls_model_time_without_its_wait_for_a_connection(
     assert 0.1 <= live_s < 0.7
 
 
-class _Redirecting(httpx.AsyncBaseTransport):
-    """A connection pool that answers its first request with a redirect 0.5 s after it is
-    sent and the redirected request 0.1 s after it is sent, each tracing its send as
-    httpcore does."""
+@pytest.fixture
+def redirect_listener() -> Iterator[tuple[int, list[str]]]:
+    """Answers a POST to `/a` with a 307 to `/b`, and any other POST with a model reply. The
+    list records each POST's path."""
+    paths: list[str] = []
 
-    def __init__(self) -> None:
-        self.requests = 0
+    class _Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        self.requests += 1
-        await request.extensions["trace"]("connection.send_request_headers.started", {})
-        if self.requests == 1:
-            await asyncio.sleep(0.5)
-            return httpx.Response(302, headers={"location": "http://gemini.invalid/b"})
-        await asyncio.sleep(0.1)
-        return httpx.Response(200, content=b"{}")
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers.get("content-length", 0)))
+            paths.append(self.path)
+            if self.path == "/a":
+                self.send_response(307)
+                self.send_header("location", "/b")
+                self.send_header("content-length", "0")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(_GENERATE_BODY)))
+            self.end_headers()
+            self.wfile.write(_GENERATE_BODY)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return None
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server.server_address[1], paths
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
 
 
-class _RedirectedModels:
-    """A Gemini double that posts over `transport` with redirects followed, as the built
-    client does (`_build_client`)."""
+@pytest.mark.usefixtures("loopback_transport")
+def test_a_redirected_post_is_one_sent_request(redirect_listener: tuple[int, list[str]]):
+    """The built client follows no redirect, so a call the server redirects sends one
+    request, the one its reservation covers, and counts it sent."""
+    port, paths = redirect_listener
 
-    def __init__(self, transport: httpx.AsyncBaseTransport) -> None:
-        self._transport = transport
+    async def scenario() -> tuple[int, int]:
+        timing = llm_clients.CallTiming()
+        token = llm_clients.CALL_TIMING.set(timing)
+        client = llm_clients.http_client(max_connections=1)
+        try:
+            response = await client.post(f"http://127.0.0.1:{port}/a", content=b"{}")
+        finally:
+            llm_clients.CALL_TIMING.reset(token)
+            await client.aclose()
+        return response.status_code, timing.sent.count
 
-    async def generate_content(self, *, model: str, contents: object, config: object):
-        client = httpx.AsyncClient(transport=self._transport, follow_redirects=True)
-        await client.post("http://gemini.invalid/a")
-        return SimpleNamespace(text='{"value": 1}', model_version=model, usage_metadata=None)
-
-
-def test_the_memo_keeps_the_time_of_the_request_that_answered(monkeypatch: pytest.MonkeyPatch):
-    """A memoised call the model redirects after 0.5 s, whose redirected request answers in
-    0.1 s, keeps that request's time: the redirected request starts the count again. The
-    upper bound leaves 0.4 s for a loaded machine's scheduling and still fails if the first
-    request is counted."""
-    pool = _Redirecting()
-    transport = llm_clients.LoopLocalTransport(max_connections=1)
-    monkeypatch.setattr(transport, "_pool", lambda: pool)
-    monkeypatch.setattr(
-        llm_module,
-        "get_client",
-        lambda: SimpleNamespace(aio=SimpleNamespace(models=_RedirectedModels(transport))),
-    )
-    llm = _memo_llm()
-
-    async def scenario() -> float | None:
-        await generate_structured_async(llm, prompt="p", system="s", schema=_Value)
-        repeat = await generate_structured_async(llm, prompt="p", system="s", schema=_Value)
-        return repeat.memo_live_s
-
-    live_s = asyncio.run(scenario())
-
-    assert pool.requests == 2
-    assert live_s is not None
-    assert 0.1 <= live_s < 0.5
+    assert asyncio.run(scenario()) == (307, 1)
+    assert paths == ["/a"]
 
 
 @pytest.mark.usefixtures(
