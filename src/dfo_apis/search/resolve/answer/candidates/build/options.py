@@ -14,12 +14,14 @@ from dfo_apis.search.resolve.answer.candidates.build.grounding import _GroundedC
 from dfo_apis.search.resolve.facets.convertibility import option_pins
 from dfo_apis.search.resolve.facets.un_system import member_labels
 from dfo_apis.search.resolve.grounding.state import ResolveState
-from dfo_apis.search.resolve.options.coverage import (
+from dfo_apis.search.resolve.options.counts import (
     _build_and_enrich_entity_options,
+    _SlotOptionsProbe,
+)
+from dfo_apis.search.resolve.options.coverage import (
     _gather_slot_options_events,
     _maybe_build_facet_options,
     _maybe_enrich_slot_options,
-    _SlotOptionsProbe,
 )
 from dfo_apis.search.resolve.options.relaunch import _relaunch_slot_options
 from dfo_apis.search.resolve.records.facet_probe import FacetProbe, facet_probe

@@ -105,10 +105,12 @@ from dfo_apis.search.resolve.grounding.resubmit_request import (
     unit_hold_emptied,
 )
 from dfo_apis.search.resolve.grounding.state_records import _elected_stat_vars
+from dfo_apis.search.resolve.options.counts import (
+    role_axis_facts_for_materialised,
+)
 from dfo_apis.search.resolve.options.coverage import (
     counted_slot_options,
     measure_served_counter,
-    role_axis_facts_for_materialised,
     role_served_filter,
 )
 from dfo_apis.search.resolve.places.wholes.whole_totals import whole_total_warnings

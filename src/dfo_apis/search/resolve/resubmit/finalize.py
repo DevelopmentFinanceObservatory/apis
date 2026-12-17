@@ -29,8 +29,10 @@ from dfo_apis.search.resolve.grounding.observations.dispatch import (
 )
 from dfo_apis.search.resolve.grounding.related_read import joined_related, stating_related
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions, _elected_stat_vars
-from dfo_apis.search.resolve.options.coverage import (
+from dfo_apis.search.resolve.options.counts import (
     _build_and_enrich_entity_options,
+)
+from dfo_apis.search.resolve.options.coverage import (
     _maybe_build_facet_options,
     _maybe_enrich_slot_options,
 )

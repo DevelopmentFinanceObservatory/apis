@@ -192,7 +192,7 @@ from dfo_apis.search.resolve.grounding.state_records import (
     unjudged_requirement,
     with_requirement,
 )
-from dfo_apis.search.resolve.options import coverage as option_coverage_module
+from dfo_apis.search.resolve.options import counts as options_counts
 from dfo_apis.search.resolve.options.coverage import (
     RoleServedFilter,
     _maybe_enrich_slot_options,
@@ -2473,7 +2473,7 @@ def test_a_subject_place_menu_is_counted_from_the_plan_only_when_one_dataset_can
     rows = (*_PLACE_ROWS, *extra)
     use_index(monkeypatch, fixture_index(rows=rows, ranks={BROAD: 0, _DETAIL: 1}))
     monkeypatch.setattr(
-        option_coverage_module,
+        options_counts,
         "_plan_series",
         lambda _plan, **_kw: {
             row.dcid: {(row.dcid, "geoId/1"): SeriesRows(rows=5, exact=True)} for row in _PLACE_ROWS

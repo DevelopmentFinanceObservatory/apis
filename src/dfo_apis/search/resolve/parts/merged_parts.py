@@ -24,7 +24,7 @@ from dfo_apis.search.models.terms.grammar import (
 )
 from dfo_apis.search.models.terms.identity import IdentityShapeSchema
 from dfo_apis.search.models.terms.statvar import StatVar
-from dfo_apis.search.resolve.options.coverage import count_slot_options
+from dfo_apis.search.resolve.options.counts import count_slot_options
 from dfo_apis.search.resolve.records.facet_probe import FacetProbe, merge_facet_probes
 from dfo_apis.search.resolve.records.spec.spec_parts import RoleAxisFactInput, entity_from_resolved
 from dfo_apis.search.runtime.config import settings

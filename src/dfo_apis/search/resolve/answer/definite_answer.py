@@ -63,13 +63,15 @@ from dfo_apis.search.resolve.grounding.observations.entities import (
 from dfo_apis.search.resolve.grounding.related_read import start_answer_related_read
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.grounding.state_records import AnswerMark, MintedComposite
-from dfo_apis.search.resolve.options.coverage import (
+from dfo_apis.search.resolve.options.counts import (
     CountedSlotOptions,
-    RoleServedFilter,
     _build_and_enrich_entity_options,
+    role_axis_facts_for_materialised,
+)
+from dfo_apis.search.resolve.options.coverage import (
+    RoleServedFilter,
     _maybe_build_facet_options,
     _maybe_enrich_slot_options,
-    role_axis_facts_for_materialised,
     role_served_filter,
 )
 from dfo_apis.search.resolve.places.place_roles import request_named_groups

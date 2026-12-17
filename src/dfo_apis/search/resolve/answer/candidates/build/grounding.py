@@ -130,11 +130,13 @@ from dfo_apis.search.resolve.grounding.observations.entities import (
 )
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.grounding.state_records import MintedComposite
+from dfo_apis.search.resolve.options.counts import (
+    role_axis_facts_for_materialised,
+)
 from dfo_apis.search.resolve.options.coverage import (
     RoleServedFilter,
     counted_slot_options,
     measure_served_counter,
-    role_axis_facts_for_materialised,
     role_served_filter,
 )
 from dfo_apis.search.resolve.places.place_roles import request_named_groups

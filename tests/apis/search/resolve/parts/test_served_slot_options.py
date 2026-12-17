@@ -47,11 +47,13 @@ from dfo_apis.search.models.terms.identity import (
 )
 from dfo_apis.search.resolve.facets.un_system import NO_LABELS
 from dfo_apis.search.resolve.grounding.state_records import EngineOptions
-from dfo_apis.search.resolve.options.coverage import (
+from dfo_apis.search.resolve.options.counts import (
     _build_and_enrich_entity_options,
+    count_slot_options,
+)
+from dfo_apis.search.resolve.options.coverage import (
     _maybe_build_facet_options,
     _stream_slot_options_events,
-    count_slot_options,
 )
 from dfo_apis.search.resolve.parts.same_shape import collapse_same_shape
 from dfo_apis.search.resolve.records.spec.spec_parts import RoleAxisFactInput
@@ -873,7 +875,7 @@ def test_a_menu_counted_at_zero_for_every_option_is_left_uncounted(monkeypatch, 
         "dfo_apis.search.resolve.options.coverage.RoleServedFilter.served",
         lambda self, member_facts: {},
     )
-    with caplog.at_level("WARNING", logger="dfo_apis.search.resolve.options.coverage"):
+    with caplog.at_level("WARNING", logger="dfo_apis.search.resolve.options.counts"):
         spec = _resubmit(monkeypatch)
 
     assert set(_menu(spec, _MODALITY).values()) == {None}
@@ -895,7 +897,7 @@ def test_a_bound_root_whose_other_roots_serve_nothing_is_counted_without_drift(m
             for code in ("206", "207", "213")
         ),
     ]
-    with caplog.at_level("WARNING", logger="dfo_apis.search.resolve.options.coverage"):
+    with caplog.at_level("WARNING", logger="dfo_apis.search.resolve.options.counts"):
         region = _crs_region(
             monkeypatch,
             bound={},
@@ -962,7 +964,7 @@ def test_only_a_menu_whose_options_members_carry_counts_as_drift(picks, current,
     that overlaps what the answer serves. When none carries any, as for a value another
     family's vocabulary lists, the menu serves nothing and is dropped. A bound root's menu
     of the other roots is disjoint from the bound value, so zero is a valid count."""
-    from dfo_apis.search.resolve.options.coverage import _drifted
+    from dfo_apis.search.resolve.options.counts import _drifted
 
     fact = OptionServedFact(property=_FLOW, served={value: {} for value in picks})
 
@@ -978,7 +980,7 @@ _INSTRUMENT = "idsInstrument"
 
 def _instrument_pick(value: str, *roles: str):
     from dfo_apis.search.families.series.member_facts import IndexMemberFacts
-    from dfo_apis.search.resolve.options.coverage import _IndexPick
+    from dfo_apis.search.resolve.options.counts import _IndexPick
     from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 
     row = StatVarRow(
