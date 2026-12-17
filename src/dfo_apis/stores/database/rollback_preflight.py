@@ -9,15 +9,16 @@ runtime role cannot read the migration bookkeeping table. It reads in one read-o
 and writes nothing. A refusal has one of four codes:
 
 - `version_held_or_kept`: a v2 version has a `kept_at` or any `hold` row, released or not
-  (`v2_versions.HELD_OR_KEPT`). A consumer may have stored its id, and the floor predates the
-  readers that open a native v2 reference.
+  (`v2_versions.HELD_OR_KEPT`). A consumer may have stored its id. The floor serves the `/v2`
+  routes that open it, so this refusal is stricter than the floor needs.
 - `migration_past_floor`: a migration numbered after `FLOOR_LAST_MIGRATION` has applied, which
   the floor's verifier refuses.
-- `v2_jobs_active`: a v2 job is queued or running, which the floor would treat as a v1
-  operation (the precondition of `1003_v2_jobs.sql`).
+- `v2_jobs_active`: a v2 job is queued or running. The floor runs v2 jobs (`1003_v2_jobs.sql`),
+  so this refusal only keeps a job from crossing the change of image.
 - `pins_migrated`: `admin migrate-pins` or `admin backfill-cited-frames` has run without
   `--dry-run`: a `pinned_version_map` row, or a version with no `release`, stands (the
-  preconditions of `1011` and `1007`).
+  preconditions of `1011` and `1007`). The floor reads both, so this refusal is stricter than
+  the floor needs.
 
 It writes one `datasets_rollback_refused` `ERROR` line per refusal, with the matching count
 and up to `SAMPLE` ids, then one `datasets_rollback_preflight` line naming the floor and the

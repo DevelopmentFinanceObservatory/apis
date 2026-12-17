@@ -375,10 +375,9 @@ jobs:
       # Once the first preflight passes, a floor rollback pauses every enabled
       # schedule of the datasets maintenance job and waits until none of its
       # executions runs, so no maintenance task runs across the migration step
-      # or the second preflight's snapshot, and the floor image, which has no
-      # `recover` task, never runs a scheduled one. A run that stops before
-      # traffic moves resumes them; a completed floor rollback leaves them
-      # paused and the last step names them (deploy/README.md). See
+      # or the second preflight's snapshot. A run that stops before traffic
+      # moves resumes them; a completed floor rollback leaves them paused until
+      # the roll forward and the last step names them (deploy/README.md). See
       # .github/scripts/deploy_quiesce.sh.
       - name: Pause the maintenance schedules and wait for their executions
         id: quiesce
