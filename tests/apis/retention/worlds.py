@@ -24,7 +24,12 @@ from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
 from tests.apis.datasets.serving.builds._support import DirectoryCopies, DirectoryObjects
-from tests.apis.maintenance.test_pin_migration_live import _OLD, _other_dataset, _pin
+from tests.apis.maintenance.test_pin_migration_live import (
+    _OLD,
+    _other_dataset,
+    _pin,
+    staged_name,
+)
 from tests.apis.stores.database import live_database as live
 from tests.apis.v2.test_versions_live import _rig, _sql, inline_builds_left
 
@@ -43,6 +48,7 @@ STATES = (
     "derived",
     "mapped_expired",
     "cited_kept_expired",
+    "pin_kept_expired_marked",
 )
 
 
@@ -51,7 +57,9 @@ class World:
     """One fixture state: the template database and bucket directory each schedule copies, the
     version every operation names (`target`), its dataset, the v1 pair mapped to it, a
     dataset with no versions for publication to build in, the version derived from the target
-    and its dataset when the state has one, and the conversation export the backfill reads."""
+    and its dataset when the state has one, the conversation export the backfill reads, and
+    the name a migration stages the target's CSV under when the state has a migration to
+    run."""
 
     state: str
     template: str
@@ -64,6 +72,7 @@ class World:
     derived_dataset: str | None
     export: ConversationExport | None
     pinned_by_v1: bool
+    staged_csv: str | None = None
 
 
 def _store() -> tuple[ConnectionPool, LiveDatasetStore]:
@@ -82,10 +91,21 @@ def build_world(state: str, tmp_path: Path) -> World:
         export: ConversationExport | None = None
         derived: str | None = None
         derived_dataset: str | None = None
+        staged_csv: str | None = None
         other = _other_dataset(rig)
         if state == "mapped_expired":
             old, target = _pin(store, rig, target=rig.dataset)
+            staged_csv = staged_name(store, rig, old, target)
             _expire(target)
+            export = _export((_OLD, old))
+        elif state == "pin_kept_expired_marked":
+            # A built version a live v1 pin's rows mint, kept once, released, past its expiry
+            # and marked, with no map row yet.
+            old, target = _pin(store, rig, target=rig.dataset)
+            keeping.keep(store, copies, version_id=target, holder=FIXTURE_HOLDER)
+            keeping.release(store, version_id=target, holder=FIXTURE_HOLDER)
+            _expire(target)
+            _mark(target)
         elif state == "cited_kept_expired":
             old, target = _pin(store, rig, target=other, principals=(), pinned=True)
             action, _, _ = cited_frames._import(
@@ -103,11 +123,7 @@ def build_world(state: str, tmp_path: Path) -> World:
             keeping.release(store, version_id=target, holder=FIXTURE_HOLDER)
             _expire(target)
             _mark(target)
-            export = ConversationExport(
-                object_name="exports/conversation-frames/v1/20261215T090000Z.jsonl",
-                generated_at=_sql("SELECT now()")[0][0],
-                pairs=(ExportedPair(_OLD, old, frozenset({Role.SERVED, Role.MEMBER})),),
-            )
+            export = _export((_OLD, old))
             other = _other_dataset(rig)
         else:
             old, target = _pin(store, rig, target=rig.dataset, principals=())
@@ -137,7 +153,17 @@ def build_world(state: str, tmp_path: Path) -> World:
         derived=derived,
         derived_dataset=derived_dataset,
         export=export,
-        pinned_by_v1=state == "mapped_expired",
+        pinned_by_v1=state in ("mapped_expired", "pin_kept_expired_marked"),
+        staged_csv=staged_csv,
+    )
+
+
+def _export(pair: tuple[str, str]) -> ConversationExport:
+    """A conversation export that cites `pair` as served and as a member."""
+    return ConversationExport(
+        object_name="exports/conversation-frames/v1/20261215T090000Z.jsonl",
+        generated_at=_sql("SELECT now()")[0][0],
+        pairs=(ExportedPair(*pair, frozenset({Role.SERVED, Role.MEMBER})),),
     )
 
 

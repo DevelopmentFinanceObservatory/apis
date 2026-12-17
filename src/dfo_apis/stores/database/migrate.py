@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import sys
@@ -332,6 +333,85 @@ def verify_rollback(
     return []
 
 
+def migration_manifest(migrations_dir: Path = MIGRATIONS_DIR) -> dict[str, str]:
+    """Map each migration file in `migrations_dir` to its raw-byte SHA-256."""
+    return {path.name: migration_content_hash(path) for path in discover_migrations(migrations_dir)}
+
+
+def verify_forward(
+    *,
+    incoming: Mapping[str, str],
+    migrations_dir: Path = MIGRATIONS_DIR,
+    bookkeeping_table: str = _BOOKKEEPING_TABLE,
+) -> list[str]:
+    """Check that this image can verify a rollback once an incoming image applies its migrations.
+
+    `incoming` maps the incoming image's migration files to their digests. A file in this image
+    must have the same digest, and a file it lacks needs an approval here at the incoming
+    digest, which is what `verify_rollback` asks of the recorded row after the migration runs.
+    Preconditions read rows at rollback time, so this check reads no database. Return the
+    approved files this image lacks. Refusals raise `MigrationChecksumError` naming every file.
+    """
+    own = migration_manifest(migrations_dir)
+    approved: list[str] = []
+    refused: list[str] = []
+    for name, digest in sorted(incoming.items()):
+        if name in own:
+            if own[name] != digest:
+                refused.append(f"{name} differs from this image's file")
+            continue
+        approval = _ROLLBACK_SAFE.get((bookkeeping_table, name))
+        if approval is None or approval.digest != digest:
+            refused.append(f"{name} has no rollback approval at digest {digest}")
+            continue
+        approved.append(name)
+    if refused:
+        raise MigrationChecksumError(
+            f"this image cannot verify a rollback across {bookkeeping_table}: " + "; ".join(refused)
+        )
+    return approved
+
+
+OFFLINE_COMMANDS = ("manifest", "verify-forward")
+
+
+def _incoming_manifest(text: str, *, bookkeeping_table: str) -> dict[str, str]:
+    manifest = json.loads(text)
+    if not isinstance(manifest, dict) or manifest.get("bookkeeping_table") != bookkeeping_table:
+        raise ValueError(f"the incoming manifest names no migrations for {bookkeeping_table}")
+    migrations = manifest.get("migrations")
+    if not isinstance(migrations, dict) or not all(
+        isinstance(name, str) and isinstance(digest, str) for name, digest in migrations.items()
+    ):
+        raise ValueError("the incoming manifest's migrations must map file names to digests")
+    return migrations
+
+
+def run_offline_command(command: str, *, migrations_dir: Path, bookkeeping_table: str) -> int:
+    """Run a command that reads no database, for the deploy's forward preflight.
+
+    `manifest` prints this image's migration files and digests as JSON. `verify-forward` reads
+    an incoming image's manifest from stdin and runs `verify_forward` against it. Refusals print
+    to stderr and return 1.
+    """
+    if command == "manifest":
+        manifest = migration_manifest(migrations_dir)
+        print(json.dumps({"bookkeeping_table": bookkeeping_table, "migrations": manifest}))
+        return 0
+    try:
+        incoming = _incoming_manifest(sys.stdin.read(), bookkeeping_table=bookkeeping_table)
+        approved = verify_forward(
+            incoming=incoming, migrations_dir=migrations_dir, bookkeeping_table=bookkeeping_table
+        )
+    except (DatasetStoreError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    for name in approved:
+        print(f"approved rollback across {bookkeeping_table} {name}")
+    print(f"forward verified: {len(incoming)} incoming migration(s)")
+    return 0
+
+
 def apply_pending(
     *,
     connect: Callable[[], DBAPIConnection],
@@ -411,15 +491,22 @@ def apply_pending(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run `python -m dfo_apis.stores.database.migrate up`.
+    """Run `python -m dfo_apis.stores.database.migrate up`, or another command it lists.
 
     Configuration and migration errors exit 1.
     """
     parser = argparse.ArgumentParser(prog="python -m dfo_apis.stores.database.migrate")
-    parser.add_argument("command", choices=["up", "verify-rollback"])
+    parser.add_argument("command", choices=["up", "verify-rollback", *OFFLINE_COMMANDS])
     parser.add_argument("--bookkeeping-schema", default=_BOOKKEEPING_SCHEMA)
     parser.add_argument("--bookkeeping-table", default=_BOOKKEEPING_TABLE)
     args = parser.parse_args(argv)
+    if args.command in OFFLINE_COMMANDS:
+        _validate_bookkeeping_identifiers(
+            bookkeeping_schema=args.bookkeeping_schema, bookkeeping_table=args.bookkeeping_table
+        )
+        return run_offline_command(
+            args.command, migrations_dir=MIGRATIONS_DIR, bookkeeping_table=args.bookkeeping_table
+        )
     run = verify_rollback if args.command == "verify-rollback" else apply_pending
 
     try:

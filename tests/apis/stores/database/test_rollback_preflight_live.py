@@ -70,9 +70,18 @@ def _version(tx: Transaction, n: int, *, release: str | None = "rel-20261201-001
 
 
 def _floor_safe(store: LiveDatasetStore) -> None:
-    """v2 rows the floor takes back: an unkept version that never had a hold, and a finished
-    job."""
+    """A store the floor takes back: migrations up to `FLOOR_LAST_MIGRATION`, an unkept version
+    that never had a hold, and a finished job.
+
+    The clone applies every migration in the tree, and those numbered after the floor stay past
+    it until the floor moves, so their bookkeeping rows go."""
+    floor = int(rollback_preflight.FLOOR_LAST_MIGRATION.split("_", 1)[0])
     with store.transaction() as tx:
+        tx.execute(
+            "DELETE FROM datasets.dataset_store_schema_migrations "
+            "WHERE split_part(version, '_', 1)::int > %s",
+            (floor,),
+        )
         _version(tx, 1)
     jobs = LiveJobStore(store=store, backlog_max=100, deadline_seconds=3_600)
     job, _ = jobs.create_or_join(

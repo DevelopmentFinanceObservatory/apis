@@ -3,12 +3,17 @@ door's kept write and settle) over a stepped dataset store, against the dataset 
 Presentation's database, beside a settle, a takedown of B and a publication of C.
 
 The named schedules park a switch before its final fence while a takedown or a publication
-runs (finding 7 of the fourth external review), and replace a share whose slot serves a
-withdrawn frame (finding 6). The generated family runs, for each slot state and ordered pair
+runs, and replace a share whose slot serves a withdrawn frame. The generated family runs, for each slot state and ordered pair
 (A, B) with A an operation that takes the slot's lock, A parked before each transaction it
 opens with B run to completion there, and both orders one after the other. A is never parked
 under the slot's lock before a B that takes it. Every schedule reads invariant 10
-(`invariants.slot_violations`) and the lock order of A's transactions.
+(`invariants.slot_violations`), invariant 12 over the world's live references
+(`invariants.gate_sound`) and the lock order of A's transactions.
+
+The cited-frames schedules backfill a switched slot: with the slot pass on, a switch, the
+share's delete, the component's `pins.release_pin` and both expiry passes then end every `hold` row; with it
+off, or with a card frame the slot pass does not keep, `reconcile-slot-holds` ends the slot's
+holds and the gate still passes every pair.
 """
 
 from __future__ import annotations
@@ -16,15 +21,36 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import timedelta
+from functools import partial
 
 import pytest
 
-from dfo_apis.datasets.serving.builds import keeping
+from dfo_apis.datasets.serving.builds import expiry, keeping, share_holds
+from dfo_apis.datasets.serving.builds.keeping import Holder
 from dfo_apis.datasets.serving.builds.share_holds import slot_holder
 from dfo_apis.datasets.serving.operations.jobs import Job
-from dfo_apis.presentation.shares.slot_pass import Switch
-from tests.apis.presentation.shares.test_slot_pass_live import _A, _B, _O, World
-from tests.apis.retention.invariants import slot_violations
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.maintenance.cited_frames import (
+    CitedFrameBackfill,
+    backfill_cited_frames,
+    settle_share_holder,
+)
+from dfo_apis.maintenance.cited_gate import CitingReference
+from dfo_apis.maintenance.references import reference_citers
+from dfo_apis.maintenance.slot_holds import run_reconcile_slot_holds
+from dfo_apis.presentation.shares.slot_pass import Switch, settle_slot
+from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
+from tests.apis.datasets.serving.builds._support import DirectoryObjects
+from tests.apis.presentation.shares.test_slot_pass_live import (
+    _A,
+    _B,
+    _DATASET,
+    _O,
+    World,
+    _KeepingPins,
+)
+from tests.apis.retention.invariants import gate_sound, slot_violations
 from tests.apis.retention.operations import SLOT_OPERATIONS, Refusal, SlotEnv
 from tests.apis.retention.stepping import PARK_TIMEOUT_SECONDS, Actor, Step, run_on_thread
 from tests.apis.stores.database.live_database import (
@@ -93,13 +119,14 @@ STATES: dict[str, Callable[[World], str]] = {
 @dataclass
 class SlotOutcome:
     """What one slot schedule did: each step, what each operation returned, the step A parked
-    at, and the invariants it broke."""
+    at, the invariants it broke, and how many pairs the gate passed that invariant 12 read."""
 
     schedule: str
     steps: list[Step] = field(default_factory=list)
     results: dict[str, object] = field(default_factory=dict)
     parked: int | None = None
     violations: list[str] = field(default_factory=list)
+    gate_reads: int = 0
 
     def trace(self) -> str:
         lines = [f"schedule {self.schedule}"]
@@ -159,6 +186,8 @@ def run_slot_schedule(
         if (wrong := record.out_of_order()) is not None:
             outcome.violations.append(f"lock-order: {a} took {wrong}")
     outcome.violations += slot_violations(world, holder, log)
+    gate_violations, outcome.gate_reads = _gate_sound(world)
+    outcome.violations += gate_violations
     return outcome
 
 
@@ -205,6 +234,8 @@ def test_slot_schedule(world: World, b: str, expected: Switch):
     assert outcome.results["switch"] == expected, outcome.trace()
     assert not outcome.violations, outcome.trace()
     assert world.checks()[holder] == (_A, "current"), outcome.trace()
+    # The slot's own hold keeps A, the frame it serves, so the gate passes A and reads it.
+    assert outcome.gate_reads > 0, outcome.trace()
 
 
 @pytest.mark.parametrize(
@@ -217,7 +248,7 @@ def test_slot_schedule(world: World, b: str, expected: Switch):
 def test_a_replace_whose_served_frame_is_withdrawn_moves_the_slot_to_its_cards_frame(
     world: World, paused: bool
 ):
-    """Finding 6: the slot serves B, B is withdrawn (before the replace, or between its keep of
+    """The slot serves B, B is withdrawn (before the replace, or between its keep of
     B and its write), and the replace keeps the card's frame O. The write puts the check on O,
     the history shows O, and the settle leaves the slot's one hold on O."""
     holder = _on_b(world)
@@ -280,7 +311,7 @@ def after_the_replace_write(env: SlotEnv, steps: list[Step]) -> bool:
 
 
 def test_replace_with_a_new_card_whose_frame_is_taken_down_before_its_settle(world: World):
-    """Finding M1: the slot holds A; a replace puts a new card on O there and commits, and O
+    """The slot holds A; a replace puts a new card on O there and commits, and O
     is taken down before the replace's settle. The settle's keep of O is refused, and it still
     ends the slot's hold on A: the slot holds O alone, the frame its card names."""
     holder = _on_a_head_b(world)
@@ -300,7 +331,7 @@ def test_replace_with_a_new_card_whose_frame_is_taken_down_before_its_settle(wor
 
 
 def test_a_switch_whose_draw_fails_writes_no_check_on_a_withdrawn_frame(world: World):
-    """Finding M2: the slot serves A, A is taken down, and a switch to B whose draw fails
+    """The slot serves A, A is taken down, and a switch to B whose draw fails
     writes no stale check on A: the slot keeps the check it had, from before the takedown."""
     holder = _on_a_head_b(world)
     before = world.check(holder)
@@ -377,3 +408,166 @@ def test_slot_family(world: World, state: str, a: str, b: str, point: str | int)
             pytest.skip(f"{a} opens no transaction at step {point} it can park at before {b}")
 
     assert not outcome.violations, outcome.trace()
+
+
+def _citers(world: World) -> list[CitingReference]:
+    """The live references of this world's shares and their cards, read from Presentation's
+    database as the commands read them. Other tests' shares in that database are left out."""
+    components = {world.component(holder) for holder in world.holders}
+    served = {(_DATASET, _O)} | {
+        (check.frame.spec_id, check.frame.content_version)
+        for holder in world.holders
+        if (check := world.check(holder)) is not None
+    }
+    citers = [
+        c
+        for c in reference_citers(world.presentation, world.store)
+        if (c.holder is None and c.pair in served)
+        or (c.holder is not None and c.holder.id in {*world.holders, *components})
+    ]
+    assert citers, "the world's slots cite no frame"
+    return citers
+
+
+def _gate_sound(world: World) -> tuple[list[str], int]:
+    return gate_sound(
+        root=world.copies.target.root.parent,
+        working=world.working,
+        pinned=DirectoryObjects(world.copies.target.root, tier="pinned"),
+        references=_citers(world),
+    )
+
+
+def _backfill(world: World) -> CitedFrameBackfill:
+    """Backfill the cited frames of this world's live slots, settling a slot's holder through
+    the command's own settle (`cited_frames.settle_share_holder`)."""
+    pinned = DirectoryObjects(world.copies.target.root, tier="pinned")
+    backfill = backfill_cited_frames(
+        world.store,
+        snapshots=LiveSnapshotReader(store=world.store, facts_stamp=NO_FACTS),
+        pinned=pinned,
+        ai_frames=DirectoryObjects(world.copies.target.root.parent / "ai"),
+        copies=world.copies,
+        working=world.working,
+        working_writes=world.working,
+        missing_components=lambda ids: [],
+        inventory=_citers(world),
+        settle=partial(settle_share_holder, slots=world.deps.slots),
+    )
+    assert backfill.failed == 0, backfill
+    return backfill
+
+
+def _live_holds(world: World) -> list[tuple[str, str, str]]:
+    with world.store.transaction() as tx:
+        rows = tx.fetch_all(
+            "SELECT h.holder_kind, h.holder_id, h.version_id FROM datasets.hold h "
+            "JOIN datasets.v2_version v ON v.id = h.version_id "
+            "WHERE v.dataset_id = %s AND h.released_at IS NULL ORDER BY h.id",
+            (_DATASET,),
+        )
+    return [(r["holder_kind"], r["holder_id"], r["version_id"]) for r in rows]
+
+
+def test_a_backfilled_slot_ends_every_hold_after_a_switch_a_share_delete_and_both_expiry_passes(
+    world: World,
+):
+    """A slot switched from its card's frame to A cites A under its holder, which already
+    keeps it, and its card's frame, which a read draws `stale`, under the card's component. The
+    backfill keeps the card's frame for the component, and the gate passes both. Every `hold`
+    row it placed has an end: after a switch to B, the share's delete, `pins.release_pin`'s
+    end of the component's hold and both expiry passes, no version of the dataset has a live
+    `hold` row, and each kept one is marked for delete."""
+    [holder] = world.live_slots(1)
+    component = Holder(kind="component", id=world.component(holder))
+    job = world.publish(_A, minutes=1).pass_job
+    assert job is not None and world.run(job).completed
+    assert world.holds()[holder] == [_A]
+
+    backfill = _backfill(world)
+
+    assert backfill.holds_placed > 0
+    assert ("component", component.id, _O) in _live_holds(world)
+    violations, reads = _gate_sound(world)
+    assert (violations, reads) == ([], 2)
+    job = world.publish(_B, minutes=2).pass_job
+    assert job is not None and world.run(job).completed
+    assert world.holds()[holder] == [_B]
+    share_id, _, slot = holder.rpartition(":")
+    world.shares.delete_share(share_id=share_id)
+    assert settle_slot(share_id, int(slot), world.deps.slots) is None
+    # The component's hold ends as `pins.release_pin` ends it.
+    keeping.release(world.store, version_id=_O, holder=component)
+    with world.store.transaction() as tx:
+        tx.execute(
+            "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' "
+            "WHERE dataset_id = %s AND expires_at IS NOT NULL",
+            (_DATASET,),
+        )
+
+    expiry.mark_expired(world.store)
+    expiry.delete_marked(
+        world.store,
+        DirectoryObjects(world.copies.target.root, tier="pinned"),
+        marked_before=timedelta(0),
+    )
+
+    with world.store.transaction() as tx:
+        kept = tx.fetch_all(
+            "SELECT id FROM datasets.v2_version WHERE dataset_id = %s "
+            "AND kept_at IS NOT NULL AND delete_marked_at IS NULL",
+            (_DATASET,),
+        )
+    assert _live_holds(world) == []
+    assert kept == []
+
+
+@pytest.mark.parametrize("unkept", ["setting-off", "v1-card-frame"])
+def test_a_slot_the_slot_pass_does_not_keep_stays_passed_after_reconcile_slot_holds(
+    world: World, monkeypatch: pytest.MonkeyPatch, unkept: str
+):
+    """A settle ends every hold of a slot's holder when the slot pass does not keep the slot:
+    with the setting off, or a card frame the slot pass reads as no v2 version. The slot's
+    served frame is then cited under no holder of its own and kept for `cited-frames`. After
+    `reconcile-slot-holds` ends the slot's holds, the gate still passes every pair."""
+    [holder] = world.live_slots(1)
+    job = world.publish(_A, minutes=1).pass_job
+    assert job is not None and world.run(job).completed
+    if unkept == "setting-off":
+        monkeypatch.setenv("DFO_V2_LIVE_SLOT_PASS", "0")
+    else:
+        monkeypatch.setattr(share_holds, "is_v2_version", lambda store, **frame: False)
+
+    backfill = _backfill(world)
+
+    assert backfill.holds_placed > 0
+    assert ("pin", "cited-frames", _A) in _live_holds(world)
+    run_reconcile_slot_holds(
+        store=world.store,
+        copies=world.copies,
+        task_client=FakeTaskClient(),
+        presentation=world.presentation,
+        pins=lambda: _KeepingPins(world),
+        job_store=world.jobs,
+    )
+    assert world.holds()[holder] == []
+    violations, reads = _gate_sound(world)
+    assert (violations, reads) == ([], 2)
+
+
+def test_the_backfill_settles_a_slot_that_lacks_its_hold_and_the_hold_arrives(world: World):
+    """A slot the slot pass keeps on A has lost its `hold` row. The backfill settles it through
+    the command's settle (`slot_pass.settle_slot`), which keeps A for the slot's holder, and the
+    gate passes A."""
+    [holder] = world.live_slots(1)
+    job = world.publish(_A, minutes=1).pass_job
+    assert job is not None and world.run(job).completed
+    keeping.release(world.store, version_id=_A, holder=Holder(kind="share", id=holder))
+    assert world.holds()[holder] == []
+
+    backfill = _backfill(world)
+
+    assert world.holds()[holder] == [_A]
+    assert backfill.holds_placed > 0
+    violations, reads = _gate_sound(world)
+    assert (violations, reads) == ([], 2)
