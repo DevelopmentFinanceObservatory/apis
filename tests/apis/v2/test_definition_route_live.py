@@ -15,7 +15,7 @@ import pytest
 from dfo_spec_kit.identity import mint_spec_id, spec_id_from_value
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.identities.import_v1 import Reference, import_base, import_digest
+from dfo_apis.datasets.identities.import_v1 import Reference, import_base
 from dfo_apis.stores.database import pinned_map
 from dfo_apis.stores.database import v2_versions as v2
 from dfo_apis.stores.database.definition_rows import confirm_definitions
@@ -302,52 +302,24 @@ def test_an_import_the_importer_holds_answers_its_reason(client: TestClient, def
     ]
 
 
-def _current_digest() -> str:
-    rules = identity_runtime.enabled_rules()
-    return import_digest(rules.baseline, rules.aliases)
-
-
+@pytest.mark.parametrize("digest", ["0" * 64, "f" * 64])
 def test_an_import_of_a_held_version_1_id_answers_its_recorded_reason(
-    client: TestClient, store: LiveDatasetStore
+    client: TestClient, store: LiveDatasetStore, digest
 ):
+    """A held record answers its reason whatever digest it states, and the import writes
+    nothing: the record stays as recorded and no dataset is stored."""
+    old_id = spec_id_from_value(_V1_FLOW)
     with store.transaction() as tx:
-        v2.put_held_id(
-            tx, spec_id_from_value(_V1_FLOW), v2.HeldId("merge_unverified", _current_digest())
-        )
+        v2.put_held_id(tx, old_id, v2.HeldId("merge_unverified", digest))
 
     _problem(client.post("/v2/datasets", json={"import": _V1_FLOW}), 422, "merge_unverified")
 
+    assert _sql(
+        "SELECT reason, taxonomy_digest FROM datasets.held_id WHERE old_id = %s", old_id
+    ) == [("merge_unverified", digest)]
     assert _sql("SELECT count(*) FROM datasets.spec_registry WHERE identity_version = '2'") == [
         (0,)
     ]
-
-
-@pytest.mark.parametrize(
-    ("definition", "code"),
-    [
-        pytest.param(_V1_FLOW, None, id="imports"),
-        pytest.param(_v1_vector("shape-stat-var-pin-empty-slots"), "pinned_variable", id="held"),
-    ],
-)
-def test_an_import_of_a_version_1_id_held_under_another_taxonomy_imports_again(
-    client: TestClient, store: LiveDatasetStore, definition, code
-):
-    """An old id held as `merge_unverified` under taxonomy A, imported under this process's
-    taxonomy B: the import runs again. One that imports stores and drops the record; one the
-    importer holds answers its reason under B, which replaces the record."""
-    old_id = spec_id_from_value(definition)
-    with store.transaction() as tx:
-        v2.put_held_id(tx, old_id, v2.HeldId("merge_unverified", "0" * 64))
-
-    response = client.post("/v2/datasets", json={"import": definition})
-
-    held = _sql("SELECT reason, taxonomy_digest FROM datasets.held_id WHERE old_id = %s", old_id)
-    if code is None:
-        assert response.status_code == 201, response.text
-        assert held == []
-    else:
-        _problem(response, 422, code)
-        assert held == [(code, _current_digest())]
 
 
 def test_an_import_of_a_mapped_version_1_id_answers_the_dataset_it_maps_to(
