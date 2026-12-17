@@ -1821,6 +1821,7 @@ _SLOT_PAGE = {
     "currency": None,
     "status": 200,
     "items": [{"id": "ModalityB", "label": "pooled", "rows": 7, "rows_exact": True, "edit": {}}],
+    "partial": False,
 }
 
 
@@ -1830,15 +1831,23 @@ _SLOT_PAGE = {
         pytest.param([_SLOT_PAGE], False, id="page-states-the-menu"),
         pytest.param([], True, id="no-page"),
         pytest.param(None, True, id="pair-without-pages"),
+        pytest.param([_SLOT_PAGE | {"partial": True}], None, id="cut-page"),
+        pytest.param(
+            [{k: v for k, v in _SLOT_PAGE.items() if k != "partial"}], None, id="unmarked"
+        ),
     ],
 )
 def test_a_held_route_7_row_is_judged_against_the_page_the_case_read(pages, different):
     """A slot menu the v1 part prefetched on a part route 4 named a dataset for is judged
     against route 7's page; with no page, as for a pair recorded before the replay read
-    route 7, every slot row v1 holds differs. The slot stream event, which the buffered
-    menu mirrors, is judged with it."""
+    route 7, every slot row v1 holds differs. A `200` page route 7 marked partial, or did
+    not mark complete, evidences no row. The slot stream event, which the buffered menu
+    mirrors, is judged with it."""
     out, evidenced = route_7_differences(_SLOT_V1, _SLOT_V2, pages)
 
+    if different is None:
+        assert (out, evidenced) == ([], set())
+        return
     slot_rows = {
         r["member"]
         for r in load_register()
@@ -1855,8 +1864,8 @@ def test_a_part_route_4_named_no_dataset_for_reads_no_route_7():
 
 
 def test_the_case_reads_every_page_of_route_7_and_keeps_its_problems():
-    """Two pages of the slot menu's role, followed by its token, and a problem for the
-    currency, each kept as route 7 answered it."""
+    """Two pages of the slot menu's role, followed by its token, partial when either page
+    is, and a problem for the currency, each kept as route 7 answered it."""
     import httpx
 
     seen: list[dict[str, str]] = []
@@ -1868,8 +1877,10 @@ def test_the_case_reads_every_page_of_route_7_and_keeps_its_problems():
         if query["role"] == "currency":
             return httpx.Response(503, json={"code": "service_unavailable"})
         if "page_token" not in query:
-            return httpx.Response(200, json={"items": [{"id": "a"}], "next_page_token": "t"})
-        return httpx.Response(200, json={"items": [{"id": "b"}]})
+            return httpx.Response(
+                200, json={"items": [{"id": "a"}], "partial": True, "next_page_token": "t"}
+            )
+        return httpx.Response(200, json={"items": [{"id": "b"}], "partial": False})
 
     v1 = {
         "parts": [
@@ -1898,6 +1909,7 @@ def test_the_case_reads_every_page_of_route_7_and_keeps_its_problems():
             "currency": None,
             "status": 200,
             "items": [{"id": "a"}, {"id": "b"}],
+            "partial": True,
         },
         {
             "part": 0,

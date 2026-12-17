@@ -2205,7 +2205,8 @@ async def _route_7_pages(
     """Route 7's answer to each read that judges the option menus of the v1 answer `v1`
     against the v2 answer `v2` (`project_consumer_fixtures.route_7_calls`), on the same app:
     `part`, `role` and `currency` as called, `status`, and on a `200` the `items` of every
-    page in order, or else the problem's `code`. A read that raises (an error the app does
+    page in order with `partial`, true when route 7 marked any page of the walk partial, or
+    else the problem's `code`. A read that raises (an error the app does
     not answer as a problem) keeps `status` None and the `error`; a missed bank read
     raises."""
     from scripts import project_consumer_fixtures as fixtures
@@ -2218,6 +2219,7 @@ async def _route_7_pages(
             params["currency"] = call.currency
         page: dict[str, Any] = {"part": call.part, "role": call.role, "currency": call.currency}
         items: list[Any] = []
+        partial = False
         while True:
             try:
                 reply = await client.get(
@@ -2233,8 +2235,9 @@ async def _route_7_pages(
                 page |= {"status": reply.status_code, "code": _v1_code(body)}
                 break
             items += body["items"]
+            partial = partial or body["partial"]
             if "next_page_token" not in body:
-                page |= {"status": 200, "items": items}
+                page |= {"status": 200, "items": items, "partial": partial}
                 break
             params["page_token"] = body["next_page_token"]
         pages.append(page)
@@ -2749,9 +2752,10 @@ def route_7_differences(
     member, or, for a stream event row, the menus of the buffered list its event mirrors
     (`project_consumer_fixtures.route_7_event_lists`), by the fixture generator's route 7
     comparator (`project_consumer_fixtures.route_7_outcome`) against `pages`, route 7's
-    pages the case read. A pair with no pages, as one written before the replay read route 7,
-    has none for any menu, so it differs on every row a part route 4 named a dataset for
-    holds."""
+    pages the case read. A row is evidenced only by pages route 7 marked `partial: false`;
+    a cut page answering `200` leaves the row unevidenced. A pair with no pages, as one
+    written before the replay read route 7, has none for any menu, so it differs on every
+    row a part route 4 named a dataset for holds."""
     from scripts import project_consumer_fixtures as fixtures
 
     pair = fixtures.Pair(id="", v1=dict(v1), v2=dict(v2), response=None, route_7=list(pages or []))
