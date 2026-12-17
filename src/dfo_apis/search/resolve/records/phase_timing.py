@@ -7,8 +7,8 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Protocol
 
-from dfo_apis.search.resolve.parts.conjoin import NESTED_SHAPE_STEPS
 from dfo_apis.search.resolve.records.envelope import now_ms
+from dfo_apis.search.resolve.records.nested_steps import NESTED_SHAPE_STEPS
 
 
 class Timed(Protocol):
@@ -19,7 +19,7 @@ class Timed(Protocol):
 
 def booked_ms(state: Timed) -> int:
     """The ms `state.timing` books, leaving out the stages inside `shape`
-    (`conjoin.NESTED_SHAPE_STEPS`), since `shape` already spans them."""
+    (`nested_steps.NESTED_SHAPE_STEPS`), since `shape` already spans them."""
     return sum(ms for step, ms in state.timing.items() if step not in NESTED_SHAPE_STEPS)
 
 

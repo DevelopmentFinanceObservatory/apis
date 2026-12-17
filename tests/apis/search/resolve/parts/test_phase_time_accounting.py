@@ -9,8 +9,8 @@ from types import SimpleNamespace
 import pytest
 
 from dfo_apis.search.resolve.parts import pipeline
-from dfo_apis.search.resolve.parts.conjoin import NESTED_SHAPE_STEPS
 from dfo_apis.search.resolve.records import envelope, phase_timing
+from dfo_apis.search.resolve.records.nested_steps import NESTED_SHAPE_STEPS
 from tests.apis.search.resolve.parts.test_candidates_unit_election_e2e import run
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.data_tools.materialise.conftest import FakeGraphReader

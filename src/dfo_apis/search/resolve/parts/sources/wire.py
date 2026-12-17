@@ -439,7 +439,7 @@ def _placeholder_form(region: RegionResult | None, part: NoDataPart) -> _Placeho
     """The form a no_data `part`'s placeholder includes, with the choice facts its refusal
     was decided on, so the door rebuilds the refusal with no model call.
 
-    The form is the region's parsed form as its options read it (`conjoin.asked_form`).
+    The form is the region's parsed form as its options read it (`asked_form.asked_form`).
     A refusal the pass returned before any binder call (`RegionResult.binder_awaited`)
     includes the form alone, which the door resolves again from the same reads.
     A `unit_not_resolved` refusal that offers currencies includes the roles its places were
@@ -449,7 +449,7 @@ def _placeholder_form(region: RegionResult | None, part: NoDataPart) -> _Placeho
     Every other part includes none and is restated as a stub. A part that offers choices
     and has no form loses them on a sibling's click, which is logged."""
     # The sources module is imported by the region package, which the assembly imports.
-    from dfo_apis.search.resolve.parts.conjoin import asked_form
+    from dfo_apis.search.resolve.parts.asked_form import asked_form
 
     form = None if region is None else asked_form(region)
     reason = part.no_data.reason

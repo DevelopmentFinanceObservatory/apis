@@ -53,6 +53,7 @@ from dfo_apis.search.render.phrases.labels import join_labels
 from dfo_apis.search.resolve.answer.asked import QuestionInputs
 from dfo_apis.search.resolve.election.source_choice import scope_records
 from dfo_apis.search.resolve.facets.scope_decision import carries_withheld, stated_scope_warnings
+from dfo_apis.search.resolve.parts.asked_form import _asked_row, _asked_words
 from dfo_apis.search.resolve.parts.assemble import (
     build_candidates_part,
     build_definite_part,
@@ -72,6 +73,7 @@ from dfo_apis.search.resolve.records.envelope import (
     make_response,
     now_ms,
 )
+from dfo_apis.search.resolve.records.nested_steps import NESTED_SHAPE_STEPS
 from dfo_apis.search.retrieval.units.conversion import conversion_unavailable_warning
 from dfo_apis.search.retrieval.units.departures import surviving_facts
 from dfo_apis.search.runtime.errors import EngineInputError
@@ -106,23 +108,6 @@ VARIABLES_CLAMPED = "variables_clamped"
 # is reported once, on the envelope's timing_ms.by_step.
 _SHARED_TIMING_STEPS = frozenset(
     {"extract", "exclusion_read", "confirm_pins", "interpret_parts", "resolve_entities"}
-)
-
-# The steps that time stages inside `shape` (`phase_intake._phase_derive_shapes`). A part's
-# by_step reports them, and its total leaves them out, since `shape` already spans them.
-NESTED_SHAPE_STEPS = frozenset(
-    {
-        "shape_arcs",
-        "shape_probe",
-        "shape_probe_coverage",
-        "shape_labels",
-        "shape_groups",
-        "shape_admission",
-        "shape_denominators",
-        "shape_quantity",
-        "shape_rank",
-        "shape_availability",
-    }
 )
 
 
@@ -218,28 +203,6 @@ def _entity_refs(region: RegionResult, restatement: ParsedPart | None) -> list[E
     ]
 
 
-def _asked_words(region: RegionResult) -> dict[str, str]:
-    """The words resolution read for each ambiguous entity name of `region`
-    (``RegionResult.entity_surfaces``), else the name, which its refusal quotes whatever
-    the refusal's reason and its ambiguous rows post (`_asked_row`): "Congo" for the name
-    "Democratic Republic of the Congo". The result is keyed by name, so two names written
-    alike stay two choices."""
-    return {e.text: region.entity_surfaces.get(e.text, e.text) for e in region.ambiguous_entities}
-
-
-def _asked_row(entity: ParsedEntity, asked: Mapping[str, str]) -> ParsedEntity:
-    """`entity`, a row of a region's parsed form, posted as the parsed door reads it back
-    to the same outcome: an ambiguous name's row posts its asked words (`_asked_words`) as
-    its text and the name as its identity (`ParsedEntity.name`), so "aid from Congo to
-    Congo" posts two "Congo" rows under two names and asks two choices again. Every other
-    row posts as it is."""
-    identity = entity.identity
-    if identity not in asked:
-        return entity
-    text = asked[identity]
-    return entity.model_copy(update={"text": text, "name": None if text == identity else identity})
-
-
 def _asked_restatement(region: RegionResult, asked: Mapping[str, str]) -> ParsedPart | None:
     """The region's restatement with each ambiguous row as the parsed door reads it back
     (`_asked_row`, from the region's `_asked_words`), so posting it back asks the same
@@ -248,18 +211,6 @@ def _asked_restatement(region: RegionResult, asked: Mapping[str, str]) -> Parsed
         return region.restatement
     entities = [_asked_row(entity, asked) for entity in region.restatement.entities or ()]
     return region.restatement.model_copy(update={"entities": entities})
-
-
-def asked_form(region: RegionResult) -> ParsedPart | None:
-    """The region's parsed form with each ambiguous row as the parsed door reads it back
-    (`_asked_row`, from the region's `_asked_words`): the base its options are built on, so
-    posting it resolves the same names to the same refusal."""
-    form = region.parsed_form
-    if form is None or not (asked := _asked_words(region)):
-        return form
-    return form.model_copy(
-        update={"entities": [_asked_row(entity, asked) for entity in form.entities or ()]}
-    )
 
 
 def _no_data_entity_terms(

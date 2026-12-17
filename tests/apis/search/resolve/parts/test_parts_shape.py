@@ -25,7 +25,8 @@ from dfo_apis.search.models.doors.response import (
 from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
 from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.resolve.parts.assemble import OBSERVATIONS_OMITTED
-from dfo_apis.search.resolve.parts.conjoin import BINDING_FOLDED, NESTED_SHAPE_STEPS
+from dfo_apis.search.resolve.parts.conjoin import BINDING_FOLDED
+from dfo_apis.search.resolve.records.nested_steps import NESTED_SHAPE_STEPS
 from tests.apis.search.resolve.grounding.test_availability import TestMemberProbeRunsNearestReal
 from tests.apis.search.support._axis_doubles import (
     TOTAL_POPULATION_INDIA_FAMILY,
