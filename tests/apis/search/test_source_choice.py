@@ -814,7 +814,9 @@ def test_the_options_door_reads_under_the_target_s_provenance_pin(monkeypatch):
     monkeypatch.setattr(surface_module, "_observation_about_options_set", _capture)
 
     target = SimpleNamespace(facets={"provenance": IdentityBindingSet(refs=[_WDI, _CENSUS])})
-    request = SimpleNamespace(include_coverage=False, for_=SimpleNamespace(role="observationAbout"))
+    request = SimpleNamespace(
+        include_coverage=False, for_=SimpleNamespace(role="observationAbout"), identity=None
+    )
 
     with pytest.raises(_Stop):
         surface_module.build_options_response(
