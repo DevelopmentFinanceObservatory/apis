@@ -364,6 +364,23 @@ def _doubles_read_no_exclusion(request: pytest.FixtureRequest) -> Iterator[None]
 
 
 @pytest.fixture(autouse=True)
+def _fresh_parser_breaker() -> Iterator[None]:
+    """Give each test a closed parser circuit breaker (`parser_service.BREAKER`), so no test
+    finds it opened by another test's failed parser calls. A run that never imported the
+    client has none to replace."""
+    parser_service = sys.modules.get("dfo_apis.search.runtime.clients.parser_service")
+    if parser_service is None:
+        yield
+        return
+    shared = parser_service.BREAKER
+    parser_service.BREAKER = parser_service.ParserBreaker()
+    try:
+        yield
+    finally:
+        parser_service.BREAKER = shared
+
+
+@pytest.fixture(autouse=True)
 def _fresh_member_groups() -> Iterator[None]:
     """Start each test with no member group cached in the process's shared enumerator
     (`dfo_data_tools.indexes.statvar_members.cache.shared_enumerator`), so no test reads a group another test's graph

@@ -207,7 +207,7 @@ def replay_server(store: Path, *, port: int, misses: Path) -> ThreadingHTTPServe
             if saved["status"] == 422:
                 self._send(422, {"detail": "unparsable"})
                 return
-            body = {key: saved[key] for key in ("parsed", "route", "model")}
+            body = {key: saved[key] for key in ("target", "route", "model")}
             self._send(200, {**body, "ms": {"total": 0.0}})
 
         @override

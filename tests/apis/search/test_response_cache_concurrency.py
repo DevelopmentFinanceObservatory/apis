@@ -34,6 +34,9 @@ from tests.apis.search.support._harness import (
 from tests.apis.search.test_response_cache_e2e import QUERY_A, QUERY_B, AliasedLLM, CountingLLM
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
 
+# The reader every raw_text lookup here is keyed on (`CacheScope.lookup_raw`).
+READER = "parser:test-model"
+
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
     "_label_reads_inline",
@@ -91,7 +94,7 @@ async def _test_leader_raising_lets_exactly_one_follower_become_the_new_leader(
     async def _run_one() -> ResolveResponse | None:
         nonlocal pipeline_runs, raised_once
         scope = _make_scope(cache)
-        hit = await scope.lookup_raw(query)
+        hit = await scope.lookup_raw(query, reader=READER)
         if hit is not None:
             return hit
         if scope._layer1_lease is None:
@@ -122,11 +125,11 @@ async def _test_follower_deadline_shorter_than_leaders_run_proceeds_unleased_on_
     cache = _new_cache()
     query = "q-short-deadline"
     leader = _make_scope(cache, deadline=time.monotonic() + 60)
-    assert await leader.lookup_raw(query) is None
+    assert await leader.lookup_raw(query, reader=READER) is None
 
     follower = _make_scope(cache, deadline=time.monotonic() + 0.05)
     started = time.monotonic()
-    result = await asyncio.wait_for(follower.lookup_raw(query), timeout=5)
+    result = await asyncio.wait_for(follower.lookup_raw(query, reader=READER), timeout=5)
     elapsed = time.monotonic() - started
 
     assert result is None

@@ -1,6 +1,6 @@
-"""`parser_service.parse` over an injected `httpx.MockTransport`: the request it sends, the
-one retry on a failed connection or a 5xx, the 422 and other refusals, the ceiling, and the
-Cloud Run ID token an https URL gets."""
+"""`parser_service.parse` over an injected `httpx.MockTransport`: the request it sends, its
+one attempt, the 422, model mismatch and other refusals, the ceiling, the circuit breaker on
+a fake clock, and the Cloud Run ID token an https URL gets."""
 
 from __future__ import annotations
 
@@ -12,7 +12,9 @@ import httpx
 import pytest
 
 from dfo_apis.search.runtime import config
+from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.clients.parser_service import (
+    ParserBreaker,
     ParserReply,
     ParserUnavailable,
     _client,
@@ -20,17 +22,26 @@ from dfo_apis.search.runtime.clients.parser_service import (
 )
 from dfo_data_tools.platform.cloud_run_auth import TOKEN_HEADER, CloudRunAuthError, IdTokenMinter
 
-_PARSED: dict[str, object] = {
-    "kind": "parsed",
-    "raw_query": "q",
-    "parts": [{"variable_text": "GDP"}],
+_MODEL = "exp8-test"
+_TARGET: dict[str, object] = {"kind": "resolution", "parts": [{"measure": "GDP"}]}
+_OK = {
+    "parsed": {"kind": "parsed", "parts": [{"variable_text": "GDP"}]},
+    "target": _TARGET,
+    "route": "fast",
+    "model": _MODEL,
+    "ms": {"total": 41.5, "generate": 30},
 }
-_OK = {"parsed": _PARSED, "target": {}, "route": "fast", "ms": {"total": 41.5, "generate": 30}}
 
 
 @pytest.fixture(autouse=True)
 def _service(monkeypatch: pytest.MonkeyPatch) -> None:
-    update = {"parser_service_url": "http://parser.test/", "parser_service_timeout_s": 0.5}
+    update = {
+        "parser_service_url": "http://parser.test/",
+        "parser_service_timeout_s": 0.5,
+        "parser_service_model": _MODEL,
+        "parser_breaker_failures": 3,
+        "parser_breaker_open_s": 30.0,
+    }
     monkeypatch.setattr(config, "SETTINGS", config.settings().model_copy(update=update))
 
 
@@ -39,6 +50,7 @@ def _parse(
     sent: list[httpx.Request] | None = None,
     minter: IdTokenMinter | None = None,
     calls: int = 1,
+    breaker: ParserBreaker | None = None,
 ) -> ParserReply:
     """Run `parse` against a service answering `replies` in turn: a response, a transport
     error class it raises, or None to hang past the ceiling."""
@@ -59,65 +71,149 @@ def _parse(
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             reply = None
             for _ in range(calls):
-                reply = await parse("aid to Kenya", year=2026, client=client, minter=minter)
+                reply = await parse(
+                    "aid to Kenya",
+                    year=2026,
+                    client=client,
+                    minter=minter,
+                    breaker=breaker or ParserBreaker(),
+                )
             assert reply is not None
             return reply
 
     return asyncio.run(run())
 
 
-def test_a_reading_returns_the_parsed_request_and_sends_query_and_year() -> None:
+def test_a_reading_returns_the_target_and_sends_query_and_year() -> None:
     sent: list[httpx.Request] = []
     reply = _parse(httpx.Response(200, json=_OK), sent=sent)
-    assert reply == ParserReply(parsed=_PARSED, route="fast", service_ms=41.5)
+    assert reply == ParserReply(
+        target=Target.model_validate(_TARGET), model=_MODEL, route="fast", service_ms=41.5
+    )
     assert [str(r.url) for r in sent] == ["http://parser.test/parse"]
     assert json.loads(sent[0].content) == {"query": "aid to Kenya", "year": 2026}
 
 
 @pytest.mark.parametrize(
-    "first",
-    [httpx.Response(503), httpx.Response(500), httpx.ConnectError],
-    ids=["503", "500", "connect-error"],
-)
-def test_one_retry_follows_a_5xx_or_a_failed_connection(first) -> None:
-    sent: list[httpx.Request] = []
-    assert _parse(first, httpx.Response(200, json=_OK), sent=sent).parsed == _PARSED
-    assert len(sent) == 2
-
-
-@pytest.mark.parametrize(
-    ("replies", "kind", "calls"),
+    ("reply", "kind"),
     [
-        ([httpx.Response(422, json={"error": "unparsable", "raw": "{"})], "unparsable", 1),
-        ([httpx.Response(503), httpx.Response(502)], "server", 2),
-        ([httpx.ConnectError, httpx.ConnectError], "connection", 2),
-        ([httpx.Response(404)], "rejected", 1),
-        ([httpx.Response(401)], "auth", 1),
-        ([httpx.Response(403)], "auth", 1),
-        ([httpx.Response(200, json={"route": "fast"})], "invalid_response", 1),
-        ([httpx.Response(200, text="not json")], "invalid_response", 1),
-        ([None], "timeout", 1),
-        ([httpx.ReadTimeout], "timeout", 1),
+        (httpx.Response(422, json={"error": "unparsable", "raw": "{"}), "unparsable"),
+        (httpx.Response(422, json={"error": "too_long", "tokens": 900, "limit": 512}), "too_long"),
+        (httpx.Response(503), "server"),
+        (httpx.Response(500), "server"),
+        (httpx.ConnectError, "connection"),
+        (httpx.Response(404), "rejected"),
+        (httpx.Response(401), "auth"),
+        (httpx.Response(403), "auth"),
+        (httpx.Response(200, json={**_OK, "target": None}), "invalid_response"),
+        (httpx.Response(200, json={**_OK, "target": {"kind": "resolution"}}), "invalid_response"),
+        (httpx.Response(200, text="not json"), "invalid_response"),
+        (httpx.Response(200, json={**_OK, "model": "another-model"}), "model_mismatch"),
+        (
+            httpx.Response(200, json={k: v for k, v in _OK.items() if k != "model"}),
+            "model_mismatch",
+        ),
+        (None, "timeout"),
+        (httpx.ReadTimeout, "timeout"),
     ],
     ids=[
         "422",
-        "5xx-twice",
-        "connect-twice",
+        "422-too-long",
+        "503",
+        "500",
+        "connect-error",
         "404",
         "401",
         "403",
-        "no-parsed",
+        "no-target",
+        "invalid-target",
         "not-json",
+        "another-model",
+        "no-model",
         "ceiling",
         "read-timeout",
     ],
 )
-def test_a_failed_call_raises_its_kind_without_a_further_retry(replies, kind, calls) -> None:
+def test_a_failed_call_raises_its_kind_after_one_attempt(reply, kind) -> None:
+    """The client never retries: the service retries fast to full itself, and the caller
+    falls back on any failure."""
     sent: list[httpx.Request] = []
     with pytest.raises(ParserUnavailable) as raised:
-        _parse(*replies, sent=sent)
+        _parse(reply, sent=sent)
     assert raised.value.kind == kind
-    assert len(sent) == calls
+    assert len(sent) == 1
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _outcomes(breaker: ParserBreaker, *replies: httpx.Response | None) -> list[str]:
+    """The outcome of one call per reply through `breaker`: ``ok`` or the failure kind."""
+    outcomes = []
+    for reply in replies:
+        try:
+            _parse(reply, breaker=breaker)
+        except ParserUnavailable as exc:
+            outcomes.append(exc.kind)
+        else:
+            outcomes.append("ok")
+    return outcomes
+
+
+def test_the_breaker_opens_after_consecutive_failures_and_probes_once_open_time_passes() -> None:
+    """Three failures in a row open the breaker (`parser_breaker_failures`); for 30 s every
+    call fails as breaker_open without a request; then one probe goes through, and a
+    failed probe opens it again while a good one closes it."""
+    clock = _Clock()
+    breaker = ParserBreaker(clock=clock)
+    down, ok = httpx.Response(503), httpx.Response(200, json=_OK)
+    assert (
+        _outcomes(breaker, down, down, ok, down, down) == ["server"] * 2 + ["ok"] + ["server"] * 2
+    )
+    assert breaker.admits()
+    assert _outcomes(breaker, down) == ["server"]
+    assert not breaker.admits()
+    sent: list[httpx.Request] = []
+    with pytest.raises(ParserUnavailable) as raised:
+        _parse(ok, sent=sent, breaker=breaker)
+    assert (raised.value.kind, sent) == ("breaker_open", [])
+    clock.now += 29.9
+    assert _outcomes(breaker, ok) == ["breaker_open"]
+    clock.now += 0.2
+    assert breaker.admits()
+    assert _outcomes(breaker, down) == ["server"]
+    assert _outcomes(breaker, ok) == ["breaker_open"]
+    clock.now += 30.1
+    assert _outcomes(breaker, ok, down, ok) == ["ok", "server", "ok"]
+    assert breaker.admits()
+
+
+def test_a_refusal_of_one_query_does_not_count_toward_the_breaker() -> None:
+    """A 422 or 404 says the service answered: it resets the run of failures."""
+    breaker = ParserBreaker(clock=_Clock())
+    down = httpx.Response(503)
+    unparsable = httpx.Response(422, json={"error": "unparsable"})
+    _outcomes(breaker, down, down, unparsable, down, down, httpx.Response(404), down, down)
+    assert breaker.admits()
+
+
+def test_only_one_probe_runs_while_the_breaker_is_open() -> None:
+    clock = _Clock()
+    breaker = ParserBreaker(clock=clock)
+    for _ in range(3):
+        breaker.leave(False, probe=breaker.enter())
+    clock.now += 31
+    assert breaker.enter() is True
+    assert not breaker.admits()
+    with pytest.raises(ParserUnavailable):
+        breaker.enter()
+    breaker.leave(None, probe=True)
+    assert breaker.enter() is True
 
 
 def _jwt(exp: float) -> str:
@@ -141,7 +237,7 @@ class _Fetcher:
 
 
 def _https(monkeypatch: pytest.MonkeyPatch) -> None:
-    update = {"parser_service_url": "https://parser-abc.run.app", "parser_service_timeout_s": 0.5}
+    update = {"parser_service_url": "https://parser-abc.run.app"}
     monkeypatch.setattr(config, "SETTINGS", config.settings().model_copy(update=update))
 
 
@@ -174,7 +270,7 @@ def test_a_token_that_cannot_be_minted_fails_as_auth_before_any_request(monkeypa
 
 
 def test_the_shared_client_leaves_the_ceiling_as_the_only_bound() -> None:
-    """httpx's default would cut every read at 5 s, under an 8 s ceiling."""
+    """httpx's default would cut every read at 5 s, past a ceiling of up to 10 s."""
 
     async def timeout() -> httpx.Timeout:
         return _client().timeout

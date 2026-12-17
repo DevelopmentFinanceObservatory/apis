@@ -923,22 +923,34 @@ async def per_part_pre_resolved(
 
 
 def _echo(inp: ParsedInput, *, params: EntryParams) -> QueryEcho:
-    """The answer's echo: the parsed door's, or for a raw_text query the parser service read
-    (`EntryParams.parser_read_ms`) the raw_text door's, its extraction run."""
-    if params.parser_read_ms is not None:
+    """The answer's echo: the parsed door's, or for a raw_text query a reader read
+    (`EntryParams.read_by`) the raw_text door's, its extraction run."""
+    if params.read_by is not None:
         return make_query_echo(inp.raw_query or "", extract_skipped=False)
     return QueryEcho(
         entry_path="parsed", raw_query=inp.raw_query, normalized_query=None, extract_skipped=True
     )
 
 
-def _parser_timing(params: EntryParams) -> dict[str, int]:
-    """The steps a parser-read request books before the door's own: the read as
-    `extract`, as the raw_text door books its extraction, and as `parser_read`, which names
-    the parser service as its reader. Empty for every other request."""
-    if params.parser_read_ms is None:
+def _read_timing(params: EntryParams) -> dict[str, int]:
+    """The steps a raw_text request read by a reader books before the door's own: the read
+    as `extract`, as the raw_text door books its extraction, and under the reader's step,
+    `parser_read` or `fallback_read`. Empty for every other request."""
+    read_by = params.read_by
+    if read_by is None:
         return {}
-    return {"extract": params.parser_read_ms, "parser_read": params.parser_read_ms}
+    return {"extract": read_by.ms, read_by.step: read_by.ms}
+
+
+def _read_warnings(params: EntryParams) -> list[Warning]:
+    """The warnings of what a raw_text request's reading left out, empty for any other."""
+    return list(params.read_by.warnings) if params.read_by is not None else []
+
+
+def _read_usage(params: EntryParams) -> dict | None:
+    """The tokens a raw_text request's read spent, None for any other request and for a
+    read that spent none."""
+    return params.read_by.usage if params.read_by is not None else None
 
 
 def refuse_unanswerable(inp: ParsedInput) -> None:
@@ -1097,7 +1109,8 @@ async def _answer(
         cached = await scope.lookup_parsed_input(
             inp,
             stated_scopes=scope_intakes,
-            read_by_parser=params.parser_read_ms is not None,
+            reader=params.read_by.reader if params.read_by is not None else None,
+            llm_usage=_read_usage(params),
         )
         if cached is not None:
             async with aclosing(
@@ -1120,9 +1133,9 @@ async def _answer(
                     yield ev
             return
 
-    # A request the parser service read reads its parts as the raw-text door's extraction
-    # reads the query (`parser_parts.read_parser_parts`), and its stated scope from them.
-    parser_query = (read_query or None) if params.parser_read_ms is not None else None
+    # A raw_text request a reader read reads its parts as the raw-text door's extraction
+    # read the query (`parser_parts.read_parser_parts`), and its stated scope from them.
+    parser_query = (read_query or None) if params.read_by is not None else None
     name_corrections: tuple[NameCorrection, ...] = ()
     if parser_query is not None:
         name_corrections = await parser_name_corrections(
@@ -1155,12 +1168,12 @@ async def _answer(
     pins, interpretation = confirmed.pins, confirmed.interpretation
     alone = parsed_sources_alone(parts, query=parser_query) if parser_query is not None else None
     table_words = alone.table_words if alone is not None else None
-    confirmed.timing.update(_parser_timing(params))
+    confirmed.timing.update(_read_timing(params))
     binder = with_posted_quantities(
         params.binder,
         interpretation.quantities,
         aliases=get_index().variable_aliases,
-        plain_when_none=params.parser_read_ms is not None,
+        plain_when_none=params.read_by is not None,
     )
     unit_best_effort = any(part.unit is not None for part in parts)
     variable_texts = interpretation.variable_texts
@@ -1263,11 +1276,11 @@ async def _answer(
             region = dataclasses.replace(region, name_corrections=name_corrections)
         if scope is not None:
             scope.note_health(timed_out=out.timed_out, degraded_leg=any_degraded(out.regions))
-        total_usage = region.llm_usage
+        total_usage = sum_usage(_read_usage(params), region.llm_usage)
         response = assemble_region(
             region,
             query="",
-            extra_warnings=list(params.parser_warnings),
+            extra_warnings=_read_warnings(params),
             start_ms=start_ms,
             engine_build=build_commit(),
             max_candidates=params.max_candidates,
@@ -1411,9 +1424,9 @@ async def _answer(
     async with aclosing(
         _stream_combined_regions(
             regions,
-            initial_llm_usage=None,
+            initial_llm_usage=_read_usage(params),
             query="",
-            extra_warnings=list(params.parser_warnings),
+            extra_warnings=_read_warnings(params),
             echo=echo,
             timed_out=out.timed_out,
             graph=graph,
@@ -1563,7 +1576,7 @@ async def _disposition_events(
     posted = [*(inp.entities or ()), *(e for part in inp.parts for e in part.entities or ())]
     places = list(dict.fromkeys(e.text for e in posted if not e.excluded))
     measures = [part.variable_text for part in inp.parts]
-    timing: dict[str, int] = _parser_timing(params)
+    timing: dict[str, int] = _read_timing(params)
     named: tuple[SourceReference, ...] = tuple(sources or ())
     if sources is None and inp.raw_query:
         scan_t0 = now_ms()
@@ -1602,10 +1615,10 @@ async def _disposition_events(
     echo = _echo(inp, params=params)
     diag = make_diagnostics(
         build_commit(),
-        list(params.parser_warnings),
+        _read_warnings(params),
         timing,
         now_ms() - start_ms,
-        llm_usage=llm_usage,
+        llm_usage=sum_usage(_read_usage(params), llm_usage),
     )
     answer_scope = Scope(
         place=place,
