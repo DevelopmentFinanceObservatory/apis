@@ -23,14 +23,7 @@ class Rule:
 
 _RULES = (
     Rule(
-        "absent readings",
-        "dfo_data_tools.indexes.code_index.views.members:absent_readings",
-        3,
-        (
-            "search.engine.options.population:_absent_readings",
-            "dfo_apis.search.retrieval.plans.read_plan:absent_readings",
-            "dfo_apis.datasets.identities.adapter:_absent_readings",
-        ),
+        "absent readings", "dfo_data_tools.indexes.code_index.views.members:absent_readings", 0, ()
     ),
     Rule(
         "year window",
