@@ -134,6 +134,7 @@ from dfo_data_tools.datacommons.sdmx.slots import (
     GetClaim,
 )
 from dfo_data_tools.platform.generation.stamp import GenerationStamp, ttu_from_stamp_key
+from dfo_data_tools.platform.runtime.executor import submit_with_context
 
 logger = logging.getLogger(__name__)
 
@@ -745,8 +746,7 @@ def check_lists(
             probe_only, graph=graph, key=key, deadline=deadline, window=window, consulted=False
         )
 
-    context = contextvars.copy_context()
-    probe_check = check_pool.submit(lambda: context.run(check_probes))
+    probe_check = submit_with_context(check_pool, check_probes)
     try:
         consulted_known = graph_places(
             deciding, graph=graph, key=key, deadline=deadline, window=window, consulted=True

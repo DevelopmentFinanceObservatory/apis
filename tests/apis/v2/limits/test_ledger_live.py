@@ -71,11 +71,12 @@ def _spend(store, share: str, day: str, hour: int | None = None) -> int | None:
     return None if row is None else row["spend_micros"]
 
 
-def _count(store, key: str) -> int | None:
+def _count(store, key: str, *, day: str | None = None) -> int | None:
     with store.transaction() as tx:
         row = tx.fetch_one(
-            "SELECT count FROM datasets.daily_count WHERE caller_key = %s AND class = 'answer'",
-            (key,),
+            "SELECT count FROM datasets.daily_count WHERE caller_key = %s AND class = 'answer'"
+            " AND (%s::date IS NULL OR day = %s::date)",
+            (key, day, day),
         )
     return None if row is None else row["count"]
 
@@ -193,6 +194,41 @@ def test_a_six_part_answer_counts_six_up_to_the_daily_limit(ledger, store):
     # The refused reservation wrote neither its spend nor its parts.
     assert _count(store, _ANONYMOUS.key) == 998
     assert _spend(store, "anonymous", "2026-12-14") == 1_000
+
+
+def test_parts_released_leave_the_count_of_the_day_that_counted_them(ledger, store):
+    """An answer's parts counted past those it delivered come back off the day that counted
+    them, never below zero; another day's count is untouched."""
+    from datetime import date, timedelta
+
+    ledger.reserve(_SIGNED_IN, 1_000, parts=2, now=_NOON)
+    assert ledger.count_parts(_SIGNED_IN, 3, now=_NOON) == date(2026, 12, 14)
+    ledger.count_parts(_SIGNED_IN, 4, now=_NOON + timedelta(days=1))
+    ledger.release_parts(_SIGNED_IN, 4, day=date(2026, 12, 14))
+    assert _count(store, _SIGNED_IN.key, day="2026-12-14") == 1
+    ledger.release_parts(_SIGNED_IN, 9, day=date(2026, 12, 14))
+    assert _count(store, _SIGNED_IN.key, day="2026-12-14") == 0
+    assert _count(store, _SIGNED_IN.key, day="2026-12-15") == 4
+
+
+def test_a_count_cut_by_its_deadline_writes_nothing(ledger, store):
+    """A count due after its deadline is skipped, and one waiting on a lock times out at the
+    deadline, so an answer that failed there is charged nothing after it."""
+    import time
+
+    ledger.count(_SIGNED_IN, 1, now=_NOON)
+    assert ledger.count(_SIGNED_IN, 5, now=_NOON, deadline=time.monotonic() - 1) is None
+    with store.transaction() as tx:
+        tx.fetch_all(
+            "SELECT 1 FROM datasets.daily_count WHERE caller_key = %s FOR UPDATE",
+            (_SIGNED_IN.key,),
+        )
+        started = time.monotonic()
+        cut = ledger.count(_SIGNED_IN, 5, now=_NOON, deadline=started + 0.2)
+        took = time.monotonic() - started
+    assert cut is None
+    assert took < 0.45
+    assert _count(store, _SIGNED_IN.key) == 1
 
 
 def test_two_addresses_in_one_56_share_a_count(ledger, store):

@@ -17,8 +17,9 @@ place it was found: a unit or entity pin, a filter with several predicates or a 
 other than `category_match` and `ordered_threshold` (`place_level` among them), a rolling entry
 the compiler does not write, a join on several keys, a period that is no four-digit year or
 relative window the compiler writes, a root read with a rendering other than the `groupby` sum
-it writes, and two roots that read one dataset at two versions, since a definition names each
-input by its dataset alone and reads it at one version. Each such recipe stays on the v1 path.
+it writes, and two root records that name one dataset at two versions, an anchor root the
+tree does not reach among them, since a definition names each input by its dataset alone and
+reads it at one version. Each such recipe stays on the v1 path.
 `structural_proof` also holds a recipe two of whose distinct legacy datasets map to one version
 2 dataset (`mapped_together`), since the definition would read that one dataset on both sides.
 
@@ -233,11 +234,27 @@ def decompile(recipe: Mapping[str, Any]) -> dict[str, Any] | Held:
             raise _Hold(HeldReason.NO_STEP, "tree")
         walk = _Decompiler(roots=roots)
         walk.name(tree, at="tree")
+        _one_version_each(roots)
     except _Hold as hold:
         return hold.held
     except (LookupError, TypeError, AttributeError, ValueError) as error:
         return Held(reason=HeldReason.TREE_UNREADABLE, at=type(error).__name__)
     return {"identity_version": 2, "inputs": walk.inputs, "steps": walk.steps}
+
+
+def _one_version_each(roots: Sequence[Mapping[str, Any]]) -> None:
+    """Refuse `roots` when two records name one dataset at two versions, whether the tree or
+    the top node's `anchor_roots` reaches them.
+
+    Raises:
+        _Hold: `several_versions`, at the second record's dataset.
+    """
+    versions: dict[str, str] = {}
+    for index, record in enumerate(roots):
+        dataset = record["dataset"]
+        held = versions.setdefault(dataset["spec_id"], dataset["content_version"])
+        if held != dataset["content_version"]:
+            raise _Hold(HeldReason.SEVERAL_VERSIONS, f"roots.{index}.dataset")
 
 
 @dataclass(kw_only=True)

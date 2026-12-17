@@ -2,9 +2,21 @@ name: Deploy v2
 
 # GitHub reads workflow_run listeners from the default branch. The first
 # v2 deployment must work before the gate merge brings this file to dev.
+# A dispatch from v2 rolls back to `target_sha`, an ancestor of the v2 tip,
+# with the tip's deploy scripts (deploy/README.md).
 on:
   push:
     branches: [v2]
+  workflow_dispatch:
+    inputs:
+      rollback:
+        description: Roll back to target_sha, verifying both stores against reviewed rollback checksums without applying migrations; a rollback to the datasets v2 floor runs the floor preflight first
+        type: boolean
+        default: true
+      target_sha:
+        description: The full commit to roll back to, an ancestor of the v2 tip
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -16,7 +28,7 @@ concurrency:
 
 jobs:
   ci:
-    if: ${{ !github.event.deleted && !github.event.repository.fork }}
+    if: ${{ !github.event.deleted && !github.event.repository.fork && (github.ref == 'refs/heads/v2' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -25,13 +37,32 @@ jobs:
     outputs:
       deploy_attempt: ${{ steps.check.outputs.deploy_attempt }}
     steps:
+      # A dispatch also runs from the v2 tip, whose scripts it deploys with.
+      # A rollback dispatch deploys an older commit, so it waits for no CI on
+      # the tip, which may be the commit it rolls back from. It fails when the
+      # tip has moved, since a later push would deploy over it.
       - name: Require successful push CI for the current v2 tip
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          ROLLBACK: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
         run: |
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
+          # A dispatch from another ref would otherwise skip both jobs and end green.
+          if [[ "$GITHUB_REF" != refs/heads/v2 ]]; then
+            echo "::error::Dispatch deploy-v2.yml from v2, not $GITHUB_REF."
+            exit 1
+          fi
+          if [[ "$ROLLBACK" == true ]]; then
+            tip="$(gh api "$repo/git/ref/heads/v2" --jq '.object.sha')"
+            if [[ "$tip" != "$GITHUB_SHA" ]]; then
+              echo "::error::The v2 tip moved from $GITHUB_SHA to $tip. Freeze pushes to v2 and dispatch the rollback again."
+              exit 1
+            fi
+            echo "deploy_attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           runs="$repo/actions/workflows/ci.yml/runs?branch=v2&event=push&head_sha=$GITHUB_SHA&per_page=1"
           while true; do
             # A push starts both workflows. The CI run may not yet be visible.
@@ -63,4 +94,6 @@ jobs:
     uses: ./.github/workflows/deploy.yml # zizmor: ignore[self-repository]
     with:
       environment: v2
+      rollback: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
+      target_sha: ${{ inputs.target_sha || '' }}
     secrets: inherit # zizmor: ignore[secrets-inherit] the callee uses the v2 environment

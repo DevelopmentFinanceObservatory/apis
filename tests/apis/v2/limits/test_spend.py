@@ -83,8 +83,15 @@ class _Ledger:
     def settle(self, reservation: Reservation, actual_cost_micros: int) -> None:
         self.events.append(("settle", actual_cost_micros))
 
-    def count(self, caller: V2Caller, amount: int) -> None:
+    def count(self, caller: V2Caller, amount: int, **_: object) -> None:
         self.events.append(("count", amount))
+
+    def count_parts(self, caller: V2Caller, parts: int, **_: object) -> date:
+        self.events.append(("count", parts))
+        return date(2026, 12, 15)
+
+    def release_parts(self, caller: V2Caller, parts: int, *, day: date) -> None:
+        self.events.append(("release", parts, day))
 
 
 class _Gemini:
@@ -365,8 +372,8 @@ def test_a_call_cancelled_keeps_its_reservation_only_once_sent(monkeypatch, sent
 
 def test_a_call_cancelled_while_reserving_settles_the_reservation_to_nothing():
     """The reservation's worker thread finishes after the cancellation; the call was never
-    sent, so the reservation it wrote is settled to zero, and the parts it counted stay
-    counted."""
+    sent, so the reservation it wrote is settled to zero, and the parts it counted are held
+    until the answer settles them."""
     events: list = []
     scope = RequestSpend(ledger=_Ledger(events, delay_s=0.2), caller=_CALLER, parts=2)
 
@@ -380,8 +387,10 @@ def test_a_call_cancelled_while_reserving_settles_the_reservation_to_nothing():
     asyncio.run(run())
     assert [name for name, _ in events] == ["reserve", "parts", "settle"]
     assert events[-1] == ("settle", 0)
-    assert scope.pending_parts == 0
+    assert (scope.pending_parts, scope.counted_parts) == (0, 2)
     assert (scope.reserved_micros, scope.open_micros) == (0, 0)
+    asyncio.run(scope.settle_parts(0))
+    assert events[-1] == ("release", 2, date(2026, 12, 14))
 
 
 def test_a_client_that_sends_no_cap_cannot_use_a_row_billed_per_output_token():
@@ -418,12 +427,45 @@ def test_the_first_reservation_counts_the_answers_parts_and_a_failed_one_leaves_
     ledger.refusal = None
     asyncio.run(reserve())
     asyncio.run(reserve())
-    asyncio.run(scope.count_pending())
+    asyncio.run(scope.count_to(3))
     assert [event for event in events if event[0] != "reserve"] == [("parts", 3)]
 
-    scope.add_parts(2)
-    asyncio.run(scope.count_pending())
-    assert events[-1] == ("count", 2)
+    asyncio.run(scope.count_to(4))
+    asyncio.run(scope.count_to(6))
+    assert [e for e in events if e[0] == "count"] == [("count", 1), ("count", 2)]
+    assert scope.counted_parts == 6
+
+
+@pytest.mark.parametrize(
+    ("delivered", "released"),
+    [
+        (6, []),
+        (4, [("release", 2, date(2026, 12, 15))]),
+        (
+            1,
+            [("release", 3, date(2026, 12, 15)), ("release", 2, date(2026, 12, 14))],
+        ),
+        (
+            0,
+            [("release", 3, date(2026, 12, 15)), ("release", 3, date(2026, 12, 14))],
+        ),
+    ],
+    ids=["all", "past-4", "past-1", "none"],
+)
+def test_settling_takes_back_each_part_counted_past_those_delivered(delivered, released):
+    """Three parts counted with the reservation (14 December) and three after it (15
+    December) settle to `delivered`, taken back from the latest day first."""
+    events: list = []
+    scope = RequestSpend(ledger=_Ledger(events), caller=_CALLER, parts=3)
+
+    async def run() -> None:
+        await scope.reserve(model=_MODEL, input_tokens=10, capped=True)
+        await scope.count_to(6)
+        await scope.settle_parts(delivered)
+
+    asyncio.run(run())
+    assert [e for e in events if e[0] == "release"] == released
+    assert scope.counted_parts == delivered
 
 
 def test_a_settlement_past_the_reservation_is_logged_as_an_overshoot(caplog):

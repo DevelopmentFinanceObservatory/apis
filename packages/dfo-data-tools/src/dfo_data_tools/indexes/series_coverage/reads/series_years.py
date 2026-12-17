@@ -15,8 +15,10 @@ from dfo_data_tools.indexes.series_coverage.kernels.key_codes import (
     key_values,
 )
 from dfo_data_tools.indexes.series_coverage.schema import (
+    DONOR_COLUMN,
     FACET_COLUMN,
     MASK_WORD_BITS,
+    RECIPIENT_COLUMN,
     VARIABLE_COLUMN,
     FacetMetadata,
     YearHorizon,
@@ -37,18 +39,33 @@ class KeptFacets:
 
 
 @dataclass(frozen=True, slots=True)
+class FacetYears:
+    """Each coverage row a read keeps (`CoverageIndex.series_years` with `with_facets`): its
+    `variable`, `facet_id`, `recipient` and `donor` key columns (`rows`, one-chunk dictionary
+    columns) and its `(rows, mask_words)` uint64 year `masks`, each the row's years among those
+    its observation group serves. A row left with no year is not listed."""
+
+    rows: pa.Table
+    masks: np.ndarray
+    # The horizon the masks are read on, where the reader states it.
+    horizon: YearHorizon | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class SeriesYears:
     """The observation group a read serves and the years each serves (`CoverageIndex.series_years`).
 
     One entry per `(variable, recipient, donor)` observation group, in one order: `masks` has its
     `(series, mask_words)` uint64 year masks on the index's horizon, and `key_rows` its
     key columns, which `keys` decodes. `variables` maps each variable to the facets its
-    kept rows sit in, before `latest` reduces them.
+    kept rows sit in, before `latest` reduces them. `facets` has the read's coverage rows and
+    their years where the read asked for them (`FacetYears`).
     """
 
     masks: np.ndarray
     key_rows: pa.Table
     variables: Mapping[str, KeptFacets]
+    facets: FacetYears | None = None
 
     @property
     def series(self) -> int:
@@ -79,12 +96,45 @@ class SeriesYears:
 class SeriesRead:
     """The one-chunk `rows` an observation group read keeps (`CoverageIndex._series_read`), and per
     `(variable, recipient, donor)` observation group, in key order, its `(series, mask_words)` year
-    `masks` and the position in `rows` of its first row (`firsts`)."""
+    `masks` and the position in `rows` of its first row (`firsts`). `row_masks` has each row's
+    own year masks and `row_keys` its observation group's key (`series_codes`)."""
 
     rows: pa.Table
     masks: np.ndarray
     firsts: np.ndarray
+    row_masks: np.ndarray
+    row_keys: np.ndarray
 
+
+def series_codes(table: pa.Table) -> np.ndarray:
+    """One int64 key per row of `table` for its `(variable, recipient, donor)` observation
+    group, from its one-chunk dictionary columns. Tables whose columns share dictionaries key
+    alike."""
+    keys = np.zeros(table.num_rows, dtype=np.int64)
+    for column in SERIES_COLUMNS:
+        width = len(cast("pa.DictionaryArray", table[column].chunk(0)).dictionary)
+        keys = keys * width + dictionary_codes(table[column]).astype(np.int64)
+    return keys
+
+
+def facet_years(read: SeriesRead, found: SeriesYears) -> FacetYears:
+    """The coverage rows of `read` with each row's years narrowed to those its observation
+    group serves in `found`, which `read` selected (`FacetYears`)."""
+    final = series_codes(found.key_rows.combine_chunks()) if found.series else np.empty(0, np.int64)
+    order = np.argsort(final, kind="stable")
+    ordered = final[order]
+    at = np.minimum(np.searchsorted(ordered, read.row_keys), max(len(ordered) - 1, 0))
+    hit = ordered[at] == read.row_keys if len(ordered) else np.zeros(len(read.row_keys), bool)
+    masks = np.zeros_like(read.row_masks)
+    masks[hit] = read.row_masks[hit] & found.masks[order[at[hit]]]
+    held = masks.any(axis=1)
+    return FacetYears(
+        rows=read.rows.select(list(_FACET_KEY_COLUMNS)).filter(pa.array(held)),
+        masks=masks[held],
+    )
+
+
+_FACET_KEY_COLUMNS = (VARIABLE_COLUMN, FACET_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN)
 
 type KeptYears = Callable[[str, str], Collection[int] | None]
 """The years a series keeps, given its recipient and donor dcids (`ABSENT_ENTITY` for a role

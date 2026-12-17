@@ -598,6 +598,7 @@ _KENYA_READ = dispatch.PreviewRead(
     unit_request=None,
     elected=None,
     years=None,
+    party_totals=None,
 )
 
 

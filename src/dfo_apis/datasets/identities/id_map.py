@@ -37,13 +37,10 @@ HELD_REASONS: frozenset[str] = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class MappedId:
-    """The identity version 2 id a bare v1 id maps to, the support the rehearsal gave it, and,
-    for an `ops_` id, the identity of the stored recipes its proof covered (`recipes`,
-    `ops_proof.recipes_identity`), `None` when the outcome states none."""
+    """The identity version 2 id a bare v1 id maps to, and the support the rehearsal gave it."""
 
     new_id: str
     support: Support
-    recipes: str | None = None
 
 
 def _rendered(reference: Reference) -> bool:
@@ -79,7 +76,7 @@ def reduce_outcomes(
         ValueError: a publishable outcome names a support outside `SUPPORTS`, or a set-aside
             `spec_` id's outcome a reason outside `HELD_REASONS`.
     """
-    targets: dict[str, set[tuple[str, Support, str | None]]] = {}
+    targets: dict[str, set[tuple[str, Support]]] = {}
     held: dict[str, HeldReason] = {}
     dropped: set[str] = set()
     for reference in references:
@@ -109,19 +106,14 @@ def reduce_outcomes(
         support = outcome["support"]
         if support not in SUPPORTS:
             raise ValueError(f"reference {reference.key!r} has an unknown support {support!r}")
-        recipes = outcome.get("recipes")
         targets.setdefault(reference.spec_id, set()).add(
-            (
-                str(outcome["candidate"]),
-                cast(Support, support),
-                None if recipes is None else str(recipes),
-            )
+            (str(outcome["candidate"]), cast(Support, support))
         )
     mapped = {
-        old: MappedId(new_id=new_id, support=support, recipes=recipes)
+        old: MappedId(new_id=new_id, support=support)
         for old, found in targets.items()
         if len(found) == 1 and old not in held and old not in dropped
-        for new_id, support, recipes in found
+        for new_id, support in found
     }
     ambiguous = {
         old

@@ -21,6 +21,7 @@ from dfo_data_tools.indexes.series_coverage.kernels.key_codes import (
     key_values,
 )
 from dfo_data_tools.indexes.series_coverage.kernels.year_masks import window_words
+from dfo_data_tools.indexes.series_coverage.reads.series_years import FacetYears
 from dfo_data_tools.indexes.series_coverage.schema import (
     ABSENT_ENTITY,
     DONOR_COLUMN,
@@ -237,6 +238,37 @@ class PairRows:
                 strict=True,
             )
         ]
+
+    def facet_years(
+        self,
+        *,
+        variable: str,
+        facet_id: str,
+        first_year: int | None = None,
+        last_year: int | None = None,
+    ) -> FacetYears | None:
+        """The rows of one (variable, facet_id), each with its years inside `[first_year,
+        last_year]` and this lookup's window (`FacetYears`), less the rows with none. None
+        when no row is left."""
+        rows = self._group(variable, facet_id)
+        if rows is None:
+            return None
+        views = self._views
+        masks = np.column_stack([word[rows] for word in views.year_masks]).astype(np.uint64)
+        if first_year is not None or last_year is not None:
+            masks &= np.asarray(
+                window_words(self._horizon, first_year=first_year, last_year=last_year),
+                dtype=np.uint64,
+            ).reshape(1, -1)
+        held = masks.any(axis=1)
+        if not held.any():
+            return None
+        table = self._table.slice(rows.start, rows.stop - rows.start).select(
+            [VARIABLE_COLUMN, FACET_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN]
+        )
+        return FacetYears(
+            rows=table.filter(pa.array(held)), masks=masks[held], horizon=self._horizon
+        )
 
     def n_obs(
         self,
