@@ -421,9 +421,11 @@ def test_the_first_reservation_counts_the_answers_parts_and_a_failed_one_leaves_
     asyncio.run(scope.count_pending())
     assert [event for event in events if event[0] != "reserve"] == [("parts", 3)]
 
-    scope.add_parts(2)
+    scope.add_parts(3)
+    asyncio.run(scope.count_pending(parts=1))
+    assert (events[-1], scope.pending_parts) == (("count", 1), 2)
     asyncio.run(scope.count_pending())
-    assert events[-1] == ("count", 2)
+    assert (events[-1], scope.pending_parts) == (("count", 2), 0)
 
 
 def test_a_settlement_past_the_reservation_is_logged_as_an_overshoot(caplog):

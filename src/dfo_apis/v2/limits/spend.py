@@ -296,15 +296,21 @@ class RequestSpend:
         """Count `parts` more with the next reservation, or when the answer is emitted."""
         self.pending_parts += parts
 
-    async def count_pending(self, *, deadline: float | None = None) -> None:
-        """Add the parts no reservation counted to the caller's daily `answer` count, for an
-        answer emitted with them. A count the store cannot write, or that `deadline`, a
-        `time.monotonic` instant, cuts, is skipped (`SpendLedger.count`).
+    async def count_pending(
+        self, *, deadline: float | None = None, parts: int | None = None
+    ) -> None:
+        """Add the parts no reservation counted, at most `parts` of them when given, to the
+        caller's daily `answer` count, for an answer emitted with them. A count the store
+        cannot write, or that `deadline`, a `time.monotonic` instant, cuts, is skipped
+        (`SpendLedger.count`).
 
         Raises:
             CountExhausted: the count would pass the tier's daily limit.
         """
-        parts, self.pending_parts = self.pending_parts, 0
+        if parts is None:
+            parts = self.pending_parts
+        parts = min(parts, self.pending_parts)
+        self.pending_parts -= parts
         if parts > 0:
             await asyncio.to_thread(self._ledger.count, self.caller, parts, deadline=deadline)
 
