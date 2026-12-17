@@ -421,12 +421,7 @@ def test_a_question_naming_no_dataset_answers_the_crs(
     response, llm = _resolve(query, variable)
 
     (spec,) = response_specs(response)
-    assert llm.calls == {
-        "ExclusionRead": 2,
-        "Extraction": 2,
-        "_UniversalBindOutput": 1,
-        "QuantityOutput": 1,
-    }
+    assert llm.calls == {"Target": 1, "_UniversalBindOutput": 1}
     assert spec.resolved.shape.member_count == member_count
     assert AID_TYPE not in bound_slots(spec)
     assert "source" not in bound_slots(spec)
