@@ -129,7 +129,9 @@ before each shard, serves each app's `/parse` with `python -m
 search.eval.reader_bank serve`, which refuses to start on a gap unless given
 `--allow-gaps`, and serves each app through `search.eval.reader_bank:replay_app`,
 which answers the fallback from the bank. A reading either app asks for that
-the bank lacks fails the shard. A new parser model, fallback prompt, fallback
+the bank lacks fails the shard. Base coverage checks head's queries
+on the base tree's parser model, so a pull request that adds raw_text cases
+or changes the parser model records base-model rows for those queries too. A new parser model, fallback prompt, fallback
 model or year is a miss, so record before such a change reaches the gate, and
 the next year before it starts.
 
