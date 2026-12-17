@@ -41,10 +41,10 @@ from dfo_apis.search.retrieval.plans.plan_series import (
 from dfo_apis.search.retrieval.plans.read_plan import (
     read_range,
 )
-from dfo_data_tools.indexes.source_facts.held_back import HELD_KINDS, cut_catalogue
+from dfo_data_tools.indexes.source_facts.held_back import HELD_KINDS, HeldRun, cut_catalogue
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_name
 from dfo_data_tools.materialise.facets.candidates import bound_coverage_facets_of
-from dfo_data_tools.materialise.facets.held_runs import HeldRun, merged_runs, read_runs
+from dfo_data_tools.materialise.facets.held_runs import merged_runs, read_runs
 
 if TYPE_CHECKING:
     from dfo_data_tools.datacommons.graph.wire.facets import Facet
@@ -116,21 +116,10 @@ def plan_runs(plan: ReadPlan, *, coverage_index: CoverageIndex | None) -> tuple[
     return held_runs(plan, coverage_index=coverage_index)
 
 
-def _overlaps(years: PlanYears, run: HeldRun) -> bool:
-    """Whether a read of `years` has a year of `run`: every date, `latest` (which serves
-    each group's newest year, including a later run when the read opts in), or a range sharing
-    a year with it."""
-    if not isinstance(years, TimeWindow):
-        return True
-    return (years.end_year is None or years.end_year >= run.start_year) and (
-        years.start_year is None or years.start_year <= run.end_year
-    )
-
-
 def contained_kinds(window: TimeWindow, runs: Iterable[HeldRun]) -> frozenset[HeldKind]:
     """The kinds of `runs` overlapping `window`, the opt-in a window naming those
     years needs to serve them."""
-    return frozenset(run.kind for run in runs if _overlaps(window, run))
+    return frozenset(run.kind for run in runs if run.overlaps(window))
 
 
 def held_back(plan: ReadPlan, runs: Iterable[HeldRun]) -> list[HeldBack]:
@@ -194,12 +183,13 @@ def _stated(
     names: Callable[[str], str | None],
 ) -> list[HeldBack]:
     """`runs` as Search states them, each served when `include` names its kind and a read of
-    `years` has a year of it (`_overlaps`), and named by `names`."""
+    `years` has a year of it, and named by `names`."""
     assert include <= HELD_KINDS, include
+    bounds = years if isinstance(years, TimeWindow) else None
     return [
         HeldBack(
             kind=run.kind,
-            served=run.kind in include and _overlaps(years, run),
+            served=run.served(bounds, include=include),
             source=run.source,
             source_name=names(run.source),
             start_year=run.start_year,

@@ -30,16 +30,7 @@ _RULES = (
     # Bulk previews adapt rank_group. The five-tuple family election picks a
     # query interpretation before read planning.
     Rule("facet election", "dfo_data_tools.materialise.facets.group_facets:elect_group", 0, ()),
-    Rule(
-        "withheld recent years",
-        "dfo_data_tools.indexes.source_facts.held_back:held_back",
-        3,
-        (
-            "dfo_apis.search.retrieval.plans.held_back:held_runs",
-            "dfo_apis.datasets.versions.manifests.coverage:held_back_coverage",
-            "dfo_data_tools.materialise.facets.held_runs:read_runs",
-        ),
-    ),
+    Rule("withheld recent years", "dfo_data_tools.indexes.source_facts.held_back:HeldRun", 0, ()),
     Rule("identity role keys", "dfo_data_tools.platform.vocabulary.roles:SpecRole", 0, ()),
     Rule(
         "representation validators",
