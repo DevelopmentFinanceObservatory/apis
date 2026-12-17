@@ -129,6 +129,8 @@ _IN_A_QUALIFIER = (
         "qualifiers": ["above 60% of GDP"],
     },
 )
+# The service posts no quantity, which reads as a plain amount; the measure still names GDP.
+_OMITTED = ("Ghana debt to GDP ratio", {"measure": "debt to GDP ratio"})
 
 
 @pytest.mark.parametrize(
@@ -137,15 +139,24 @@ _IN_A_QUALIFIER = (
         (_IN_THE_MEASURE, _SHARE_OF_GDP, _GDP_REAL),
         (_IN_THE_MEASURE, _SHARE_OF_GNI, None),
         (_IN_A_QUALIFIER, _SHARE_OF_GNI, None),
+        (_OMITTED, _SHARE_OF_GDP, _GDP_REAL),
+        (_OMITTED, _SHARE_OF_GNI, None),
     ],
-    ids=["measure-elects-gdp", "measure-elects-gni", "qualifier-elects-gni"],
+    ids=[
+        "measure-elects-gdp",
+        "measure-elects-gni",
+        "qualifier-elects-gni",
+        "omitted-elects-gdp",
+        "omitted-elects-gni",
+    ],
 )
-def test_a_posted_base_holds_the_bind_to_the_series_dividing_by_it(
+def test_a_named_base_holds_the_bind_to_the_series_dividing_by_it(
     monkeypatch, reading, elect, denominator
 ) -> None:
     """A posted base of "GDP", in the measure or in a qualifier filtering on the value,
-    names the graph's nominal GDP. The share of GDP answers with no warning, and the
-    share of GNI refuses `denominator_not_available`."""
+    names the graph's nominal GDP, as does "to GDP" in a measure posted with no quantity.
+    The share of GDP answers with no warning, and the share of GNI refuses
+    `denominator_not_available`."""
     query, part = reading
     response = _resolve(monkeypatch, query, part, elect=elect)
     assert isinstance(response, Resolution)

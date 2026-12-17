@@ -662,6 +662,33 @@ def quantity_output(quantity: ParsedQuantity, denominators: Sequence[GraphRef]) 
     )
 
 
+# The words before a base in a measure's text: "to" ("debt to GDP", "relative to GNI") or a
+# share word and "of" ("% of GDP", "as a share of GNI").
+_BASE_CUE_RE = re.compile(
+    r"(?:\bto|(?:%|\b(?:shares?|percent|percentages?|proportions?|fractions?))\s+of)\s*$",
+    re.IGNORECASE,
+)
+
+
+def measure_text_base(variable: str, denominators: Sequence[GraphRef]) -> QuantityOutput:
+    """The base `variable`, a measure's text posted with no quantity, names: the one
+    declared measure it names straight after "to" or a share word and "of"
+    (`_BASE_CUE_RE`), matched to `denominators` as a posted base is (`_denominator_index`),
+    with no form. "debt to GDP" names GDP and "GDP per capita" names no base. A text naming
+    none, or more than one, reads as a plain amount (`QuantityOutput()`)."""
+    spaced = variable.replace("-", " ")
+    bases = [
+        variable[start:end]
+        for named in declared_measures_named(variable)
+        for start, end in named.occurrences
+        if _BASE_CUE_RE.search(spaced[:start])
+    ]
+    if len(bases) != 1:
+        return QuantityOutput()
+    (base,) = bases
+    return QuantityOutput(base_words=base, denominator_index=_denominator_index(base, denominators))
+
+
 def with_posted_quantities(
     binder: Binder,
     quantities: Sequence[ParsedQuantity | None],
@@ -670,9 +697,9 @@ def with_posted_quantities(
 ) -> Binder:
     """`binder`, reading the quantity of each part that posts one from the post
     (`quantity_output`) in place of a model call, with no usage. A part posting none reads
-    through `binder`, or under `plain_when_none` reads as a plain amount or count
-    (`QuantityOutput()`) with no call: the parser service leaves `quantity` out exactly when
-    it read the measure so. `quantities` runs parallel to the fan-out's parts, which a
+    through `binder`, or under `plain_when_none` reads as a plain amount or count with no
+    call, holding only the base its measure text names (`measure_text_base`): the parser
+    service leaves `quantity` out exactly when it read the measure so. `quantities` runs parallel to the fan-out's parts, which a
     `QuantityRequest.part` indexes.
 
     The result is a shallow copy of `binder` with its `read_quantity` replaced, so the
@@ -695,7 +722,7 @@ def with_posted_quantities(
         assert request.part is not None
         posted = quantities[request.part]
         if posted is None:
-            return QuantityOutput(), None
+            return measure_text_base(request.variable, request.denominators), None
         return quantity_output(posted, request.denominators), None
 
     reading = copy.copy(binder)

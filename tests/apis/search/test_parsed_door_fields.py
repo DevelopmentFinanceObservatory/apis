@@ -33,6 +33,7 @@ from search.engine.core import resolve_async
 from search.engine.entry.parsed import interpret_parts
 from search.engine.entry.parsed_fields import (
     extracted_dates,
+    measure_text_base,
     quantity_output,
     unit_text,
     with_posted_quantities,
@@ -314,6 +315,28 @@ _DENOMINATORS = [
 def test_a_posted_base_names_the_denominator_its_name_matches(base, index) -> None:
     output = quantity_output(ParsedQuantity(form="rate", base=base), _DENOMINATORS)
     assert output == QuantityOutput(stated_form="rate", base_words=base, denominator_index=index)
+
+
+@pytest.mark.parametrize(
+    ("variable", "base", "index"),
+    [
+        ("debt to GDP ratio", "GDP", 0),
+        ("debt-to-GDP ratio", "GDP", 0),
+        ("military spending as a share of GDP", "GDP", 0),
+        ("tax revenue to GNI", "GNI", 3),
+        ("GDP per capita", None, None),
+        ("growth of GDP", None, None),
+        ("aid to education", None, None),
+    ],
+    ids=["to", "hyphenated", "share-of", "unlisted", "measure", "of-alone", "no-measure"],
+)
+def test_a_measure_posted_with_no_quantity_names_the_base_after_a_ratio_cue(
+    variable, base, index
+) -> None:
+    """With no quantity posted, a declared measure after "to" or a share word and "of"
+    is the base, matched to the listed denominators; any other text names none."""
+    output = measure_text_base(variable, _DENOMINATORS)
+    assert output == QuantityOutput(base_words=base, denominator_index=index)
 
 
 class _Binder:
