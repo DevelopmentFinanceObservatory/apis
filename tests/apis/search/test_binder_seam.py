@@ -451,31 +451,11 @@ def test_a_share_of_spanning_the_variable_reads_it_as_the_numerator_measure(
     part reads as its measure's level. Any other operation phrase owns nothing."""
     state = _state(llm=_NoCallLLM(), variable=variable, operations=operations)
 
-    assert _read_quantity_answer(state, read, _LISTED, _FLOW_SHAPES)
+    _read_quantity_answer(state, read, _LISTED, _FLOW_SHAPES)
 
     assert set(state.quantity_requirement.named) == named
     named_denominator = state.named_denominator
     assert (named_denominator.ref if named_denominator is not None else None) == denominator
-
-
-@pytest.mark.parametrize(
-    ("operations", "well_formed"),
-    [
-        pytest.param(_share_of("share of bilateral ODA"), False, id="spanning"),
-        pytest.param((), True, id="ungrounded-without-an-operation"),
-    ],
-)
-def test_a_denominator_index_outside_the_list_is_malformed_under_a_spanning_share_of(
-    operations: tuple[Operation, ...], well_formed: bool
-):
-    """A spanning `share_of` sets the read's base aside, but an index past "none of these"
-    is a malformed output first, and the part refuses ``variable_not_resolved``. Without the
-    operation an index on no quoted base is dropped as ungrounded."""
-    state = _state(llm=_NoCallLLM(), variable="share of bilateral ODA", operations=operations)
-
-    assert _read_quantity_answer(state, _read("share", None, 5), _LISTED, _FLOW_SHAPES) is (
-        well_formed
-    )
 
 
 def test_a_share_of_spanning_the_variable_keeps_the_forms_its_qualifiers_name():
@@ -498,7 +478,7 @@ def test_a_share_of_the_whole_variable_leaves_its_measure_nouns_judged():
     variable = "share of GDP"
     state = _state(llm=_NoCallLLM(), variable=variable, operations=_share_of(variable))
 
-    assert _read_quantity_answer(state, _read("share", "GDP", 1), _LISTED, _FLOW_SHAPES)
+    _read_quantity_answer(state, _read("share", "GDP", 1), _LISTED, _FLOW_SHAPES)
 
     assert state.named_denominator is None
     assert phase_rank_bind._named_measure_nouns(state, declared_measures_named(variable))
@@ -520,7 +500,7 @@ def test_a_failed_denominator_read_is_not_raised_for_the_share_of_s_own_base(
     denominators = phase_rank_bind._quantity_denominators(state, _FLOW_SHAPES)
 
     # The failed read lists no denominator, so index 0 is "none of these".
-    assert _read_quantity_answer(state, _read("share", "ODA", 0), denominators, _FLOW_SHAPES)
+    _read_quantity_answer(state, _read("share", "ODA", 0), denominators, _FLOW_SHAPES)
     assert serves_every_form(state.quantity_requirement, _FLOW_SHAPES[0])
 
 
@@ -531,9 +511,9 @@ def test_a_code_pinned_part_reads_no_quantity(monkeypatch):
     reads: list[str] = []
     answer = phase_rank_bind.posted_quantity_answer
 
-    def recording(posted, denominators, *, aliases):
+    def recording(posted, denominators, *, variable):
         reads.append("read")
-        return answer(posted, denominators, aliases=aliases)
+        return answer(posted, denominators, variable=variable)
 
     monkeypatch.setattr(phase_rank_bind, "posted_quantity_answer", recording)
     code = SeriesCodeMembers(code="DT.DOD.DECT.CD", provenance="WorldBank/IDS", dcids=("sv_debt",))
@@ -546,12 +526,12 @@ def test_a_code_pinned_part_reads_no_quantity(monkeypatch):
     state.source_code = code
     state.capped_shapes = []
 
-    assert asyncio.run(_read_stated_quantity(state, [shape, _shape("debt_share")])) is None
+    _read_stated_quantity(state, [shape, _shape("debt_share")])
     assert reads == ["read"]
 
     reads.clear()
     state.code_pinned = phase_rank_bind._pins_on_code(state, [shape])
-    assert asyncio.run(_read_stated_quantity(state, [shape])) is None
+    _read_stated_quantity(state, [shape])
     assert (state.code_pinned, reads) == (True, [])
 
     # A dropped qualifier phrase Jev reads in the bind keeps the read.

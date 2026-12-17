@@ -453,13 +453,10 @@ def _quantity_denominators(state: ResolveState, shapes: Sequence[ShapeDraft]) ->
     ]
 
 
-async def _read_stated_quantity(
-    state: ResolveState, shapes: Sequence[ShapeDraft]
-) -> RegionResult | None:
+def _read_stated_quantity(state: ResolveState, shapes: Sequence[ShapeDraft]) -> None:
     """Read the form and the base the part states (`ResolveState.posted_quantity`) over
     the denominators `shapes` divide by (`quantity.posted_quantity_answer`), and record
     them (`_read_quantity_answer`). A part stating none reads as a plain amount or count.
-    Return a terminal result for a malformed reading.
 
     The read runs after the measure and role rules and before the form rule, so a stated
     form refuses a shape as one a wording pattern names does
@@ -468,13 +465,10 @@ async def _read_stated_quantity(
     A code-pinned part (`ResolveState.code_pinned`) reads nothing. The code fixes the
     measure, and the one shape is the only reading a form could keep or refuse."""
     if state.code_pinned:
-        return None
+        return
     denominators = _quantity_denominators(state, shapes)
     quantity = posted_quantity_answer(state.posted_quantity, denominators, variable=state.variable)
-    if _read_quantity_answer(state, quantity, denominators, shapes):
-        return None
-    await _record_shape_step(state)
-    return state.no_data("variable_not_resolved", llm_usage=state.var_usage)
+    _read_quantity_answer(state, quantity, denominators, shapes)
 
 
 def _entity_spans(state: ResolveState, tokens: Sequence[Token]) -> list[tuple[int, int]]:
@@ -611,7 +605,7 @@ def _read_quantity_answer(
     quantity: QuantityOutput,
     denominators: list[GraphRef],
     shapes: Sequence[ShapeDraft],
-) -> bool:
+) -> None:
     """Record what the quantity read found the question asks for: the form it states,
     joined to the requirement when no phrase named one (`quantity.with_stated_form`), and
     the denominator it chose from ``denominators``, the last index meaning "none of these".
@@ -624,24 +618,14 @@ def _read_quantity_answer(
     women" reads as a share), as does a per-person, per-head or per-area form. A part whose
     `share_of` spans the whole variable (`ResolveState.share_spans_variable`) reads as the
     share's numerator measure, so the read's share or rate and any base it quotes are the
-    operation's and are not read. Return whether the output is well formed: an index
-    outside the list is malformed, with or without a spanning `share_of`, as an
-    out-of-range shape index is, and the part refuses ``variable_not_resolved``. Outside
-    a spanning `share_of`, an index on no quoted base is dropped before that check. When
-    the denominator read failed (``state.denominator_read_failure``), a stated form or any
+    operation's and are not read. The index is one `quantity._denominator_index` returns,
+    so it lies within the list or is "none of these". When the denominator read failed (``state.denominator_read_failure``), a stated form or any
     grounded index, "none of these" included, would be judged on reads that are missing, so
     the read's error is raised.
     """
     index = quantity.denominator_index
     stated_form = quantity.stated_form
     if state.share_spans_variable:
-        if index is not None and not 0 <= index <= len(denominators):
-            logger.warning(
-                "quantity read returned denominator_index %d outside %d entries",
-                index,
-                len(denominators) + 1,
-            )
-            return False
         set_aside: dict[str, object] = {}
         if index is not None:
             set_aside |= {"denominator_index": index, "base_words": quantity.base_words}
@@ -677,20 +661,9 @@ def _read_quantity_answer(
         state.stated_form = stated_form
         state.denominator_kinds = _kinds_of(state.denominator_reads)
     if index is None:
-        return True
-    base_words = quantity.base_words or ""
-    if 0 <= index < len(denominators):
-        state.named_denominator = NamedDenominator(ref=denominators[index], base_words=base_words)
-    elif index == len(denominators):
-        state.named_denominator = NamedDenominator(ref=None, base_words=base_words)
-    else:
-        logger.warning(
-            "quantity read returned denominator_index %d outside %d entries",
-            index,
-            len(denominators) + 1,
-        )
-        return False
-    return True
+        return
+    ref = denominators[index] if index < len(denominators) else None
+    state.named_denominator = NamedDenominator(ref=ref, base_words=quantity.base_words or "")
 
 
 def _slot_defaults(shapes: Sequence[ShapeDraft], texts: Sequence[str | None]) -> list[SlotDefault]:
@@ -1589,9 +1562,8 @@ async def _prune_and_rank(
         await _read_denominators(state, admissible)
     state.code_pinned = _pins_on_code(state, admissible)
     with timed_step(state, "shape_quantity"):
-        malformed = await _read_stated_quantity(state, admissible) if admissible else None
-    if malformed is not None:
-        return malformed
+        if admissible:
+            _read_stated_quantity(state, admissible)
     # The question's codes read in each vocabulary the pinned parts are judged in. A reading
     # refused on a pinned part keeps its vocabulary's matches, which settle it when it
     # stands in for a declined election (`_stand_in_declined`).
