@@ -6,14 +6,18 @@ The service reads a raw query into the parser contract's `Target`. `parse` POSTs
 `Settings.parser_service_timeout_s`, or the caller's shorter `ceiling_s`, bounds the call.
 The client makes one attempt: the service retries a failed fast-model reading on its full
 model itself, and the caller falls back to Gemini on any failure. Every failure leaves as
-`ParserUnavailable`, whose `kind` names it. A reply from a model other than
+`ParserUnavailable`, whose `kind` names it. A ceiling the caller's budget set that cuts the
+call, or one already spent, fails as ``deadline_cut``. A reply from a model other than
 `Settings.parser_service_model` fails as ``model_mismatch``, so a cache keyed on that model id
 never holds another model's reading.
 
 A process-local circuit breaker (`BREAKER`, `ParserBreaker`) opens after
 `Settings.parser_breaker_failures` consecutive calls that say the service is unhealthy, and
 for `Settings.parser_breaker_open_s` every call fails as ``breaker_open`` without a request.
-Then one call probes the service: its success closes the breaker, its failure opens it
+`_HEALTH` says what each failure kind says about the service. A 5xx, a Cloud Run 429 (no
+instance free to take the request), a timeout at the service's own bound, a failed
+connection or token, and a reply that cannot be read count. A refusal of one query resets
+the count. A cut caller budget counts as neither. Then one call probes the service: its success closes the breaker, its failure opens it
 again.
 
 An ``https`` URL is a deployed Cloud Run service, which admits only callers with
@@ -30,7 +34,6 @@ connection belongs to the loop that opened it.
 from __future__ import annotations
 
 import asyncio
-import json
 import threading
 import time
 from collections.abc import Callable
@@ -56,20 +59,36 @@ type ParserErrorKind = Literal[
     "timeout",
     "connection",
     "server",
+    "overloaded",
     "unparsable",
     "too_long",
     "auth",
     "rejected",
     "invalid_response",
     "model_mismatch",
+    "deadline_cut",
     "breaker_open",
 ]
 
-# The failures that say the service is unhealthy, which count toward opening the breaker.
-# A 422 or another refusal of one query says the service answered.
-_UNHEALTHY: frozenset[ParserErrorKind] = frozenset(
-    {"timeout", "connection", "server", "auth", "invalid_response", "model_mismatch"}
-)
+# What each failure says about the service, as `ParserBreaker.leave` takes it: False says it
+# is unhealthy and counts toward opening the breaker, True says it answered (a 422 or another
+# refusal of one query) and resets the count, None says nothing about it. A ceiling the
+# caller's budget set cuts a call however healthy the service is, and a breaker_open call
+# never reaches `leave`.
+_HEALTH: dict[ParserErrorKind, bool | None] = {
+    "timeout": False,
+    "connection": False,
+    "server": False,
+    "overloaded": False,
+    "auth": False,
+    "invalid_response": False,
+    "model_mismatch": False,
+    "unparsable": True,
+    "too_long": True,
+    "rejected": True,
+    "deadline_cut": None,
+    "breaker_open": None,
+}
 
 _REFUSED_STATUSES = frozenset({401, 403})
 
@@ -80,11 +99,13 @@ class ParserUnavailable(Exception):
     """A parser call that returned no usable reading.
 
     `status` is the HTTP status of the failed response, None when none came back. `kind`
-    names the failure for logs: ``timeout``, ``connection``, ``server`` (a 5xx),
-    ``unparsable`` and ``too_long`` (a 422 for a reading that did not parse, or for a query
+    names the failure for logs: ``timeout`` (at `Settings.parser_service_timeout_s`),
+    ``deadline_cut`` (at a shorter `ceiling_s`, or a `ceiling_s` already spent),
+    ``connection``, ``server`` (a 5xx), ``overloaded`` (a 429, Cloud Run with no instance
+    free), ``unparsable`` and ``too_long`` (a 422 for a reading that did not parse, or for a query
     past the service's token limit), ``auth`` (no ID token could be had, or a 401 or 403),
-    ``rejected`` (any other status), ``invalid_response`` (a 200 whose body has no valid
-    ``target``), ``model_mismatch`` (a reply from a model other than
+    ``rejected`` (any other status), ``invalid_response`` (a body that is not UTF-8 JSON
+    whatever the status, or a 200 whose body has no valid ``target``), ``model_mismatch`` (a reply from a model other than
     `Settings.parser_service_model`) or ``breaker_open`` (no call made, `ParserBreaker`).
     """
 
@@ -186,8 +207,10 @@ async def parse(
     Args:
         query: The query as the user wrote it.
         year: The current year, which the service's prompt states.
-        ceiling_s: Seconds the call may take, when shorter than
-            `Settings.parser_service_timeout_s`.
+        ceiling_s: Seconds left in the caller's budget. When shorter than
+            `Settings.parser_service_timeout_s` it bounds the call, and a call it cuts, or a
+            budget already spent, fails as ``deadline_cut`` without counting toward the
+            breaker.
         client: The client to send through, the running loop's shared one when None.
         minter: The ID token minter for an ``https`` URL, the process's one when None.
         breaker: The breaker the call goes through, the process's `BREAKER` when None.
@@ -205,8 +228,11 @@ async def parse(
     if not base:
         raise ValueError("SEARCH_PARSER_SERVICE_URL is not set")
     timeout_s = config.parser_service_timeout_s
-    if ceiling_s is not None:
-        timeout_s = min(timeout_s, ceiling_s)
+    timeout_kind: ParserErrorKind = "timeout"
+    if ceiling_s is not None and ceiling_s < timeout_s:
+        timeout_s, timeout_kind = ceiling_s, "deadline_cut"
+    if timeout_s <= 0:
+        raise ParserUnavailable("deadline_cut")
     sender = client if client is not None else _client()
     gate = breaker if breaker is not None else BREAKER
     probe = gate.enter()
@@ -218,10 +244,11 @@ async def parse(
             httpx.URL(f"{base}{PARSE_PATH}"),
             {"query": query, "year": year},
             timeout_s=timeout_s,
+            timeout_kind=timeout_kind,
             minter=minter or id_token_minter(),
         )
     except ParserUnavailable as exc:
-        ok = exc.kind not in _UNHEALTHY
+        ok = _HEALTH[exc.kind]
         raise
     else:
         ok = True
@@ -236,20 +263,26 @@ async def _call(
     body: dict[str, object],
     *,
     timeout_s: float,
+    timeout_kind: ParserErrorKind,
     minter: IdTokenMinter,
 ) -> ParserReply:
-    """POST `body` to `url` once within `timeout_s` and read the reply (`_reply`).
+    """POST `body` to `url` once within `timeout_s` and read the reply (`_reply`). A call
+    `timeout_s` cuts fails as `timeout_kind`.
 
     Raises:
         ParserUnavailable: The call failed, timed out or returned no usable reading.
     """
     try:
-        async with asyncio.timeout(max(timeout_s, 0.0)):
+        async with asyncio.timeout(timeout_s):
             headers = await _auth_headers(url, minter=minter)
             response = await client.post(url, json=body, headers=headers)
-    except (TimeoutError, httpx.TimeoutException) as exc:
+    except TimeoutError as exc:
+        raise ParserUnavailable(timeout_kind) from exc
+    except httpx.TimeoutException as exc:
         raise ParserUnavailable("timeout") from exc
-    except httpx.TransportError as exc:
+    except httpx.DecodingError as exc:
+        raise ParserUnavailable("invalid_response") from exc
+    except httpx.RequestError as exc:
         raise ParserUnavailable("connection") from exc
     return _reply(response)
 
@@ -282,23 +315,23 @@ def _reply(response: httpx.Response) -> ParserReply:
 
     Raises:
         ParserUnavailable: A 422 (``too_long`` when the body says so, else
-            ``unparsable``), a 401 or 403 (``auth``), a 5xx (``server``), another status but
-            200 (``rejected``), a 200 whose body is not JSON with a valid ``target``
-            (``invalid_response``), or one from another model (``model_mismatch``).
+            ``unparsable``), a 401 or 403 (``auth``), a 429 (``overloaded``), a 5xx
+            (``server``), another status but 200 (``rejected``), a 200 or 422 whose body is
+            not UTF-8 JSON or a 200 without a valid ``target`` (``invalid_response``), or
+            one from another model (``model_mismatch``).
     """
     status = response.status_code
     if status == 422:
-        raise ParserUnavailable(_refusal_kind(response), status=422)
+        raise ParserUnavailable(_refusal_kind(_json(response)), status=422)
     if status in _REFUSED_STATUSES:
         raise ParserUnavailable("auth", status=status)
+    if status == 429:
+        raise ParserUnavailable("overloaded", status=status)
     if status >= 500:
         raise ParserUnavailable("server", status=status)
     if status != 200:
         raise ParserUnavailable("rejected", status=status)
-    try:
-        body = response.json()
-    except json.JSONDecodeError as exc:
-        raise ParserUnavailable("invalid_response", status=200) from exc
+    body = _json(response)
     if not isinstance(body, dict):
         raise ParserUnavailable("invalid_response", status=200)
     model = body.get("model")
@@ -318,13 +351,22 @@ def _reply(response: httpx.Response) -> ParserReply:
     )
 
 
-def _refusal_kind(response: httpx.Response) -> ParserErrorKind:
-    """``too_long`` for a 422 whose body names a query past the token limit, else
-    ``unparsable``."""
+def _json(response: httpx.Response) -> object:
+    """`response`'s body read as JSON.
+
+    Raises:
+        ParserUnavailable: The body is not UTF-8 JSON (``invalid_response``). Both
+            `json.JSONDecodeError` and `UnicodeDecodeError` are `ValueError`s.
+    """
     try:
-        body = response.json()
-    except json.JSONDecodeError:
-        return "unparsable"
+        return response.json()
+    except ValueError as exc:
+        raise ParserUnavailable("invalid_response", status=response.status_code) from exc
+
+
+def _refusal_kind(body: object) -> ParserErrorKind:
+    """``too_long`` for a 422 `body` that names a query past the token limit, else
+    ``unparsable``."""
     if isinstance(body, dict) and body.get("error") == "too_long":
         return "too_long"
     return "unparsable"

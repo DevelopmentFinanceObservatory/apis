@@ -211,6 +211,8 @@ def _open_breaker() -> None:
             "too_long",
         ),
         ("http://parser.test", [httpx.Response(503)], 1, "server"),
+        ("http://parser.test", [httpx.Response(429)], 1, "overloaded"),
+        ("http://parser.test", [httpx.Response(200, content=b"\x80\x81")], 1, "invalid_response"),
         ("http://parser.test", [httpx.ConnectError], 1, "connection"),
         ("http://parser.test", [None], 1, "timeout"),
         ("http://parser.test", [_ok(_target(), model="another-model")], 1, "model_mismatch"),
@@ -240,6 +242,8 @@ def _open_breaker() -> None:
         "422",
         "422-too-long",
         "5xx-no-retry",
+        "429",
+        "not-utf8",
         "connection",
         "timeout",
         "model-mismatch",
@@ -276,9 +280,13 @@ def test_the_fallback_reads_what_the_service_does_not(
     logged = [r.getMessage() for r in caplog.records]
     assert any(f"read by {_FALLBACK_READER} (parser {reason})" in m for m in logged)
     assert not any(f"read by {_PARSER_READER}" in m for m in logged)
+    # A refusal logs where the reading failed and how, never the user's words in it.
+    assert not any("European Union" in m for m in logged)
 
 
-def test_a_fallback_reading_the_door_refuses_answers_as_naming_no_measure(monkeypatch) -> None:
+def test_a_fallback_reading_the_door_refuses_answers_as_naming_no_measure(
+    monkeypatch, caplog
+) -> None:
     sent = _serve(monkeypatch, url="")
     llm = _ReadingLLM(
         {
@@ -290,8 +298,12 @@ def test_a_fallback_reading_the_door_refuses_answers_as_naming_no_measure(monkey
             ],
         }
     )
-    response = _resolve(llm=llm)
+    with caplog.at_level(logging.INFO, logger=_LOGGER):
+        response = _resolve(llm=llm)
     assert sent == []
+    logged = [r.getMessage() for r in caplog.records]
+    assert any("fallback reading refused by the parsed door" in m for m in logged)
+    assert not any("European Union" in m for m in logged)
     (part,) = response.parts
     assert part.status == "no_data"
     assert part.no_data.reason == "variable_not_resolved"
