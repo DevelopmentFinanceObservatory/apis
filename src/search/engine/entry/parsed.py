@@ -63,6 +63,7 @@ from dfo_apis.search.reading.words.role_text import (
     states_direction,
 )
 from dfo_apis.search.reading.words.time_bind import parse_time_text, time_window_defaulted_warning
+from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
@@ -122,7 +123,7 @@ from search.engine.entry.parsed_fields import (
     with_posted_quantities,
     without_excluded,
 )
-from search.engine.entry.parser_parts import read_parser_parts
+from search.engine.entry.parser_parts import parser_name_corrections, read_parser_parts
 from search.engine.envelope import _terminal_events, make_diagnostics, make_query_echo, now_ms
 from search.engine.events import (
     DoneEvent,
@@ -1111,7 +1112,11 @@ async def _answer(
     # A request the parser service read reads its parts as the raw-text door's extraction
     # reads the query (`parser_parts.read_parser_parts`), and its stated scope from them.
     parser_query = (read_query or None) if params.parser_read_ms is not None else None
+    name_corrections: tuple[NameCorrection, ...] = ()
     if parser_query is not None:
+        name_corrections = await parser_name_corrections(
+            parts, query=parser_query, resolver=resolver, deadline=params.deadline
+        )
         read = await read_parser_parts(
             parts, query=parser_query, resolver=resolver, deadline=params.deadline
         )
@@ -1219,6 +1224,8 @@ async def _answer(
             async for ev in events:
                 yield ev
         region = interpretation.interpreted(out.regions[0], 0, max_candidates=params.max_candidates)
+        if name_corrections:
+            region = dataclasses.replace(region, name_corrections=name_corrections)
         if scope is not None:
             scope.note_health(timed_out=out.timed_out, degraded_leg=any_degraded(out.regions))
         total_usage = region.llm_usage
@@ -1336,7 +1343,10 @@ async def _answer(
             yield ev
 
     regions = [
-        interpretation.interpreted(region, i, max_candidates=params.max_candidates)
+        dataclasses.replace(
+            interpretation.interpreted(region, i, max_candidates=params.max_candidates),
+            name_corrections=name_corrections or region.name_corrections,
+        )
         for i, region in enumerate(out.regions)
     ]
 

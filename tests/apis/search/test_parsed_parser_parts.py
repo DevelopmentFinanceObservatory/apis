@@ -17,7 +17,7 @@ from dfo_apis.search.models.doors.request import ParsedInput, ParsedPart
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group, NotFound, Resolved
 from search.engine.entry import parsed as parsed_entry
 from search.engine.entry.parsed import interpret_parts
-from search.engine.entry.parser_parts import read_parser_parts
+from search.engine.entry.parser_parts import parser_name_corrections, read_parser_parts
 
 _COUNTRY = Entity(dcid="country/GHA", name="Ghana", kind="country", graph_types=("Country",))
 _KENYA = Entity(dcid="country/KEN", name="Kenya", kind="country", graph_types=("Country",))
@@ -224,3 +224,38 @@ def test_a_source_the_parser_read_drops_is_disclosed(monkeypatch, qualifiers, dr
     posted = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
     assert read.dropped_phrases == [dropped]
     assert posted.dropped_phrases == [qualifiers]
+
+
+_GERMANY = Entity(dcid="country/DEU", name="Germany", kind="country", graph_types=("Country",))
+
+
+@pytest.mark.parametrize(
+    ("query", "answers", "corrections"),
+    [
+        (
+            "GDP of Germny",
+            {"Germany": Resolved(_GERMANY), "Germny": NotFound(near_matches=(_GERMANY,))},
+            [("Germny", "country/DEU")],
+        ),
+        # The resolver lists "Deutschland" as Germany's own name: a translation corrects nothing.
+        ("Deutschland GDP", {"Germany": Resolved(_GERMANY), "Deutschland": Resolved(_GERMANY)}, []),
+        # Words that do not offer the entity are no words for it.
+        ("GDP of Germny", {"Germany": Resolved(_GERMANY), "Germny": NotFound()}, []),
+        # A name the query writes is its own words, and nothing is resolved.
+        ("GDP of Germany", {}, []),
+    ],
+    ids=["misspelt", "translated", "no-near-match", "written"],
+)
+def test_a_name_the_parser_corrected_is_stated(query, answers, corrections) -> None:
+    (part,) = _request(query, {"variable_text": "GDP", "entities": [{"text": "Germany"}]}).parts
+    resolver = _Resolver(answers)
+    read = asyncio.run(
+        parser_name_corrections(
+            [part],
+            query=query,
+            resolver=resolver,  # ty: ignore[invalid-argument-type]
+            deadline=time.monotonic() + 5,
+        )
+    )
+    assert [(c.asked, c.ref) for c in read] == corrections
+    assert bool(resolver.calls) is bool(answers)

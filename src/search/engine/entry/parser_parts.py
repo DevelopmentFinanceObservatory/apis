@@ -17,6 +17,10 @@ index:
   there (`CodeIndex.totals_by_group`), so the part asks for the DAC whole, which binds
   `DACCountriesTotal`, and not for its 32 members (`_reads_whole`). "EU members" and "DAC
   countries" name the members, and the group's members answer as before.
+
+The parser fixes a place's spelling and posts no words of the query for it, so
+`parser_name_corrections` finds the words a corrected name stands for, which the answer
+states as the raw-text door states its extraction's corrections (`NameCorrection`).
 """
 
 from __future__ import annotations
@@ -25,8 +29,11 @@ import logging
 from collections.abc import Mapping, Sequence
 
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart
+from dfo_apis.search.reading.matches.source_spans import unclaimed_stretches
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.role_text import breakdown_axis, party_noun_after
+from dfo_apis.search.render.parts.assumptions import NameCorrection
+from dfo_apis.search.runtime.budgets.deadline import await_bounded
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET
@@ -169,3 +176,72 @@ def _runs(words: Sequence[str], run: Sequence[str]) -> list[int]:
         return []
     width = len(run)
     return [i for i in range(len(words) - width + 1) if list(words[i : i + width]) == list(run)]
+
+
+async def parser_name_corrections(
+    parts: Sequence[ParsedPart], *, query: str, resolver: EntityResolver, deadline: float
+) -> tuple[NameCorrection, ...]:
+    """The names the parser wrote in place of the query's words for them, in first-seen
+    order. A name the query does not write (`_written`) corrects the one stretch of words no
+    part claims (`source_spans.unclaimed_stretches`) that resolves to nothing but offers the
+    name's entity as a near match: "Germany" corrects "Germny". A translated or national
+    name ("Deutschland", "Italian") that the resolver lists as the entity's own name, and a
+    name two stretches could stand for, correct nothing. Every text resolves in one resolver
+    call bounded by `deadline`; when it fails, nothing is corrected."""
+    names = list(
+        dict.fromkeys(
+            entity.identity
+            for part in parts
+            for entity in part.entities or ()
+            if entity.dcid is None and not _written(entity.text, query)
+        )
+    )
+    if not names:
+        return ()
+    claimed = [
+        text
+        for part in parts
+        for text in (
+            part.variable_text,
+            *(entity.text for entity in part.entities or ()),
+            *(mention.text or "" for mention in part.sources),
+            *part.qualifiers,
+            *part.breakdowns,
+            *(str(year) for date in part.dates or () for year in (date.start, date.end) if year),
+        )
+    ]
+    stretches = list(unclaimed_stretches(query, claimed=claimed))
+    if not stretches:
+        return ()
+    texts = list(dict.fromkeys([*names, *stretches]))
+    try:
+        answers = dict(
+            zip(
+                texts,
+                await await_bounded(resolver.resolve(texts, near_matches=True), deadline=deadline),
+                strict=True,
+            )
+        )
+    except Exception:
+        logger.warning("parser parts: name corrections not read", exc_info=True)
+        return ()
+    corrections: list[NameCorrection] = []
+    for name in names:
+        named = answers[name]
+        if not isinstance(named, Resolved):
+            continue
+        asked = [
+            stretch
+            for stretch in stretches
+            if isinstance(found := answers[stretch], NotFound)
+            and named.entity.dcid in {near.dcid for near in found.near_matches}
+        ]
+        if len(asked) == 1:
+            corrections.append(NameCorrection(asked=asked[0], ref=named.entity.dcid))
+    return tuple(corrections)
+
+
+def _written(words: str, query: str) -> bool:
+    """Whether `query` writes `words`, casefolded, as whole words."""
+    folded = [token.text.casefold() for token in word_tokens(query)]
+    return bool(_runs(folded, [token.text.casefold() for token in word_tokens(words)]))
