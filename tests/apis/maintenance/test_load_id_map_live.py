@@ -906,6 +906,56 @@ def test_a_frozen_recipe_of_a_proven_normal_form_keeps_its_ops_id_unmapped(
 
 
 @_live
+@pytest.mark.parametrize("first", ["mapping", "held"])
+def test_a_proven_mapping_and_a_concurrent_held_write_leave_the_ops_id_mapped_only(
+    store,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    first: str,
+):
+    """A proven `ops` mapping (`ops_proofs.insert_proven_mapping`) and a held record
+    (`v2.put_held_id`) of one `ops_` id, written by two transactions open at once: whichever
+    writes first, the second waits on the id's lock and the id ends mapped and not held."""
+    proved = _proved(store, tmp_path, monkeypatch, request)
+    assert proved.prover.prove([proved.ops_id])[0].dataset_id == proved.derived_id
+    held = v2.HeldId("no_family", "0" * 64)
+
+    def write_mapping(tx) -> None:
+        locked = ops_proofs.recipes_of(tx, [proved.ops_id], lock=True)
+        proven = [recipe.content_version for recipe in locked]
+        assert ops_proofs.insert_proven_mapping(
+            tx, old_id=proved.ops_id, new_id=proved.derived_id, proven=proven
+        )
+
+    def write_held(tx) -> None:
+        v2.put_held_id(tx, proved.ops_id, held)
+
+    writes = [write_mapping, write_held] if first == "mapping" else [write_held, write_mapping]
+    failures: list[BaseException] = []
+
+    def second() -> None:
+        try:
+            with store.transaction() as tx:
+                writes[1](tx)
+        except BaseException as exc:
+            failures.append(exc)
+
+    with store.transaction() as tx:
+        writes[0](tx)
+        sibling = threading.Thread(target=second)
+        sibling.start()
+        # The sibling reaches its write while this transaction is still open.
+        sibling.join(timeout=0.5)
+    sibling.join(timeout=10)
+
+    assert not sibling.is_alive()
+    assert failures == []
+    assert _mappings() == [(proved.ops_id, proved.derived_id, "ops", "rows_equal")]
+    assert _sql("SELECT old_id FROM datasets.held_id") == []
+
+
+@_live
 def test_a_proof_whose_dataset_row_is_gone_is_proven_again_and_mapped(
     store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ):

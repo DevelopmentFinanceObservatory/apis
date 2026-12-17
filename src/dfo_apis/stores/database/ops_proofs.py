@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from dfo_apis.stores.database.store import Transaction
+from dfo_apis.stores.database.v2_versions import delete_held_id, lock_old_id
 
 _COLUMNS = "normal_form_hash, dataset_id, release, out_digest, input_versions"
 
@@ -109,7 +110,12 @@ def insert_proven_mapping(
     locks it `FOR UPDATE` and keeps a dataset an `id_map` row names) either removed it before,
     and the mapping is refused, or waits and finds the mapping. One statement then reads the proofs
     and writes the row, so no `ops_` id maps without a proof. An existing row stays as it
-    was."""
+    was.
+
+    The write takes `old_id`'s lock first (`v2_versions.lock_old_id`), so it serialises with a
+    concurrent held-record write of the same id, and a written mapping deletes any set-aside
+    record of `old_id` (`v2_versions.delete_held_id`): an old id is mapped or held, never both."""
+    lock_old_id(tx, old_id)
     target = tx.fetch_one(
         "SELECT dataset_id FROM datasets.v2_dataset WHERE dataset_id = %s FOR SHARE", (new_id,)
     )
@@ -130,7 +136,10 @@ def insert_proven_mapping(
         "ON CONFLICT (old_id) DO NOTHING RETURNING old_id",
         (old_id, new_id, sorted(proven)),
     )
-    return row is not None
+    if row is None:
+        return False
+    delete_held_id(tx, old_id)
+    return True
 
 
 __all__ = [
