@@ -201,16 +201,14 @@ def _parse_requested_keys(harvest_file: Path, lines: Iterable[str]) -> frozenset
 
 _RECORDED_SCHEMA_NAMES = (
     "_UniversalBindOutput",
-    "QuantityOutput",
     "StatedWordsOutput",
 )
 
 
 def _schema_and_stage(
     schema_name: str,
-) -> tuple[type[BaseModel], Literal["bind", "quantity", "stated_words"]]:
-    """Map `_UniversalBindOutput`, `QuantityOutput` and `StatedWordsOutput` to a schema and
-    stage.
+) -> tuple[type[BaseModel], Literal["bind", "stated_words"]]:
+    """Map `_UniversalBindOutput` and `StatedWordsOutput` to a schema and stage.
 
     Unknown names raise `HarvestError`.
     """
@@ -218,10 +216,6 @@ def _schema_and_stage(
         from dfo_apis.search.binding.bind import _UniversalBindOutput
 
         return _UniversalBindOutput, "bind"
-    if schema_name == "QuantityOutput":
-        from dfo_apis.search.reading.matches.quantity import QuantityOutput
-
-        return QuantityOutput, "quantity"
     if schema_name == "StatedWordsOutput":
         from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
 

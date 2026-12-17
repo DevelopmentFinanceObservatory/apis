@@ -821,9 +821,6 @@ class _JevDouble(JevBinder):
         self.requests: list[BindRequest] = []
         self.judged: list[tuple[dict, dict]] = []
 
-    async def read_quantity(self, request, *, llm):
-        return NO_QUANTITY
-
     async def rate_words_stated(self, request, *, llm):
         return {}, None
 
@@ -1759,42 +1756,6 @@ def test_a_seated_menu_sends_its_frame_before_the_availability_read(
     )
 
     assert order.index("FrameEvent") < order.index("availability")
-
-
-@pytest.mark.parametrize("binder", ["gemini", "jev"])
-@pytest.mark.parametrize("fails", [False, True], ids=["answered", "failed"])
-def test_a_part_run_again_reads_its_quantity_once(
-    monkeypatch: pytest.MonkeyPatch, binder: str, fails: bool
-) -> None:
-    """ "ODA to Kenya excluding the CRS" seats no menu, so the phase runs again with
-    DAC2a's derived shapes. The second run's quantity request is the first's, so it
-    reuses the first answer, and the part reads the quantity once. A read that failed
-    marks the answer that reuses it degraded, as it marks the run that made it."""
-    bound: MenuRecordingBinder | _JevDouble = _JevDouble() if binder == "jev" else _PickingBinder()
-    reads: list[str] = []
-    read_quantity = type(bound).read_quantity
-
-    async def counted(self, request, *, llm):
-        reads.append(request.variable)
-        if fails:
-            note_degraded_read("quantity read")
-            return NO_QUANTITY
-        return await read_quantity(self, request, llm=llm)
-
-    monkeypatch.setattr(type(bound), "read_quantity", counted)
-
-    result, _menu = resolve_two_ended(
-        "ODA to Kenya excluding the CRS",
-        ["Kenya"],
-        variable="ODA",
-        recalled=((CRS_SV, 0.9), (_DAC1_SV, 0.9)),
-        query_text="ODA to Kenya excluding the CRS",
-        source_scope=part_scope(excluded=[_CRS]),
-        binder=bound,
-    )
-
-    assert len(reads) == 1
-    assert result.degraded is fails
 
 
 @pytest.mark.parametrize(

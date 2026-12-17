@@ -209,11 +209,10 @@ def temperature_for_model(model: str) -> float | None:
 _THINKING_LEVEL_NAMES = {"minimal": "MINIMAL", "low": "LOW", "medium": "MEDIUM", "high": "HIGH"}
 
 
-# Bind, the quantity read and the stated-words read default to minimal. An instance-level or
+# Bind and the stated-words read default to minimal. An instance-level or
 # config override takes precedence in for_stage().
 STAGE_THINKING_LEVELS: dict[str, str | None] = {
     "bind": "minimal",
-    "quantity": "minimal",
     "stated_words": "minimal",
 }
 

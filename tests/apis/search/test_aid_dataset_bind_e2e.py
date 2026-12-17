@@ -396,7 +396,7 @@ def test_a_question_naming_no_dataset_answers_the_crs(
     response, llm = _resolve(query, variable)
 
     (spec,) = response_specs(response)
-    assert llm.calls == {"Target": 1, "_UniversalBindOutput": 1, "QuantityOutput": 1}
+    assert llm.calls == {"Target": 1, "_UniversalBindOutput": 1}
     assert spec.resolved.shape.member_count == member_count
     assert AID_TYPE not in bound_slots(spec)
     assert "source" not in bound_slots(spec)
@@ -1978,7 +1978,7 @@ def test_a_parsed_part_naming_no_dataset_answers_the_crs():
     (spec,) = response_specs(response)
     assert AID_TYPE not in bound_slots(spec)
     assert spec_sources(spec) == [CRS_PROVENANCE]
-    assert llm.calls == {"_UniversalBindOutput": 1, "QuantityOutput": 1}
+    assert llm.calls == {"_UniversalBindOutput": 1}
 
 
 def _resolve_parsed(part: ParsedPart, llm: ScriptedLLM, *, graph: FakeGraph) -> ResolveResponse:
@@ -3063,15 +3063,11 @@ def _dac1_aid_type_siblings(*aid_types: str) -> list[str]:
     return [members[aid_type] for aid_type in aid_types]
 
 
-class _JevReadingNoQuantity(JevBinder):
-    """The Jev binder over `FakeAsk`, whose quantity read finds no form, so a question
-    for a plain amount reads as one."""
+class _JevOverFakeAsk(JevBinder):
+    """The Jev binder over `FakeAsk`."""
 
     def __init__(self) -> None:
         super().__init__(ask=FakeAsk())
-
-    async def read_quantity(self, request: Any, *, llm: Any):
-        return NO_QUANTITY
 
 
 def _reply_binds_the_root(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -3126,7 +3122,7 @@ def test_the_aid_type_default_binds_where_the_reply_bound_its_unnamed_root(
         graph=graph,
         llm=llm,
         sdmx=FakeSdmxClient(observations={}, availability={}),
-        binder=_JevReadingNoQuantity() if binder == "jev" else None,
+        binder=_JevOverFakeAsk() if binder == "jev" else None,
     )
 
     (part,) = response.parts

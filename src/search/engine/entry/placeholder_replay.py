@@ -27,7 +27,6 @@ from collections.abc import Mapping
 from dfo_apis.search.binding.binders.base import (
     BindRequest,
     BindResult,
-    QuantityRequest,
     StatedWordsRequest,
 )
 from dfo_apis.search.models.doors.request import (
@@ -36,7 +35,6 @@ from dfo_apis.search.models.doors.request import (
     ResubmitPlaceholderEntry,
 )
 from dfo_apis.search.reading.matches.entity_checks import entity_count
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.unit_text import (
     UnitDefaultPolicy,
     UnitNotResolved,
@@ -113,11 +111,6 @@ class _WithheldModel:
     def _refuse(self) -> _ModelWithheld:
         self.reached = True
         return _ModelWithheld("a replayed placeholder form reached a model call")
-
-    async def read_quantity(
-        self, request: QuantityRequest, *, llm: SupportsLLM
-    ) -> tuple[QuantityOutput, dict | None]:
-        raise self._refuse()
 
     async def bind(
         self, request: BindRequest, *, llm: SupportsLLM

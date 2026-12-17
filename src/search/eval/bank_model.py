@@ -32,8 +32,6 @@ from dfo_apis.search.binding.bind import (
 from dfo_apis.search.binding.binders.gemini.decision import DecisionAnswers, decide, decision_body
 from dfo_apis.search.binding.binders.jev.request import move_questions
 from dfo_apis.search.binding.stated_words_read import STATED_WORDS_SYSTEM_PROMPT, StatedWordsOutput
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
-from dfo_apis.search.reading.model_reads.quantity_read import _QUANTITY_SYSTEM_PROMPT
 from dfo_apis.search.runtime.clients import parser_service
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
 from dfo_apis.search.runtime.clients.llm import LLM
@@ -47,7 +45,6 @@ from search.eval.bank import Bank, BankError, digest
 
 _STAGES = {
     "bind": (_MEASURING_BIND_SYSTEM_PROMPT, _UniversalBindOutput),
-    "quantity": (_QUANTITY_SYSTEM_PROMPT, QuantityOutput),
     "stated_words": (STATED_WORDS_SYSTEM_PROMPT, StatedWordsOutput),
 }
 

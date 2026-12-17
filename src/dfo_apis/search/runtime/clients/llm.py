@@ -57,7 +57,7 @@ validate_stage_thinking_levels()
 
 def for_stage(
     llm: SupportsLLM,
-    stage: Literal["bind", "quantity", "stated_words"],
+    stage: Literal["bind", "stated_words"],
 ) -> SupportsLLM:
     """Return ``llm`` or a shallow copy with the stage's thinking level.
 

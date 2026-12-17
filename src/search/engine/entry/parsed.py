@@ -125,7 +125,6 @@ from search.engine.entry.parsed_fields import (
     unapplied_qualifiers,
     unit_text,
     with_excluded_sources,
-    with_posted_quantities,
     without_excluded,
 )
 from search.engine.entry.parser_parts import (
@@ -1085,9 +1084,9 @@ async def _answer(
 
     A request whose `target_kind` is not resolution answers before any part is read
     (`_disposition_events`). Parts that post their unit as `ParsedPart.unit` read it best
-    effort, as the raw-text door reads its typed unit phrase, and parts that post a
-    `ParsedPart.quantity` read it in place of the model's quantity read
-    (`parsed_fields.with_posted_quantities`)."""
+    effort, as the raw-text door reads its typed unit phrase. A part reads the form and base
+    it posts as `ParsedPart.quantity`, and one that posts none reads as a plain amount or
+    count (`quantity.posted_quantity_answer`)."""
     if inp.target_kind != "resolution":
         async with aclosing(
             _disposition_events(
@@ -1174,12 +1173,6 @@ async def _answer(
     alone = parsed_sources_alone(parts, query=parser_query) if parser_query is not None else None
     table_words = alone.table_words if alone is not None else None
     confirmed.timing.update(_read_timing(params))
-    binder = with_posted_quantities(
-        params.binder,
-        interpretation.quantities,
-        aliases=get_index().variable_aliases,
-        plain_when_none=params.read_by is not None,
-    )
     unit_best_effort = any(part.unit is not None for part in parts)
     variable_texts = interpretation.variable_texts
     all_dates = [d for dates in interpretation.dates for d in dates]
@@ -1216,7 +1209,7 @@ async def _answer(
                 resolver=resolver,
                 admission=admission,
                 llm=llm,
-                binder=binder,
+                binder=params.binder,
                 sdmx=sdmx,
                 materialise_graph=materialise_graph,
                 materialise_sdmx=materialise_sdmx,
@@ -1250,6 +1243,7 @@ async def _answer(
                 per_variable_separate=interpretation.separate,
                 per_variable_scope_intakes=scope_intakes,
                 per_variable_table_words=table_words,
+                per_variable_quantities=interpretation.quantities,
                 coverage=params.coverage,
             )
         ) as events:
@@ -1353,7 +1347,7 @@ async def _answer(
             resolver=resolver,
             admission=admission,
             llm=llm,
-            binder=binder,
+            binder=params.binder,
             sdmx=sdmx,
             materialise_graph=materialise_graph,
             materialise_sdmx=materialise_sdmx,
@@ -1390,6 +1384,7 @@ async def _answer(
             per_variable_separate=interpretation.separate,
             per_variable_scope_intakes=scope_intakes,
             per_variable_table_words=table_words,
+            per_variable_quantities=interpretation.quantities,
             coverage=params.coverage,
         )
     ) as events:

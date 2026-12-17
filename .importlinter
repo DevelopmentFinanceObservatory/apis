@@ -707,7 +707,6 @@ containers = dfo_apis.search.reading
 exhaustive = True
 layers =
     frame
-    model_reads
     matches
     interpretation | words
 ignore_imports =

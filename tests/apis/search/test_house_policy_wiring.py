@@ -2079,7 +2079,7 @@ def test_every_record_the_phase_keeps_apart_reaches_the_part(
         note_degraded_read(record)
         note_unsettled_scope(record)
 
-    async def prune_and_rank(state, *, query_text, held, quantity_reads):
+    async def prune_and_rank(state, *, query_text, held):
         runs.append(len(runs))
         note("first run" if len(runs) == 1 else "second run")
         if (len(runs), second) in {(1, "raise-first"), (2, "raise")}:

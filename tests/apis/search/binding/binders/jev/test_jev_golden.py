@@ -1,7 +1,7 @@
 """Golden replay of the Jev binder: stored Jev answers give each item's expected output.
 
-Each item (`_jev_golden`) holds the answers Jev gave on one dev item and the bind output,
-quantity read and election rules the assembler builds from them under the house policies in
+Each item (`_jev_golden`) holds the answers Jev gave on one dev item and the bind output
+and election rules the assembler builds from them under the house policies in
 `binders/house_policy.py`. Each expected output is the assembler's own, judged against the
 item's agreed label of the evaluation set, so a change to an expectation is a judged change
 of behaviour. The requests ask exactly the questions those answers answer.
@@ -13,13 +13,12 @@ from pathlib import Path
 
 import pytest
 
-from dfo_apis.search.binding.binders.jev.assemble import JevAnswers, assemble_quantity, bind_result
+from dfo_apis.search.binding.binders.jev.assemble import JevAnswers, bind_result, frame_stated_form
 from dfo_apis.search.binding.binders.jev.menu import jev_menu
 from tests.apis.search.support._jev_golden import (
     GOLDEN,
     asked_ids,
     golden_paths,
-    ground,
     load_item,
     replay,
     store_expected,
@@ -57,16 +56,13 @@ def test_stored_answers_give_the_stored_output(path: Path):
 
 @pytest.mark.parametrize("path", _PATHS, ids=lambda p: p.stem)
 def test_the_requests_ask_the_stored_questions(path: Path):
-    """The bind request, the span round its answers call for, and the quantity request
-    together ask every stored question except ``topic`` and ``within|i``, and only the
-    quantity request asks the ``q|`` questions."""
+    """The bind request and the span round its answers call for together ask every stored
+    question except ``topic`` and ``within|i``."""
     item = load_item(path)
 
-    bind, spans, quantity = asked_ids(item)
+    bind, spans = asked_ids(item)
 
-    assert sorted(bind + spans + quantity) == stored_ids(item)
-    assert not [q for q in bind if q.startswith("q|")]
-    assert quantity and all(q.startswith("q|") for q in quantity)
+    assert sorted(bind + spans) == stored_ids(item)
 
 
 @pytest.mark.parametrize("path", _PATHS, ids=lambda p: p.stem)
@@ -84,12 +80,8 @@ def test_a_redraft_of_the_elected_shape_gives_the_election_s_drafts(path: Path):
     from the bind's own answers (`BindResult.redraft`), so drafting the elected shape so
     gives the drafts the election gave it."""
     item = load_item(path)
-    shapes = item.request.shapes
-    quantity = ground(
-        assemble_quantity(item.answers, item.denominators), item.quantity_variable, shapes
-    )
     result, _conf = bind_result(
-        jev_menu(item.request), item.answers, stated_form=quantity.stated_form
+        jev_menu(item.request), item.answers, stated_form=frame_stated_form(item.request.frame)
     )
 
     if result.output.ask is None:
@@ -115,11 +107,10 @@ def test_the_loan_stands_beside_the_pick_on_the_taxonomy_that_states_it():
         nouls={**stored.nouls, "n|how:crsPurpose|8": 0.01},
         choices={**stored.choices, "electq": electq},
     )
-    shapes = item.request.shapes
-    quantity = ground(assemble_quantity(answers, item.denominators), item.quantity_variable, shapes)
-
     out, _conf = replay(item, answers=answers)
-    result, _conf = bind_result(jev_menu(item.request), answers, stated_form=quantity.stated_form)
+    result, _conf = bind_result(
+        jev_menu(item.request), answers, stated_form=frame_stated_form(item.request.frame)
+    )
 
     assert out["bind"]["shape"] == 0
     assert out["rules"] == []

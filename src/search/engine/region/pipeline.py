@@ -28,6 +28,7 @@ from dfo_apis.search.families.values.walked_members import (
 )
 from dfo_apis.search.models.doors.request import (
     Operation,
+    ParsedQuantity,
     SourceMention,
 )
 from dfo_apis.search.models.parts.asked import (
@@ -67,7 +68,6 @@ from dfo_apis.search.runtime.budgets.deadline import cancel_trailing_tasks
 from dfo_apis.search.runtime.budgets.leg_phase import enter_phase
 from dfo_apis.search.runtime.clients.llm_clients import (
     SupportsLLM,
-    note_spent_usage,
     recording_llm_usage,
     sum_usage,
 )
@@ -156,10 +156,8 @@ from search.engine.region.phase_rank_bind import (
     _admitted_qualifier_phrases,
     _phase_bind,
     _phase_prune_and_rank,
-    drop_quantity_read,
     exclusion_records,
     question_noted_words,
-    start_quantity_read,
 )
 from search.engine.region.phase_shared import _unsupported, settle_unjudged_refusal
 from search.engine.region.phase_timing import book_unbooked_time, booked_ms
@@ -283,6 +281,7 @@ async def resolve_variable(
     door: EntryPath = "parsed",
     scope_intake: ScopeIntake | None = None,
     sources_alone: str | None = None,
+    posted_quantity: ParsedQuantity | None = None,
 ) -> RegionResult:
     """Run recall, binding, materialisation, and answer assembly for one variable.
 
@@ -341,7 +340,8 @@ async def resolve_variable(
     `sources_alone` is the request's words for the tables the part covers, set when the
     request's text names sources and nothing else (`ResolveState.sources_alone`). Each
     pass's result records whether those words name a measure it rests on
-    (`RegionResult.elected_measure_unnamed`).
+    (`RegionResult.elected_measure_unnamed`). `posted_quantity` is the quantity the part
+    posts (`ResolveState.posted_quantity`); None reads as a plain amount or count.
 
     `graph` and `sdmx` are shared, thread-safe clients. Dev-finance role-keyed observation and
     availability reads use `sdmx`. `llm` is stateless per call. `binder` reads the quantity
@@ -415,6 +415,7 @@ async def resolve_variable(
         pass reads it under another."""
         return ResolveState(
             sources_alone=sources_alone,
+            posted_quantity=posted_quantity,
             party_words_off=party_words_off,
             variable=variable,
             entities=entities,
@@ -501,9 +502,6 @@ async def resolve_variable(
         # stands (`_run_phases`), and for the withheld warning.
         allowed = None if source_scope is None else source_scope.provenances
         lost = DegradedReads()
-        # The early read's usage joins the answer, or, when the attempt raises and no answer
-        # includes it, the enclosing `recording_llm_usage` record.
-        early_usage = None
         try:
             with (
                 held_family_memo(),
@@ -515,9 +513,6 @@ async def resolve_variable(
                 if carried is not None:
                     carry(carried, consulted=carried_consulted)
                 with recording_un_blocked_places() as un_blocked:
-                    # The quantity read runs beside recall and the shape step, and the
-                    # part's read takes its answer when it asks the same request.
-                    start_quantity_read(state)
                     try:
                         enter_phase("recall")
                         with scoped_reads(allowed):
@@ -560,13 +555,8 @@ async def resolve_variable(
                                 started=default_pass,
                             )
                     finally:
-                        early_usage = await drop_quantity_read(state)
                         if state.un_leg is not None:
                             state.un_leg.task.cancel()
-                if early_usage is not None:
-                    result = dataclasses.replace(
-                        result, llm_usage=sum_usage(result.llm_usage, early_usage)
-                    )
                 result = with_un_unavailable_warning(result, un_blocked)
                 # The withheld re-read runs once per request (`claim_withheld_read`) and serves
                 # only a subject-only no-data answer (`withheld.elected_series`). A party
@@ -579,10 +569,8 @@ async def resolve_variable(
                             result, state.graph, deadline=state.deadline
                         )
         except PartyReadingWithdrawn as exc:
-            note_spent_usage(early_usage)
             raise PartyReadingWithdrawn(lost=lost) from exc
         except Exception as exc:
-            note_spent_usage(early_usage)
             # A party reading that fails or refuses is withdrawn, whatever the cause: the
             # resolution without party words makes the reads and elections the base makes,
             # and fails or refuses as it does. Only a failed read marks the part degraded,
@@ -1944,10 +1932,8 @@ _PHASES: tuple[Callable[[ResolveState], Awaitable[RegionResult | None]], ...] = 
     _phase_outcome,
 )
 
-# The phases that run before the first binder call, `_phase_prune_and_rank`'s quantity read
-# (`phase_rank_bind._read_stated_quantity`). A terminal one of them returns is decided by
-# reads alone (`RegionResult.binder_awaited`). The early quantity read a Jev binder sends
-# before recall (`start_quantity_read`) decides nothing until that phase takes its answer.
+# The phases that run before `_phase_prune_and_rank`, and call no binder. A terminal one of
+# them returns is decided by reads alone (`RegionResult.binder_awaited`).
 _BINDER_FREE_PHASES = frozenset(
     {_phase_resolve_places, _phase_check_entities, _phase_derive_shapes}
 )

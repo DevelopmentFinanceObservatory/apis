@@ -491,8 +491,8 @@ class ParsedQuantity(StrictModel):
     form: QuantityForm = Field(
         description=(
             "per_person, per_head_base (per a number of people), per_area, rate (one "
-            "quantity to another) or share (a part of a whole). The engine reads it in place "
-            "of asking a model which form the variable text names"
+            "quantity to another) or share (a part of a whole). A part that posts no quantity "
+            "reads as a plain amount or count"
         )
     )
     base: str | None = Field(
@@ -504,8 +504,7 @@ class ParsedQuantity(StrictModel):
             "on rate and share, the name of the quantity divided by ('GDP'). It is matched "
             "by name, through the code index's variable aliases, against the denominators "
             "the part's admissible shapes divide by; a name none matches reads as a base "
-            "the menu does not hold. It counts only where its words occur in variable_text, "
-            "as the raw-text door's quantity read requires a quoted base"
+            "the menu does not hold. It counts only where its words occur in variable_text"
         ),
     )
 

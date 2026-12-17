@@ -1534,23 +1534,23 @@ def _ghana_debt_frame(
             "debt to GDP",
             "rate",
             NamedDenominator(ref=GraphRef(ref="Amount_GDP", label="GDP"), base_words="GDP"),
-            "  form: rate [model]\n  base: GDP [model]\n",
+            "  form: rate [caller]\n  base: GDP [caller]\n",
         ),
         (
             "debt to export earnings",
             "rate",
             NamedDenominator(ref=None, base_words="export earnings"),
-            "  form: rate [model]\n  base: export earnings [model]\n",
+            "  form: rate [caller]\n  base: export earnings [caller]\n",
         ),
     ],
-    ids=["reader-form", "model-form-and-listed-base", "model-form-and-unlisted-base"],
+    ids=["reader-form", "posted-form-and-listed-base", "posted-form-and-unlisted-base"],
 )
 def test_the_frame_opens_the_prompt_as_fixed_context(
     variable, stated_form, named_denominator, normalisation
 ):
-    """The form line says who stated the form: a wording pattern ("ratio"), or the quantity
-    read where no pattern names one, which also names the base by its graph name, else by
-    the phrase's words."""
+    """The form line says who stated the form: a wording pattern ("ratio"), or the caller
+    who posted the part's quantity where no pattern names one, which also names the base by
+    its graph name, else by the phrase's words."""
     frame = _ghana_debt_frame(
         variable, stated_form=stated_form, named_denominator=named_denominator
     )

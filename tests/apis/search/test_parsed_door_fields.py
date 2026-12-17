@@ -5,12 +5,10 @@ reads the same request (`search.engine.entry.parsed_fields`)."""
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.search.binding.binders.base import QuantityRequest
 from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedDate,
@@ -24,7 +22,7 @@ from dfo_apis.search.models.doors.request import (
 )
 from dfo_apis.search.models.doors.response import CatalogueAnswer, DeclinedAnswer
 from dfo_apis.search.models.terms.grammar import GraphRef
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput, posted_quantity_answer
 from dfo_apis.search.reading.words.dates import dates_to_request
 from dfo_apis.search.reading.words.unit_lexicon import AMBIGUOUS_ISO_CODES
 from dfo_apis.search.reading.words.unit_text import _Assembled, _parse
@@ -33,9 +31,7 @@ from search.engine.core import resolve_async
 from search.engine.entry.parsed import interpret_parts
 from search.engine.entry.parsed_fields import (
     extracted_dates,
-    quantity_output,
     unit_text,
-    with_posted_quantities,
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM
@@ -311,7 +307,7 @@ _DENOMINATORS = [
     ids=["alias", "opening-words", "exact-label", "two-labels-open-so", "unheld"],
 )
 def test_a_posted_base_names_the_denominator_its_name_matches(base, index) -> None:
-    output = quantity_output(
+    output = posted_quantity_answer(
         ParsedQuantity(form="rate", base=base),
         _DENOMINATORS,
         aliases={"gdp": "gross domestic product"},
@@ -319,51 +315,18 @@ def test_a_posted_base_names_the_denominator_its_name_matches(base, index) -> No
     assert output == QuantityOutput(stated_form="rate", base_words=base, denominator_index=index)
 
 
-class _Binder:
-    def __init__(self) -> None:
-        self.reads: list[int | None] = []
-        self.starts: list[int | None] = []
-
-    async def read_quantity(self, request, *, llm):
-        self.reads.append(request.part)
-        return QuantityOutput(), {"input_tokens": 1}
-
-    def start_quantity(self, request) -> None:
-        self.starts.append(request.part)
-
-
 @pytest.mark.parametrize(
-    ("plain_when_none", "model_reads"),
-    [(False, [1]), (True, [])],
-    ids=["parsed-client", "parser-path"],
+    ("posted", "answer"),
+    [
+        (None, QuantityOutput()),
+        (ParsedQuantity(form="per_person"), QuantityOutput(stated_form="per_person")),
+    ],
+    ids=["none-posted", "form-alone"],
 )
-def test_a_posted_quantity_is_read_without_the_binder_and_the_rest_through_it(
-    plain_when_none, model_reads
-) -> None:
-    """A posted quantity never asks the model, early or late. A part posting none asks it
-    for a parsed client, and on the parser path reads as a plain amount with no call."""
-    inner = _Binder()
-    binder = with_posted_quantities(
-        inner,
-        [ParsedQuantity(form="per_person"), None],
-        aliases={},
-        plain_when_none=plain_when_none,
-    )
-    request = QuantityRequest(variable="x", denominators=(), bind_variable="x", query_text=None)
-
-    for part in (0, 1):
-        binder.start_quantity(dataclasses.replace(request, part=part))  # ty: ignore[missing-attribute]  (a FallbackBinder method, absent from Binder)
-    posted = asyncio.run(binder.read_quantity(dataclasses.replace(request, part=0), llm=None))
-    rest = asyncio.run(binder.read_quantity(dataclasses.replace(request, part=1), llm=None))
-
-    assert posted == (QuantityOutput(stated_form="per_person"), None)
-    assert rest == (QuantityOutput(), {"input_tokens": 1} if model_reads else None)
-    assert inner.reads == inner.starts == model_reads
-    assert type(binder) is _Binder
-    assert (
-        with_posted_quantities(inner, [None, None], aliases={}, plain_when_none=plain_when_none)
-        is inner
-    ) is not plain_when_none
+def test_a_part_reads_the_quantity_it_posts_and_a_plain_amount_without_one(posted, answer) -> None:
+    """A posted form reads as stated, with no base, and a part posting no quantity reads as
+    a plain amount or count."""
+    assert posted_quantity_answer(posted, _DENOMINATORS, aliases={}) == answer
 
 
 @pytest.mark.parametrize(

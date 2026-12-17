@@ -1,11 +1,10 @@
-"""The interface the engine reads the stated quantity and elects a shape through.
+"""The interface the engine elects a shape through.
 
-A `Binder` answers the model questions of a part: which form and base the variable
-phrase states (`Binder.read_quantity`), which menu shape the part means with its slot
-bindings (`Binder.bind`), and the probability the selected reading covers each word of
-the variable the coverage readers leave unread (`Binder.rate_words_stated`). The engine
-builds one `BindRequest` per bind call and reads the binder's `BindResult`. The quantity
-read takes one `QuantityRequest`, and the rating one `StatedWordsRequest`.
+A `Binder` answers the model questions of a part: which menu shape the part means with
+its slot bindings (`Binder.bind`), and the probability the selected reading covers each
+word of the variable the coverage readers leave unread (`Binder.rate_words_stated`). The
+engine builds one `BindRequest` per bind call and reads the binder's `BindResult`, and
+the rating takes one `StatedWordsRequest`.
 """
 
 from __future__ import annotations
@@ -19,11 +18,9 @@ if TYPE_CHECKING:
     from dfo_apis.search.binding.binders.house_policy import PolicyChoice, PolicyName, PolicyPool
     from dfo_apis.search.families.shape import Pool, ShapeDraft
     from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-    from dfo_apis.search.models.terms.grammar import GraphRef
     from dfo_apis.search.reading.frame import Frame
     from dfo_apis.search.reading.interpretation import Interpretation
     from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierTie
-    from dfo_apis.search.reading.matches.quantity import QuantityOutput
     from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 
 
@@ -64,23 +61,6 @@ class PolicyContractError(Exception):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class QuantityRequest:
-    """One quantity read: the variable phrase without the place words (`variable`),
-    the numbered `StatVar` denominators the admissible shapes divide by, the phrase the bind
-    call reads (`bind_variable`) and the query's text, as `BindRequest.query_text`
-    contains it. The Gemini binder reads `variable` and `denominators` alone. `part` and
-    `pool` are the part's index and pass, as the ``bind_decision`` line states them, and
-    join a binder's log lines to it. None outside a resolve."""
-
-    variable: str
-    denominators: Sequence[GraphRef]
-    bind_variable: str
-    query_text: str | None
-    part: int | None = None
-    pool: Pool | None = None
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
 class BindRequest:
     """One bind call: the menu and its context as `bind.bind_universal` takes them, the
     query's text, and the engine's house-policy step.
@@ -90,7 +70,8 @@ class BindRequest:
     is the verbatim query of a single-variable raw-text request, else the query the part's
     roles were read from. `policy_chooses_on` asks whether a house policy would choose on
     a measure axis among menu shapes, None when no policy reads the menu. `part` and `pool`
-    join a binder's log lines to the part's, as on `QuantityRequest`.
+    join a binder's log lines to the part's: the part's index and pass, as the
+    ``bind_decision`` line states them. None outside a resolve.
 
     `nominated_words` lists, per shape in menu order, the casefolded words of the
     variable that the readers reading no binding leave unread on it
@@ -165,7 +146,7 @@ class StatedWordsRequest:
     seated after the binder's menu (`ResolveState.bind_menu_size`): a basis sibling, the
     house rule's dataset's shape or a stand-in for a declined menu, whose words the bind
     rated none of. `part` and `pool` join a binder's log lines to the part's, as on
-    `QuantityRequest`."""
+    `BindRequest`."""
 
     variable: str
     shape: ShapeDraft
@@ -180,7 +161,7 @@ class StatedWordsRequest:
 
 
 class Binder(Protocol):
-    """A model that reads a part's stated quantity and elects and binds its shape."""
+    """A model that elects and binds a part's shape."""
 
     @property
     def name(self) -> str:
@@ -195,15 +176,8 @@ class Binder(Protocol):
     @property
     def reads_query_text(self) -> bool:
         """Whether the binder's model calls read the query's text
-        (`BindRequest.query_text`, `QuantityRequest.query_text`), so two queries with one
-        extraction can bind differently."""
-        ...
-
-    async def read_quantity(
-        self, request: QuantityRequest, *, llm: SupportsLLM
-    ) -> tuple[QuantityOutput, dict | None]:
-        """The form and the base among `request.denominators` the variable phrase states,
-        and the call's token usage (`quantity_read.read_stated_quantity`)."""
+        (`BindRequest.query_text`), so two queries with one reading can bind
+        differently."""
         ...
 
     async def bind(

@@ -15,7 +15,6 @@ from pydantic import BaseModel
 import scripts.harvest_llm_fixtures as m
 from dfo_apis.search.binding.bind import _UniversalBindOutput, bind_schema
 from dfo_apis.search.binding.stated_words_read import StatedWord, StatedWordsOutput
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from tests._harvest_outcome_plugin import (
     OUTCOME_PATH_ENV,
     SCHEMA_VERSION,
@@ -215,7 +214,6 @@ def test_check_pytest_outcome_reports_an_unreadable_harvest_file(tmp_path):
 
 def test_schema_and_stage_known_schemas():
     assert m._schema_and_stage("_UniversalBindOutput") == (_UniversalBindOutput, "bind")
-    assert m._schema_and_stage("QuantityOutput") == (QuantityOutput, "quantity")
     assert m._schema_and_stage("StatedWordsOutput") == (StatedWordsOutput, "stated_words")
 
 

@@ -13,23 +13,19 @@ excluded places leave out of the query (`parsed_exclusions`). `parsed.interpret_
 
 from __future__ import annotations
 
-import copy
 import dataclasses
 import re
 from collections.abc import Sequence
 
-from dfo_apis.search.binding.binders.base import Binder, QuantityRequest
 from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedDate,
     ParsedEntity,
     ParsedPart,
-    ParsedQuantity,
     ParsedUnit,
     SourceMention,
 )
 from dfo_apis.search.models.parts.envelope import Warning
-from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.exclusion_admission import (
     ExcludedItem,
     Exclusion,
@@ -42,7 +38,6 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     is_coded_only_phrase,
     label_runs,
 )
-from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.matches.source_scan import scan_sources
 from dfo_apis.search.reading.matches.stated_scope import negation_start
 from dfo_apis.search.reading.words.dates import (
@@ -56,7 +51,6 @@ from dfo_apis.search.reading.words.role_text import breakdown_axis, party_nouns_
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.reading.words.unit_lexicon import AMBIGUOUS_ISO_CODES, CURRENCY_ALIASES
 from dfo_apis.search.reading.words.unit_text import split_unit_phrases
-from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.scope.sources import normalise_source_text, source_dictionary
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -474,89 +468,3 @@ def unapplied_qualifiers(phrases: Sequence[str], *, admitted: frozenset[str]) ->
     """One `query_qualifier_dropped` warning for each of `phrases` the answer did not admit
     (`RegionResult.admitted_qualifier_phrases`), compared stripped and case-folded."""
     return [qualifier_dropped_warning(p) for p in phrases if normalize(p) not in admitted]
-
-
-def _denominator_index(
-    base: str, denominators: Sequence[GraphRef], *, aliases: dict[str, str]
-) -> int:
-    """The index in `denominators` of the one `base` names, else `len(denominators)`, the
-    "none of these" entry. A name matches a denominator's label whole, case-folded, or as
-    its opening words before a space or parenthesis when one label alone opens so; a code
-    index alias ("gdp" for "gross domestic product") reads as the term it stands for."""
-    names = {normalize(base)}
-    if (term := aliases.get(normalize(base))) is not None:
-        names.add(normalize(term))
-    labels = [normalize(ref.label or ref.ref) for ref in denominators]
-    exact = [i for i, label in enumerate(labels) if label in names]
-    if exact:
-        return exact[0]
-    opening = [
-        i
-        for i, label in enumerate(labels)
-        if any(label.startswith((f"{name} ", f"{name}(")) for name in names)
-    ]
-    return opening[0] if len(opening) == 1 else len(denominators)
-
-
-def quantity_output(
-    quantity: ParsedQuantity, denominators: Sequence[GraphRef], *, aliases: dict[str, str]
-) -> QuantityOutput:
-    """The quantity read's output for a posted `quantity`: its form, its base as the quoted
-    words, and the denominator the base names (`_denominator_index`)."""
-    if quantity.base is None:
-        return QuantityOutput(stated_form=quantity.form)
-    return QuantityOutput(
-        stated_form=quantity.form,
-        base_words=quantity.base,
-        denominator_index=_denominator_index(quantity.base, denominators, aliases=aliases),
-    )
-
-
-def with_posted_quantities(
-    binder: Binder,
-    quantities: Sequence[ParsedQuantity | None],
-    *,
-    aliases: dict[str, str],
-    plain_when_none: bool = False,
-) -> Binder:
-    """`binder`, reading the quantity of each part that posts one from the post
-    (`quantity_output`) in place of a model call, with no usage. A part posting none reads
-    through `binder`, or under `plain_when_none` reads as a plain amount or count
-    (`QuantityOutput()`) with no call: the parser service leaves `quantity` out exactly when
-    it read the measure so. `quantities` runs parallel to the fan-out's parts, which a
-    `QuantityRequest.part` indexes.
-
-    The result is a shallow copy of `binder` with its `read_quantity` replaced, so the
-    engine's checks of the binder's class (`FallbackBinder`, `JevBinder`) read as they do
-    for `binder`. The copy's `start_quantity`, where `binder` has one, sends no early read
-    for a part the copy answers itself. `binder` itself is left unchanged. With nothing to
-    answer it is returned as is."""
-    if not plain_when_none and all(quantity is None for quantity in quantities):
-        return binder
-    read_through = binder.read_quantity
-
-    def answers(part: int | None) -> bool:
-        return part is not None and (plain_when_none or quantities[part] is not None)
-
-    async def read_quantity(
-        request: QuantityRequest, *, llm: SupportsLLM
-    ) -> tuple[QuantityOutput, dict | None]:
-        if not answers(request.part):
-            return await read_through(request, llm=llm)
-        assert request.part is not None
-        posted = quantities[request.part]
-        if posted is None:
-            return QuantityOutput(), None
-        return quantity_output(posted, request.denominators, aliases=aliases), None
-
-    reading = copy.copy(binder)
-    setattr(reading, "read_quantity", read_quantity)  # noqa: B010  (shadows the method on the copy)
-    start_through = getattr(binder, "start_quantity", None)
-    if start_through is not None:
-
-        def start_quantity(request: QuantityRequest) -> None:
-            if not answers(request.part):
-                start_through(request)
-
-        setattr(reading, "start_quantity", start_quantity)  # noqa: B010  (as above)
-    return reading

@@ -233,16 +233,14 @@ def test_app_builds_a_shared_memoised_llm_and_a_repeat_costs_no_gemini_call(wire
 
     second = _body(_resolve(client, sse=False))
 
-    # One reading, one quantity read and one bind, on the first request only.
+    # One reading and one bind, on the first request only.
     assert calls_after_first == [
         "Target",
-        "QuantityOutput",
         "_UniversalBindOutput",
     ]
     assert replay_client.models.calls == calls_after_first
     assert "LLM memo hit: schema=Target" in capture.messages
     assert "LLM memo hit: schema=_UniversalBindOutput" in capture.messages
-    assert "LLM memo hit: schema=QuantityOutput" in capture.messages
 
     # The repeat's own answer, with observations recomputed live: every graph
     # and SDMX probe the first request made runs again.
@@ -277,7 +275,6 @@ def test_sse_transport_shares_the_same_memo(wired):
     assert replay_client.models.calls == calls_after_first
     assert calls_after_first == [
         "Target",
-        "QuantityOutput",
         "_UniversalBindOutput",
     ]
 
@@ -330,7 +327,6 @@ def test_an_injected_llm_without_a_memo_still_calls_the_model(wired, monkeypatch
         replay_client.models.calls
         == [
             "Target",
-            "QuantityOutput",
             "_UniversalBindOutput",
         ]
         * 2
@@ -346,7 +342,6 @@ def test_a_live_answer_without_usage_metadata_is_not_logged_as_a_memo_hit(wired)
     _body(_resolve(client, sse=False))
     assert replay_client.models.calls == [
         "Target",
-        "QuantityOutput",
         "_UniversalBindOutput",
     ]
     assert "LLM memo hit" not in capture.messages
@@ -354,10 +349,9 @@ def test_a_live_answer_without_usage_metadata_is_not_logged_as_a_memo_hit(wired)
     _body(_resolve(client, sse=False))
     assert replay_client.models.calls == [
         "Target",
-        "QuantityOutput",
         "_UniversalBindOutput",
     ]
-    assert "LLM memo hit: schema=QuantityOutput" in capture.messages
+    assert "LLM memo hit: schema=_UniversalBindOutput" in capture.messages
 
 
 def _no_usage_generate(replay_client):

@@ -326,24 +326,6 @@ def test_a_reading_needing_analysis_still_answers_its_data(
     assert (response.route.mode if response.route is not None else None) == route
 
 
-def test_only_the_parser_path_reads_a_missing_quantity_as_plain(monkeypatch) -> None:
-    """The parser path answers a part posting no quantity without the model's quantity read;
-    a parsed client's same post still asks the model."""
-    seen: list[bool] = []
-    original = parsed_entry.with_posted_quantities
-
-    def spy(binder, quantities, *, aliases, plain_when_none=False):
-        seen.append(plain_when_none)
-        return original(binder, quantities, aliases=aliases, plain_when_none=plain_when_none)
-
-    monkeypatch.setattr(parsed_entry, "with_posted_quantities", spy)
-    _serve(monkeypatch, _ok(_target()))
-    _resolve()
-    request = ResolveRequest(input=_parsed_post())
-    asyncio.run(resolve_async(request, graph=FakeGraph(), llm=FakeLLM(), sdmx=FakeSdmxClient()))
-    assert seen == [True, False]
-
-
 def test_the_parser_path_runs_the_fan_out_as_raw_text(monkeypatch) -> None:
     """The fan-out of a parser-read query gets the query, its text for a one-part request,
     and door "raw_text", so the binder frames fields as extraction's and qualifiers read

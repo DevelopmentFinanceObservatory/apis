@@ -54,6 +54,7 @@ from dfo_apis.search.models.doors.outcomes import (
 )
 from dfo_apis.search.models.doors.request import (
     Operation,
+    ParsedQuantity,
 )
 from dfo_apis.search.models.parts.envelope import (
     Warning,
@@ -1127,6 +1128,9 @@ class ResolveState:
     # these words name a measure it rests on (`phase_election.elected_measure_unnamed`). None
     # on any other text.
     sources_alone: str | None = None
+    # The quantity the part posts: its form and base (`ParsedPart.quantity`). None reads as
+    # a plain amount or count (`quantity.posted_quantity_answer`).
+    posted_quantity: ParsedQuantity | None = None
     # Whether `sources_alone` names none of the measure the election settled, read once its
     # shape is installed, whether or not the install refuses the part
     # (`phase_election._phase_settle`). A copy settled on a stand-in records its reading, which
@@ -1288,8 +1292,8 @@ class ResolveState:
     share_spans_variable: bool = field(init=False)
     # The kind and name of each `StatVar` denominator the shapes admitted on their measure
     # and roles divide by, read in one batch before the form rule
-    # (`phase_rank_bind._read_denominators`). The quantity read lists them
-    # (`quantity_read.read_stated_quantity`).
+    # (`phase_rank_bind._read_denominators`). The quantity read matches a stated base among
+    # them (`quantity.posted_quantity_answer`).
     denominator_reads: dict[str, DenominatorRead] = field(default_factory=dict)
     # The error a failed denominator read raised on a leg that named no form, stored so the
     # read fails the part once the quantity read states a form or names a denominator

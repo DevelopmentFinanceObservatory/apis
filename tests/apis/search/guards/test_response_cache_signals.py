@@ -25,10 +25,9 @@ _RAW_TEXT_ATTRIBUTES = ("query_text", "role_query")
 # - "words read": the house move's questions, which note the text they read
 #   (`degraded_reads.note_words_read`), so layer 2 stores none of the answer where its key
 #   lacks that text (`CacheScope._unkeyed_words`).
-# - "request": building a binder request (`BindRequest.query_text`,
-#   `QuantityRequest.query_text`), each of whose readers is listed here.
+# - "request": building a binder request (`BindRequest.query_text`), each of whose readers
+#   is listed here.
 _COVERED = {
-    ("binder.py", "quantity", "request.query_text"): (1, "jev"),
     ("request.py", "bind_request", "request.query_text"): (3, "jev"),
     ("phase_election.py", "_part_basis", "state.query_text"): (1, "whole text"),
     ("phase_election.py", "_default_disclosures", "state.query_text"): (1, "whole text"),
@@ -41,8 +40,6 @@ _COVERED = {
     ("phase_rank_bind.py", "_phase_bind", "state.role_query"): (1, "request"),
     ("phase_rank_bind.py", "_phase_prune_and_rank", "state.query_text"): (1, "whole text"),
     ("phase_rank_bind.py", "_query_records", "state.query_text"): (1, "whole text"),
-    ("phase_rank_bind.py", "_quantity_request", "state.query_text"): (1, "request"),
-    ("phase_rank_bind.py", "_quantity_request", "state.role_query"): (1, "request"),
     ("pipeline.py", "_run_phases", "state.role_query"): (1, "role signal"),
     ("place_roles.py", "_contradicted_names", "state.role_query"): (1, "role signal"),
     ("value_labels.py", "_worded_values", "state.query_text"): (1, "whole text"),

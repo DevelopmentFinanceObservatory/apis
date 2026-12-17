@@ -62,6 +62,7 @@ from dfo_apis.search.models.doors.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
+    ParsedQuantity,
     RawTextInput,
     ResolveRequest,
     ResubmitIdentityEntry,
@@ -78,7 +79,6 @@ from dfo_apis.search.reading.interpretation import Interpretation
 from dfo_apis.search.reading.matches.qualifier_match import QualifierTie
 from dfo_apis.search.reading.matches.quantity import (
     NamedDenominator,
-    QuantityOutput,
     check_denominator,
 )
 from dfo_apis.search.retrieval.graph_reads import interpret
@@ -124,7 +124,7 @@ from tests.apis.search.support._fake_coverage import (
 )
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import member_walk_reader
-from tests.apis.search.support._quantity import NO_QUANTITY, NO_RATING
+from tests.apis.search.support._quantity import NO_RATING
 from tests.apis.search.support._reading import entity, target
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
@@ -468,26 +468,21 @@ def _minted_members(spec) -> set[str]:
 
 
 class _BindLLM:
-    """Elects shape 0 with `bindings`, standing in for the bind model, or asks with `ask`,
-    and reads `quantity` as the quantity the variable phrase names, none by default. It
-    records each bind prompt."""
+    """Elects shape 0 with `bindings`, standing in for the bind model, or asks with `ask`.
+    It records each bind prompt."""
 
     def __init__(
         self,
         ask: str | None = None,
         bindings: Sequence[SlotBindingDraft] = (),
-        quantity: QuantityOutput | None = None,
     ) -> None:
         self.ask = ask
         self.bindings = list(bindings)
-        self.quantity = quantity
         self.prompts: list[str] = []
 
     async def generate_structured(self, *, prompt, system, schema):
         if schema is StatedWordsOutput:
             return NO_RATING
-        if schema is QuantityOutput:
-            return NO_QUANTITY if self.quantity is None else (self.quantity, None)
         assert schema.__name__ == "_UniversalBindOutput"
         self.prompts.append(prompt)
         return _UniversalBindOutput(
@@ -1538,9 +1533,6 @@ class _NoModel:
         self.calls += 1
         return AssertionError("a model call while restating a placeholder")
 
-    async def read_quantity(self, request, *, llm):
-        raise self._refuse()
-
     async def bind(self, request, *, llm):
         raise self._refuse()
 
@@ -2213,16 +2205,16 @@ def test_a_ratio_code_answers_the_base_its_words_name(open_roles, monkeypatch):
     """A question naming the PPG debt stock as the base of DT.CUR.USDL.ZS answers the share
     the roles elect: the share by creditor divides by the by-creditor stock, whose role
     total is the stock named (`quantity.check_denominator`)."""
-    base = "public and publicly guaranteed debt"
+    base = "PPG debt stock"
     part = ParsedPart(
         variable_text=f"US dollar share of {base}",
         entities=[ParsedEntity(text="Kenya")],
         source_code=_USDL,
         open_roles=open_roles,
+        quantity=ParsedQuantity(form="share", base=base),
     )
-    llm = _BindLLM(quantity=QuantityOutput(base_words=base, denominator_index=0))
 
-    answer = _answer(part, monkeypatch, llm)
+    answer = _answer(part, monkeypatch, _BindLLM())
 
     assert answer.status == "definite", answer
     assert _minted_members(answer.spec) == {_USD_SHARE_BY_CREDITOR if open_roles else _USD_SHARE}
@@ -2306,7 +2298,7 @@ def test_a_ratio_code_refuses_a_by_creditor_base_its_roles_do_not_elect(
     denominator_not_available when no open role elects the aggregate share, which divides by
     the PPG stock: an aggregate never answers for a named by-creditor stock. With the
     creditor open the share by creditor answers it, and the PPG stock named answers the
-    aggregate, neither warning `denominator_unverified`. The quantity read lists the
+    aggregate, neither warning `denominator_unverified`. The quantity read matches the
     by-creditor stock whether another share on the menu divides by it or the ratio's one
     shape is the menu, which divides by each class's denominator, its base's first
     (`quantity.statvar_denominators`)."""
@@ -2329,17 +2321,18 @@ def test_a_ratio_code_refuses_a_by_creditor_base_its_roles_do_not_elect(
             ),
         }
     }
-    base = "public and publicly guaranteed debt by creditor"
+    base = {_PPG_STOCK: "PPG debt stock", _PPG_STOCK_BY_CREDITOR: "PPG debt stock by creditor"}[
+        named
+    ]
     part = ParsedPart(
         variable_text=f"US dollar share of {base}",
         entities=[ParsedEntity(text="Kenya")],
         source_code=_USDL,
         open_roles=open_roles,
+        quantity=ParsedQuantity(form="share", base=base),
     )
-    listed = [_PPG_STOCK, _PPG_STOCK_BY_CREDITOR]
-    llm = _BindLLM(quantity=QuantityOutput(base_words=base, denominator_index=listed.index(named)))
 
-    answer = _answer(part, monkeypatch, llm, nodes=nodes)
+    answer = _answer(part, monkeypatch, _BindLLM(), nodes=nodes)
 
     if elected is None:
         assert answer.status == "no_data", answer

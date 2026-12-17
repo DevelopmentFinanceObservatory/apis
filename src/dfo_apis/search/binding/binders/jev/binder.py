@@ -1,8 +1,6 @@
-"""The Jev binder: the quantity read and the bind call as two Jev requests.
+"""The Jev binder: the bind call as Jev requests.
 
-The quantity read sends `jev_request.quantity_request` and reads it with
-`jev_assemble.assemble_quantity`, in place where the Gemini read runs, over the admissible
-shapes' denominators. The bind call sends `jev_request.bind_request` over the menu, then,
+The bind call sends `jev_request.bind_request` over the menu, then,
 when its answers call for one (`jev_assemble.span_round`), a second request asking which
 words name each contending value, and assembles both rounds' answers with
 `jev_assemble.bind_result`, which runs the request's house-policy step once on an answer
@@ -28,14 +26,12 @@ from typesafe_sdk import JSONContent
 from dfo_apis.search.binding.binders.base import (
     BindRequest,
     BindResult,
-    QuantityRequest,
     StatedWordsRequest,
 )
 from dfo_apis.search.binding.binders.jev.assemble import (
     JevAnswers,
     Population,
     SpanSearchExhausted,
-    assemble_quantity,
     bind_result,
     frame_stated_form,
     span_round,
@@ -43,7 +39,6 @@ from dfo_apis.search.binding.binders.jev.assemble import (
 from dfo_apis.search.binding.binders.jev.menu import jev_menu
 from dfo_apis.search.binding.binders.jev.request import (
     bind_request,
-    quantity_request,
     restated_request,
     unread_id,
 )
@@ -72,7 +67,6 @@ from dfo_apis.search.runtime.errors import LLMInfraError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 
 if TYPE_CHECKING:
-    from dfo_apis.search.reading.matches.quantity import QuantityOutput
     from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
     from dfo_apis.search.runtime.config import SearchSettings
 
@@ -172,7 +166,7 @@ class JevFailure(Exception):
 
 
 class JevBinder:
-    """Reads the quantity and elects and binds through Jev, on `ask` (`jev_client.ask`
+    """Elects and binds through Jev, on `ask` (`jev_client.ask`
     unless a test injects another). The LLM client the protocol passes is unused."""
 
     def __init__(self, *, ask: Ask = ask) -> None:
@@ -189,12 +183,6 @@ class JevBinder:
     @property
     def reads_query_text(self) -> bool:
         return True
-
-    async def read_quantity(
-        self, request: QuantityRequest, *, llm: SupportsLLM
-    ) -> tuple[QuantityOutput, dict | None]:
-        output, call = await self.quantity(request)
-        return output, call.usage
 
     async def bind(
         self, request: BindRequest, *, llm: SupportsLLM
@@ -287,21 +275,6 @@ class JevBinder:
             for word in request.words
             if (index, word) in decision.stated_words
         }
-
-    async def quantity(self, request: QuantityRequest) -> tuple[QuantityOutput, JevCall]:
-        """The quantity read and the Jev request it took.
-
-        Raises:
-            JevFailure: The request did not give any answer.
-        """
-        state, questions = quantity_request(
-            request.variable,
-            request.denominators,
-            bind_variable=request.bind_variable,
-            query=request.query_text,
-        )
-        answers, call = await self._request(state, questions)
-        return assemble_quantity(answers, request.denominators), call
 
     async def elect(self, request: BindRequest) -> tuple[BindResult, JevCall]:
         """The bind result over `request`'s menu and the Jev requests it took, as one call.

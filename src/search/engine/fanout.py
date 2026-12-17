@@ -27,6 +27,7 @@ from dfo_apis.search.models.doors.request import (
     Operation,
     ParsedEntity,
     ParsedPart,
+    ParsedQuantity,
     SourceMention,
     asked_open_axes,
 )
@@ -486,6 +487,7 @@ async def _stream_one_variable(
     door: EntryPath = "parsed",
     scope_intake: ScopeIntake | None = None,
     table_words: str | None = None,
+    posted_quantity: ParsedQuantity | None = None,
     hold: HeldEvents | None = None,
 ) -> None:
     """Run one variable leg, queue its events, then send one terminal marker.
@@ -523,7 +525,8 @@ async def _stream_one_variable(
     (`resolve_variable`). `scope_intake` is the leg's posted scope entries and total
     intent (`resolve_variable`). `table_words` are the request's words for the tables
     the part covers (`source_scan.SourcesAlone.table_words`), set when the request's text
-    names sources and nothing else (`resolve_variable`). `hold` buffers the leg's first
+    names sources and nothing else (`resolve_variable`). `posted_quantity` is the quantity
+    the leg's part posts (`resolve_variable`). `hold` buffers the leg's first
     `frame` or `shape` event and all events that follow (`HeldEvents`). Release them before
     the completion marker if the final region has a matching measure and an
     elected measure appears in its wording (`RegionResult.no_measure_matched`,
@@ -619,6 +622,7 @@ async def _stream_one_variable(
             door=door,
             scope_intake=scope_intake,
             sources_alone=table_words,
+            posted_quantity=posted_quantity,
             options=EngineOptions(
                 deadline=deadline,
                 include_option_coverage=include_option_coverage,
@@ -764,6 +768,7 @@ class _LegOverrides:
     per_variable_scope_intakes: list[ScopeIntake] | None
     door: EntryPath
     per_variable_table_words: Sequence[str] | None = None
+    per_variable_quantities: Sequence[ParsedQuantity | None] | None = None
 
 
 def _leg_entities(overrides: _LegOverrides, i: int) -> list[str]:
@@ -1034,6 +1039,11 @@ def _launch_variable_tasks(
                     if overrides.per_variable_table_words is not None
                     else None
                 ),
+                posted_quantity=(
+                    overrides.per_variable_quantities[i]
+                    if overrides.per_variable_quantities is not None
+                    else None
+                ),
                 hold=holds.get(i),
             )
         )
@@ -1129,6 +1139,7 @@ async def _run_variables_streaming(
     coverage: CoverageSnapshot,
     door: EntryPath = "parsed",
     per_variable_table_words: Sequence[str] | None = None,
+    per_variable_quantities: Sequence[ParsedQuantity | None] | None = None,
 ) -> AsyncGenerator[Event]:
     """Run one task per variable and yield each leg's events as they arrive.
 
@@ -1171,7 +1182,8 @@ async def _run_variables_streaming(
     (`source_scan.SourcesAlone.table_words`), and each leg has its `frame` and `shape`
     events until its final region shows those words name its elected measure. Once every leg
     has finished or been cancelled at the deadline, the unreleased events go into
-    `out.withheld` (`_stream_one_variable`).
+    `out.withheld` (`_stream_one_variable`). `per_variable_quantities` gives each leg the
+    quantity its part posts; None, or a None entry, reads as a plain amount or count.
     """
     overrides = _LegOverrides(
         unique=unique,
@@ -1204,6 +1216,7 @@ async def _run_variables_streaming(
         per_variable_scope_intakes=per_variable_scope_intakes,
         door=door,
         per_variable_table_words=per_variable_table_words,
+        per_variable_quantities=per_variable_quantities,
     )
 
     queue: asyncio.Queue = asyncio.Queue()
