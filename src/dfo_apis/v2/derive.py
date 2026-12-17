@@ -47,8 +47,8 @@ in this order:
 
 A restore of a derived definition (`{"id", "definition"}`) runs the same checks on the
 definition as written, with no input replaced, since its bytes must hash to its id. An old id
-among its inputs is checked as the dataset it moved to, and a `share` by `by` must state the
-`match` its lines give.
+among its inputs is checked as the dataset it moved to unless the original dataset still
+owns the fixed version. A `share` by `by` must state the `match` its lines give.
 """
 
 from __future__ import annotations
@@ -68,12 +68,13 @@ from dfo_apis.datasets.analysis.runner.requests import DEFAULT_MAX_NODES
 from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.store import Transaction
 from dfo_apis.stores.specs.derived import DERIVED, column_name
+from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import prepare_definition
-from dfo_apis.v2.builds import promote_definition
+from dfo_apis.v2.builds import promote_definition, quarantined
 from dfo_apis.v2.contract import input_bounds
-from dfo_apis.v2.datasets import served_definition, stored_definition
-from dfo_apis.v2.known import DatasetMoved, KnownDefinition
+from dfo_apis.v2.datasets import stored_definition
+from dfo_apis.v2.known import DefinitionQuarantined, KnownDefinition, definition_at_id
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
 from dfo_apis.v2.versions import withdrawal_problem
@@ -92,19 +93,25 @@ class _Tree:
     resolution and stored definition, and the datasets known only by a definition row, which
     the store promotes."""
 
+    targets: dict[tuple[str, str | None], str] = field(default_factory=dict)
     known: dict[str, KnownDefinition] = field(default_factory=dict)
     definitions: dict[str, dict[str, Any] | None] = field(default_factory=dict)
     defined: set[str] = field(default_factory=set)
     lines: dict[str, Lines] = field(default_factory=dict)
 
-    def resolve(self, tx: Transaction, dataset_id: str) -> KnownDefinition:
-        """What `dataset_id` names, an old id the id map has resolved to the dataset it
-        moved to."""
+    def resolve(self, tx: Transaction, value: str | dict[str, str]) -> KnownDefinition:
+        """A stored fixed input can still name a version of its original dataset.
+        A following input with the same id always reads the mapped dataset."""
+        key = _dataset_of(value), None if isinstance(value, str) else value["version"]
+        if key not in self.targets:
+            resolved = resolved_inputs(tx, {"input": value})
+            self.targets[key] = _dataset_of(resolved["input"])
+        dataset_id = self.targets[key]
         if dataset_id not in self.known:
             try:
-                found = served_definition(tx, dataset_id)
-            except DatasetMoved as moved:
-                found = served_definition(tx, moved.new_id)
+                found = definition_at_id(tx, dataset_id)
+            except DefinitionQuarantined:
+                raise quarantined(dataset_id) from None
             if not found.registered:
                 self.defined.add(found.dataset.id)
             self.known[dataset_id] = found
@@ -124,7 +131,7 @@ class _Tree:
             definition = self.definition(known) or {}
             if "steps" in definition:
                 inputs = {
-                    name: self.lines_of(tx, self.resolve(tx, _dataset_of(value)))
+                    name: self.lines_of(tx, self.resolve(tx, value))
                     for name, value in definition["inputs"].items()
                 }
                 self.lines[known.dataset.id] = line_rules.output_lines(definition, inputs)
@@ -175,7 +182,7 @@ def check_restored(runtime: DatasetsRuntime, definition: Mapping[str, Any]) -> N
     tree = _Tree()
     with runtime.store.transaction() as tx:
         for name, value in inputs.items():
-            _resolved_input(tx, value, pointer=f"{pointer}/inputs/{name}", tree=tree)
+            _resolved_input(tx, value, pointer=f"{pointer}/inputs/{name}", tree=tree, restored=True)
     try:
         _, canonical = prepare_definition(definition, rules=enabled_rules())
     except IdentityError:
@@ -235,7 +242,9 @@ def _dataset_id_form(value: str) -> bool:
     return bool(re.fullmatch(_SPEC_ID, value) or re.fullmatch(_OPS_ID, value))
 
 
-def _resolved_input(tx: Transaction, value: object, *, pointer: str, tree: _Tree) -> object:
+def _resolved_input(
+    tx: Transaction, value: object, *, pointer: str, tree: _Tree, restored: bool = False
+) -> object:
     """The input `value` as it is stored, an old dataset id replaced by its identity version 2
     id and a mapped `cv_` by its kept version, after the input's existence and its depth are
     checked."""
@@ -244,7 +253,9 @@ def _resolved_input(tx: Transaction, value: object, *, pointer: str, tree: _Tree
         _check_depth(tx, known, pointer=pointer, tree=tree)
         return known.dataset.id
     assert isinstance(value, dict)
-    known = _known(tx, value["dataset"], pointer=f"{pointer}/dataset", tree=tree)
+    known = _known(
+        tx, value if restored else value["dataset"], pointer=f"{pointer}/dataset", tree=tree
+    )
     dataset_id, version_id = _fixed_version(
         tx, dataset_id=known.dataset.id, version_id=value["version"], pointer=f"{pointer}/version"
     )
@@ -254,17 +265,20 @@ def _resolved_input(tx: Transaction, value: object, *, pointer: str, tree: _Tree
     return {"dataset": known.dataset.id, "version": version_id}
 
 
-def _known(tx: Transaction, dataset_id: str, *, pointer: str, tree: _Tree) -> KnownDefinition:
-    """What `dataset_id` names, an old id the id map has resolved to the dataset it moved to.
+def _known(
+    tx: Transaction, value: str | dict[str, str], *, pointer: str, tree: _Tree
+) -> KnownDefinition:
+    """The input dataset, following a move unless a restored version still belongs to it.
 
     Raises:
         ProblemError: `404 dataset_unknown` for an unknown id, an `ops_` id the map does
             not have among them, at `pointer`.
     """
+    dataset_id = _dataset_of(value)
     if re.fullmatch(_OPS_ID, dataset_id) and v2_versions.get_id_mapping(tx, dataset_id) is None:
         raise ProblemError("dataset_unknown", detail=f"No dataset {dataset_id}.", pointer=pointer)
     try:
-        return tree.resolve(tx, dataset_id)
+        return tree.resolve(tx, value)
     except ProblemError as problem:
         problem.pointer = pointer
         raise
@@ -320,7 +334,7 @@ def _depth(tx: Transaction, known: KnownDefinition, *, tree: _Tree, budget: int)
         return 0
     deepest = 0
     for value in definition["inputs"].values():
-        inner = tree.resolve(tx, value if isinstance(value, str) else value["dataset"])
+        inner = tree.resolve(tx, value)
         deepest = max(deepest, _depth(tx, inner, tree=tree, budget=budget - 1))
         if deepest == budget - 1:
             break
@@ -389,7 +403,7 @@ def _check_lines(
     """
     with runtime.store.transaction() as tx:
         lines = {
-            name: tree.lines_of(tx, tree.resolve(tx, _dataset_of(value)))
+            name: tree.lines_of(tx, tree.resolve(tx, value))
             for name, value in document["inputs"].items()
         }
     aliases = enabled_rules().aliases

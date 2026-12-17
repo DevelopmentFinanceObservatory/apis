@@ -355,6 +355,7 @@ def test_a_fixed_input_keeps_its_native_version_after_its_dataset_moves(rig, wit
     first = _latest(rig, original)
     # Sum two aliases of the same version. The v1 definition has no dimensions to rank by.
     fixed = _fixed_derive(rig, (original, first), (original, first))
+    saved = rig.client.get(f"/v2/datasets/{fixed}").json()["definition"]
     before = tree_estimate(fixed, deps=rig.deps, store=rig.store)
     assert not before.uncounted
 
@@ -371,10 +372,27 @@ def test_a_fixed_input_keeps_its_native_version_after_its_dataset_moves(rig, wit
                 pinned_map.PinnedMapping(original, first, target, _latest(rig, target), "single"),
             )
 
+    restored = rig.client.post("/v2/datasets", json={"id": fixed, "definition": saved})
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["id"] == fixed
+    assert restored.json()["definition"] == saved
     assert tree_estimate(fixed, deps=rig.deps, store=rig.store) == before
     built = _build(rig, fixed)
     assert built.status_code == 201, built.text
     assert built.json()["inputs"] == {"f0": first, "f1": first}
+
+    # The mapped dataset remains usable. Quarantining the original must still refuse
+    # a restore that reads its version, even if a competing pin points elsewhere.
+    _sql(
+        "INSERT INTO datasets.identity_quarantine (id_kind, subject_id, held_bytes, "
+        "incoming_bytes) VALUES ('spec', %s, %s, %s)",
+        original,
+        b"held",
+        b"incoming",
+    )
+    refused = rig.client.post("/v2/datasets", json={"id": fixed, "definition": saved})
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "identity_quarantined"
 
 
 def test_a_version_under_another_old_id_cannot_override_a_pin_for_the_same_target(rig):

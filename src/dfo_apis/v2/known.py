@@ -159,6 +159,12 @@ def known_definition(tx: Transaction, dataset_id: str) -> KnownDefinition:
             (`dataset_stands`) nor a definition row that hashes to `dataset_id` records it.
     """
     check_moved(tx, dataset_id)
+    return definition_at_id(tx, dataset_id)
+
+
+def definition_at_id(tx: Transaction, dataset_id: str) -> KnownDefinition:
+    """Read the definition under its own id, including the owner of a fixed version
+    that still lives under a moved id. Apply the same quarantine and existence checks."""
     quarantined_ids, found = read_stored_definitions(tx, [dataset_id])
     if quarantined_ids:
         raise DefinitionQuarantined(dataset_id)
