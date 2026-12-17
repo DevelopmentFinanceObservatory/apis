@@ -46,8 +46,8 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.doors.response import (
     ResolveResponse,
 )
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.model_reads.extract import Extraction
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading
 from dfo_apis.search.retrieval.graph_reads.derive import derive_shapes

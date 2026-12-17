@@ -24,10 +24,8 @@ from dfo_apis.search.reading.model_reads.extract import (
     Extraction,
     extract,
 )
-from dfo_apis.search.reading.model_reads.extracted import (
-    EXTRACTION_CALLS,
-    dates_to_request,
-)
+from dfo_apis.search.reading.model_reads.extracted import EXTRACTION_CALLS
+from dfo_apis.search.reading.words.dates import dates_to_request
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.clients.llm import LLM, for_stage

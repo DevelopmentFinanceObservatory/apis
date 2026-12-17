@@ -44,7 +44,7 @@ from dfo_apis.search.models.terms.vocab import (
     PipelineStepName,
 )
 from dfo_apis.search.reading.frame import Frame
-from dfo_apis.search.reading.model_reads.extract import ExtractedDate
+from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
 )

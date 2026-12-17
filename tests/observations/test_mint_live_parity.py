@@ -39,7 +39,7 @@ import dfo_apis.search.runtime.observation_settings
 from dfo_apis.datasets.doors.stored.observations import observations_body
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.search.models.spec.spec import Spec
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.render.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
 from dfo_apis.search.runtime.observation_settings import ObservationSettings
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory

@@ -78,7 +78,7 @@ from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.models.terms.vocab import QuantityForm
 from dfo_apis.search.reading.frame import Frame
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 

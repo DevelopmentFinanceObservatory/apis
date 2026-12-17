@@ -57,8 +57,7 @@ from dfo_apis.search.families.values.slot_drafts import (
 from dfo_apis.search.models.doors.request import Operation
 from dfo_apis.search.reading.frame import Frame, door_frame
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, declared_measures_named
-from dfo_apis.search.reading.matches.quantity import NamedDenominator
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import NamedDenominator, QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.facts.departure_fact import UndirectedReading
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient

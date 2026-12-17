@@ -23,8 +23,8 @@ from dfo_apis.search.models.doors.request import (
 )
 from dfo_apis.search.models.parts.warning_codes import NO_MEMBER_HAS_DATA_AT_PLACE
 from dfo_apis.search.models.terms.grammar import TimeWindow
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.materialise.results import Materialised
 from dfo_apis.search.retrieval.materialise.standard import standard_resolve

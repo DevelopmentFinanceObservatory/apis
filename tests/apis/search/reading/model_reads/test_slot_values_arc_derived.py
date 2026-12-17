@@ -14,7 +14,7 @@ from dfo_apis.search.models.doors.request import (
     ParsedPart,
     ResolveRequest,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient

@@ -46,8 +46,8 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     qualifier_occurrences,
 )
 from dfo_apis.search.reading.matches.stated_scope import intake_key_document, without_scope_phrases
-from dfo_apis.search.reading.model_reads.extract import ExtractedDate
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
+from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.role_text import (
     DoorRole,
     every_member_axis,
@@ -554,7 +554,7 @@ class CacheScope:
         `exclusions` are the stretches blanked or disclosed, each with the positions in
         `variables` of the parts it qualifies and whether the response can quote it
         (`KeyedExclusion`), and `source_requests` the door read's compiled source requests
-        (`exclusion_read.QueryReading.requested`), and `unread_sources` the words of each
+        (`exclusion_admission.QueryReading.requested`), and `unread_sources` the words of each
         source the text names that nothing read (`source_scan.SourceScan.unread`). This
         lookup
         never waits on a layer-1 lease. The first miss owns the layer-2 lease (`_acquire`).

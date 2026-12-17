@@ -23,7 +23,7 @@ from dfo_apis.search.models.parts.warning_codes import (
     ONLY_ALTERNATE_HAS_DATA,
 )
 from dfo_apis.search.models.terms.grammar import GraphRef
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.retrieval.materialise.results import NoDataDraft
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.region.pipeline import resolve_variable

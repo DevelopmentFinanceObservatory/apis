@@ -49,10 +49,11 @@ from dfo_apis.search.models.parts.warning_codes import OBSERVATIONS_NO_POINTS
 from dfo_apis.search.models.spec.observations import (
     omitted_observations,
 )
+from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, SourceRequest
 from dfo_apis.search.reading.matches.source_scan import find_source_hits
-from dfo_apis.search.reading.model_reads.exclusion_read import ExcludedItem, SourceRequest
-from dfo_apis.search.reading.model_reads.extract import ExtractedDate, Extraction
+from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
+from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.render.heading import heading_for
 from dfo_apis.search.render.tokens import plan_words
 from dfo_apis.search.retrieval.clients.graph import (

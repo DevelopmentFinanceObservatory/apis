@@ -61,9 +61,9 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.model_reads.quantity_read import (
     _QUANTITY_SYSTEM_PROMPT,
-    QuantityOutput,
     build_quantity_prompt,
 )
 from dfo_apis.search.runtime import config

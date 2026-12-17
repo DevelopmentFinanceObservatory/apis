@@ -1,6 +1,6 @@
 """Identify the sources named in a raw-text request and attach them to its measures.
 
-The read (`exclusion_read.ExclusionRead.requests`) gives each stretch of the query that names
+The read (`exclusion_admission.ExclusionRead.requests`) gives each stretch of the query that names
 a source or an organisation outside its exclusions: the stretch verbatim and its items,
 each with the query's words, its English name, its kind and whether the wording names it as
 the publisher of the numbers. It reads the query in any language, so the scan has no
@@ -50,7 +50,7 @@ hit ("OECD" in "OECD data on education aid") from the part's entities
 stand elsewhere as a party stays ("World Bank data on aid from the World Bank").
 
 The scan reads the text with each stretch that asks to leave something out blanked
-(`exclusion_read.admit_exclusions`), so every source it finds there is asked for. The
+(`exclusion_admission.admit_exclusions`), so every source it finds there is asked for. The
 sources a stretch leaves out are the items the exclusion read returned for it that the
 dictionary resolves (`LeftOut.sources`): "excluding the CRS, Norway and DAC2a" leaves out
 the CRS and DAC2a, and "without IMF credit", whose one item is IMF credit, leaves out no IMF.
@@ -98,7 +98,7 @@ from dfo_data_tools.indexes.entity_resolution.pack.pack import (
 )
 
 if TYPE_CHECKING:
-    from dfo_apis.search.reading.model_reads.exclusion_read import (
+    from dfo_apis.search.reading.matches.exclusion_admission import (
         ExcludedItem,
         LeftOut,
         SourceRequest,

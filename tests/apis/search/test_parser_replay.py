@@ -24,7 +24,7 @@ from pydantic import SecretStr
 import search.engine.app as app_module
 from dfo_apis.search.binding.binders.fallback import Fallbacks
 from dfo_apis.search.models.doors.request import ResolveRequest
-from dfo_apis.search.reading.model_reads.exclusion_read import (
+from dfo_apis.search.reading.matches.exclusion_admission import (
     ExcludedItem,
     Exclusion,
     ExclusionRead,

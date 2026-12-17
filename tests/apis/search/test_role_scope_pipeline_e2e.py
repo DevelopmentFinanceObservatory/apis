@@ -14,9 +14,10 @@ from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.models.spec.coverage import CoverageBreadth
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.statvar import DateRange
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.model_reads.extract import Extraction
-from dfo_apis.search.reading.model_reads.extracted import DateRequest, ExtractedEntity
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.datacommons.graph.wire.facets import Facet

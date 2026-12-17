@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from dfo_apis.search.models.parts.warning_codes import DEFLATOR_PROJECTED
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache

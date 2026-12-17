@@ -45,7 +45,7 @@ from dfo_apis.search.models.terms.vocab import (
     EntryProvenance,
 )
 from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.axes.sector import read_sector, sector_concept, sector_rule
 from dfo_apis.search.scope.build import build_part_scope

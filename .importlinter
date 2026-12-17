@@ -713,21 +713,20 @@ layers =
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
     dfo_apis.search.reading.interpretation -> dfo_apis.search.reading.matches.qualifier_match
-    dfo_apis.search.reading.matches.source_scan -> dfo_apis.search.reading.model_reads.exclusion_read
 
 [importlinter:contract:search-reading-matches-layers]
-name = Search reading.matches: quantity on top, qualifier_lookup, stated_scope at the bottom
+name = Search reading.matches: exclusion_admission, quantity on top, qualifier_lookup, stated_scope at the bottom
 type = layers
 containers = dfo_apis.search.reading.matches
 exhaustive = True
 layers =
-    quantity
+    exclusion_admission | quantity
     entity_checks | measure_verdict | source_scan | source_spans
     qualifier_match | surface_resolution
     qualifier_lookup | stated_scope
 ignore_imports =
     # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
-    dfo_apis.search.reading.matches.source_scan -> dfo_apis.search.reading.model_reads.exclusion_read
+    dfo_apis.search.reading.matches.source_scan -> dfo_apis.search.reading.matches.exclusion_admission
 
 [importlinter:contract:search-reading-model_reads-layers]
 name = Search reading.model_reads: exclusion_read, extract on top, extracted, quantity_read, studio_router at the bottom
@@ -739,12 +738,12 @@ layers =
     extracted | quantity_read | studio_router
 
 [importlinter:contract:search-reading-words-layers]
-name = Search reading.words: negation, time_bind, unit_text on top, entity_text, extracted_date, function_words, normalise, role_text, unit_lexicon, written_phrase at the bottom
+name = Search reading.words: dates, negation, time_bind, unit_text on top, entity_text, extracted_date, function_words, normalise, role_text, unit_lexicon, written_phrase at the bottom
 type = layers
 containers = dfo_apis.search.reading.words
 exhaustive = True
 layers =
-    negation | time_bind | unit_text
+    dates | negation | time_bind | unit_text
     entity_text | extracted_date | function_words | normalise | role_text | unit_lexicon | written_phrase
 
 [importlinter:contract:search-render-layers]

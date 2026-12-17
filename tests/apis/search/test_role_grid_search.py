@@ -62,7 +62,7 @@ from dfo_apis.search.families.values.walked_members import (
     stated_members,
 )
 from dfo_apis.search.models.terms.identity import BaseIdentity
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft
 from dfo_apis.search.retrieval.materialise.role_resolve import (

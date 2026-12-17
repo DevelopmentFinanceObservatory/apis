@@ -12,7 +12,7 @@ from dfo_apis.search.binding.binders.base import Binder
 from dfo_apis.search.binding.binders.gemini.binder import GeminiBinder
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from search.engine.region.phase_rank_bind import _open_breakdown_slots
 from tests.apis.search.support._binders import RatingBinder, elected_reply
 from tests.apis.search.support._fake_coverage import empty_coverage_snapshot

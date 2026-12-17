@@ -678,7 +678,7 @@ class ParsedPart(StrictModel):
         description=(
             "this part's times as a list, in place of time_text: points, ranges open at "
             "either end, latest, and recent spans. The engine reads them as the raw-text "
-            "door reads extracted dates (`extracted.dates_to_request`): one window from the "
+            "door reads extracted dates (`dates.dates_to_request`): one window from the "
             "earliest start to the latest end, latest only when no date has a year, and a "
             "lone recent span as a trailing request. Posting both dates and time_text "
             "refuses request_invalid"

@@ -15,16 +15,16 @@ from unittest.mock import patch
 import pytest
 
 from dfo_apis.search.models.doors.request import RawTextInput
+from dfo_apis.search.reading.matches.exclusion_admission import (
+    ExcludedItem,
+    Exclusion,
+    ExclusionRead,
+)
 from dfo_apis.search.reading.matches.source_spans import (
     locate_variables,
     read_sources,
     unclaimed_stretches,
     unclaimed_words,
-)
-from dfo_apis.search.reading.model_reads.exclusion_read import (
-    ExcludedItem,
-    Exclusion,
-    ExclusionRead,
 )
 from dfo_apis.search.reading.model_reads.extract import (
     Extraction,

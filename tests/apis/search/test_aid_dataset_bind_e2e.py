@@ -55,8 +55,9 @@ from dfo_apis.search.models.spec.spec import (
     Spec,
 )
 from dfo_apis.search.models.spec.spec_id import mint_identity
+from dfo_apis.search.reading.matches.exclusion_admission import ExclusionRead
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.model_reads import exclusion_read
-from dfo_apis.search.reading.model_reads.exclusion_read import ExclusionRead
 from dfo_apis.search.reading.model_reads.extract import (
     Extraction,
 )
@@ -64,7 +65,6 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
     ExtractedOperation,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime import degraded_reads as degraded_reads_module
 from dfo_apis.search.runtime.clients.llm_clients import AnyAgreement, FixedAgreement
 from dfo_apis.search.runtime.degraded_reads import DegradedReads, note_unsettled_scope

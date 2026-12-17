@@ -20,7 +20,7 @@ from dfo_apis.search.models.doors.request import (
     ResubmitParsedEntry,
 )
 from dfo_apis.search.models.parts.warning_codes import DIRECTION_DISCARDED
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.retrieval.units.departures import warning_key
 from dfo_data_tools.datacommons.graph.wire.facets import Facet

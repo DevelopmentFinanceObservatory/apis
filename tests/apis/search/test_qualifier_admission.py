@@ -48,8 +48,7 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     match_qualifier_ties,
     match_qualifiers,
 )
-from dfo_apis.search.reading.matches.quantity import DenominatorRead
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import DenominatorRead, QuantityOutput
 from dfo_apis.search.render.facts.departure_fact import DepartureFact
 from dfo_apis.search.render.plan import render_sentence
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient

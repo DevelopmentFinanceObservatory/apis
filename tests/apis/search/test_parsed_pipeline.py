@@ -21,7 +21,7 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.terms.identity import (
     IdentityUnitRequest,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
 from dfo_apis.search.retrieval.units.base_year import TABLE_PROVENANCES
 from dfo_apis.search.runtime.config import settings

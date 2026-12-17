@@ -13,6 +13,7 @@ import pytest
 import dfo_apis.search.reading.model_reads.extract as extract_module
 from dfo_apis.search.models.doors.request import MAX_FORECAST_TARGET_YEAR, Operation
 from dfo_apis.search.models.terms.grammar import TimeWindow
+from dfo_apis.search.reading.matches.qualifier_lookup import slot_default_answers
 from dfo_apis.search.reading.matches.qualifier_match import (
     is_coded_only_phrase,
     match_qualifiers,
@@ -21,7 +22,6 @@ from dfo_apis.search.reading.matches.qualifier_match import (
 from dfo_apis.search.reading.model_reads import extracted as model_reads_extracted
 from dfo_apis.search.reading.model_reads.extract import (
     _EXTRACTION_SYSTEM_PROMPT,
-    ExtractedDate,
     Extraction,
     ExtractionResult,
     admit_operations,
@@ -37,12 +37,12 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
     ExtractedOperation,
     cue_grounded,
-    dates_to_request,
     ground_roles,
     occurs_in,
-    slot_default_answers,
     variables_clamped_to_cap,
 )
+from dfo_apis.search.reading.words.dates import dates_to_request
+from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.role_text import Party
 from dfo_apis.search.runtime.clients import llm as clients_llm
 from dfo_apis.search.runtime.config import settings

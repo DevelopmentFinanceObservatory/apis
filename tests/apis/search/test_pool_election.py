@@ -30,7 +30,8 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, QualifierMatch
-from dfo_apis.search.reading.model_reads.quantity_read import NONE_OF_THESE, QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
+from dfo_apis.search.reading.model_reads.quantity_read import NONE_OF_THESE
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, Detection
 from dfo_apis.search.runtime.errors import GraphInfraError
 from dfo_apis.search.scope.sources import SourceScope

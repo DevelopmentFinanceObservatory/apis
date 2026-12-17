@@ -27,15 +27,15 @@ from dfo_apis.search.families.values.slot_drafts import (
     DraftBindingKind,
     SlotBindingDraft,
 )
-from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierTie
-from dfo_apis.search.reading.model_reads.exclusion_read import (
+from dfo_apis.search.reading.matches.exclusion_admission import (
     ExcludedItem,
     Exclusion,
     ExclusionRead,
     LeftOut,
     admit_exclusions,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.qualifier_match import QualifierMatch, QualifierTie
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.negation import (
     occurrence_negated,
 )

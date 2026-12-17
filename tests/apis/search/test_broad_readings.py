@@ -27,7 +27,7 @@ from dfo_apis.search.models.doors.request import (
 )
 from dfo_apis.search.models.doors.response import Resolution
 from dfo_apis.search.models.parts.warning_codes import SLOT_DEFAULTED
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import BroadReading
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames

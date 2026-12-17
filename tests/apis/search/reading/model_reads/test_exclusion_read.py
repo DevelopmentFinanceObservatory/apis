@@ -20,9 +20,7 @@ from dfo_apis.search.binding.bind_repair import apply_named_exclusions
 from dfo_apis.search.families.shape import ShapeDraft, shape_draft_from
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
-from dfo_apis.search.reading.matches.stated_scope import intake_key_document, part_scope_intakes
-from dfo_apis.search.reading.model_reads.exclusion_read import (
-    EXCLUSION_READ_SYSTEM_PROMPT,
+from dfo_apis.search.reading.matches.exclusion_admission import (
     ExcludedItem,
     Exclusion,
     ExclusionRead,
@@ -31,6 +29,9 @@ from dfo_apis.search.reading.model_reads.exclusion_read import (
     SourceRequest,
     admit_exclusions,
 )
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
+from dfo_apis.search.reading.matches.stated_scope import intake_key_document, part_scope_intakes
+from dfo_apis.search.reading.model_reads.exclusion_read import EXCLUSION_READ_SYSTEM_PROMPT
 from dfo_apis.search.reading.model_reads.extract import (
     Extraction,
 )
@@ -38,7 +39,6 @@ from dfo_apis.search.reading.model_reads.extracted import (
     EXTRACTION_CALLS,
     ExtractedEntity,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.runtime.clients import llm as clients_llm

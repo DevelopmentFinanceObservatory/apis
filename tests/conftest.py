@@ -343,7 +343,7 @@ def _doubles_read_no_exclusion(request: pytest.FixtureRequest) -> Iterator[None]
     if raw_text is None or request.node.get_closest_marker("reads_exclusions"):
         yield
         return
-    from dfo_apis.search.reading.model_reads.exclusion_read import ExclusionRead
+    from dfo_apis.search.reading.matches.exclusion_admission import ExclusionRead
     from dfo_apis.search.runtime.clients.llm_clients import AnyAgreement, FixedAgreement
     from tests.fixtures import FakeLLM
 

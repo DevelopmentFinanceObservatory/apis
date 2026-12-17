@@ -13,7 +13,7 @@ from concurrent.futures import Future
 
 import pytest
 
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import (
     DetectedSV,
     Detection,

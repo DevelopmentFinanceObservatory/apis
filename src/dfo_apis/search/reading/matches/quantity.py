@@ -33,6 +33,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from pydantic import BaseModel, Field
+
 from dfo_apis.search.families.series.equivalent_series import CLUSTER_BY_MEMBER
 from dfo_apis.search.families.series.facts import (
     dcids_for,
@@ -614,3 +616,32 @@ def serves_quantity(
     if not serves_every_form(requirement, shape, kinds):
         return False
     return named is None or check_denominator(shape, named) != "refused"
+
+
+class QuantityOutput(BaseModel):
+    """The form and denominator the variable phrase names, each null when it names none,
+    and the phrase's words that name the denominator."""
+
+    base_words: str | None = Field(
+        default=None,
+        description=(
+            "The words of the variable phrase that name the base a ratio or share divides "
+            'by, copied exactly as the phrase spells them ("GDP" in "debt to GDP"); null '
+            "when the phrase names no base, or only people or area."
+        ),
+    )
+    denominator_index: int | None = Field(
+        default=None,
+        description=(
+            "Index into the numbered DENOMINATORS list of the base base_words name; the "
+            'index of "none of these" when they name a base no entry is; null when '
+            "base_words is null."
+        ),
+    )
+    stated_form: QuantityForm | None = Field(
+        default=None,
+        description=(
+            "The normalised form the variable phrase asks for; null when it asks for a "
+            "plain amount or count."
+        ),
+    )

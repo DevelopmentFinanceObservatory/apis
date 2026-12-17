@@ -51,14 +51,7 @@ from dfo_apis.search.models.terms.vocab import (
 )
 from dfo_apis.search.reading.interpretation import Interpretation, InterpretationSet
 from dfo_apis.search.reading.matches import source_scan
-from dfo_apis.search.reading.matches.source_scan import (
-    find_organisations,
-    scan_sources,
-    source_phrases,
-    sources_alone,
-)
-from dfo_apis.search.reading.model_reads import studio_router
-from dfo_apis.search.reading.model_reads.exclusion_read import (
+from dfo_apis.search.reading.matches.exclusion_admission import (
     ExcludedItem,
     Exclusion,
     ExclusionRead,
@@ -67,6 +60,13 @@ from dfo_apis.search.reading.model_reads.exclusion_read import (
     SourceRequest,
     admit_exclusions,
 )
+from dfo_apis.search.reading.matches.source_scan import (
+    find_organisations,
+    scan_sources,
+    source_phrases,
+    sources_alone,
+)
+from dfo_apis.search.reading.model_reads import studio_router
 from dfo_apis.search.reading.model_reads.extract import (
     Extraction,
     ExtractionResult,

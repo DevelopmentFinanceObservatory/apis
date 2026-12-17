@@ -53,10 +53,10 @@ from dfo_apis.search.reading.matches.qualifier_match import (
 from dfo_apis.search.reading.matches.quantity import (
     DenominatorRead,
     NamedDenominator,
+    QuantityOutput,
     quantity_requirement,
 )
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient

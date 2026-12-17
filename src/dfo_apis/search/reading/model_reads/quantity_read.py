@@ -14,45 +14,14 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 
-from pydantic import BaseModel, Field
-
 from dfo_apis.search.models.terms.grammar import GraphRef
-from dfo_apis.search.models.terms.vocab import QuantityForm
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime.clients.llm import for_stage, generate_structured_async
 from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 from dfo_apis.search.runtime.degraded_reads import note_degraded_read
 from dfo_apis.search.runtime.errors import LLMInfraError
 
 logger = logging.getLogger(__name__)
-
-
-class QuantityOutput(BaseModel):
-    """The form and denominator the variable phrase names, each null when it names none,
-    and the phrase's words that name the denominator."""
-
-    base_words: str | None = Field(
-        default=None,
-        description=(
-            "The words of the variable phrase that name the base a ratio or share divides "
-            'by, copied exactly as the phrase spells them ("GDP" in "debt to GDP"); null '
-            "when the phrase names no base, or only people or area."
-        ),
-    )
-    denominator_index: int | None = Field(
-        default=None,
-        description=(
-            "Index into the numbered DENOMINATORS list of the base base_words name; the "
-            'index of "none of these" when they name a base no entry is; null when '
-            "base_words is null."
-        ),
-    )
-    stated_form: QuantityForm | None = Field(
-        default=None,
-        description=(
-            "The normalised form the variable phrase asks for; null when it asks for a "
-            "plain amount or count."
-        ),
-    )
 
 
 _QUANTITY_SYSTEM_PROMPT: str = """\

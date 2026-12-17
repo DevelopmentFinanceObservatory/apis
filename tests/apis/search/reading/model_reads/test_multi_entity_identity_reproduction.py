@@ -10,7 +10,7 @@ import asyncio
 import pytest
 from dfo_spec_kit import identity as _identity_core
 
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from tests.apis.search.support._binders import elected_reply

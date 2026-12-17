@@ -9,6 +9,7 @@ import pytest
 
 from dfo_apis.search.models.doors.request import Operation, ParsedEntity, ParsedPart
 from dfo_apis.search.models.doors.response import DefinitePart
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.model_reads.extract import (
     Extraction,
     ExtractionResult,
@@ -17,7 +18,6 @@ from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
     ExtractedOperation,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole, Party, contradicts
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot

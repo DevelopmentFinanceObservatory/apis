@@ -45,7 +45,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.clients.graph import SubjectsPage
 from dfo_apis.search.retrieval.graph_reads import related
 from dfo_apis.search.retrieval.graph_reads.related import (

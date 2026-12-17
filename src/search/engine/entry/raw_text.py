@@ -4,7 +4,7 @@ variables/entities/dates out of the query before fanning out, or answers a
 catalogue or declined question straight after it.
 
 Every reader of the query's words past that read takes the blanked text
-(`exclusion_read.QueryReading.text`). Only the echo and the layer 1 key take the
+(`exclusion_admission.QueryReading.text`). Only the echo and the layer 1 key take the
 query as written.
 """
 
@@ -49,6 +49,13 @@ from dfo_apis.search.models.spec.spec import (
 from dfo_apis.search.models.terms.grammar import (
     GraphRef,
 )
+from dfo_apis.search.reading.matches.exclusion_admission import (
+    ExcludedSource,
+    LeftOut,
+    QueryReading,
+    SourceRequest,
+    admit_exclusions,
+)
 from dfo_apis.search.reading.matches.qualifier_lookup import (
     all_normalized_text_ranges,
     normalize,
@@ -83,11 +90,6 @@ from dfo_apis.search.reading.matches.surface_resolution import (
     named_dcids,
 )
 from dfo_apis.search.reading.model_reads.exclusion_read import (
-    ExcludedSource,
-    LeftOut,
-    QueryReading,
-    SourceRequest,
-    admit_exclusions,
     read_exclusions,
     stored_exclusion_read,
 )
@@ -97,19 +99,18 @@ from dfo_apis.search.reading.model_reads.extract import (
     extract,
 )
 from dfo_apis.search.reading.model_reads.extracted import (
-    DateRequest,
     ExtractedEntity,
     cue_grounded_in_form,
     cue_is_its_span,
-    dates_to_request,
-    dedupe_stripped,
     ground_roles,
     grounding_form,
     scoped_measures,
     veto_words,
 )
 from dfo_apis.search.reading.model_reads.studio_router import JevRead, RouteRecord, decide
+from dfo_apis.search.reading.words.dates import DateRequest, dates_to_request
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
+from dfo_apis.search.reading.words.normalise import dedupe_stripped
 from dfo_apis.search.reading.words.role_text import (
     DoorRole,
     breakdown_axis,
@@ -1550,7 +1551,7 @@ def _prepare_extraction(
 ) -> _ExtractionPrep:
     """Prepare deduped extraction fields, qualifiers, and warnings for `handle`.
     ``query`` is the text with each of the ``left_out`` stretches blanked, and ``requests``
-    the read's source requests (`exclusion_read.QueryReading.requests`). `handle` adds the
+    the read's source requests (`exclusion_admission.QueryReading.requests`). `handle` adds the
     name corrections, read from `_ExtractionPrep.extraction`.
 
     An organisation the query identifies that is no source and that no entity covers

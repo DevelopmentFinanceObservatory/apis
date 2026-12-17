@@ -22,7 +22,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityFacetValueAbsent,
     IdentityWindowRange,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime.config import settings
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet

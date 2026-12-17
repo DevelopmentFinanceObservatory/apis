@@ -41,8 +41,8 @@ from dfo_apis.search.models.terms.identity import (
     BaseIdentity,
     IdentityBindingValue,
 )
-from dfo_apis.search.reading.model_reads.extract import ExtractedDate
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
+from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames

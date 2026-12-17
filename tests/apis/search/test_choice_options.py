@@ -23,9 +23,9 @@ from dfo_apis.search.models.doors.request import (
     ParsedPart,
     ResubmitPlaceholderEntry,
 )
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.model_reads.extract import Extraction
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.runtime.budgets.concurrency import scoped_concurrency
 from dfo_apis.search.runtime.config import SEARCH_MAX_PARTS
 from dfo_data_tools.indexes.entity_resolution.admission import Admission

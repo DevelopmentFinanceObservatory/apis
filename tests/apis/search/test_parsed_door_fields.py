@@ -24,8 +24,8 @@ from dfo_apis.search.models.doors.request import (
 )
 from dfo_apis.search.models.doors.response import CatalogueAnswer, DeclinedAnswer
 from dfo_apis.search.models.terms.grammar import GraphRef
-from dfo_apis.search.reading.model_reads.extracted import dates_to_request
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
+from dfo_apis.search.reading.words.dates import dates_to_request
 from dfo_apis.search.reading.words.unit_lexicon import AMBIGUOUS_ISO_CODES
 from dfo_apis.search.reading.words.unit_text import _Assembled, _parse
 from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES

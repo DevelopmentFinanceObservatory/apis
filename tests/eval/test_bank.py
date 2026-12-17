@@ -10,15 +10,13 @@ from unittest.mock import patch
 import httpx
 import pytest
 
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.model_reads.extract import (
     EXTRACT_VERSION,
     Extraction,
     _extraction_system,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import (
-    _QUANTITY_SYSTEM_PROMPT,
-    QuantityOutput,
-)
+from dfo_apis.search.reading.model_reads.quantity_read import _QUANTITY_SYSTEM_PROMPT
 from dfo_apis.search.runtime.clients.llm import LLM
 from search.eval.bank import Bank, BankError, data_reads, neutral, read_key
 from search.eval.bank_cli import fixed_day, offline, staged_inputs

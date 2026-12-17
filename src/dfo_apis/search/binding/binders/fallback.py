@@ -62,7 +62,7 @@ if TYPE_CHECKING:
     from dfo_apis.search.binding.binders.base import Binder
     from dfo_apis.search.binding.binders.jev.binder import JevBinder
     from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
-    from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+    from dfo_apis.search.reading.matches.quantity import QuantityOutput
     from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
 
 logger = logging.getLogger(__name__)

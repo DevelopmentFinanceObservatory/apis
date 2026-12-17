@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.search.models.doors.request import RawTextInput, ResolveOptions, ResolveRequest
 from dfo_apis.search.models.spec.coverage import CoverageExact
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.retrieval.plans.coverage import CoverageForm, answer_coverage
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.retrieval.plans.read_plan import plan_standard, plan_years

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import Literal, Protocol
 
+from dfo_apis.search.reading.words.normalise import casefolded_words
 from dfo_data_tools.indexes.code_index.model.declared_words import CODE_SYNONYMS_WITHIN_VOCABULARY
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import per_index
@@ -903,3 +904,23 @@ def party_lookup(index: CodeIndex) -> tuple[TokenLookup[str], int]:
 
 def row_key(row: MatchableRow) -> list[str]:
     return [row_system(row), row.dcid]
+
+
+# Words that leave a slot noun meaning the slot itself: "the flows", "flows of aid".
+_SLOT_NOUN_FILLER_WORDS = frozenset({"a", "an", "the", "of"})
+
+
+def slot_default_answers(qualifier: str, *, plain_name: str, variable: str) -> bool:
+    """Whether a declared default on the slot named `plain_name` answers all of
+    `qualifier`.
+
+    It does when the qualifier names the slot, singular or plural (`names_plain_name`),
+    and each other word is an article, "of", or a word of `variable`: "flows", "the
+    flows", or "flows of aid" beside the variable "aid". A qualifier containing any other
+    word asked for more than the default gives: a breakdown ("by flow", "across flows")
+    or a narrower question ("flows got the most aid").
+    """
+    variable_words = set(casefolded_words(variable))
+    words = [word for word in casefolded_words(qualifier) if word not in _SLOT_NOUN_FILLER_WORDS]
+    named = [word for word in words if names_plain_name(word, plain_name)]
+    return bool(named) and all(word in variable_words or word in named for word in words)

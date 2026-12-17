@@ -72,7 +72,7 @@ from dfo_apis.search.runtime.errors import LLMInfraError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 
 if TYPE_CHECKING:
-    from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+    from dfo_apis.search.reading.matches.quantity import QuantityOutput
     from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
     from dfo_apis.search.runtime.config import SearchSettings
 

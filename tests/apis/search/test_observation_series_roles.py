@@ -26,7 +26,7 @@ from dfo_apis.search.models.spec.observations import (
     SeriesEntityRef,
     SeriesStatVarRef,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.runtime.errors import GraphCapExceededError
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.vocabulary.errors import (

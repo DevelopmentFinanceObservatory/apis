@@ -22,8 +22,8 @@ from dfo_apis.search.models.doors.response import (
     DefinitePart,
     NoDataPart,
 )
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from search.engine.assemble import OBSERVATIONS_OMITTED
 from search.engine.conjoin import BINDING_FOLDED, NESTED_SHAPE_STEPS
 from tests.apis.search.support._axis_doubles import (

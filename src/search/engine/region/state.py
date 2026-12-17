@@ -127,7 +127,7 @@ from dfo_apis.search.reading.matches.quantity import (
     share_numerator_requirement,
     share_spans_variable,
 )
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.reading.words.unit_text import BoundUnitRequest, RequestBasis
@@ -209,7 +209,7 @@ from search.engine.region.whole_totals import whole_total_warnings
 
 if TYPE_CHECKING:
     # Deferred to break the runtime cycle through `resubmit_promote` and this module.
-    from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
+    from dfo_apis.search.reading.matches.exclusion_admission import LeftOut
     from dfo_apis.search.scope.composite import CompositeMint
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from search.engine.options.population_memo import OptionsPopulationMemo
@@ -1576,7 +1576,7 @@ class ResolveState:
     # (`Requirement`), in the order recorded.
     requirements: tuple[Requirement, ...] = ()
     # The stretches of the request that leave something out and qualify this part's measure
-    # (`exclusion_read.LeftOut`), which the door blanked from every text the part reads.
+    # (`exclusion_admission.LeftOut`), which the door blanked from every text the part reads.
     # `apply_named_exclusions` reads them.
     exclusions: tuple[LeftOut, ...] = ()
     # The judgement of the part's final answers (`requirements.settle_answer`,

@@ -4,7 +4,7 @@ the bind call, and a double for tests that stop before bind."""
 from __future__ import annotations
 
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 
 # A quantity read that finds no form and no denominator, with no usage: what a double
 # returns for `QuantityOutput` when its test reads no quantity.

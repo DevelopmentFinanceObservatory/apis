@@ -52,8 +52,8 @@ from dfo_apis.search.models.terms.grammar import (
 from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
 )
-from dfo_apis.search.reading.model_reads.exclusion_read import ExcludedSource, LeftOut
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.exclusion_admission import ExcludedSource, LeftOut
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.render.observations import provenance_facet_ref
 from dfo_apis.search.retrieval.clients.graph import (

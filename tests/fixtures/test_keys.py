@@ -10,9 +10,9 @@ from pydantic import BaseModel
 
 from dfo_apis.search.binding.bind import _UniversalBindOutput
 from dfo_apis.search.binding.stated_words_read import StatedWordsOutput
-from dfo_apis.search.reading.model_reads.exclusion_read import ExclusionRead
+from dfo_apis.search.reading.matches.exclusion_admission import ExclusionRead
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.model_reads.extract import Extraction
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from tests.fixtures.keys import fixture_key
 
 

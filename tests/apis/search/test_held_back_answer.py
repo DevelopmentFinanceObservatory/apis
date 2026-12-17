@@ -21,7 +21,7 @@ from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.spec.spec_id import requested_window_member
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.identity import IdentityWindowLatest, IdentityWindowRange
-from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_request
+from dfo_apis.search.reading.words.dates import DateRequest, dates_to_request
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.render.parts.departures import departure_text
 from dfo_apis.search.render.plan import render_sentence
@@ -63,7 +63,7 @@ _IDS = "provenance/WorldBankInternationalDebtStatistics"
 
 class _BindLLM:
     async def generate_structured(self, *, prompt, system, schema):
-        from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+        from dfo_apis.search.reading.matches.quantity import QuantityOutput
 
         if schema is QuantityOutput:
             return NO_QUANTITY

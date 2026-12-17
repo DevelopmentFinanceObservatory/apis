@@ -26,7 +26,7 @@ from dfo_apis.search.models.spec.resolved_facts import (
 from dfo_apis.search.models.terms.entity import (
     EntityGroup,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.retrieval.units.departures import spec_departure_facts
 from dfo_apis.search.runtime.config import settings

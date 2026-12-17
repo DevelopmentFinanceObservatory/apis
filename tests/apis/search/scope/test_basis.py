@@ -73,7 +73,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityShapeSchema,
     IdentityWindowRange,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.render.plan import render_sentence_plan
 from dfo_apis.search.retrieval.units.conversion import with_unit_conversion
 from dfo_apis.search.retrieval.units.conversion_catalogue import (

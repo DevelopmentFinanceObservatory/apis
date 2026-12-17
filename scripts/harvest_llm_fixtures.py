@@ -233,7 +233,7 @@ def _schema_and_stage(
 
         return _UniversalBindOutput, "bind"
     if schema_name == "QuantityOutput":
-        from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+        from dfo_apis.search.reading.matches.quantity import QuantityOutput
 
         return QuantityOutput, "quantity"
     if schema_name == "StatedWordsOutput":
@@ -241,7 +241,7 @@ def _schema_and_stage(
 
         return StatedWordsOutput, "stated_words"
     if schema_name == "ExclusionRead":
-        from dfo_apis.search.reading.model_reads.exclusion_read import ExclusionRead
+        from dfo_apis.search.reading.matches.exclusion_admission import ExclusionRead
 
         return ExclusionRead, "exclusion_read"
     raise HarvestError(

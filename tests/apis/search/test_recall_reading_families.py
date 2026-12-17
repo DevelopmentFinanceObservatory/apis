@@ -19,7 +19,7 @@ import logging
 import pytest
 
 from dfo_apis.search.reading.matches import qualifier_lookup, qualifier_match
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.retrieval.clients.graph import DetectedSV, with_reading_families
 from dfo_apis.search.retrieval.graph_reads.interpret import code_phrases, recall
 from dfo_data_tools.indexes.code_index.model.declared_words import CODE_SYNONYMS

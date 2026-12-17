@@ -34,11 +34,11 @@ from dfo_apis.search.reading.frame import door_frame, with_recall
 from dfo_apis.search.reading.interpretation import Interpretation
 from dfo_apis.search.reading.matches.quantity import (
     NamedDenominator,
+    QuantityOutput,
     quantity_requirement,
     with_stated_form,
 )
-from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.words.dates import DateRequest
 from dfo_apis.search.reading.words.role_text import DoorRole
 from dfo_apis.search.runtime.errors import LLMOutputRefused
 from dfo_data_tools.indexes.code_index.model import shared as code_index_shared

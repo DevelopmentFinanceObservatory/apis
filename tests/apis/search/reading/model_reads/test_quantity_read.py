@@ -13,7 +13,8 @@ from dfo_apis.search.binding.bind import (
     _UniversalBindOutput,
 )
 from dfo_apis.search.models.terms.grammar import GraphRef
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput, build_quantity_prompt
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
+from dfo_apis.search.reading.model_reads.quantity_read import build_quantity_prompt
 from tests.apis.search.binding.test_bind import shape_draft
 from tests.apis.search.support._harness import make_request, offline_resolve
 from tests.apis.search.support._quantity import NO_QUANTITY

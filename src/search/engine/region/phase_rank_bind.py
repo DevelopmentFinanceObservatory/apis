@@ -179,13 +179,13 @@ from dfo_apis.search.reading.matches.quantity import (
     DenominatorKind,
     DenominatorRead,
     NamedDenominator,
+    QuantityOutput,
     names_only_form,
     normalisation_class,
     read_denominators,
     statvar_denominators,
     with_stated_form,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.reading.words.function_words import (
     AMOUNT_WORDS,
     COUNT_WORDS,
@@ -2955,7 +2955,7 @@ def _default_reading(
     A price basis is named by a free-axis match, or by a two-reading span ("PPP") whose
     measure reading one of `eligible_shapes` includes alone (`reading_for_shape`).
     `price_basis_order` ignores values of other axes. A trailing span's years are those its
-    newest year may lie in (`extracted.DateRequest.judged`), as every judgement checks whether data falls within it.
+    newest year may lie in (`dates.DateRequest.judged`), as every judgement checks whether data falls within it.
     """
     named = [match.code_dcid for match in free_matches]
     named += [

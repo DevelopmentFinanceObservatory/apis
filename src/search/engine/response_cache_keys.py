@@ -58,8 +58,8 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     QualifierMatch,
     recall_text,
 )
-from dfo_apis.search.reading.model_reads.extract import ExtractedDate
 from dfo_apis.search.reading.model_reads.extracted import ExtractedEntity
+from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.normalise import normalise_query
 from search.engine.envelope import make_diagnostics, make_query_echo, now_ms
 from search.engine.events import DoneEvent, Event, LateDepartures, ResponseEvent
@@ -91,7 +91,7 @@ _UNSTORABLE_WARNING_CODES = frozenset(
 )
 
 if TYPE_CHECKING:
-    from dfo_apis.search.reading.model_reads.exclusion_read import ExcludedSource, LeftOut
+    from dfo_apis.search.reading.matches.exclusion_admission import ExcludedSource, LeftOut
 
 
 def _resolved_options(options: ResolveOptions | None, *, max_candidates: int) -> dict[str, object]:
@@ -402,7 +402,7 @@ def layer2_key(
     warnings of the parts it qualifies, so the key states, per part, what the stretches
     qualifying it leave out (`_exclusions_document`), and adds nothing when there is none.
     `source_requests` are the door read's source requests as they compile
-    (`exclusion_read.QueryReading.requested`): each phrase and `edition` with its items'
+    (`exclusion_admission.QueryReading.requested`): each phrase and `edition` with its items'
     references, kinds and publisher flags. The publisher flag indicates whether an
     organisation is contested or the source, and the phrase and `edition` identify which dropped
     qualifiers a source applies and whether the text names sources alone, though the derived

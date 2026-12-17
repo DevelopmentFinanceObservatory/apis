@@ -35,8 +35,7 @@ from dfo_apis.search.models.spec.trace import ResolvedQualifier
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.interpretation import Interpretation
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, declared_measures_named
-from dfo_apis.search.reading.matches.quantity import serves_every_form
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput, serves_every_form
 from dfo_apis.search.retrieval.clients.graph import EngineGraphClient
 from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import Recall

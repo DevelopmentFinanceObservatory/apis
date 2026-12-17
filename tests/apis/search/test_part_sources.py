@@ -70,7 +70,7 @@ from dfo_apis.search.models.terms.identity import (
     IdentityBindingValue,
     IdentityWindowRange,
 )
-from dfo_apis.search.reading.model_reads.exclusion_read import (
+from dfo_apis.search.reading.matches.exclusion_admission import (
     ExcludedItem,
     ExcludedSource,
     LeftOut,

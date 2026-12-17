@@ -46,12 +46,12 @@ from dfo_apis.search.reading.matches.source_scan import (
     scan_sources,
 )
 from dfo_apis.search.reading.matches.stated_scope import part_scope_intakes
-from dfo_apis.search.reading.model_reads.extract import ExtractedDate
-from dfo_apis.search.reading.model_reads.extracted import DateRequest, dates_to_request
+from dfo_apis.search.reading.words.dates import DateRequest, dates_to_request
 from dfo_apis.search.reading.words.entity_text import (
     ENTITY_LIKE_PHRASING,
     detect_entity_like_phrasing,
 )
+from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.role_text import (
     ROLE_TEXT_NOT_RECOGNISED,
     DoorRole,

@@ -46,7 +46,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
 from dfo_data_tools.indexes.code_index.tokens import tokenize, word_tokens
 
 if TYPE_CHECKING:
-    from dfo_apis.search.reading.model_reads.exclusion_read import LeftOut
+    from dfo_apis.search.reading.matches.exclusion_admission import LeftOut
 
 
 def label_named_in_text(label: str, text: str) -> bool:

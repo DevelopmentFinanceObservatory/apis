@@ -36,7 +36,7 @@ from dfo_apis.search.models.doors.request import (
     ResubmitPlaceholderEntry,
 )
 from dfo_apis.search.reading.matches.entity_checks import entity_count
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.unit_text import (
     UnitDefaultPolicy,
     UnitNotResolved,

@@ -25,6 +25,7 @@ from dfo_apis.search.models.terms.grammar import (
     BindingSet,
     BindingValue,
 )
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.model_reads.extract import (
     Extraction,
     ExtractionResult,
@@ -32,7 +33,6 @@ from dfo_apis.search.reading.model_reads.extract import (
 from dfo_apis.search.reading.model_reads.extracted import (
     ExtractedEntity,
 )
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
 from dfo_apis.search.render.parts.no_data import no_data_phrase
 from dfo_apis.search.retrieval.clients.graph_client import LiveGraphClient
 from dfo_apis.search.retrieval.materialise.dispatch import materialise

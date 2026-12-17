@@ -237,7 +237,7 @@ class TestResolveEndpoint:
     def test_503_on_llm_infra_error(self, failing):
         # An LLM that raises LLMInfraError at extract, or at the exclusion read while
         # extraction succeeds, routes to 503
-        from dfo_apis.search.reading.model_reads.exclusion_read import ExclusionRead
+        from dfo_apis.search.reading.matches.exclusion_admission import ExclusionRead
         from dfo_apis.search.runtime.errors import LLMInfraError
 
         class _ErrorLLM:

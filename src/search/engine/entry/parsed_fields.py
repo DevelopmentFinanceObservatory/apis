@@ -29,7 +29,7 @@ from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.models.terms.grammar import GraphRef
 from dfo_apis.search.reading.matches.qualifier_lookup import normalize
 from dfo_apis.search.reading.matches.qualifier_match import CodedQualifier, is_coded_only_phrase
-from dfo_apis.search.reading.model_reads.quantity_read import QuantityOutput
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.role_text import breakdown_axis, party_nouns_axis
 from dfo_apis.search.reading.words.time_bind import parse_time_text

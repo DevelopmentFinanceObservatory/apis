@@ -19,15 +19,11 @@ from dfo_apis.search.binding.bind import (
 from dfo_apis.search.binding.binders.gemini.decision import DecisionAnswers, decide, decision_body
 from dfo_apis.search.binding.binders.jev.request import move_questions
 from dfo_apis.search.binding.stated_words_read import STATED_WORDS_SYSTEM_PROMPT, StatedWordsOutput
-from dfo_apis.search.reading.model_reads.exclusion_read import (
-    EXCLUSION_READ_SYSTEM_PROMPT,
-    ExclusionRead,
-)
+from dfo_apis.search.reading.matches.exclusion_admission import ExclusionRead
+from dfo_apis.search.reading.matches.quantity import QuantityOutput
+from dfo_apis.search.reading.model_reads.exclusion_read import EXCLUSION_READ_SYSTEM_PROMPT
 from dfo_apis.search.reading.model_reads.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
-from dfo_apis.search.reading.model_reads.quantity_read import (
-    _QUANTITY_SYSTEM_PROMPT,
-    QuantityOutput,
-)
+from dfo_apis.search.reading.model_reads.quantity_read import _QUANTITY_SYSTEM_PROMPT
 from dfo_apis.search.runtime.clients.jev_client import JevQuestion
 from dfo_apis.search.runtime.clients.llm import LLM, SecondSamples, schema_digest
 from dfo_apis.search.runtime.config import SearchSettings

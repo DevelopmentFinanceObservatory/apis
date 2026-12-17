@@ -22,11 +22,13 @@ from pydantic import BaseModel, create_model
 
 import dfo_apis.search.reading.model_reads.extract as extract_module
 import dfo_apis.search.runtime.clients.llm as llm_module
-from dfo_apis.search.reading.model_reads.exclusion_read import (
-    EXCLUSION_READ_VERSION,
+from dfo_apis.search.reading.matches.exclusion_admission import (
     ExcludedItem,
     Exclusion,
     ExclusionRead,
+)
+from dfo_apis.search.reading.model_reads.exclusion_read import (
+    EXCLUSION_READ_VERSION,
     read_exclusions,
     stored_exclusion_read,
 )

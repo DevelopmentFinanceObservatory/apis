@@ -34,20 +34,14 @@ from dfo_apis.search.reading.model_reads.extracted import (
     KINDS_THAT_YIELD_TO_A_MEASURE,
     MAX_OPERATIONS,
     PREPOSITIONS,
-    WORD_RE,
     ExtractedEntity,
     ExtractedOperation,
     ExtractionKind,
-    casefolded_words,
     cue_grounded_in_form,
     cue_runs,
-    date_target_year,
-    dated_forecast_years,
-    dedupe_stripped,
     extract_version,
     ground_roles,
     grounding_form,
-    is_forecast_target,
     logger,
     names_a_role_axis,
     non_function_words,
@@ -55,18 +49,28 @@ from dfo_apis.search.reading.model_reads.extracted import (
     peeled_variable,
     positions_inside,
     query_span_for,
-    span_occurrences,
     stored_name_from,
-    target_years,
     variable_preceding,
     variables_clamped_to_cap,
     variables_under_cap,
     wire_operation,
     words_an_operation_accounts_for,
 )
+from dfo_apis.search.reading.words.dates import (
+    date_target_year,
+    dated_forecast_years,
+    is_forecast_target,
+    target_years,
+)
 from dfo_apis.search.reading.words.extracted_date import ExtractedDate
 from dfo_apis.search.reading.words.function_words import (
     FUNCTION_WORDS,
+)
+from dfo_apis.search.reading.words.normalise import (
+    WORD_RE,
+    casefolded_words,
+    dedupe_stripped,
+    span_occurrences,
 )
 from dfo_apis.search.reading.words.time_bind import parse_time_text
 from dfo_apis.search.runtime.clients.llm import (
