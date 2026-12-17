@@ -325,7 +325,11 @@ def _fail() -> None:
     raise OSError("the pinned bucket did not answer")
 
 
-def test_a_keep_whose_copy_fails_leaves_its_hold_for_recover(store, working, copies):
+@pytest.mark.parametrize("row", ["unexpired", "expired-before-recover", "unbuilt-marked"])
+def test_a_keep_whose_copy_fails_leaves_its_hold_for_recover(store, working, copies, row):
+    """`recover` finishes the keep, also when the row's `expires_at` passed after the keep
+    placed its `hold`, and also on an expired row no release built that carries a mark, as a
+    v1 pin's version stored over a kept, expired row is: every pending keep is `recover`'s."""
     _publish(store, working)
 
     with pytest.raises(keeping.KeepUnfinished):
@@ -333,6 +337,20 @@ def test_a_keep_whose_copy_fails_leaves_its_hold_for_recover(store, working, cop
     version, holds = _read(store)
     assert version.kept_at is None
     assert len(holds) == 1
+    if row != "unexpired":
+        with store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.v2_version SET expires_at = now() - interval '1 minute' "
+                "WHERE id = %s",
+                (_VERSION,),
+            )
+    if row == "unbuilt-marked":
+        with store.transaction() as tx:
+            tx.execute(
+                "UPDATE datasets.v2_version SET release = NULL, delete_marked_at = now() "
+                "WHERE id = %s",
+                (_VERSION,),
+            )
 
     recovered = keeping.recover_keeps(store, copies, older_than=timedelta(0))
 

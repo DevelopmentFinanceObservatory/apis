@@ -22,8 +22,9 @@ columns and coverage from (`TableScan.record`), so a bundle reads no graph and n
 and its bytes are a function of the version's row and its recorded files.
 
 A version `admin migrate-pins` keeps from a frame v1 pinned has the Parquet and the CSV,
-written by the same writers from the pinned rows under `{cv}/kept/` (`kept_prefix`,
-`encode_version_files`) in the pinned bucket. It reads no graph and no code index, so its CSV's
+written by the same writers from the pinned rows under `{cv}/kept/{sha}/`, named by each
+file's content hash (`kept_prefix`, `encode_version_files`), staged in the working bucket and
+copied to the pinned bucket. It reads no graph and no code index, so its CSV's
 enrichment columns are empty, and it has no codebook, so it has no bundle until a build
 completes its row.
 """
@@ -237,7 +238,9 @@ def attempt_names(*, version_id: str, job_id: str, attempt: int) -> tuple[str, .
 
 
 def kept_prefix(version_id: str) -> str:
-    """The object-name prefix of the files `admin migrate-pins` writes for a version."""
+    """The object-name prefix of the files `admin migrate-pins` writes for a version; each file
+    sits under a directory of its content hash below it
+    (`pin_migration.recorded_kept_files`)."""
     return f"{version_id}/{KEPT_DIRECTORY}/"
 
 

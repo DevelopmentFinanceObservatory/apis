@@ -79,6 +79,7 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.heads.head_freshness import StoredHeadVersion
 from dfo_apis.datasets.serving.heads.heads import JudgedHead
 from dfo_apis.datasets.serving.operations.submit import OperationSubmitted
+from dfo_apis.datasets.serving.operations.task_create_pool import InlineTaskCreates
 from dfo_apis.datasets.serving.reads import frame_rendering as current
 from dfo_apis.datasets.versions.storage.version_lister import (
     LiveVersionLister,
@@ -1330,7 +1331,8 @@ def test_a_root_read_with_a_groupby_is_the_summed_version_its_mint_names(groupby
 def test_verify_renders_a_root_whose_rendering_is_not_stored_in_memory_and_stores_nothing() -> None:
     """A root's groupby file is not stored, as after its 30 days in the working tier, while its
     version's stored frame is held. A verification renders the file in memory and computes the
-    frame a run then stores, writing no row and no object."""
+    frame a run then stores, writing no row and no object. Task creates run inline, so the
+    read the mint's listing records lands before the count the verification is held to."""
     store = FakeVersionRecordDatasetStore()
     artifact_store = _RenderableArtifactStore(inventory=LiveArtifactInventory(store=store))
     client = _client(
@@ -1345,6 +1347,7 @@ def test_verify_renders_a_root_whose_rendering_is_not_stored_in_memory_and_store
         settings=settings_with(
             DatasetsBuildSettings.from_env(), update={"verify_principal": "probe-secret"}
         ),
+        task_creates=InlineTaskCreates(),
     )
     spec_id, sidecar = _spec_id_and_sidecar()
     raw = _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)["content_version"]
