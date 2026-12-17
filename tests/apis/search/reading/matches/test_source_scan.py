@@ -155,6 +155,8 @@ from tests.apis.search.test_dispositions import response_of as _disposition_answ
 from tests.apis.search.test_dispositions import shape as _disposition_shape
 from tests.apis.search.test_measure_query_collapse_pipeline import collapse_state as _election_state
 from tests.apis.search.test_raw_text_handle_close_order import params, stub_region
+from tests.apis.search.test_raw_text_parser_service import _ok as _parser_ok
+from tests.apis.search.test_raw_text_parser_service import _serve as _serve_parser
 from tests.apis.search.test_response_cache_flow import make_scope
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
@@ -6310,3 +6312,70 @@ def test_a_source_no_posted_mention_reads_is_unread(
         )
         == unread
     )
+
+
+# The parser posts the words that name where the numbers come from as the part's source.
+_CENSUS_PART = {
+    "variable_text": "Kenya census",
+    "entities": [{"text": "Kenya"}],
+    "sources": [{"text": "Kenya census"}],
+}
+
+
+@pytest.mark.parametrize(
+    ("query", "parts", "matched", "kind"),
+    [
+        (
+            "Kenya census",
+            [_CENSUS_PART],
+            False,
+            "catalogue",
+        ),
+        (
+            "Kenya census and adolescent birth rate data",
+            [
+                _CENSUS_PART,
+                {
+                    "variable_text": "adolescent birth rate",
+                    "entities": [{"text": "Kenya"}],
+                    "sources": [{"text": "adolescent birth rate"}],
+                },
+            ],
+            False,
+            "catalogue",
+        ),
+        # A leg that finds a measure answers it.
+        (
+            "Kenya census",
+            [_CENSUS_PART],
+            True,
+            "resolution",
+        ),
+    ],
+    ids=["one-part", "two-parts", "measure-found"],
+)
+def test_a_parser_reading_naming_sources_alone_answers_catalogue_after_recall(
+    catalogue: CatalogueSnapshot, monkeypatch, query, parts, matched, kind
+):
+    """A parser-read resolution whose text names sources alone and whose parts find no
+    measure answers catalogue once its recall ends, as the raw-text door answers its
+    extraction (`parsed._catalogue_answer_events`), scoped to the sources its parts name."""
+
+    recalled: list[str] = []
+
+    async def _recalled(variable, **kwargs):
+        recalled.append(variable)
+        return dataclasses.replace(stub_region(variable), no_measure_matched=not matched)
+
+    body = {"kind": "parsed", "raw_query": query, "user_message": query, "parts": parts}
+    _serve_parser(monkeypatch, _parser_ok(body))
+    llm = ExtractOnlyLLM(_disposition_extraction("resolution", entities=["Kenya"]))
+    with bound_catalogue(catalogue), patch("search.engine.fanout.resolve_variable", _recalled):
+        events = _disposition_events(query, llm, StubResolver(), graph=FakeGraph())
+
+    response = _disposition_answer(events)
+    assert response.kind == kind
+    assert recalled == [part["variable_text"] for part in parts]
+    if kind == "catalogue":
+        assert response.scope.sources
+        assert "parts" not in response.model_dump()

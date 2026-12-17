@@ -29,11 +29,15 @@ import logging
 from collections.abc import Mapping, Sequence
 
 from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart
+from dfo_apis.search.reading.matches.exclusion_admission import ExcludedItem, SourceRequest
+from dfo_apis.search.reading.matches.source_scan import SourcesAlone, sources_alone
 from dfo_apis.search.reading.matches.source_spans import unclaimed_stretches
 from dfo_apis.search.reading.words.function_words import FUNCTION_WORDS
 from dfo_apis.search.reading.words.role_text import breakdown_axis, party_noun_after
 from dfo_apis.search.render.parts.assumptions import NameCorrection
 from dfo_apis.search.runtime.budgets.deadline import await_bounded
+from dfo_apis.search.scope.sources import source_dictionary
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET
@@ -245,3 +249,39 @@ def _written(words: str, query: str) -> bool:
     """Whether `query` writes `words`, casefolded, as whole words."""
     folded = [token.text.casefold() for token in word_tokens(query)]
     return bool(_runs(folded, [token.text.casefold() for token in word_tokens(words)]))
+
+
+def parser_source_requests(parts: Sequence[ParsedPart]) -> list[SourceRequest]:
+    """A source request (`exclusion_admission.SourceRequest`) for each source a part posts
+    as included with its words, the words naming the source as the publisher of the
+    numbers: what the raw-text door's read gives the scan (`source_scan.find_source_hits`)."""
+    return [
+        SourceRequest(
+            phrase=mention.text,
+            items=[
+                ExcludedItem(span=mention.text, text=mention.text, kind="source", publisher=True)
+            ],
+        )
+        for part in parts
+        for mention in part.sources
+        if mention.polarity == "include" and mention.text is not None
+    ]
+
+
+def parsed_sources_alone(parts: Sequence[ParsedPart], *, query: str) -> SourcesAlone | None:
+    """The sources `query` names when it names them and nothing else, read against the parts
+    the parser read from it (`source_scan.sources_alone`), as the raw-text door reads them
+    against its extraction: the parts' posted sources are the read's requests
+    (`parser_source_requests`), and their entities, measures and qualifiers what else the
+    text may ask for. A part with a date or an operation asks for more. `None` for any other
+    text."""
+    return sources_alone(
+        query,
+        dictionary=source_dictionary(current_catalogue()),
+        entity_spans=[entity.text for part in parts for entity in part.entities or ()],
+        index=get_index(),
+        measures=[part.variable_text for part in parts],
+        requests=parser_source_requests(parts),
+        dropped_qualifiers=[phrase for part in parts for phrase in qualifier_phrases(part)],
+        dated_or_operated=any(part.dates or part.time_text or part.operations for part in parts),
+    )

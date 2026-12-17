@@ -216,6 +216,7 @@ from search.engine.region.place_options import PlaceOptionsPool, replayed_place_
 from search.engine.region.result import (
     RegionResult,
     any_degraded,
+    read_as_catalogue,
     with_departure_facts,
     with_entity_words,
 )
@@ -2040,14 +2041,7 @@ def _answers_as_catalogue(prep: _ExtractionPrep, regions: Sequence[RegionResult]
     a reading the words name keeps its candidates."""
     if prep.sources_alone is None or len(regions) != len(prep.unique):
         return False
-    return all(
-        (
-            (region.status == "no_data" and region.no_measure_matched)
-            or region.elected_measure_unnamed
-        )
-        and not region.degraded
-        for region in regions
-    )
+    return read_as_catalogue(regions)
 
 
 def _as_catalogue(extraction: Extraction) -> Extraction:

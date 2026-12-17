@@ -69,12 +69,17 @@ from dfo_apis.search.retrieval.clients.sdmx import EngineSdmxClient
 from dfo_apis.search.retrieval.graph_reads.interpret import PinnedResolved
 from dfo_apis.search.retrieval.plans.read_plan import current_year
 from dfo_apis.search.retrieval.units.departures import warning_key
-from dfo_apis.search.runtime.budgets.deadline import await_bounded, gather_cancelling_siblings
-from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM
+from dfo_apis.search.runtime.budgets.deadline import (
+    await_bounded,
+    cancel_trailing_tasks,
+    gather_cancelling_siblings,
+)
+from dfo_apis.search.runtime.clients.llm_clients import SupportsLLM, sum_usage
 from dfo_apis.search.runtime.config import settings
-from dfo_apis.search.runtime.degraded_reads import note_lost_read
+from dfo_apis.search.runtime.degraded_reads import note_lost_read, note_words_read
 from dfo_apis.search.runtime.errors import EngineInputError
 from dfo_apis.search.scope.sources import (
+    SourceCollection,
     SourceReference,
     SourceRefusal,
     SourceScope,
@@ -123,7 +128,11 @@ from search.engine.entry.parsed_fields import (
     with_posted_quantities,
     without_excluded,
 )
-from search.engine.entry.parser_parts import parser_name_corrections, read_parser_parts
+from search.engine.entry.parser_parts import (
+    parsed_sources_alone,
+    parser_name_corrections,
+    read_parser_parts,
+)
 from search.engine.envelope import _terminal_events, make_diagnostics, make_query_echo, now_ms
 from search.engine.events import (
     DoneEvent,
@@ -132,6 +141,7 @@ from search.engine.events import (
     InterpretationEvent,
     LateDepartures,
     ResponseEvent,
+    StepEvent,
 )
 from search.engine.fanout import (
     _FanOutResult,
@@ -147,6 +157,7 @@ from search.engine.region.refs import confirm_dcids_present
 from search.engine.region.result import (
     RegionResult,
     any_degraded,
+    read_as_catalogue,
     with_departure_facts,
     with_entity_words,
 )
@@ -1142,6 +1153,8 @@ async def _answer(
         parser_query=parser_query,
     )
     pins, interpretation = confirmed.pins, confirmed.interpretation
+    alone = parsed_sources_alone(parts, query=parser_query) if parser_query is not None else None
+    table_words = alone.table_words if alone is not None else None
     confirmed.timing.update(_parser_timing(params))
     binder = with_posted_quantities(
         params.binder,
@@ -1218,11 +1231,33 @@ async def _answer(
                 per_variable_open_axes=interpretation.open_axes,
                 per_variable_separate=interpretation.separate,
                 per_variable_scope_intakes=scope_intakes,
+                per_variable_table_words=table_words,
                 coverage=params.coverage,
             )
         ) as events:
             async for ev in events:
                 yield ev
+        if alone is not None and len(out.regions) == 1 and read_as_catalogue(out.regions):
+            if scope is not None:
+                scope.note_health(timed_out=out.timed_out, degraded_leg=any_degraded(out.regions))
+            async with aclosing(
+                _catalogue_answer_events(
+                    inp,
+                    parts,
+                    interpretation,
+                    out,
+                    query=parser_query or "",
+                    resolver=resolver,
+                    start_ms=start_ms,
+                    params=params,
+                    scope=scope,
+                )
+            ) as events:
+                async for ev in events:
+                    yield ev
+            return
+        for ev in out.withheld:
+            yield ev
         region = interpretation.interpreted(out.regions[0], 0, max_candidates=params.max_candidates)
         if name_corrections:
             region = dataclasses.replace(region, name_corrections=name_corrections)
@@ -1336,11 +1371,34 @@ async def _answer(
             per_variable_open_axes=interpretation.open_axes,
             per_variable_separate=interpretation.separate,
             per_variable_scope_intakes=scope_intakes,
+            per_variable_table_words=table_words,
             coverage=params.coverage,
         )
     ) as events:
         async for ev in events:
             yield ev
+
+    if alone is not None and len(out.regions) == len(parts) and read_as_catalogue(out.regions):
+        if scope is not None:
+            scope.note_health(timed_out=out.timed_out, degraded_leg=any_degraded(out.regions))
+        async with aclosing(
+            _catalogue_answer_events(
+                inp,
+                parts,
+                interpretation,
+                out,
+                query=parser_query or "",
+                resolver=resolver,
+                start_ms=start_ms,
+                params=params,
+                scope=scope,
+            )
+        ) as events:
+            async for ev in events:
+                yield ev
+        return
+    for ev in out.withheld:
+        yield ev
 
     regions = [
         dataclasses.replace(
@@ -1381,6 +1439,81 @@ async def _answer(
     return
 
 
+def _scope_references(
+    scopes: Sequence[SourceScope | SourceRefusal | None],
+) -> tuple[SourceReference, ...]:
+    """The references the parts' included mentions resolved to (`compile_part_sources`), a
+    collection's members each, in posted order without repeats."""
+    named: dict[str, SourceReference] = {}
+    for scope in scopes:
+        if not isinstance(scope, SourceScope):
+            continue
+        for mention, reference in zip(scope.mentions, scope.references, strict=True):
+            if mention.polarity != "include" or reference is None:
+                continue
+            members = reference.members if isinstance(reference, SourceCollection) else (reference,)
+            for member in members:
+                named.setdefault(member.ref, member)
+    return tuple(named.values())
+
+
+async def _catalogue_answer_events(
+    inp: ParsedInput,
+    parts: Sequence[ParsedPart],
+    interpretation: PartsInterpretation,
+    out: _FanOutResult,
+    *,
+    query: str,
+    resolver: EntityResolver,
+    start_ms: int,
+    params: EntryParams,
+    scope: CacheScope | None,
+) -> AsyncGenerator[Event]:
+    """The catalogue answer of a parser-read resolution whose text names sources alone
+    and whose every part reads as a catalogue question (`region.result.read_as_catalogue`),
+    once its recall in `out` ends, as the raw-text door gives it
+    (`raw_text._catalogue_answer_events`): the sources its parts' mentions resolved to
+    (`compile_part_sources`), the place its entities confirm, its legs' usage and health.
+
+    Buffered `step` events go out ahead of the answer, in order; the other buffered events
+    describe measures absent from the answer and are dropped (`_FanOutResult.withheld`). The
+    answer reads the query beyond the parts, which it notes as read
+    (`degraded_reads.note_words_read`)."""
+    await cancel_trailing_tasks(out.regions)
+    for ev in out.withheld:
+        if isinstance(ev, StepEvent):
+            yield ev
+    note_words_read(query)
+    usage = None
+    for region in out.regions:
+        usage = sum_usage(usage, region.llm_usage)
+    references = _scope_references(interpretation.source_scopes)
+    logger.info(
+        "parsed: parser reading names sources only; answering catalogue (parts=%d, sources=%s)",
+        len(parts),
+        ",".join(r.ref for r in references),
+    )
+    entities = [entity for part in parts for entity in part.entities or ()]
+    catalogue = inp.model_copy(
+        update={"target_kind": "catalogue", "parts": [], "entities": entities or None}
+    )
+    async with aclosing(
+        _disposition_events(
+            catalogue,
+            resolver=resolver,
+            start_ms=start_ms,
+            params=params,
+            scope=scope,
+            sources=references,
+            llm_usage=usage,
+            timed_out=out.timed_out,
+            degraded=any_degraded(out.regions),
+        )
+    ) as events:
+        async for ev in events:
+            yield ev
+
+
 async def _confirmed_country(
     texts: Sequence[str], *, resolver: EntityResolver, deadline: float
 ) -> GraphRef | None:
@@ -1408,9 +1541,17 @@ async def _disposition_events(
     start_ms: int,
     params: EntryParams,
     scope: CacheScope | None,
+    sources: Sequence[SourceReference] | None = None,
+    llm_usage: dict | None = None,
+    timed_out: bool = False,
+    degraded: bool = False,
 ) -> AsyncGenerator[Event]:
     """Answer a catalogue, out-of-scope or requires-analysis request as the raw-text door
     answers one after extraction, with no recall or bind.
+
+    A catalogue answer a parser-read resolution falls back to after its recall
+    (`_catalogue_answer_events`) passes the `sources` its parts named, which replace the
+    scan, the usage of its legs (`llm_usage`) and their health (`timed_out`, `degraded`).
 
     `scope.sources` are the sources `raw_query` names, scanned against a catalogue's
     topics (its parts' variable texts) as the raw-text door scans a question against its
@@ -1423,9 +1564,8 @@ async def _disposition_events(
     places = list(dict.fromkeys(e.text for e in posted if not e.excluded))
     measures = [part.variable_text for part in inp.parts]
     timing: dict[str, int] = _parser_timing(params)
-    named: tuple[SourceReference, ...] = ()
-    timed_out, degraded = False, False
-    if inp.raw_query:
+    named: tuple[SourceReference, ...] = tuple(sources or ())
+    if sources is None and inp.raw_query:
         scan_t0 = now_ms()
         try:
             dictionary = source_dictionary(current_catalogue())
@@ -1461,7 +1601,11 @@ async def _disposition_events(
 
     echo = _echo(inp, params=params)
     diag = make_diagnostics(
-        build_commit(), list(params.parser_warnings), timing, now_ms() - start_ms
+        build_commit(),
+        list(params.parser_warnings),
+        timing,
+        now_ms() - start_ms,
+        llm_usage=llm_usage,
     )
     answer_scope = Scope(
         place=place,

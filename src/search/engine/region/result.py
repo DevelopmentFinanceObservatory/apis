@@ -702,6 +702,22 @@ def any_degraded(regions: Iterable[RegionResult]) -> bool:
     return any(region.degraded for region in regions)
 
 
+def read_as_catalogue(regions: Iterable[RegionResult]) -> bool:
+    """Whether every one of `regions`, the parts of a request whose text names sources
+    alone, reads as a catalogue question: it refused `no_data` finding no measure in its
+    words (`RegionResult.no_measure_matched`) or rests only on measures the request's words
+    for its tables do not name (`RegionResult.elected_measure_unnamed`), on a leg that read
+    all it meant to (`RegionResult.degraded` unset)."""
+    return all(
+        (
+            (region.status == "no_data" and region.no_measure_matched)
+            or region.elected_measure_unnamed
+        )
+        and not region.degraded
+        for region in regions
+    )
+
+
 def source_refusal_result(
     variable_text: str, refusal: SourceRefusal, *, timing_by_step: Mapping[str, int]
 ) -> RegionResult:
