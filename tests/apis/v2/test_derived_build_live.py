@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from datetime import timedelta
 
 import pytest
+from dfo_spec_kit.identity import mint_spec_id
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.doors.worker import v2_jobs
@@ -20,8 +21,11 @@ from dfo_apis.datasets.serving.builds.staleness import ServingRelease
 from dfo_apis.datasets.serving.builds.version_id import derived_version_id
 from dfo_apis.datasets.serving.operations.dispatch import dispatch_job_if_due
 from dfo_apis.datasets.serving.operations.jobs import JOB_MAX_ATTEMPTS
+from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.specs.runtime import enabled_rules
+from dfo_apis.stores.specs.v2 import canonicalize
 from dfo_apis.v2 import builds
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
@@ -317,18 +321,67 @@ def _with_years(rig, years: tuple[int, ...]) -> None:
     rig.client = TestClient(app, follow_redirects=False)
 
 
+def _restore_rank(rig, value: str | dict[str, str]) -> str:
+    canonical = canonicalize(
+        {"identity_version": 2, "inputs": {"aid": value}, "steps": [_rank("aid")]},
+        rules=enabled_rules(),
+    )
+    body = {"id": mint_spec_id(canonical), "definition": json.loads(canonical)}
+    response = rig.client.post("/v2/datasets", json=body)
+    assert response.status_code == 201, response.text
+    assert response.json()["id"] == body["id"]
+    assert response.json()["definition"] == body["definition"]
+    return response.json()["id"]
+
+
+def _old_pair(rig, base: str, first: str) -> tuple[str, str]:
+    old, cv = "spec_" + "f" * 32, "cv_" + "e" * 32
+    with rig.store.transaction() as tx:
+        assert v2_versions.insert_id_mapping(
+            tx, v2_versions.IdMapping(old_id=old, new_id=base, kind="spec_v1", support="single")
+        )
+        assert pinned_map.insert_pinned_mapping(
+            tx, pinned_map.PinnedMapping(old, cv, base, first, "single")
+        )
+    return old, cv
+
+
+def test_a_restored_derive_builds_a_mapped_input_without_an_old_registry_row(rig):
+    base = _base(rig)
+    old = "spec_" + "a" * 32
+    with rig.store.transaction() as tx:
+        assert v2_versions.insert_id_mapping(
+            tx, v2_versions.IdMapping(old_id=old, new_id=base, kind="spec_v1", support="single")
+        )
+    following = _restore_rank(rig, old)
+
+    built = _build(rig, following)
+
+    assert built.status_code == 201, built.text
+    assert built.json()["inputs"] == {"aid": _latest(rig, base)}
+    assert _stale(rig, following) is False
+    assert _build(rig, following).status_code == 200
+    assert _sql("SELECT count(*) FROM datasets.operation WHERE dataset = %s", old) == [(0,)]
+
+
+@pytest.mark.parametrize("restored", [False, True], ids=["native", "mapped"])
 @pytest.mark.parametrize("levels", [1, 2], ids=["derived", "derived-of-derived"])
 def test_an_input_refreshed_under_a_new_release_stales_its_follower_and_not_a_fixed_derive(
-    rig, monkeypatch: pytest.MonkeyPatch, levels
+    rig, monkeypatch: pytest.MonkeyPatch, levels, restored
 ):
     _known_by_release(monkeypatch)
     base = _base(rig)
     assert _build(rig, base).status_code == 201
     first = _latest(rig, base)
-    following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
-    fixed = _derived(
-        rig, {"inputs": {"aid": {"dataset": base, "version": first}}, "steps": [_rank("aid")]}
-    )
+    if restored:
+        old, cv = _old_pair(rig, base, first)
+        following = _restore_rank(rig, old)
+        fixed = _restore_rank(rig, {"dataset": old, "version": cv})
+    else:
+        following = _derived(rig, {"inputs": {"aid": base}, "steps": [_rank("aid")]})
+        fixed = _derived(
+            rig, {"inputs": {"aid": {"dataset": base, "version": first}}, "steps": [_rank("aid")]}
+        )
     for _ in range(levels - 1):
         following = _derived(rig, {"inputs": {"inner": following}, "steps": [_rank("inner")]})
         fixed = _derived(rig, {"inputs": {"inner": fixed}, "steps": [_rank("inner")]})
@@ -401,7 +454,7 @@ def test_a_stored_derive_reads_each_dataset_once_whatever_its_aliases(
     rig, monkeypatch: pytest.MonkeyPatch
 ):
     """Depth three, each level naming the one below under one input name or under eight: a
-    stored-version read and route 6 run the same statements for both."""
+    build estimate, stored-version read and route 6 run the same statements for both."""
     # Eight aliases count the base's rows and requests 512 times.
     for limit in ("ANONYMOUS_ROWS", "ANONYMOUS_REQUESTS", "CEILING_ROWS", "CEILING_REQUESTS"):
         monkeypatch.setattr(v2_jobs, limit, 10**9)
@@ -418,13 +471,17 @@ def test_a_stored_derive_reads_each_dataset_once_whatever_its_aliases(
         assert built.status_code in (200, 201), built.text
     ran = _statements(monkeypatch)
     counts = {}
+    costs = {}
     for dataset_id in (single, eight):
         ran.clear()
+        costs[dataset_id] = tree_estimate(dataset_id, deps=rig.deps, store=rig.store).estimate
         assert _build(rig, dataset_id).status_code == 200
         assert _stale(rig, dataset_id) is False
         counts[dataset_id] = len(ran)
 
     assert counts[eight] == counts[single]
+    assert costs[eight].rows == 512 * costs[single].rows
+    assert costs[eight].requests == 512 * costs[single].requests
 
 
 @pytest.mark.parametrize(
@@ -466,7 +523,6 @@ def test_a_derived_build_over_its_memory_price_is_refused_before_it_reads_an_inp
 
 def test_an_input_recording_no_row_count_is_priced_by_its_parquet_footer(rig):
     from dfo_apis.datasets.analysis.builds.build import version_rows
-    from dfo_apis.stores.database import v2_versions
 
     base = _base(rig)
     assert _build(rig, base).status_code == 201
@@ -1057,11 +1113,16 @@ def test_a_derived_job_woken_by_a_failed_input_fails_with_its_problem_and_builds
     assert _sql("SELECT count(*) FROM datasets.operation WHERE dataset = %s", base) == [(1,)]
 
 
-def test_a_withdrawn_fixed_input_answers_its_410(rig):
+@pytest.mark.parametrize("restored", [False, True], ids=["native", "mapped"])
+def test_a_withdrawn_fixed_input_answers_its_410(rig, restored):
     base = _base(rig)
     assert _build(rig, base).status_code == 201
     first = _latest(rig, base)
-    fixed = _fixed_derive(rig, (base, first))
+    if restored:
+        old, cv = _old_pair(rig, base, first)
+        fixed = _restore_rank(rig, {"dataset": old, "version": cv})
+    else:
+        fixed = _fixed_derive(rig, (base, first))
     _take_down(rig, first)
 
     built = _build(rig, fixed)

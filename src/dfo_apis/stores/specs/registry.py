@@ -43,6 +43,7 @@ from dfo_apis.stores.specs.errors import (
     SpecRegistryUnavailable,
 )
 from dfo_apis.stores.specs.identity import RecomputedIdentity, recompute_identity
+from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
@@ -320,7 +321,7 @@ def store_v2_definition(
     if recomputed.spec_id != dataset_id:
         raise SpecIdMismatch(supplied=dataset_id, computed=recomputed.spec_id)
     if isinstance(inputs := document.get("inputs"), dict):
-        _lock_inputs(tx, inputs)
+        _lock_inputs(tx, resolved_inputs(tx, inputs))
     registration = _register_in(tx, recomputed, schema_version=schema_version, trace_id=None)
     if registration.held_bytes != recomputed.identity_bytes:
         return V2Stored.COLLIDED

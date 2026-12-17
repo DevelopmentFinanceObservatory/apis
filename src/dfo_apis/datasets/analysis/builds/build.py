@@ -137,6 +137,7 @@ from dfo_apis.stores.database.v2_versions import (
     VersionSource,
 )
 from dfo_apis.stores.specs.derived import column_name
+from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_data_tools.indexes.binding.release import current_release
@@ -232,9 +233,8 @@ def input_lines(tx: Transaction, definition: Mapping[str, Any]) -> dict[str, Lin
             _, stored = read_stored_definitions(tx, [dataset_id])
             document = json.loads(stored[dataset_id].identity_bytes)
             if "steps" in document:
-                inner = {
-                    name: lines_of(_dataset_of(value)) for name, value in document["inputs"].items()
-                }
+                inputs = resolved_inputs(tx, document["inputs"])
+                inner = {name: lines_of(_dataset_of(value)) for name, value in inputs.items()}
                 cache[dataset_id] = line_rules.output_lines(document, inner)
             else:
                 cache[dataset_id] = line_rules.base_lines(

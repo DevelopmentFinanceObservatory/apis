@@ -158,6 +158,7 @@ from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database import v2_versions
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import FileFormat
+from dfo_apis.stores.specs.inputs import resolved_inputs
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
@@ -433,7 +434,7 @@ def _run_build(
     try:
         lost = _lost_files(services, recorded) if recorded is not None and repairable else None
         with progress.writing():
-            derived = derived_definition(deps.spec_reader.read_definition(job.dataset))
+            derived = _build_definition(job.dataset, deps=deps, store=services.store)
             if derived is not None:
                 outcome = _derived_outcome(
                     job,
@@ -896,6 +897,17 @@ def _input_build(
     raise InputBuilding(current.id)
 
 
+def _build_definition(
+    dataset_id: str, *, deps: DefinitionDeps, store: DatasetStore
+) -> dict[str, Any] | None:
+    """The derived definition with the same input targets for admission and execution."""
+    derived = derived_definition(deps.spec_reader.read_definition(dataset_id))
+    if derived is None:
+        return None
+    with store.transaction() as tx:
+        return {**derived, "inputs": resolved_inputs(tx, derived["inputs"])}
+
+
 def tree_estimate(
     dataset_id: str,
     *,
@@ -911,7 +923,7 @@ def tree_estimate(
     Raises:
         As `resolve_build_requests`.
     """
-    derived = derived_definition(deps.spec_reader.read_definition(dataset_id))
+    derived = _build_definition(dataset_id, deps=deps, store=store)
     if derived is None:
         stored, requests = resolve_build_requests(dataset_id=dataset_id, deps=deps)
         query = legacy_build_definition(stored)
@@ -934,9 +946,13 @@ def _inputs_estimate(
     rows = requests = 0
     uncounted = False
     fixed: list[tuple[str, str | None]] = []
+    # Aliases can resolve to the same dataset. Price its tree once and charge each use.
+    followed: dict[str, TreeEstimate] = {}
     for value in inputs.values():
         if isinstance(value, str):
-            inner = tree_estimate(value, deps=deps, store=store)
+            if value not in followed:
+                followed[value] = tree_estimate(value, deps=deps, store=store)
+            inner = followed[value]
             rows += inner.estimate.rows
             requests += inner.estimate.requests
             uncounted |= inner.uncounted
