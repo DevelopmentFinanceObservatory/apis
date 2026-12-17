@@ -381,7 +381,7 @@ class SourceMention(StrictModel):
         return self
 
 
-_PARSED_MAX_PART_DATES = 8
+PARSED_MAX_PART_DATES = 8
 _PARSED_MAX_PART_QUALIFIERS = 8
 _PARSED_MAX_PART_BREAKDOWNS = 8
 _PARSED_MAX_QUANTITY_BASE_CHARS = 120
@@ -673,7 +673,7 @@ class ParsedPart(StrictModel):
     dates: list[ParsedDate] | None = Field(
         default=None,
         min_length=1,
-        max_length=_PARSED_MAX_PART_DATES,
+        max_length=PARSED_MAX_PART_DATES,
         exclude_if=is_none,
         description=(
             "this part's times as a list, in place of time_text: points, ranges open at "

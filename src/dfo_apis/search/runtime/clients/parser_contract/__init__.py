@@ -20,7 +20,7 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from dfo_apis.search.models.doors.request import ParsedInput
+from dfo_apis.search.models.doors.request import PARSED_MAX_PART_DATES, ParsedInput
 
 SCHEMA_FILE = "schema.json"
 PROMPT_FILE = "prompt.md"
@@ -492,6 +492,36 @@ def door_date(date: TargetDate) -> dict[str, Any] | None:
             return {"kind": "range", **bounds} if bounds else None
 
 
+def door_dates(dates: list[TargetDate]) -> list[dict[str, Any]]:
+    """Return `dates` as a parsed-door part's `dates` (`door_date`), within the door's cap.
+
+    Past `PARSED_MAX_PART_DATES` entries, the points and ranges fold into one range from
+    their earliest start to their latest end, the window the door reads from them
+    (`dates.dates_to_request`), and a latest entry leaves, since the door reads latest only
+    when no date has a year. Recent spans stay. With no point or range, repeated entries
+    leave.
+    """
+    entries = [entry for entry in map(door_date, dates) if entry]
+    if len(entries) <= PARSED_MAX_PART_DATES:
+        return entries
+    bounded = [entry for entry in entries if entry["kind"] in ("point", "range")]
+    if not bounded:
+        return list({json.dumps(entry, sort_keys=True): entry for entry in entries}.values())
+    # A point posts its year as `start` alone, and it bounds the window at both ends.
+    starts = [entry["start"] for entry in bounded if "start" in entry]
+    ends = [
+        entry["start"] if entry["kind"] == "point" else entry["end"]
+        for entry in bounded
+        if entry["kind"] == "point" or "end" in entry
+    ]
+    folded: dict[str, Any] = {"kind": "range"}
+    if starts:
+        folded["start"] = min(starts)
+    if ends:
+        folded["end"] = max(ends)
+    return [folded, *(entry for entry in entries if entry["kind"] == "recent")]
+
+
 def _door_entity(entity: TargetEntity) -> dict[str, Any]:
     posted: dict[str, Any] = {"text": entity.text}
     if entity.role is not None:
@@ -542,7 +572,7 @@ def _door_part(
         posted["source_code"] = part.code
     if entities:
         posted["entities"] = [_door_entity(e) for e in entities]
-    if entries := [entry for entry in map(door_date, dates) if entry]:
+    if entries := door_dates(dates):
         posted["dates"] = entries
     if unit := door_unit(part.unit):
         posted["unit"] = unit

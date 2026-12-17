@@ -7,7 +7,8 @@ import json
 import pytest
 from pydantic import BaseModel
 
-from dfo_apis.search.models.doors.request import ParsedPart
+from dfo_apis.search.models.doors.request import PARSED_MAX_PART_DATES, ParsedDate, ParsedPart
+from dfo_apis.search.reading.words.dates import dates_to_request
 from dfo_apis.search.runtime.clients.parser_contract import (
     PROMPT,
     Target,
@@ -16,10 +17,12 @@ from dfo_apis.search.runtime.clients.parser_contract import (
     TargetPart,
     TargetQuantity,
     TargetUnit,
+    door_date,
     exported_schema,
     fallback_message,
     to_parsed,
 )
+from search.engine.entry.parsed_fields import extracted_dates
 
 AID = TargetPart(measure="aid")
 
@@ -201,3 +204,27 @@ def test_to_parsed_posts_breakdowns_and_catalogue_topics():
     assert topic.entities is not None
     assert [e.text for e in topic.entities] == ["Kenya"]
     assert to_parsed(Target(kind="catalogue"), query="q").parts == []
+
+
+@pytest.mark.parametrize(
+    "dates",
+    [
+        [TargetDate(kind="point", start=str(year)) for year in range(2010, 2021)],
+        [
+            TargetDate(kind="latest"),
+            TargetDate(kind="range", end="2005"),
+            *(TargetDate(kind="point", start=str(year)) for year in range(2010, 2018)),
+            TargetDate(kind="recent", years=3),
+        ],
+    ],
+    ids=["eleven-points", "points-ranges-latest-recent"],
+)
+def test_to_parsed_folds_dates_past_the_door_cap_into_the_window_they_read(dates):
+    """Past the door's cap the points and ranges post as the one range the door reads from
+    them, so the request is accepted and reads the same window."""
+    (posted,) = _parts(Target(kind="resolution", parts=[TargetPart(measure="aid", dates=dates)]))
+    assert posted.dates is not None and len(posted.dates) <= PARSED_MAX_PART_DATES
+    unfolded = [entry for entry in map(door_date, dates) if entry]
+    assert dates_to_request(extracted_dates(posted.dates, current_year=2026)) == dates_to_request(
+        extracted_dates([ParsedDate.model_validate(e) for e in unfolded], current_year=2026)
+    )
