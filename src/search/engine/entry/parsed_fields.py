@@ -42,11 +42,7 @@ from dfo_apis.search.reading.matches.qualifier_match import (
     is_coded_only_phrase,
     label_runs,
 )
-from dfo_apis.search.reading.matches.quantity import (
-    SHARE_FORMS,
-    QuantityOutput,
-    same_measure_words,
-)
+from dfo_apis.search.reading.matches.quantity import SHARE_FORMS, QuantityOutput
 from dfo_apis.search.reading.matches.source_scan import scan_sources
 from dfo_apis.search.reading.matches.stated_scope import negation_start
 from dfo_apis.search.reading.words.dates import (
@@ -149,11 +145,11 @@ def measure_text(variable_text: str, unit_words: Sequence[str]) -> str:
 
 def sibling_share_operations(parts: Sequence[ParsedPart]) -> list[tuple[Operation, ...]]:
     """For each of `parts`, the `share_of` its posted share or rate asks for when the base
-    names another part's measure (`quantity.same_measure_words`): "health aid" posted as a
-    share of "total aid" beside a part "total aid". Search computes no such share, so the
-    operation spans the part's variable (`quantity.share_spans_variable`): the part binds as
-    its plain amount, the posted form and base are set aside, and the answer says the share
-    was not computed (`operation_not_applied`). A share whose base names no other part, as
+    is another part's measure, casefolded: "health aid" posted as a share of "aid" beside a
+    part "aid" with the qualifier "total". Search computes no such share, so the operation
+    spans the part's variable (`quantity.share_spans_variable`): the part binds as its
+    plain amount, the posted form and base are set aside, and the answer says the share was
+    not computed (`operation_not_applied`). A share whose base names no other part, as
     "% of GNI", asks for none and reads the published share."""
     return [
         (Operation(verb="share_of", phrase=part.variable_text),)
@@ -167,7 +163,8 @@ def _shares_a_sibling(part: ParsedPart, others: Sequence[ParsedPart]) -> bool:
     quantity = part.quantity
     if quantity is None or quantity.base is None or quantity.form not in SHARE_FORMS:
         return False
-    return any(same_measure_words(quantity.base, other.variable_text) for other in others)
+    base = quantity.base.casefold()
+    return any(other.variable_text.casefold() == base for other in others)
 
 
 def forecast_reading(

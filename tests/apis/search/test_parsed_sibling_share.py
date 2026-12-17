@@ -27,19 +27,22 @@ pytestmark = pytest.mark.usefixtures(
 _KENYA = {"text": "Kenya", "role_text": "destination"}
 
 
-def _part(variable: str, quantity: dict | None = None) -> dict:
+def _part(variable: str, quantity: dict | None = None, *qualifiers: str) -> dict:
     part: dict = {"variable_text": variable, "entities": [_KENYA]}
     if quantity is not None:
         part["quantity"] = quantity
+    if qualifiers:
+        part["qualifiers"] = list(qualifiers)
     return part
 
 
 @pytest.mark.parametrize(
     ("query", "parts", "departed"),
     [
+        # The parser's shape: the base is the whole's measure, and "total" its qualifier.
         (
             "health aid to Kenya as a share of total aid to Kenya",
-            [_part("health aid", {"form": "share", "base": "total aid"}), _part("total aid")],
+            [_part("health aid", {"form": "share", "base": "aid"}), _part("aid", None, "total")],
             [True, False],
         ),
         (
@@ -47,10 +50,10 @@ def _part(variable: str, quantity: dict | None = None) -> dict:
             [_part("debt service", {"form": "rate", "base": "exports"}), _part("exports")],
             [True, False],
         ),
-        # The base names the sibling's measure only once casefolded.
+        # The base is the sibling's measure only once casefolded.
         (
-            "health aid to Kenya as a share of Total Aid to Kenya",
-            [_part("health aid", {"form": "share", "base": "Total Aid"}), _part("total aid")],
+            "health aid to Kenya as a share of total Aid to Kenya",
+            [_part("health aid", {"form": "share", "base": "Aid"}), _part("aid", None, "total")],
             [True, False],
         ),
         # A published ratio names no sibling, so it reads the published ratio as before.
