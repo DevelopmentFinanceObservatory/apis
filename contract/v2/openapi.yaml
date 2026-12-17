@@ -1169,7 +1169,8 @@ paths:
         - { class: no-store, when: owner=me }
         - { class: short, when: listed=true }
       x-caller: owner for owner=me, any for listed=true
-      x-param-rule: owner and listed together answer 400 request_invalid.
+      x-metered: read-heavy
+      x-param-rule: Exactly one of owner=me or listed=true is required.
       x-reads-headers: [Authorization, X-API-Key, If-None-Match]
       security:
         - {}
@@ -1185,7 +1186,7 @@ paths:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, internal_error, service_unavailable]
+      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, internal_error, service_unavailable]
       responses:
         "200":
           description: A page of components.
@@ -1201,6 +1202,7 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -1215,6 +1217,7 @@ paths:
         - { class: stored, when: published and revision= given }
         - { class: short, when: published and no revision= }
       x-caller: any with the id; owner when unpublished, and 404 not_found to anyone else
+      x-metered: read-heavy
       x-edge: A request to /v2/components* with Authorization bypasses the edge cache. Unpublishing purges the component by Cache-Tag. expand=items draws only items an anonymous caller could read, and any other item stays an id.
       x-reads-headers: [Authorization, X-API-Key, If-None-Match]
       security:
@@ -1235,7 +1238,7 @@ paths:
           description: json by default. png is the image of a published component. csv is payload.rows as CSV for every kind that shows rows, rendered on request from at most the rows I-66 allows, under the cache class of the component read.
           schema: { type: string, enum: [json, png, csv] }
         - $ref: "#/components/parameters/IfNoneMatch"
-      x-problem-codes: [request_invalid, invalid_api_key, not_found, component_withdrawn, version_withdrawn, internal_error, service_unavailable, version_expired]
+      x-problem-codes: [request_invalid, unauthenticated, invalid_api_key, rate_limited, allowance_exhausted, not_found, component_withdrawn, version_withdrawn, version_replaced, binding_invalid, select_limit_exceeded, capacity_exhausted, internal_error, service_unavailable, version_expired]
       responses:
         "200":
           description: The component, with format=png its image, with format=csv its shown rows. An older revision has its editing state and no payload. A component read always has its ETag, an owner's read of an unpublished one included.
@@ -1261,6 +1264,8 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
     patch:
