@@ -314,7 +314,9 @@ class RequestSpend:
     async def count_to(self, parts: int, *, deadline: float | None = None) -> None:
         """Count parts until `parts` are counted, before the answer delivers them. A count the
         store cannot write, or that `deadline`, a `time.monotonic` instant, cuts, is skipped
-        (`SpendLedger.count_parts`), and the next `count_to` counts its parts again.
+        (`SpendLedger.count_parts`), and the next `count_to` counts its parts again. The count
+        runs in a worker thread that a cancellation does not stop; a cancelled `count_to`
+        records the day of a count that thread writes, so `settle_parts` can take it back.
 
         Raises:
             CountExhausted: the count would pass the tier's daily limit.
@@ -323,11 +325,26 @@ class RequestSpend:
         if missing <= 0:
             return
         self.pending_parts = max(0, self.pending_parts - missing)
-        day = await asyncio.to_thread(
-            self._ledger.count_parts, self.caller, missing, deadline=deadline
+        counting = asyncio.ensure_future(
+            asyncio.to_thread(self._ledger.count_parts, self.caller, missing, deadline=deadline)
         )
+        try:
+            day = await asyncio.shield(counting)
+        except asyncio.CancelledError:
+            await _finish(self._record_count(counting, missing))
+            raise
         if day is not None:
             self._counted[day] += missing
+
+    async def _record_count(self, counting: asyncio.Future[date | None], parts: int) -> None:
+        """Record the day of the count `counting` writes, for a `count_to` cancelled while it
+        was written. A refused or skipped count records nothing."""
+        try:
+            day = await counting
+        except Exception:
+            return
+        if day is not None:
+            self._counted[day] += parts
 
     async def settle_parts(self, delivered: int) -> None:
         """Settle the parts counted to the `delivered` parts, taking back every part counted
