@@ -469,7 +469,7 @@ def _live_holds(world: World) -> list[tuple[str, str, str]]:
     return [(r["holder_kind"], r["holder_id"], r["version_id"]) for r in rows]
 
 
-def test_f5_backfill_then_switch_then_share_delete_then_both_expiry_passes_ends_every_hold(
+def test_a_backfilled_slot_ends_every_hold_after_a_switch_a_share_delete_and_both_expiry_passes(
     world: World,
 ):
     """A slot switched from its card's frame to A cites A under its holder, which already
