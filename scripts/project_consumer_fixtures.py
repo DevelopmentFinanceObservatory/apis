@@ -82,7 +82,7 @@ Output manifest
       "consumer": "<name>",
       "release": "...", "as_of": "...", "catalogue_build": "<build id>",
       "contract_sha256": "<sha256 of the packaged contract>",
-      "apis_commit": "<40 hex>[-dirty]",  the apis commit generated from; absent for a consumer
+      "apis_commit": "<40 hex>",  the apis commit generated from; absent for a consumer
                                     whose repo is apis, whose copies live in the commit itself
       "outputs": {"<file name>": "<sha256 of the file's bytes>", ...},  every file written
                                     beside the manifest, the manifest excluded
@@ -1443,9 +1443,9 @@ def _pairs(values: Sequence[str] | None, flag: str) -> dict[str, str]:
     return out
 
 
-def apis_commit(*, allow_dirty: bool) -> str:
-    """The commit `REPO_ROOT` is at, with `-dirty` appended when `allow_dirty` and the tree has
-    changes.
+def apis_commit(*, allow_dirty: bool, echo: Callable[[str], None]) -> str:
+    """The commit `REPO_ROOT` is at; `allow_dirty` lets a tree with changes through, with a
+    warning, since the fixtures then differ from the commit.
 
     Raises:
         SystemExit: the tree is dirty and `allow_dirty` is false.
@@ -1461,7 +1461,8 @@ def apis_commit(*, allow_dirty: bool) -> str:
         return commit
     if not allow_dirty:
         raise SystemExit("the apis tree has uncommitted changes; commit them or pass --allow-dirty")
-    return f"{commit}-dirty"
+    echo(f"warning: the apis tree has uncommitted changes; fixtures are not exactly {commit}")
+    return commit
 
 
 def summary(name: str, manifest_bytes: bytes) -> str:
@@ -1495,7 +1496,7 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
     parser.add_argument(
         "--allow-dirty",
         action="store_true",
-        help="generate from an uncommitted apis tree, recording `<commit>-dirty`",
+        help="generate from an uncommitted apis tree, with a warning",
     )
     args = parser.parse_args(argv)
 
@@ -1510,7 +1511,7 @@ def main(argv: Sequence[str] | None = None, *, echo: Callable[[str], None] = pri
         raise SystemExit(f"unknown consumers: {', '.join(unknown)}")
 
     commit = (
-        apis_commit(allow_dirty=args.allow_dirty)
+        apis_commit(allow_dirty=args.allow_dirty, echo=echo)
         if any(spec["consumers"][name]["repo"] != "apis" for name in names)
         else None
     )

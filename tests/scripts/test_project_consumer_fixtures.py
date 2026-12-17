@@ -121,8 +121,8 @@ def test_outputs_hash_every_file_written_beside_the_manifest(repo: Path, tmp_pat
     head = subprocess.run(
         ["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True
     ).stdout.strip()
-    assert re.fullmatch(r"[0-9a-f]{40}(-dirty)?", manifest["apis_commit"])
-    assert manifest["apis_commit"].startswith(head)
+    assert re.fullmatch(r"[0-9a-f]{40}", manifest["apis_commit"])
+    assert manifest["apis_commit"] == head
 
 
 def test_a_dirty_apis_tree_refuses_without_allow_dirty(
@@ -149,9 +149,11 @@ def test_a_dirty_apis_tree_refuses_without_allow_dirty(
     with pytest.raises(SystemExit, match="allow-dirty"):
         main(argv, echo=lambda _: None)
     assert not (tmp_path / "out").exists()
-    assert main([*argv, "--allow-dirty"], echo=lambda _: None) == 0
+    lines: list[str] = []
+    assert main([*argv, "--allow-dirty"], echo=lines.append) == 0
+    assert any(line.startswith("warning:") for line in lines)
     written = json.loads((tmp_path / "out" / OUT / MANIFEST_NAME).read_text(encoding="utf-8"))
-    assert written["apis_commit"].endswith("-dirty")
+    assert re.fullmatch(r"[0-9a-f]{40}", written["apis_commit"])
 
 
 def test_a_rerun_is_byte_identical_and_check_sees_a_change(repo: Path, tmp_path: Path) -> None:
