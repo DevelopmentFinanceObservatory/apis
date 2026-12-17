@@ -1649,6 +1649,23 @@ def _scope_references(
     return tuple(named.values())
 
 
+def _posted_references(parts: Sequence[ParsedPart]) -> tuple[SourceReference, ...] | None:
+    """The sources `parts` post resolved against the request's catalogue
+    (`compile_part_sources`, `_scope_references`), mentions that resolve to none left
+    out; None when no part posts a source."""
+    scopes = [
+        compile_part_sources(
+            part,
+            catalogue=current_catalogue(),
+            pointer_prefix=f"/input/parts/{i}",
+            refuse_empty=False,
+        )
+        for i, part in enumerate(parts)
+        if part.sources
+    ]
+    return _scope_references(scopes) if scopes else None
+
+
 async def _catalogue_answer_events(
     inp: ParsedInput,
     parts: Sequence[ParsedPart],
@@ -1745,10 +1762,12 @@ async def _disposition_events(
     (`_catalogue_answer_events`) passes the `sources` its parts named, which replace the
     scan, the usage of its legs (`llm_usage`) and their health (`timed_out`, `degraded`).
 
-    `scope.sources` are the sources `raw_query` names, scanned against a catalogue's
-    topics (its parts' variable texts) as the raw-text door scans a question against its
-    measures (`source_scan.scan_sources`), and beside a topic a contested hit names none;
-    a scan that fails names none and keeps the answer out of the response cache.
+    `scope.sources` are the sources its topics post (`_posted_references`), in whatever
+    language the query writes them. A request whose topics post none takes the sources
+    `raw_query` names, scanned against its topics (its parts' variable texts) as the
+    raw-text door scans a question against its measures (`source_scan.scan_sources`), and
+    beside a topic a contested hit names none; a scan that fails names none and keeps the
+    answer out of the response cache.
     `scope.place` is the one country the posted entities, the request's and its parts',
     other than excluded ones, confirm, with no place on a resolver failure or timeout, as
     on the raw-text door."""
@@ -1757,6 +1776,9 @@ async def _disposition_events(
     measures = [part.variable_text for part in inp.parts]
     timing: dict[str, int] = _read_timing(params)
     named: tuple[SourceReference, ...] = tuple(sources or ())
+    if sources is None:
+        sources = _posted_references(inp.parts)
+        named = sources or ()
     if sources is None and inp.raw_query:
         scan_t0 = now_ms()
         try:
