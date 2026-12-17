@@ -408,6 +408,15 @@ def _check_measure_reads(query, rules):
         assert runtime.import_search_query(query, sources=["provenance/testFlow"]) == (
             fresh.model_dump(exclude_none=True)
         )
+        # A read mixing a known source with a new one has no cutover family for the new one.
+        assert runtime.import_search_query(
+            query, sources=["provenance/testFlow", "provenance/newFlow"]
+        )["family"] == (later.id)
+        # No family publishes both an old and an unknown source, so the read is refused.
+        with pytest.raises(IdentityError, match="serves every source"):
+            runtime.import_search_query(
+                query, sources=["provenance/testFlow", "provenance/unknownFlow"]
+            )
         removed = _edit_shape(fixed, binding, [])
         expected = dict(pinned, shape=dict(query["shape"], population_type="FinancialObligation"))
         assert removed.model_dump(exclude_none=True) == runtime.import_search_query(expected)

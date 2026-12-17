@@ -108,18 +108,31 @@ def legacy_member_document(document: Mapping[str, Any]) -> Mapping[str, Any]:
     return query
 
 
-def import_search_query(document: Mapping[str, Any], *, sources: Collection[str] = ()) -> dict:
+def import_search_query(
+    document: Mapping[str, Any],
+    *,
+    sources: Collection[str] = (),
+    near_family: Collection[str] = (),
+) -> dict:
     """Translate the legacy query behind a fresh read, never a saved definition.
 
     The family is the one that has the variables the query reads (`select_family`):
-    `sources` names the datasets the read took them from, where the caller knows them.
+    `sources` names the datasets the read took them from, where the caller knows them, and
+    a family must publish every one. `near_family` names the datasets of the base or sibling
+    family the query derives from, and a family publishing any of them is preferred.
     Each property of that family the query omits is written `absent`, and each it leaves
     unbound stays unbound."""
     rules = enabled_rules()
     query = project_v1(dict(document, identity_version=identity.IDENTITY_VERSION), rules)
-    families = rules.mint_families(query, sources=sources)
+    families = rules.mint_families(query, sources=sources, near_family=near_family)
     if families:
-        family = select_family(query, families, allow_composite=True, sources=frozenset(sources))
+        family = select_family(
+            query,
+            families,
+            allow_composite=True,
+            sources=frozenset(sources),
+            near_family=frozenset(near_family),
+        )
         import_v1_slots(query, family)
     query["identity_version"] = 2
     return search_projection(query)

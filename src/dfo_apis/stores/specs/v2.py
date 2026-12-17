@@ -250,6 +250,17 @@ class Taxonomy(BaseModel, frozen=True):
         return tuple(family for family in self.families if family.five_tuple == key)
 
 
+def _serves(family: Family, sources: Collection[str], near_family: Collection[str]) -> bool:
+    """Whether `family` publishes every one of `sources` and any of `near_family`."""
+
+    def published(ref: str) -> bool:
+        return family.members.get(ref, ref) in family.datasets
+
+    return all(published(ref) for ref in sources) and (
+        not near_family or any(published(ref) for ref in near_family)
+    )
+
+
 def _variable_keys(family: Family) -> set[tuple[tuple[str, str], ...]]:
     return {tuple(sorted(values.items())) for values in family.variables}
 
@@ -267,13 +278,20 @@ class IdentityRules:
     aliases: Mapping[str, str]
 
     def mint_families(
-        self, document: Mapping[str, Any], *, sources: Collection[str] = ()
+        self,
+        document: Mapping[str, Any],
+        *,
+        sources: Collection[str] = (),
+        near_family: Collection[str] = (),
     ) -> tuple[Family, ...]:
-        """Keep cutover elections, including ambiguous ones, for every known source.
+        """Keep cutover elections, including ambiguous ones, for a family that serves the read.
 
         `sources` are the datasets an engine read the variables of `document` from, where
-        the caller knows them. A document binding no provenance whose `sources` no cutover
-        family publishes reads a source unknown at cutover, as one binding it does."""
+        the caller knows them: a family serves them when it publishes every one.
+        `near_family` are the datasets of a base or sibling family the document derives
+        from: a family serves them when it publishes any. A document binding no provenance
+        that no cutover family serves reads a source unknown at cutover, as one binding it
+        does."""
         shape = document["shape"]
         frozen = self.baseline.families_for(shape)
         if refs := provenance_refs(document):
@@ -283,10 +301,8 @@ class IdentityRules:
                 for family in frozen
             )
         else:
-            known = not sources or any(
-                family.members.get(ref, ref) in family.datasets
-                for family in frozen
-                for ref in sources
+            known = not (sources or near_family) or any(
+                _serves(family, sources, near_family) for family in frozen
             )
         if frozen and known:
             return frozen
@@ -419,6 +435,7 @@ def select_family(
     *,
     allow_composite: bool = False,
     sources: frozenset[str] = frozenset(),
+    near_family: frozenset[str] = frozenset(),
 ) -> Family:
     """The family of the variables the legacy query `doc` reads among its five-tuple's
     `families`.
@@ -426,7 +443,9 @@ def select_family(
     A provenance the query binds keeps the families publishing it, and one no family
     publishes, such as a composite outside `allow_composite`, places nothing. Otherwise
     `sources`, the datasets an engine read the query's variables from, keep the families
-    publishing one of them, when some do. Among several, the family publishing every variable
+    publishing every one of them, and none doing so is an error. `near_family`, the datasets
+    of the family the query derives from, keep the families publishing any of them, when
+    some do. Among several, the family publishing every variable
     the query admits (`admitting_families`) is elected. Where several admit it, a slot of the
     query, bound or unbound, that only one admitting family's schema has names that family
     (`_named_by_slots`), as a version 1 source row states each property of the dataset it
@@ -443,12 +462,10 @@ def select_family(
         families = _pinned(families, refs)
         if not families:
             raise _invalid("Ambiguous family")
-    elif sources:
-        read = tuple(
-            family
-            for family in families
-            if any(family.members.get(ref, ref) in family.datasets for ref in sources)
-        )
+    elif sources or near_family:
+        read = tuple(family for family in families if _serves(family, sources, near_family))
+        if sources and not read:
+            raise _invalid("No family serves every source of the read")
         families = read or families
     if len(families) == 1:
         return families[0]
