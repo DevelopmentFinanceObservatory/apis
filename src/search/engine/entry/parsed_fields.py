@@ -112,7 +112,23 @@ def _currency_words(code: str) -> str:
     return next((alias for alias, named in CURRENCY_ALIASES.items() if named == code), code)
 
 
-def unit_text(unit: ParsedUnit) -> tuple[str | None, list[str]]:
+# Unit members the unit grammar cannot state that name a measure family rather than a
+# currency: the raw-text door's variable keeps "PPP" ("GDP per capita PPP").
+_MEASURE_UNIT_WORDS = frozenset({"ppp"})
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class UnitReading:
+    """A posted unit as the raw-text door reads a unit phrase (`unit_text`): `text` in the
+    unit grammar, None when it claims no member, `measure_words` the members that join the
+    measure's words, and `dropped` the members the answer cannot apply."""
+
+    text: str | None
+    measure_words: tuple[str, ...] = ()
+    dropped: tuple[str, ...] = ()
+
+
+def unit_text(unit: ParsedUnit) -> UnitReading:
     """`unit` as the raw-text door reads a unit phrase: the text its members bind as in the
     unit grammar (`unit_text.bind_unit_text`), and the members the grammar cannot state.
 
@@ -122,10 +138,11 @@ def unit_text(unit: ParsedUnit) -> tuple[str | None, list[str]]:
     so completion fills the rest from the deployment's defaults as it fills an unnamed
     member of typed unit text; None when it claims none. A local currency is claimed
     without the split, since the grammar binds it only once the answer's roles are bound.
-    A member left over ("PPP", or a
-    currency the registry lacks) stays with the measure's words, as the raw-text door's
-    variable keeps a unit phrase the binder cannot read (`extracted.peeled_variable`): "GDP
-    per capita" in PPP reads as the measure "GDP per capita PPP"."""
+    A member left over that names a measure family ("PPP", `_MEASURE_UNIT_WORDS`) stays with
+    the measure's words, as the raw-text door's variable keeps it (`extracted.peeled_variable`):
+    "GDP per capita" in PPP reads as the measure "GDP per capita PPP". Any other member left
+    over, such as a currency the registry lacks, is dropped, and its part warns
+    `query_qualifier_dropped`."""
     phrases: list[str] = []
     if unit.currency is not None and unit.currency != "local":
         phrases.append(_currency_words(unit.currency))
@@ -135,11 +152,16 @@ def unit_text(unit: ParsedUnit) -> tuple[str | None, list[str]]:
         phrases.append(f"{unit.prices} prices")
     claimed, rest = split_unit_phrases(phrases)
     local = [LOCAL_CURRENCY_PHRASE] if unit.currency == "local" else []
-    return (" ".join([*local, *([claimed] if claimed else [])]) or None), rest
+    return UnitReading(
+        text=" ".join([*local, *([claimed] if claimed else [])]) or None,
+        measure_words=tuple(word for word in rest if word.casefold() in _MEASURE_UNIT_WORDS),
+        dropped=tuple(word for word in rest if word.casefold() not in _MEASURE_UNIT_WORDS),
+    )
 
 
 def measure_text(variable_text: str, unit_words: Sequence[str]) -> str:
-    """`variable_text` followed by the `unit_words` its unit could not state (`unit_text`)."""
+    """`variable_text` followed by the `unit_words` its unit reads as measure words
+    (`UnitReading.measure_words`)."""
     return " ".join([variable_text, *unit_words])
 
 

@@ -116,6 +116,7 @@ from search.engine.entry.multi import _stream_combined_regions
 from search.engine.entry.params import EntryParams
 from search.engine.entry.parsed_fields import (
     ParsedExclusions,
+    UnitReading,
     extracted_dates,
     forecast_reading,
     measure_text,
@@ -164,7 +165,7 @@ from search.engine.region.result import (
     with_entity_words,
 )
 from search.engine.region.sentence_events import answer_events
-from search.engine.region.state import PartExclusions
+from search.engine.region.state import PartExclusions, qualifier_dropped_warning
 from search.engine.response_cache_flow import CacheScope
 from search.engine.sources.wire import listed_sources
 
@@ -510,7 +511,9 @@ def interpret_parts(
     qualifier_readings = [
         read_qualifiers(p, query=query, index=index, measure_index=measure_index) for p in parts
     ]
-    unit_readings = [unit_text(p.unit) if p.unit is not None else (p.unit_text, []) for p in parts]
+    unit_readings = [
+        unit_text(p.unit) if p.unit is not None else UnitReading(p.unit_text) for p in parts
+    ]
     # A source the query's exclusions leave out is the door's reading, as on the raw-text
     # door, so one that leaves the part no source refuses the part, not the request.
     source_scopes = [
@@ -571,6 +574,7 @@ def interpret_parts(
     role_queries_and_warnings = [_role_query_for_part(p) for p in parts]
     warnings = _per_part_warnings(parts, times, role_queries_and_warnings)
     for i, part_warnings in enumerate(exclusion_warnings):
+        warnings[i].extend(qualifier_dropped_warning(member) for member in unit_readings[i].dropped)
         warnings[i].extend(part_warnings)
         if not exclusions.read:
             warnings[i].extend(
@@ -578,8 +582,8 @@ def interpret_parts(
             )
     return PartsInterpretation(
         variable_texts=[
-            measure_text(text, unit_words)
-            for text, (_, unit_words) in zip(variable_texts, unit_readings, strict=True)
+            measure_text(text, unit.measure_words)
+            for text, unit in zip(variable_texts, unit_readings, strict=True)
         ],
         entities=[[e.identity for e in (p.entities or [])] for p in parts],
         entity_surfaces=[e.surfaces for e in entities],
@@ -589,7 +593,7 @@ def interpret_parts(
         role_queries=[rq for rq, _ in role_queries_and_warnings],
         entity_roles=[_entity_roles_for_part(p, parser_query=parser_query) for p in parts],
         member_entities=[e.member_entities for e in entities],
-        unit_texts=[text for text, _ in unit_readings],
+        unit_texts=[unit.text for unit in unit_readings],
         qualifiers=[reading.coded for reading in qualifier_readings],
         dropped_phrases=[[*reading.dropped, *unread] for reading in qualifier_readings],
         quantities=[p.quantity for p in parts],

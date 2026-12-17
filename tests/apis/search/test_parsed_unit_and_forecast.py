@@ -182,21 +182,27 @@ def test_ppp_reaches_the_measure_words(monkeypatch, body) -> None:
 
 
 @pytest.mark.parametrize(
-    ("unit", "read"),
+    ("unit", "read", "measure", "dropped"),
     [
-        (ParsedUnit(currency="EUR", base_year=2015), ("EUR constant 2015 prices", [])),
-        (ParsedUnit(currency="PPP", prices="current"), ("current prices", ["PPP"])),
-        (ParsedUnit(currency="XQZ", base_year=2015), ("constant 2015 prices", ["XQZ"])),
-        (ParsedUnit(currency="local"), ("local currency", [])),
+        (ParsedUnit(currency="EUR", base_year=2015), "EUR constant 2015 prices", "GDP", []),
+        (ParsedUnit(currency="PPP", prices="current"), "current prices", "GDP PPP", []),
+        (ParsedUnit(currency="XQZ", base_year=2015), "constant 2015 prices", "GDP", ["XQZ"]),
+        (ParsedUnit(currency="local"), "local currency", "GDP", []),
     ],
     ids=["bound", "ppp-beside-prices", "unregistered", "local"],
 )
-def test_a_unit_member_the_grammar_cannot_state_is_left_for_the_measure(unit, read) -> None:
-    assert unit_text(unit) == read
+def test_a_unit_member_the_grammar_cannot_state_joins_the_measure_or_warns(
+    unit, read, measure, dropped
+) -> None:
+    """PPP joins the measure's words; a currency the registry lacks is no measure word, so
+    the part drops it and warns that it was not applied."""
+    assert unit_text(unit).text == read
     part = ParsedPart(variable_text="GDP", unit=unit)
     reading = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
-    assert reading.variable_texts == [" ".join(["GDP", *read[1]])]
-    assert reading.unit_texts == [read[0]]
+    assert reading.variable_texts == [measure]
+    assert reading.unit_texts == [read]
+    warned = [w.message for w in reading.warnings[0] if w.code == "query_qualifier_dropped"]
+    assert warned == [f'The requested qualifier "{member}" was not applied.' for member in dropped]
 
 
 @pytest.mark.parametrize(("body", "target"), _FORECASTS.values(), ids=_FORECASTS.keys())
