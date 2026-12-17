@@ -504,10 +504,14 @@ class ParsedQuantity(StrictModel):
         max_length=_PARSED_MAX_QUANTITY_BASE_CHARS,
         exclude_if=is_none,
         description=(
-            "on rate and share, the name of the quantity divided by ('GDP'). It is matched "
-            "by name, through the code index's variable aliases, against the denominators "
-            "the part's admissible shapes divide by; a name none matches reads as a base "
-            "the menu does not hold. It counts only where its words occur in variable_text"
+            "on rate and share, the name of the quantity divided by ('GDP'). It names one "
+            "of the denominators the part's admissible shapes divide by when it is that "
+            "denominator's label, case-folded, or the opening words of one label alone; "
+            "failing both, when it is wholly a declared measure's name ('GDP', 'gross "
+            "domestic product', 'GNI') and one denominator's label names that measure, as "
+            "'GDP' names 'Nominal gross domestic product'. A name none matches reads as a "
+            "base the menu does not hold. It counts only where its words occur in "
+            "variable_text"
         ),
     )
 
