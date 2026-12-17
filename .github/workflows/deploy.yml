@@ -375,10 +375,9 @@ jobs:
       # Once the first preflight passes, a floor rollback pauses every enabled
       # schedule of the datasets maintenance job and waits until none of its
       # executions runs, so no maintenance task runs across the migration step
-      # or the second preflight's snapshot, and the floor image, which has no
-      # `recover` task, never runs a scheduled one. A run that stops before
-      # traffic moves resumes them; a completed floor rollback leaves them
-      # paused and the last step names them (deploy/README.md). See
+      # or the second preflight's snapshot. A run that stops before traffic
+      # moves resumes them; a completed floor rollback leaves them paused until
+      # the roll forward and the last step names them (deploy/README.md). See
       # .github/scripts/deploy_quiesce.sh.
       - name: Pause the maintenance schedules and wait for their executions
         id: quiesce
@@ -445,6 +444,23 @@ jobs:
           echo "Pushed digests: $digests"
           echo "digests=$digests" >> "$GITHUB_OUTPUT"
           echo "image=${IMAGE%:*}@${digests##* }" >> "$GITHUB_OUTPUT"
+
+      # The serving image is the rollback target, and its verify-rollback
+      # refuses any recorded migration it does not approve at that digest. This
+      # step runs the serving image's verify-forward over the pushed image's
+      # migration list for both stores and refuses before either migration job
+      # moves. See .github/scripts/deploy_migration_preflight.sh. A rollback
+      # skips it: the target image predates `migrate manifest`, and its own
+      # verify-rollback and, to the floor, the floor preflight guard the run.
+      - name: Check the serving image can roll back across the new migrations
+        if: steps.decide.outputs.deploy == 'true' && (github.event_name != 'workflow_dispatch' || !inputs.rollback)
+        env:
+          INCOMING: ${{ steps.image.outputs.image }}
+          SERVICE: ${{ vars.SERVICE_APIS }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+          OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.skip_migration_preflight == 'true' }}
+        run: '"$DEPLOY_SCRIPTS/deploy_migration_preflight.sh"'
 
       # Both migration Cloud Run Jobs carry lifecycle.ignore_changes on their
       # container image in Terraform, so the deploy pipeline is what moves

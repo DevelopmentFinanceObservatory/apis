@@ -15,11 +15,12 @@
   },
   "properties": {
     "dfo.format_version": {
-      "description": "1 for a dataset of dataset versions, 2 for one that holds a derived member, and 3 for one whose recipe holds a rank partitioned by `per`. A reader accepts 3 for any file that holds a derived member, and a writer uses 3 only when a step holds `per`, so a file without `per` stays at 2 and a 0.5.0 reader still loads it. A reader refuses a version it does not know.",
+      "description": "1 for a dataset of dataset versions, 2 for one that holds a derived member, 3 for one whose recipe holds a rank partitioned by `per`, and 4 for one that holds /v2 versions, whose dfo.ref is a format 3 ref. A reader accepts 3 for any file that holds a derived member, and a writer uses 3 only when a step holds `per`, so a file without `per` stays at 2 and a 0.5.0 reader still loads it. A reader refuses a version it does not know.",
       "enum": [
         "1",
         "2",
-        "3"
+        "3",
+        "4"
       ]
     },
     "dfo.sentence": {
@@ -305,6 +306,31 @@
       "contentMediaType": "application/json",
       "contentSchema": {
         "$ref": "dataset-ref.schema.json"
+      }
+    },
+    "dfo.version_files": {
+      "description": "The digest and sentence of each /v2 version member of dfo.ref, in member order, which a format 3 ref does not name. Required when dfo.ref holds version members, one entry per such member, and none otherwise.",
+      "type": "string",
+      "contentMediaType": "application/json",
+      "contentSchema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "digest",
+            "sentence"
+          ],
+          "properties": {
+            "digest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "sentence": {
+              "type": "string"
+            }
+          }
+        }
       }
     },
     "dfo.left_out": {
