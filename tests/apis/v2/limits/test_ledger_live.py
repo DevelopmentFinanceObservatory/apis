@@ -372,3 +372,31 @@ def test_the_daily_sweep_deletes_rows_older_than_the_retention(ledger, store):
     with store.transaction() as tx:
         days = {str(row["day"]) for row in tx.fetch_all("SELECT day FROM datasets.daily_count")}
     assert days == {"2026-12-11", "2026-12-14"}
+
+
+def test_guest_reserves_counts_and_releases_both_subject_and_address_in_one_transaction(
+    ledger, store
+):
+    address = _ANONYMOUS.key
+    first = V2Caller(Tier.ANONYMOUS, "guest_" + "a" * 26, address_key=address, token=True)
+    second = V2Caller(Tier.ANONYMOUS, "guest_" + "b" * 26, address_key=address, token=True)
+    ledger.count(first, 998, now=_NOON)
+
+    with pytest.raises(CountExhausted) as refused:
+        ledger.reserve(second, 1_000, parts=3, now=_NOON)
+    assert refused.value.window.remaining == 2
+    assert _count(store, second.key) is None
+    assert _count(store, address) == _count(store, first.key) == 998
+    assert _spend(store, "anonymous", "2026-12-14") is None
+
+    reservation = ledger.reserve(second, 1_000, parts=2, now=_NOON)
+    assert _count(store, second.key) == 2
+    assert _count(store, address) == 1_000
+    with pytest.raises(CountExhausted):
+        ledger.count(_ANONYMOUS, 1, now=_NOON)
+    assert ledger.release_parts(second, 1, day=reservation.day)
+    assert _count(store, second.key) == 1
+    assert _count(store, address) == 999
+    window = ledger.count(first, 1, now=_NOON)
+    assert window.remaining == 0
+    assert _count(store, first.key) == 999

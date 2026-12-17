@@ -7,8 +7,8 @@ reports the bucket in the `X-RateLimit-*` headers: the limit, the whole tokens l
 whole seconds until the bucket is full again. During a scale-out a caller can briefly pass the
 limit, since each instance keeps separate buckets.
 
-Buckets are keyed by the caller key (`callers.V2Caller.key`) and the class, so every anonymous
-caller the service cannot name by address shares the `unresolved` bucket.
+Buckets are keyed by the caller keys (`callers.V2Caller.count_keys`) and class. Every
+anonymous caller the service cannot name by address shares the `unresolved` bucket.
 """
 
 from __future__ import annotations
@@ -90,23 +90,22 @@ class MinuteBuckets:
     def _window(self, caller: V2Caller, metered_class: str, *, take: bool) -> Window:
         limit = minute_limit(caller, metered_class)
         window = _MINUTE_NS * limit
-        key = (caller.key, metered_class)
+        keys = [(key, metered_class) for key in caller.count_keys]
         with self._lock:
             now = self._clock() * limit
-            # Each bucket is kept as the moment it is full again, in nanoseconds times the
-            # limit: a minute's nanoseconds past it for each token taken, so a token costs a
-            # whole number of units and the bucket has a token while that moment is under a
-            # minute away.
-            full_at = max(self._buckets.get(key, now), now)
+            # A bucket stores when it is full again, as nanoseconds scaled by its limit.
+            # Adding a token's cost extends that time by one minute's nanoseconds.
+            full_times = {key: max(self._buckets.get(key, now), now) for key in keys}
+            full_at = max(full_times.values())
             after = full_at + _MINUTE_NS
             admitted = after - now <= window
-            if take:
-                if admitted:
-                    full_at = after
-                self._buckets[key] = full_at
-                self._buckets.move_to_end(key)
-                if len(self._buckets) > self.max_buckets:
+            if take and admitted:
+                for key, when in full_times.items():
+                    self._buckets[key] = when + _MINUTE_NS
+                    self._buckets.move_to_end(key)
+                while len(self._buckets) > self.max_buckets:
                     self._buckets.popitem(last=False)
+                full_at = after
         remaining = (window - (full_at - now)) // _MINUTE_NS
         counted = Window(
             limit=limit,

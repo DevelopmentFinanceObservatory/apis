@@ -43,6 +43,7 @@ from dfo_data_tools.platform.wire.caller import (
     VERIFIED_VISITOR_LOG_FIELDS,
     CallerHeaderInvalid,
     CallerUnresolved,
+    resolve_address_key,
     resolve_caller,
 )
 
@@ -171,12 +172,10 @@ def address_caller(
             if address := _named_address(request, header):
                 return V2Caller(Tier.ANONYMOUS, address)
     try:
-        resolved = resolve_caller(request, settings, ipv6_prefix=IPV6_PREFIX)
-    except (CallerHeaderInvalid, CallerUnresolved):
-        return V2Caller(Tier.ANONYMOUS, UNRESOLVED_CALLER)
-    return V2Caller(
-        Tier.ANONYMOUS, resolved.key if resolved.kind == "address" else UNRESOLVED_CALLER
-    )
+        key = resolve_address_key(request, settings, ipv6_prefix=IPV6_PREFIX)
+    except CallerUnresolved:
+        key = UNRESOLVED_CALLER
+    return V2Caller(Tier.ANONYMOUS, key)
 
 
 def _named_address(request: Request, header: str) -> str | None:

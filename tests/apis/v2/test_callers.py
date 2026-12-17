@@ -136,7 +136,14 @@ def test_a_guest_token_beats_a_datasets_grant_and_uses_its_relayed_address(tmp_p
     )
     assert caller.may("components") and not caller.may("listed")
 
-    direct = _request({**token, "x-forwarded-for": "203.0.113.9", "x-dfo-end-caller": ADDRESS})
+    direct = _request(
+        {
+            **token,
+            "x-forwarded-for": "203.0.113.9",
+            "x-dfo-caller-principal": "wrong",
+            "x-dfo-end-caller": ADDRESS,
+        }
+    )
     caller = v2_caller(direct, principals=_PRINCIPALS, caller=_SETTINGS)
     expected = address_key("203.0.113.9", hmac_key="k", ipv6_prefix=56)
     assert caller.count_keys == (GUEST, expected)

@@ -29,6 +29,7 @@ from dataclasses import dataclass
 
 from starlette.requests import Request
 
+from dfo_apis.v2.access import BearerRefused
 from dfo_apis.v2.callers import V2Caller
 from dfo_apis.v2.limits.ledger import ANSWER_CLASS, SpendLedger, Window
 from dfo_apis.v2.limits.minute import MinuteBuckets, RateLimited
@@ -49,6 +50,7 @@ class Admission:
     this instance, and the daily counts in the ledger `ledger` returns."""
 
     caller_of: Callable[[Request], V2Caller]
+    address_of: Callable[[Request], V2Caller]
     buckets: MinuteBuckets
     ledger: Callable[[], SpendLedger]
 
@@ -60,7 +62,7 @@ class Admission:
             ProblemError: `unauthenticated` for a caller principal that fails its check.
             RateLimited: the caller's bucket of `metered_class` is empty.
         """
-        caller = self.caller_of(request)
+        caller = self._caller(request, metered_class)
         try:
             self.buckets.check(caller, metered_class)
         except RateLimited as refused:
@@ -85,7 +87,7 @@ class Admission:
             CountExhausted: the caller's daily count of `metered_class` is at its limit.
         """
         if caller is None:
-            caller = self.caller_of(request)
+            caller = self._caller(request, metered_class)
         try:
             window = self.buckets.take(caller, metered_class)
         except RateLimited as refused:
@@ -96,6 +98,19 @@ class Admission:
         if count_daily:
             await self.count_daily_request(caller, metered_class)
         return Admitted(caller=caller, window=window)
+
+    def _caller(self, request: Request, metered_class: str) -> V2Caller:
+        try:
+            return self.caller_of(request)
+        except BearerRefused as refused:
+            anonymous = self.address_of(request)
+            try:
+                window = self.buckets.check(anonymous, metered_class)
+            except RateLimited as limited:
+                window = limited.window
+            refused.headers = window.headers()
+            record_rate_headers(request, refused.headers)
+            raise
 
     async def count_daily_request(self, caller: V2Caller, metered_class: str) -> None:
         """Add one to `caller`'s daily count of `metered_class`, a class counted per request;
