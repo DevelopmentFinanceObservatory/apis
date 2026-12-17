@@ -34,7 +34,6 @@ from dfo_apis.datasets.serving.operations.task_client import TaskClient
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts.named import ObjectMissing
-from dfo_apis.stores.database.errors import DatasetStoreError
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.specs.held_digests import report_stale_holds
 from dfo_apis.stores.specs.runtime import mint_version
@@ -326,11 +325,11 @@ async def open_live_runtime(cell: RuntimeCell, *, datasets: object) -> AsyncGene
 
 
 def _report_stale_holds(store: DatasetStore) -> None:
-    """`report_stale_holds` over `store`, logging a store it cannot read and going on: the
+    """`report_stale_holds` over `store`, logging any failure to read and going on: the
     check names stale records and refuses nothing at startup."""
     try:
         report_stale_holds(store)
-    except DatasetStoreError as exc:
+    except Exception as exc:  # a startup report: no failure to read stops the service
         emit(
             "datasets_held_digests_unchecked",
             severity="WARNING",

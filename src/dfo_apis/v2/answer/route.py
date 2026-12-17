@@ -40,9 +40,9 @@ answer. The buffered body is the `result` event's data, or the problem with its 
 The run is a task outside the request, so it writes its definition rows and the memo
 after a client disconnects. Each instance bounds two things apart from v1's streams and the
 version request's open waits. One is the answers whose work runs (`ActiveAnswers`), buffered
-and streamed alike. Each holds its permit until its run ends, a run whose client has gone
-included, and until every worker thread the run started has ended, one cut at a deadline
-included (`executor.holding_threads`). The other is the open answer streams (`OpenStreams`),
+and streamed alike. Each holds its permit until its run's events end, a run whose client
+has gone included, and until every worker thread the run started has ended, one cut at a
+deadline included (`executor.holding_threads`). Delivering the answer holds no permit. The other is the open answer streams (`OpenStreams`),
 each holding its slot until its socket closes.
 
 Before any work the route screens the caller (`admission.Admission.screen`): `401
@@ -125,6 +125,7 @@ from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.platform.runtime.config import CallerSettings
 from dfo_data_tools.platform.runtime.executor import holding_threads
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
+from dfo_data_tools.platform.telemetry.cloud_logging import log_event
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from search.engine.core import (
     RequestBudget,
@@ -489,8 +490,8 @@ _RUNS: set[asyncio.Task[None]] = set()
 class ActiveAnswers:
     """The answers whose work runs in this process, at most `instance_limit`, buffered and
     streamed alike. An answer holds its permit (`_Permit`) from `try_acquire`, before any
-    count is charged, until the route has answered and its run and every worker thread the
-    run started have ended, a run whose client has gone included."""
+    count is charged, until the route has answered and its run's events and every worker
+    thread the run started have ended, a run whose client has gone included."""
 
     def __init__(self, instance_limit: int = ACTIVE_ANSWERS_PER_INSTANCE) -> None:
         self.instance_limit = instance_limit
@@ -547,29 +548,33 @@ class Delivery:
     """The parts of one answer its response has delivered, and whether the response is done.
 
     Delivered means, on a stream, that the server's `send` of the part's `part` frame
-    returned (`_frames`), and in a buffered answer, that the server's `send` of the whole
-    body returned while the connection was still open (`_BufferedAnswer`). Neither proves
-    the bytes reached the client: a server buffers what it was handed, and a client can go
-    after the check. `sending` is the parts of a `send` that has not returned. `closed` is
-    set when the response has ended, however it ended, or when the run stops waiting for it
-    (`DELIVERY_WAIT_S`), which ends the response before it sends another part.
+    returned (`_frames`), and in a buffered answer, that the response's sends returned
+    without raising (`_BufferedAnswer`). Neither proves the bytes reached the client: a
+    server buffers what it was handed, and a client can go after its last send. `sending` is
+    the parts of a `send` that has not returned. `progress` counts the items the response has
+    taken from the run and the parts it has sent. `closed` is set when the response has
+    ended, however it ended, or when the run stops waiting for it (`DELIVERY_WAIT_S`), which
+    ends the response before it sends another part.
     """
 
     sent: int = 0
     sending: int = 0
+    progress: int = 0
     closed: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 DELIVERY_WAIT_S = 5.0
-"""How long a run waits, once its events have ended, for its response to end before it
-settles. Past it the response is ended (`Delivery.closed`) and the run settles at once."""
+"""How long a run whose events have ended waits for its response to make progress
+(`Delivery.progress`) before it ends the response (`Delivery.closed`) and settles."""
 
 
 class _Run:
     """One answer's events, produced by a task outside the request that holds `permit`.
 
-    The run owns the answer's part count: once its events end, on every path, it waits for
-    the response to end (`Delivery.closed`, at most `DELIVERY_WAIT_S`) and settles the parts
+    The permit bounds compute: the run gives it back when its events end, and every worker
+    thread they started has ended. The run owns the answer's part count: once its events end,
+    on every path, it waits for the response to end (`Delivery.closed`), as long as the
+    response takes an item or sends a part at least every `DELIVERY_WAIT_S`, and settles the parts
     `spend` counted to those the response delivered (`RequestSpend.settle_parts`), so a
     caller is charged the parts it was sent and no others. Model spend settles to what each
     call cost whatever is delivered. `line` wraps the run and the settlement, and writes the
@@ -596,10 +601,11 @@ class _Run:
             line = resolve_line(
                 request, record, caller=user_agent, transport="v2", served_code=_served_code
             )
+        self._computed: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        permit.hold(self._computed)
         task = asyncio.create_task(self._produce(events, permit, line))
         _RUNS.add(task)
         task.add_done_callback(_RUNS.discard)
-        permit.hold(task)
         self.task = task
 
     async def _produce(
@@ -627,6 +633,8 @@ class _Run:
                     self._queue.put_nowait(_Failed(problem))
                     raise
                 finally:
+                    if not self._computed.done():
+                        self._computed.set_result(None)
                     await self._settle()
 
     def _note_metrics(self) -> None:
@@ -638,19 +646,47 @@ class _Run:
     async def _settle(self) -> None:
         """Settle the parts counted to those delivered once the response has ended."""
         delivery = self.delivery
-        try:
-            async with asyncio.timeout(DELIVERY_WAIT_S):
-                await delivery.closed.wait()
-            sent = delivery.sent
-        except TimeoutError:
+        sent = await self._delivered()
+        if sent is None:
             # The response sends no part after this, and a send in flight is charged.
             delivery.closed.set()
             sent = delivery.sent + delivery.sending
+            log_event(
+                logger,
+                logging.WARNING,
+                "route4_delivery_cut",
+                trace_id=get_trace_id(),
+                sent=delivery.sent,
+                sending=delivery.sending,
+            )
         try:
             await self._spend.settle_parts(sent)
         except Exception:
             logger.exception("route 4's part count was not settled")
         self.record.mark("settled")
+        if self._spend.skipped_settles:
+            log_event(
+                logger,
+                logging.WARNING,
+                "route4_settle_skipped",
+                trace_id=get_trace_id(),
+                skipped=self._spend.skipped_settles,
+            )
+
+    async def _delivered(self) -> int | None:
+        """The parts delivered once the response has ended, or None when it made no progress
+        for `DELIVERY_WAIT_S`."""
+        delivery = self.delivery
+        while True:
+            seen = delivery.progress
+            try:
+                async with asyncio.timeout(DELIVERY_WAIT_S):
+                    await delivery.closed.wait()
+            except TimeoutError:
+                if delivery.progress == seen:
+                    return None
+                continue
+            return delivery.sent
 
     async def next(self, timeout: float | None = None) -> _Item:
         """The next event or the failure, or `TimeoutError` after `timeout` seconds."""
@@ -721,28 +757,29 @@ class _AnswerStream(StreamingResponse):
 
 
 class _BufferedAnswer(Response):
-    """The buffered answer's `200` body, which delivers its `parts` parts when the server's
-    send of the body returns on a connection still open (`Delivery`). A run that stopped
-    waiting for it before it started (`DELIVERY_WAIT_S`) answers `service_unavailable`
-    instead, so no part leaves uncharged."""
+    """The buffered answer's `200` body, which delivers its `parts` parts when its sends return
+    without raising (`Delivery`); a send that raises, as a server's does for a client that
+    has gone, delivers none. A run that stopped waiting for it before it started
+    (`DELIVERY_WAIT_S`) answers `service_unavailable` instead, so no part leaves
+    uncharged."""
 
     def __init__(self, body: bytes, *, parts: int, delivery: Delivery, headers: Mapping[str, str]):
         super().__init__(body, media_type="application/json", headers=headers)
         self._parts = parts
         self._delivery = delivery
+        self._route_headers = headers
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         delivery = self._delivery
         try:
             if delivery.closed.is_set():
                 late = ProblemError("service_unavailable", detail="The answer could not be sent.")
-                await _problem(late, dict(self.headers))(scope, receive, send)
+                await _problem(late, self._route_headers)(scope, receive, send)
                 return
             delivery.sending = self._parts
             await super().__call__(scope, receive, send)
             delivery.sending = 0
-            if not await Request(scope, receive).is_disconnected():
-                delivery.sent = self._parts
+            delivery.sent = self._parts
         finally:
             delivery.closed.set()
 
@@ -942,6 +979,7 @@ async def _frames(first: AnswerEvent, run: _Run) -> AsyncIterator[str]:
         except TimeoutError:
             yield ": keepalive\n\n"
             continue
+        delivery.progress += 1
         if delivery.closed.is_set():
             yield _error_frame(
                 ProblemError("service_unavailable", detail="The answer could not be sent.")
@@ -959,6 +997,7 @@ async def _frames(first: AnswerEvent, run: _Run) -> AsyncIterator[str]:
         yield _frame(item)
         delivery.sending = 0
         delivery.sent += 1
+        delivery.progress += 1
         if delivery.sent == 1:
             run.record.mark("first_part_sent")
 
