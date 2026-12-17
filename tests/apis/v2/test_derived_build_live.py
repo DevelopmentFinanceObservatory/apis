@@ -235,6 +235,45 @@ def test_a_rebuild_of_a_derived_version_rebuilds_its_expired_recorded_input(rig)
     assert refreshed != parquet
 
 
+@pytest.mark.parametrize("nested", [False, True], ids=["direct", "nested"])
+def test_rebuild_uses_the_recorded_owner_for_input_lines(rig, monkeypatch, nested):
+    from tests.apis.v2 import test_versions_live
+
+    # Only the mapped definition names recipient as a comparison key. Adding that
+    # key to the original sum changes its rows and therefore its version id.
+    monkeypatch.setitem(
+        test_versions_live._V2_DEFINITION, "roles", {"recipient": ["country/KEN", "country/UGA"]}
+    )
+    original, target, definition = _imported(rig)
+    _store_definition(rig.store, target, definition)
+    assert _build(rig, original).status_code == 201
+    step = {"as": "c", "op": "compare", "input": "a", "of": "b", "operation": "sum"}
+    derived = _derived(rig, {"inputs": {"a": original, "b": original}, "steps": [step]})
+    if nested:
+        derived = _derived(rig, {"inputs": {"a": derived, "b": derived}, "steps": [step]})
+    built = _build(rig, derived)
+    assert built.status_code == 201, built.text
+    recorded = built.json()["id"]
+
+    assert _build(rig, target).status_code == 201
+    with rig.store.transaction() as tx:
+        assert v2_versions.insert_id_mapping(
+            tx,
+            v2_versions.IdMapping(old_id=original, new_id=target, kind="spec_v1", support="single"),
+        )
+    _sql(
+        "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day', "
+        "built_at = now() - interval '31 days' WHERE id = %s",
+        recorded,
+    )
+
+    rebuilt = _build(rig, derived, f"?rebuild={recorded}")
+
+    assert rebuilt.status_code == 201, rebuilt.text
+    assert rebuilt.json()["inputs"] == built.json()["inputs"]
+    assert rebuilt.json()["id"] == recorded
+
+
 def test_a_rebuild_keeps_the_lines_left_out_its_version_recorded_and_its_id(rig):
     """A version recorded under another rule, with a line left out: its rebuild reads under the
     recorded period, which resolves neither, and records the rule and lines as the version
