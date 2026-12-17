@@ -251,6 +251,7 @@ def _options(role: str, provenance: str, coverage) -> set[str]:
         graph=graph,
         deadline=time.monotonic() + 30.0,
         coverage=FakeCoverageService(coverage).snapshot(),
+        plan=None,
     )
     return {item.value.ref.ref for item in computed.options.items if item.value.ref is not None}
 
@@ -282,6 +283,7 @@ def test_a_composite_s_options_key_apart_from_its_table_identity_s(role: str, _c
             build_commit="b",
             coverage=FakeCoverageService(_coverage).snapshot(),
             catalogue=FakeCatalogue(),
+            plan=None,
             read=ReadIdentity(
                 source="fake", generation="gen-a", catalogue="build-a", walk_current=False
             ),

@@ -17,17 +17,22 @@ lists (`search.engine.region.resubmit`), and the describe's stored-id mint check
 - `party_totals_left_out`, whether a read leaves the group totals of the open party roles out
   (`dfo_apis.datasets.frames.party_totals`).
 
+`read_key` digests every one of these, so a cache that keys a read on it keys every input that
+changes what the read returns.
+
 A definition with no family, and every spec1 definition, has the plan of its identity as
 stored, which admits every provenance.
 """
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cached_property
 from typing import Any
 
+import rfc8785
 from dfo_spec_kit import identity
 
 from dfo_apis.stores.specs.runtime import enabled_rules, legacy_member_document
@@ -49,6 +54,22 @@ class DefinitionPlan:
     family: Family | None
     composite_datasets: frozenset[str]
     party_totals_left_out: bool
+
+    @cached_property
+    def read_key(self) -> str:
+        """The sha256 hex digest of the RFC 8785 canonical JSON of every field that changes what
+        a read under the plan returns: `query`, the family's id and the datasets it admits,
+        `composite_datasets` and `party_totals_left_out`. Two plans with equal keys read the
+        same rows under one release."""
+        family = self.family
+        document = {
+            "query": self.query,
+            "family": None if family is None else family.id,
+            "family_datasets": None if family is None else sorted(family.datasets),
+            "composite_datasets": sorted(self.composite_datasets),
+            "party_totals_left_out": self.party_totals_left_out,
+        }
+        return hashlib.sha256(rfc8785.dumps(document)).hexdigest()
 
     @property
     def datasets(self) -> frozenset[str] | None:

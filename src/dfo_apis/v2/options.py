@@ -45,9 +45,15 @@ or a currency the part does not convert to. A page has at most `page_size` items
 `page_token` names the next page of the same dataset, role and currency, and a token issued
 for another answers `400 request_invalid` at `/page_token`, compared with the dataset once
 its id is resolved, so a token appended to an id that moved still answers `308`. A page is in the `short` cache
-class with an `ETag`, or `no-store` when a read behind the part or behind an entity role's
-options was cut, or when the graph did not answer an edit check, so the page lists items
-without the edits it would offer (`edit_checks.CheckScope`). The whole read runs under the request deadline
+class with an `ETag` and `partial` false. A page is `partial`, and `no-store`, when a read
+behind the part or behind an entity role's options was cut, which marks every page of the
+listing, or when the graph did not answer an edit check of the page, whose items then carry
+no edit (`edit_checks.CheckScope`).
+
+A role's options are listed whole, their coverage, membership and order fixed by the reads
+behind the listing (`RoleListing`), and only the page's items are checked and given their
+edits (`RoleListing.decorate`), so a page's edit checks grow with its size, not the role's.
+The whole read runs under the request deadline
 (`settings().request_timeout_s`), past which it answers a retryable `503
 service_unavailable`.
 """
@@ -60,6 +66,7 @@ import json
 import logging
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request, Response
@@ -148,25 +155,28 @@ def options_router(
         token = None if page_token is None else _page_token(page_token, role, currency)
         try:
             async with bound_search_deps(search) as deps, _within_deadline():
-                items, cut, clear = await _role_page_items(
-                    dataset_id,
-                    role,
-                    currency=currency,
-                    deps=deps,
-                    store=store(),
-                    parts=parts,
+                listing = await _role_listing(
+                    dataset_id, role, currency=currency, deps=deps, store=store(), parts=parts
+                )
+                # The read answers 308 for an id that is not canonical, so the token is
+                # compared with the canonical id here.
+                offset = 0 if token is None else _offset(token, dataset_id)
+                shown = listing.options[offset : offset + page_size]
+                items, clear, unchecked = await asyncio.to_thread(
+                    _decorated,
+                    listing,
+                    shown,
                     checks=checks(),
+                    subject=f"route 7's {role} options of {dataset_id}",
                 )
         except TimeoutError:
             raise ProblemError(
                 "service_unavailable", detail="The options read did not finish in time."
             ) from None
-        # The read answers 308 for an id that is not canonical, so the token is compared with
-        # the canonical id here.
-        offset = 0 if token is None else _offset(token, dataset_id)
-        page: dict[str, Any] = {"items": items[offset : offset + page_size]} | clear
+        partial = listing.cut or unchecked
+        page: dict[str, Any] = {"items": items, "partial": partial} | clear
         headers: dict[str, str] = {}
-        if offset + page_size < len(items):
+        if offset + page_size < len(listing.options):
             token = encode_page_token(
                 {"d": dataset_id, "r": role, "o": offset + page_size}
                 | ({"c": currency} if currency else {})
@@ -174,7 +184,7 @@ def options_router(
             page["next_page_token"] = token
             query = request.url.include_query_params(page_token=token)
             headers["Link"] = f'<{query.path}?{query.query}>; rel="next"'
-        cache = CacheClass.NO_STORE if cut else CacheClass.SHORT
+        cache = CacheClass.NO_STORE if partial else CacheClass.SHORT
         if cache is CacheClass.NO_STORE:
             headers |= admitted.window.headers()
         response = cached_response(request, _dumps(page), cache)
@@ -194,7 +204,38 @@ async def _within_deadline() -> AsyncGenerator[None]:
             yield
 
 
-async def _role_page_items(
+def _no_clear() -> dict[str, Any]:
+    return {}
+
+
+@dataclass(frozen=True)
+class RoleListing:
+    """The options one role lists on a dataset, before any edit is offered: `options`, every
+    option in page order, their membership and order fixed by the reads behind them, and
+    `cut`, whether one of those reads was cut. `decorate` turns a run of `options` into
+    their `OptionItem`s, each with the edits it offers, and `clear` gives the page's `clear`
+    member. Both offer edits, so they run inside `edit_checks.checking` (`_decorated`)."""
+
+    options: Sequence[Any]
+    cut: bool
+    decorate: Callable[[Sequence[Any]], list[dict[str, Any]]]
+    clear: Callable[[], dict[str, Any]] = _no_clear
+
+
+def _decorated(
+    listing: RoleListing, shown: Sequence[Any], *, checks: edit_checks.EditChecks, subject: str
+) -> tuple[list[dict[str, Any]], dict[str, Any], bool]:
+    """The items of the options `shown`, a page of `listing`, the page's `clear` member, and
+    whether the graph left an edit check of the page unanswered, each edit checked by
+    `checks` in one scope serving `subject`. An item checked after an unanswered check
+    carries no edit (`edit_checks.checking`)."""
+    with edit_checks.checking(checks, subject=subject) as scope:
+        items = listing.decorate(shown)
+        clear = listing.clear()
+    return items, clear, scope.failure is not None
+
+
+async def _role_listing(
     dataset_id: str,
     role: str,
     *,
@@ -202,17 +243,16 @@ async def _role_page_items(
     deps: SearchDeps,
     store: DatasetStore,
     parts: DescribedParts,
-    checks: edit_checks.EditChecks,
-) -> tuple[list[dict[str, Any]], bool, dict[str, Any]]:
-    """The items `role` lists on the dataset `dataset_id`, whether a read behind them was
-    cut or an edit check went unanswered, and the page's `clear` member (`_role_clear`). An entity role reads the dataset's
-    stored identity (`described_identity`) and runs the options door's coverage once; any
-    other role reads the described part with option coverage, which every such role of the
-    dataset shares, and has no `clear`.
+) -> RoleListing:
+    """The options `role` lists on the dataset `dataset_id`. An entity role reads the
+    dataset's stored identity (`described_identity`) and runs the options door's coverage
+    once (`entity_listing`), and has the `clear` member (`_role_clear`); any other role reads
+    the described part with option coverage, which every such role of the dataset shares
+    (`role_listing`).
 
     Raises:
         ProblemError: `not_found` for a dataset the engine cannot describe, and as
-            `entity_items` and `role_items` raise.
+            `entity_listing` and `role_listing` raise.
     """
     try:
         if role in ENGINE_ROLES:
@@ -224,11 +264,7 @@ async def _role_page_items(
                 )
                 return _slot_properties(described.part)
 
-            items, cut = await entity_items(found, role, deps=deps, slots=slots, checks=checks)
-            subject = f"route 7's {role} options of {dataset_id}"
-            with edit_checks.checking(checks, subject=subject) as scope:
-                clear = await asyncio.to_thread(_role_clear, found, role)
-            return items, cut or scope.failure is not None, clear
+            return await entity_listing(found, role, deps=deps, slots=slots)
         described = await described_part(
             dataset_id, coverage=True, deps=deps, store=store, parts=parts
         )
@@ -241,21 +277,12 @@ async def _role_page_items(
         raise ProblemError(
             "not_found", detail=f"{dataset_id} cannot be described: {detail}."
         ) from exc
-
-    def listed() -> tuple[list[dict[str, Any]], bool]:
-        subject = f"route 7's {role} options of {dataset_id}"
-        with edit_checks.checking(checks, subject=subject) as scope:
-            items = role_items(
-                described.part,
-                role,
-                base_id=dataset_id,
-                base=described.definition,
-                currency=currency,
-            )
-        return items, scope.failure is not None
-
-    items, unchecked = await asyncio.to_thread(listed)
-    return items, described.cut or unchecked, {}
+    listing = role_listing(
+        described.part, role, base_id=dataset_id, base=described.definition, currency=currency
+    )
+    return RoleListing(
+        options=listing.options, cut=described.cut or listing.cut, decorate=listing.decorate
+    )
 
 
 def _role_clear(described: DescribedIdentity, role: str) -> dict[str, Any]:
@@ -314,26 +341,25 @@ def _token_refused() -> ProblemError:
     )
 
 
-async def entity_items(
+async def entity_listing(
     described: DescribedIdentity,
     role: str,
     *,
     deps: SearchDeps,
     slots: Callable[[], Awaitable[set[str]]],
-    checks: edit_checks.EditChecks,
-) -> tuple[list[dict[str, Any]], bool]:
-    """The `OptionItem`s of the entity role `role` on the dataset `described`, and whether a
-    read behind them was cut or an edit check went unanswered.
+) -> RoleListing:
+    """The options of the entity role `role` on the dataset `described`, with its `clear`
+    member (`_role_clear`).
 
-    The items are the options the version 1 options door lists for the dataset's identity
+    The options are those the version 1 options door lists for the dataset's identity
     (`role_options`) with coverage, less those whose coverage does not find data in the
-    dataset's window, each with the edit of the dataset that picks it and the edit that adds
-    it to the role's members or removes it (`_entity_edit`). An option whose coverage is
-    unknown is listed with no edit, since it may hold no data. A place the door's peers scope
-    cannot anchor on (`UNANCHORED_PEERS`) lists none, as a cut page, since the role is one
-    the dataset takes. `slots` gives the property ids of the dataset's constraint slots, read
-    only for the refusal that lists the roles the dataset takes. Each edit is checked by
-    `checks`, route 5's.
+    dataset's window, and the listing is cut where the door's result was transient or
+    degraded. Each item has the edit of the dataset that picks it and the edit that adds it
+    to the role's members or removes it (`_entity_edit`). An option whose coverage is unknown
+    is listed with no edit, since it may hold no data. A place the door's peers scope cannot
+    anchor on (`UNANCHORED_PEERS`) lists none, as a cut listing, since the role is one the
+    dataset takes. `slots` gives the property ids of the dataset's constraint slots, read
+    only for the refusal that lists the roles the dataset takes.
 
     Raises:
         ProblemError: `request_invalid` at `/role` when the dataset's variables do not take a
@@ -344,6 +370,11 @@ async def entity_items(
         include_coverage=True,
         **{"for": OptionsFor(role=ENGINE_ROLES[role])},
     )
+    base = described.definition
+
+    def clear() -> dict[str, Any]:
+        return _role_clear(described, role)
+
     try:
         computed = await role_options(request, deps, directional_coverage=True)
     except EngineInputError as exc:
@@ -355,34 +386,40 @@ async def entity_items(
                 exc,
                 described.identity.entities.get(ENGINE_ROLES[role], []),
             )
-            return [], True
+            return RoleListing(options=[], cut=True, decorate=lambda _shown: [], clear=clear)
         raise _entity_refusal(exc, slots=await slots() if _lists_roles(exc) else set()) from exc
-    options = [
-        o for o in _named(computed.options.items) if o.coverage is None or o.coverage.has_data
-    ]
-    base = described.definition
 
-    def listed() -> tuple[list[dict[str, Any]], bool]:
-        subject = f"route 7's {role} options of {described.dataset_id}"
-        with edit_checks.checking(checks, subject=subject) as scope:
-            if base is not None:
-                # One `typeOf` read for the page: every option and every member the role binds.
-                bound = base.get("roles", {}).get(role, [])
-                refs = [o.value.ref.ref for o in options if o.value.ref is not None]
-                checks.prime([*refs, *bound], aliases=runtime.runtime_rules().aliases)
-            items = [
-                _item(o, with_counts=False)
-                | (
-                    _entity_edit(described.dataset_id, base, role, o)
-                    if o.coverage is not None
-                    else {}
-                )
-                for o in options
-            ]
-        return items, scope.failure is not None
+    def decorate(shown: Sequence[SlotOption]) -> list[dict[str, Any]]:
+        if base is not None:
+            # One `typeOf` read for the page: its options and every member the role binds.
+            bound = base.get("roles", {}).get(role, [])
+            _prime([*(o.value.ref.ref for o in shown if o.value.ref is not None), *bound])
+        return [
+            _item(o, with_counts=False)
+            | (_entity_edit(described.dataset_id, base, role, o) if o.coverage is not None else {})
+            for o in shown
+        ]
 
-    items, unchecked = await asyncio.to_thread(listed)
-    return items, computed.transient or computed.degraded or unchecked
+    return RoleListing(
+        options=[
+            o for o in _named(computed.options.items) if o.coverage is None or o.coverage.has_data
+        ],
+        cut=computed.transient or computed.degraded,
+        decorate=decorate,
+        clear=clear,
+    )
+
+
+def _prime(dcids: list[str]) -> None:
+    """Read the `typeOf` of `dcids` in one batch through the open `edit_checks.checking`
+    scope. A read the graph does not answer marks the scope failed, so the edits checked
+    after it are not offered and the page is partial."""
+    checks = edit_checks.current()
+    if checks is None:
+        return
+    # The scope records the failure; the edits it leaves unchecked are not offered.
+    with contextlib.suppress(ProblemError):
+        checks.prime(dcids, aliases=runtime.runtime_rules().aliases)
 
 
 def _lists_roles(exc: EngineInputError) -> bool:
@@ -422,9 +459,27 @@ def role_items(
     base: Mapping[str, Any] | None,
     currency: str | None = None,
 ) -> list[dict[str, Any]]:
-    """The `OptionItem`s `role`, any role but an entity role (`entity_items`), lists on
-    `part`, the part of dataset `base_id`, whose public definition is `base`
-    (`identity_entry.base_definition`). With no `base`, no item has an `edit`.
+    """Every `OptionItem` `role` lists on `part` (`role_listing`), each with its edits.
+
+    Raises:
+        ProblemError: as `role_listing` raises.
+    """
+    listing = role_listing(part, role, base_id=base_id, base=base, currency=currency)
+    return listing.decorate(listing.options)
+
+
+def role_listing(
+    part: Part,
+    role: str,
+    *,
+    base_id: str,
+    base: Mapping[str, Any] | None,
+    currency: str | None = None,
+) -> RoleListing:
+    """The options `role`, any role but an entity role (`entity_listing`), lists on `part`,
+    the part of dataset `base_id`, whose public definition is `base`
+    (`identity_entry.base_definition`). With no `base`, no item has an `edit`. The listing is
+    never cut; the part's describe says whether its reads were.
 
     A constraint-slot item counted with rows has the edit that binds the slot to its code
     (`_slot_edit`), and one left uncounted has none, since it may hold no data. A facet item
@@ -442,14 +497,31 @@ def role_items(
         conversion = None if resolved is None else resolved.unit_conversion
         in_force = _unit_in_force(resolved, base)
         if role == "currency":
-            return currency_items(conversion, base_id=base_id, base=base, in_force=in_force)
+            return RoleListing(
+                options=[] if conversion is None else conversion.currencies,
+                cut=False,
+                decorate=lambda shown: currency_items(
+                    conversion, base_id=base_id, base=base, in_force=in_force, shown=shown
+                ),
+            )
         assert currency is not None  # the route refuses base_year without one
-        return base_year_items(conversion, currency, base_id=base_id, base=base, in_force=in_force)
+        years = base_years(conversion, currency)
+        return RoleListing(
+            options=years,
+            cut=False,
+            decorate=lambda shown: base_year_items(
+                conversion, currency, base_id=base_id, base=base, in_force=in_force, years=shown
+            ),
+        )
     if role in FACET_ROLES:
         axis = FACET_ROLES[role]
         menus = [] if resolved is None else resolved.facet_options
         options = [o for menu in menus if menu.axis == axis for o in menu.options]
-        return [_item(o, with_counts=False) for o in _named(options)]
+        return RoleListing(
+            options=_named(options),
+            cut=False,
+            decorate=lambda shown: [_item(o, with_counts=False) for o in shown],
+        )
     slots = _slot_properties(part)
     if role not in slots:
         taken = ", ".join([*RESERVED_ROLES, *sorted(slots)])
@@ -465,10 +537,15 @@ def role_items(
         if menu.key.property is not None and menu.key.property.ref == role
         for o in menu.options
     ]
-    return [
-        _item(o, with_counts=True) | (_slot_edit(base_id, base, role, o) if o.served_rows else {})
-        for o in _named(options)
-    ]
+    return RoleListing(
+        options=_named(options),
+        cut=False,
+        decorate=lambda shown: [
+            _item(o, with_counts=True)
+            | (_slot_edit(base_id, base, role, o) if o.served_rows else {})
+            for o in shown
+        ],
+    )
 
 
 def _unit_in_force(resolved: ResolvedSpec | None, base: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -490,19 +567,21 @@ def currency_items(
     base_id: str,
     base: Mapping[str, Any] | None,
     in_force: Mapping[str, Any] | None = None,
+    shown: Sequence[ConversionCurrency] | None = None,
 ) -> list[dict[str, Any]]:
-    """One item per currency `conversion` converts to, in its order (by code): `id` the ISO
-    4217 code, `label` the noun, `roles` the public roles whose one bound entity has it as
-    national currency (`role_currencies`), and `current` and `constant`, the price bases it
-    converts at (`_current`, `_constant`), each `active` where it is the currency and price
-    basis of `in_force` (`unit_in_force`). No conversion lists none."""
+    """One item per currency `conversion` converts to, in its order (by code), or per
+    currency of `shown`, a page of them: `id` the ISO 4217 code, `label` the noun, `roles`
+    the public roles whose one bound entity has it as national currency
+    (`role_currencies`), and `current` and `constant`, the price bases it converts at
+    (`_current`, `_constant`), each `active` where it is the currency and price basis of
+    `in_force` (`unit_in_force`). No conversion lists none."""
     if conversion is None:
         return []
     roles: dict[str, list[str]] = {}
     for engine_role, code in conversion.role_currencies.items():
         roles.setdefault(code, []).append(ROLES[engine_role])
     items = []
-    for currency in conversion.currencies:
+    for currency in conversion.currencies if shown is None else shown:
         item: dict[str, Any] = {"id": currency.code, "label": currency.noun}
         if currency.code in roles:
             item["roles"] = sorted(roles[currency.code])
@@ -515,18 +594,9 @@ def currency_items(
     return items
 
 
-def base_year_items(
-    conversion: UnitConversion | None,
-    code: str,
-    *,
-    base_id: str,
-    base: Mapping[str, Any] | None,
-    in_force: Mapping[str, Any] | None = None,
-) -> list[dict[str, Any]]:
-    """One item per base year a constant-price request in the currency `code` converts at,
-    from `base_year_min` to `base_year_max`: `id` and `label` the year, the `edit` that
-    states constant prices in `code` at that base year, and `active`, true on the base year
-    of `in_force` (`unit_in_force`) where it states constant prices in `code`.
+def base_years(conversion: UnitConversion | None, code: str) -> list[int]:
+    """The base years a constant-price request in the currency `code` converts at, from
+    `base_year_min` to `base_year_max`, none where either is unknown.
 
     Raises:
         ProblemError: `request_invalid` when `conversion` does not convert to `code`.
@@ -544,11 +614,33 @@ def base_year_items(
         )
     if currency.base_year_min is None or currency.base_year_max is None:
         return []
+    return list(range(currency.base_year_min, currency.base_year_max + 1))
+
+
+def base_year_items(
+    conversion: UnitConversion | None,
+    code: str,
+    *,
+    base_id: str,
+    base: Mapping[str, Any] | None,
+    in_force: Mapping[str, Any] | None = None,
+    years: Sequence[int] | None = None,
+) -> list[dict[str, Any]]:
+    """One item per base year of `code` (`base_years`), or per year of `years`, a page of
+    them: `id` and `label` the year, the `edit` that states constant prices in `code` at that
+    base year, and `active`, true on the base year of `in_force` (`unit_in_force`) where it
+    states constant prices in `code`.
+
+    Raises:
+        ProblemError: `request_invalid` when `conversion` does not convert to `code`.
+    """
+    if years is None:
+        years = base_years(conversion, code)
     active_year = (in_force or {}).get("base_year") if _active(in_force, code, "constant") else None
     return [
         {"id": str(year), "label": str(year), "active": year == active_year}
         | _unit_edit(base_id, base, {"currency": code, "prices": "constant", "base_year": year})
-        for year in range(currency.base_year_min, currency.base_year_max + 1)
+        for year in years
     ]
 
 

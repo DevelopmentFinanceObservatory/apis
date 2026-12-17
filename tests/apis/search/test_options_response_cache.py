@@ -5,6 +5,7 @@ Covers cache keys, hits, degraded results, generation changes, deadlines, cancel
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import gc
 import logging
 import threading
@@ -31,6 +32,7 @@ from dfo_apis.search.models.terms.identity import (
 from dfo_apis.search.retrieval.plans.facet_policy import NO_DECLARED_POLICIES
 from dfo_apis.search.runtime import config
 from dfo_apis.search.runtime.degraded_reads import fail_open_reads, note_degraded_read
+from dfo_apis.stores.specs.definition_plan import DefinitionPlan
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places, record_un_read_failure
@@ -220,6 +222,7 @@ class TestCacheKeyMovesWithTheCoverageStamp:
             build_commit="commit-x",
             coverage=empty_coverage_snapshot(stamp="stamp-a"),
             catalogue=FakeCatalogue(),
+            plan=None,
             read=_READ,
         )
         key_b = options_response_cache_key(
@@ -228,6 +231,7 @@ class TestCacheKeyMovesWithTheCoverageStamp:
             build_commit="commit-x",
             coverage=empty_coverage_snapshot(stamp="stamp-b"),
             catalogue=FakeCatalogue(),
+            plan=None,
             read=_READ,
         )
 
@@ -256,6 +260,7 @@ class TestCacheKeyMovesWithTheCoverageStamp:
                         build_commit="commit-x",
                         coverage=get_coverage_service().snapshot(),
                         catalogue=FakeCatalogue(),
+                        plan=None,
                         read=_READ,
                     )
                 )
@@ -273,6 +278,7 @@ class TestCacheKeyMovesWithTheCoverageStamp:
             build_commit="commit-x",
             coverage=coverage,
             catalogue=FakeCatalogue(),
+            plan=None,
             read=_READ,
         )
         key_second = options_response_cache_key(
@@ -281,6 +287,7 @@ class TestCacheKeyMovesWithTheCoverageStamp:
             build_commit="commit-x",
             coverage=coverage,
             catalogue=FakeCatalogue(),
+            plan=None,
             read=_READ,
         )
 
@@ -310,6 +317,7 @@ class TestCacheKeyMovesWithTheOriginCatalogue:
                 build_commit="commit-x",
                 coverage=coverage,
                 catalogue=catalogue,
+                plan=None,
                 read=_READ,
             )
             for catalogue in (FakeCatalogue(build_id="build-a"), other)
@@ -346,6 +354,7 @@ class TestCacheKeyMovesWithTheReadIdentity:
                 build_commit="commit-x",
                 coverage=coverage,
                 catalogue=FakeCatalogue(),
+                plan=None,
                 read=read,
             )
             for read in (_READ, replace(_READ, **change))
@@ -392,6 +401,7 @@ class TestCacheKeyMovesWithTheNationalCurrencies:
                     build_commit="commit-x",
                     coverage=coverage,
                     catalogue=FakeCatalogue(),
+                    plan=None,
                     read=_READ,
                 )
 
@@ -420,6 +430,7 @@ class TestCacheKeyMovesWithTheOpenedRole:
                 build_commit="commit-x",
                 coverage=coverage,
                 catalogue=FakeCatalogue(),
+                plan=None,
                 read=_READ,
             )
             for open_roles in (None, ["origin"], ["destination"])
@@ -439,6 +450,7 @@ class TestCacheKeyMovesWithDirectionalCoverage:
                 build_commit="commit-x",
                 coverage=empty_coverage_snapshot(),
                 catalogue=FakeCatalogue(),
+                plan=None,
                 read=_READ,
                 directional_coverage=directional,
             )
@@ -446,6 +458,29 @@ class TestCacheKeyMovesWithDirectionalCoverage:
         }
 
         assert len(keys) == 2
+
+
+class TestCacheKeyMovesWithTheDefinitionPlan:
+    def test_only_a_plan_with_a_family_or_a_cut_enters_the_key(self):
+        """A plan that states neither a family nor a cut keeps the key a spec1 identity has,
+        and one that leaves party totals out keys apart."""
+        plain = DefinitionPlan(
+            query={}, family=None, composite_datasets=frozenset(), party_totals_left_out=False
+        )
+        keys = [
+            options_response_cache_key(
+                _peers_request(KENYA_DCID),
+                _peers_target(),
+                build_commit="commit-x",
+                coverage=empty_coverage_snapshot(),
+                catalogue=FakeCatalogue(),
+                plan=plan,
+                read=_READ,
+            )
+            for plan in (None, plain, dataclasses.replace(plain, party_totals_left_out=True))
+        ]
+
+        assert keys[0] == keys[1] != keys[2]
 
 
 # ---------------------------------------------------------------------------

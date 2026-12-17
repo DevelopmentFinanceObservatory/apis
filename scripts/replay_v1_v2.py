@@ -1958,14 +1958,17 @@ def _uncached_cell() -> Any:
 
 def _v2_app(cell: Any) -> Any:
     """The `/v2` app with the search group over `cell`, its definition rows, ledger and
-    dataset store the current case's doubles (`_CASE`). Every caller's minute bucket is
+    dataset store the current case's doubles (`_CASE`), and its edit checks over the bound
+    code index and the graph `cell` holds. Every caller's minute bucket is
     full on each request, since the replay posts faster than any limit."""
     import itertools
 
     from dfo_apis.datasets.admission.principals import Grant, Principals
     from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
+    from dfo_apis.v2.edit_checks import edit_checks
     from dfo_apis.v2.limits.minute import MinuteBuckets
     from dfo_apis.v2.mount import RouteGroup, build_v2_app
+    from dfo_data_tools.indexes.code_index.model.shared import get_index
     from dfo_data_tools.platform.runtime.config import CallerSettings
 
     def case() -> _V2Case:
@@ -1987,7 +1990,13 @@ def _v2_app(cell: Any) -> Any:
     # The search group reads only the runtime's store.
     stores: Any = SimpleNamespace(store=_CaseStore(case))
     return build_v2_app(
-        [RouteGroup.SEARCH], search_deps=cell, search_answers=services, datasets=stores
+        [RouteGroup.SEARCH],
+        search_deps=cell,
+        search_answers=services,
+        datasets=stores,
+        # Routes 4 and 7 check each edit they offer against the graph the replay pins, the
+        # bank's reader in the cell, so the checks' `typeOf` reads replay from the bank.
+        edit_checks=lambda: edit_checks(code_index=get_index(), graph=cell.get().graph),
     )
 
 

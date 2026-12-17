@@ -12,10 +12,13 @@ import argparse
 import gzip
 import hashlib
 import json
+import subprocess
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
+
+import rfc8785
 
 from dfo_apis.stores.specs.runtime import TAXONOMY_FILES
 from dfo_apis.stores.specs.v2 import FIVE_TUPLE_FIELDS, UNRESOLVED_MEMBER, Taxonomy
@@ -240,12 +243,18 @@ def export_taxonomy(
     return result
 
 
-def export_release(index: Path, manifest: Path, *, catalogue: str | None = None) -> dict:
+def export_release(
+    index: Path,
+    manifest: Path,
+    *,
+    catalogue: str | None = None,
+    catalogue_build: str | None = None,
+) -> dict:
     """Verify the compressed code index against the named release before export.
 
     `catalogue` is the base URI of the origin catalogue whose current build adds the
-    variables the release serves outside its code index. That build must have read the
-    release's ingestion."""
+    variables the release serves outside its code index. That build must be
+    `catalogue_build` when one is named, and must have read the release's ingestion."""
     release = Manifest.from_json(manifest.read_bytes())
     parts = [part for part in release.parts if part.name == "code_index_blocks"]
     raw = index.read_bytes()
@@ -255,6 +264,10 @@ def export_release(index: Path, manifest: Path, *, catalogue: str | None = None)
     if catalogue is None:
         return export_taxonomy(payload, release.release_id)
     snapshot = load_catalogue(catalogue)
+    if catalogue_build is not None and snapshot.build_id != catalogue_build:
+        raise ValueError(
+            f"Catalogue {catalogue} serves build {snapshot.build_id}, not {catalogue_build}"
+        )
     ingestion = snapshot.ingestion
     if ingestion is None or ingestion.workflow_execution_id != release.import_execution_id:
         raise ValueError("Catalogue build did not read the release's ingestion")
@@ -266,12 +279,28 @@ def export_release(index: Path, manifest: Path, *, catalogue: str | None = None)
     )
 
 
+def exporter_commit(checkout: Path) -> str:
+    """The commit `checkout` has checked out, the code this export runs.
+
+    Raises:
+        ValueError: the checkout has uncommitted changes, so no commit names the code.
+    """
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(checkout), *args], check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    if git("status", "--porcelain", "--untracked-files=no"):
+        raise ValueError(f"{checkout} has uncommitted changes, so no commit names the exporter")
+    return git("rev-parse", "HEAD")
+
+
 def write_taxonomy(taxonomy: dict, directory: Path) -> None:
-    """Write `taxonomy` as both the cutover snapshot and the working taxonomy, gzipped with
-    no timestamp so equal taxonomies give equal bytes, and an empty alias table. These are
-    the files `dfo_apis.stores.specs.runtime.load_rules` reads."""
-    encoded = json.dumps(taxonomy, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
-    packed = gzip.compress(encoded.encode() + b"\n", compresslevel=9, mtime=0)
+    """Write `taxonomy` as both the cutover snapshot and the working taxonomy in RFC 8785
+    canonical JSON, gzipped with no timestamp so equal taxonomies give equal bytes, and an
+    empty alias table. These are the files `dfo_apis.stores.specs.runtime.load_rules` reads."""
+    packed = gzip.compress(rfc8785.dumps(taxonomy) + b"\n", compresslevel=9, mtime=0)
     directory.mkdir(parents=True, exist_ok=True)
     for name in TAXONOMY_FILES:
         (directory / name).write_bytes(packed)
@@ -283,10 +312,18 @@ if __name__ == "__main__":
     parser.add_argument("index", type=Path)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--catalogue", help="origin catalogue base URI of the same ingestion")
+    parser.add_argument(
+        "--catalogue-build", help="the build id the catalogue must serve, required with it"
+    )
     parser.add_argument("--write", type=Path, help="write the three taxonomy files here")
     args = parser.parse_args()
-    exported = export_release(args.index, args.manifest, catalogue=args.catalogue)
+    if (args.catalogue is None) != (args.catalogue_build is None):
+        parser.error("--catalogue and --catalogue-build go together")
+    exported = export_release(
+        args.index, args.manifest, catalogue=args.catalogue, catalogue_build=args.catalogue_build
+    )
     if args.write is None:
         print(json.dumps(exported, indent=2, sort_keys=True))
     else:
+        exported["exporter_commit"] = exporter_commit(Path(__file__).parent)
         write_taxonomy(exported, args.write)
