@@ -436,12 +436,13 @@ def test_a_mapped_pair_no_live_citer_names_is_excluded_and_gets_no_hold(
 
 
 @pytest.mark.parametrize("slot_holds", [True, False], ids=["slot-holds", "slot-does-not-hold"])
-def test_a_share_slot_holding_its_version_needs_no_cited_frames_hold(
+def test_a_share_slot_reference_is_kept_for_the_slot_holder_alone(
     store, tmp_path: Path, slot_holds
 ):
     """The pin's component is gone, and a live share slot draws the pair. When the slot's own
     hold keeps the version, the pair passes with nothing written. When it does not, the version
-    is kept for `cited-frames`."""
+    is kept for the slot's holder, which the slot's next switch or the share's delete releases,
+    and never for `cited-frames`."""
     rig = _rig(store, tmp_path)
     old, kept = _pin(
         store,
@@ -476,7 +477,8 @@ def test_a_share_slot_holding_its_version_needs_no_cited_frames_hold(
         assert ("pin", "cited-frames") not in holds
     else:
         assert _done(backfill) == [("kept", "kept")]
-        assert ("pin", "cited-frames") in holds
+        assert ("pin", "cited-frames") not in holds
+        assert (slot.kind, slot.id) in holds
 
 
 @pytest.mark.parametrize("kind", ["xlsx", "bundle"])

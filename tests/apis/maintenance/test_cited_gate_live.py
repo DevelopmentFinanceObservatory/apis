@@ -6,7 +6,7 @@ them. Buckets are directories."""
 from __future__ import annotations
 
 import os
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -70,9 +70,10 @@ def _gate(
     references: Collection[CitingReference | tuple[str, str]] = (),
     gone: Collection[str] = (),
     ai: DirectoryObjects | None = None,
+    accepts: Mapping[tuple[str, str], str] | None = None,
 ) -> CitedGate:
     """The gate over the rig's buckets and `ai`'s frame bucket `ai`, by default the directory
-    `test_cited_frames_live._ai_copy` writes `ai`'s copy to."""
+    `test_cited_frames_live._ai_copy` writes `ai`'s copy to, with the operator's `accepts`."""
     return cited_frames_gate(
         store,
         snapshots=LiveSnapshotReader(store=store, facts_stamp=NO_FACTS),
@@ -82,6 +83,7 @@ def _gate(
         missing_components=lambda ids: [i for i in ids if i in gone],
         references=references,
         export=export,
+        accepts=accepts or {},
     )
 
 
@@ -247,14 +249,9 @@ def test_a_native_v2_version_whose_csv_has_gone_fails_the_gate(store, tmp_path: 
     ]
 
 
-@pytest.mark.parametrize("kept", [False, True], ids=["unkept", "kept-with-no-hold"])
-def test_a_native_v2_version_past_its_expiry_is_excluded_and_reported(store, tmp_path: Path, kept):
-    """Route 10 answers `410` for a version of its own dataset past its expiry, before and after
-    the cutover. It has no v1 record, so no backfill restores it: the gate excludes it as
-    `v2_expired` and reports it, and the backfill leaves it."""
-    from tests.apis.maintenance.test_cited_frames_live import _backfill, _done
-
-    rig = _rig(store, tmp_path)
+def _expired_native(rig: _Rig, *, kept: bool) -> str:
+    """A native v2 version of the rig's dataset past its expiry, kept with no hold when
+    `kept`, which route 10 answers `410` for."""
     response = rig.post()
     assert response.status_code in (200, 201), response.text
     built = response.json()["id"]
@@ -266,20 +263,67 @@ def test_a_native_v2_version_past_its_expiry_is_excluded_and_reported(store, tmp
     )
     gone = rig.client.get(f"/v2/datasets/{rig.dataset}/versions/{built}")
     assert gone.status_code == 410, gone.text
+    return built
+
+
+@pytest.mark.parametrize("kept", [False, True], ids=["unkept", "kept-with-no-hold"])
+def test_a_native_v2_version_past_its_expiry_fails_unless_accepted_by_name(
+    store, tmp_path: Path, kept
+):
+    """Route 10 answers `410` for a version of its own dataset past its expiry, and no
+    backfill restores it, since it has no v1 record: a live reference to it fails the gate as
+    `v2_expired`. The operator's accept entry for the pair passes it by name, with its
+    reason, and the backfill leaves it."""
+    from tests.apis.maintenance.test_cited_frames_live import _backfill, _done
+
+    rig = _rig(store, tmp_path)
+    built = _expired_native(rig, kept=kept)
 
     gate = _gate(store, rig, references=[(rig.dataset, built)])
 
     assert _classes(gate) == {"v2_expired": 1}
-    assert gate.failed == 0
-    assert [(j.content_version, j.gate_class) for j in gate.reported] == [
+    assert [(j.content_version, j.gate_class) for j in gate.failing] == [
         (built, GateClass.V2_EXPIRED)
     ]
+    assert (gate.accepted, gate.unmatched_accepts) == ([], [])
+    accepted = _gate(
+        store,
+        rig,
+        references=[(rig.dataset, built)],
+        accepts={(rig.dataset, built): "route 8 builds it again"},
+    )
+    assert (accepted.failing, accepted.unmatched_accepts) == ([], [])
+    assert [
+        (a.judged.content_version, a.judged.gate_class, a.reason) for a in accepted.accepted
+    ] == [(built, GateClass.V2_EXPIRED, "route 8 builds it again")]
     backfill = _backfill(
         store, rig, DirectoryObjects(tmp_path / "empty-ai"), inventory=[(rig.dataset, built)]
     )
     assert _done(backfill) == [("none", "v2_expired")]
-    assert backfill.failed == 0
+    assert backfill.failed == 1
     assert _sql("SELECT count(*) FROM datasets.hold WHERE version_id = %s", built) == [(0,)]
+
+
+@pytest.mark.parametrize("named", ["absent-pair", "unkept-v2-version"])
+def test_an_accept_entry_that_matches_no_v2_expired_pair_is_an_error(store, tmp_path: Path, named):
+    """An accept entry passes only a `v2_expired` pair. One naming a pair the inventory lacks,
+    or a pair in another class, is a stale list: the gate names it, and the pair it names
+    keeps its class."""
+    rig = _rig(store, tmp_path)
+    response = rig.post()
+    assert response.status_code in (200, 201), response.text
+    built = response.json()["id"]
+    pair = (rig.dataset, "cv_" + "7" * 32) if named == "absent-pair" else (rig.dataset, built)
+
+    gate = _gate(
+        store, rig, references=[(rig.dataset, built)], accepts={pair: "accepted last week"}
+    )
+
+    assert gate.accepted == []
+    assert gate.unmatched_accepts == [(pair, "accepted last week")]
+    assert [(j.content_version, j.gate_class) for j in gate.failing] == [
+        (built, GateClass.V2_VERSION)
+    ]
 
 
 @pytest.mark.parametrize("kind", ["xlsx", "bundle"])

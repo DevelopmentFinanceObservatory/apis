@@ -637,6 +637,27 @@ def test_the_cited_frames_inventory_names_each_references_own_holder():
 _REFRESHED = ("ops_refreshed", "ocv_refreshed")
 
 
+def test_a_switched_slot_cites_only_the_frame_it_serves():
+    """A slot's holder keeps one version, the one its check serves, so the slot cites that
+    pair alone. The frame the card revision records is cited by the card's head, under its
+    component, while the head still draws it."""
+    stores, presentation, pairs = _rig(current=True)
+    presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
+    _share(presentation, "ShareAaa", [[("cmp_a", 1, pairs["served"])]])
+    presentation.state.slot_checks[("ShareAaa", 1, "cmp_a", 1)] = {
+        "frame_spec_id": _REFRESHED[0],
+        "frame_content_version": _REFRESHED[1],
+        "freshness": "current",
+        "checked_at": stores.now,
+        "next_check_at": stores.now + timedelta(minutes=15),
+    }
+
+    assert references.reference_citers(presentation) == [
+        CitingReference(pairs["served"], Holder(kind="component", id="cmp_a")),
+        CitingReference(_REFRESHED, slot_holder("ShareAaa", 1)),
+    ]
+
+
 @pytest.mark.parametrize(
     ("checked", "listed", "code"),
     [

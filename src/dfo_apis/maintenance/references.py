@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import os
 import re
@@ -638,27 +637,32 @@ def reference_pairs(presentation: DatasetStore, *, page_size: int = 500) -> list
 
 
 def reference_citers(presentation: DatasetStore, *, page_size: int = 500) -> list[CitingReference]:
-    """The live references `reference_pairs` reads, one per distinct pair and holder, with the
-    holder of the reference's own `hold` row: a card head's `component` holder, and a live
-    share slot's holder (`share_holds.slot_holder`) for its served and recorded frames, in the
-    order first read."""
+    """The live references the cited-frames gate and backfill read, one per distinct pair and
+    holder, with the holder of the reference's own `hold` row, read in one Presentation
+    snapshot in the order first read: each card's latest revision drawing a frame, under its
+    `component` holder, and each live share slot's served frame alone, under the slot's holder
+    (`share_holds.slot_holder`). A slot serves its check's frame, else the frame its card
+    revision records. The slot's holder keeps one version, the one it serves, so the frame the
+    card revision records is cited by the card's head while the head still draws it."""
     # The cited-frames gate and backfill read these alone, so their modules load here.
     from dfo_apis.datasets.serving.builds.keeping import Holder
     from dfo_apis.datasets.serving.builds.share_holds import slot_holder
     from dfo_apis.maintenance.cited_gate import CitingReference
+    from dfo_apis.presentation.store.revisions import frame_heads, read_snapshot
+    from dfo_apis.presentation.store.shares import live_share_frames
 
-    scratch = io.StringIO()
-    _scan_references(presentation, scratch=scratch, page_size=page_size)
     citers: dict[CitingReference, None] = {}
-    for line in scratch.getvalue().splitlines():
-        read = json.loads(line)
-        pair = (cast(str, read["spec_id"]), cast(str, read["content_version"]))
-        holder = (
-            slot_holder(cast(str, read["id"]), cast(int, read["slot"]))
-            if read["kind"] == "share"
-            else Holder(kind="component", id=cast(str, read["id"]))
-        )
-        citers[CitingReference(pair, holder)] = None
+    with read_snapshot(presentation) as tx:
+        for head in frame_heads(tx, page_size=page_size):
+            pair = (head.spec_id, head.content_version)
+            citers[CitingReference(pair, Holder(kind="component", id=head.component_id))] = None
+        for slot in live_share_frames(tx, page_size=page_size):
+            served = (
+                (slot.spec_id, slot.content_version)
+                if slot.checked is None
+                else (slot.checked.spec_id, slot.checked.content_version)
+            )
+            citers[CitingReference(served, slot_holder(slot.share_id, slot.slot))] = None
     return list(citers)
 
 
