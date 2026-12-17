@@ -285,16 +285,8 @@ DEFAULT_MANIFEST: Mapping[str, Any] = {
             ],
             "sources": [
                 {
-                    "glob": "evals/src/evals/planner_entry/cases/**/answers/*.json",
-                    "envelopes": ["/answer/meta/org.one.dfo~1search_envelope"],
-                },
-                {
-                    "glob": "evals/src/evals/planner_entry/cases/**/recording.json",
-                    "envelopes": ["/searches/*/envelope"],
-                },
-                {
-                    "glob": "services/data-mcp/tests/fixtures/definitions/*.json",
-                    "envelopes": ["**"],
+                    "glob": "services/data-mcp/tests/fixtures-v2/v1/*.json",
+                    "envelopes": [""],
                 },
             ],
         },
