@@ -32,6 +32,7 @@ from typing import Any
 import httpx
 import pytest
 
+from dfo_apis.search.families.values import bound_values
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.doors.request import ResubmitIdentityPayload
 from dfo_apis.search.models.doors.response import CandidatesPart, DefinitePart, NoDataPart, Part
@@ -46,9 +47,7 @@ from dfo_apis.search.resolve.answer import (
 from dfo_apis.search.resolve.answer.candidates import (
     phase_place_materialise,
 )
-from dfo_apis.search.resolve.grounding import (
-    ground as grounding,
-)
+from dfo_apis.search.resolve.answer.candidates.build import nearest_real
 from dfo_apis.search.resolve.grounding.state import EngineOptions
 from dfo_apis.search.resolve.parts import (
     pipeline,
@@ -547,8 +546,8 @@ def log_unit_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def log_relaxation_walks(monkeypatch: pytest.MonkeyPatch) -> None:
     """Log the requests each nearest-real relaxation's member walk makes
-    (`grounding._walked_relaxations`), and the ticks it starts and ends at."""
-    walk = getattr(grounding, "elected_role_class_shape", None)
+    (`nearest_real._walked_relaxations`), and the ticks it starts and ends at."""
+    walk = getattr(bound_values, "elected_role_class_shape", None)
     if walk is None:
         # A base tree for the I9 fixture, whose relaxations walk no members.
         return
@@ -563,7 +562,7 @@ def log_relaxation_walks(monkeypatch: pytest.MonkeyPatch) -> None:
                 with _ACTIVE[-1]._lock:
                     _ACTIVE[-1].relaxation_walks.append((start, _CLOCK.get()))
 
-    monkeypatch.setattr(grounding, "elected_role_class_shape", logged)
+    monkeypatch.setattr(nearest_real, "elected_role_class_shape", logged)
 
 
 def log_alternate_walks(monkeypatch: pytest.MonkeyPatch) -> None:

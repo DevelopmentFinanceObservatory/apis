@@ -291,7 +291,7 @@ class TableRead:
 
 # Every function a part's table is read through, by the step that calls it. A nearest-real
 # suggestion's relaxed query reads through `graph_confirm_resolve` by its module attribute
-# (`grounding._relaxed_binding_suggestion`), which no other step reads it through.
+# (`nearest_real._relaxed_binding_suggestion`), which no other step reads it through.
 _READ_SITES = {
     "answer": (phase_place_materialise, "run_materialise"),
     "resubmit": (promote_materialise, "run_materialise"),

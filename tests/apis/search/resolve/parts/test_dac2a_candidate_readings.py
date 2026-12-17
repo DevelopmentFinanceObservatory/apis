@@ -288,7 +288,7 @@ def test_a_set_whose_elected_reading_s_read_holds_no_row_answers_no_data(
     the read to read no row India gives, as a table the snapshot disagrees with would.
 
     The no_data answer's search for nearest-real suggestions reads relaxed queries of its
-    own (`grounding._relaxed_binding_suggestion`), which read no reading of the set and are
+    own (`nearest_real._relaxed_binding_suggestion`), which read no reading of the set and are
     left out of the count."""
     held = {key: value for key, value in _HELD.items() if key[1] != IND or key[2] == AGENCY}
     patch_india_coverage(monkeypatch, held)

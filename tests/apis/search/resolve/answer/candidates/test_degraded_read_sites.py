@@ -29,6 +29,7 @@ from dfo_apis.search.models.spec.observations import omitted_observations
 from dfo_apis.search.models.spec.spec import Spec
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.resolve.answer.candidates import phase_place_materialise as materialise
+from dfo_apis.search.resolve.answer.candidates.build import nearest_real
 from dfo_apis.search.resolve.answer.reading import ElectionFacts
 from dfo_apis.search.resolve.election.rank_bind.phase import _stray_requirements
 from dfo_apis.search.resolve.facets import convertibility
@@ -181,9 +182,10 @@ def _no_role_keys(*_args, **_kwargs) -> SimpleNamespace:
 
 def _relaxation_walk(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
     monkeypatch.setattr(grounding, "shape_query", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(grounding, "entity_role_keys", _no_role_keys)
-    monkeypatch.setattr(grounding, "elected_role_class_shape", _raising(error))
-    assert grounding._walked_relaxations(_relaxation_ctx(), [[]]) == [None]
+    monkeypatch.setattr(nearest_real, "shape_query", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(nearest_real, "entity_role_keys", _no_role_keys)
+    monkeypatch.setattr(nearest_real, "elected_role_class_shape", _raising(error))
+    assert nearest_real._walked_relaxations(_relaxation_ctx(), [[]]) == [None]
 
 
 def _relaxations_presence(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
@@ -192,17 +194,17 @@ def _relaxations_presence(monkeypatch: pytest.MonkeyPatch, error: Exception) -> 
         "taker_stat_vars",
         lambda *_args: region_state.TakerStatVars(("Count_Person",), ("Count_Person",)),
     )
-    monkeypatch.setattr(grounding, "entity_role_keys", _no_role_keys)
+    monkeypatch.setattr(nearest_real, "entity_role_keys", _no_role_keys)
     monkeypatch.setattr(place, "read_default_presence", _raising(error))
     ctx = _relaxation_ctx()
-    assert grounding._relaxations_presence(ctx, [(ctx.shape_draft, [])]) is ctx.presence
+    assert nearest_real._relaxations_presence(ctx, [(ctx.shape_draft, [])]) is ctx.presence
 
 
 def _relaxed_suggestion(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
-    monkeypatch.setattr(grounding, "is_role_bearing", lambda _shape: False)
-    monkeypatch.setattr(grounding, "standard_resolve", _raising(error))
+    monkeypatch.setattr(nearest_real, "is_role_bearing", lambda _shape: False)
+    monkeypatch.setattr(nearest_real, "standard_resolve", _raising(error))
     ctx = _relaxation_ctx()
-    suggestion = grounding._relaxed_binding_suggestion(ctx, ctx.shape_draft, [], None)
+    suggestion = nearest_real._relaxed_binding_suggestion(ctx, ctx.shape_draft, [], None)
     assert suggestion == (None, None, None, None)
 
 
@@ -315,10 +317,11 @@ def test_a_refused_relaxation_walk_notes_nothing(monkeypatch) -> None:
         raise RoleSignatureError("role sets the election cannot order")
 
     monkeypatch.setattr(grounding, "shape_query", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(grounding, "entity_role_keys", _no_role_keys)
-    monkeypatch.setattr(grounding, "elected_role_class_shape", _refused)
+    monkeypatch.setattr(nearest_real, "shape_query", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(nearest_real, "entity_role_keys", _no_role_keys)
+    monkeypatch.setattr(nearest_real, "elected_role_class_shape", _refused)
     with recording_degraded_reads() as lost:
-        assert grounding._walked_relaxations(_relaxation_ctx(), [[]]) == [None]
+        assert nearest_real._walked_relaxations(_relaxation_ctx(), [[]]) == [None]
     assert lost.reads == []
 
 

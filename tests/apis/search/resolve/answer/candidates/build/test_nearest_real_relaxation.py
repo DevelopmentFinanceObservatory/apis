@@ -13,6 +13,7 @@ import pytest
 from dfo_apis.search.families.places.place import ConsultedPresence
 from dfo_apis.search.families.series.member_facts import ArcsMemberFacts
 from dfo_apis.search.families.shape import ShapeDraft, SlotKeyDraft, is_role_bearing
+from dfo_apis.search.families.values import bound_values
 from dfo_apis.search.families.values.bound_values import RoleClassWalks
 from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.parts.warning_codes import (
@@ -24,8 +25,8 @@ from dfo_apis.search.models.terms.entity import EntityGroup
 from dfo_apis.search.models.terms.grammar import TimeWindow
 from dfo_apis.search.models.terms.vocab import EntityRoleKey
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.resolve.grounding import ground as grounding_module
-from dfo_apis.search.resolve.grounding.ground import _suggest_nearest_real
+from dfo_apis.search.resolve.answer.candidates.build import nearest_real
+from dfo_apis.search.resolve.answer.candidates.build.nearest_real import _suggest_nearest_real
 from dfo_apis.search.resolve.places.place_context import PlaceContext, PlaceMode, UnsettledPlace
 from dfo_apis.search.resolve.places.place_roles import PlaceAssignment, where_binding
 from dfo_apis.search.resolve.places.place_set import PlaceNode, PlaceSet
@@ -491,7 +492,7 @@ def _raise_option_coverage_probe_failure(**_kwargs):
 def test_option_coverage_probe_failure_is_fail_open(monkeypatch):
     """A coverage-probe error leaves the suggestion and reports a warning."""
     monkeypatch.setattr(
-        grounding_module, "standard_option_coverage", _raise_option_coverage_probe_failure
+        nearest_real, "standard_option_coverage", _raise_option_coverage_probe_failure
     )
     graph = _obs_graph(a_has_data=True, b_has_data=False)
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
@@ -563,7 +564,7 @@ def test_real_materialise_transport_failure_is_fail_open():
 def test_option_coverage_off_by_default_is_a_no_op(monkeypatch):
     """The default skips `standard_option_coverage`."""
     monkeypatch.setattr(
-        grounding_module, "standard_option_coverage", _raise_option_coverage_probe_failure
+        nearest_real, "standard_option_coverage", _raise_option_coverage_probe_failure
     )
     graph = _obs_graph(a_has_data=True, b_has_data=False)
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
@@ -738,7 +739,7 @@ def test_role_bearing_probe_entities_are_keyed_by_the_declared_names(monkeypatch
         captured.append(dict(entities))
         return slot_options
 
-    monkeypatch.setattr(grounding_module, "standard_option_coverage", _record_entities)
+    monkeypatch.setattr(nearest_real, "standard_option_coverage", _record_entities)
     coverage = _patch_coverage_snapshot(
         monkeypatch,
         [(_SV_RELAX_A, "f1", _DONOR, _RECIPIENT, [2020])],
@@ -781,7 +782,7 @@ def test_role_bearing_nearest_real_uses_every_provider_and_second_provider_data(
         captured.append(dict(entities))
         return slot_options
 
-    monkeypatch.setattr(grounding_module, "standard_option_coverage", _record_entities)
+    monkeypatch.setattr(nearest_real, "standard_option_coverage", _record_entities)
     coverage = _patch_coverage_snapshot(
         monkeypatch,
         [(_SV_RELAX_A, "f1", _DONOR_2, _RECIPIENT, [2020])],
@@ -842,7 +843,7 @@ def test_role_bearing_probe_degrades_on_an_entity_this_shape_has_no_role_for(mon
     def _fail_if_called(**_kwargs):
         raise AssertionError("standard_option_coverage must not be reached")
 
-    monkeypatch.setattr(grounding_module, "standard_option_coverage", _fail_if_called)
+    monkeypatch.setattr(nearest_real, "standard_option_coverage", _fail_if_called)
 
     suggestions, warnings, _reads, _presence = _suggest_nearest_real(
         scope_selection=ScopeState(),
@@ -1285,7 +1286,7 @@ def test_every_relaxation_is_walked_in_one_round_and_the_first_suggestions_are_k
     """With one suggestion wanted, both relaxations are walked at once, and the first in
     query order that suggests is kept: Relax A when relaxing propA suggests it, else Relax B."""
     walked: list[str] = []
-    walk = grounding_module.elected_role_class_shape
+    walk = bound_values.elected_role_class_shape
 
     def counted(shape, query, **kwargs):
         walked.append(
@@ -1293,7 +1294,7 @@ def test_every_relaxation_is_walked_in_one_round_and_the_first_suggestions_are_k
         )
         return walk(shape, query, **kwargs)
 
-    monkeypatch.setattr(grounding_module, "elected_role_class_shape", counted)
+    monkeypatch.setattr(nearest_real, "elected_role_class_shape", counted)
     fixture_world.carry_logical_clock(monkeypatch)
 
     def suggest(with_data: tuple[str, ...]):

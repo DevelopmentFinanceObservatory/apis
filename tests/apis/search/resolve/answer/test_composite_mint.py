@@ -27,8 +27,8 @@ from dfo_apis.search.resolve.answer import (
 from dfo_apis.search.resolve.answer.candidates.build import (
     grounding as candidate_grounding,
 )
-from dfo_apis.search.resolve.grounding import (
-    ground as grounding,
+from dfo_apis.search.resolve.answer.candidates.build import (
+    nearest_real,
 )
 from dfo_apis.search.resolve.parts import same_shape
 from dfo_apis.search.resolve.records.spec import spec_build
@@ -63,7 +63,14 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-_CALLERS = (phase_answer, promote_ground, candidate_grounding, grounding, phase_shared, same_shape)
+_CALLERS = (
+    phase_answer,
+    promote_ground,
+    candidate_grounding,
+    nearest_real,
+    phase_shared,
+    same_shape,
+)
 """Every module that builds a Spec."""
 
 

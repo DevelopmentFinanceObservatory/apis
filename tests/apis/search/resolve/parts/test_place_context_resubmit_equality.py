@@ -66,9 +66,7 @@ from dfo_apis.search.resolve.answer.candidates import (
 from dfo_apis.search.resolve.answer.candidates.build import (
     grounding as candidate_grounding,
 )
-from dfo_apis.search.resolve.grounding import (
-    ground as grounding,
-)
+from dfo_apis.search.resolve.answer.candidates.build import nearest_real
 from dfo_apis.search.resolve.grounding.state import EngineOptions
 from dfo_apis.search.resolve.parts.pipeline import resolve_variable
 from dfo_apis.search.resolve.records.result import RegionResult
@@ -81,6 +79,7 @@ from dfo_apis.search.resolve.resubmit import (
 from dfo_apis.search.resolve.resubmit.flow import (
     resolve_spec_resubmit,
 )
+from dfo_apis.search.retrieval.materialise import standard
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, scope_of_places
 from tests.apis.search.resolve.parts import test_first_answer_place_scenarios as scenarios
 from tests.apis.search.support._binders import elected_reply
@@ -1120,13 +1119,13 @@ def test_a_placeless_nearest_real_suggestion_is_read_over_its_own_places(monkeyp
         and c.window == "any-date"
     )
     probed: list[list[str] | None] = []
-    real_probe = grounding.standard_option_coverage
+    real_probe = standard.standard_option_coverage
 
     def option_coverage(**kwargs):
         probed.append(kwargs["place_dcids"])
         return real_probe(**kwargs)
 
-    monkeypatch.setattr(grounding, "standard_option_coverage", option_coverage)
+    monkeypatch.setattr(nearest_real, "standard_option_coverage", option_coverage)
     record = _DoorRecord()
     _record_nearest_places(monkeypatch, record)
     result = _first_answer(case, _Graph(case))

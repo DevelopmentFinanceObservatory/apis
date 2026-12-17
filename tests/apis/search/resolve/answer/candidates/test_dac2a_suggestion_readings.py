@@ -39,9 +39,7 @@ from dfo_apis.search.resolve.answer import (
 from dfo_apis.search.resolve.answer.candidates import (
     phase_place_materialise,
 )
-from dfo_apis.search.resolve.grounding import (
-    ground as grounding,
-)
+from dfo_apis.search.resolve.answer.candidates.build import nearest_real
 from dfo_apis.search.resolve.grounding.state import ResolveState
 from dfo_apis.search.resolve.records.result import (
     RegionResult,
@@ -516,7 +514,7 @@ def test_a_part_naming_no_destination_reads_the_total_inside_its_read_alone(
     assert not [b for b in state.bindings if b.axis == "where" and b.value_dcids]
 
     # The relaxation reads at the part's own place, as for a shape installed with its
-    # settled context alone (`grounding._relaxation_place`).
+    # settled context alone (`nearest_real._relaxation_place`).
     state.unsettled_place = None
     read = state.mat_result
     subjects: list[list[str]] = []
@@ -561,8 +559,8 @@ def test_a_standard_relaxation_reads_with_the_totals_its_reading_binds(
         entities.append(kwargs["entities"])
         return read
 
-    monkeypatch.setattr(grounding, "is_role_bearing", lambda _shape: False)
-    monkeypatch.setattr(grounding, "standard_resolve", standard)
+    monkeypatch.setattr(nearest_real, "is_role_bearing", lambda _shape: False)
+    monkeypatch.setattr(nearest_real, "standard_resolve", standard)
     level = (
         state.shape_draft,
         Relaxation(axis="what", property_dcid="measurementDenominator", dropped_value_dcids=["x"]),

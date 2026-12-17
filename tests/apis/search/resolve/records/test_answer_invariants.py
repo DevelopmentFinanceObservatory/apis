@@ -1531,7 +1531,7 @@ def i9_latency(run: Doors) -> list[str]:
 
     A door whose nearest-real relaxations walk their members may exceed its bound by those
     walks' reads and by the serial steps of the deepest walk alone, since the walks run side
-    by side (`grounding._walked_relaxations`).
+    by side (`nearest_real._walked_relaxations`).
 
     A door whose alternates or re-election siblings walk their members may exceed its bound
     by those walks' reads, and by no serial step: the walks start beside the elected

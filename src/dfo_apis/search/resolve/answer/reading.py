@@ -541,7 +541,7 @@ def decide_read_scope(
     (`elect_at_read`), and the composite its Spec is minted as: the definite answer's
     (`definite_answer._decide_answer_scope`), each candidate's
     (`candidate_grounding._candidate_answer`), each nearest-real suggestion's
-    (`grounding._relaxed_binding_suggestion`) and a flagged match's
+    (`nearest_real._relaxed_binding_suggestion`) and a flagged match's
     (`phase_shared._elected_flagged_match`). `selection` has the part's scope entries and
     records, `operations` its operations, `excluded` the member provenances its source
     mentions exclude, and the composite is minted under `catalogue`, else the one in force.

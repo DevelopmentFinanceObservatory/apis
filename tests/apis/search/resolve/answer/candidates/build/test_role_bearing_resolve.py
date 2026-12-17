@@ -11,7 +11,7 @@ from dfo_apis.search.families.values.slot_drafts import SlotBindingDraft
 from dfo_apis.search.models.spec.coverage import CoverageBare, CoverageExact
 from dfo_apis.search.models.terms.grammar import GraphRef, TimeWindow
 from dfo_apis.search.reading.model_reads.extracted import DateRequest
-from dfo_apis.search.resolve.grounding.ground import _suggest_nearest_real
+from dfo_apis.search.resolve.answer.candidates.build.nearest_real import _suggest_nearest_real
 from dfo_apis.search.resolve.grounding.state import _elected_stat_vars
 from dfo_apis.search.retrieval.materialise.dispatch import materialise
 from dfo_apis.search.retrieval.materialise.results import Materialised, NoDataDraft

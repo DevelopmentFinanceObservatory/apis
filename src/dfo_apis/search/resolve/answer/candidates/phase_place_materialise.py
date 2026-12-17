@@ -116,6 +116,10 @@ from dfo_apis.search.resolve.answer.candidates.build.alternates import (
     alternate_representative,
     walk_alternate,
 )
+from dfo_apis.search.resolve.answer.candidates.build.nearest_real import (
+    SuggestionRead,
+    _suggest_nearest_real,
+)
 from dfo_apis.search.resolve.answer.candidates.build.options import _elected_sibling_warning
 from dfo_apis.search.resolve.answer.phase_shared import (
     _elected_flagged_match,
@@ -169,8 +173,6 @@ from dfo_apis.search.resolve.grounding.availability import (
     series_at_places,
 )
 from dfo_apis.search.resolve.grounding.ground import (
-    SuggestionRead,
-    _suggest_nearest_real,
     membership_unverified_warning,
     memoised_labels,
 )
