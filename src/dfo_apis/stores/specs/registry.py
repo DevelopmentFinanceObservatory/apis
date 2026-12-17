@@ -31,9 +31,9 @@ from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.database.v2_versions import (
     Withdrawal,
-    effective_withdrawals,
     insert_dataset,
     touch_dataset,
+    withdrawals_of,
 )
 from dfo_apis.stores.specs.errors import (
     IdentityCollision,
@@ -212,8 +212,8 @@ class InputMissing(Exception):
 
 class InputWithdrawn(InputMissing):
     """The fixed input `name` of the derived definition `store_v2_definition` was given names
-    the version `input_id`, which is withdrawn, itself or through its input lineage
-    (`v2_versions.get_withdrawal`): `withdrawal` is its effective withdrawal. A caller that
+    the version `input_id`, which is withdrawn (`v2_versions.get_withdrawal`): `withdrawal` is
+    its withdrawal. A caller that
     has no `410` for it answers it as `InputMissing`."""
 
     def __init__(self, *, name: str, input_id: str, withdrawal: Withdrawal) -> None:
@@ -240,13 +240,12 @@ def _lock_inputs(tx: Transaction, inputs: Mapping[str, object]) -> None:
     finds the stored definition naming the input. Each input dataset with a row is touched, as
     a use.
 
-    Each fixed input's effective withdrawal is read after its row lock, so a takedown that
+    Each fixed input's withdrawal is read after its row lock, so a takedown that
     committed after the route's checks refuses the store. One that commits later is ordered
     after the store, as a takedown of any input of a stored definition is.
 
     Raises:
-        InputWithdrawn: a fixed input's version is withdrawn, itself or through its input
-            lineage.
+        InputWithdrawn: a fixed input's version is withdrawn.
         InputMissing: an input's dataset or version has no row and is not kept elsewhere
             (`_KEPT_ELSEWHERE`).
     """
@@ -277,7 +276,7 @@ def _lock_inputs(tx: Transaction, inputs: Mapping[str, object]) -> None:
                 (absent,),
             )
             missing |= set(absent) - {cast(str, row["id"]) for row in kept}
-    withdrawn = effective_withdrawals(tx, versions)
+    withdrawn = {withdrawal.version_id: withdrawal for withdrawal in withdrawals_of(tx, versions)}
     for name, value in sorted(fixed.items()):
         if (withdrawal := withdrawn.get(value["version"])) is not None:
             raise InputWithdrawn(name=name, input_id=value["version"], withdrawal=withdrawal)
