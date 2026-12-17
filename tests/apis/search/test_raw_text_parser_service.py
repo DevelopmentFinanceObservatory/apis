@@ -569,8 +569,19 @@ _WORLD_BANK_POPULATION = {
             [OECD],
         ),
         (
-            "Which datasets do you have on Kenya?",
-            {"kind": "catalogue", "entities": [{"text": "Kenya"}]},
+            "Which datasets cover IMF lending to Kenya?",
+            {
+                "kind": "catalogue",
+                "parts": [
+                    {
+                        "measure": "lending",
+                        "entities": [
+                            {"text": "IMF", "role": "origin"},
+                            {"text": "Kenya", "role": "destination"},
+                        ],
+                    }
+                ],
+            },
             [],
         ),
     ],
@@ -586,7 +597,8 @@ def test_a_catalogue_reading_scopes_to_its_posted_and_scanned_sources(
 ) -> None:
     """A catalogue reading's scope keeps every source its parts post, in whatever language
     the query writes it, and adds the sources the query names that no part posts: an
-    organisation the reading posts as an entity names its source, and a party names none."""
+    organisation the reading posts as an entity names its source, and one it posts as a party
+    to a topic's flow, as the IMF lending to Kenya, names none."""
     bind_catalogue(catalogue)
     _serve(monkeypatch, _ok(target))
     request = ResolveRequest(input=RawTextInput(query=query))
