@@ -1706,6 +1706,24 @@ def test_a_live_answer_share_keeps_nothing_and_points_the_v1_parts_at_the_curren
     ] == [(i, _ANSWER_DATASETS[0], current, f"sha256:{_CSV_SHA[current]}") for i in (0, 2)]
 
 
+def test_a_live_answer_share_points_the_v1_parts_at_the_versions_its_parts_name(
+    release_registry: FakeReleaseRegistry,
+    frame_store: FakeFrameStore,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    _install_answer_reads(monkeypatch, latest=_NEWER)
+    with _answer_door(release_registry, frame_store, limit=5) as (door, _, pins):
+        resp = _post_answer(door, _answer_body(latest=True))
+        assert resp.status_code == 201, resp.json()
+        payload = door.read(resp.json()["id"]).json()["payload"]
+
+    assert pins.kept == []
+    assert [p["content_version"] for p in payload["version_parts"]] == [None, None, None]
+    assert [(p["spec_id"], p["content_version"]) for p in payload["parts"]] == [
+        (d, _DRAWN[d]) for d in (_ANSWER_DATASETS[0], _ANSWER_DATASETS[1], _ANSWER_DATASETS[0])
+    ]
+
+
 def test_a_snapshot_answer_share_keeps_the_versions_drawn_not_a_newer_one(
     release_registry: FakeReleaseRegistry,
     frame_store: FakeFrameStore,

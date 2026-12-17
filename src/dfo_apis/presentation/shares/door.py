@@ -31,7 +31,10 @@ snapshot part without `version` refuses 409 `version_required`, and the rest of 
 refusals follow. Those spend no unit. It builds nothing and calls no model. It then spends the
 share unit and, for a snapshot (`latest` false), keeps the version each part names, under
 `DFO_V2_KEEPING` and through the frame store the slot pass pins with (`SharesDeps.slot_pins`), for
-the holder `answer_holder` names for the share's minted id, spending as a pinned copy does. A
+the holder `answer_holder` names for the share's minted id, spending as a pinned copy does. That
+holder is of kind `pin`, not `share`: a `share` holder names a live slot (`share_id:slot`), which
+the slot pass and `reconcile-slot-holds` settle and would log as broken for any other id, while a
+snapshot's keep lasts as a pin's does. A
 snapshot on a door that keeps no v2 version refuses `frame_unavailable` with cause `unknown`. A
 keep or write that fails gives the unit back and releases the keeps made. A live share keeps
 nothing. The payload is `search_parts.answer_payload`'s. `title` defaults to the query.

@@ -5,7 +5,8 @@ A create naming `answer` (`models.SearchAnswerBody`) names each part's identity 
 dataset, its question and, for a snapshot, the `cv_` the caller drew the part from as `version`.
 `read_answer` checks the answer before any read: a snapshot part without `version` refuses 409
 `version_required` (`VersionRequired`), naming the version request
-(`POST /v2/datasets/{id}/versions`). It then reads, in one transaction, each distinct dataset's
+(`POST /v2/datasets/{id}/versions`), and so does every `frame_unavailable` refusal of a version
+here. It then reads, in one transaction, each distinct dataset's
 stored definition (`datasets.spec_registry`) and:
 
 - for a snapshot, each named version's `datasets.v2_version` row. A version that is not a
@@ -14,8 +15,10 @@ stored definition (`datasets.spec_registry`) and:
   `expired` or `missing_rendering`. Whether its objects are still stored is the keep's check
   (`keeping.keep`), which refuses `expired` when one has gone. A newer version published since
   changes nothing.
-- for a live share, each dataset's latest version, through its head, as route 6 reads it, or
-  none when the dataset has no servable one.
+- for a live share, the version a part names, checked as a snapshot's is, else each dataset's
+  latest version, through its head, as route 6 reads it, or none when the dataset has no
+  servable one. A named version that is withdrawn, expired or without a CSV gives way to the
+  latest.
 
 A dataset the registry does not record refuses `frame_unavailable` with cause `unknown`, and a
 quarantined one with cause `quarantined`. It reads the database alone: it builds nothing and
@@ -33,8 +36,9 @@ calls no model.
   dataset id as `spec_id`, the version as `content_version` and `version`, its CSV digest as
   `artifact_digest`, and the member query the legacy engine reads (`DefinitionPlan.query`) as
   `identity`. The v1 version, observations and files doors serve a v2 version by these
-  (`dfo_apis.datasets.serving.builds.stored_v2`). A live share's `parts` name the version current
-  at creation, which the share does not keep, so they open until it expires. A live part whose
+  (`dfo_apis.datasets.serving.builds.stored_v2`). A live share's `parts` name the version its
+  part named, else the version current at creation, which the share does not keep, so they open
+  until it expires. A live part whose
   dataset has no servable version, and a definition with no legacy query (a derived
   definition), have no v1 part.
 """
@@ -135,7 +139,11 @@ def _servable(
     """The version as a part names it, or the refusal that keeps it from a share."""
     ref = f"{version.dataset_id!r} at content_version {version.version_id!r}"
     if v2_versions.get_withdrawal(tx, version.version_id) is not None:
-        return None, FrameUnavailable(reason="revoked", detail=f"{ref} was taken down")
+        return None, FrameUnavailable(
+            reason="revoked",
+            detail=f"{ref} was taken down; request a new version with "
+            f"{version_request(version.dataset_id)}",
+        )
     if version.expires_at is not None and version.expires_at <= v2_versions.database_now(tx):
         return None, FrameUnavailable(
             reason="expired",
@@ -144,7 +152,11 @@ def _servable(
         )
     csv = version.files.get("csv")
     if csv is None:
-        return None, FrameUnavailable(reason="missing_rendering", detail=f"{ref} has no CSV")
+        return None, FrameUnavailable(
+            reason="missing_rendering",
+            detail=f"{ref} has no CSV; request a new version with "
+            f"{version_request(version.dataset_id)}",
+        )
     part = PartVersion(
         dataset_id=version.dataset_id,
         version_id=version.version_id,
@@ -153,18 +165,21 @@ def _servable(
     return part, None
 
 
-def _named(tx: Transaction, index: int, dataset_id: str, version_id: str) -> PartVersion:
+def _named(
+    tx: Transaction, index: int, dataset_id: str, version_id: str
+) -> tuple[PartVersion | None, FrameUnavailable | None]:
+    """The version a part names, or the refusal that keeps it from a share.
+
+    Raises:
+        CreateRequestInvalid: No version of `dataset_id` has the id.
+    """
     version = v2_versions.get_version(tx, version_id)
     if version is None or version.dataset_id != dataset_id:
         raise CreateRequestInvalid(
             pointer=f"/answer/parts/{index}/version",
             detail=f"{version_id} is not a version of {dataset_id}",
         )
-    part, refusal = _servable(tx, version)
-    if refusal is not None:
-        raise refusal
-    assert part is not None
-    return part
+    return _servable(tx, version)
 
 
 def _latest(tx: Transaction, dataset_id: str) -> PartVersion | None:
@@ -201,18 +216,30 @@ def read_answer(store: DatasetStore, answer: SearchAnswerBody, *, live: bool) ->
         missing = [dataset_id for dataset_id in datasets if dataset_id not in found]
         if missing:
             raise FrameUnavailable(
-                reason="unknown", detail=f"dataset {missing[0]!r} is not registered"
+                reason="unknown",
+                detail=f"dataset {missing[0]!r} is not registered; "
+                f"request a version with {version_request(missing[0])}",
             )
         versions: dict[int, PartVersion] = {}
-        if live:
-            latest = {dataset_id: _latest(tx, dataset_id) for dataset_id in datasets}
-            for part in answer.parts:
-                if (current := latest[part.dataset]) is not None:
-                    versions[part.part_index] = current
-        else:
-            for index, part in enumerate(answer.parts):
-                assert part.version is not None
-                versions[part.part_index] = _named(tx, index, part.dataset, part.version)
+        latest: dict[str, PartVersion | None] = {}
+        for index, part in enumerate(answer.parts):
+            named, refusal = (
+                (None, None)
+                if part.version is None
+                else _named(tx, index, part.dataset, part.version)
+            )
+            if not live:
+                if refusal is not None:
+                    raise refusal
+                assert named is not None
+                versions[part.part_index] = named
+                continue
+            if named is None:
+                if part.dataset not in latest:
+                    latest[part.dataset] = _latest(tx, part.dataset)
+                named = latest[part.dataset]
+            if named is not None:
+                versions[part.part_index] = named
     return AnswerRead(
         definitions={dataset_id: _definition(found[dataset_id]) for dataset_id in datasets},
         queries={dataset_id: _query(found[dataset_id]) for dataset_id in datasets},
