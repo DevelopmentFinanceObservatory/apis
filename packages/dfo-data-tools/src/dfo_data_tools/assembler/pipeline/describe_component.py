@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import cast
 
-from dfo_data_tools.assembler.core.ports import EditConflict, RevisionStore
+from dfo_data_tools.assembler.core.ports import EditConflict, RevisionRecord, RevisionStore
 from dfo_data_tools.assembler.intents.reply import build_fact_summary
 from dfo_data_tools.assembler.intents.rolling import period_fields
 from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision
@@ -48,6 +48,23 @@ def get_component(
         if record is None:
             raise EditConflict
 
+    description = describe_revision(record)
+    membership = revision_store.composition_of(component_id=record.component_id)
+    return {
+        "component_id": record.component_id,
+        "revision": record.revision,
+        "catalog_version": record.catalog_version,
+        "composition_id": membership.composition_id if membership is not None else None,
+        "composition_revision": membership.revision if membership is not None else None,
+        "stored_intent": record.stored_intent,
+        "fact_summary": description.pop("fact_summary"),
+        "resolved_payload": record.resolved_payload,
+        **description,
+    }
+
+
+def describe_revision(record: RevisionRecord) -> dict[str, object]:
+    """The fact summary and period fields of an already selected immutable revision."""
     component = cast("Mapping[str, object]", record.resolved_payload["component"])
     member = cast(str, component["type"])
     fact_summary = build_fact_summary(
@@ -61,16 +78,7 @@ def get_component(
         changed=(),
         catalog_version=record.catalog_version,
     )
-    membership = revision_store.composition_of(component_id=record.component_id)
-
     return {
-        "component_id": record.component_id,
-        "revision": record.revision,
-        "catalog_version": record.catalog_version,
-        "composition_id": membership.composition_id if membership is not None else None,
-        "composition_revision": membership.revision if membership is not None else None,
-        "stored_intent": record.stored_intent,
         "fact_summary": fact_summary,
-        "resolved_payload": record.resolved_payload,
         **period_fields(intent=record.stored_intent, component=component),
     }

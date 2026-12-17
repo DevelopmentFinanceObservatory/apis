@@ -15,7 +15,7 @@ from pydantic import AwareDatetime
 from starlette.responses import RedirectResponse
 
 from dfo_apis.datasets.admission.principals import Grant, Principal, granted_route_class
-from dfo_apis.presentation.components.mapping import current_alias
+from dfo_apis.presentation.components.mapping import current_alias, current_card_projection
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from dfo_apis.presentation.store.v2_component_reads import (
     ComponentRevision,
@@ -32,6 +32,7 @@ from dfo_apis.presentation.store.v2_component_reads import (
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.v2.caching import CacheClass, cached_response
 from dfo_apis.v2.callers import Tier, V2Caller
+from dfo_apis.v2.component_compatibility import legacy_card_projection
 from dfo_apis.v2.component_export import component_csv, component_png
 from dfo_apis.v2.component_render import (
     ROW_ENVELOPE_BYTES,
@@ -218,12 +219,15 @@ def _get(
     window: Window,
     runtime: DatasetsRuntime,
     legacy_frames: Callable[[], LegacyFrames | None],
+    legacy_view: bool = False,
 ) -> Response:
     with store.transaction() as tx:
         if _OLD_ID.fullmatch(component_id):
             canonical = current_alias(tx, component_id)
             target = component_revision(tx, canonical) if canonical else None
             if target is None:
+                raise _missing()
+            if legacy_view and (not target.public or not component_id.startswith("cmp_")):
                 raise _missing()
             _visible(target, caller)
             url = request.url
@@ -243,7 +247,22 @@ def _get(
         selected = component_revision(tx, component_id, revision=revision)
         if selected is None:
             raise _missing()
+        if legacy_view and (not selected.public or not current_card_projection(tx, selected.id)):
+            raise _missing()
         _visible(selected, caller)
+        if legacy_view:
+            projection = legacy_card_projection(tx, runtime.store, selected)
+            if projection is None:
+                raise _missing()
+            raw = encoded(projection)
+            if len(raw) > ROW_ENVELOPE_BYTES:
+                raise limited("The legacy projection must fit in 2 MiB.")
+            tags = (
+                [selected.id, selected.drawn_version] if selected.drawn_version else [selected.id]
+            )
+            result = cached_response(request, raw, CacheClass.NO_STORE, tags=tags)
+            result.headers.update(window.headers())
+            return result
         if format_ == "png" and not selected.public:
             raise _missing()
         read = _read(tx, selected)
@@ -387,9 +406,12 @@ def components_router(
         revision: Annotated[int | None, Query(ge=1, le=2_147_483_647)] = None,
         expand: Literal["items"] | None = None,
         format: Literal["json", "csv", "png"] = "json",
+        view: Literal["legacy"] | None = None,
     ) -> Response:
         runtime = datasets()
         admitted = await runtime.admission.admit(request, READ_HEAVY_CLASS)
+        if view == "legacy" and (expand is not None or format != "json"):
+            raise ProblemError("request_invalid", detail="view=legacy requires unexpanded JSON.")
         if expand and format != "json":
             raise ProblemError("request_invalid", detail="expand=items requires format=json.")
         return await _run_read(
@@ -401,6 +423,7 @@ def components_router(
             revision=revision,
             expand=expand == "items",
             format_=format,
+            legacy_view=view == "legacy",
             window=admitted.window,
             runtime=runtime,
             legacy_frames=legacy_frames,

@@ -9,6 +9,7 @@ from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from tests.apis.presentation.components import test_component_write_crash_live as write_fixtures
 from tests.apis.stores.database.live_database import SERVER_DSN, live_database  # noqa: F401
 from tests.apis.v2 import test_versions_live as version_fixtures
+from tests.apis.v2.support import schema_errors
 from tests.apis.v2.test_versions_live import _rig, _sql
 from tests.apis.v2.token_support import ADDRESS, install_signer
 
@@ -345,6 +346,11 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     )
     assert revised.revision == 2
     assert client.get(f"{_PATH}/{first.component_id}", follow_redirects=False).status_code == 404
+    path = f"{_PATH}/{first.component_id}?view=legacy&revision=1"
+    stale = client.get(path, follow_redirects=False)
+    assert stale.status_code == 404
+    first_id = initial.json()["items"][0]["id"]
+    assert client.get(f"{_PATH}/{first_id}?view=legacy&revision=1").status_code == 404
     new_share = "NewPage2"
     with presentation.transaction() as tx:
         tx.execute(
@@ -373,6 +379,29 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     assert (item["revision"], item["drawn_on"]["version"]) == (2, second_ref.content_version)
     assert item["payload"]["rows"] != first_rows
 
+    redirect = client.get(path, follow_redirects=False)
+    assert redirect.status_code == 308 and redirect.headers["cache-control"] == "no-store"
+    assert "view=legacy" in redirect.headers["location"]
+    saved_read = client.get(redirect.headers["location"])
+    assert saved_read.status_code == 200, saved_read.text
+    assert saved_read.headers["cache-control"] == "no-store"
+    assert "etag" not in saved_read.headers
+    saved = saved_read.json()
+    assert schema_errors("LegacyCardRead", saved) == []
+    assert saved["component_id"] == first.component_id and saved["revision"] == 1
+    assert set(saved["stored_intent"]) <= {"type", "title", "frame_ref"}
+    assert saved["stored_intent"]["type"] == "bar_chart"
+    assert saved["stored_intent"]["frame_ref"] == exports._frame_ref_body(first_ref)
+    assert saved["resolved_payload"]["component"] == first.resolved_payload["component"]
+    assert saved["fact_summary"] == first.fact_summary
+    assert "execution_ref" not in saved["resolved_payload"]["provenance"]
+    assert "composition_id" not in saved and "write_token" not in saved
+    current = client.get(f"{_PATH}/{item['id']}?view=legacy")
+    assert current.status_code == 200, current.text
+    assert current.json()["revision"] == 2
+    assert current.json()["stored_intent"]["frame_ref"] == exports._frame_ref_body(first_ref)
+    assert client.get(f"{_PATH}/{old_share}?view=legacy", follow_redirects=False).status_code == 404
+
     assert reads[-1] == second_ref
 
     live_share = "LivePage"
@@ -398,6 +427,9 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     assert live_page is not None
     live_before = client.get(f"{_PATH}/{live_page}?expand=items").json()["items"][0]
     assert reads[-1] == first_ref
+    legacy_path = f"{_PATH}/{live_before['id']}?view=legacy"
+    matching = client.get(legacy_path)
+    assert matching.status_code == 200 and matching.json()["revision"] == 2
     with presentation.transaction() as tx:
         tx.execute(
             "UPDATE presentation.v2_component SET drawn_on = %s, drawn_since = now(), "
@@ -408,3 +440,9 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     assert live_after.status_code == 200, live_after.text
     assert live_after.json()["items"][0]["drawn_on"]["version"] == second_ref.content_version
     assert reads[-1] == second_ref
+    assert client.get(legacy_path).status_code == 404
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.v2_component SET published = false WHERE id = %s", (item["id"],)
+        )
+    assert client.get(f"{_PATH}/{item['id']}?view=legacy").status_code == 404
