@@ -23,6 +23,10 @@ _OLDER = "0" * 40
 _GH = """
 gh() {
   echo "$*" >> "$GH_LOG"
+  if [[ "$2" == "repos/org/apis/compare/${TARGET_SHA:-$GITHUB_SHA}...$DEPLOY_BRANCH" ]]; then
+    echo "$ON_BRANCH"
+    return 0
+  fi
   if [[ "$2 $3" == "repos/org/apis/git/ref/heads/v2 --jq" ]]; then
     echo "$V2_TIP"
     return 0
@@ -41,6 +45,7 @@ def _resolve(
     compare: str = "ahead",
     v2: bool = False,
     v2_tip: str = _TIP,
+    on_branch: str = "ahead",
 ):
     script = _step("target")["run"]
     script = script.replace(
@@ -63,6 +68,8 @@ def _resolve(
             "ROLLBACK": rollback,
             "COMPARE": compare,
             "V2_TIP": v2_tip,
+            "DEPLOY_BRANCH": "v2" if v2 else "dev",
+            "ON_BRANCH": on_branch,
         },
         capture_output=True,
         text=True,
@@ -81,7 +88,27 @@ def test_a_rollback_dispatch_deploys_the_named_ancestor(tmp_path: Path, compare:
 
     assert ran.returncode == 0, ran.stdout + ran.stderr
     assert output == f"sha={target}\n"
-    assert calls.splitlines() == [f"api repos/org/apis/compare/{target}...{_TIP} --jq .status"]
+    assert calls.splitlines() == [
+        f"api repos/org/apis/compare/{target}...dev --jq .status",
+        f"api repos/org/apis/compare/{target}...{_TIP} --jq .status",
+    ]
+
+
+@pytest.mark.parametrize("on_branch", ["diverged", "behind", ""])
+@pytest.mark.parametrize("target", [_OLDER, ""], ids=["rollback", "tip"])
+def test_a_dispatch_of_a_commit_off_the_environments_branch_deploys_nothing(
+    tmp_path: Path, target: str, on_branch: str
+):
+    """A rollback target or a dispatched commit must be reachable from the branch the
+    environment deploys from; an older commit on it passes, as the rollback test shows."""
+    ran, output, calls = _resolve(
+        tmp_path, target=target, rollback="true" if target else "false", on_branch=on_branch
+    )
+
+    assert ran.returncode == 1
+    assert f"compare status '{on_branch}'" in ran.stdout
+    assert output == ""
+    assert calls.splitlines() == [f"api repos/org/apis/compare/{target or _TIP}...dev --jq .status"]
 
 
 @pytest.mark.parametrize(
@@ -204,11 +231,11 @@ def test_a_v2_dispatch_from_another_ref_fails(tmp_path: Path, ref: str):
     assert output.read_text() == ""
 
 
-def test_the_rollback_check_runs_twice_in_the_serving_image_the_second_right_before_the_stage():
+def test_the_rollback_check_runs_three_times_in_the_serving_image_around_the_stage_and_switch():
     """The first check comes before the build and every catalogue step; the second reuses the
     serving image the first read and runs right after the search catalogue step and right before the
-    stage, whose revision writes to the store as it starts. No migration job runs on a
-    rollback. The checkout keeps full history, which the manifest
+    stage, whose revision writes to the store as it starts; the third runs right before traffic
+    moves. No migration job runs on a rollback. The checkout keeps full history, which the manifest
     builder reads."""
     names = [step.get("name") for step in _steps()]
     first, again = _step("rollback_check"), _step("rollback_check_again")
@@ -225,7 +252,14 @@ def test_the_rollback_check_runs_twice_in_the_serving_image_the_second_right_bef
         "steps.decide.outputs.deploy == 'true'"
         " && github.event_name == 'workflow_dispatch' && inputs.rollback"
     )
-    for step in (first, again):
+    last = _step("rollback_check_last")
+    assert (
+        names.index("Point the datasets worker at the new image") + 1
+        == names.index(last["name"])
+        == names.index("Move traffic to the candidate revision") - 1
+    )
+    assert last["env"]["SERVING_IMAGE"] == again["env"]["SERVING_IMAGE"]
+    for step in (first, again, last):
         assert step["if"] == rollback
         assert step["run"] == '"$DEPLOY_SCRIPTS/deploy_compatibility.sh"'
         assert step["env"]["MODE"] == "rollback"
@@ -506,6 +540,11 @@ def _executions(calls: list[list[str]]) -> list[tuple[str, dict, list[str]]]:
     return found
 
 
+def _outputs(output: str) -> dict[str, str]:
+    """The step outputs the script wrote, by name."""
+    return dict(line.split("=", 1) for line in output.splitlines())
+
+
 def _updates(calls: list[list[str]]) -> list[tuple[str, str]]:
     return [(call[3], call[4]) for call in calls if call[:3] == ["run", "jobs", "update"]]
 
@@ -539,7 +578,7 @@ def test_a_rollback_checks_both_stores_in_the_serving_image_against_the_targets_
     ran, calls, output = _check(tmp_path, repo, mode="rollback", **_route("rollback", older, newer))
 
     assert ran.returncode == 0, ran.stdout + ran.stderr
-    assert output == f"serving={_SERVING}\n"
+    assert _outputs(output) == {"serving": _SERVING, "direction": "rollback"}
     assert _updates(calls) == [
         ("migrate-datasets", f"--image={_SERVING}"),
         ("migrate-presentation", f"--image={_SERVING}"),
@@ -576,28 +615,26 @@ def test_a_forward_deploy_checks_in_the_incoming_image_against_the_serving_commi
 
 
 @pytest.mark.parametrize(
-    ("mode", "serving", "named"),
+    ("mode", "serving", "direction"),
     [
-        pytest.param("forward", "newer", "so this run is a rollback", id="older-ref-forward"),
-        pytest.param(
-            "rollback", "older", "so this run is a forward deploy", id="newer-ref-rollback"
-        ),
+        pytest.param("forward", "newer", "rollback", id="older-ref-forward"),
+        pytest.param("rollback", "older", "forward", id="newer-ref-rollback"),
     ],
 )
 def test_a_run_whose_rollback_input_disagrees_with_the_commits_is_refused(
-    tmp_path: Path, mode: str, serving: str, named: str
+    tmp_path: Path, mode: str, serving: str, direction: str
 ):
     """The direction comes from ancestry; the override does not change it."""
     repo, older, newer = _history(tmp_path)
     commits = {"older": older, "newer": newer}
     target = commits["older" if serving == "newer" else "newer"]
 
-    ran, calls, _ = _check(
+    ran, calls, output = _check(
         tmp_path, repo, mode=mode, target=target, serving_commit=commits[serving], OVERRIDE=target
     )
 
     assert ran.returncode == 1
-    assert named in ran.stdout
+    assert _outputs(output)["direction"] == direction
     assert _executions(calls) == []
     assert _updates(calls) == []
 
@@ -610,15 +647,16 @@ def test_diverged_commits_are_unchecked_unless_overridden(tmp_path: Path):
     _git(repo, "commit", "-q", "-m", "side")
     side = _git(repo, "rev-parse", "HEAD")
 
-    ran, _, _ = _check(tmp_path, repo, mode="rollback", target=side, serving_commit=newer)
+    ran, calls, output = _check(tmp_path, repo, mode="rollback", target=side, serving_commit=newer)
     assert ran.returncode == 4
-    assert "have diverged" in ran.stdout
+    assert _outputs(output)["direction"] == "unknown"
+    assert _executions(calls) == []
 
-    ran, calls, _ = _check(
+    ran, calls, output = _check(
         tmp_path, repo, mode="rollback", target=side, serving_commit=newer, OVERRIDE=side
     )
     assert ran.returncode == 0, ran.stdout + ran.stderr
-    assert "overrode" in ran.stdout and "have diverged" in ran.stdout
+    assert _outputs(output)["direction"] == "unknown"
     assert len(_executions(calls)) == 2
 
 
@@ -634,10 +672,7 @@ def test_a_rerun_of_a_rollback_whose_target_already_serves_carries_on(tmp_path: 
             tmp_path, repo, mode="rollback", target=older, serving_commit=older, **extra
         )
         assert ran.returncode == 0, ran.stdout + ran.stderr
-        assert f"was built from {older}, the rollback target, so an earlier run moved" in (
-            ran.stdout
-        )
-        assert output == f"serving={_SERVING}\n"
+        assert _outputs(output) == {"serving": _SERVING, "outcome": "rerun"}
         assert _executions(calls) == []
         assert _updates(calls) == []
 
@@ -650,13 +685,13 @@ def test_the_second_rollback_check_reads_the_service_again(tmp_path: Path):
 
     ran, calls, output = _check(tmp_path, repo, mode="rollback", SERVING_IMAGE=_SERVING, **route)
     assert ran.returncode == 0, ran.stdout + ran.stderr
-    assert output == f"serving={_SERVING}\n"
+    assert _outputs(output) == {"serving": _SERVING, "direction": "rollback"}
     assert {image for _, image in _updates(calls)} == {f"--image={_SERVING}", f"--image={_BEFORE}"}
 
     earlier = "host/repo/dfo-apis@sha256:earlier"
-    ran, calls, _ = _check(tmp_path, repo, mode="rollback", SERVING_IMAGE=earlier, **route)
+    ran, calls, output = _check(tmp_path, repo, mode="rollback", SERVING_IMAGE=earlier, **route)
     assert ran.returncode == 4
-    assert "which the first check read" in ran.stdout
+    assert _outputs(output) == {"outcome": "serving_changed"}
     assert _executions(calls) == []
 
 

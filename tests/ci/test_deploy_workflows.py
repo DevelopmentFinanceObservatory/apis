@@ -597,12 +597,13 @@ def test_one_named_revision_is_staged_probed_given_traffic_and_checked():
     latest revision again without the tag, then check the released image serves."""
     names = [step.get("name") for step in _steps()]
 
-    assert names[-16:] == [
+    assert names[-17:] == [
         "Check the store can still take the rollback target",
         "Stage the new revision with no traffic",
         "Warm the candidate revision",
         "Fail on errors the candidate revision answered while warming",
         "Point the datasets worker at the new image",
+        "Check the store can take the rollback target before traffic moves",
         "Move traffic to the candidate revision",
         "Point the scheduled jobs at the staged revision's image",
         "Settle rows the previous image wrote",
@@ -933,7 +934,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
 
     steps = _steps()
     later = steps[steps.index(decide) + 1 :]
-    assert len(later) == 33
+    assert len(later) == 34
     rollback = " && github.event_name == 'workflow_dispatch' && inputs.rollback"
     forward = " && !(github.event_name == 'workflow_dispatch' && inputs.rollback)"
     for step in later:
@@ -947,6 +948,7 @@ def test_decide_step_runs_gcloud_describe_and_git_diff_and_gates_every_later_ste
                 ),
                 "Check the store can take the rollback target": rollback,
                 "Check the store can still take the rollback target": rollback,
+                "Check the store can take the rollback target before traffic moves": rollback,
                 "Check the serving image can run beside the new migrations": forward,
                 "Run the datasets migration job": forward,
                 "Report held ids recorded under another taxonomy": forward,
@@ -1120,13 +1122,17 @@ def test_a_run_that_stops_before_traffic_moves_returns_everything_it_moved(rollb
         assert early <= returned
 
 
+@pytest.mark.parametrize("reconcile", [0, 1], ids=["jobs-returned", "a-job-failed"])
 @pytest.mark.parametrize("worker_step", ["skipped", "success", "failure"])
-def test_the_return_step_returns_the_jobs_and_a_moved_worker(tmp_path: Path, worker_step: str):
+def test_the_return_step_returns_the_jobs_and_a_moved_worker(
+    tmp_path: Path, worker_step: str, reconcile: int
+):
+    """The worker goes back even when a job could not, and the step then fails."""
     restore = _named(_RETURN_JOBS)
     scripts = tmp_path / "scripts"
     scripts.mkdir()
     (scripts / "deploy_reconcile.sh").write_text(
-        '#!/bin/bash\necho "reconcile $JOBS" >> "$GCLOUD_LOG"\n'
+        f'#!/bin/bash\necho "reconcile $JOBS" >> "$GCLOUD_LOG"\nexit {reconcile}\n'
     )
     (scripts / "serving_image.sh").write_text("#!/bin/bash\necho host/repo/dfo-apis@sha256:old\n")
     for script in scripts.iterdir():
@@ -1140,7 +1146,7 @@ def test_the_return_step_returns_the_jobs_and_a_moved_worker(tmp_path: Path, wor
         _RETURN_JOBS, tmp_path, DEPLOY_SCRIPTS=str(scripts), WORKER_STEP=worker_step, **env
     )
 
-    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert ran.returncode == reconcile, ran.stdout + ran.stderr
     assert calls[0] == (
         "reconcile job_graph_release job_search_catalogue job_origin_catalogue_candidate"
         " job_datasets_maintenance job_datasets_migrate job_presentation_migrate"
@@ -1203,7 +1209,7 @@ def test_the_datasets_worker_moves_after_the_probe_and_before_traffic():
     assert (
         names.index("Fail on errors the candidate revision answered while warming") + 1
         == names.index("Point the datasets worker at the new image")
-        == names.index("Move traffic to the candidate revision") - 1
+        == names.index("Move traffic to the candidate revision") - 2
     )
 
 

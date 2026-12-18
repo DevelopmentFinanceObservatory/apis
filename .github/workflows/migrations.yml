@@ -492,15 +492,8 @@ jobs:
         include:
           - previous: merge base with dev
             ref: merge-base
-            known_gap: false
-          # main still has the layout before src/dfo_apis held every store (its migrate
-          # modules are src/dataset_store/migrate.py and src/presentation_store/migrate.py),
-          # which the rehearsal cannot run. The layout step fails with what is missing, and
-          # the entry is allowed to fail until dev is released to main, when it passes by itself.
           - previous: main
             ref: main
-            known_gap: true
-    continue-on-error: ${{ matrix.known_gap }}
     services:
       postgres:
         # The same pinned postgres:18 index digest as the migrations job.
@@ -547,10 +540,30 @@ jobs:
           path: previous
           persist-credentials: false
 
+      # A previous tree with the stores' old layout (src/dataset_store, as main has until dev
+      # is released to it) cannot be rehearsed: the layout check exits 5 for that alone, and
+      # the entry then stops green with a note in the job summary. Any other failure fails
+      # the job, so the allowance ends by itself once the previous tree has the new layout.
       - name: Check the previous tree's layout
-        run: python3 head/scripts/rollback_rehearsal.py --previous previous --head head --layout-only
+        id: layout
+        env:
+          SHA: ${{ steps.previous.outputs.sha }}
+        run: |
+          set +e
+          python3 head/scripts/rollback_rehearsal.py --previous previous --head head --layout-only
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "rehearse=true" >> "$GITHUB_OUTPUT"
+          elif [ "$status" -eq 5 ]; then
+            echo "rehearse=false" >> "$GITHUB_OUTPUT"
+            echo "Rollback rehearsal not run: the previous tree ($SHA) has the old store layout." >> "$GITHUB_STEP_SUMMARY"
+          else
+            exit "$status"
+          fi
 
       - name: Install uv
+        if: steps.layout.outputs.rehearse == 'true'
         uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           version: "0.13.13"
@@ -560,24 +573,27 @@ jobs:
             previous/uv.lock
 
       - name: Install each tree from its own lock
+        if: steps.layout.outputs.rehearse == 'true'
         run: |
           for tree in previous head; do
             (cd "$tree" && uv sync --frozen --no-default-groups --group test --extra datasets --extra engine --extra eval)
           done
 
-      # The builder test reads the pre-v2 commit, which only this job's full clone holds;
-      # on a shallow ci.yml shard it skips, so here a skip fails the step.
+      # These tests read the pre-v2 commit, which only this job's full clone holds; on a
+      # shallow ci.yml shard they skip, so here a skip fails the step.
       - name: Build the committed pre-v2 manifests with git
-        if: matrix.ref == 'merge-base'
+        if: steps.layout.outputs.rehearse == 'true' && matrix.ref == 'merge-base'
         working-directory: head
         run: |
           set -euo pipefail
           .venv/bin/python -m pytest -q -rs -p no:cacheprovider \
             "tests/ci/test_rollback_route.py::test_the_manifest_builder_reproduces_the_committed_pre_v2_manifests" \
+            "tests/ci/test_rollback_route.py::test_the_first_deploy_over_a_pre_v2_serving_image_checks_both_stores" \
             | tee builder.txt
-          grep -q "1 passed" builder.txt || { echo "the manifest builder test did not pass"; exit 1; }
+          grep -q "2 passed" builder.txt || { echo "the pre-v2 git tests did not both pass"; exit 1; }
 
       - name: Rehearse the deploy and its rollback
+        if: steps.layout.outputs.rehearse == 'true'
         working-directory: head
         run: >-
           .venv/bin/python scripts/rollback_rehearsal.py

@@ -60,7 +60,10 @@
 #   POLL_SECONDS      seconds between reads (default 10)
 #   GITHUB_OUTPUT     the step's output file -- required
 #
-# Writes `serving=<image>` to GITHUB_OUTPUT once the serving image is read.
+# Writes `serving=<image>` to GITHUB_OUTPUT once the serving image is read,
+# `direction=forward|rollback|unknown` once the commits are compared, and
+# `outcome=rerun` for a rollback whose target already serves or
+# `outcome=serving_changed` when a later check finds another image serving.
 # Exits 0 when both stores approve, the override covers every failure, or a
 # rollback's target already serves; 3 when a store refused; 4 when no store
 # refused and one went unchecked; and 1 on an override that names another
@@ -162,6 +165,7 @@ esac
 # stops when it no longer serves the image the first check read.
 read_serving || finish
 if [ -n "${SERVING_IMAGE:-}" ] && [ "$serving" != "$SERVING_IMAGE" ]; then
+  echo "outcome=serving_changed" >>"$GITHUB_OUTPUT"
   fail unchecked "'$SERVICE' serves ${serving##*/}, not ${SERVING_IMAGE##*/}, which the first check read."
   finish
 fi
@@ -176,6 +180,7 @@ serving_commit="$(build_commit "$serving" || true)"
 # and the store, and carrying on moves everything onto the image already
 # serving, which is safe.
 if [ "$MODE" = rollback ] && [ "$serving_commit" = "$TARGET" ]; then
+  echo "outcome=rerun" >>"$GITHUB_OUTPUT"
   echo "::notice::The serving image ${serving##*/} was built from $TARGET, the rollback target, so an earlier run moved traffic. Carrying on with the steps after the switch."
   exit 0
 fi
@@ -198,6 +203,7 @@ elif ancestor "$TARGET" "$serving_commit"; then
 else
   fail unchecked "$TARGET and the serving commit $serving_commit have diverged: neither is an ancestor of the other."
 fi
+echo "direction=${direction:-unknown}" >>"$GITHUB_OUTPUT"
 if [ -n "$direction" ] && [ "$direction" != "$MODE" ]; then
   if [ "$direction" = rollback ]; then
     echo "::error::$TARGET is an ancestor of the serving commit $serving_commit, so this run is a rollback. Dispatch it with rollback selected."

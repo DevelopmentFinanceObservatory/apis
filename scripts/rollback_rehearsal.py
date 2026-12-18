@@ -60,8 +60,10 @@ run in the head's clone over the previous commit (`--previous-sha`, else the com
 previous root has checked out), so the head's clone must hold that commit.
 
 `--layout-only` checks that the previous tree holds every path in `REQUIRED_PATHS` and exits,
-before any environment is synced: an older layout fails there with one line naming what is
-missing.
+before any environment is synced. A previous tree with the stores' old layout, whose migrate
+modules are `OLD_LAYOUT` and which holds none of `REQUIRED_PATHS`' migrate modules, exits
+`OLD_LAYOUT_EXIT` with one line saying it cannot be rehearsed. Any other missing path exits 1
+with one line naming what is missing.
 
 Each leg prints its item counts and a verdict line. The script stops at the first failed leg,
 names it, and exits 1. A leg fails when any of its counts is zero: the requests, operations,
@@ -482,6 +484,20 @@ def build_manifests(head: Path, commit: str, out: Path) -> dict[str, Path]:
     return {store: out / f"{store}.json" for store in (DATASETS, PRESENTATION)}
 
 
+OLD_LAYOUT = ("src/dataset_store/migrate.py", "src/presentation_store/migrate.py")
+"""The migrate modules of the layout before `src/dfo_apis` held both stores."""
+OLD_LAYOUT_EXIT = 5
+"""The exit status of a previous tree with the old layout, which the rehearsal cannot run."""
+
+
+def has_old_layout(root: Path) -> bool:
+    """The tree holds the old layout's migrate modules and neither of the current ones."""
+    current = [path for path in REQUIRED_PATHS if path.endswith("/migrate.py")]
+    return all((root / path).is_file() for path in OLD_LAYOUT) and not any(
+        (root / path).is_file() for path in current
+    )
+
+
 def missing_layout(root: Path) -> list[str]:
     return [path for path in REQUIRED_PATHS if not (root / path).is_file()]
 
@@ -603,6 +619,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not tree.root.is_dir():
             print(f"the {tree.name} tree does not exist: {tree.root}")
             return 1
+        if tree is previous and has_old_layout(tree.root):
+            print(
+                f"the previous tree at {tree.root} has the old store layout "
+                f"({', '.join(OLD_LAYOUT)}), which the rehearsal cannot run"
+            )
+            return OLD_LAYOUT_EXIT
         missing = missing_layout(tree.root)
         if missing:
             print(f"the {tree.name} tree at {tree.root} lacks {', '.join(missing)}")

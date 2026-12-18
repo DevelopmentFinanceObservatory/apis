@@ -37,7 +37,7 @@ def test_every_caller_offers_one_typed_override_and_passes_it_on(caller):
 
 def test_the_check_runs_in_the_newer_image_on_every_path():
     """A forward deploy checks in the incoming image before either migration runs; a rollback
-    checks in the serving image, twice. No check continues on error, so exit 3 and exit 4 both
+    checks in the serving image, three times. No check continues on error, so exit 3 and exit 4 both
     stop the job."""
     steps = _steps()
     checks = [step for step in steps if step.get("run") == _CHECK]
@@ -45,6 +45,7 @@ def test_the_check_runs_in_the_newer_image_on_every_path():
         "rollback_check",
         "forward_check",
         "rollback_check_again",
+        "rollback_check_last",
     ]
     forward = checks[1]
     assert forward["env"]["MODE"] == "forward"

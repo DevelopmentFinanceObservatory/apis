@@ -92,9 +92,9 @@ name: Deploy
 # manifest (.github/scripts/deploy_compatibility.sh). A forward deploy runs it
 # in the incoming image against the serving image's manifest before either
 # `migrate up`. A rollback runs it in the serving image against the target's
-# manifest, which git builds from the target commit, once before the build and
-# again right before the target's apis revision is staged, and runs no
-# migration job of the target. A refusal, or a check that could not run, stops the run unless
+# manifest, which git builds from the target commit, once before the build,
+# again right before the target's apis revision is staged, and a last time
+# right before traffic moves, and runs no migration job of the target. A refusal, or a check that could not run, stops the run unless
 # the dispatch's override_compatibility names the commit it deploys.
 
 on:
@@ -154,8 +154,29 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           TARGET_SHA: ${{ inputs.target_sha }}
           ROLLBACK: ${{ github.event_name == 'workflow_dispatch' && inputs.rollback }}
+          # The branch the environment deploys from.
+          DEPLOY_BRANCH: ${{ inputs.environment == 'production' && 'main' || inputs.environment }}
         run: |
           set -euo pipefail
+          # A dispatch deploys only a commit on the environment's branch, its
+          # tip or an older commit a rollback names, so every image a
+          # rollback can reach was built from that branch. Pushes and CI runs
+          # deploy that branch already.
+          if [[ -n "$TARGET_SHA" && ! "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::target_sha must be a full 40-character commit, not '$TARGET_SHA'."
+            exit 1
+          fi
+          if [[ "${{ github.event_name }}" == workflow_dispatch ]]; then
+            deploy_sha="${TARGET_SHA:-$GITHUB_SHA}"
+            on_branch="$(gh api "repos/$GITHUB_REPOSITORY/compare/$deploy_sha...$DEPLOY_BRANCH" --jq '.status')" || on_branch=""
+            case "$on_branch" in
+              ahead | identical) ;;
+              *)
+                echo "::error::$deploy_sha is not on $DEPLOY_BRANCH (compare status '$on_branch'), the branch this environment deploys from."
+                exit 1
+                ;;
+            esac
+          fi
           # A v2 rollback may wait for environment approval after the caller
           # checked the tip, and a push to v2 meanwhile would deploy over it.
           if [[ "${{ inputs.environment == 'v2' }}" == true && "$ROLLBACK" == true ]]; then
@@ -168,10 +189,6 @@ jobs:
           # A named target deploys only as a rollback dispatch, and only an
           # ancestor of the commit whose workflow runs.
           if [[ -n "$TARGET_SHA" ]]; then
-            if [[ ! "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::error::target_sha must be a full 40-character commit, not '$TARGET_SHA'."
-              exit 1
-            fi
             if [[ "$ROLLBACK" != true && "$TARGET_SHA" != "$GITHUB_SHA" ]]; then
               echo "::error::target_sha names another commit than $GITHUB_SHA, which deploys only with rollback selected."
               exit 1
@@ -901,7 +918,10 @@ jobs:
       # an error everywhere, except a 404 `origin_not_served` from the UN
       # terms route, which a deployment with the UN origin off answers and
       # which skips that route. A candidate without its tagged URL is an
-      # error, since no other URL reaches it. See
+      # error, since no other URL reaches it. When the staged revision's
+      # environment sets DFO_V2_MOUNT_SERVICE=true, the first probe reads
+      # `GET /v2` in place of `/api/skills`, and it must answer 200 in every
+      # environment; with the mount off the step never reads it. See
       # .github/scripts/deploy_warm.sh.
       - name: Warm the candidate revision
         id: warm
@@ -972,6 +992,25 @@ jobs:
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
+
+      # The last rollback check, right before traffic moves, so only the
+      # seconds of the traffic update lie between a check and the switch. A
+      # refusal stops the run before the move, and the return step points
+      # every job and the worker back at the serving image.
+      - name: Check the store can take the rollback target before traffic moves
+        id: rollback_check_last
+        if: steps.decide.outputs.deploy == 'true' && github.event_name == 'workflow_dispatch' && inputs.rollback
+        env:
+          MODE: rollback
+          TARGET: ${{ steps.target.outputs.sha }}
+          SERVING_IMAGE: ${{ steps.rollback_check.outputs.serving }}
+          JOB_DATASETS: ${{ vars.JOB_DATASETS_MIGRATE }}
+          JOB_PRESENTATION: ${{ vars.JOB_PRESENTATION_MIGRATE }}
+          SERVICE: ${{ vars.SERVICE_APIS }}
+          REGION: ${{ vars.REGION }}
+          PROJECT_ID: ${{ vars.PROJECT_ID }}
+          OVERRIDE: ${{ inputs.override_compatibility }}
+        run: '"$DEPLOY_SCRIPTS/deploy_compatibility.sh"'
 
       # Moves all traffic to the probed revision by name, so no other
       # revision can take it while settle and backfill run.
@@ -1282,21 +1321,28 @@ jobs:
           REGION: ${{ vars.REGION }}
           PROJECT_ID: ${{ vars.PROJECT_ID }}
         run: |
-          set -euo pipefail
-          "$DEPLOY_SCRIPTS/deploy_reconcile.sh"
-          if [ "$WORKER_STEP" = skipped ] || [ -z "$WORKER_STEP" ]; then
-            exit 0
+          set -uo pipefail
+          # The worker goes back whether or not every job did, and the step
+          # fails at the end when any part failed.
+          failed=0
+          "$DEPLOY_SCRIPTS/deploy_reconcile.sh" || failed=1
+          if [ "$WORKER_STEP" != skipped ] && [ -n "$WORKER_STEP" ]; then
+            rc=0
+            serving="$("$DEPLOY_SCRIPTS/serving_image.sh")" || rc=$?
+            if [ "$rc" -eq 3 ]; then
+              echo "::warning::Traffic is split across images, so the worker stays as it is."
+            elif [ "$rc" -ne 0 ]; then
+              echo "::error::Could not read the serving image, so the worker stays on the new image."
+              failed=1
+            elif gcloud run services update "$WORKER" \
+              --image="$serving" \
+              --region="$REGION" \
+              --project="$PROJECT_ID" \
+              --quiet; then
+              echo "Returned the worker to $serving."
+            else
+              echo "::error::Could not return the worker to $serving."
+              failed=1
+            fi
           fi
-          rc=0
-          serving="$("$DEPLOY_SCRIPTS/serving_image.sh")" || rc=$?
-          if [ "$rc" -eq 3 ]; then
-            echo "::warning::Traffic is split across images, so the worker stays as it is."
-            exit 0
-          fi
-          [ "$rc" -eq 0 ] || exit "$rc"
-          gcloud run services update "$WORKER" \
-            --image="$serving" \
-            --region="$REGION" \
-            --project="$PROJECT_ID" \
-            --quiet
-          echo "Returned the worker to $serving."
+          exit "$failed"

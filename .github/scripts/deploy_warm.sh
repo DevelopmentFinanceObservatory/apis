@@ -7,9 +7,12 @@
 # an instance with no request in flight, so a revision nobody calls stalls
 # those builds until the first readers arrive and pay for them. The probes:
 #
-#   /v2                                the v2 service document after cutover
-#   /api/skills                        the skills index's first build before
-#                                      cutover (up to 30 s, then 503)
+#   /v2                                the v2 service document, in place of
+#                                      /api/skills, when the revision mounts
+#                                      it (DFO_V2_MOUNT_SERVICE=true); it
+#                                      must answer 200 in every environment
+#   /api/skills                        the skills index's first build (up to
+#                                      30 s, then 503), when it does not
 #   /api/graph/schema                  the schema document (up to 10 s, then
 #                                      503 `schema_building`)
 #   /api/graph/schema/terms/un_system  the UN terms body (up to 10 s, then
@@ -58,9 +61,6 @@
 #                `error` and the deploy stops before traffic moves. Optional,
 #                defaults to `false`, where those outcomes warn and the
 #                deploy goes on.
-#   V2_WARM_PROBE
-#                `true` replaces the Skills probe with the service document.
-#                Enable after the candidate serves the v2 service route.
 #   ROUTE_DEADLINE_SECONDS
 #                how long each route may take, retries included. Optional,
 #                defaults to 300.
@@ -106,16 +106,6 @@ route_seconds="${ROUTE_DEADLINE_SECONDS:-300}"
 iam_base="${IAM_CREDENTIALS_BASE:-https://iamcredentials.googleapis.com}"
 require_probe="${REQUIRE_PROBE:-false}"
 
-service_probe=/api/skills
-if [ "${V2_WARM_PROBE:-false}" = true ]; then
-  service_probe=/v2
-fi
-probes=(
-  "GET $service_probe"
-  "GET /api/graph/schema"
-  "GET /api/graph/schema/terms/un_system"
-  "POST /api/search/stated-scope"
-)
 un_terms=/api/graph/schema/terms/un_system
 stated_scope_body='{"texts": ["total aid to Kenya in 2022"]}'
 
@@ -182,6 +172,40 @@ if [ -z "$probe_url" ]; then
   finish error
 fi
 echo "Probing revision $REVISION at the URL of its '$PROBE_TAG' tag."
+
+# The revision's own environment decides whether it serves the v2 service
+# document, so a deploy with the mount off never reads `/v2`.
+revision_json="$(gcloud run revisions describe "$REVISION" \
+  --region="$REGION" \
+  --project="$PROJECT_ID" \
+  --format=json 2>"$work/revision.err")" || revision_json=""
+mount_service="$(python3 -c '
+import json, sys
+try:
+    spec = json.loads(sys.argv[1]).get("spec") or {}
+except ValueError:
+    sys.exit(1)
+containers = spec.get("containers") or []
+if not containers:
+    sys.exit(1)
+env = {e.get("name"): e.get("value") for e in containers[0].get("env") or []}
+print("true" if (env.get("DFO_V2_MOUNT_SERVICE") or "").lower() == "true" else "false")
+' "$revision_json")" || mount_service=""
+if [ -z "$mount_service" ]; then
+  echo "::error::Could not read the environment of revision $REVISION, so the probe cannot tell whether it serves /v2: $(head -c 500 "$work/revision.err")"
+  finish error
+fi
+service_probe=/api/skills
+if [ "$mount_service" = true ]; then
+  service_probe=/v2
+fi
+echo "DFO_V2_MOUNT_SERVICE=$mount_service on revision $REVISION, so the first probe reads $service_probe."
+probes=(
+  "GET $service_probe"
+  "GET /api/graph/schema"
+  "GET /api/graph/schema/terms/un_system"
+  "POST /api/search/stated-scope"
+)
 
 access_token="$(gcloud auth print-access-token 2>"$work/token.err")" || access_token=""
 if [ -z "$access_token" ]; then
@@ -285,6 +309,11 @@ for probe in "${probes[@]}"; do
         if [ "$SECONDS" -ge "$end" ] && [ "$answered" = false ]; then
           echo "::error::$path never answered in $attempts attempt(s) and ${route_seconds} s, so revision $REVISION hangs; probing stops here."
           finish error
+        fi
+        if [ "$SECONDS" -ge "$end" ] && [ "$path" = /v2 ]; then
+          echo "::error::/v2 still answered $status after $attempts attempt(s) and ${route_seconds} s, and the service document must answer 200 before traffic moves."
+          outcome=error
+          break
         fi
         if [ "$SECONDS" -ge "$end" ]; then
           echo "::warning::$path still answered $status after $attempts attempt(s) and ${route_seconds} s; its build runs on for the next request."

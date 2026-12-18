@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
+import yaml
 
 from scripts import rollback_rehearsal as rehearsal
 from scripts.rollback_rehearsal import DATASETS, PRESENTATION, Ran, Tree
+
+ROOT = Path(__file__).resolve().parents[2]
 
 SMOKE_COUNTS = {
     "requests": 9,
@@ -250,3 +255,64 @@ def test_a_maintenance_task_the_previous_tree_lacks_is_named(
         "skipped maintenance task recover: the previous tree's CLI has no such task",
         "skipped maintenance task backfill-warnings: the previous tree's CLI has no such task",
     ]
+
+
+def _tree(root: Path, paths: Sequence[str]) -> Path:
+    for path in paths:
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text("")
+    return root
+
+
+@pytest.mark.parametrize(
+    ("paths", "status"),
+    [
+        (rehearsal.OLD_LAYOUT, rehearsal.OLD_LAYOUT_EXIT),
+        ((*rehearsal.OLD_LAYOUT, *rehearsal.REQUIRED_PATHS[:-1]), 1),
+        (rehearsal.REQUIRED_PATHS[1:], 1),
+        (rehearsal.REQUIRED_PATHS, 0),
+    ],
+    ids=["old-layout", "both-layouts-missing-a-fake", "new-layout-missing-the-app", "complete"],
+)
+def test_the_layout_check_tells_the_old_layout_from_a_missing_file(
+    tmp_path: Path, paths: Sequence[str], status: int
+) -> None:
+    previous = _tree(tmp_path / "previous", paths)
+
+    ran = rehearsal.main(["--previous", str(previous), "--head", str(ROOT), "--layout-only"])
+
+    assert ran == status
+
+
+def _layout_step() -> str:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/migrations.yml").read_text())
+    steps = workflow["jobs"]["rollback-rehearsal"]["steps"]
+    return next(step for step in steps if step.get("id") == "layout")["run"]
+
+
+@pytest.mark.parametrize(
+    ("status", "outcome", "rehearse"),
+    [(0, 0, "true"), (rehearsal.OLD_LAYOUT_EXIT, 0, "false"), (1, 1, None), (2, 2, None)],
+    ids=["layout-holds", "old-layout-tolerated", "missing-file-fails", "usage-error-fails"],
+)
+def test_the_workflow_tolerates_only_the_old_layout(
+    tmp_path: Path, status: int, outcome: int, rehearse: str | None
+) -> None:
+    stub = tmp_path / "head" / "scripts" / "rollback_rehearsal.py"
+    stub.parent.mkdir(parents=True)
+    stub.write_text(f"import sys\nsys.exit({status})\n")
+    output, summary = tmp_path / "output", tmp_path / "summary"
+    env = {
+        "PATH": os.environ["PATH"],
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_STEP_SUMMARY": str(summary),
+        "SHA": "c7485ff1",
+    }
+
+    ran = subprocess.run(["bash", "-e", "-c", _layout_step()], cwd=tmp_path, env=env, check=False)
+
+    assert ran.returncode == outcome
+    written = output.read_text() if output.exists() else ""
+    assert written == (f"rehearse={rehearse}\n" if rehearse else "")
+    noted = summary.read_text() if summary.exists() else ""
+    assert ("old store layout" in noted) == (status == rehearsal.OLD_LAYOUT_EXIT)
