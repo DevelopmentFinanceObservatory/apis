@@ -193,6 +193,8 @@ docker build -t dfo-apis .
 docker run -p 8080:8080 -e GEMINI_API_KEY=<key> dfo-apis
 ```
 
+The search binder defaults to Jev, so the app refuses to start without `TYPESAFE_API_KEY`. Pass `-e TYPESAFE_API_KEY=<key>`, or `-e SEARCH_BINDER=gemini` to bind on Gemini alone.
+
 ## Branches and releases
 
 Two branches map to two environments, and work flows up from `dev` to `main`.

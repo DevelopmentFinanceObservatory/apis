@@ -132,6 +132,9 @@ env:
   EVAL_SCOPE: ${{ inputs.scope || 'core' }}
   UV_SYNC_ARGS: --frozen --extra eval --extra api --extra engine --extra datasets --extra graph
   UV_NO_SYNC: "1"
+  # Both apps bind on Gemini: CI holds no TypeSafe key, and the recorded bind fixtures are
+  # Gemini's. The code default is Jev (`SearchSettings.binder`).
+  SEARCH_BINDER: gemini
   # The deployed artifact roots, owned by the `apis` stack in `infra`. The eval
   # reader service account reads these buckets and nothing else.
   DEPLOYED_RELEASE_URI: ${{ vars.GRAPH_RELEASE_URI }}

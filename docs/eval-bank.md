@@ -10,7 +10,8 @@ checkout. Use the dev graph and corpus. Never put a production clone in a bank.
 Use the eval reader's credentials and the same environment as
 `.github/workflows/eval-gate.yml`. Set `GRAPH_RELEASE_URI`,
 `ORIGIN_CATALOGUE_URI`, `GEMINI_API_KEY`, `SEARCH_GRAPH_BASE` and
-`SEARCH_GRAPH_TOKEN`. Recording spends model credits and reads the graph.
+`SEARCH_GRAPH_TOKEN`, and `SEARCH_BINDER=gemini` as the workflow does, or
+`TYPESAFE_API_KEY` to bind on Jev. Recording spends model credits and reads the graph.
 
 ```sh
 export DATASETS_GRAPH_BASE_URL="${SEARCH_GRAPH_BASE}/core/api"

@@ -1121,9 +1121,10 @@ def test_a_request_whose_binder_fell_back_stores_nothing():
     assert layer2 is None
 
 
-def test_the_default_route_keys_on_the_gemini_binder_and_the_engine_model():
-    """Under the default settings the key names the Gemini binder, and both its model and
-    the engine model are `engine_model`."""
+def test_the_gemini_route_keys_on_the_gemini_binder_and_the_engine_model(search_settings):
+    """Under `binder="gemini"` the key names the Gemini binder, and both its model and the
+    engine model are `engine_model`."""
+    search_settings(binder="gemini")
     scope = make_scope(_new_cache(), binder=configured_binder("total population india"))
     engine_model = config.settings().engine_model
 

@@ -147,7 +147,11 @@ class SearchSettings(BaseSettings):
     # fallback on the `jev_traffic_pct` share of queries and Gemini on the rest, or
     # "shadow", Gemini answering with Jev run beside it on `jev_shadow_sample` of calls. The
     # response cache keys each answer on the binder its request was routed to and its model.
-    binder: Literal["gemini", "jev", "shadow"] = "gemini"
+    # The default is "jev", the binder dfo-dev and dfo-prod run, so a local run or corpus
+    # eval binds as production does. It needs TYPESAFE_API_KEY, without which the app
+    # refuses to start (`app._require_jev_key`); SEARCH_BINDER=gemini runs without it, as
+    # CI and the tests do.
+    binder: Literal["gemini", "jev", "shadow"] = "jev"
 
     # Best-effort Gemini seed. Repeated identical queries matched on the pinned model.
     # Defaults to 1. An explicit empty string selects unseeded sampling.

@@ -65,6 +65,11 @@ os.environ.setdefault("DFO_PUBLIC_SITE_URL", "https://site.example")
 # A test worker starts thousands of apps over one large heap, and the startup freeze's full
 # collection costs each of them 0.6 to 0.8 s there. The freeze tests turn it on.
 os.environ["DFO_FREEZE_HEAP"] = "false"
+# The recorded bind fixtures are Gemini's and no test holds a TypeSafe key, so every test
+# binds on Gemini unless it sets another binder; the code default is Jev
+# (`SearchSettings.binder`). Set unconditionally, so a developer's SEARCH_BINDER does not
+# reach the tests.
+os.environ["SEARCH_BINDER"] = "gemini"
 
 # Surfaces acquire the catalogue and release services at construction, some during collection,
 # so both are in place for the whole session. Tests of either service isolate its singleton.
