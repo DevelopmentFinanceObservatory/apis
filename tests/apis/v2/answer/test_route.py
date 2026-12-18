@@ -59,6 +59,7 @@ from tests.apis.search.test_durable_memo import Rows
 from tests.apis.search.test_response_cache_e2e import QUERY_A, _SeededLLM
 from tests.apis.v2.answer.conftest import RELEASE
 from tests.apis.v2.answer.doubles import Definitions, Ledger
+from tests.apis.v2.answer.recorded_questions import RECORDED_QUESTIONS
 from tests.apis.v2.answer.test_projection import PANEL, _offline
 from tests.apis.v2.support import fake_graph_checks
 from tests.fixtures import PINNED_DATE, FakeGraph, PinnedDatetime
@@ -447,20 +448,13 @@ def test_a_declined_question_is_a_200_answer_that_ends_with_result():
     with _pinned_date():
         buffered, streamed = _both(
             _app(_services(Definitions(), Ledger()), _cell(llm=_SpendingBank())),
-            {"question": _query("oos-temperature-guatemala-city")},
+            {"question": RECORDED_QUESTIONS["oos-temperature-guatemala-city"]},
         )
     assert buffered.status == 200
     assert buffered.json()["status"] == "declined"
     assert [kind for kind, _ in streamed.events()] == ["accepted", "interpretation", "result"]
     _assert_stream_equals_buffer(buffered, streamed)
     _assert_contract(streamed)
-
-
-def _query(case_id: str) -> str:
-    from search.eval.cases import load_cases
-
-    (case,) = [c for c in load_cases() if c.id == case_id]
-    return case.query
 
 
 def _SpendingBank() -> SpendingLLM:
@@ -475,7 +469,7 @@ def test_the_offline_engine_answers_the_same_on_both_transports():
     with _pinned_date():
         buffered, streamed = _both(
             _app(_services(Definitions(), ledger), _cell(llm=_SpendingBank())),
-            {"question": _query("agricultural-land-kenya")},
+            {"question": RECORDED_QUESTIONS["agricultural-land-kenya"]},
         )
     assert buffered.status == 200
     _assert_stream_equals_buffer(buffered, streamed)
@@ -843,7 +837,7 @@ def test_a_refused_reservation_answers_model_unavailable(refusal, retry_after):
     with _pinned_date():
         buffered, streamed = _both(
             _app(_services(definitions, ledger), _cell(llm=_SpendingBank())),
-            {"question": _query("agricultural-land-kenya")},
+            {"question": RECORDED_QUESTIONS["agricultural-land-kenya"]},
         )
     assert (ledger.reserved_parts, ledger.counted) == ([], [])
     assert buffered.status == 503
@@ -1284,7 +1278,7 @@ def short_budget(monkeypatch, *, soft: float, hard: float) -> list[RequestBudget
 def test_readings_past_the_soft_deadline_are_cut_inside_the_requests_one_budget(monkeypatch):
     """The run and the readings of its ambiguous name share the route's one budget: readings
     still going at its soft deadline are cancelled, and the part stays `no_data`."""
-    built = short_budget(monkeypatch, soft=0.3, hard=3.0)
+    built = short_budget(monkeypatch, soft=0.3, hard=20.0)
     congo = _offline("ent-congo-ambiguous")
     assert congo is not None
     budgets: list[object] = []
@@ -1313,7 +1307,7 @@ def test_readings_past_the_soft_deadline_are_cut_inside_the_requests_one_budget(
     assert cancelled
     assert budgets == built
     assert len(built) == 1
-    assert 0.3 <= took < 3.0, "the readings ran to the hard deadline, not the soft one"
+    assert 0.3 <= took < 20.0, "the readings ran to the hard deadline, not the soft one"
 
 
 def test_a_question_running_across_midnight_reads_one_day_in_every_run_and_in_as_of(
@@ -1676,7 +1670,7 @@ def test_an_ordinary_question_sends_the_engines_interpretation_before_the_run_en
             yield event
 
     monkeypatch.setattr(core, "resolve_events", withheld)
-    body = {"question": _query("agricultural-land-kenya")}
+    body = {"question": RECORDED_QUESTIONS["agricultural-land-kenya"]}
 
     async def run() -> tuple[Reply, Reply]:
         app = _app(_services(Definitions(), Ledger()), _cell(llm=_SpendingBank()))

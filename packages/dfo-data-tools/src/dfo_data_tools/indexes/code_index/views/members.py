@@ -1372,29 +1372,41 @@ def listed_group(index: CodeIndex, query: FamilyQuery, *, member_cap: int) -> Me
     about 50 s for an IDS family on the dev graph. Raises what the walk raises for its
     members: `MemberEnumerationTooLarge`, `MemberRoleDisagreement` and
     `DegenerateObservationProperties`."""
-    listed = index.listed_by_five_tuple.get(query.five_tuple)
-    if not listed:
+    arcs = listed_family_arcs(index, query)
+    if arcs is None:
         return None
-    keys = query.slots.keys()
-    # The walk (`dfo_data_tools.indexes.statvar_members`) rejects a `StatVar` declaring a property the query has no
-    # slot for; dropping those here saves building their arcs (about 12,000 CRS rows).
-    candidates = [
-        row
-        for row in (*five_tuple_row_index(index).rows.get(query.five_tuple, ()), *listed)
-        if row.constraint_properties.keys() <= keys
-    ]
     group = group_of_arcs(
         query.five_tuple,
-        {row.dcid: _row_arcs(row) for row in candidates},
+        arcs,
         slots=query.slots,
         readings=absent_readings(index),
         member_cap=member_cap,
         role_keys=query.role_keys,
         open_role_keys=query.open_role_keys,
     )
+    listed = index.listed_by_five_tuple[query.five_tuple]
     if frozenset(row.dcid for row in listed).isdisjoint(group.family):
         return None
     return group
+
+
+def listed_family_arcs(
+    index: CodeIndex, query: FamilyQuery
+) -> dict[str, dict[str, tuple[str, ...]]] | None:
+    """The out-arcs of every `StatVar` of `query`'s five-tuple the graph walk could admit for
+    its slots, read from the index, when the five-tuple has a listed row
+    (`CodeIndex.listed_statvars`), else `None`. The set is whole, as `listed_group` states."""
+    listed = index.listed_by_five_tuple.get(query.five_tuple)
+    if not listed:
+        return None
+    keys = query.slots.keys()
+    # The walk (`dfo_data_tools.indexes.statvar_members`) rejects a `StatVar` declaring a property the query has no
+    # slot for; dropping those here saves building their arcs (about 12,000 CRS rows).
+    return {
+        row.dcid: _row_arcs(row)
+        for row in (*five_tuple_row_index(index).rows.get(query.five_tuple, ()), *listed)
+        if row.constraint_properties.keys() <= keys
+    }
 
 
 def _row_arcs(row: StatVarRow) -> dict[str, tuple[str, ...]]:
@@ -1460,6 +1472,7 @@ __all__ = [
     "invariant_bindings",
     "is_opt_in",
     "key_sets_cover",
+    "listed_family_arcs",
     "listed_group",
     "named_dataset",
     "offers_slot",

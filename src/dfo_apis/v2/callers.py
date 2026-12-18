@@ -188,7 +188,7 @@ def component_caller(
 ) -> V2Caller:
     """Identify a component writer, including a tokenless request vouched for by a relay.
 
-    A tokenless writer is anonymous and ownerless even when its relay holds a Datasets grant.
+    A tokenless writer is anonymous and ownerless even when its relay has a Datasets grant.
     """
     if visitor := _verified_visitor(request):
         return _visitor_caller(request, visitor, principals=principals, caller=caller)

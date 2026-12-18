@@ -121,3 +121,27 @@ def test_a_rebuild_that_raises_strands_no_waiter_and_the_first_one_takes_its_pla
     assert later.entered.wait(timeout=5.0)
     later.end()
     assert (first.error, second.error, later.error) == (None, None, None)
+
+
+def test_every_waiter_that_rebuilds_after_a_failed_rebuild_counts_as_an_ended_turn():
+    """Two waiters rebuild at once after a failed rebuild, and later arrivals wait on one of
+    them. The other's end must move the count too, since it can advance the head."""
+    flights = RebuildFlights()
+    leader = _Rebuild(flights, raising=RuntimeError("upstream fell over"))
+    assert leader.entered.wait(timeout=5.0)
+    ends = time.monotonic() + 5.0
+    waiters = [_Rebuild(flights, deadline=ends) for _ in range(2)]
+    # Long enough for both to be waiting. One that starts later takes its turn after the
+    # other, which counts the same.
+    time.sleep(_SHORT)
+    leader.end()
+    for waiter in waiters:
+        waiter.entered.wait(timeout=10 * _SHORT)
+
+    for waiter in waiters:
+        waiter.finish.set()
+    for waiter in waiters:
+        waiter.end()
+
+    assert [waiter.error for waiter in waiters] == [None, None]
+    assert flights.ended == 3

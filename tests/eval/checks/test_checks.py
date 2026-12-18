@@ -224,7 +224,9 @@ UNIT_EUR = {"currency": "EUR", "prices": "constant", "base_year": 2022}
 ROWS = [
     # disposition: kind, status, scope place. Every case asserts it, so it is never n/a.
     ("disposition", {"definite": {}}, panel("crs-032"), PASS),
-    ("disposition", {"no_data": {}, "candidates": {}}, panel("crs-032"), FAIL),
+    ("disposition", {"no_data": {}, "unsupported": {}}, panel("crs-032"), FAIL),
+    # A definite answer drawn from the candidate set meets a candidates-only expectation.
+    ("disposition", {"no_data": {}, "candidates": {}}, panel("crs-032"), PASS),
     ("disposition", {"mixed": {}}, panel("weo-008"), PASS),
     ("disposition", {"kind": "catalogue", "scope_place": None}, answer("catalogue"), PASS),
     (
@@ -524,6 +526,43 @@ ROWS = [
         "entities",
         {"definite": {"entities": [{"dcid": "G20", "role": "observationAbout", "expands": True}]}},
         panel("weo-036"),
+        FAIL,
+    ),
+    # weo-036 records G20's membership registry id: a group_id names it exactly.
+    (
+        "entities",
+        {
+            "definite": {
+                "entities": [
+                    {"group_id": "groups/G20", "role": "observationAbout", "expands": True}
+                ]
+            }
+        },
+        panel("weo-036"),
+        PASS,
+    ),
+    (
+        "entities",
+        {
+            "definite": {
+                "entities": [{"group_id": "groups/G7", "role": "observationAbout", "expands": True}]
+            }
+        },
+        panel("weo-036"),
+        FAIL,
+    ),
+    # crs-006 records the EU's graph node and no registry id.
+    (
+        "entities",
+        {
+            "definite": {
+                "entities": [
+                    {"group_id": "groups/EU", "role": "origin", "expands": True},
+                    {"dcid": "country/ETH", "role": "destination"},
+                ]
+            }
+        },
+        panel("crs-006"),
         FAIL,
     ),
     # A label never matches a group the graph holds a node for.
@@ -1306,7 +1345,9 @@ ASSERTING = {
     "warnings": {"definite": {"warnings": ["role_scope_defaulted"]}},
     "assumptions": {"definite": {"assumptions": []}},
     "exclusions": {"definite": {"exclusions": {"organisation_warnings": []}}},
+    "departures": {"definite": {"departures": {"absent": ["closest_match"]}}},
     "skills": {"definite": {"skills": {"present": True}}},
+    "total": {"definite": {"total": True}},
     "candidates": {"candidates": {"include_families": ["crs.flow"]}},
     "refusal": {"no_data": {"reason": "no_observations"}},
 }
@@ -1321,7 +1362,8 @@ def test_an_unpaired_part_is_unreached_only_for_a_check_its_blocks_assert(check,
     """The asserting block reads unreached; a block under the same status asserting another
     check alone, on the same unpaired answer, reads n/a."""
     status = next(iter(ASSERTING[check]))
-    unpaired = panel("weo-034") if status == "definite" else panel("crs-032")
+    # A definite answer meets a candidates-only expectation, so a no-data one is unpaired.
+    unpaired = {"definite": panel("weo-034"), "candidates": no_data()}.get(status, panel("crs-032"))
     other = {"entities": CRS_032_ENTITIES} if check == "warnings" else {"warnings": []}
     assert CHECKS[check](make_case(ASSERTING[check]), unpaired, ctx).verdict == UNREACHED
     assert CHECKS[check](make_case({status: other}), unpaired, ctx).verdict == NA

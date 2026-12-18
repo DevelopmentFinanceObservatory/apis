@@ -50,7 +50,7 @@ record command with the following pair. Repeat `--case-id` for more cases.
 An unknown, duplicate or ineligible identifier fails the pilot.
 
 ```sh
-.venv/bin/python -m search.eval.bank_cli record "$bank" --case-id std-02 --concurrency 1
+.venv/bin/python -m search.eval.bank_cli record "$bank" --case-id std-01 --concurrency 1
 .venv/bin/python -m search.eval.bank_cli replay "$bank" --pilot
 ```
 

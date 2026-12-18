@@ -1175,7 +1175,7 @@ _LONG_QUESTION = "GDP India " + "for each year " * 160
 def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_case(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """`std-02` is recorded and replays to a v1 body and route 4's answer, whose emit step
+    """A recorded question replays to a v1 body and route 4's answer, whose emit step
     writes the definition row of every part's dataset; `std-03`, never recorded, misses its
     model samples and is unreplayable without failing the run; a question past 2000
     characters is route 4's `400 request_invalid` beside v1's `422 query_too_long`."""
@@ -1185,7 +1185,11 @@ def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_ca
     from search.eval.runner import build_request
     from tests.fixtures import FakeLLM
 
-    cases = {c.id: c for c in load_cases() if c.id in {"std-02", "std-03"}}
+    (unrecorded,) = (c for c in load_cases() if c.id == "std-03")
+    recorded = {
+        "input": {"kind": "raw_text", "query": "GDP India"},
+        "response_options": {"include_skills": True},
+    }
     fake = FakeLLM()
 
     async def sample(self, *, config, prompt):
@@ -1199,17 +1203,16 @@ def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_ca
     monkeypatch.setattr("search.engine.app.create_app", offline_app)
     recording = Bank(tmp_path / "reads.gz", recording=True)
     with patch.object(LLM, "_fetch_text", sample):
-        asyncio.run(run_cases(recording, requests={"std-02": build_request(cases["std-02"])}))
+        asyncio.run(run_cases(recording, requests={"recorded": recorded}))
     recording.save()
 
     bank = CaseBank(recording.path)
-    requests = {case_id: build_request(case) for case_id, case in sorted(cases.items())}
-    requests["long"] = long
+    requests = {"recorded": recorded, "std-03": build_request(unrecorded), "long": long}
     pairs = asyncio.run(replay(bank, requests, observations=False))
 
-    replayed = pairs["std-02"]
+    replayed = pairs["recorded"]
     assert (replayed["status"], replayed["v2_status"]) == (200, 200)
-    assert replayed["v2"]["question"] == cases["std-02"].query
+    assert replayed["v2"]["question"] == recorded["input"]["query"]
     assert len(replayed["v2"]["parts"]) == len(replayed["v1"]["parts"])
     datasets = {part["dataset"]["id"] for part in replayed["v2"]["parts"] if "dataset" in part}
     assert datasets
@@ -1226,6 +1229,12 @@ def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_ca
         (c.part, c.role) for c in calls
     ]
     bank.check()
+    # By default v1 asks for the observations route 4 reads and the counts route 7 gives.
+    asked = asyncio.run(replay(CaseBank(recording.path), {"long": long}))["long"]["request"]
+    assert asked["response_options"] == {
+        "include_observations": True,
+        "include_option_coverage": True,
+    }
 
     result = report(pairs, load_approved())
     assert result["http"]["long"] == {"v1": 422, "v2": 400}
@@ -1240,7 +1249,7 @@ def test_a_slice_replays_through_both_routes_and_a_missed_read_fails_only_its_ca
     # The offline app cannot describe the stored dataset, so route 7 serves no page and every
     # slot row v1 holds differs.
     assert {
-        d["name"] for d in result["cases"]["std-02"]["differences"] if d["kind"] == "route_7"
+        d["name"] for d in result["cases"]["recorded"]["differences"] if d["kind"] == "route_7"
     } >= {"SlotOption.value"}
 
 
@@ -1941,3 +1950,107 @@ def test_the_case_reads_every_page_of_route_7_and_keeps_its_problems():
     ]
     assert [q.get("page_token") for q in seen] == [None, "t", None]
     assert {q["page_size"] for q in seen} == {"500"}
+
+
+@pytest.mark.parametrize(
+    ("action", "refs", "change", "different"),
+    [
+        pytest.param("refused", [], {}, False, id="graph-miss"),
+        pytest.param("refused-offer", [], {}, True, id="graph-miss-offered"),
+        pytest.param("capped", [], {}, False, id="at-limit"),
+        pytest.param("overflow", [], {}, True, id="above-limit"),
+        pytest.param("partial", [], {}, True, id="wrong-country-on-partial-page"),
+        pytest.param("stored", ["GHA", "KEN", "NGA"], {}, False, id="stored-members"),
+        pytest.param("none", [], {}, True, id="all-actions-missing"),
+        pytest.param("edit-only", [], {}, True, id="add-missing"),
+        pytest.param("add-only", [], {}, True, id="edit-missing"),
+        pytest.param("unknown", [], {}, True, id="directional-coverage-and-actions-missing"),
+        pytest.param("years", [], {}, False, id="directional-years-only-on-v2"),
+        pytest.param("bad-years", [], {}, True, id="directional-years-reversed"),
+        pytest.param("changed-years", [], {}, True, id="directional-years-differ"),
+        pytest.param("place", [], {}, False, id="place-coverage-unknown"),
+        pytest.param("no-remove", [], {}, True, id="remove-missing"),
+        pytest.param("edit", ["KEN"], {}, False, id="replace"),
+        pytest.param("edit", ["KEN"], {"base": "spec_other"}, True, id="other-part"),
+        pytest.param("edit", ["UGA"], {}, True, id="other-country"),
+        pytest.param("edit", ["KEN"], {"clear": ["roles.provider"]}, True, id="drops-provider"),
+        pytest.param("add", ["GHA", "KEN", "NGA"], {}, False, id="add"),
+        pytest.param("add", ["GHA", "NGA", "UGA"], {}, True, id="adds-another"),
+        pytest.param("add", ["KEN"], {}, True, id="drops-members"),
+        pytest.param("remove", ["NGA"], {}, False, id="remove"),
+        pytest.param("remove", ["GHA"], {}, True, id="removes-another"),
+        pytest.param("remove", [], {}, True, id="clears-role"),
+    ],
+)
+def test_route_7_entity_choice_changes_only_the_named_country(action, refs, change, different):
+    import json
+
+    scenario = (
+        Path(__file__).resolve().parents[2] / "contract/client/scenarios/answer-definite-fetch.json"
+    )
+    spec = json.loads(scenario.read_bytes())["exchanges"][0]["response"]["json"]["parts"][0]["spec"]
+    spec["definition"]["identity"]["entities"]["destination"] = ["country/GHA", "country/NGA"]
+    country = "country/GHA" if action in {"remove", "no-remove"} else "country/KEN"
+    if action in {"refused", "refused-offer"}:
+        country = "country/NOWHERE"
+    option = {"value": {"ref": {"ref": country, "label": country}}}
+    if action not in {"unknown", "place"}:
+        option["coverage"] = {"has_data": True, "window": {"start_year": 2015, "end_year": 2022}}
+    menu = {"role": "observationAbout" if action == "place" else "destination", "options": [option]}
+    spec["resolved"] = {"entity_options": [menu]}
+    v1 = {"parts": [{"spec": spec}]}
+    edit = {"base": "spec_x", "set": {"roles": {"recipient": [country]}}}
+    selection = {"recipient": [f"country/{ref}" for ref in refs]}
+    toggle = {"base": "spec_x", "set": {"roles": selection}, **change}
+    item = {"id": country, "label": country, "edit": edit}
+    if "coverage" in option:
+        item["coverage"] = {"from": 2015, "to": 2022}
+    if action in {"edit", "add-only", "years", "bad-years", "changed-years"}:
+        item["add"] = {
+            "base": "spec_x",
+            "set": {"roles": {"recipient": ["country/GHA", country, "country/NGA"]}},
+        }
+    if action in {"edit", "add", "remove"}:
+        item[action] = toggle
+    if action in {"none", "unknown", "place", "add-only"}:
+        del item["edit"]
+    page = {"part": 0, "role": "recipient", "status": 200, "items": [item], "partial": False}
+
+    if action in {"years", "bad-years"}:
+        del option["coverage"]
+    if action == "bad-years":
+        item["coverage"]["to"] = 2010
+    if action == "changed-years":
+        item["coverage"]["to"] = 2021
+    if action == "place":
+        page["role"] = "place"
+    if action in {"refused", "refused-offer"}:
+        from scripts.replay_v1_v2 import _refused_members
+
+        page["refused_members"] = _refused_members("recipient", {country: None})
+        assert page["refused_members"] == [country]
+        if action == "refused":
+            del item["edit"]
+    if action == "partial":
+        page["partial"] = True
+        item["edit"]["set"]["roles"]["recipient"] = ["country/UGA"]
+    if action in {"capped", "overflow"}:
+        from dfo_apis.v2.answer.edits import public_of
+
+        members = [f"country/X{i:04d}" for i in range(1024)]
+        base = public_of(spec["definition"]["identity"])
+        base["roles"]["recipient"] = members
+        page["definition"] = base
+        if action == "overflow":
+            item["add"] = {"base": "spec_x", "set": {"roles": {"recipient": [country, *members]}}}
+    if action == "stored":
+        from dfo_apis.v2.answer.edits import public_of
+
+        page["definition"] = public_of(spec["definition"]["identity"])
+        spec["definition"]["identity"]["entities"]["destination"] = ["country/UGA"]
+        item["add"] = toggle
+
+    differences, evidenced = route_7_differences(v1, _SLOT_V2, [page])
+
+    assert evidenced
+    assert bool(differences) is different

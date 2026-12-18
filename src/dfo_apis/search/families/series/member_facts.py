@@ -19,6 +19,8 @@ from dfo_apis.search.families.series.facts import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.indexes.statvar_members.member_groups import Member
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple as MemberFiveTuple
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 
 
@@ -85,6 +87,30 @@ class ArcsMemberFacts:
     def read_dataset(self) -> ElectedDataset | None:
         """None for a recall-sourced member, which belongs to no elected dataset."""
         return self.dataset
+
+
+def walked_member_facts(five_tuple: MemberFiveTuple, member: Member) -> ArcsMemberFacts:
+    """The facts of a `member` the mint's walk confirmed for `five_tuple`. An unresolved
+    denominator is a target with no dcid, as `read_five_tuple` reads one."""
+    arcs = {
+        "populationType": five_tuple.population_type,
+        "measuredProperty": five_tuple.measured_property,
+        "statType": five_tuple.stat_type,
+        "measurementQualifier": five_tuple.measurement_qualifier,
+        "measurementDenominator": five_tuple.measurement_denominator,
+        **member.constraints,
+    }
+    nodes: dict[str, dict] = {
+        prop: {"nodes": [{"dcid": value}]} for prop, value in arcs.items() if value is not None
+    }
+    if five_tuple.denominator_unresolved:
+        nodes["measurementDenominator"] = {"nodes": [{}]}
+    for prop, values in (
+        ("constraintProperties", member.constraints),
+        ("observationProperties", member.declared_roles),
+    ):
+        nodes[prop] = {"nodes": [{"dcid": value} for value in values]}
+    return ArcsMemberFacts(arcs=nodes)
 
 
 @dataclass(frozen=True, slots=True)

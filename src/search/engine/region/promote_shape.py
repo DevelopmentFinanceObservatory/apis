@@ -42,6 +42,7 @@ from dfo_data_tools.indexes.statvar_members.role_elections import five_tuple_arc
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from search.engine.envelope import now_ms
 from search.engine.region.arcs import declared_props_from_arcs
+from search.engine.region.bound_options import read_bound_options
 from search.engine.region.grounding import _shape_with_taxonomy, membership_unverified_warning
 from search.engine.region.promote_results import _no_data_region, _scope_too_broad_region
 from search.engine.region.promote_state import _PromoteState
@@ -160,7 +161,9 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
     observed-union taxonomy. For a shape whose slot taxonomy grounding reads, one the code
     index does not include (`_reads_slot_taxonomy`), those axes receive the values a family
     sample confirms (`_family_axis_sample`). The sample is skipped when `measuredProperty` is
-    absent. Role sets the election cannot order return `no_data(role_signature_incompatible)`.
+    absent. When the answer counts its options, each bound slot of such a shape also receives
+    the values the family includes beside the other bound slots (`read_bound_options`). Role
+    sets the election cannot order return `no_data(role_signature_incompatible)`.
     The shape has the family the mint resolves (`elected_role_class_shape`), whose arcs join `resolved_arcs`. A family
     the mint's walk does not settle stays as elected, under a warning."""
     t0 = now_ms()
@@ -352,6 +355,32 @@ def _phase_build_shape(state: _PromoteState) -> RegionResult | None:
                     merged_taxonomy[f"{slot_key.axis}:{slot_key.property_dcid}"] = values
             state.shape_draft = dataclasses.replace(
                 state.shape_draft, slot_taxonomy=merged_taxonomy
+            )
+
+        # The resolved members include only the value a slot is bound to. Its other values
+        # take further reads, so only an answer that counts its options asks for them.
+        counts_options = state.include_option_coverage or state.stream_slot_options
+        bound_axes = [
+            identity_slot.property
+            for identity_slot in identity_slots
+            if identity_slot.binding.state in ("value", "set")
+        ]
+        if (
+            counts_options
+            and bound_axes
+            and walks is not None
+            and state.ft.meas_prop_dcid
+            and _reads_slot_taxonomy(state.shape_draft)
+        ):
+            offered = read_bound_options(state, query, bound_axes, walks)
+            taxonomy = dict(state.shape_draft.slot_taxonomy or {})
+            for slot_key in state.shape_draft.slot_keys:
+                if found := offered.get(slot_key.property_dcid or ""):
+                    key = f"{slot_key.axis}:{slot_key.property_dcid}"
+                    resolved = [value for value in taxonomy.get(key, []) if value not in found]
+                    taxonomy[key] = [*resolved, *found]
+            state.shape_draft = dataclasses.replace(
+                state.shape_draft, slot_taxonomy=taxonomy, bound_option_members=offered
             )
 
         return None

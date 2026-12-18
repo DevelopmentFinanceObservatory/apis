@@ -60,10 +60,12 @@ __all__ = [
 class HeadRead:
     """The served definition and its head as read from the head store, `head` `None` when the
     subject has none. `verdict` is the freshness verdict a caller already reached on it
-    (`serve_current_head`), so `serve_current` neither reads nor judges the head again."""
+    (`serve_current_head`), so `serve_current` neither reads nor judges the head again.
+    `rebuilds_ended` is `RebuildFlights.ended` from before the read."""
 
     stored: StoredDefinition
     head: SubjectHead | None
+    rebuilds_ended: int
     verdict: Freshness | None = None
 
 
@@ -433,10 +435,11 @@ def serve_fresh_head(
     """
     with phase("coverage"):
         coverage_snapshot = deps.coverage.snapshot()
+    rebuilds_ended = deps.rebuilds.ended
     with phase("head_read"):
         head = deps.head_store.read_head(stored.spec_id)
     if head is None or not head_serves_fresh(head, now=deps.now(), deps=deps):
-        return HeadRead(stored=stored, head=head)
+        return HeadRead(stored=stored, head=head, rebuilds_ended=rebuilds_ended)
     served = serve_head(
         head,
         subject_id=stored.spec_id,
@@ -449,7 +452,7 @@ def serve_fresh_head(
         revoked_under=revoked_under,
     )
     if isinstance(served, str):
-        return HeadRead(stored=stored, head=head)
+        return HeadRead(stored=stored, head=head, rebuilds_ended=rebuilds_ended)
     return labelled(served, trigger=trigger)
 
 
@@ -489,6 +492,7 @@ def serve_stored_head(
     """
     with phase("coverage"):
         coverage_snapshot = deps.coverage.snapshot()
+    rebuilds_ended = deps.rebuilds.ended
     with phase("head_read"):
         head = deps.head_store.read_head(stored.spec_id)
     now = deps.now()
@@ -498,7 +502,7 @@ def serve_stored_head(
         recheck_interval=deps.head_recheck_interval,
         serve_stale_max_age=timedelta(seconds=deps.settings.head_serve_stale_max_age_seconds),
     ):
-        return HeadRead(stored=stored, head=head)
+        return HeadRead(stored=stored, head=head, rebuilds_ended=rebuilds_ended)
     fresh = head_is_fresh(head, now=now, deps=deps)
     served = serve_head(
         head,
@@ -512,7 +516,7 @@ def serve_stored_head(
         revoked_under=revoked_under,
     )
     if isinstance(served, str):
-        return HeadRead(stored=stored, head=head)
+        return HeadRead(stored=stored, head=head, rebuilds_ended=rebuilds_ended)
     freshness: HeadFreshness = "current"
     if not fresh:
         check = submit_head_check(
@@ -524,7 +528,7 @@ def serve_stored_head(
             task_creates=deps.task_creates,
         )
         if check == "failed":
-            return HeadRead(stored=stored, head=head)
+            return HeadRead(stored=stored, head=head, rebuilds_ended=rebuilds_ended)
         freshness = check
     label("freshness", freshness)
     return StoredHeadAnswer(manifest=labelled(served, trigger=trigger), freshness=freshness)

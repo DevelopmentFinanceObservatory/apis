@@ -50,7 +50,7 @@ uv run python scripts/eval_paired.py --head-url http://127.0.0.1:8100 \
     --base-url http://127.0.0.1:8101 --base-ref <sha> --report report.json --summary summary.md
 ```
 
-Scoring reads the graph, SDMX and the graph release's coverage view, so the environment needs the graph settings the apps use and `GRAPH_RELEASE_URI`. Exit code 0 means nothing blocks, 1 a blocking verdict, 2 a setup error, 3 an infrastructure failure.
+Scoring reads the graph, SDMX and the graph release's coverage view, so the environment needs the graph settings the apps use and `GRAPH_RELEASE_URI`. Exit code 0 means nothing to review, 1 findings to review (a regression, a failing new or changed case, or a structural failure), 2 a setup error, 3 an infrastructure failure. The gate is advisory: on a pull request, exit 1 posts the findings and blocks no merge.
 
 Run by `just eval-paired` and `just eval-run`, and by `.github/workflows/eval-gate.yml` on pull requests. The nightly eval (`.github/workflows/eval-nightly.yml`) runs `python -m search.eval.sync --nightly`.
 
