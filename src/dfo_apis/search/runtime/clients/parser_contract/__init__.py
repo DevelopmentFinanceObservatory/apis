@@ -710,8 +710,9 @@ def _door_members(
     """Return a part's door entities and `open_roles` for its `members`.
 
     An entity whose axis (its role, or place without one) is listed asks for its members,
-    unless the query leaves it out. A listed side that no entity binds is an open role,
-    since the door refuses an open role an entity binds. Mentions of one place on one side
+    unless the query leaves it out. A listed side that no included entity binds is an open
+    role, since the door refuses an open role an entity binds; an excluded entity binds no
+    side, so "aid to each recipient except Kenya" keeps destination open. Mentions of one place on one side
     post as one entity (`_folded_entities`).
     """
     posted = _folded_entities(
@@ -720,7 +721,7 @@ def _door_members(
             for e in entities
         ]
     )
-    bound = {e.role for e in entities}
+    bound = {e.role for e in entities if not e.excluded}
     open_roles = [a for a in members if a != "place" and a not in bound]
     return posted, open_roles
 

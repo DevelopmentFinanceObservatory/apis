@@ -210,6 +210,7 @@ _LDCS = TargetEntity(text="LDCs", role="destination")
 _DAC = TargetEntity(text="DAC countries", role="origin")
 _AFRICAN = TargetEntity(text="African countries")
 _NIGERIA = TargetEntity(text="Nigeria", excluded=True)
+_EXCEPT_KENYA = TargetEntity(text="Kenya", role="destination", excluded=True)
 
 
 @pytest.mark.parametrize(
@@ -251,15 +252,29 @@ _NIGERIA = TargetEntity(text="Nigeria", excluded=True)
             ],
             None,
         ),
+        (
+            ["destination"],
+            [_EXCEPT_KENYA],
+            [{"text": "Kenya", "role_text": "to", "members": False, "excluded": True}],
+            ["destination"],
+        ),
     ],
-    ids=["open-side", "bound-side", "total", "place-less-excluded", "both-sides"],
+    ids=[
+        "open-side",
+        "bound-side",
+        "total",
+        "place-less-excluded",
+        "both-sides",
+        "excluded-side-stays-open",
+    ],
 )
 def test_to_parsed_posts_a_parts_member_axes_on_its_entities_and_open_roles(
     members, entities, posted_entities, open_roles
 ):
     """A part's member axes ask for the members of each entity on that axis (its role, or
     place without one) that the query does not leave out, and a side no entity binds posts
-    as an open role. A part listing no axis, a total, asks for none, and the entity keeps
+    as an open role. An excluded entity binds no side, so "aid to each recipient except
+    Kenya" keeps destination open. A part listing no axis, a total, asks for none, and the entity keeps
     the member noun as its text. Every entity posts `members`, false where it is read whole,
     so the door never reads a member noun's words as an ask the reading did not make."""
     part = TargetPart(measure="aid", members=members)
