@@ -1,6 +1,7 @@
 """Round trips, contention and maintenance against a migrated Postgres clone."""
 
 import asyncio
+import gc
 import os
 from contextlib import aclosing
 from datetime import timedelta
@@ -38,15 +39,21 @@ EXTRACTION = "c" * 64
 
 @pytest.fixture
 def store(monkeypatch):
+    """Each memo call has 100 ms. The test session holds no heap freeze, so one full
+    collection over the collected heap takes 60 to 90 ms on a laptop and longer on a CI
+    runner. The collector stays off while a test runs, and garbage is collected beforehand."""
     role = os.environ.get("DATASET_STORE_RUNTIME_DB_USER")
     params = live_params()
     for key, value in params.items():
         monkeypatch.setenv(key.replace("MIGRATOR", "RUNTIME"), value)
     monkeypatch.delenv("DATASET_STORE_INSTANCE_CONNECTION_NAME", raising=False)
     pool = ConnectionPool(connect=connect_live_as(role) if role else connect_live, size=1)
+    gc.collect()
+    gc.disable()
     try:
         yield LiveDatasetStore(connections=pool)
     finally:
+        gc.enable()
         pool.close_all()
 
 

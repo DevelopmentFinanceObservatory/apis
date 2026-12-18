@@ -51,7 +51,10 @@ STATED_MODES: Mapping[str, RetryMode] = MappingProxyType(
         # The limit resets at the time the response's `Retry-After` names.
         "allowance_exhausted": "retry_after_delay",
         "write_token_invalid": "do_not_retry",
+        "share_not_convertible": "do_not_retry",
         "share_not_replaceable": "do_not_retry",
+        # The create succeeds with every part's version, which a version request gives.
+        "version_required": "correct_and_retry",
         "share_id_taken": "do_not_retry",
         "share_import_not_permitted": "do_not_retry",
         "verify_not_permitted": "do_not_retry",

@@ -29,19 +29,29 @@ frame store that pins is built at the first slot that has a version to pin, so a
 none, as every run does once the setting has been off for one, reads no Presentation settings
 and opens no graph client.
 
+Whatever the setting, it then reads the keeps of a snapshot share of a v2 answer
+(`share_holds.answer_holds`, holder `pin` / `share:<share id>`). It ends those placed more than
+`ANSWER_HOLD_GRACE` ago whose share does not exist or was taken down. Those come from a create that stored no
+share, or a delete whose release failed. The grace leaves a create that is running its keeps
+alone.
+
 It runs once before the setting goes on, once after a roll forward, and daily. It writes one
-`datasets_slot_holds_reconciled` line with the counts, and exits 1 when a settle, a build or a
-dispatch failed.
+`datasets_slot_holds_reconciled` line with the counts, and exits 1 when a settle, a build, a
+dispatch or a release failed.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import timedelta
 from typing import NamedTuple, Protocol
 
 from dfo_apis.datasets.runtime.config import DatasetsConfigError
+from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.keeping import Holder, KeepingDeps
 from dfo_apis.datasets.serving.builds.share_holds import (
+    answer_holder,
+    answer_holds,
     held_datasets,
     holder_holds,
     holder_slot,
@@ -77,11 +87,16 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.publication.jobs import emit
 
 __all__ = [
+    "ANSWER_HOLD_GRACE",
     "ComponentPins",
     "Reconciled",
     "reconcile_slot_holds_command",
     "run_reconcile_slot_holds",
 ]
+
+# How old a snapshot answer share's keep is before a run may end it. It is far past the share door's
+# request timeout, so the create that placed it has stored its share or given up.
+ANSWER_HOLD_GRACE = timedelta(hours=1)
 
 # The holders one page of `share_holders` reads.
 _HOLDER_PAGE = 500
@@ -101,13 +116,59 @@ class ComponentPins(Protocol):
 
 
 class Reconciled(NamedTuple):
-    """What one run did: slots settled, pass jobs inserted, builds created or joined, and
-    failures."""
+    """What one run did: slots settled, pass jobs inserted, builds created or joined, answer
+    share keeps released, and failures."""
 
     settled: int
     passes: int
     builds: int
     failed: int
+    released: int = 0
+
+
+def _release_orphaned_answer_keeps(
+    store: DatasetStore, presentation: DatasetStore
+) -> tuple[int, int]:
+    """End every answer share keep older than `ANSWER_HOLD_GRACE` whose share does not exist or
+    was taken down, and return how many it ended and how many releases failed."""
+    with store.transaction() as tx:
+        holds = answer_holds(tx, older_than=ANSWER_HOLD_GRACE)
+    shares = LiveShareStore(store=presentation)
+    standing: dict[str, bool] = {}
+    released = failed = 0
+    for share_id, version_id in holds:
+        if share_id not in standing:
+            try:
+                shares.read_share(share_id=share_id)
+                standing[share_id] = True
+            except ShareNotFound:
+                standing[share_id] = False
+            except Exception as exc:
+                # The share may stand, so its keeps stay for the next run.
+                standing[share_id] = True
+                failed += 1
+                emit(
+                    "datasets_answer_keep_release_failed",
+                    severity="ERROR",
+                    share=share_id,
+                    error=repr(exc),
+                )
+        if standing[share_id]:
+            continue
+        try:
+            keeping.release(store, version_id=version_id, holder=answer_holder(share_id))
+        except Exception as exc:
+            failed += 1
+            emit(
+                "datasets_answer_keep_release_failed",
+                severity="ERROR",
+                share=share_id,
+                version=version_id,
+                error=repr(exc),
+            )
+            continue
+        released += 1
+    return released, failed
 
 
 def _slots(store: DatasetStore, presentation: DatasetStore) -> list[tuple[str, int]]:
@@ -268,7 +329,14 @@ def run_reconcile_slot_holds(
                 break
             builds += 1
             dispatch(job)
-    return Reconciled(settled=settled, passes=len(passes), builds=builds, failed=failed)
+    released, release_failed = _release_orphaned_answer_keeps(store, presentation)
+    return Reconciled(
+        settled=settled,
+        passes=len(passes),
+        builds=builds,
+        failed=failed + release_failed,
+        released=released,
+    )
 
 
 def reconcile_slot_holds_command() -> int:
