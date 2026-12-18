@@ -1790,6 +1790,7 @@ def get_node_members(ctx: Ctx) -> Response:
 
 def component_view(component: dict, revision: int | None = None) -> dict:
     body = copy.deepcopy(component["revs"][(revision or component["revision"]) - 1])
+    body.pop("_pins", None)
     body["revisions"] = [
         {"revision": r["revision"], "created_at": r["created_at"]}
         | ({"version": r["drawn_on"]["version"]} if "drawn_on" in r else {})
@@ -1940,8 +1941,9 @@ def get_component(ctx: Ctx, id: str) -> Response:
         )
         return Response(image, media_type="image/png", headers=headers)
     if expand and body.get("items"):
+        pins = component["revs"][body["revision"] - 1].get("_pins", {})
         body["items"] = [
-            component_view(ctx.world.components[i])
+            component_view(ctx.world.components[i], pins.get(i))
             for i in body["items"]
             if i in ctx.world.components
         ]
@@ -1983,6 +1985,48 @@ def guard_write(ctx: Ctx, id: str) -> tuple[dict | None, Response | None]:
     return component, None
 
 
+def is_live(body: dict) -> bool:
+    return bool(body.get("source") and body.get("drawn_on") and "version" not in body["source"])
+
+
+def fix_source(body: dict) -> None:
+    """Fix a live revision body on the version it draws."""
+    if is_live(body):
+        body["source"] = {**body["source"], "version": body["drawn_on"]["version"]}
+
+
+def fixed_pins(ctx: Ctx, body: dict, owner: str) -> dict[str, int]:
+    """The revision each page item has after a fix. The fix pins the owner's items and leaves
+    another's item, and a withdrawn one, as it is. A live item gets a new revision."""
+    pins = dict(body.get("_pins", {}))
+    for item in body.get("items", []):
+        component = ctx.world.components.get(item)
+        if item in pins or not component or component["owner"] != owner:
+            continue
+        if not component.get("withdrawn"):
+            pins[item] = component["revision"] + is_live(component["revs"][-1])
+    return pins
+
+
+def has_live_item(ctx: Ctx, items: list[str], pins: dict[str, int]) -> bool:
+    """Whether an item of a page, or of a page it contains, has no fixed revision."""
+    seen: set[tuple[str, int]] = set()
+    queue = deque([(items, pins)])
+    while queue:
+        items, pins = queue.popleft()
+        for item in items:
+            revision = pins.get(item)
+            if revision is None:
+                return True
+            if (item, revision) in seen:
+                continue
+            seen.add((item, revision))
+            # A revision this fix would add has no items of its own.
+            for child in ctx.world.components[item]["revs"][revision - 1 : revision]:
+                queue.append((child.get("items", []), child.get("_pins", {})))
+    return False
+
+
 def patch_component(ctx: Ctx, id: str) -> Response:
     component, bad = guard_write(ctx, id)
     if bad:
@@ -1996,20 +2040,20 @@ def patch_component(ctx: Ctx, id: str) -> Response:
             "The patch does not match the component patch schema.",
             pointer=pointer,
         )
-    if data.pop("require_snapshot", False):
-        return ctx.problem(
-            "request_invalid",
-            "Strict page snapshots are unsupported by the trial mock.",
-            pointer="/require_snapshot",
-        )
     body = copy.deepcopy(component["revs"][-1])
     if data.get("kind", body["kind"]) != body["kind"]:
         return ctx.problem(
             "request_invalid", "A revise cannot change the kind of a component.", pointer="/kind"
         )
-    if data.pop("fix", None) and body.get("source") and body.get("drawn_on"):
-        # A live component becomes a fixed one on the version it draws.
-        body["source"] = {**body["source"], "version": body["drawn_on"]["version"]}
+    fix, strict = data.pop("fix", False), data.pop("require_snapshot", False)
+    if strict and body["kind"] != "page":
+        return ctx.problem(
+            "request_invalid",
+            "Use require_snapshot with fix on a page.",
+            pointer="/require_snapshot",
+        )
+    if fix:
+        fix_source(body)
     for k, v in data.items():
         if v is None:
             body.pop(k, None)
@@ -2021,6 +2065,17 @@ def patch_component(ctx: Ctx, id: str) -> Response:
             return bad
         drawn.pop("_expires", None)
         body.update(drawn)
+    if body["kind"] == "page":
+        kept = body.get("items", [])
+        body["_pins"] = {i: r for i, r in body.get("_pins", {}).items() if i in kept}
+        if fix:
+            body["_pins"] = fixed_pins(ctx, body, component["owner"])
+        if strict and has_live_item(ctx, kept, body["_pins"]):
+            return ctx.problem(
+                "request_invalid",
+                "Every page item must have a fixed revision.",
+                pointer="/require_snapshot",
+            )
     body["revision"] = component["revision"] + 1
     body["created_at"] = iso(NOW)
     if body.get("cite"):
@@ -2031,6 +2086,14 @@ def patch_component(ctx: Ctx, id: str) -> Response:
                 pointer="/cite",
             )
         ctx.world.cited.add(body["drawn_on"]["version"])
+    for item, revision in body.get("_pins", {}).items():
+        member = ctx.world.components[item]
+        if revision > member["revision"]:
+            later = {**copy.deepcopy(member["revs"][-1]), "revision": revision}
+            later["created_at"] = iso(NOW)
+            fix_source(later)
+            member["revs"].append(later)
+            member["revision"] = revision
     component["revs"].append(body)
     component["revision"] = body["revision"]
     return ctx.json(component_view(component), digest=True)

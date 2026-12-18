@@ -75,6 +75,10 @@ class SavedDrawing(BaseModel):
     truncated: bool = False
 
 
+# The raw served frames read for one slot. Withdrawn and repeated frames among them leave room
+# for older ones under the public limit of 50, and a longer timeline is marked truncated.
+MAX_SLOT_DRAWINGS = 200
+
 _PROJECTION = "SELECT c.*, r.revision, r.editing_state, r.drawn_version "
 _REVISION_ENTRY_FIELDS = (
     "revision, created_at, drawn_version, "
@@ -242,7 +246,7 @@ def historical_page_drawings(
         ), legacy_window AS (
             SELECT m.position, f.frame_spec_id, f.frame_content_version,
                    GREATEST(m.starts_at, f.first_served_at) AS since, f.id AS ordinal,
-                   count(*) OVER (PARTITION BY m.position) > 50 AS truncated,
+                   count(*) OVER (PARTITION BY m.position) > %s AS truncated,
                    row_number() OVER (
                        PARTITION BY m.position ORDER BY f.first_served_at DESC, f.id DESC
                    ) AS rank
@@ -263,18 +267,18 @@ def historical_page_drawings(
                           AND f.component_id = m.component_id
                           AND f.component_revision = m.component_revision
                           AND f.frame_spec_id IS NOT NULL
-                        ORDER BY f.first_served_at DESC, f.id DESC LIMIT 51
+                        ORDER BY f.first_served_at DESC, f.id DESC LIMIT %s
                     )
                 ) timeline
                 WHERE timeline.component_id = m.component_id
                   AND timeline.component_revision = m.component_revision
                   AND timeline.frame_spec_id IS NOT NULL
-                ORDER BY timeline.first_served_at DESC, timeline.id DESC LIMIT 51
+                ORDER BY timeline.first_served_at DESC, timeline.id DESC LIMIT %s
             ) f
             WHERE m.starts_at < m.ends_at
         ), legacy AS (
             SELECT position, frame_spec_id, frame_content_version, since, ordinal, truncated
-            FROM legacy_window WHERE rank <= 50
+            FROM legacy_window WHERE rank <= %s
         ), projected AS (
             SELECT m.position, m.starts_at, m.ends_at, slot.id AS slot_id,
                    r.editing_state->'source'->>'dataset' AS frame_spec_id,
@@ -306,12 +310,22 @@ def historical_page_drawings(
               -- drawing and the legacy timeline already provide the starting frame.
               AND (oldest > 1 OR frame_content_version IS DISTINCT FROM drawn_version)
         )
-        -- Each input already has at most 50 entries. The same draw may appear
-        -- under both ids, so apply the public limit only after resolving them.
+        -- Each input is bounded. A draw may appear under both ids or have been
+        -- withdrawn, so the public limit applies after they are resolved.
         SELECT position, frame_spec_id, frame_content_version, since, slot_id, truncated
         FROM merged ORDER BY position, since DESC, is_v2 DESC, ordinal DESC
         """,
-        (before, old_id, old_revision, page.id, page.revision),
+        (
+            before,
+            old_id,
+            old_revision,
+            MAX_SLOT_DRAWINGS,
+            MAX_SLOT_DRAWINGS + 1,
+            MAX_SLOT_DRAWINGS + 1,
+            MAX_SLOT_DRAWINGS,
+            page.id,
+            page.revision,
+        ),
     )
     drawings: dict[int, list[SavedDrawing]] = {}
     for row in rows:

@@ -74,6 +74,8 @@ class LegacyProjection(BaseModel):
     legacy_owner: str | None = None
     deleted_at: datetime | None = None
     retain_existing: bool = False
+    # The drawn version was withdrawn or had expired before this revision was mapped.
+    unavailable: bool = False
     history: tuple[dict[str, object], ...] = Field(default=(), max_length=50)
 
     @property
@@ -501,8 +503,10 @@ def _withdraws(edit: Edit) -> bool:
 def _retention_write(intent: _Intent) -> component_retention.Write:
     edit = intent.edit
     withdraw = _withdraws(edit)
-    keep = (edit.owner is not None and edit.owner.kind != "guest") or (
-        edit.legacy is not None and edit.legacy.retain_existing
+    unavailable = edit.legacy is not None and edit.legacy.unavailable
+    keep = not unavailable and (
+        (edit.owner is not None and edit.owner.kind != "guest")
+        or (edit.legacy is not None and edit.legacy.retain_existing)
     )
     drawn = edit.drawn_on or edit.source_version
     versions = tuple(sorted({*edit.versions, *([drawn] if drawn else [])}))
@@ -514,6 +518,7 @@ def _retention_write(intent: _Intent) -> component_retention.Write:
         keep=keep,
         keep_existing=edit.operation == "switch" or edit.preserve_legacy_hold,
         moving=edit.operation == "move",
+        unavailable=unavailable,
         move_excluded_versions=edit.move_excluded_versions,
         cite=edit.cite,
         counts=edit.counts,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from shutil import copyfile
 from threading import Event
@@ -22,7 +23,7 @@ from dfo_apis.presentation.components import mapping, withdraw
 from dfo_apis.presentation.components.component_pass import PassDeps, switch_component
 from dfo_apis.presentation.components.withdraw import withdraw_component
 from dfo_apis.presentation.components.write import Edit, recover_component_writes, write_component
-from dfo_apis.presentation.store import v2_components
+from dfo_apis.presentation.store import v2_component_reads, v2_components
 from dfo_apis.presentation.store.migrate import MIGRATIONS_DIR
 from dfo_apis.presentation.store.revisions import LivePresentationStore
 from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard, ShareNotFound
@@ -31,7 +32,7 @@ from dfo_apis.presentation.store.v2_components import Owner
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.migrate import RollbackPreconditionError, verify_rollback
 from dfo_apis.stores.database.pinned_map import PinnedMapping, insert_pinned_mapping
-from dfo_apis.stores.database.v2_versions import insert_withdrawal
+from dfo_apis.stores.database.v2_versions import get_version, insert_version, insert_withdrawal
 from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from dfo_data_tools.assembler.core.ports import DraftNotFound, EditConflict, FrameRef
 from dfo_data_tools.assembler.core.write_token import (
@@ -1255,9 +1256,70 @@ def test_mapped_slot_history_counts_each_draw_once_and_omits_later_withdrawals(
             insert_withdrawal(tx, version_id=_DERIVED, withdrawn_by="operator", reason="withdrawn")
         visible = client.get(path).json()["items"][0]
         assert visible["drawn_on"]["version"] == _OTHER
-        assert all(h["version"] != _DERIVED for h in visible["history"])
-        if count > 50:
-            assert visible["history"][-1]["since"] > start.isoformat()
+        # The remaining draws all show one version, which the slot has served from the start.
+        assert visible["history"] == [
+            {"version": _OTHER, "revision": 1, "since": start.isoformat()}
+        ]
+
+
+@pytest.mark.live
+@pytest.mark.usefixtures("live_database")
+@pg
+@pytest.mark.parametrize(
+    ("bound", "entries"), [(None, 40), (45, 25)], ids=["whole-timeline", "bounded-read"]
+)
+def test_saved_history_counts_only_available_draws_towards_its_limit(
+    presentation, store, copies, tmp_path, monkeypatch, bound, entries
+):
+    """60 frames were served and the newest 20 are withdrawn, so a read of the whole timeline
+    shows the other 40. A read that stops at 45 frames shows 25 and adds no starting entry."""
+    if bound is not None:
+        monkeypatch.setattr(v2_component_reads, "MAX_SLOT_DRAWINGS", bound)
+    old_id = "oldOneAb"
+    _card_revision(presentation, 1, _OTHER)
+    _share(presentation, old_id, mode="live", kind="canvas", version=_OTHER)
+    served = [f"cv_{index:032x}" for index in range(1, 61)]
+    start = datetime(2026, 3, 1, tzinfo=UTC)
+    with store.transaction() as tx:
+        seed = get_version(tx, _OTHER)
+        assert seed is not None
+        for version in served:
+            insert_version(tx, replace(seed, version_id=version))
+    with presentation.transaction() as tx:
+        tx.execute(
+            "UPDATE presentation.share_revision SET created_at = %s WHERE share_id = %s",
+            (start, old_id),
+        )
+        for index, version in enumerate(served):
+            tx.execute(
+                "INSERT INTO presentation.served_frame (share_id, slot, component_id, "
+                "component_revision, frame_spec_id, frame_content_version, first_served_at) "
+                "VALUES (%s, 1, %s, 1, %s, %s, %s)",
+                (old_id, _CARD, _DATASET, version, start + timedelta(minutes=index)),
+            )
+    LiveShareStore(store=presentation).snapshot_share(
+        share_id=old_id,
+        revision=1,
+        frames={1: FrameRef(spec_id=_DATASET, content_version=_OTHER)},
+        renderings={},
+    )
+    assert _map(presentation, store, copies).deferred == 0
+    with store.transaction() as tx:
+        for version in served[40:]:
+            insert_withdrawal(tx, version_id=version, withdrawn_by="operator", reason="takedown")
+    _, rig = _writer_client(store, presentation, tmp_path)
+    with TestClient(
+        build_v2_app(
+            [RouteGroup.COMPONENTS],
+            datasets=rig.runtime,
+            component_store=presentation,
+            legacy_frames=SimpleNamespace(rows=lambda _, frame: [{"frame": frame.content_version}]),
+        )
+    ) as client:
+        result = client.get(f"/v2/components/{old_id}?revision=1&expand=items")
+    assert result.status_code == 200, result.text
+    (item,) = result.json()["items"]
+    assert [entry["version"] for entry in item["history"]] == served[40 - entries : 40][::-1]
 
 
 @pytest.mark.live

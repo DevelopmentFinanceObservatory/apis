@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal, cast
@@ -153,7 +154,8 @@ def map_components(
     """Map at most one batch of changed v1 ids and return its continuation.
 
     Each revision commits through the recoverable writer. A missing equivalent
-    frame leaves the old id on its v1 reader. Search and conversation shares
+    frame leaves the old id on its v1 reader. A withdrawn or expired frame is recorded
+    without a hold, so a page that shows one still maps. Search and conversation shares
     stay on that reader because they have no page representation. An id that fails
     is logged and deferred, and a store outage raises.
     """
@@ -264,7 +266,13 @@ def _candidates(tx: Transaction, *, after: str, limit: int) -> list[Row]:
         )
         SELECT s.old_id, s.kind
         FROM source s LEFT JOIN presentation.v2_component_map m ON m.old_id = s.old_id
-        WHERE s.old_id > %s AND (m.old_id IS NULL OR (m.authority = 'v1' AND (
+        WHERE s.old_id > %s
+          -- A withdrawn card takes no later revision.
+          AND NOT (s.kind = 'component' AND EXISTS (
+              SELECT 1 FROM presentation.v2_component c
+              WHERE c.id = m.comp_id AND c.withdrawn_at IS NOT NULL
+          ))
+          AND (m.old_id IS NULL OR (m.authority = 'v1' AND (
             m.legacy_revision < s.revision OR m.legacy_owner IS DISTINCT FROM s.owner
             OR m.legacy_deleted_at IS DISTINCT FROM s.deleted_at
             OR ((s.deleted_at IS NOT NULL OR s.mode = 'snapshot') AND EXISTS (
@@ -336,7 +344,11 @@ class _Mapper:
             raise MappingDeferred("the source has no recorded revision")
         return _Source(old_id, kind, *stamp, current)
 
-    def card(self, old_id: str, *, through: int | None = None) -> str:
+    def card(self, old_id: str, *, through: int | None = None) -> tuple[str, int]:
+        """Map the card and return its id with the revision a page can pin.
+
+        That is `through`, or the last mapped revision of a card withdrawn before it.
+        """
         source = self.source(old_id, kind="component")
         target = through if through is not None else source.head
         while not source.includes(target):
@@ -348,10 +360,10 @@ class _Mapper:
             if updated == source:
                 raise MappingDeferred("the component projection did not advance")
             source = updated
-        if source.mapped_revision < target:
+        assert source.current is not None and source.mapped_id is not None
+        if source.mapped_revision < target and source.current["withdrawn_at"] is None:
             raise MappingDeferred("the mapped component cannot record the requested revision")
-        assert source.mapped_id is not None
-        return source.mapped_id
+        return source.mapped_id, min(target, source.mapped_revision)
 
     def share(self, old_id: str) -> str:
         with self.presentation.transaction() as tx:
@@ -381,7 +393,7 @@ class _Mapper:
                 ]
             if row["title"] is not None:
                 state["title"] = row["title"]
-            roots = sorted(versions | self.retained_page_versions(source))
+            roots = versions | self.retained_page_versions(source)
             self.commit(
                 source,
                 state=state,
@@ -389,8 +401,8 @@ class _Mapper:
                 created_at=cast(datetime, row["created_at"]),
                 items=items,
                 # The index names every saved version, and the page holds the available ones.
-                versions=tuple(root for root in roots if not self.is_withdrawn(root)),
-                snapshot_versions=tuple(roots),
+                versions=tuple(sorted(self.available(roots))),
+                snapshot_versions=tuple(sorted(roots)),
                 retain_existing=True,
             )
             updated = self.source(old_id, kind="share")
@@ -433,9 +445,10 @@ class _Mapper:
                 continue
             card_revision = cast(int, slot["component_revision"])
             saved = _frame(slot)
+            item_id, item_revision = self.card(card_id, through=card_revision)
             fixed = PageItem(
-                id=self.card(card_id, through=card_revision),
-                revision=card_revision,
+                id=item_id,
+                revision=item_revision,
                 frame_spec_id=saved[0] if saved else None,
                 frame_content_version=saved[1] if saved else None,
             )
@@ -485,7 +498,7 @@ class _Mapper:
             and source.current["authority"] == "v1"
             and revision > source.mapped_revision
             and v2_components.can_replace_withdrawn_slot(source.current["withdrawal_cause"])
-            and not (frame and self.is_withdrawn(self.resolve(frame).version_id))
+            and (frame is None or self.available({self.resolve(frame).version_id}))
         ):
             source = _Source(old_slot, "slot", source.head, source.owner, source.deleted_at, None)
         if not source.includes(revision):
@@ -495,10 +508,10 @@ class _Mapper:
             raise MappingDeferred("the live slot has no current component")
         return source.mapped_id
 
-    def is_withdrawn(self, version_id: str) -> bool:
-        """Whether a version or one of its inputs is withdrawn."""
+    def available(self, versions: Set[str]) -> set[str]:
+        """The versions that a component can hold, with every input readable."""
         with self.datasets.transaction() as tx:
-            return bool(v2_versions.withdrawals_of(tx, v2_versions.input_closure(tx, [version_id])))
+            return v2_versions.available_roots(tx, sorted(versions))
 
     def withdraw_empty_slot(self, old_slot: str, *, revision: int) -> None:
         source = self.source(old_slot, kind="slot")
@@ -563,6 +576,7 @@ class _Mapper:
         if frame is None and recorded_frame:
             frame = recorded_frame["spec_id"], recorded_frame["content_version"]
         resolved = self.resolve(frame) if frame else None
+        unavailable = resolved is not None and not self.available({resolved.version_id})
         live = source.kind == "slot"
         state: dict[str, object] = {
             "kind": kind,
@@ -583,21 +597,25 @@ class _Mapper:
                 else {"dataset": resolved.dataset_id, "version": resolved.version_id}
             )
 
-        self.commit(
-            source,
-            state=state,
-            revision=revision or card_revision,
-            created_at=cast(datetime, row["created_at"]),
-            source_dataset=resolved.dataset_id if resolved else None,
-            source_version=resolved.version_id if resolved and not live else None,
-            drawn=resolved.version_id if resolved else None,
-            retain_existing=resolved is not None and resolved.kept_at is not None,
-            history=self.slot_history(
-                source.old_id, card_id, card_revision, slot_revision=revision or card_revision
+        # Settling a withdrawn version raises after the revision commits and the component is
+        # withdrawn. The caller reads the result from the map.
+        with suppress(keeping.VersionWithdrawn) if unavailable else nullcontext():
+            self.commit(
+                source,
+                state=state,
+                revision=revision or card_revision,
+                created_at=cast(datetime, row["created_at"]),
+                source_dataset=resolved.dataset_id if resolved else None,
+                source_version=resolved.version_id if resolved and not live else None,
+                drawn=resolved.version_id if resolved else None,
+                retain_existing=resolved is not None and resolved.kept_at is not None,
+                unavailable=unavailable,
+                history=self.slot_history(
+                    source.old_id, card_id, card_revision, slot_revision=revision or card_revision
+                )
+                if live
+                else (),
             )
-            if live
-            else (),
-        )
 
     def slot_history(
         self, old_id: str, card_id: str, revision: int, *, slot_revision: int
@@ -653,6 +671,7 @@ class _Mapper:
         source_version: str | None = None,
         drawn: str | None = None,
         retain_existing: bool = False,
+        unavailable: bool = False,
         history: tuple[dict[str, object], ...] = (),
     ) -> None:
         legacy = LegacyProjection(
@@ -664,6 +683,7 @@ class _Mapper:
             deleted_at=source.deleted_at,
             created_at=created_at,
             retain_existing=retain_existing,
+            unavailable=unavailable,
             history=history,
         )
         base_seq = cast(int, source.current["state_seq"]) if source.current else 0

@@ -861,39 +861,55 @@ def test_a_stale_revision_is_refused_with_the_current_etag():
     assert not any(h["method"] == "PATCH" and h["status"] == 412 for h in http_log(name))
 
 
-def test_strict_snapshot_is_refused_before_the_mock_changes_a_page():
+def test_strict_snapshot_is_refused_while_an_item_is_live_and_accepted_once_all_are_fixed():
     name = world("R01")
-    made = run("chart", {"kind": "line", "dataset": R01["roles"]}, name, token=True)
     collection = f"{base()}/{name}/v2/components"
-    headers = {"Authorization": "Bearer trial-signed-in-user"}
-    page = httpx.post(
-        collection, json={"kind": "page", "items": [made.structured["id"]]}, headers=headers
-    )
-    assert page.status_code == 201, page.text
-    path = f"{collection}/{page.json()['id']}"
-    before = httpx.get(path)
-    patch_headers = {
-        **headers,
-        "If-Match": before.headers["etag"],
-        "Content-Type": "application/merge-patch+json",
-    }
-    refused = httpx.patch(
-        path,
-        json={"title": "Strict snapshot", "fix": True, "require_snapshot": True},
-        headers=patch_headers,
-    )
-    assert refused.status_code == 400, refused.text
-    assert refused.json()["code"] == "request_invalid"
-    assert refused.json()["pointer"] == "/require_snapshot"
-    after = httpx.get(path)
-    assert after.content == before.content
-    assert after.headers["etag"] == before.headers["etag"]
+    owner = {"Authorization": "Bearer trial-signed-in-user"}
+    strict = {"title": "Strict snapshot", "fix": True, "require_snapshot": True}
 
-    revised = httpx.patch(path, json={"title": "Updated", "fix": True}, headers=patch_headers)
-    assert revised.status_code == 200, revised.text
-    assert revised.json()["title"] == "Updated"
-    assert {"fix", "require_snapshot"}.isdisjoint(httpx.get(path).json())
-    assert not schema_errors(revised.json(), "Component")
+    def create(body, headers=owner):
+        made = httpx.post(collection, json=body, headers=headers)
+        assert made.status_code == 201, made.text
+        return made.json()["id"]
+
+    def patch(id, body):
+        etag = httpx.get(f"{collection}/{id}").headers["etag"]
+        sent = {**owner, "If-Match": etag, "Content-Type": "application/merge-patch+json"}
+        return httpx.patch(f"{collection}/{id}", json=body, headers=sent)
+
+    chart = run("chart", {"kind": "line", "dataset": R01["roles"]}, name, token=True)
+    live = chart.structured["id"]
+    assert "version" not in httpx.get(f"{collection}/{live}").json()["source"]
+    inner = create({"kind": "page", "items": [live]})
+    outer = create({"kind": "page", "title": "Outer", "items": [inner]})
+    unowned = create({"kind": "page", "items": [create({"kind": "note", "text": "Hi"}, {})]})
+
+    # A fix pins a nested page as it is, so its live item keeps the outer page from being strict.
+    for page in (outer, unowned):
+        before = httpx.get(f"{collection}/{page}")
+        refused = patch(page, strict)
+        assert refused.status_code == 400, refused.text
+        assert refused.json()["code"] == "request_invalid"
+        assert refused.json()["pointer"] == "/require_snapshot"
+        assert httpx.get(f"{collection}/{page}").content == before.content
+    misplaced = patch(live, strict)
+    assert (misplaced.status_code, misplaced.json()["pointer"]) == (400, "/require_snapshot")
+    assert httpx.get(f"{collection}/{live}").json()["revision"] == 1
+
+    for page in (inner, outer):
+        revised = patch(page, strict)
+        assert revised.status_code == 200, revised.text
+        assert (revised.json()["title"], revised.json()["revision"]) == ("Strict snapshot", 2)
+        assert not schema_errors(revised.json(), "Component")
+        assert {"fix", "require_snapshot"}.isdisjoint(revised.json())
+    fixed = httpx.get(f"{collection}/{live}").json()
+    assert fixed["revision"] == 2
+    assert fixed["source"]["version"] == fixed["drawn_on"]["version"]
+
+    # The page shows the pinned revision of an item edited since.
+    assert patch(live, {"title": "Later"}).status_code == 200
+    (shown,) = httpx.get(f"{collection}/{inner}?expand=items").json()["items"]
+    assert (shown["id"], shown["revision"]) == (live, 2)
 
 
 def test_the_two_503s_of_journey_i_are_served():

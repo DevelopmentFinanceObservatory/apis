@@ -59,6 +59,9 @@ class Write:
     keep: bool
     keep_existing: bool = False
     moving: bool = False
+    # The sources are already withdrawn or expired. They are recorded without a `hold` row, and
+    # a withdrawn one settles as `withdrawn`.
+    unavailable: bool = False
     move_excluded_versions: tuple[str, ...] = ()
     cite: str | None = None
     counts: tuple[Count, ...] = ()
@@ -70,6 +73,8 @@ class Write:
     def __post_init__(self) -> None:
         if self.cite is not None and (not self.keep or self.cite not in self.versions):
             raise ValueError("a citation must name a kept source")
+        if self.unavailable and (self.keep or self.keep_existing or self.moving):
+            raise ValueError("an unavailable source cannot be kept")
         if self.withdraw and (self.versions or self.counts or self.live_dataset_id):
             raise ValueError("a withdrawal has no sources or daily counts")
 
@@ -106,6 +111,9 @@ def reserve(store: DatasetStore, copies: NamedCopies, *, write: Write) -> None:
             keep = write.keep or (write.keep_existing and bool(component["drawn"]))
             if write.moving:
                 versions, kept = _move_versions(tx, write)
+            elif write.unavailable:
+                versions, kept = v2_versions.input_closure(tx, write.versions), []
+                v2_versions.lock_input_versions(tx, versions)
             else:
                 versions = (
                     v2_versions.input_closure(tx, write.versions) if keep else list(write.versions)
