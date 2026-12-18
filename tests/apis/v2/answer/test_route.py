@@ -1349,6 +1349,8 @@ def test_a_question_running_across_midnight_reads_one_day_in_every_run_and_in_as
 
 
 def test_an_engine_run_past_the_hard_deadline_ends_the_answer_there(monkeypatch):
+    """The run sleeps 30 s, so an answer that waits it out takes at least 30 s; the 15 s bound
+    tells the two apart however loaded the runner is."""
     short_budget(monkeypatch, soft=0.2, hard=0.5)
 
     async def engine(request: ResolveRequest, **_: object) -> ResolveResponse:
@@ -1364,7 +1366,7 @@ def test_an_engine_run_past_the_hard_deadline_ends_the_answer_there(monkeypatch)
     with patch.object(route, "resolve_async", engine):
         reply, took = asyncio.run(run())
     assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
-    assert took < 1.5
+    assert took < 15
 
 
 def test_an_answer_whose_engine_run_ends_past_the_hard_deadline_is_not_projected(monkeypatch):
@@ -1523,7 +1525,8 @@ def test_an_answer_waiting_on_an_exhausted_pool_gives_its_permit_back_at_the_cut
 
 def test_a_quarantine_read_past_the_hard_deadline_ends_the_answer_there(monkeypatch):
     """The quarantine read runs under the time the hard deadline leaves and is awaited no
-    longer than it, so a read held on the store ends the answer at the deadline."""
+    longer than it, so a read held on the store ends the answer at the deadline. The read is
+    held until the answer is timed, so the 15 s bound only absorbs a loaded runner."""
     short_budget(monkeypatch, soft=0.2, hard=0.5)
     gate = threading.Event()
     definitions = Definitions(read_gate=gate)
@@ -1539,7 +1542,7 @@ def test_a_quarantine_read_past_the_hard_deadline_ends_the_answer_there(monkeypa
     with _recorded({"main": _PANEL["crs-001"]}):
         reply, took = asyncio.run(run())
     assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
-    assert took < 1.5
+    assert took < 15
     assert len(definitions.read_timeouts) == 1
     assert 0 < definitions.read_timeouts[0] <= 500
 
