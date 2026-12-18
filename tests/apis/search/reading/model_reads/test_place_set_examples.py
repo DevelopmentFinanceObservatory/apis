@@ -356,9 +356,12 @@ def test_a_group_named_beside_one_of_its_members_binds_the_groups_members(doors:
     assert served["ref"] == EU
 
 
-def test_wording_that_names_no_place_does_not_resolve(doors: Doors) -> None:
-    """ "African countries" is no place's name, so it resolves to nothing."""
-    assert no_data_reason(doors.first_answer(WDI, "African countries")) == "entity_not_resolved"
+def test_a_continents_adjective_wording_binds_its_members(doors: Doors) -> None:
+    """ "African countries" is a wording of Africa that names its members, so it binds
+    Africa's member countries."""
+    spec = the_spec(doors.first_answer(WDI, "African countries"))
+
+    assert bound(spec) == {_SUBJECT: _AFRICAS_MEMBERS}
 
 
 def test_a_year_no_place_of_a_set_holds_answers_as_its_members_do(doors: Doors) -> None:

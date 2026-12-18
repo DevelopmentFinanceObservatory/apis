@@ -16,10 +16,12 @@ from dfo_data_tools.indexes.entity_resolution.group_wordings import (
     Unnamed,
     Wording,
     build_group_wordings,
+    english_names,
     normalize_key,
+    region_adjective,
 )
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
-from dfo_data_tools.indexes.entity_resolution.types import Group
+from dfo_data_tools.indexes.entity_resolution.types import Group, Resolved
 from tests.data_tools.indexes.entity_resolution.conftest import FakeGraphLookup
 
 
@@ -33,13 +35,20 @@ def test_each_wording_resolves_to_the_group_it_was_generated_for(shared_resolver
 
     results = asyncio.run(resolver.resolve(texts))
 
-    wrong = {
-        text: result
-        for text, result in zip(texts, results, strict=True)
-        if not isinstance(result, Group)
-        or result.dcid != shared_resolver.groups.by_entity_id(aliases[text].group).ref
+    regions = {m.entity_id: m.ref for m in shared_resolver.policy if m.kind == "region"}
+
+    def wrong(text: str, result: object) -> bool:
+        entity_id = aliases[text].group
+        if entity_id in regions:
+            return not isinstance(result, Resolved) or result.entity.dcid != regions[entity_id]
+        return (
+            not isinstance(result, Group)
+            or result.dcid != shared_resolver.groups.by_entity_id(entity_id).ref
+        )
+
+    assert not {
+        text: result for text, result in zip(texts, results, strict=True) if wrong(text, result)
     }
-    assert not wrong
 
 
 @pytest.mark.parametrize(
@@ -58,6 +67,99 @@ def test_each_wording_resolves_to_the_group_it_was_generated_for(shared_resolver
 )
 def test_a_common_group_wording_is_generated(shared_resolver, text: str, name: str):
     assert shared_resolver.group_wordings.aliases[normalize_key(text)].name == name
+
+
+_REGION_ADJECTIVES = {
+    "Africa": "African",
+    "Americas": None,
+    "Asia": "Asian",
+    "Australasia": "Australasian",
+    "Australia and New Zealand": None,
+    "Australia and Oceania": None,
+    "Caribbean": "Caribbean",
+    "Central Africa": "Central African",
+    "Central America": "Central American",
+    "Central Asia": "Central Asian",
+    "Dark Continent": None,
+    "East Africa": "East African",
+    "East Asia": "East Asian",
+    "East Europe": "East European",
+    "Eastern Africa": "Eastern African",
+    "Eastern Asia": "Eastern Asian",
+    "Eastern Europe": "Eastern European",
+    "Europe": "European",
+    "LAC": None,
+    "Latin America": "Latin American",
+    "Latin America & the Caribbean": None,
+    "Latin America and the Caribbean": None,
+    "Melanesia": "Melanesian",
+    "Micronesia": None,
+    "Middle Africa": "Middle African",
+    "Middle East": "Middle Eastern",
+    "New World": None,
+    "North Africa": "North African",
+    "North America": "North American",
+    "North Europe": "North European",
+    "Northern Africa": "Northern African",
+    "Northern America": "Northern American",
+    "Northern Europe": "Northern European",
+    "Oceania": None,
+    "Polynesia": "Polynesian",
+    "South Africa region": None,
+    "South America": "South American",
+    "South Asia": "South Asian",
+    "South Europe": "South European",
+    "South-East Asia": "South-East Asian",
+    "South-eastern Asia": "South-eastern Asian",
+    "Southeast Asia": "Southeast Asian",
+    "Southern Africa": "Southern African",
+    "Southern Asia": "Southern Asian",
+    "Southern Europe": "Southern European",
+    "Sub-Saharan Africa": "Sub-Saharan African",
+    "West Africa": "West African",
+    "West Asia": "West Asian",
+    "West Europe": "West European",
+    "Western Africa": "Western African",
+    "Western Asia": "Western Asian",
+    "Western Europe": "Western European",
+    "sub-Saharan Africa": "sub-Saharan African",
+    "the Caribbean": "Caribbean",
+    "the Dark Continent": None,
+}
+
+
+def _region_names(resolver, entity_ids):
+    return {name for entity_id in entity_ids for name in english_names(resolver, entity_id)}
+
+
+def test_every_region_name_has_its_pinned_adjective(shared_resolver):
+    """The adjective of every English name of every continent and UN subregion the pack
+    holds, the overrides included, so a new region name fails here until it is pinned."""
+    regions = [m.entity_id for m in shared_resolver.policy if m.kind == "region"]
+    names = shared_resolver.run(_region_names, shared_resolver.resolver, regions).result()
+
+    assert {name: region_adjective(name) for name in names} == _REGION_ADJECTIVES
+
+
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [
+        ("African countries", "Africa"),
+        ("countries in Africa", "Africa"),
+        ("Africa countries", "Africa"),
+        ("African nations", "Africa"),
+        ("all African countries", "Africa"),
+        ("Asian economies", "Asia"),
+        ("Sub-Saharan African countries", "Sub-Saharan Africa"),
+        ("Latin American countries", "Latin America"),
+        ("countries in Latin America and the Caribbean", "Latin America and the Caribbean"),
+        ("Caribbean countries", "Caribbean"),
+        ("Middle Eastern countries", "Middle East"),
+    ],
+)
+def test_a_region_wording_reads_the_regions_members(shared_resolver, text: str, name: str):
+    wording = shared_resolver.group_wordings.aliases[normalize_key(text)]
+    assert (wording.name, wording.members) == (name, True)
 
 
 def test_curated_aliases_and_listed_names_are_not_generated(shared_resolver):
@@ -122,6 +224,36 @@ def test_a_text_two_groups_or_another_entity_name_is_left_out(monkeypatch):
             for group in ("groups/A", "groups/B")
         ),
     }
+
+
+def test_a_region_reads_as_members_and_a_group_keeps_a_text_both_generate(monkeypatch):
+    """Region R's name "Rana" and its adjective "Ranan" take the wordings and read as members
+    with no curated row. Group G's name "Ranan" generates "ranan countries" too, which stays
+    G's, as G reads it. R's name "R" lists G first, so no wording holds it."""
+    listed = {"Rana": ["regions/R"], "R": ["groups/G"], "Ranan": ["groups/G"]}
+    names = {"regions/R": ["Rana", "R"], "groups/G": ["Ranan"]}
+    _patch(monkeypatch, listed=listed, names=names, wordings=("{} countries", "members of {}"))
+    monkeypatch.setattr(
+        group_wordings, "english_names", lambda resolver, entity_id: names[entity_id]
+    )
+
+    result = build_group_wordings(
+        cast(Any, None),
+        cast(Any, None),
+        _registry("groups/G"),
+        curated={},
+        regions=["regions/R"],
+    )
+
+    region = Wording(name="Rana", group="regions/R", members=True)
+    group = Wording(name="Ranan", group="groups/G", members=False)
+    assert result.aliases == {
+        "rana countries": region,
+        "members of rana": region,
+        "ranan countries": group,
+        "members of ranan": group,
+    }
+    assert result.unnamed == (Unnamed(group="regions/R", name="R", reason="gate"),)
 
 
 def test_a_name_that_already_holds_a_set_noun_or_qualifier_is_not_worded(monkeypatch):
