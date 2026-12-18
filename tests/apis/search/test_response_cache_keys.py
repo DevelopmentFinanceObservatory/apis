@@ -65,6 +65,8 @@ def _scope(
     origin_catalogue: str = "build-a",
     un_system_enabled: bool = True,
     definition_rows: bool = False,
+    party_totals_left_out: bool = False,
+    unread_base_warned: bool = False,
 ) -> dict:
     return scope_document(
         schema_version=schema_version,
@@ -86,6 +88,8 @@ def _scope(
         origin_catalogue=origin_catalogue,
         un_system_enabled=un_system_enabled,
         definition_rows=definition_rows,
+        party_totals_left_out=party_totals_left_out,
+        unread_base_warned=unread_base_warned,
     )
 
 
@@ -409,6 +413,26 @@ def test_keys_are_stable_across_independently_built_equal_inputs() -> None:
     assert key_forward == key_reversed
 
 
-def test_a_request_that_stores_no_definition_rows_keys_as_without_the_member() -> None:
-    assert "definition_rows" not in _scope(definition_rows=False)
-    assert _scope(definition_rows=True)["definition_rows"] is True
+@pytest.mark.parametrize(
+    ("member", "on"),
+    [
+        pytest.param("definition_rows", _scope(definition_rows=True), id="definition_rows"),
+        pytest.param(
+            "party_totals_left_out",
+            _scope(party_totals_left_out=True),
+            id="party_totals_left_out",
+        ),
+        pytest.param(
+            "unread_base_warned", _scope(unread_base_warned=True), id="unread_base_warned"
+        ),
+    ],
+)
+def test_a_request_without_a_switch_keys_as_without_its_member(member: str, on: dict) -> None:
+    """A switch a version 1 request leaves off adds nothing to the scope, so its key is the
+    one it had before the switch existed; a request that turns it on keys apart."""
+    off = _scope()
+    assert member not in off
+    assert on == {**off, member: True}
+    assert layer1_key(reader=READER, query="gdp", scope=off) != layer1_key(
+        reader=READER, query="gdp", scope=on
+    )
