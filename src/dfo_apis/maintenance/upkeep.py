@@ -234,7 +234,9 @@ def run_recover(
     one when the run made lookups and the queues answered none of them
     (`RecoveredJobs.lookups_unavailable`), plus how many job listings the store could not
     answer (`RecoveredJobs.failed_listings`, on one `datasets_job_listings_failed` `ERROR`
-    line), plus how many slot repairs failed, plus how many
+    line), plus how many slot repairs failed, plus one when the legacy component mapping raised
+    (on one `datasets_component_mapping_failed` `ERROR` line, after which the run goes on to its
+    counts and checks), plus how many
     objects the check found under purged versions and how many listings or reads failed, plus
     how many withdrawals are overdue, plus how many versions the revocation check found. v1 operations are left to the reads that
     poll them and to `age-operations`.
@@ -265,7 +267,19 @@ def run_recover(
         else SlotRepairs(repaired=0, ended=0, failed=0)
     )
     component_writes = _repair_component_writes(store)
-    mapped = _map_legacy_period(store, artifact_store) if mapping_enabled() else Mapped(0, 0, None)
+    mapping_failed = 0
+    mapped = Mapped(0, 0, None)
+    if mapping_enabled():
+        try:
+            mapped = _map_legacy_period(store, artifact_store)
+        except Exception as exc:
+            mapping_failed = 1
+            emit(
+                "datasets_component_mapping_failed",
+                severity="ERROR",
+                error=f"{type(exc).__name__}: {exc}",
+                stack_trace=traceback.format_exc(),
+            )
     emit(
         "datasets_recovered",
         finished_keeps=recovered.finished,
@@ -286,6 +300,7 @@ def run_recover(
         mapped_legacy_components=mapped.mapped,
         deferred_legacy_components=mapped.deferred,
         next_legacy_id=mapped.next_after,
+        failed_legacy_mapping=mapping_failed,
         task_lookups=jobs.lookups,
         failed_task_lookups=jobs.failed_lookups,
         denied_task_lookups=jobs.denied_lookups,
@@ -380,6 +395,7 @@ def run_recover(
         + len(jobs.failed_listings)
         + slots.failed
         + component_writes.failed
+        + mapping_failed
         + len(checked.late)
         + len(checked.failed)
         + len(overdue)
@@ -707,6 +723,10 @@ def delete_aged_daily_counts(*, store: DatasetStore, now: Clock = utc_now) -> in
 
 
 def age_operations() -> int:
+    """Age the operation ledger (`run_age_operations`), then delete the expired memos, the
+    aged daily counts and, with Presentation's database configured, the aged component writes,
+    then run the v2 retention (`run_v2_retention`). Each step runs whatever the others did, and
+    a step that fails writes its own `ERROR` line. Exits 1 when any step failed."""
     try:
         settings = OperationAgeingSettings()
     except ValidationError as exc:
@@ -718,17 +738,17 @@ def age_operations() -> int:
             store=store,
             deadline=timedelta(seconds=settings.operation_deadline_seconds),
         )
-        # Memo maintenance is independent of the operation ledger. Keep its failure
-        # visible without changing the existing task's result during a rollback.
         try:
             removed = delete_expired_memos(store)
         except Exception as exc:
+            status = 1
             emit("datasets_memo_cleanup_failed", severity="ERROR", error=type(exc).__name__)
         else:
             emit("datasets_memo_aged", deleted_memos=removed)
         try:
             counts = delete_aged_daily_counts(store=store)
         except Exception as exc:
+            status = 1
             emit("datasets_daily_count_cleanup_failed", severity="ERROR", error=type(exc).__name__)
         else:
             emit("datasets_daily_counts_aged", deleted_daily_counts=counts)
@@ -740,6 +760,7 @@ def age_operations() -> int:
                 finally:
                     close_presentation_pool()
             except Exception as exc:
+                status = 1
                 emit(
                     "datasets_component_write_cleanup_failed",
                     severity="ERROR",
@@ -747,9 +768,8 @@ def age_operations() -> int:
                 )
             else:
                 emit("datasets_component_writes_aged", deleted_component_writes=removed)
-        # The v2 retention is independent of the operation ledger too, and acts only on v2
-        # rows: its failure is logged at ERROR and leaves the task's result as it was.
-        run_v2_retention(store=store)
+        if run_v2_retention(store=store):
+            status = 1
         return status
     finally:
         close_shared_pool()
@@ -838,15 +858,21 @@ def purge_memo(*, question: str | None, dataset: str | None) -> int:
 # tombstone pass by a writer that registered nothing. A rerun tombstones it.
 TAKEDOWN_WITHDRAWING = 3
 
+# `admin takedown`'s exit status when every version it reached is `purged` while
+# `DFO_TAKEDOWN_COMPONENTS` is off and a component or page not yet withdrawn draws on the
+# versions, or the count of those could not be read. The incident stays open until a run with
+# component takedown on, or one that finds nothing drawn, exits 0.
+TAKEDOWN_AFTERMATH_NOT_RUN = 4
+
 
 class _ComponentTakedownSettings(BaseSettings):
     dfo_takedown_components: bool = False
 
 
-def _takedown_impact(
-    store: DatasetStore, outcome: Takedown, *, by: str, edge: EdgePurge | None
-) -> tuple[TakedownImpact, int, bool]:
-    versions = sorted({*outcome.withdrawn, *outcome.already})
+def _reached_versions(store: DatasetStore, outcome: Takedown) -> list[str]:
+    """The versions a takedown reached: those it withdrew or found withdrawn, and every version
+    an earlier run withdrew under the same root."""
+    versions = {*outcome.withdrawn, *outcome.already}
     with store.transaction() as tx:
         # Inherited withdrawals outlive their version rows. Include them on a rerun
         # even if no live metadata row still connects the descendant to this root.
@@ -854,7 +880,43 @@ def _takedown_impact(
             "SELECT version_id FROM datasets.withdrawal WHERE withdrawn_by = %s",
             (v2_versions.LINEAGE_PREFIX + outcome.version_id,),
         )
-        versions = sorted({*versions, *(cast(str, row["version_id"]) for row in older)})
+    return sorted({*versions, *(cast(str, row["version_id"]) for row in older)})
+
+
+def drawn_components(versions: Sequence[str]) -> int:
+    """How many components and pages not yet withdrawn draw on `versions`, read from
+    Presentation's database. With no Presentation database configured, or no v2 component
+    table in it, none can exist and the count is 0.
+
+    Raises:
+        Exception: The count could not be read.
+    """
+    if not versions or not os.environ.get("PRESENTATION_STORE_RUNTIME_DB_USER"):
+        return 0
+    presentation = LiveDatasetStore(connections=presentation_shared_pool())
+    try:
+        with presentation.transaction() as tx:
+            present = tx.fetch_one(
+                "SELECT 1 WHERE to_regclass('presentation.v2_component_version') IS NOT NULL"
+            )
+            if present is None:
+                return 0
+            row = tx.fetch_one(
+                "SELECT count(DISTINCT c.id) AS n FROM presentation.v2_component_version v "
+                "JOIN presentation.v2_component c ON c.id = v.comp_id "
+                "WHERE v.version_id = ANY(%s) AND c.withdrawn_at IS NULL",
+                (list(versions),),
+            )
+    finally:
+        close_presentation_pool()
+    return 0 if row is None else cast(int, row["n"])
+
+
+def _takedown_impact(
+    store: DatasetStore, outcome: Takedown, *, by: str, edge: EdgePurge | None
+) -> tuple[TakedownImpact, int, bool]:
+    versions = _reached_versions(store, outcome)
+    with store.transaction() as tx:
         legacy = pinned_map.legacy_content_versions(tx, versions)
 
     impact = TakedownImpact(tuple(versions))
@@ -899,7 +961,12 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
     `withdrawing`, naming those versions, and the pinned objects a tombstone replaced, whose
     old generation sits in soft delete until the operator removes it. Exits 1 when a listing
     or a tombstone write failed, which a second run retries, `TAKEDOWN_WITHDRAWING` while a
-    version is `withdrawing`, and 0 once all are `purged`. A run the takedown refuses, or one
+    version is `withdrawing`, `TAKEDOWN_AFTERMATH_NOT_RUN` once all are `purged` while
+    component takedown is off and a component or page not yet withdrawn draws on the versions
+    it reached, or that count could not be read, and 0 once all are `purged` otherwise. With
+    component takedown off, the run counts those components and pages (`drawn_components`) and
+    writes the count as `drawn_components` on the line, or `drawn_components_unread` with the
+    error when it could not be read. A run the takedown refuses, or one
     that waited past `takedown.TAKEDOWN_LOCK_TIMEOUT` for a lock, writes one
     `datasets_maintenance_failed` line, the latter naming the lock in `waited_on`, and exits
     1, having written nothing."""
@@ -932,6 +999,17 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
             withdrawn_by=by,
             replaced_by=replaced_by,
         )
+        aftermath_owed = False
+        if not components_on:
+            try:
+                drawn = drawn_components(_reached_versions(store, outcome))
+            except Exception as exc:
+                aftermath_owed = True
+                aftermath["drawn_components"] = None
+                aftermath["drawn_components_unread"] = f"{type(exc).__name__}: {exc}"
+            else:
+                aftermath_owed = drawn > 0
+                aftermath["drawn_components"] = drawn
         if components_on:
             impact, edge_count, aftermath_failed = _takedown_impact(
                 store, outcome, by=by, edge=edge
@@ -967,7 +1045,11 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
         close_shared_pool()
     emit(
         "datasets_version_taken_down",
-        severity="ERROR" if outcome.failed or aftermath_failed else "INFO",
+        severity="ERROR"
+        if outcome.failed or aftermath_failed
+        else "WARNING"
+        if aftermath_owed
+        else "INFO",
         version=outcome.version_id,
         replaced_by=replaced_by,
         state="withdrawing" if outcome.withdrawing else "purged",
@@ -983,7 +1065,9 @@ def takedown_command(*, version: str, reason: str, replaced_by: str | None, by: 
     )
     if outcome.failed or aftermath_failed:
         return 1
-    return TAKEDOWN_WITHDRAWING if outcome.withdrawing else 0
+    if outcome.withdrawing:
+        return TAKEDOWN_WITHDRAWING
+    return TAKEDOWN_AFTERMATH_NOT_RUN if aftermath_owed else 0
 
 
 def withdraw_component_command(*, component_id: str, reason: str, by: str) -> int:

@@ -96,7 +96,7 @@ from dfo_apis.datasets.admission.classes import (
     current_classes,
 )
 from dfo_apis.datasets.admission.ledger import admitting_as
-from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Principals
 from dfo_apis.search.models.doors.request import ParsedInput, ResolveRequest
 from dfo_apis.search.models.doors.response import ResolveResponse
 from dfo_apis.search.runtime.errors import EngineInfraError, EngineInputError
@@ -116,7 +116,7 @@ from dfo_apis.v2.answer.request_map import (
     to_resolve_request,
 )
 from dfo_apis.v2.caching import CacheClass
-from dfo_apis.v2.callers import Tier, V2Caller, address_caller, v2_caller
+from dfo_apis.v2.callers import V2Caller, address_caller, publishes, v2_caller
 from dfo_apis.v2.checks import json_body
 from dfo_apis.v2.contract import code_rules, document
 from dfo_apis.v2.edit_checks import EditChecks
@@ -794,10 +794,8 @@ class AnswerCallers:
         return address_caller(request, self.caller, grants=self.principals.parse(request).grants)
 
     def first_party(self, request: Request, caller: V2Caller) -> bool:
-        """Whether the visitor is first-party or the tokenless caller can publish."""
-        if caller.token:
-            return caller.tier is Tier.FIRST_PARTY
-        return Grant.publish in self.principals.parse(request).grants
+        """Whether the caller may use the first-party answer options (`callers.publishes`)."""
+        return publishes(request, caller, principals=self.principals)
 
 
 def _bound_release_id() -> str | None:
