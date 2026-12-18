@@ -79,6 +79,7 @@ logger = logging.getLogger(__name__)
 
 def presentation_surface(
     *,
+    with_doors: bool = True,
     revision_store: RevisionStore | None = None,
     frame_store: FrameStore | None = None,
     release_registry: ReleaseRegistry | None = None,
@@ -96,6 +97,8 @@ def presentation_surface(
 ) -> Surface:
     """Build the Presentation `Surface`. Unset stores use live dependencies. Injected stores
     are shared across doors. The pinned release supplies the surface capability version.
+    With `with_doors=False`, the surface keeps that capability version. The lifespan starts the
+    lifespans of installed doors, so it has no door resources to open in this mode.
 
     `live_refresh` is the caller the render routes admit. `None`, the default, refuses every
     call to them, as an empty principal does. `snapshot_reader` and `recipe_reader` are the
@@ -138,48 +141,50 @@ def presentation_surface(
         capability_version,
     )
 
-    bare_reads = build_door_executor(
-        PRESENTATION_FRAMES_BARE_MAX_CONCURRENCY, "frames-bare", surface="presentation"
-    )
-    doors: tuple[DoorContribution, ...] = (
-        build_meta_door(
-            capability_version=capability_version, catalog_version=release.catalog_version
-        ),
-        build_components_door(
-            frame_store=frame_store,
-            revision_store=revision_store,
-            release_registry=effective_release_registry,
-            snapshot_reader=snapshot_reader,
-            recipe_reader=recipe_reader,
-            vocabulary_source=vocabulary_source,
-            live_refresh=live_refresh,
-            allowances=allowances,
-            caller=caller_settings,
-            principals=principals,
-            newest=newest_frames,
-            bare_reads=bare_reads,
-        ),
-        build_frames_door(frame_store=frame_store, newest=newest_frames, bare_reads=bare_reads),
-        build_release_door(release_registry=effective_release_registry),
-    )
-    if share_store is not None or revision_store is None:
+    doors: tuple[DoorContribution, ...] = ()
+    if with_doors:
+        bare_reads = build_door_executor(
+            PRESENTATION_FRAMES_BARE_MAX_CONCURRENCY, "frames-bare", surface="presentation"
+        )
         doors = (
-            *doors,
-            build_shares_door(
-                release_registry=effective_release_registry,
-                share_store=share_store,
-                revision_store=revision_store,
+            build_meta_door(
+                capability_version=capability_version, catalog_version=release.catalog_version
+            ),
+            build_components_door(
                 frame_store=frame_store,
+                revision_store=revision_store,
+                release_registry=effective_release_registry,
                 snapshot_reader=snapshot_reader,
-                newest=newest_frames,
-                dispatch_pass=dispatch_pass,
+                recipe_reader=recipe_reader,
                 vocabulary_source=vocabulary_source,
+                live_refresh=live_refresh,
                 allowances=allowances,
                 caller=caller_settings,
                 principals=principals,
-                dataset_store=dataset_store,
+                newest=newest_frames,
+                bare_reads=bare_reads,
             ),
+            build_frames_door(frame_store=frame_store, newest=newest_frames, bare_reads=bare_reads),
+            build_release_door(release_registry=effective_release_registry),
         )
+        if share_store is not None or revision_store is None:
+            doors = (
+                *doors,
+                build_shares_door(
+                    release_registry=effective_release_registry,
+                    share_store=share_store,
+                    revision_store=revision_store,
+                    frame_store=frame_store,
+                    snapshot_reader=snapshot_reader,
+                    newest=newest_frames,
+                    dispatch_pass=dispatch_pass,
+                    vocabulary_source=vocabulary_source,
+                    allowances=allowances,
+                    caller=caller_settings,
+                    principals=principals,
+                    dataset_store=dataset_store,
+                ),
+            )
 
     router = flatten(doors)
     # The door whose route raised classifies first. Request validation runs before route

@@ -254,6 +254,7 @@ def classify_runtime_exception(exc: BaseException) -> ProblemSpec | None:
 
 def graph_surface(
     *,
+    with_doors: bool = True,
     warm_before_ready: bool = False,
     cold_on_mixer_mismatch: bool = False,
     cold_on_missing: bool = False,
@@ -303,22 +304,24 @@ def graph_surface(
     catalogue = get_catalogue_service()
     release = get_release_service()
     resolved_coverage = coverage if coverage is not None else get_coverage_service()
-    # Distinct literal prefixes keep documentation and node routes disjoint. The members
-    # route goes ahead of the node route, whose dcid convertor accepts slashes and would
-    # take `<dcid>/members` as one dcid. The health and node doors read the code index as
-    # they are built, so the doors are built under the release a request would bind.
-    with bound_served_release(release):
-        doors: tuple[DoorContribution, ...] = (
-            build_health_door(),
-            build_json_schema_door(),
-            build_resolve_door(),
-            build_sources_door(),
-            build_schema_door(),
-            build_schema_search_door(),
-            build_members_door(),
-            build_variables_door(),
-            build_node_door(),
-        )
+    doors: tuple[DoorContribution, ...] = ()
+    if with_doors:
+        # Distinct literal prefixes keep documentation and node routes disjoint. The members
+        # route goes ahead of the node route, whose dcid convertor accepts slashes and would
+        # take `<dcid>/members` as one dcid. The health and node doors read the code index as
+        # they are built, so the doors are built under the release a request would bind.
+        with bound_served_release(release):
+            doors = (
+                build_health_door(),
+                build_json_schema_door(),
+                build_resolve_door(),
+                build_sources_door(),
+                build_schema_door(),
+                build_schema_search_door(),
+                build_members_door(),
+                build_variables_door(),
+                build_node_door(),
+            )
 
     router = flatten(doors)
 

@@ -1605,6 +1605,7 @@ async def _warm_skills(index: SharedSkillsIndex, *, deadline: float | None) -> N
 
 def search_surface(
     *,
+    with_doors: bool = True,
     warm_before_ready: bool = False,
     warm_deadline: float | None = None,
     graph: EngineGraphClient | None = None,
@@ -1630,7 +1631,7 @@ def search_surface(
 
     `stated_scope_admits` registers the first-party stated-scope read at
     `STATED_SCOPE_FIRST_PARTY_PATH` and says which callers may use it. Without it the path
-    does not exist.
+    does not exist. This route can run with the legacy doors disabled.
 
     `deps_cell` receives the `SearchDeps` the lifespan publishes, with the request scope that every
     Search request binds, for routes mounted outside the surface. The lifespan clears it on exit.
@@ -1709,13 +1710,28 @@ def search_surface(
                     await drain_resolve_traces()
 
     router = APIRouter()
-    # The handler returns a pre-built Response, so response_model only
-    # documents the body in /openapi.json.
-    router.post(
-        "/api/search/resolve", response_model=ResolveResponse, responses=_RESOLVE_RESPONSES
-    )(resolve)
-    router.post("/api/search/options", response_model=OptionsResponse)(list_options)
-    router.post("/api/search/stated-scope", response_model=StatedScopeResponse)(read_stated_scopes)
+    if with_doors:
+        # The handler returns a pre-built Response, so response_model only
+        # documents the body in /openapi.json.
+        router.post(
+            "/api/search/resolve", response_model=ResolveResponse, responses=_RESOLVE_RESPONSES
+        )(resolve)
+        router.post("/api/search/options", response_model=OptionsResponse)(list_options)
+        router.post("/api/search/stated-scope", response_model=StatedScopeResponse)(
+            read_stated_scopes
+        )
+        router.get("/api/search/healthz", response_model=HealthResponse)(get_health)
+        router.get(
+            "/api/search/json-schema",
+            responses={
+                200: {
+                    "content": {"application/json": {"schema": _schema_payload_response_schema()}}
+                }
+            },
+        )(get_json_schema)
+        router.get("/api/search/capabilities", response_model=SearchCapabilities)(get_capabilities)
+        router.get("/api/search/catalogue", response_model=CatalogueResponse)(get_catalogue)
+
     if stated_scope_admits is not None:
         router.add_api_route(
             STATED_SCOPE_FIRST_PARTY_PATH,
@@ -1725,15 +1741,6 @@ def search_surface(
             include_in_schema=False,
             route_class_override=_stated_scope_route_class(stated_scope_admits),
         )
-    router.get("/api/search/healthz", response_model=HealthResponse)(get_health)
-    router.get(
-        "/api/search/json-schema",
-        responses={
-            200: {"content": {"application/json": {"schema": _schema_payload_response_schema()}}}
-        },
-    )(get_json_schema)
-    router.get("/api/search/capabilities", response_model=SearchCapabilities)(get_capabilities)
-    router.get("/api/search/catalogue", response_model=CatalogueResponse)(get_catalogue)
 
     return Surface(
         name="search",
@@ -1781,7 +1788,9 @@ def search_surface(
                 "/api/search/options": "search.options",
                 "/api/search/catalogue": "search.catalogue",
             },
-        ),
+        )
+        if with_doors
+        else {},
         request_scope=request_scope,
     )
 
