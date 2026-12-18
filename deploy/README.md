@@ -200,12 +200,12 @@ dfo-ai stores conversation references in its own database, which no check here r
 
 `python -m dfo_apis.stores.database.rollback_preflight` runs on the image the apis service serves, as an execution of the datasets migration job pointed at that image, since the runtime role cannot read the migration bookkeeping table. A floor rollback runs it twice: before the build, and after the probe, right before the worker and traffic move. Each run reads one read-only snapshot, writes nothing, and refuses with one code per state:
 
-| Code | Refuses while |
-| --- | --- |
-| `version_held_or_kept` | a v2 version has a `kept_at` or any `hold` row, live or released (`v2_versions.HELD_OR_KEPT`) |
-| `migration_past_floor` | a migration numbered after `FLOOR_LAST_MIGRATION` has applied |
-| `v2_jobs_active` | a v2 job is queued or running, which would cross the change of image; the floor runs v2 jobs too |
-| `pins_migrated` | a `datasets.pinned_version_map` row or a v2 version with no `release` stands, which `admin migrate-pins` or `admin backfill-cited-frames` writes |
+| Code                   | Refuses while                                                                                                                                    |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `version_held_or_kept` | a v2 version has a `kept_at` or any `hold` row, live or released (`v2_versions.HELD_OR_KEPT`)                                                    |
+| `migration_past_floor` | a migration numbered after `FLOOR_LAST_MIGRATION` has applied                                                                                    |
+| `v2_jobs_active`       | a v2 job is queued or running, which would cross the change of image; the floor runs v2 jobs too                                                 |
+| `pins_migrated`        | a `datasets.pinned_version_map` row or a v2 version with no `release` stands, which `admin migrate-pins` or `admin backfill-cited-frames` writes |
 
 Each refusal is a `datasets_rollback_refused` line with the code, the count and up to ten ids. A `datasets_rollback_preflight` line names the floor and lists the refused codes, and the execution exits 3 when any is refused. When the store cannot be read, or the serving image names another floor than the dispatched commit, that line carries an `error` and the execution exits 4. A serving image without the module exits 1, and the step says so. The floor's `verify-rollback` runs after the first preflight and checks every crossed migration's precondition.
 
@@ -587,3 +587,9 @@ The runtime container uses `debian:bookworm-slim` with installed CA certificates
 - Builds, tests, warms ResolveKit SQLite caches, and pushes container images.
 - Updates Cloud Run revisions using `gcloud run services update --image=...` after CI checks pass.
 - Ships migration DDL under `src/dfo_apis/stores/database/migrations/` and `src/dfo_apis/presentation/store/migrations/`; the deploy workflow drives both migration jobs on every deploy (documented in [deploy/postgres.md](postgres.md)).
+
+### Public v2 links
+
+`DFO_EMIT_V2_PATHS` defaults to false. Enable it after the website serves the v2 Graph and Datasets reads and its documentation reader handles the v2 node response. Set it consistently on the API, worker and any maintenance Job that renders bundles. New source documentation links use the node detail's documentation member. A stored Datasets citation uses v2 version facts only when the exact version is available directly or through a proven pinned alias, and the stored row hashes agree.
+
+Legacy live and saved card/slot downloads, query-bearing dataset reads, bundle reproduction calls, rebuild POST bodies, computed frame links and dimension values keep their existing routes. No proven v2 replacement preserves every option and stored rendition on those paths. Bundles already issued keep their original URLs. The client contract's [retired route table](../contract/client/README.md#retired-website-routes) documents the recovery response for those links.

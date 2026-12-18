@@ -82,6 +82,7 @@ from dfo_apis.datasets.doors.examples import (
 )
 from dfo_apis.datasets.doors.headers import no_store_headers
 from dfo_apis.datasets.runtime.timings import door_call, run_with_timings
+from dfo_apis.datasets.serving.builds import frame_record
 from dfo_apis.datasets.serving.reads.snapshots import read_under_served_id
 from dfo_apis.datasets.versions.manifests.description_record import served_record
 from dfo_apis.datasets.versions.manifests.description_steps import graph_named_refs
@@ -94,6 +95,7 @@ from dfo_apis.datasets.wire.schema import (
     DescribedValue,
     DescriptionValuesPage,
 )
+from dfo_apis.stores.database import pinned_map, v2_versions
 from dfo_apis.stores.dataset_records.snapshot import (
     ManifestFacts,
     SnapshotNotFound,
@@ -182,6 +184,7 @@ class Described:
 
     record: DescriptionRecord
     marked: Sequence[Mapping[str, object]] | None
+    frame_sha256: str | None = None
 
 
 def read_described(*, id: str, content_version: str, deps: Deps) -> Described:
@@ -245,7 +248,11 @@ def _read_servable_record(
             serving_policy=overlapping_reporters(deps.code_index),
         ),
     )
-    return Described(record=record, marked=servable.version.facts.incomplete_after)
+    return Described(
+        record=record,
+        marked=servable.version.facts.incomplete_after,
+        frame_sha256=servable.version.frame_sha256,
+    )
 
 
 def render_description(*, id: str, content_version: str, deps: Deps) -> RenderedDescription:
@@ -260,10 +267,44 @@ def render_description(*, id: str, content_version: str, deps: Deps) -> Rendered
         enrichment=deps.enrichment,
         index=deps.code_index,
     )
-    return RenderedDescription(
-        body=describe_version(record, vocabulary, inputs=inputs, marked=described.marked),
-        degraded=degraded,
-    )
+    body = describe_version(record, vocabulary, inputs=inputs, marked=described.marked)
+    if path := _v2_citation_path(described, deps=deps):
+        body["cite"]["data"] = path
+    return RenderedDescription(body=body, degraded=degraded)
+
+
+def _v2_citation_path(described: Described, *, deps: Deps) -> str | None:
+    """A v2 facts link for the same identity, version and recorded rows."""
+    files = deps.v2_files
+    if not deps.settings.site.emit_v2_paths or files is None or described.frame_sha256 is None:
+        return None
+
+    record = described.record
+    if record.computed is not None:
+        return None
+    try:
+        with files.store.transaction() as tx:
+            version = v2_versions.get_version(tx, record.content_version)
+            if version is None or version.dataset_id != record.id:
+                mapping = pinned_map.get_pinned_mapping(tx, record.id, record.content_version)
+                if mapping is None or mapping.support != "rows_equal":
+                    return None
+                version = v2_versions.get_version(tx, mapping.new_version)
+                if version is None or version.dataset_id != mapping.dataset_id:
+                    return None
+            if v2_versions.get_withdrawal(tx, version.version_id) is not None:
+                return None
+    except frame_record.STORE_FAILURES as exc:
+        logger.warning(
+            "v2 citation link lookup failed: %s",
+            frame_record.unreadable(exc, version_id=record.content_version),
+        )
+        return None
+    if version.expires_at is not None and version.expires_at <= deps.now():
+        return None
+    if version.facts.get("rows_sha256") != described.frame_sha256:
+        return None
+    return f"/v2/datasets/{record.id}/versions/{record.content_version}"
 
 
 def _input_records(record: DescriptionRecord, *, deps: Deps) -> list[DescriptionRecord]:

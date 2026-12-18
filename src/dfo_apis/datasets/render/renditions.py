@@ -133,12 +133,11 @@ frame-layout file the root reads, so the read refuses as a render of that file r
 
 def rendition_token(site: PublicSiteSettings) -> str:
     """`v<BUNDLE_LAYOUT_VERSION>-` and 12 hex characters of a SHA-256 over the bundle layout
-    version, `site.public_site_url` and `site.site_dataset_links`, the settings a bundle's
-    bytes depend on besides its version and options."""
-    canonical = json.dumps(
-        [BUNDLE_LAYOUT_VERSION, site.public_site_url, site.site_dataset_links],
-        separators=(",", ":"),
-    )
+    version and public link settings, which affect the bundle's bytes."""
+    identity = [BUNDLE_LAYOUT_VERSION, site.public_site_url, site.site_dataset_links]
+    if site.emit_v2_paths:
+        identity.append("v2_links")
+    canonical = json.dumps(identity, separators=(",", ":"))
     return f"v{BUNDLE_LAYOUT_VERSION}-{hashlib.sha256(canonical.encode()).hexdigest()[:12]}"
 
 

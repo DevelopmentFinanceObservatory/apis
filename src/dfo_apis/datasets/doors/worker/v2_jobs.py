@@ -1116,6 +1116,7 @@ def run_file_job(
             inputs = BundleInputs(
                 definition=definition,
                 site_url=services.site_url or PublicSiteSettings().public_site_url,
+                emit_v2_paths=deps.settings.site.emit_v2_paths,
             )
         try:
             recorded = write_later_file(
