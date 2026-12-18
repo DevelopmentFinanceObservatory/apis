@@ -111,9 +111,6 @@ from search.engine.enrichment import _stream_slot_options
 from search.engine.entry.dropped_phrases import (
     narrowing_words,
 )
-from search.engine.entry.exclusions import (
-    exclusion_warning,
-)
 from search.engine.entry.interpreted import (
     InterpretedPart,
     InterpretedRequest,
@@ -379,8 +376,8 @@ def interpret_parts(
     discloses each stretch qualifying it that its answer does not leave out
     (`interpreted.finished_region`), its source scope leaves out the sources a stretch
     names, and a negated qualifier a label of the query holds with the measure joins the
-    measure's words. A request with no query reads none of them: a negated qualifier and an
-    excluded entity each warn `query_qualifier_dropped`, and neither reaches the bind.
+    measure's words. A request with no query reads each part's own words in its place
+    (`parsed_fields.part_words`), so a resubmit leaves out what the part posts.
     `reader` is the reader on the parser contract that read the parts from its query
     (`ReaderContext`), `None` for a client's post, a dataset resubmit or a replay. A
     reader's parts are read in their normal form (`normal_form.normalise_read`), which is
@@ -412,13 +409,11 @@ def interpret_parts(
     if exclusions is None:
         exclusions = parsed_exclusions(posted, query=query)
     parts: list[ParsedPart] = []
-    exclusion_warnings: list[list[Warning]] = []
     for i, part in enumerate(posted):
-        resolvable, warnings = without_excluded(part)
+        resolvable, _ = without_excluded(part)
         if (measure := exclusions.measures[i]) is not None:
             resolvable = resolvable.model_copy(update={"variable_text": measure})
         parts.append(with_excluded_sources(resolvable, exclusions.sources[i]))
-        exclusion_warnings.append([] if exclusions.read else warnings)
     # A reader's posted sources are soft, as the raw-text door's scan is: words naming no
     # source left them in its normal form, and a scope they leave empty refuses its part
     # alone.
@@ -487,7 +482,7 @@ def interpret_parts(
     # the blanked text for the sources it leaves unread.
     unread = (
         _unread_sources(
-            exclusions.text if exclusions.read else parser_query,
+            exclusions.text,
             parts=parts,
             source_scopes=source_scopes,
             variable_texts=variable_texts,
@@ -498,13 +493,8 @@ def interpret_parts(
     )
     role_queries_and_warnings = [_role_query_for_part(p) for p in parts]
     warnings = _per_part_warnings(parts, times, role_queries_and_warnings)
-    for i, part_warnings in enumerate(exclusion_warnings):
-        warnings[i].extend(qualifier_dropped_warning(member) for member in unit_readings[i].dropped)
-        warnings[i].extend(part_warnings)
-        if not exclusions.read:
-            warnings[i].extend(
-                exclusion_warning(phrase) for phrase in qualifier_readings[i].negated
-            )
+    for i, unit in enumerate(unit_readings):
+        warnings[i].extend(qualifier_dropped_warning(member) for member in unit.dropped)
     measures = [
         measure_text(text, unit.measure_words)
         for text, unit in zip(variable_texts, unit_readings, strict=True)
@@ -1033,9 +1023,7 @@ async def read_request(
         # The query's words are read as the raw-text door reads them, with each admitted
         # stretch blanked: compared measures stay separate parts, and the stretches no
         # field claims reach the bind of a one-part request.
-        query_reading = read_parser_query(
-            parts, query=exclusions.text if exclusions.read else reader.query
-        )
+        query_reading = read_parser_query(parts, query=exclusions.text)
         parts = query_reading.parts
         reader = dataclasses.replace(reader, unclaimed=tuple(query_reading.unclaimed))
         # Two independent resolver reads; gather raises a fault in either as itself. A part

@@ -271,9 +271,7 @@ class ParsedExclusions:
     excluding source mentions the stretches give it (`source_scan.scan_sources`), and
     `measures` its measure's words where a negated qualifier is part of a label the query
     writes with them (`_labelled_measure`), else None. `negated` are the negated qualifiers
-    the read took, normalised (`qualifier_lookup.normalize`), and `read` says whether a
-    query was read at all; with none, every negated qualifier and excluded entity is a
-    phrase left unapplied."""
+    the read took, normalised (`qualifier_lookup.normalize`)."""
 
     text: str
     per_part: list[PartExclusions]
@@ -281,10 +279,39 @@ class ParsedExclusions:
     sources: list[tuple[SourceMention, ...]]
     measures: list[str | None]
     negated: frozenset[str] = frozenset()
-    read: bool = False
 
 
-def _no_exclusions(query: str, count: int, *, read: bool) -> ParsedExclusions:
+def part_words(part: ParsedPart) -> str:
+    """`part` written as one query of its own: its measure, then its qualifiers, then
+    "except" before each entity it leaves out, so a label the measure writes with a negated
+    qualifier ("official development assistance excluding debt relief") stays one run."""
+    excluded = [f"except {entity.text}" for entity in part.entities or () if entity.excluded]
+    return " ".join([part.variable_text, *part.qualifiers, *excluded])
+
+
+def _own_exclusions(parts: Sequence[ParsedPart]) -> ParsedExclusions:
+    """What each of `parts` leaves out, read with no query: each part alone, as
+    `parsed_exclusions` reads a query of the part's own words (`part_words`). Every stretch
+    a part's negated qualifiers and excluded entities name qualifies that part, so a
+    resubmit of a restatement reads what the reader's request read. `text` is empty, since
+    there is no query to blank."""
+    readings = [
+        parsed_exclusions([part], query=words)
+        if (words := part_words(part)).strip()
+        else _no_exclusions("", 1)
+        for part in parts
+    ]
+    return ParsedExclusions(
+        text="",
+        per_part=[reading.per_part[0] for reading in readings],
+        organisations=[reading.organisations[0] for reading in readings],
+        sources=[reading.sources[0] for reading in readings],
+        measures=[reading.measures[0] for reading in readings],
+        negated=frozenset().union(*(reading.negated for reading in readings)),
+    )
+
+
+def _no_exclusions(query: str, count: int) -> ParsedExclusions:
     """A reading of `count` parts that leaves nothing out of `query`."""
     return ParsedExclusions(
         text=query,
@@ -292,7 +319,6 @@ def _no_exclusions(query: str, count: int, *, read: bool) -> ParsedExclusions:
         organisations=[() for _ in range(count)],
         sources=[() for _ in range(count)],
         measures=[None] * count,
-        read=read,
     )
 
 
@@ -307,10 +333,10 @@ def parsed_exclusions(parts: Sequence[ParsedPart], *, query: str) -> ParsedExclu
     `exclusions.judged_exclusions` and `exclusions.organisation_exclusions` read the rest.
     A negated qualifier whose words a label of the query holds together with its part's
     measure is no exclusion: it joins the measure (`_labelled_measure`). With no query,
-    nothing is read."""
+    each part is read alone against its own words (`_own_exclusions`)."""
     count = len(parts)
     if not query.strip():
-        return _no_exclusions(query, count, read=False)
+        return _own_exclusions(parts)
     measures: list[str | None] = [None] * count
     runs: Sequence[tuple[int, int]] | None = None
     exclusions: dict[str, Exclusion] = {}
@@ -334,7 +360,7 @@ def parsed_exclusions(parts: Sequence[ParsedPart], *, query: str) -> ParsedExclu
             exclusions.setdefault(normalize(exclusion.phrase), exclusion)
     if not exclusions:
         return dataclasses.replace(
-            _no_exclusions(query, count, read=True), measures=measures, negated=frozenset(negated)
+            _no_exclusions(query, count), measures=measures, negated=frozenset(negated)
         )
     dictionary = source_dictionary(current_catalogue())
     reading = admit_exclusions(
@@ -368,7 +394,6 @@ def parsed_exclusions(parts: Sequence[ParsedPart], *, query: str) -> ParsedExclu
         ],
         measures=measures,
         negated=frozenset(negated),
-        read=True,
     )
 
 

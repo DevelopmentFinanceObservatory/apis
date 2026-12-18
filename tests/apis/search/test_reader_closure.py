@@ -38,6 +38,7 @@ from search.engine.entry.parsed import (
 from search.engine.entry.parsed_fields import negated_words
 from search.engine.entry.parser_parts import parsed_sources_alone, read_parser_query
 from search.engine.entry.parser_read import clamped
+from search.engine.region.state import PartExclusions
 from tests.fixtures import PINNED_DATE
 from tests.fixtures.keys import fixture_key
 
@@ -49,17 +50,11 @@ _GAPS = {
     # A reader's role the query does not word is unstated (`DoorRole.stated`); a client's
     # role text states its direction.
     "stated roles": 349,
-    # The text the stated scope reads: the user's message on the reader's request, the
-    # part's own words on a repost.
-    "scope text": 1277,
     # Scope words the query writes outside every field of the part.
     "scope entries": 26,
-    # A reader's request asking for no years does not warn that the window defaulted, as
-    # the raw-text door does not; a client's post does.
-    "time_window_defaulted": 1123,
-    # What the query leaves out is read from the query (`parsed_fields.parsed_exclusions`);
-    # a repost with no query warns each negated qualifier dropped.
-    "exclusions": 59,
+    # The words before an entity the query leaves out ("excluding North Africa"); a repost
+    # quotes "except North Africa" (`parsed_fields.part_words`). It leaves out the same.
+    "excluded entity wording": 8,
 }
 
 # Readings in the banks, and those the parsed door reads as a resolution and answers.
@@ -106,7 +101,7 @@ def _read(reader: str, query: str, target: dict) -> InterpretedRequest | None:
     deduped = _dedupe_parts_with_indices(inp.parts)
     parts = [part for _, part in deduped]
     exclusions, intakes = query_reads(inp, parts)
-    reading = read_parser_query(parts, query=exclusions.text if exclusions.read else query)
+    reading = read_parser_query(parts, query=exclusions.text)
     alone = parsed_sources_alone(reading.parts, query=query)
     try:
         return interpret_parts(
@@ -139,6 +134,24 @@ def _intake(intake: ScopeIntake) -> ScopeIntake:
     return dataclasses.replace(intake, entries=entries, text="")
 
 
+def _unplaced(exclusions: PartExclusions) -> PartExclusions:
+    """`exclusions` with no stretch placed in the text it was read from."""
+    return PartExclusions(
+        stretches=tuple(dataclasses.replace(s, at=()) for s in exclusions.stretches),
+        requirements=exclusions.requirements,
+    )
+
+
+def _unworded(exclusions: PartExclusions) -> PartExclusions:
+    """`exclusions` with no stretch placed or worded."""
+    return PartExclusions(
+        stretches=tuple(
+            dataclasses.replace(s, at=(), phrase="", shown="") for s in exclusions.stretches
+        ),
+        requirements=exclusions.requirements,
+    )
+
+
 def _misses(read: InterpretedPart, repost: InterpretedPart) -> set[str]:
     """The name of each field `repost` reads otherwise than `read`, a field a gap covers
     under the gap's name."""
@@ -155,8 +168,18 @@ def _misses(read: InterpretedPart, repost: InterpretedPart) -> set[str]:
                     for key, roles in x.items()
                 }
                 names.add("stated roles" if stated == y else name)
+            case "exclusions" if _unplaced(x) == _unplaced(y):
+                # `LeftOut.at` places a blank in the text the read blanked: the query on the
+                # reader's request, the part's own words on a repost (`part_words`). Nothing
+                # after the read reads it.
+                continue
+            case "exclusions" if _unworded(x) == _unworded(y):
+                names.add("excluded entity wording")
             case "scope_intake":
-                names.add("scope text" if _intake(x) == _intake(y) else "scope entries")
+                # The text is only what the entries' origins index; the entries and flags
+                # are what the intake decides.
+                if _intake(x) != _intake(y):
+                    names.add("scope entries")
             case "warnings":
                 missed = collections.Counter(w.model_dump_json() for w in y)
                 missed.subtract(w.model_dump_json() for w in x)
@@ -169,6 +192,10 @@ def _misses(read: InterpretedPart, repost: InterpretedPart) -> set[str]:
                     )
                 )
                 for warning in (*x, *y):
+                    # Door policy: a client is told its window defaulted, a reader is not.
+                    # The window itself is compared as `dates` and `date_request`.
+                    if warning.code == "time_window_defaulted":
+                        continue
                     if not missed[warning.model_dump_json()]:
                         continue
                     if warning.code == "query_qualifier_dropped" and negated:
