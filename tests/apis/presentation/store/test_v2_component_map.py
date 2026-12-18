@@ -725,7 +725,7 @@ def test_a_store_outage_stops_the_scan_and_leaves_its_cursor(
             raise error
         return original(mapper, old_id)
 
-    def unreachable():
+    def unreachable(**_: object):
         raise error
 
     def scan():

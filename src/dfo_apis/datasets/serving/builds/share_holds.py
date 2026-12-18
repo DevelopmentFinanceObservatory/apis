@@ -168,9 +168,12 @@ def holder_holds(tx: Transaction, holder_id: str) -> list[ShareHold]:
     return [_hold(row) for row in rows]
 
 
-def release_share_slots(store: DatasetStore, *, share_id: str, max_slots: int) -> None:
-    """Release every slot's `hold` row after the share's deletion has committed."""
-    with store.transaction() as tx:
+def release_share_slots(
+    store: DatasetStore, *, share_id: str, max_slots: int, deadline: float | None = None
+) -> None:
+    """Release every slot's `hold` row after the share's deletion has committed, the
+    connection borrow ending by `deadline` when one is given."""
+    with store.transaction(deadline=deadline) as tx:
         # Fence a pass or replace even if it has not yet written its slot's `hold` row.
         for slot in range(1, max_slots + 1):
             lock_slot(tx, slot_holder(share_id, slot).id)

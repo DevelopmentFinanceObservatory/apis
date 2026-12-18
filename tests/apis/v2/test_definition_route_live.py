@@ -1456,7 +1456,7 @@ def test_a_connection_borrow_that_times_out_answers_503(
     base_id = _stored(client, {**_FLOW, "family": "test-flow"})
     real_store = definitions.store_definition
 
-    def unavailable():
+    def unavailable(**_: object):
         raise PoolTimeoutError("no free connection")
 
     def stored_then_unavailable(*args, **kwargs):

@@ -9,15 +9,19 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
-from datetime import date
+from contextlib import contextmanager, nullcontext
+from dataclasses import replace
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from typing import Any, cast
+from uuid import uuid4
 
 import pytest
 
+from dfo_apis.datasets.serving.builds import component_retention
+from dfo_apis.presentation.components import write
 from dfo_apis.presentation.components.chart import chart_manifest
-from dfo_apis.presentation.components.write import Edit, write_component
+from dfo_apis.presentation.components.write import Edit, WriteResult, write_component
 from dfo_apis.stores.database.definition_rows import DefinitionRow, DefinitionRows
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -86,21 +90,24 @@ def _definition_rows(write: bool) -> Callable[[LiveDatasetStore], Any]:
     return run
 
 
-def _component_write(store: LiveDatasetStore) -> Any:
-    """A component write hands `write_component` the deadline its route runs under, so the
-    batch's Presentation transactions end their borrows by it."""
-    edit = Edit(
+def _withdrawal() -> Edit:
+    return Edit(
         actor_key="user:" + "b" * 32,
         dedup_key="k",
         component_id="cmp_" + "c" * 26,
         operation="withdraw",
         base_seq=1,
     )
+
+
+def _component_write(store: LiveDatasetStore) -> Any:
+    """A component write hands `write_component` the deadline its route runs under, so the
+    batch's Presentation transactions end their borrows by it."""
     return write_component(
         presentation=store,
         datasets=store,
         copies=cast(Any, None),
-        edit=edit,
+        edit=_withdrawal(),
         deadline=time.monotonic() + _CUT,
     )
 
@@ -164,6 +171,50 @@ def test_a_v2_read_under_a_bound_deadline_borrows_no_longer_than_it_leaves(
     with pytest.raises(refusal):
         read(_store(source))
 
+    [timeout] = source.borrow_timeouts
+    assert timeout is not None
+    assert 0 < timeout <= _CUT
+
+
+def test_a_committed_write_cut_at_its_settle_borrow_answers_as_written(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A write that commits and then finds the pool exhausted ends its Datasets settle borrow by
+    its deadline and answers with the committed revision, its intent left committed for
+    `recover_component_writes` to settle."""
+    edit = _withdrawal()
+    pending = write._Intent(
+        intent_key="intent",
+        batch_id=uuid4(),
+        component_id=cast(str, edit.component_id),
+        attempt=1,
+        state="pending",
+        failure=None,
+        created_at=datetime.now(UTC),
+        lease_expired=False,
+        edit=edit,
+        revision=None,
+    )
+    committed = replace(pending, state="committed", revision=2)
+    reserved: list[float | None] = []
+    deadline = time.monotonic() + _CUT
+    monkeypatch.setattr(write, "_open_batch", lambda *args, **kwargs: ([pending], False))
+    monkeypatch.setattr(write, "_heartbeat", lambda *args: nullcontext())
+    monkeypatch.setattr(
+        component_retention,
+        "reserve",
+        lambda *args, deadline, **kwargs: reserved.append(deadline),
+    )
+    monkeypatch.setattr(write, "_commit_batch", lambda *args: ([committed], True))
+    source = _ExhaustedSource()
+    store = _store(source)
+
+    result = write_component(
+        presentation=store, datasets=store, copies=cast(Any, None), edit=edit, deadline=deadline
+    )
+
+    assert result == WriteResult(committed.component_id, 2, 2, False)
+    assert reserved == [deadline]
     [timeout] = source.borrow_timeouts
     assert timeout is not None
     assert 0 < timeout <= _CUT

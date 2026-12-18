@@ -572,10 +572,10 @@ def _stored_state(
     if rebuild is not None:
         return _named_version(runtime, dataset_id=dataset_id, version_id=rebuild)
     stored_dataset(runtime.store, dataset_id)
-    with runtime.store.transaction() as tx:
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         v2_versions.touch_dataset(tx, dataset_id, throttle=LAST_USED_THROTTLE)
     serving = serving_release(runtime)
-    with runtime.store.transaction() as tx:
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         head = v2_versions.get_head(tx, dataset_id)
         if head is None or head.dataset.latest_version is None:
             return None
@@ -608,7 +608,7 @@ def _named_version(runtime: DatasetsRuntime, *, dataset_id: str, version_id: str
             when the version has no row under either dataset.
         DatasetMoved: as `stored_dataset`, for a version with no such row under a moved id.
     """
-    with runtime.store.transaction() as tx:
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         withdrawal = v2_versions.get_withdrawal(tx, version_id)
         if withdrawal is not None:
             raise withdrawal_problem(tx, withdrawal)
@@ -621,7 +621,7 @@ def _named_version(runtime: DatasetsRuntime, *, dataset_id: str, version_id: str
     if named is not None and (
         named.dataset_id == dataset_id or (moved is not None and moved.new_id == dataset_id)
     ):
-        with runtime.store.transaction() as tx:
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             v2_versions.touch_dataset(tx, named.dataset_id, throttle=LAST_USED_THROTTLE)
         return named
     stored_dataset(runtime.store, dataset_id)

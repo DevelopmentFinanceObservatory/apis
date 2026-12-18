@@ -15,6 +15,7 @@ import pytest
 
 import search.engine.region.observations.party_totals as party_totals
 import search.engine.region.option_coverage as option_coverage
+import search.engine.region.phase_answer as phase_answer
 import search.engine.region.promote_shape as promote_shape
 from search.engine.region.bound_options import counts_bound_options
 from search.engine.region.observations.party_totals import leaves_party_totals_out
@@ -28,6 +29,9 @@ from tests.apis.v2.answer.test_route import (
     _SpendingBank,
     call,
 )
+
+_COUNTING = "search.engine.region.option_coverage.counts_bound_options"
+_PARTY_TOTALS = "search.engine.region.phase_answer.leaves_party_totals_out"
 
 
 def _spy(
@@ -46,6 +50,19 @@ def _spy(
     monkeypatch.setattr(module, name, read)
 
 
+def _counting_a_bound_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The recorded question binds no slot whose other values are counted, so the menu count
+    reads the counting flag as `_known_option_members` does for a bound slot, on the thread
+    the count runs on."""
+    count = phase_answer.counted_slot_options
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        option_coverage.counts_bound_options()
+        return count(*args, **kwargs)
+
+    monkeypatch.setattr(phase_answer, "counted_slot_options", counted)
+
+
 def test_a_question_answer_reads_its_flags_set_in_the_region_code(
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -53,16 +70,16 @@ def test_a_question_answer_reads_its_flags_set_in_the_region_code(
     _spy(monkeypatch, promote_shape, "counts_bound_options", reads)
     _spy(monkeypatch, option_coverage, "counts_bound_options", reads)
     _spy(monkeypatch, party_totals, "leaves_party_totals_out", reads)
+    _spy(monkeypatch, phase_answer, "leaves_party_totals_out", reads)
+    _counting_a_bound_slot(monkeypatch)
     app = _app(_services(Definitions(), Ledger()), _cell(llm=_SpendingBank()))
 
     with _pinned_date():
         reply = asyncio.run(call(app, {"question": RECORDED_QUESTIONS["agricultural-land-kenya"]}))
 
     assert reply.status == 200
-    # This recorded question mints a definition, so the region reads the party-totals flag. It
-    # binds no slot whose other values are counted, so neither counting site runs for it.
     sites = {site for site, _, _ in reads}
-    assert "search.engine.region.observations.party_totals.leaves_party_totals_out" in sites, reads
+    assert {_COUNTING, _PARTY_TOTALS} <= sites, reads
     assert all(value for _, value, _ in reads), reads
     assert not counts_bound_options()
     assert not leaves_party_totals_out()

@@ -141,6 +141,7 @@ from dfo_apis.v2.versions import withdrawal_problem
 from dfo_apis.v2.whole_edit import checked_whole, stored_base, unreadable_base, whole_definition
 from dfo_apis.v2.work import blocking
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 
 _SPEC_ID = r"^spec_[0-9a-f]{32}$"
 _OPS_ID = r"^ops_[0-9a-f]{32}$"
@@ -218,14 +219,14 @@ def _post(runtime: DatasetsRuntime, body: object, headers: Mapping[str, str]) ->
         try:
             stored = store_definition(runtime.store, dataset_id=dataset_id, canonical=canonical)
         except InputWithdrawn as withdrawn:
-            with runtime.store.transaction() as tx:
+            with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
                 raise withdrawal_problem(
                     tx, withdrawn.withdrawal, pointer=f"{inputs_at}/inputs/{withdrawn.name}/version"
                 ) from None
         except InputMissing as missing:
             raise _input_missing(missing, canonical=canonical, at=inputs_at) from None
     serving = serving_release(runtime)
-    with runtime.store.transaction() as tx:
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         content = dataset_body(tx, served_definition(tx, dataset_id), serving=serving)
     if whole is not None:
         content["whole"] = whole
@@ -289,7 +290,7 @@ def _imported(runtime: DatasetsRuntime, definition: object) -> tuple[Mapping[str
     """
     old_id = v1_id(definition)
     assert isinstance(definition, dict)
-    with runtime.store.transaction() as tx:
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         mapping = get_id_mapping(tx, old_id)
         recorded = None if mapping is not None else get_held_id(tx, old_id)
     if mapping is not None:
@@ -447,7 +448,7 @@ def _edit_base(runtime: DatasetsRuntime, base_id: str) -> KnownDefinition:
         ProblemError: `404 dataset_unknown` for an unknown id, an `ops_` id the id map does
             not have among them, and `409 identity_quarantined` for a quarantined one.
     """
-    with runtime.store.transaction() as tx:
+    with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
         if re.fullmatch(_OPS_ID, base_id) and get_id_mapping(tx, base_id) is None:
             raise dataset_unknown(base_id)
         try:
@@ -520,7 +521,7 @@ def _current_id(runtime: DatasetsRuntime, dataset_id: str) -> str:
     """`dataset_id`, or the identity version 2 id the id map moved it to, by the resolver's
     rule (`known.registered_dataset`): a registered identity version 2 id reads no map row."""
     try:
-        with runtime.store.transaction() as tx:
+        with runtime.store.transaction(deadline=bounded_deadline(None)) as tx:
             registered_dataset(tx, dataset_id)
     except DatasetMoved as moved:
         return moved.new_id

@@ -29,7 +29,8 @@ ends its connection borrow by the bound request deadline (`request_deadline.boun
 so a write inside an answer that has timed out gives up its wait for a connection with it.
 
 `DFO_V2_DEFINITION_ROWS` turns the write on in Search (`search.engine.definition_rows`). It
-changes production behaviour, so it is off by default.
+is a `/v2` setting, off by default, so with every `/v2` setting unset v1 Search writes no
+definition row and runs as it does without `/v2`.
 """
 
 from __future__ import annotations
