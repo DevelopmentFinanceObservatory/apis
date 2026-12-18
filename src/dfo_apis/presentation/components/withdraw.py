@@ -22,16 +22,32 @@ def release_withdrawal(
     """Deliver an unacknowledged release and mark it delivered."""
     with presentation.transaction() as tx:
         pending = tx.fetch_one(
-            "SELECT w.state_seq, ARRAY("
-            "SELECT old_id FROM presentation.v2_component_map WHERE comp_id = w.component_id "
-            "AND kind = 'share' ORDER BY old_id) AS shares, ARRAY("
-            "SELECT DISTINCT slot.comp_id FROM presentation.v2_component_map parent "
-            "JOIN presentation.v2_component_map slot ON slot.kind = 'slot' AND slot.authority = 'v1' "
-            "AND starts_with(slot.old_id, parent.old_id || ':') "
-            "JOIN presentation.component_withdrawal child ON child.component_id = slot.comp_id "
-            "WHERE parent.comp_id = w.component_id AND parent.kind = 'share' "
-            "AND child.released_at IS NULL ORDER BY slot.comp_id) AS slots "
-            "FROM presentation.component_withdrawal w WHERE w.component_id = %s AND w.released_at IS NULL",
+            """
+            SELECT w.state_seq, ARRAY(
+                SELECT old_id FROM presentation.v2_component_map
+                WHERE comp_id = w.component_id AND kind = 'share'
+                UNION
+                SELECT s.id FROM presentation.v2_component_map m
+                JOIN presentation.share s ON s.id = split_part(m.old_id, ':', 1)
+                WHERE m.comp_id = w.component_id AND m.kind = 'slot'
+                  AND m.authority = 'v1' AND s.deleted_at IS NOT NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM presentation.v2_component_map parent
+                      WHERE parent.old_id = s.id AND parent.kind = 'share'
+                  )
+                ORDER BY 1
+            ) AS shares, ARRAY(
+                SELECT DISTINCT slot.comp_id FROM presentation.v2_component_map parent
+                JOIN presentation.v2_component_map slot
+                  ON slot.kind = 'slot' AND slot.authority = 'v1'
+                  AND starts_with(slot.old_id, parent.old_id || ':')
+                JOIN presentation.component_withdrawal child ON child.component_id = slot.comp_id
+                WHERE parent.comp_id = w.component_id AND parent.kind = 'share'
+                  AND child.released_at IS NULL ORDER BY slot.comp_id
+            ) AS slots
+            FROM presentation.component_withdrawal w
+            WHERE w.component_id = %s AND w.released_at IS NULL
+            """,
             (component_id,),
         )
     if pending is None:

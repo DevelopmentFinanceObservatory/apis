@@ -96,7 +96,11 @@ from dfo_apis.presentation.store.store_errors import (
     is_unique_violation,
     violated_constraint,
 )
-from dfo_apis.presentation.store.v2_components import guard_legacy_write, hidden_legacy_share
+from dfo_apis.presentation.store.v2_components import (
+    guard_legacy_write,
+    hidden_legacy_share,
+    record_legacy_share_withdrawal,
+)
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.assembler.core.ports import EditConflict, FrameRef
 
@@ -718,6 +722,7 @@ class LiveShareStore:
             )
             if row is None:
                 raise ShareNotFound(share_id)
+            record_legacy_share_withdrawal(tx, share_id)
 
         self._in_transaction(f"deleting share {share_id!r}", write)
 
