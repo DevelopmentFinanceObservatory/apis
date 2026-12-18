@@ -619,9 +619,34 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     )
     live_page = mapped_component_id(presentation, live_share)
     assert live_page is not None
-    live_before = client.get(f"{_PATH}/{live_page}?expand=items").json()["items"][0]
+    live_path = f"{_PATH}/{live_page}"
+    live_before = client.get(live_path + "?expand=items").json()["items"][0]
     assert reads[-1] == first_ref
-    legacy_path = f"{_PATH}/{live_before['id']}?view=legacy"
+    slot_id = live_before["id"]
+    page_body = {"kind": "page", "items": [slot_id]}
+    drawing = {"revision": live_before["revision"], "version": live_before["drawn_on"]["version"]}
+    for body in (page_body, {**page_body, "snapshot": [drawing]}):
+        rejected = client.post(_PATH, json=body, headers=owner)
+        assert rejected.status_code == 404, rejected.text
+        assert rejected.json()["pointer"] == "/items"
+
+    other = client.post(_PATH, json={"kind": "page", "items": [first_id]}, headers=owner)
+    assert other.status_code == 201, other.text
+    rejected = _patch(
+        client, other.headers["location"], {"items": [slot_id]}, owner, etag=other.headers["etag"]
+    )
+    assert rejected.status_code == 404, rejected.text
+    assert rejected.json()["pointer"] == "/items"
+
+    amended = _patch(
+        client,
+        live_path,
+        {"items": [slot_id], "title": "Original mapped page"},
+        owner,
+        etag=client.get(live_path).headers["etag"],
+    )
+    assert amended.status_code == 200, amended.text
+    legacy_path = f"{_PATH}/{slot_id}?view=legacy"
     matching = client.get(legacy_path)
     assert matching.status_code == 200 and matching.json()["revision"] == 2
     with presentation.transaction() as tx:
@@ -635,7 +660,6 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     assert live_after.json()["items"][0]["drawn_on"]["version"] == second_ref.content_version
     assert reads[-1] == second_ref
     assert client.get(legacy_path).status_code == 404
-    live_path = f"{_PATH}/{live_page}"
     fixed = _patch(
         client, live_path, {"fix": True}, owner, etag=client.get(live_path).headers["etag"]
     )
@@ -644,6 +668,8 @@ def test_a_v1_mapper_keeps_the_exact_saved_card_revision_and_frame_in_each_page(
     assert frozen["drawn_on"]["version"] == second_ref.content_version
     assert frozen["payload"]["rows"] == live_after.json()["items"][0]["payload"]["rows"]
     assert reads[-1] == second_ref
+    native = client.post(_PATH, json=page_body, headers=owner)
+    assert native.status_code == 201, native.text
     csv = client.get(f"{_PATH}/{live_before['id']}?format=csv")
     assert csv.status_code == 200 and reads[-1] == second_ref, csv.text
     with presentation.transaction() as tx:

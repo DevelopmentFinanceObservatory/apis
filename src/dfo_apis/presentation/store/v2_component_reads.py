@@ -139,6 +139,33 @@ def page_items(tx: Transaction, component_id: str, revision: int) -> list[ReadPa
     ]
 
 
+def external_legacy_slots(
+    tx: Transaction, item_ids: Sequence[str], *, page_id: str | None
+) -> set[str]:
+    """Find v1 live slots that can be retired by a different page's legacy edit."""
+    if not item_ids:
+        return set()
+    rows = tx.fetch_all(
+        """
+        SELECT DISTINCT slot.comp_id
+        FROM presentation.v2_component_map AS slot
+        WHERE slot.kind = 'slot' AND slot.authority = 'v1' AND slot.comp_id = ANY(%s)
+          AND NOT EXISTS (
+              SELECT 1
+              FROM presentation.v2_component_map AS parent
+              JOIN presentation.v2_component AS page ON page.id = parent.comp_id
+              JOIN presentation.v2_page_item AS member
+                ON member.page_id = page.id AND member.page_revision = page.current_revision
+              WHERE parent.kind = 'share' AND parent.comp_id = %s
+                AND parent.old_id = split_part(slot.old_id, ':', 1)
+                AND member.item_id = slot.comp_id
+          )
+        """,
+        (list(item_ids), page_id),
+    )
+    return {cast(str, row["comp_id"]) for row in rows}
+
+
 def revision_page_items(tx: Transaction, page: ComponentRevision) -> list[ReadPageItem]:
     """Use the saved members of a past revision or a retired live projection."""
     items = page_items(tx, page.id, page.revision)
