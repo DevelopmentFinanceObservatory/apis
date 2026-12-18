@@ -475,9 +475,9 @@ def test_only_the_parser_path_reads_its_parts_against_the_query(monkeypatch) -> 
         read.append(query)
         return await original_read(parts, query=query, resolver=resolver, deadline=deadline)
 
-    def interpret_spy(posted, *, parser_query=None, **kwargs):
-        interpreted.append(parser_query)
-        return original_interpret(posted, parser_query=parser_query, **kwargs)
+    def interpret_spy(posted, *, reader=None, **kwargs):
+        interpreted.append(reader.query if reader is not None else None)
+        return original_interpret(posted, reader=reader, **kwargs)
 
     monkeypatch.setattr(parsed_entry, "read_parser_parts", read_spy)
     monkeypatch.setattr(parsed_entry, "interpret_parts", interpret_spy)

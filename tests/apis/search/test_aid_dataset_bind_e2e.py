@@ -98,7 +98,7 @@ from tests.apis.search.support._binders import FakeAsk, RatingBinder, ReplyBinde
 from tests.apis.search.support._fake_coverage import patch_coverage
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_events, offline_resolve
-from tests.apis.search.support._reading import entity, target
+from tests.apis.search.support._reading import entity, reader_of, target
 from tests.apis.search.support._replies import NO_RATING
 from tests.apis.search.support._source_scopes import part_scope
 from tests.apis.search.test_raw_text_parser_service import _ok, _serve
@@ -2268,7 +2268,7 @@ def test_posted_source_words_that_name_no_source(source_catalogue: None, reader:
     (reading,) = interpret_parts(
         [part],
         pointer_prefixes=["/input/parts/0"],
-        parser_query="aid to Kenya from XYZ statistics" if reader else None,
+        reader=reader_of("aid to Kenya from XYZ statistics" if reader else None),
     ).parts
     scope = reading.source_scope
     if reader:

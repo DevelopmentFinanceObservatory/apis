@@ -23,6 +23,7 @@ from dfo_apis.search.runtime.clients.parser_contract import Target, to_parsed
 from search.engine.entry.operations import read_operations
 from search.engine.entry.parsed import interpret_parts
 from search.engine.entry.parsed_fields import extracted_dates
+from tests.apis.search.support._reading import reader_of
 
 pytestmark = pytest.mark.usefixtures("_pin_extract_date")
 
@@ -33,7 +34,7 @@ def _read(*parts: ParsedPart, query: str = "the query"):
     return interpret_parts(
         list(parts),
         pointer_prefixes=[f"/input/parts/{i}" for i in range(len(parts))],
-        parser_query=query,
+        reader=reader_of(query),
     ).parts
 
 

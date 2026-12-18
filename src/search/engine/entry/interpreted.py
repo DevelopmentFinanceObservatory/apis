@@ -51,6 +51,20 @@ from search.engine.region.state import PartExclusions, qualifier_dropped_warning
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class ReaderContext:
+    """The reader a request's parts were read by, on the parser contract: the parser
+    service or its Gemini fallback. `query` is the text it read, `reader` the reader's
+    name (`EntryParams.read_by`), and `unclaimed` the stretches of `query` no field of the
+    reading claims (`parser_parts.ParserQueryReading.unclaimed`). A client's post, a
+    dataset resubmit and a replay have none, and every rule that reads a reader's parts
+    apart from a client's tests for it."""
+
+    query: str
+    reader: str
+    unclaimed: tuple[str, ...] = ()
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class InterpretedPart:
     """One posted part as its fan-out leg reads it. Every field is required, so a door
     cannot build a part that leaves one out.

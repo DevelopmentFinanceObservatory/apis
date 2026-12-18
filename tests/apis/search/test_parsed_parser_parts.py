@@ -24,6 +24,7 @@ from search.engine.entry.parser_parts import (
     read_parser_parts,
     read_parser_query,
 )
+from tests.apis.search.support._reading import reader_of
 
 _COUNTRY = Entity(dcid="country/GHA", name="Ghana", kind="country", graph_types=("Country",))
 _KENYA = Entity(dcid="country/KEN", name="Kenya", kind="country", graph_types=("Country",))
@@ -227,7 +228,7 @@ def test_a_parser_role_is_stated_only_where_the_query_words_it(query, part, stat
     only where a direction word stands beside the place's words."""
     (posted,) = _request(query, part).parts
     (read,) = interpret_parts(
-        [posted], pointer_prefixes=["/input/parts/0"], parser_query=query
+        [posted], pointer_prefixes=["/input/parts/0"], reader=reader_of(query)
     ).parts
     (posted_by_client,) = interpret_parts([posted], pointer_prefixes=["/input/parts/0"]).parts
     roles = read.entity_roles
@@ -256,7 +257,7 @@ def test_a_source_the_parser_read_drops_is_disclosed(
         {"variable_text": "population", "entities": [{"text": "Kenya"}], "qualifiers": qualifiers},
     ).parts
     (read,) = interpret_parts(
-        [part], pointer_prefixes=["/input/parts/0"], parser_query="Kenya census 2019"
+        [part], pointer_prefixes=["/input/parts/0"], reader=reader_of("Kenya census 2019")
     ).parts
     (posted,) = interpret_parts([part], pointer_prefixes=["/input/parts/0"]).parts
     assert list(read.bind_phrases) == dropped
@@ -402,7 +403,7 @@ def test_a_parser_role_the_query_words_against_is_vetoed(query, contradicted) ->
         },
     ).parts
     (read,) = interpret_parts(
-        [posted], pointer_prefixes=["/input/parts/0"], parser_query=query
+        [posted], pointer_prefixes=["/input/parts/0"], reader=reader_of(query)
     ).parts
     (role,) = read.entity_roles["Kenya"]
     assert role_contradicted(role, query=parsed_role_query(posted)) is contradicted

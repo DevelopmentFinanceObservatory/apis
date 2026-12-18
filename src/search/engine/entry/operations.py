@@ -320,7 +320,7 @@ def read_operations(
             kept, forecast = forecast_reading(part_dates, stated=phrase, today_year=today_year)
         ranks, restated = _ranks(part, query=query)
         consumed = {op.phrase for op in (*forecast, *ranks) if not _is_threshold(op.phrase)}
-        consumed |= restated
+        consumed |= {phrase for phrase in restated if not _is_threshold(phrase)}
         if posted_forecast and phrase is not None:
             consumed.add(phrase)
         out.append(

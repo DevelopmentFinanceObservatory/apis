@@ -48,7 +48,7 @@ from tests.apis.search.binding.test_bind import (
 from tests.apis.search.support._binders import elected_reply
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import make_request, offline_resolve
-from tests.apis.search.support._reading import date, entity, target
+from tests.apis.search.support._reading import date, entity, reader_of, target
 from tests.apis.search.test_declared_default_e2e import filter_for
 from tests.apis.search.test_qualifier_suppression_and_provenance import (
     E2E_KEN_DCID,
@@ -106,7 +106,7 @@ class ScriptedLLM:
         return elected_reply(0, bindings=bindings, also_plausible=[]), None
 
 
-# The query a reader read the parts of `interpret_parts` from (`parser_query`).
+# The query a reader read the parts of `interpret_parts` from (`ReaderContext.query`).
 _READER_QUERY = "standard grants in Kenya in 2050"
 
 
@@ -647,7 +647,7 @@ def test_a_reposted_reader_forecast_keeps_its_target_year(door):
         dates=[ParsedDate(kind="point", start=2050)],
     )
     (interpreted,) = interpret_parts(
-        [posted], pointer_prefixes=["/input/parts/0"], parser_query=_READER_QUERY
+        [posted], pointer_prefixes=["/input/parts/0"], reader=reader_of(_READER_QUERY)
     ).parts
     forecast = Operation(verb="forecast", phrase="2050", target_year=2050)
     restatement = interpreted.restatement

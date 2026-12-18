@@ -116,6 +116,7 @@ from tests.apis.search.support._index_slots import (
     query_qualifiers,
     read_text,
 )
+from tests.apis.search.support._reading import reader_of
 from tests.apis.search.support._replies import NoCallLLM
 from tests.apis.search.support._requirements import depart_requirements
 from tests.apis.search.support._source_scopes import part_scope
@@ -1646,7 +1647,7 @@ def test_n2_fanout_broadcasts_query_text_none_to_every_leg():
                 interpret_parts(
                     [ParsedPart(variable_text="v0"), ParsedPart(variable_text="v1")],
                     pointer_prefixes=["/input/parts/0", "/input/parts/1"],
-                    parser_query="a raw query naming two variables",
+                    reader=reader_of("a raw query naming two variables"),
                 ),
                 deps=FanOutDeps(
                     graph=graph,

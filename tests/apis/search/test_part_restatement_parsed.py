@@ -18,6 +18,7 @@ from search.engine.entry.interpreted import finished_region
 from search.engine.entry.parsed import _part_restatement, interpret_parts
 from search.engine.fanout import _unanswered_leg
 from tests.apis.search.support._harness import offline_resolve
+from tests.apis.search.support._reading import reader_of
 
 pytestmark = pytest.mark.usefixtures(
     "_held_families_read_off_the_loop",
@@ -115,7 +116,9 @@ class TestThroughTheRealParsedDoor:
 def _interpreted(part: ParsedPart, *, query: str | None = None):
     """The one `InterpretedPart` `part` reads as: a reader's read from `query`, or a
     client's post when `query` is None."""
-    (read,) = interpret_parts([part], pointer_prefixes=["/input/parts/0"], parser_query=query).parts
+    (read,) = interpret_parts(
+        [part], pointer_prefixes=["/input/parts/0"], reader=reader_of(query)
+    ).parts
     return read
 
 
@@ -189,7 +192,9 @@ class TestTheRestatementPostsBackTheSameReading:
         (`role_text.states_direction`) is restated all the same, and a client posting it
         back states it."""
         posted = ParsedPart(variable_text="aid", entities=entities)
-        request = interpret_parts([posted], pointer_prefixes=["/input/parts/0"], parser_query="aid")
+        request = interpret_parts(
+            [posted], pointer_prefixes=["/input/parts/0"], reader=reader_of("aid")
+        )
         (part,) = request.parts
         region = finished_region(
             _unanswered_leg(part, 0, reason="timed_out"), part, request=request

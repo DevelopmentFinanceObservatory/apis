@@ -25,6 +25,7 @@ from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from search.engine.assemble import build_no_data_part, skills_index_unavailable_warning
 from search.engine.entry import parsed
+from search.engine.entry.interpreted import ReaderContext
 from search.engine.entry.params import EntryParams
 from search.engine.entry.parser_read import ReaderNote, read_query
 from search.engine.entry.studio_routing import RouteRecord
@@ -212,8 +213,7 @@ async def handle(
             population_memo=population_memo,
             place_options_pool=place_options_pool,
             scope=scope,
-            read_query=query,
-            door="raw_text",
+            reader=ReaderContext(query=query, reader=read.by.reader),
         )
     ) as events:
         async for ev in events:

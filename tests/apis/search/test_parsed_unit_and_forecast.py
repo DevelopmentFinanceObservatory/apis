@@ -24,6 +24,7 @@ from search.engine.entry.interpreted import InterpretedRequest
 from search.engine.entry.parsed import interpret_parts
 from search.engine.entry.parsed_fields import unit_text
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
+from tests.apis.search.support._reading import reader_of
 from tests.apis.search.test_raw_text_parser_service import _ok, _ReadingLLM, _serve
 from tests.fixtures import FakeGraph, FakeLLM
 
@@ -36,7 +37,7 @@ pytestmark = pytest.mark.usefixtures(
 )
 
 
-# The query a reader read the parts of `interpret_parts` from (`parser_query`).
+# The query a reader read the parts of `interpret_parts` from (`ReaderContext.query`).
 _READER_QUERY = "aid in the years posted"
 
 
@@ -320,7 +321,7 @@ def test_only_a_wholly_future_date_asks_for_a_forecast(part, window, operations)
     taken as given with its dates."""
     posted = ParsedPart.model_validate({"variable_text": "aid", **part})
     (reading,) = interpret_parts(
-        [posted], pointer_prefixes=["/input/parts/0"], parser_query=_READER_QUERY
+        [posted], pointer_prefixes=["/input/parts/0"], reader=reader_of(_READER_QUERY)
     ).parts
     request = reading.date_request
     got = None if request is None or request.window is None else request.window
@@ -337,7 +338,7 @@ def test_only_a_clients_dateless_part_warns_its_window_defaulted(parser_query, w
     (reading,) = interpret_parts(
         [ParsedPart(variable_text="aid")],
         pointer_prefixes=["/input/parts/0"],
-        parser_query=parser_query,
+        reader=reader_of(parser_query),
     ).parts
     codes = {warning.code for warning in reading.warnings}
     assert ("time_window_defaulted" in codes) is warned
@@ -362,7 +363,7 @@ def test_constant_prices_alone_are_a_readers_price_basis(parser_query, measure, 
         unit=ParsedUnit(prices="constant"),
     )
     (reading,) = interpret_parts(
-        [posted], pointer_prefixes=["/input/parts/0"], parser_query=parser_query
+        [posted], pointer_prefixes=["/input/parts/0"], reader=reader_of(parser_query)
     ).parts
     assert (reading.variable_text, reading.unit_text) == (measure, unit)
     restatement = reading.restatement

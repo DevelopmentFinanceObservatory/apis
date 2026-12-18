@@ -19,6 +19,7 @@ import pytest
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_apis.search.runtime.clients.parser_fallback import FallbackRead, fallback_reader
 from dfo_apis.search.runtime.config import settings
+from search.engine.entry.interpreted import ReaderContext
 from tests.fixtures import FakeLLM
 
 _NO_USAGE = {"input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}
@@ -178,3 +179,8 @@ def script_readings(
         return await real(query, year=year, llm=llm)
 
     monkeypatch.setattr(READ_WITH_GEMINI, read)
+
+
+def reader_of(query: str | None) -> ReaderContext | None:
+    """The parser service as the reader of `query`, None for a client's post."""
+    return None if query is None else ReaderContext(query=query, reader="parser")
