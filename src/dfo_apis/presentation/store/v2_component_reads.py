@@ -415,7 +415,10 @@ def sample_components(
         CROSS JOIN LATERAL (
             SELECT array_agg(i.item_id ORDER BY i.position) AS items,
                    bool_or(i.item_revision IS NULL AND m.source_dataset IS NOT NULL
-                           AND m.source_version IS NULL) AS live,
+                           AND m.source_version IS NULL) FILTER (
+                       WHERE m.published AND m.withdrawn_at IS NULL
+                         AND COALESCE((r.editing_state->>'published')::boolean, true)
+                   ) AS live,
                    jsonb_agg(jsonb_build_object(
                        'id', i.item_id, 'revision', r.revision,
                        'spec_id', COALESCE(i.frame_spec_id, r.editing_state->>'legacy_frame_spec_id'),

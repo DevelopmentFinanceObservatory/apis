@@ -632,6 +632,13 @@ def test_replay_sample_preserves_saved_frames_and_excludes_private_items(
         )
         tx.execute("UPDATE presentation.v2_component SET published=false WHERE id=%s", (card,))
         assert "frames" not in pages()["fixed"]
+        slot = rows["live"]["items"][0]
+        tx.execute("UPDATE presentation.v2_component SET published=false WHERE id=%s", (slot,))
+        hidden = sample_components(
+            tx, limit=20, created_after=None, created_before=None, pages_only=True
+        )
+        assert len(hidden) == 2
+        assert all(row["mode"] == "fixed" and "frames" not in row for row in hidden)
 
 
 @pytest.mark.live
