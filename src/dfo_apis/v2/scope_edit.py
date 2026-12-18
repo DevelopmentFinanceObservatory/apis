@@ -4,7 +4,7 @@
 An option id is one declared option of a scope rule (`dfo_apis.search.scope.vocabulary`),
 such as `provider:inclusive`, `measure_basis:gross` or `sector:120+130`.
 `options_definition` compiles the base's stored scope with those options switched on
-(`search.engine.entry.dataset_resubmit.StoredScope.compile`). Every axis the options do not
+(`stored_scope.StoredScope.compile`). Every axis the options do not
 name keeps the option the base has unless that option conflicts with a switched one, and
 then moves as a default does. The identity the scope compiles to is the edited dataset.
 It reads the code index and coverage of the bound release and calls no model.
@@ -26,12 +26,12 @@ from pydantic import TypeAdapter, ValidationError
 from dfo_apis.search.models.spec.scope import ChoiceOrigin, Entry, OptionId, PartScope
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.scope.edits import ScopeTableError
+from dfo_apis.search.scope.stored_scope import StoredScope
 from dfo_apis.search.scope.vocabulary import option_axis
 from dfo_apis.stores.specs.runtime import enabled_rules
 from dfo_apis.stores.specs.v2 import IdentityRules
 from dfo_apis.v2.edits import public_base
 from dfo_apis.v2.problems import ProblemError
-from search.engine.entry.dataset_resubmit import StoredScope
 
 MAX_OPTIONS = 6
 """Options one edit names: at most one per scope axis."""
@@ -72,7 +72,7 @@ def options_definition(
     rules: IdentityRules | None = None,
 ) -> dict[str, Any]:
     """The identity version 2 public definition of the stored dataset `base_id`, whose scope
-    `stored` is built over (`dataset_resubmit.read_stored_scope`), with the scope `options`
+    `stored` is built over (`stored_scope.read_stored_scope`), with the scope `options`
     applied, imported under `rules`, the enabled identity rules when `None` (`public_v2`).
     An empty `options` gives the base itself in that form. Call it with the release bound.
 

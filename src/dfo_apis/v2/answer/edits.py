@@ -28,7 +28,7 @@ routes 4 and 7 open), and one route 5 would refuse translates to `None` too, so 
 offered is one route 5 stores. An `options` edit is
 compiled over the bound release's coverage and stored as route 5 stores it, and one that does
 not compile translates to the reason it does not. Inside `option_checks`, the options of one
-base compile from its stored scope read once (`dataset_resubmit.read_stored_scope`).
+base compile from its stored scope read once (`stored_scope.read_stored_scope`).
 """
 
 from __future__ import annotations
@@ -44,6 +44,7 @@ from dfo_spec_kit.identity import IdentityError
 
 from dfo_apis.search.models.terms.identity import BaseIdentity
 from dfo_apis.search.scope.edits import ScopeTableError
+from dfo_apis.search.scope.stored_scope import StoredScope, read_stored_scope
 from dfo_apis.stores.specs import runtime
 from dfo_apis.stores.specs.definition import ROLES
 from dfo_apis.stores.specs.v2 import prepare_definition
@@ -53,7 +54,6 @@ from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.scope_edit import not_applicable, options_definition
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
-from search.engine.entry.dataset_resubmit import StoredScope, read_stored_scope
 
 _KEPT = ("shape", "family")
 """Members an edit cannot change, since a change is a new question."""
