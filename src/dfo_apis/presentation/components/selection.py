@@ -14,6 +14,8 @@ type FallbackReason = Literal["value_unmatched", "limit_exceeded", "version_inco
 
 ROW_LIMIT = 2_000
 ROW_ENVELOPE_BYTES = 2 * 1024 * 1024
+# Leave room for component attributes, the stored ID, and revision history.
+CHART_PAYLOAD_BYTES = ROW_ENVELOPE_BYTES - 64 * 1024
 CHART_SERIES_LIMIT = 24
 LINE_SELECT_LIMIT = 8
 _ROWS_KINDS = frozenset({"line", "bar", "table", "key_number"})
