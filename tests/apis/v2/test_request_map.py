@@ -21,12 +21,10 @@ from dfo_apis.search.models.doors.request import (
     ResolveRequest,
 )
 from dfo_apis.search.models.spec.scope import ChoiceOrigin
-from dfo_apis.search.reading.matches.quantity import quantity_requirement
 from dfo_apis.search.reading.words.dates import dates_to_request
 from dfo_apis.search.reading.words.posted_unit import unit_text
 from dfo_apis.search.reading.words.role_text import party_for_text
 from dfo_apis.search.reading.words.time_bind import parse_time_text
-from dfo_apis.search.reading.words.word_runs import writes_words
 from dfo_apis.v2 import contract
 from dfo_apis.v2.answer.request_map import (
     ENTITY_FIELDS,
@@ -182,49 +180,11 @@ def test_a_raw_text_reask_becomes_a_question() -> None:
             ]
         ),
         ParsedInput(parts=[ParsedPart(variable_text="aid", open_roles=["partner"])]),
-        ParsedInput(parts=[ParsedPart(variable_text="aid", qualifiers=["excluding loans"])]),
-        ParsedInput(parts=[ParsedPart(variable_text="aid", qualifiers=["per capita"])]),
-        ParsedInput(parts=[ParsedPart(variable_text="aid", qualifiers=["relative to GDP"])]),
-        ParsedInput(parts=[ParsedPart(variable_text="relief", qualifiers=["debt"])]),
-        ParsedInput(parts=[ParsedPart(variable_text="aid", breakdowns=["net flows"])]),
-        ParsedInput(parts=[ParsedPart(variable_text="a" * 190, qualifiers=["for the poorest"])]),
-        ParsedInput(
-            parts=[
-                ParsedPart(
-                    variable_text="aid",
-                    entities=[ParsedEntity(text="Nigeria", excluded=True)],
-                )
-            ]
-        ),
         ParsedInput(
             parts=[ParsedPart(variable_text="aid", dates=[ParsedDate(kind="range", end=2015)])]
         ),
-        ParsedInput(
-            parts=[ParsedPart(variable_text="debt", quantity=ParsedQuantity(form="share"))]
-        ),
-        ParsedInput(
-            parts=[
-                ParsedPart(
-                    variable_text="debt as a share of exports",
-                    quantity=ParsedQuantity(form="share", base="GDP"),
-                )
-            ]
-        ),
     ],
-    ids=[
-        "unrecognised_role",
-        "unrecognised_open_role",
-        "phrase_left_out",
-        "form_only_the_text_states",
-        "base_only_the_text_names",
-        "code_only_the_text_names",
-        "scope_only_the_text_states",
-        "text_too_long",
-        "excluded_place",
-        "open_start",
-        "form_unstated",
-        "base_unstated",
-    ],
+    ids=["unrecognised_role", "unrecognised_open_role", "open_start"],
 )
 def test_a_reask_v2_cannot_state_is_not_askable(parsed: ParsedInput) -> None:
     with pytest.raises(NotAskable):
@@ -258,67 +218,109 @@ def test_a_reask_states_its_unit_and_form_in_words() -> None:
         quantity=ParsedQuantity(form="per_person"),
     )
     (part,) = ask_body(ParsedInput(parts=[reask]))["parts"]
-    assert part == {"text": "GDP per capita", "unit": unit_text(reask.unit).text}
+    form = {"quantity": {"form": "per_person"}}
+    assert part == {"text": "GDP per capita", "unit": unit_text(reask.unit).text} | form
     ppp = reask.model_copy(update={"unit": ParsedUnit(currency="PPP")})
-    assert ask_body(ParsedInput(parts=[ppp]))["parts"] == [{"text": "GDP per capita PPP"}]
+    assert ask_body(ParsedInput(parts=[ppp]))["parts"] == [{"text": "GDP per capita PPP"} | form]
+
+
+_MEMBER_PARTS = [
+    ({"qualifiers": ["in fragile states"]}, {"qualifiers": ["in fragile states"]}),
+    ({"qualifiers": ["excluding loans"]}, {"qualifiers": ["excluding loans"]}),
+    ({"qualifiers": ["top 5 donors"]}, {"qualifiers": ["top 5 donors"]}),
+    ({"breakdowns": ["sex", "donor"]}, {"breakdowns": ["sex", "donor"]}),
+    ({"purpose_codes": ["151", "15110"]}, {"purpose_codes": ["151", "15110"]}),
+    ({"quantity": ParsedQuantity(form="per_person")}, {"quantity": {"form": "per_person"}}),
+    (
+        {"quantity": ParsedQuantity(form="per_head_base", scale=1000)},
+        {"quantity": {"form": "per_head_base", "scale": 1000}},
+    ),
+    (
+        {"quantity": ParsedQuantity(form="share", base="GDP")},
+        {"quantity": {"form": "share", "base": "GDP"}},
+    ),
+    (
+        {"entities": [ParsedEntity(text="Africa"), ParsedEntity(text="Egypt", excluded=True)]},
+        {"entities": [{"text": "Africa"}, {"text": "Egypt", "exclude": True}]},
+    ),
+]
+
+
+@pytest.mark.parametrize(("fields", "members"), _MEMBER_PARTS)
+def test_a_parser_member_round_trips_through_its_v2_member(fields, members) -> None:
+    """Each of the parser's members a v2 part has a member for goes out as that member and
+    comes back unchanged."""
+    parsed = ParsedInput(parts=[ParsedPart.model_validate({"variable_text": "aid"} | fields)])
+    assert ask_body(parsed)["parts"] == [{"text": "aid"} | members]
+    assert _round_trip(parsed).parts == parsed.parts
 
 
 @pytest.mark.parametrize(
-    ("fields", "stated"),
+    ("member", "value"),
     [
-        ({"qualifiers": ["total"]}, {"text": "total aid"}),
-        ({"variable_text": "total aid", "qualifiers": ["total"]}, {"text": "total aid"}),
-        ({"breakdowns": ["sector"]}, {"text": "aid by sector"}),
-        ({"breakdowns": ["donor"]}, {"text": "aid", "open_roles": ["provider"]}),
-        (
-            {"qualifiers": ["by donor"], "open_roles": ["origin"]},
-            {"text": "aid", "open_roles": ["provider"]},
-        ),
-        ({"purpose_codes": ["151"]}, {"text": "aid purpose code 151"}),
-        (
-            {"qualifiers": ["top 5 donors"]},
-            {
-                "text": "aid",
-                "steps": [{"verb": "rank", "phrase": "top 5 donors", "over": "origin"}],
-            },
-        ),
-        ({"quantity": ParsedQuantity(form="per_person")}, {"text": "aid per capita"}),
-        ({"quantity": ParsedQuantity(form="per_area")}, {"text": "aid per unit area"}),
-        (
-            {"quantity": ParsedQuantity(form="per_head_base", scale=1000)},
-            {"text": "aid per 1000 people"},
-        ),
-        (
-            {"quantity": ParsedQuantity(form="share", base="GDP")},
-            {"text": "aid as a share of GDP"},
-        ),
-        (
-            {"quantity": ParsedQuantity(form="rate", base="GDP")},
-            {"text": "aid to GDP ratio"},
-        ),
+        ("quantity", {"form": "per_year"}),
+        ("quantity", {"form": "share", "base": ""}),
+        ("quantity", {"form": "share", "base": "G" * 121}),
+        ("quantity", {"form": "per_head_base", "scale": 1}),
+        ("qualifiers", ["bilateral"] * 9),
+        ("qualifiers", [""]),
+        ("qualifiers", ["q" * 201]),
+        ("qualifiers", ["in fragile\nstates"]),
+        ("breakdowns", ["sex"] * 9),
+        ("breakdowns", [""]),
+        ("breakdowns", ["b" * 201]),
+        ("breakdowns", ["age\rgroup"]),
+        ("purpose_codes", ["151"] * 9),
+        ("purpose_codes", ["1511"]),
+        ("purpose_codes", ["15a"]),
     ],
 )
-def test_a_reask_states_what_acts_on_its_measure(fields, stated) -> None:
-    reask = ParsedPart.model_validate({"variable_text": "aid"} | fields)
-    assert ask_body(ParsedInput(parts=[reask]))["parts"] == [stated]
+def test_a_member_outside_its_bounds_refuses_at_that_member(member: str, value: Any) -> None:
+    with pytest.raises(RequestInvalid) as raised:
+        to_resolve_request({"parts": [{"text": "aid", member: value}]})
+    assert raised.value.pointer.startswith(f"/parts/0/{member}")
+
+
+@pytest.mark.parametrize(
+    ("part", "stated"),
+    [
+        ({"text": "aid in fragile states"}, {"variable_text": "aid in fragile states"}),
+        (
+            {"text": "aid in fragile states", "qualifiers": ["in fragile states"]},
+            {"variable_text": "aid", "qualifiers": ["in fragile states"]},
+        ),
+        (
+            {"text": "Total aid, by sex", "qualifiers": ["total"], "breakdowns": ["sex"]},
+            {"variable_text": "aid", "qualifiers": ["total"], "breakdowns": ["sex"]},
+        ),
+        (
+            {"text": "aid purpose code 15110", "purpose_codes": ["15110"]},
+            {"variable_text": "aid", "purpose_codes": ["15110"]},
+        ),
+        (
+            {"text": "aid", "qualifiers": ["in fragile states"]},
+            {"variable_text": "aid", "qualifiers": ["in fragile states"]},
+        ),
+        ({"text": "bilateral", "qualifiers": ["bilateral"]}, {"variable_text": "bilateral"}),
+    ],
+    ids=["no_member", "qualifier", "qualifier_and_breakdown", "purpose_code", "apart", "alone"],
+)
+def test_a_phrase_stated_in_text_and_member_is_read_once(part, stated) -> None:
+    """A member phrase the text also writes is cut from the text; one the text is made of
+    alone stays the measure and leaves its member."""
+    request = to_resolve_request({"parts": [part]})
+    assert not isinstance(request, BaseRequest)
+    assert isinstance(request.input, ParsedInput)
+    assert request.input.parts == [ParsedPart.model_validate(stated)]
 
 
 def test_a_recorded_readings_reask_reads_as_the_reading_does() -> None:
     """Each part a reader read from the corpus, asked again through its v2 body, over the
     banks of `test_reader_closure` in about 5 seconds. The two requests differ only in where
-    the part's own words sit: the phrases and the form that the part posts apart are in
-    its measure, and a point's end and the unit's leniency are the structured fields' own."""
-    moved = {
-        "variable_text",
-        "restatement",
-        "role_query",
-        "bind_phrases",
-        "coded_qualifiers",
-        "measure_qualifiers",
-        "quantity",
-        "dates",
-        "unit_best_effort",
-    }
+    the dates and the unit sit: a point's end and the unit's leniency are the structured
+    fields' own. The phrases and the form the part posts apart reach the engine as the same
+    members."""
+    moved = {"variable_text", "restatement", "role_query", "dates", "unit_best_effort"}
     worded = 0
     for reader, query, target in _readings():
         request = _read(reader, query, target)
@@ -341,11 +343,13 @@ def test_a_recorded_readings_reask_reads_as_the_reading_does() -> None:
             ).parts
             assert _misses(posted, again) <= moved, query
             assert posted.date_request == again.date_request, query
-            phrases = [*(q.phrase for q in posted.coded_qualifiers), *posted.bind_phrases]
-            assert all(writes_words(again.variable_text, phrase) for phrase in phrases), query
-            if posted.quantity is not None:
-                assert quantity_requirement([again.variable_text]).named, query
-            worded += bool(phrases)
+            restated = part.restatement
+            worded += bool(
+                restated.qualifiers
+                or restated.breakdowns
+                or restated.purpose_codes
+                or restated.quantity
+            )
     assert worded > 100
 
 
