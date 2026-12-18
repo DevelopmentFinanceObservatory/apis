@@ -429,7 +429,7 @@ class _Mapper:
     def retained_page_versions(self, source: _Source) -> set[str]:
         if source.mapped_id is None or source.deleted_at is not None:
             return set()
-        # Carry forward saved frames, not the transitive inputs in the Datasets holds.
+        # Return the saved frames only, without the transitive inputs that Datasets retains.
         with self.presentation.transaction() as tx:
             roots = [
                 cast(str, row["version_id"])
