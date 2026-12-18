@@ -107,6 +107,31 @@ def _read(tx: Transaction, revision: ComponentRevision) -> _Read:
     )
 
 
+def _public_history(read: _Read) -> list[dict[str, Any]]:
+    """Start a drawing made in private at the first public revision that used it."""
+    visible = {entry.revision: entry for entry in read.entries if entry.published}
+    history = []
+    newer = read.revision.current_revision + 1
+    for drawing in read.revision.history:
+        revision = drawing["revision"]
+        if revision in visible:
+            history.append(drawing)
+        elif revision < newer:
+            # Several switches can occur during one private revision. Only the
+            # last can still be active when the owner publishes the component.
+            first = next((entry for key, entry in visible.items() if revision < key < newer), None)
+            if first is not None and first.drawn_version == drawing["version"]:
+                history.append(
+                    {
+                        "revision": first.revision,
+                        "since": wire_time(first.created_at),
+                        "version": first.drawn_version,
+                    }
+                )
+        newer = revision
+    return history
+
+
 def _revision_body(read: _Read, *, private: bool, frozen: bool = False) -> dict[str, Any]:
     selected = read.revision
     entries = [
@@ -138,8 +163,11 @@ def _revision_body(read: _Read, *, private: bool, frozen: bool = False) -> dict[
         }
         if selected.fallback is not None:
             drawn["fallback"] = selected.fallback
+        history = selected.history if private else _public_history(read)
+        if not private and history and history[0]["version"] == selected.drawn_on:
+            drawn["since"] = history[0]["since"]
         body["drawn_on"] = drawn
-        body["history"] = selected.history
+        body["history"] = history
     return body
 
 

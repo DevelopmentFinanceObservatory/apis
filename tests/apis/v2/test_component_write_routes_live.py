@@ -235,6 +235,29 @@ def test_chart_intent_draws_the_recorded_frame_and_keeps_its_validator(
     assert "title" not in next_chart["stored_intent"]
 
 
+def test_publishing_a_private_drawing_starts_public_history_at_publication(
+    store, presentation, tmp_path, monkeypatch
+):
+    owner = install_signer(tmp_path, monkeypatch)()
+    client, rig = _writer_client(store, presentation, tmp_path)
+    version = version_fixtures._built(rig)["id"]
+    source = {"kind": "table", "source": {"dataset": rig.dataset}, "published": False}
+    private = client.post(_PATH, json=source, headers=owner)
+    assert private.status_code == 201, private.text
+    path = private.headers["location"]
+    assert private.json()["history"][0]["revision"] == 1
+    assert client.get(path).status_code == 404
+    public = _patch(client, path, {"published": True}, owner, etag=private.headers["etag"])
+    assert public.status_code == 200, public.text
+    body = client.get(path).json()
+    assert [entry["revision"] for entry in body["revisions"]] == [2]
+    published = body["revisions"][0]["created_at"]
+    assert body["history"] == [{"revision": 2, "version": version, "since": published}]
+    assert body["drawn_on"]["since"] == published
+    assert client.get(path + "?revision=1").status_code == 404
+    assert client.get(path + "?revision=1", headers=owner).status_code == 200
+
+
 def test_a_valid_citation_is_permanent_and_the_signed_in_accounts_51st_is_refused(
     store, presentation, tmp_path, monkeypatch
 ):
