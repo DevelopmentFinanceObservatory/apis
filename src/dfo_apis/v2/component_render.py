@@ -28,7 +28,13 @@ from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.database.v2_versions import Version
 from dfo_apis.v2.problems import ProblemError
 from dfo_apis.v2.runtime import DatasetsRuntime
-from dfo_apis.v2.versions import available_version, data_href, rebuild_request, wire_time
+from dfo_apis.v2.versions import (
+    available_version,
+    data_href,
+    rebuild_request,
+    version_href,
+    wire_time,
+)
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.errors import (
     AssemblerRefusal,
@@ -293,4 +299,6 @@ def attach_drawing(
         return None
     links = body.setdefault("links", {})
     links["data"] = data_href(version.dataset_id, version.version_id, "csv")
+    if body.get("cite") is True:
+        links["version"] = version_href(version.dataset_id, version.version_id)
     return version.version_id

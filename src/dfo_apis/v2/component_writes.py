@@ -228,6 +228,19 @@ def _candidate(
         raise ProblemError(
             "request_invalid", detail="A component without an owner must be published."
         )
+    cited = body.get("cite") is True
+    if cited and (
+        kind != "source"
+        or not published
+        or owner is None
+        or owner.kind == "guest"
+        or not (body.get("source") or {}).get("version")
+    ):
+        raise ProblemError(
+            "request_invalid",
+            detail="A citation needs a published, fixed source owned by a signed-in or first-party caller.",
+            pointer="/cite",
+        )
     fallback = None
     source = body.get("source") or {}
     prior = (current.editing_state.get("source") or {}) if current is not None else {}
@@ -264,6 +277,12 @@ def _candidate(
             )
         )
     kept = owner is not None and owner.kind != "guest"
+    same_citation = (
+        current is not None
+        and current.editing_state.get("cite") is True
+        and prior.get("version") == fixed
+    )
+    cite_requested = cited and not same_citation
     return Edit(
         actor_key=_actor(caller),
         dedup_key=key,
@@ -279,7 +298,8 @@ def _candidate(
         drawn_on=drawn,
         fallback=fallback,
         versions=(drawn,) if kept and drawn is not None else (),
-        counts=component_count_keys(caller, cite=False),
+        cite=fixed if cite_requested else None,
+        counts=component_count_keys(caller, cite=cite_requested),
         items=items,
     )
 
@@ -413,8 +433,6 @@ def _create(
     if caller.token and not caller.may("components"):
         raise ProblemError("forbidden", detail="The components scope is required.")
     _listed(caller, payload)
-    if payload.get("cite"):
-        raise ProblemError("request_invalid", detail="Citations are unavailable.", pointer="/cite")
     body = {"published": True, **payload}
     for optional_flag in ("listed", "cite"):
         if body.get(optional_flag) is False:
@@ -430,7 +448,11 @@ def _create(
         )
         if previous is None:
             args = _candidate(
-                runtime=runtime, presentation=presentation, caller=caller, body=body, key=key
+                runtime=runtime,
+                presentation=presentation,
+                caller=caller,
+                body=body,
+                key=key,
             )
             result = write_component(
                 presentation=presentation,
@@ -709,8 +731,6 @@ def _revise(
 ) -> Response:
     _required_owner(caller)
     _listed(caller, patch)
-    if patch.get("cite"):
-        raise ProblemError("request_invalid", detail="Citations are unavailable.", pointer="/cite")
     component = _existing(presentation, component_id)
     curator = patch.keys() == {"listed"} and caller.may("listed") and component.public
     if not curator:
