@@ -88,6 +88,16 @@ def current_alias(tx: Transaction, old_id: str) -> str | None:
     return cast(str, mapped["id"])
 
 
+def current_card_projection(tx: Transaction, component_id: str) -> bool:
+    """Check that a mapped card or slot still represents its legacy identity."""
+    matches = tx.fetch_all(
+        "SELECT old_id FROM presentation.v2_component_map "
+        "WHERE comp_id = %s AND kind IN ('component', 'slot') LIMIT 2",
+        (component_id,),
+    )
+    return len(matches) == 1 and current_alias(tx, cast(str, matches[0]["old_id"])) == component_id
+
+
 def reconcile_owners(presentation: DatasetStore, owners: Mapping[str, str | None]) -> int:
     """Apply a signed-in share owner export to v1 rows still under legacy authority."""
     changed = 0

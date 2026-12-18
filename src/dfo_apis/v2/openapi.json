@@ -3020,7 +3020,7 @@
     "x-cache-class": [
      {
       "class": "no-store",
-      "when": "unpublished"
+      "when": "unpublished or view=legacy or an old alias"
      },
      {
       "class": "stored",
@@ -3085,6 +3085,17 @@
       }
      },
      {
+      "name": "view",
+      "in": "query",
+      "description": "legacy reads a public mapped card's exact saved drawing and public facts in the original card format. Requires unexpanded JSON. Returns 404 if the mapping is stale, the frame has advanced, or the selected revision has no exact public legacy drawing.",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "legacy"
+       ]
+      }
+     },
+     {
       "$ref": "#/components/parameters/IfNoneMatch"
      }
     ],
@@ -3107,7 +3118,7 @@
     ],
     "responses": {
      "200": {
-      "description": "The component, with format=png its image, with format=csv its shown rows. An older revision has its editing state and no payload. A component read always has its ETag, an owner's read of an unpublished one included.",
+      "description": "The component, with format=png its image, with format=csv its shown rows. An older revision has its editing state and no payload. The default component view includes an ETag, including on an owner's read of an unpublished component. The legacy view sends no-store and omits the editing validator.",
       "headers": {
        "Cache-Control": {
         "description": "by x-cache-class. The stored class sends public, max-age=60, s-maxage=86400 for a component",
@@ -3122,7 +3133,14 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/Component"
+         "oneOf": [
+          {
+           "$ref": "#/components/schemas/Component"
+          },
+          {
+           "$ref": "#/components/schemas/LegacyCardRead"
+          }
+         ]
         }
        },
        "text/csv": {
@@ -3142,6 +3160,17 @@
      },
      "304": {
       "$ref": "#/components/responses/NotModified"
+     },
+     "308": {
+      "description": "A current old alias redirects to its canonical component and maps any requested legacy revision.",
+      "headers": {
+       "Cache-Control": {
+        "$ref": "#/components/headers/CacheNoStore"
+       },
+       "Location": {
+        "$ref": "#/components/headers/Location"
+       }
+      }
      },
      "404": {
       "$ref": "#/components/responses/Problem"
@@ -10169,6 +10198,240 @@
      },
      "limit": {
       "type": "integer",
+      "minimum": 1
+     }
+    }
+   },
+   "LegacyCardFrame": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "spec_id",
+     "content_version"
+    ],
+    "properties": {
+     "spec_id": {
+      "type": "string"
+     },
+     "content_version": {
+      "type": "string"
+     }
+    }
+   },
+   "LegacyCardRead": {
+    "type": "object",
+    "additionalProperties": false,
+    "description": "Public drawing and facts from the exact original saved card revision.",
+    "required": [
+     "component_id",
+     "revision",
+     "catalog_version",
+     "resolved_payload",
+     "fact_summary",
+     "stored_intent",
+     "period_mode",
+     "period_start",
+     "period_end",
+     "period_grain",
+     "latest_periods"
+    ],
+    "properties": {
+     "component_id": {
+      "type": "string",
+      "pattern": "^cmp_[A-Za-z0-9]{8,32}$"
+     },
+     "revision": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "catalog_version": {
+      "type": "string"
+     },
+     "stored_intent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "type"
+      ],
+      "properties": {
+       "type": {
+        "type": "string",
+        "enum": [
+         "line_chart",
+         "bar_chart",
+         "table",
+         "stat_card",
+         "note_narration",
+         "source_card"
+        ]
+       },
+       "title": {
+        "type": "string"
+       },
+       "frame_ref": {
+        "$ref": "#/components/schemas/LegacyCardFrame"
+       }
+      }
+     },
+     "resolved_payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "component_id",
+       "revision",
+       "component",
+       "provenance"
+      ],
+      "properties": {
+       "component_id": {
+        "type": "string",
+        "pattern": "^cmp_[A-Za-z0-9]{8,32}$"
+       },
+       "revision": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "component": {
+        "type": "object",
+        "description": "Resolved drawing under the saved card catalogue."
+       },
+       "description": {
+        "type": "object",
+        "description": "Public description of the saved card."
+       },
+       "provenance": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "inputs"
+        ],
+        "properties": {
+         "inputs": {
+          "type": "array",
+          "items": {
+           "$ref": "#/components/schemas/LegacyCardFrame"
+          }
+         },
+         "sources": {
+          "type": "array",
+          "items": {
+           "type": "object"
+          }
+         },
+         "freshness": {
+          "type": "object"
+         },
+         "warnings": {
+          "type": "array",
+          "items": {
+           "type": "object"
+          }
+         }
+        }
+       }
+      }
+     },
+     "fact_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "changed",
+       "series",
+       "series_cut",
+       "window",
+       "unit",
+       "change",
+       "source_refs",
+       "order",
+       "defaults"
+      ],
+      "properties": {
+       "changed": {
+        "type": "array",
+        "maxItems": 0
+       },
+       "series": {
+        "type": "array",
+        "items": {
+         "type": "object"
+        }
+       },
+       "series_cut": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "window": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "unit": {
+        "type": [
+         "string",
+         "object",
+         "null"
+        ]
+       },
+       "change": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "source_refs": {
+        "type": [
+         "array",
+         "null"
+        ],
+        "items": {
+         "type": "string"
+        }
+       },
+       "order": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "defaults": {
+        "type": "array",
+        "items": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "period_mode": {
+      "type": "string",
+      "enum": [
+       "fixed",
+       "rolling"
+      ]
+     },
+     "period_start": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "period_end": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "period_grain": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "latest_periods": {
+      "type": [
+       "integer",
+       "null"
+      ],
       "minimum": 1
      }
     }

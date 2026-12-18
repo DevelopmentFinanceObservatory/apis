@@ -2,7 +2,7 @@
  "as_of": "2026-12-14",
  "catalogue_build": "20261012T084113Z-21663d22",
  "consumer": "contract",
- "contract_sha256": "ade12e7270696017df4d72afe9bff9767c0e152448b685ee7cad06092095fedb",
+ "contract_sha256": "908970cd43d806eeec32d15a0ffee483c3a46e6cf6d0be458eba432042e0c33d",
  "counts": {
   "not_projected": 16,
   "valid": 86
@@ -2121,7 +2121,7 @@
   "choose-refused-unknown-candidate-label.exchanges_0_response_json.json": "5f87a6caf951b7fbc8e2bea1684126dc277bd6b810ef666f0d7378705f17c1c4",
   "choose-refused-unknown-label.exchanges_0_response_json.json": "47a47d52410db0bf879e115454abcce55823c3d8ae9405e55cce3b1acae180e2",
   "choose-refused-unknown-part.exchanges_0_response_json.json": "b6ca400aad79915c33e29c17d62937b7dfc9e7f23db02f353388c51bee548306",
-  "equality.json": "e5169f950b0a76d993ce5f67338f8477e662a8ac7dcf529163367a7b7730204a",
+  "equality.json": "07e783bdcaa2856f74e72135b6f10bd107bfb7f0a1fed2271b7870e9a9222b02",
   "fetch-frame-several-readings.exchanges_0_response_json.json": "fc3505ffbddbd8656535a7633bb29569326d47e48db7edab7f832c0653761b4e",
   "fetch-null-member.exchanges_0_response_json.json": "6d2e4426cf038d7199b2ffb08501fcddf2c6b9b57e63848a23357bc1f08ede4d",
   "fetch-partial-nothing-answered.exchanges_0_response_json.json": "47a47d52410db0bf879e115454abcce55823c3d8ae9405e55cce3b1acae180e2",

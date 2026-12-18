@@ -173,6 +173,9 @@ def test_a_non_owner_cannot_read_private_components_and_the_owner_has_a_strong_v
     assert client.get(path).status_code == 404
     assert client.get(path, headers=headers(sub="other")).status_code == 404
 
+    assert client.get(f"{path}?view=legacy", headers=headers()).status_code == 404
+    assert client.get(f"{path}?view=legacy&format=csv").json()["code"] == "request_invalid"
+    assert client.get(f"{path}?view=legacy&expand=items").json()["code"] == "request_invalid"
     read = client.get(path, headers=headers())
     assert read.status_code == 200, read.text
     assert read.headers["cache-control"] == "no-store, no-transform"
@@ -261,6 +264,7 @@ def mapped_component(monkeypatch):
         legacy_frame_content_version=frame["content_version"],
     )
     monkeypatch.setattr(component_render, "pinned_version_under", lambda *_: None)
+    monkeypatch.setattr(component_render, "get_version", lambda *_: None)
     monkeypatch.setattr(
         LivePresentationStore,
         "read_revision",
