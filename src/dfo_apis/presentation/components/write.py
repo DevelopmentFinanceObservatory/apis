@@ -111,6 +111,8 @@ class Edit(BaseModel):
     drawn_on: str | None = None
     fallback: dict[str, object] | None = None
     versions: tuple[str, ...] = ()
+    # Saved page roots can outlive their current availability for retention.
+    snapshot_versions: tuple[str, ...] | None = None
     cite: str | None = None
     counts: tuple[Count, ...] = ()
     items: tuple[PageItem, ...] = ()
@@ -800,7 +802,8 @@ def _index_versions(
     tx: Transaction, intent: _Intent, *, revision: int, drawn: str | None, initial: bool
 ) -> None:
     edit = intent.edit
-    indexed = {(version, "snapshot") for version in edit.versions}
+    snapshots = edit.versions if edit.snapshot_versions is None else edit.snapshot_versions
+    indexed = {(version, "snapshot") for version in snapshots}
     if edit.source_version is not None:
         indexed.add((edit.source_version, "source"))
     if drawn is not None:

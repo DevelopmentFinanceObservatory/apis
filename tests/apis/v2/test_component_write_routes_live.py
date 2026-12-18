@@ -1,6 +1,8 @@
 """Component mutations over both migrated stores and the real intent ledger."""
 
 import os
+from dataclasses import replace
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -658,16 +660,18 @@ def test_edit_of_mapped_snapshot_keeps_the_canonical_version(
     assert ("component", page) in dataset._holders(store, dataset._DERIVED)
 
 
-@pytest.mark.parametrize("withdrawn", [True, False], ids=["withdrawn", "expired"])
+@pytest.mark.parametrize("outcome", ["withdrawn", "expired", "rebuilt"])
 def test_edit_of_frozen_page_preserves_unavailable_placeholder_and_surviving_frame(
-    store, presentation, tmp_path, monkeypatch, withdrawn
+    store, presentation, tmp_path, monkeypatch, outcome
 ):
+    from dfo_apis.presentation.components.accounts import move_guest
     from dfo_apis.presentation.components.withdraw import withdraw_drawn_on
     from dfo_apis.stores.database import v2_versions
     from tests.apis.datasets import test_component_retention_live as dataset
     from tests.apis.presentation.components import test_component_pass_live as publications
     from tests.apis.v2.token_support import GUEST
 
+    withdrawn = outcome == "withdrawn"
     dataset.copies.__wrapped__(store, tmp_path)
     mint = install_signer(tmp_path, monkeypatch)
     owner = (
@@ -702,6 +706,16 @@ def test_edit_of_frozen_page_preserves_unavailable_placeholder_and_surviving_fra
     )
     assert live.status_code == page.status_code == 201, (live.text, page.text)
     path, page_id = page.headers["location"], page.json()["id"]
+    if outcome == "rebuilt":
+        card_path = f"{_PATH}/{ids[0]}"
+        revised = _patch(
+            client,
+            card_path,
+            {"source": {"dataset": dataset._DATASET, "version": surviving}},
+            owner,
+            etag=client.get(card_path, headers=owner).headers["etag"],
+        )
+        assert revised.status_code == 200 and revised.json()["revision"] == 2, revised.text
 
     with store.transaction() as tx:
         if withdrawn:
@@ -713,13 +727,14 @@ def test_edit_of_frozen_page_preserves_unavailable_placeholder_and_surviving_fra
                 "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
                 (original,),
             )
-    # A fresh fix selecting the unavailable drawing is still refused.
-    live_path = live.headers["location"]
-    rejected = _patch(
-        client, live_path, {"fix": True}, owner, etag=client.get(live_path).headers["etag"]
-    )
-    assert rejected.status_code == 410, rejected.text
-    assert rejected.json()["code"] == ("version_withdrawn" if withdrawn else "version_expired")
+    if outcome != "rebuilt":
+        # A fresh fix selecting the unavailable drawing is still refused.
+        live_path = live.headers["location"]
+        rejected = _patch(
+            client, live_path, {"fix": True}, owner, etag=client.get(live_path).headers["etag"]
+        )
+        assert rejected.status_code == 410, rejected.text
+        assert rejected.json()["code"] == ("version_withdrawn" if withdrawn else "version_expired")
     if withdrawn:
         impact = withdraw_drawn_on(
             presentation=presentation,
@@ -756,3 +771,27 @@ def test_edit_of_frozen_page_preserves_unavailable_placeholder_and_surviving_fra
     assert [row["frame_content_version"] for row in refs] == [original, surviving] * (
         len(patches) + 1
     )
+
+    if outcome == "rebuilt":
+        # A rebuild with the same version id restores the saved drawing.
+        with store.transaction() as tx:
+            expired = v2_versions.get_version(tx, original)
+            assert expired is not None
+            now = v2_versions.database_now(tx)
+            assert v2_versions.refresh_expired_version(
+                tx, replace(expired, built_at=now, expires_at=now + timedelta(days=1))
+            )
+        assert (
+            move_guest(
+                presentation=presentation,
+                datasets=store,
+                copies=copies,
+                guest=GUEST,
+                user="website-user",
+            ).moved
+            == 4
+        )
+        assert dataset._holders(store, original) == {("component", page_id)}
+        projection = client.get(path, params={"expand": "items"}, headers=mint())
+        rebuilt = projection.json()["items"][0]
+        assert (rebuilt["revision"], rebuilt["drawn_on"]["version"]) == (1, original)

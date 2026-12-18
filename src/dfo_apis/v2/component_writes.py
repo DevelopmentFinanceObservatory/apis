@@ -803,9 +803,15 @@ def _edit_batch(
                 for item in refs
                 if item.frame_spec_id and item.frame_content_version
             }
-            carried = v2_versions.available_roots(tx, sorted(archived | frozen_versions))
-        # New drawings must still pass reservation checks, even on a page with placeholders.
-        root = root.model_copy(update={"versions": tuple(sorted(carried.union(versions)))})
+            saved = archived | frozen_versions
+            carried = v2_versions.available_roots(tx, sorted(saved))
+        # Keep archived references in the index. New drawings must still pass reservation checks.
+        root = root.model_copy(
+            update={
+                "versions": tuple(sorted(carried.union(versions))),
+                "snapshot_versions": tuple(sorted(saved.union(versions))),
+            }
+        )
     # The page's foreign keys can refer to an item revision just inserted by this batch.
     return [*edits, root]
 
