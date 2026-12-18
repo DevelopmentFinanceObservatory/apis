@@ -33,6 +33,7 @@ from dfo_apis.search.runtime.clients.spend import active_scope
 from dfo_apis.search.runtime.durable_memo import Memo
 from dfo_apis.search.runtime.extraction_store import MemoryExtractionStore
 from dfo_apis.search.runtime.response_cache import ResponseCache
+from dfo_apis.stores.specs import runtime
 from dfo_apis.v2 import contract, edit_checks
 from dfo_apis.v2.answer import route
 from dfo_apis.v2.answer.route import AnswerCallers, AnswerServices
@@ -1526,8 +1527,11 @@ def test_an_answer_waiting_on_an_exhausted_pool_gives_its_permit_back_at_the_cut
 def test_a_quarantine_read_past_the_hard_deadline_ends_the_answer_there(monkeypatch):
     """The quarantine read runs under the time the hard deadline leaves and is awaited no
     longer than it, so a read held on the store ends the answer at the deadline. The read is
-    held until the answer is timed, so the 15 s bound only absorbs a loaded runner."""
-    short_budget(monkeypatch, soft=0.2, hard=0.5)
+    held up to 30 s, so a 15 s bound tells the two apart under any load. The identity rules
+    load first, since their one-time load inside the projection could take the deadline
+    before the read starts."""
+    runtime.runtime_rules()
+    short_budget(monkeypatch, soft=0.2, hard=2.0)
     gate = threading.Event()
     definitions = Definitions(read_gate=gate)
 
@@ -1544,7 +1548,7 @@ def test_a_quarantine_read_past_the_hard_deadline_ends_the_answer_there(monkeypa
     assert (reply.status, reply.json()["code"]) == (503, "service_unavailable")
     assert took < 15
     assert len(definitions.read_timeouts) == 1
-    assert 0 < definitions.read_timeouts[0] <= 500
+    assert 0 < definitions.read_timeouts[0] <= 2000
 
 
 @pytest.mark.parametrize("sse", [False, True])

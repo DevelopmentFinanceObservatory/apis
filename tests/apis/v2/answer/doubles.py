@@ -49,7 +49,7 @@ class Definitions:
             self.read_timeouts.append(self._timeout)
             self._timeout = None
         if self.read_gate is not None:
-            self.read_gate.wait(3)
+            self.read_gate.wait(30)
         return [{"subject_id": i} for i in sorted(self.quarantined & {str(p) for p in params})]
 
     def execute(self, sql: str, params: Sequence[object]) -> None:
