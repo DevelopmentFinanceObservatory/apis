@@ -5,12 +5,12 @@ misspelt name can come back as a confident, wrong country: a GNI question with "
 read as Canada. An entity text that is a name resolvekit's geo modules (`GEO_MODULE_IDS`)
 store for a country is checked; anything else ("World", "Sub-Saharan Africa", "World Bank")
 passes. A country passes when the query writes one of its stored names, in any language, or
-its ISO3 code, as whole words, casing, accents and punctuation aside. A name of three letters
-or fewer ("US", "DRC", "KEN") counts only in capitals.
+its ISO3 code, as whole words, casing, accents and punctuation aside. An English adjective or
+people form of the country ("German", "Germans"; `country_adjectives`) counts as its name. A
+name of three letters or fewer ("US", "DRC", "KEN") counts only in capitals.
 
-Known and accepted: typos, demonyms ("Canadian"), lower-case codes and unspaced scripts send a
-correct reading to the fallback, and a name inside a longer one ("Guinea" in "Papua New
-Guinea") passes.
+Known and accepted: typos, lower-case codes and unspaced scripts send a correct reading to the
+fallback, and a name inside a longer one ("Guinea" in "Papua New Guinea") passes.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from resolvekit.core.api import RoutingMode
 
 from dfo_apis.search.runtime.clients.parser_contract import Target
 from dfo_data_tools.indexes.entity_resolution.shared import GEO_MODULE_IDS
+from search.engine.entry.country_adjectives import ADJECTIVES
 
 _SHORT_NAME = 3
 
@@ -48,7 +49,7 @@ def _fold(text: str, *, casefold: bool = True) -> str:
 
 @cache
 def country_names() -> dict[str, tuple[frozenset[str], ...]]:
-    """Every folded country name or ISO3 code, with the folded names of every country it names.
+    """Every folded country name, ISO3 code or adjective form, with the folded names of every country it names.
     The app builds it at startup, so a failure stops startup."""
     os.environ["RESOLVEKIT_OFFLINE"] = "1"
     resolver = Resolver.lite(
@@ -61,7 +62,9 @@ def country_names() -> dict[str, tuple[frozenset[str], ...]]:
     table: defaultdict[str, list[frozenset[str]]] = defaultdict(list)
     for country in countries:
         texts = [n.value for n in country.names]
-        texts += [c.value for c in country.codes if c.system == "iso3"]
+        codes = [c.value for c in country.codes if c.system == "iso3"]
+        texts += codes
+        texts += (form for code in codes for form in ADJECTIVES.get(code, ()))
         names = frozenset(filter(None, map(_fold, texts)))
         for name in names:
             table[name].append(names)
