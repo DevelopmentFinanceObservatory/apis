@@ -1,0 +1,463 @@
+"""One source tree's side of `scripts/rollback_rehearsal.py`.
+
+The rehearsal runs this file with the tree's own interpreter, from the tree's root, with the
+stores' runtime settings in the environment:
+
+    python -B agent.py release <dir>
+    python -B agent.py smoke <state.json> <tree>
+    python -B agent.py seed-v2
+    python -B agent.py queue-v2-job
+    python -B agent.py v2-state
+
+`release` publishes the graph release the tree's test support builds; the rehearsal builds it
+once, with the previous tree, and every smoke serves it.
+
+`smoke` answers the v1 smoke: the fixed requests in `REQUESTS` through the deployed app with
+its lifespan entered, and one worker operation through the worker app's run route. It first
+claims and finishes every operation another tree left pending in `<state.json>` and reads
+every share another tree wrote there, then writes its own share, finishes an operation of its
+own, leaves one more pending for the next tree, and records both in `<state.json>`. It prints
+one JSON object of counts and failures and exits 1 on any failure or 5xx.
+
+The worker operation is a move facts sweep row, the one v1 operation that serves no version.
+The run route claims it with the tree's own `OperationStore.claim`, and the runner finishes
+it with `OperationStore.finish`, which is how a sweep that selects no file ends. Every graph
+and model read is unreachable (`SEARCH_GRAPH_BASE` names an `.invalid` host), so a request
+that needed one shows as a failure.
+
+`seed-v2` runs in the head tree with the v2 settings on and writes one row of each kind the
+state check of `migrate verify-compatible` names, through the head's own stores where it has
+one, and prints the count per table.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, os.getcwd())
+
+SURFACES = ("datasets", "presentation")
+CLIENT = "192.0.2.10"
+"""The documentation address every smoke request comes from."""
+WORKER_URL = "https://worker.rehearsal.invalid"
+WORKER_INVOKER = "invoker@rehearsal.invalid"
+SHARE_BODY = {
+    "kind": "search",
+    "latest": False,
+    "cards": [],
+    "title": "Rollback rehearsal",
+    "payload": {"query": "rollback rehearsal"},
+}
+REQUESTS = (
+    ("GET", "/api/datasets/healthz", 200),
+    ("GET", "/api/datasets/capabilities", 200),
+    ("GET", "/api/presentation/healthz", 200),
+    ("GET", "/api/presentation/capabilities", 200),
+)
+"""Requests answered from settings and code alone, with the status each tree must give."""
+
+
+@contextlib.contextmanager
+def bound_inputs() -> Iterator[None]:
+    """The tree's fake origin catalogue and the graph release `GRAPH_RELEASE_URI` names, bound
+    as the tree's tests bind them."""
+    import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service
+    from dfo_data_tools.indexes.binding.release import bound_served_release
+    from dfo_data_tools.release.serving.service import get_release_service
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+        fake_catalogue_service,
+    )
+
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(catalogue_service.singleton.poisoned_for_test(fake_catalogue_service()))
+        stack.enter_context(bound_served_release(get_release_service()))
+        yield
+
+
+def build_release(directory: Path) -> int:
+    """Publish the session release the tree's test support builds under `directory`."""
+    from tests.data_tools.release.support import build_session_release
+
+    build_session_release((directory / "releases").as_uri())
+    print(json.dumps({"release": str(directory)}))
+    return 0
+
+
+def operation_store() -> Any:
+    from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+    from dfo_apis.stores.database.provider import shared_pool
+    from dfo_apis.stores.database.store import LiveDatasetStore
+
+    return LiveOperationStore(store=LiveDatasetStore(connections=shared_pool()))
+
+
+def create_sweep(store: Any, stamp: str) -> str:
+    """A pending v1 move facts sweep under `stamp`, created with the tree's own store."""
+    from dfo_apis.datasets.serving.operations.move_facts_sweep import (
+        SWEEP_CATALOGUE_BUILD,
+        sweep_identity,
+    )
+    from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+
+    operation, _wrote = store.create_or_join(
+        request_identity=sweep_identity(stamp),
+        options={},
+        coverage_stamp=stamp,
+        origin_catalogue_build_id=SWEEP_CATALOGUE_BUILD,
+        estimate=Estimate(rows=0, requests=0),
+        reset_done=False,
+    )
+    return operation.id
+
+
+def finish_sweep(*, operation: Any, operation_store: Any, **_: Any) -> None:
+    """The runner the worker route calls: a sweep that selects no file finishes its row."""
+    if operation_store.finish(operation.id, attempt=operation.attempt_count) is None:
+        raise RuntimeError(f"operation {operation.id} left running before it finished")
+
+
+def worker_client(store: Any) -> Any:
+    from fastapi.testclient import TestClient
+
+    from dfo_apis.datasets.doors.worker.app import build_worker_app
+    from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
+
+    app = build_worker_app(
+        operation_store=store,
+        deps=object(),  # type: ignore[arg-type]  # the runner below reads no dependency
+        oidc_verifier=FakeOidcVerifier(),
+        worker_url=WORKER_URL,
+        worker_invoker_service_account=WORKER_INVOKER,
+        run_in_thread=finish_sweep,
+    )
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def run_operation(worker: Any, store: Any, operation_id: str) -> dict[str, Any]:
+    """Deliver `operation_id`'s task to the worker route and read the row back."""
+    from dfo_apis.datasets.doors.worker.app import RUN_ROUTE_PATH
+
+    before = store.get(operation_id)
+    response = worker.post(
+        RUN_ROUTE_PATH.format(operation_id=operation_id),
+        headers={"Authorization": "Bearer rehearsal"},
+        json={"submission_count": before.submission_count if before else 0},
+    )
+    after = store.get(operation_id)
+    return {
+        "id": operation_id,
+        "status": response.status_code,
+        "state": after.state if after else None,
+    }
+
+
+def offline_task_queue() -> None:
+    """Give the Datasets lifespan the tree's own `FakeTaskClient` for its Cloud Tasks
+    client, so a task it creates (the startup move facts sweep) is recorded and never sent."""
+    from dfo_apis.datasets.doors import deps
+    from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+
+    class RecordedTasks(FakeTaskClient):
+        def close(self) -> None:
+            pass
+
+    if not callable(getattr(deps, "build_live_task_client", None)):
+        raise SystemExit("dfo_apis.datasets.doors.deps has no build_live_task_client to replace")
+    deps.build_live_task_client = lambda **_: RecordedTasks()  # type: ignore[assignment]
+
+
+def deployed_client() -> Any:
+    """The deployed app's Datasets and Presentation surfaces, composed as `create_app` composes
+    them. Search is left out: its lifespan warms the resolver and the model client, which
+    reach the graph and Gemini."""
+    from fastapi.testclient import TestClient
+
+    from dfo_apis.app import deployed_surfaces
+    from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+    from dfo_data_tools.platform.web.app import create_app
+
+    offline_task_queue()
+    settings = DatasetsBuildSettings.from_env()
+    surfaces = [
+        surface
+        for surface in deployed_surfaces(datasets_settings=settings)
+        if surface.name in SURFACES
+    ]
+    if sorted(surface.name for surface in surfaces) != sorted(SURFACES):
+        raise SystemExit(f"the app mounts {[s.name for s in surfaces]}, not {SURFACES}")
+    app = create_app(surfaces, caller_settings=settings.caller, title="DFO APIs", version="1.0")
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def smoke(state_path: Path, tree: str) -> int:
+    leaked = sorted(name for name in os.environ if name.startswith("DFO_V2"))
+    if leaked:
+        raise SystemExit(f"v2 settings reached the smoke: {leaked}")
+    state = json.loads(state_path.read_text()) if state_path.exists() else {}
+    state.setdefault("shares", [])
+    state.setdefault("pending", [])
+    state.setdefault("operations", [])
+    state["round"] = state.get("round", 0) + 1
+    failures: list[str] = []
+    counts = {
+        "requests": 0,
+        "operations_finished": 0,
+        "operations_of_other_trees": 0,
+        "operations_polled": 0,
+        "shares_written": 0,
+        "shares_read": 0,
+        "shares_of_other_trees": 0,
+    }
+
+    def answered(method: str, path: str, status: int, expected: int) -> None:
+        counts["requests"] += 1
+        if status >= 500 or status != expected:
+            failures.append(f"{method} {path} answered {status}, expected {expected}")
+
+    with bound_inputs():
+        store = operation_store()
+        with worker_client(store) as worker:
+            for pending in list(state["pending"]):
+                ran = run_operation(worker, store, pending["id"])
+                answered("POST", f"run {pending['id']}", ran["status"], 200)
+                if ran["state"] != "done":
+                    failures.append(f"{tree} left {pending['from']}'s operation {ran}")
+                else:
+                    counts["operations_finished"] += 1
+                    counts["operations_of_other_trees"] += pending["from"] != tree
+                state["pending"].remove(pending)
+            stamp = f"rehearsal-{tree}-{state['round']}"
+            own = create_sweep(store, f"{stamp}-own")
+            ran = run_operation(worker, store, own)
+            answered("POST", f"run {own}", ran["status"], 200)
+            if ran["state"] == "done":
+                counts["operations_finished"] += 1
+            else:
+                failures.append(f"{tree}'s own operation ended {ran}")
+            handoff = create_sweep(store, f"{stamp}-handoff")
+            state["pending"].append({"id": handoff, "from": tree})
+            state["operations"] += [own, handoff]
+
+        with deployed_client() as client:
+            for method, path, expected in REQUESTS:
+                answered(method, path, client.request(method, path).status_code, expected)
+            for operation_id in state["operations"]:
+                # The poll reads the row and answers a sweep's id as unknown, since no
+                # caller submits one.
+                path = f"/api/datasets/operations/{operation_id}"
+                polled = client.get(path)
+                answered("GET", path, polled.status_code, 404)
+                if polled.status_code == 404 and polled.json().get("code") == "operation_not_found":
+                    counts["operations_polled"] += 1
+                else:
+                    failures.append(f"GET {path} answered {polled.text[:200]}")
+            created = client.post(
+                "/api/presentation/shares", json=SHARE_BODY, headers={"X-Forwarded-For": CLIENT}
+            )
+            answered("POST", "/api/presentation/shares", created.status_code, 201)
+            if created.status_code == 201:
+                share_id = created.json()["id"]
+                state["shares"].append({"id": share_id, "from": tree})
+                counts["shares_written"] += 1
+            for share in state["shares"]:
+                path = f"/api/presentation/shares/{share['id']}"
+                read = client.get(path)
+                answered("GET", path, read.status_code, 200)
+                if read.status_code == 200 and read.json().get("payload") == SHARE_BODY["payload"]:
+                    counts["shares_read"] += 1
+                    counts["shares_of_other_trees"] += share["from"] != tree
+                elif read.status_code == 200:
+                    failures.append(f"share {share['id']} read back another payload")
+
+    state_path.write_text(json.dumps(state, indent=1))
+    print(json.dumps({"tree": tree, "counts": counts, "failures": failures}))
+    return 1 if failures else 0
+
+
+def seed_v2() -> int:
+    """One row of each kind the state check names, written by the head with v2 settings on."""
+    from datetime import UTC, datetime, timedelta
+
+    from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+    from dfo_apis.presentation.store.provider import shared_pool as presentation_pool
+    from dfo_apis.presentation.store.shares import LiveShareStore
+    from dfo_apis.stores.database import v2_versions as v2
+    from dfo_apis.stores.database.provider import shared_pool
+    from dfo_apis.stores.database.store import LiveDatasetStore
+    from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+
+    now = datetime.now(UTC)
+    dataset = "spec_" + "d" * 32
+    version = "cv_" + "1" * 32
+    component = "comp_" + "0" * 26
+    store = LiveDatasetStore(connections=shared_pool())
+    LiveJobStore(store=store).create_or_join(
+        kind="build",
+        dataset=dataset,
+        mode="latest",
+        build_rule="r1",
+        estimate=Estimate(rows=1, requests=1),
+        inline=False,
+    )
+    with store.transaction() as tx:
+        # A finished job: a queued one also matches the precondition of 1003_v2_jobs.sql,
+        # and the leg asserts the state codes alone.
+        tx.execute(
+            "UPDATE datasets.operation SET state = 'failed', refusal_code = 'internal_error' "
+            "WHERE kind IS NOT NULL"
+        )
+        tx.execute(
+            "INSERT INTO datasets.spec_registry (spec_id, identity_version, identity_bytes, "
+            "identity_digest) VALUES (%s, '2', %s, '')",
+            (dataset, b"{}"),
+        )
+        v2.insert_dataset(tx, dataset_id=dataset, identity_version="2")
+        v2.insert_version(
+            tx,
+            v2.Version(
+                version_id=version,
+                dataset_id=dataset,
+                built_at=now,
+                read_at=now,
+                release="rel-20261201-001",
+                release_read_at=now,
+                facts={"rows_sha256": "5e0d"},
+                files={"csv": v2.RecordedFile(object_name="working/1.csv", bytes=1, sha256="ab")},
+                expires_at=now + timedelta(days=30),
+            ),
+        )
+        # A pin holds a stored file of a version record.
+        tx.execute(
+            "INSERT INTO datasets.version_record (subject_id, subject_kind, content_version, "
+            "schema_version, immutable_body, recorded_at) VALUES (%s, 'spec', %s, 1, '{}', now())",
+            (dataset, version),
+        )
+        tx.execute(
+            "INSERT INTO datasets.artifact_inventory (artifact_digest, size_bytes) "
+            "VALUES ('sha256:rehearsal', 1)"
+        )
+        tx.execute(
+            "INSERT INTO datasets.artifact_reference (principal, artifact_digest, subject_id, "
+            "content_version, reference_kind, created_at) "
+            "VALUES (%s, 'sha256:rehearsal', %s, %s, 'pin', now())",
+            ("account:rehearsal@proj.iam.gserviceaccount.com", dataset, version),
+        )
+    presentation = LiveDatasetStore(connections=presentation_pool())
+    with presentation.transaction() as tx:
+        tx.execute(
+            # A component withdrawn by a released v1 slot refill: the approvals of
+            # 1002_v2_component_map.sql and 1003_component_withdrawal.sql allow it, so the
+            # leg sees the state codes alone.
+            "INSERT INTO presentation.v2_component (id, kind, published, current_revision, "
+            "state_seq, withdrawn_at) VALUES (%s, 'chart', true, 1, 2, now())",
+            (component,),
+        )
+        tx.execute(
+            "INSERT INTO presentation.v2_component_revision (component_id, revision, "
+            "editing_state) VALUES (%s, 1, '{}'::jsonb)",
+            (component,),
+        )
+        tx.execute(
+            "INSERT INTO presentation.component_write (intent_key, actor_key, batch_id, ordinal, "
+            "attempt, component_id, base_seq, request, state, lease_until, result_revision) "
+            "VALUES (%s, 'user:a', gen_random_uuid(), 0, 1, %s, 0, '{}'::jsonb, 'settled', "
+            "now(), 1)",
+            ("a" * 64, component),
+        )
+        tx.execute(
+            "INSERT INTO presentation.component_subject (owner_kind, owner) VALUES ('user', 'a')"
+        )
+        tx.execute(
+            "INSERT INTO presentation.component_withdrawal (component_id, state_seq, cause, "
+            "withdrawn_by, purge_tags, released_at) "
+            "VALUES (%s, 2, 'legacy_slot_empty', 'v1', ARRAY[%s], now())",
+            (component, component),
+        )
+    # A live share of a v2 answer, stored through the head's share store with the payload
+    # `search_parts.answer_payload` writes for a live part: no version, so only the share
+    # names the answer.
+    LiveShareStore(store=presentation).create_share(
+        kind="search",
+        mode="live",
+        title="Rollback rehearsal answer",
+        write_token_sha256=None,
+        cards=[],
+        renderings={},
+        payload={
+            "identity_version": 2,
+            "query": "rollback rehearsal",
+            "parts": [],
+            "version_parts": [
+                {
+                    "part_index": 0,
+                    "spec_id": dataset,
+                    "identity": {},
+                    "entity_groups": None,
+                    "variable_text": "rollback rehearsal",
+                    "operations": [],
+                    "assumptions": None,
+                    "entry": None,
+                    "content_version": None,
+                    "artifact_digest": None,
+                }
+            ],
+        },
+    )
+    print(json.dumps({"seeded": 9}))
+    return 0
+
+
+def queue_v2_job() -> int:
+    """A queued v2 build job, created by the head's job store and left pending."""
+    from dfo_apis.datasets.serving.operations.jobs import LiveJobStore
+    from dfo_apis.stores.database.provider import shared_pool
+    from dfo_apis.stores.database.store import LiveDatasetStore
+    from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+
+    LiveJobStore(store=LiveDatasetStore(connections=shared_pool())).create_or_join(
+        kind="build",
+        dataset="spec_" + "e" * 32,
+        mode="latest",
+        build_rule="r1",
+        estimate=Estimate(rows=1, requests=1),
+        inline=False,
+    )
+    print(json.dumps({"queued": 1}))
+    return 0
+
+
+def v2_state() -> int:
+    """Print the tree's state table, `migrate.V2_STATE`, as each store's codes and SQL."""
+    from dfo_apis.stores.database.migrate import V2_STATE
+
+    table = {
+        store: {check.code: check.sql for check in checks} for store, checks in V2_STATE.items()
+    }
+    print(json.dumps(table))
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if argv[:1] == ["smoke"] and len(argv) == 3:
+        return smoke(Path(argv[1]), argv[2])
+    if argv[:1] == ["release"] and len(argv) == 2:
+        return build_release(Path(argv[1]))
+    if argv == ["seed-v2"]:
+        return seed_v2()
+    if argv == ["v2-state"]:
+        return v2_state()
+    if argv == ["queue-v2-job"]:
+        return queue_v2_job()
+    raise SystemExit(
+        f"usage: agent.py smoke <state.json> <tree> | release <dir> | seed-v2 | queue-v2-job | v2-state, not {argv}"
+    )
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -76,8 +76,10 @@ on:
       - src/dfo_apis/presentation/shares/**
       - tests/apis/v2/test_derived_build_live.py
       - .github/workflows/migrations.yml
-      - scripts/seed_landing_rows.py
-      - scripts/expected_rollback_refusal.py
+      - scripts/rollback_rehearsal.py
+      - scripts/rollback_rehearsal_data/**
+      - tests/ci/test_rollback_rehearsal.py
+      - tests/ci/test_rollback_route.py
       - pyproject.toml
       - uv.lock
       - packages/spec-kit/**
@@ -158,8 +160,10 @@ on:
       - src/dfo_apis/presentation/shares/**
       - tests/apis/v2/test_derived_build_live.py
       - .github/workflows/migrations.yml
-      - scripts/seed_landing_rows.py
-      - scripts/expected_rollback_refusal.py
+      - scripts/rollback_rehearsal.py
+      - scripts/rollback_rehearsal_data/**
+      - tests/ci/test_rollback_rehearsal.py
+      - tests/ci/test_rollback_route.py
       - pyproject.toml
       - uv.lock
       - packages/spec-kit/**
@@ -445,7 +449,7 @@ jobs:
         env:
           DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
           DFO_PRESENTATION_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/presentation
-        run: uv run pytest -q tests/apis/stores/database/test_answer_memo_live.py tests/apis/stores/database/test_definition_rows_live.py tests/apis/search/test_durable_memo_live.py tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/apis/maintenance/test_warning_backfill_live.py tests/apis/datasets/test_normalise_recipes_live.py tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py tests/apis/stores/database/test_v2_versions_live.py tests/apis/stores/database/test_rollback_preflight_live.py tests/apis/stores/specs/test_held_digests_live.py tests/apis/datasets/serving/operations/test_jobs_live.py tests/apis/datasets/serving/builds/test_build_live.py tests/apis/datasets/serving/builds/test_build_crash_live.py tests/apis/datasets/serving/builds/test_keeping_live.py tests/apis/v2/test_versions_live.py tests/apis/datasets/serving/builds/test_takedown_live.py tests/apis/v2/test_takedown_route_live.py tests/apis/v2/test_dataset_route_live.py tests/apis/v2/test_definition_route_live.py tests/apis/maintenance/test_load_id_map_live.py tests/apis/datasets/serving/builds/test_later_files_live.py tests/apis/datasets/serving/builds/test_expiry_live.py tests/apis/maintenance/test_pin_migration_live.py tests/apis/maintenance/test_cited_frames_live.py tests/apis/maintenance/test_cited_gate_live.py tests/apis/presentation/shares/test_slot_pass_live.py tests/apis/v2/test_derived_build_live.py tests/apis/v2/limits/test_ledger_live.py
+        run: uv run pytest -q tests/apis/stores/database/test_answer_memo_live.py tests/apis/stores/database/test_definition_rows_live.py tests/apis/search/test_durable_memo_live.py tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/apis/maintenance/test_warning_backfill_live.py tests/apis/datasets/test_normalise_recipes_live.py tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py tests/apis/stores/database/test_v2_versions_live.py tests/apis/stores/database/test_verify_compatible_live.py tests/apis/stores/specs/test_held_digests_live.py tests/apis/datasets/serving/operations/test_jobs_live.py tests/apis/datasets/serving/builds/test_build_live.py tests/apis/datasets/serving/builds/test_build_crash_live.py tests/apis/datasets/serving/builds/test_keeping_live.py tests/apis/v2/test_versions_live.py tests/apis/datasets/serving/builds/test_takedown_live.py tests/apis/v2/test_takedown_route_live.py tests/apis/v2/test_dataset_route_live.py tests/apis/v2/test_definition_route_live.py tests/apis/maintenance/test_load_id_map_live.py tests/apis/datasets/serving/builds/test_later_files_live.py tests/apis/datasets/serving/builds/test_expiry_live.py tests/apis/maintenance/test_pin_migration_live.py tests/apis/maintenance/test_cited_frames_live.py tests/apis/maintenance/test_cited_gate_live.py tests/apis/presentation/shares/test_slot_pass_live.py tests/apis/v2/test_derived_build_live.py tests/apis/v2/limits/test_ledger_live.py
 
       - name: Run the live component and v2 suites against both stores
         env:
@@ -464,44 +468,15 @@ jobs:
           tests/apis/stores/database/test_v2_schema_live.py
           tests/apis/v2/test_component_write_routes_live.py
 
-  landing:
-    # Proves a pull request lands over its base and rolls back to it. One
-    # database takes the base tree's migrations, then the head tree's, then
-    # one row in every table the head added and, where the head has v2 jobs,
-    # a queued and a running job of every kind (scripts/seed_landing_rows.py,
-    # which fails when it misses one). The base tree's `migrate
-    # verify-rollback` must refuse exactly when a precondition requires it,
-    # before and after the jobs are drained, and its v1 operation live tests
-    # must pass against the result. Each pull request proves its own base and head
-    # pair.
-    #
-    # A second pass then leaves the data a real rollback has before the first
-    # `migrate-pins` or `backfill-cited-frames` run: an empty pinned map and a purge row for every withdrawal.
-    # The seed writes one map row to cover the table, and
-    # `seed_landing_rows.py release-rollback` (CI only) removes it. The base's `verify-rollback`
-    # must then accept every crossed migration, and the base's database-only tasks
-    # (`age-operations`, `settle`, `rewrite-warnings`, `backfill-warnings`) must
-    # exit 0 without an error line against the head's schema under the runtime
-    # role, and `settle` must leave the seeded `user:` pin as it is. `recover` is not run: it needs a Cloud Tasks queue and both buckets.
-    #
-    # The job runs twice, with the pull request's base and with the rollback
-    # floor, the merge of #988, the first image whose verify-rollback approves
-    # 1020 and 1021. The floor has no migration after 1019 and approves 1002
-    # through 1021, so the head's schema must stay readable by it. The ref is FLOOR_COMMIT in
-    # src/dfo_apis/stores/database/rollback_preflight.py, and
-    # tests/ci/test_rollback_route.py fails when the two differ.
-    # A migration the floor does not approve (anything after 1021) fails that
-    # leg by design: it needs a new floor, an image that has been deployed and
-    # approves it, set in the module, here and in deploy/README.md.
-    name: landing (${{ matrix.name }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: pull request base
-            ref: ${{ github.event.pull_request.base.sha }}
-          - name: rollback floor
-            ref: ff0f1f0d78d2568757887bb047e1e6a6045bdf15
+  rollback-rehearsal:
+    # Rehearses the first deploy of the head over the previous image and its rollback
+    # (scripts/rollback_rehearsal.py). The previous image is the merge base of the head
+    # with origin/dev, the commit production serves before the head ships. Both trees
+    # sync from their own locks and run their own interpreters against one throwaway
+    # server: the previous tree migrates and serves, the head's verify-compatible
+    # approves and the head migrates, the previous tree's app, worker and maintenance
+    # tasks run on the head's schema, the head rolls forward, and once v2 rows exist the
+    # head's check refuses the previous image with the state codes.
     if: >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.draft != true &&
@@ -512,34 +487,38 @@ jobs:
         # The same pinned postgres:18 index digest as the migrations job.
         image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
-          POSTGRES_USER: dataset_store_migrator
+          POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci-throwaway
         ports:
           - 5432:5432
         options: >-
-          --health-cmd="pg_isready -U dataset_store_migrator"
+          --health-cmd="pg_isready -U postgres"
           --health-interval=5s --health-timeout=5s --health-retries=10
-    env:
-      DATASET_STORE_HOST: localhost
-      DATASET_STORE_PORT: "5432"
-      DATASET_STORE_DATABASE: datasets
-      DATASET_STORE_MIGRATOR_DB_USER: dataset_store_migrator
-      DATASET_STORE_MIGRATOR_DB_PASSWORD: ci-throwaway
-      DATASET_STORE_RUNTIME_DB_USER: runtime-placeholder@ci.dev
-      DATASET_STORE_WORKER_DB_USER: worker-placeholder@ci.dev
-      PGPASSWORD: ci-throwaway
     steps:
       - name: Check out the head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: head
+          fetch-depth: 0
           persist-credentials: false
 
-      - name: Check out the base
+      - name: Find the previous commit
+        id: previous
+        working-directory: head
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-parse --is-shallow-repository)" != "false" ]; then
+            echo "the head checkout is shallow, so the merge base cannot be trusted"; exit 1
+          fi
+          SHA=$(git merge-base origin/dev HEAD)
+          echo "previous commit: $SHA (merge base of origin/dev and $(git rev-parse HEAD))"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the previous commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ matrix.ref }}
-          path: base
+          ref: ${{ steps.previous.outputs.sha }}
+          path: previous
           persist-credentials: false
 
       - name: Install uv
@@ -549,155 +528,31 @@ jobs:
           enable-cache: true
           cache-dependency-glob: |
             head/uv.lock
-            base/uv.lock
+            previous/uv.lock
 
-      - name: Install the base's and the head's dependencies
+      - name: Install each tree from its own lock
         run: |
-          for tree in base head; do
+          for tree in previous head; do
             (cd "$tree" && uv sync --frozen --no-default-groups --group test --extra datasets --extra engine --extra eval)
           done
 
-      # The same database and placeholder roles the migrations job creates.
-      - name: Create the datasets database and placeholder roles
-        run: |
-          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
-            "CREATE DATABASE datasets;"
-          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
-            "CREATE ROLE \"runtime-placeholder@ci.dev\" LOGIN;"
-          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
-            "CREATE ROLE \"worker-placeholder@ci.dev\" LOGIN;"
-          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
-            "CREATE ROLE reference_gate_reader NOLOGIN;"
-
-      - name: Migrate with the base
-        working-directory: base
-        run: uv run python -m dfo_apis.stores.database.migrate up
-
-      - name: Record the base's tables
+      # The builder test reads the pre-v2 commit, which only this job's full clone holds;
+      # on a shallow ci.yml shard it skips, so here a skip fails the step.
+      - name: Build the committed pre-v2 manifests with git
         working-directory: head
-        run: uv run python scripts/seed_landing_rows.py tables > "$RUNNER_TEMP/base_tables.txt"
-
-      - name: Migrate with the head
-        working-directory: head
-        run: uv run python -m dfo_apis.stores.database.migrate up
-
-      - name: Seed the head's tables and job kinds
-        working-directory: head
-        run: uv run python scripts/seed_landing_rows.py seed --base-tables "$RUNNER_TEMP/base_tables.txt"
-
-      # An approval may carry a precondition the base checks before it runs
-      # beside a migration it lacks. scripts/expected_rollback_refusal.py,
-      # run with the base's environment, prints the refusal the base's own
-      # approvals require: the first crossed migration whose precondition
-      # selects rows, with that row count. The base must give exactly that
-      # refusal, or accept when none is expected. A base that accepts while
-      # v2 jobs are live must tolerate them, so its v1 operation live tests
-      # run against the undrained database.
-      - name: Verify rollback with the base while v2 jobs are live
-        env:
-          DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
-        run: |
-          LIVE=$(cd head && uv run python scripts/seed_landing_rows.py live-jobs)
-          echo "live v2 jobs: $LIVE"
-          EXPECTED=$(cd base && uv run python ../head/scripts/expected_rollback_refusal.py)
-          echo "expected refusal: ${EXPECTED:-none}"
-          if (cd base && uv run python -m dfo_apis.stores.database.migrate verify-rollback) 2> verify_stderr.txt; then
-            cat verify_stderr.txt
-            [ -z "$EXPECTED" ] || { echo "the base accepted a rollback its approvals refuse"; exit 1; }
-            if [ "$LIVE" -gt 0 ]; then
-              (cd base && uv run pytest -q tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py \
-                && uv run pytest -q tests/apis/stores/database/test_live.py -k operation) \
-                || { echo "the base accepted a rollback beside live v2 jobs it cannot tolerate"; exit 1; }
-            fi
-          else
-            cat verify_stderr.txt
-            if [ -z "$EXPECTED" ] || ! grep -qxF "$EXPECTED" verify_stderr.txt; then
-              echo "the base's refusal differs from the one its approvals require"; exit 1
-            fi
-          fi
-
-      - name: Drain the seeded v2 jobs
-        working-directory: head
-        run: |
-          uv run python scripts/seed_landing_rows.py drain
-          LIVE=$(uv run python scripts/seed_landing_rows.py live-jobs)
-          [ "$LIVE" = "0" ] || { echo "$LIVE v2 jobs still live after the drain"; exit 1; }
-
-      # Draining clears the jobs, and a precondition that selects seeded
-      # rows still holds, so the base gives exactly the refusal its approvals
-      # require, or accepts when none is expected.
-      - name: Verify rollback with the base
-        working-directory: base
-        run: |
-          EXPECTED=$(uv run python ../head/scripts/expected_rollback_refusal.py)
-          echo "expected refusal: ${EXPECTED:-none}"
-          if uv run python -m dfo_apis.stores.database.migrate verify-rollback 2> verify_stderr.txt; then
-            cat verify_stderr.txt
-            [ -z "$EXPECTED" ] || { echo "the base accepted a rollback its approvals refuse"; exit 1; }
-          else
-            cat verify_stderr.txt
-            if [ -z "$EXPECTED" ] || ! grep -qxF "$EXPECTED" verify_stderr.txt; then
-              echo "the base's refusal differs from the one its approvals require"; exit 1
-            fi
-          fi
-
-      # Each live test clones the seeded database, so the base's v1 statements
-      # run beside the head's rows.
-      - name: Run the base's v1 operation live tests against the seeded database
-        working-directory: base
-        env:
-          DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
-        run: |
-          uv run pytest -q tests/apis/datasets/serving/operations/test_move_facts_sweep_live.py
-          uv run pytest -q tests/apis/stores/database/test_live.py -k operation
-
-      # The seed's pinned map row and unpurged withdrawal cover their tables.
-      # A rollback before the first `migrate-pins` or `backfill-cited-frames`
-      # run has no map row and a purge row for every withdrawal, so this step
-      # removes the one and completes the other for the base to accept.
-      - name: Meet the rollback's data preconditions
-        working-directory: head
-        run: uv run python scripts/seed_landing_rows.py release-rollback
-
-      - name: Verify rollback with the base once the preconditions hold
-        working-directory: base
-        run: |
-          EXPECTED=$(uv run python ../head/scripts/expected_rollback_refusal.py)
-          echo "expected refusal: ${EXPECTED:-none}"
-          [ -z "$EXPECTED" ] || { echo "a precondition the head's seed cannot release is still selected"; exit 1; }
-          uv run python -m dfo_apis.stores.database.migrate verify-rollback
-
-      # The runtime role is a placeholder with no password until now. The base's
-      # database-only tasks then run as the role the deployed image uses, so a
-      # grant or column the head changed shows as a failure here. These are the
-      # tasks deploy.yml runs after a rollback moves the services, less
-      # `backfill-descriptions`, which needs a graph release. A task can log an
-      # error and still exit 0 (`age-operations` does when its memo or v2
-      # retention step fails), so each run also fails on any ERROR line.
-      - name: Run the base's database-only tasks against the head's schema
-        working-directory: base
-        env:
-          DATASET_STORE_RUNTIME_DB_PASSWORD: ci-throwaway
         run: |
           set -euo pipefail
-          psql -h localhost -U dataset_store_migrator -d postgres -v ON_ERROR_STOP=1 -c \
-            "ALTER ROLE \"runtime-placeholder@ci.dev\" PASSWORD 'ci-throwaway';"
-          for task in age-operations settle rewrite-warnings backfill-warnings; do
-            echo "::group::$task"
-            uv run python -m dfo_apis.maintenance.cli "$task" 2>&1 | tee "task_$task.txt"
-            echo "::endgroup::"
-            if grep -E '"severity": "(ERROR|CRITICAL)"|datasets_(memo_cleanup|maintenance)_failed' "task_$task.txt"; then
-              echo "$task logged an error against the head's schema"; exit 1
-            fi
-          done
-          # `settle` rewrites a pin principal no caller key or label covers. The
-          # head wrote one pin under an account's `user:` key, which the base's
-          # `settle` must leave in place.
-          PRINCIPAL=$(cd ../head && uv run python scripts/seed_landing_rows.py user-pin)
-          KEPT=$(psql -h localhost -U dataset_store_migrator -d datasets -tA -c \
-            "SELECT count(*) FROM datasets.artifact_reference WHERE reference_kind = 'pin' AND principal = '$PRINCIPAL'")
-          echo "pins still held by $PRINCIPAL: $KEPT"
-          [ "$KEPT" = "1" ] || { echo "the base's settle rewrote the head's user: pin"; exit 1; }
+          .venv/bin/python -m pytest -q -rs -p no:cacheprovider \
+            "tests/ci/test_rollback_route.py::test_the_manifest_builder_reproduces_the_committed_pre_v2_manifests" \
+            | tee builder.txt
+          grep -q "1 passed" builder.txt || { echo "the manifest builder test did not pass"; exit 1; }
+
+      - name: Rehearse the deploy and its rollback
+        working-directory: head
+        run: >-
+          .venv/bin/python scripts/rollback_rehearsal.py
+          --previous ../previous --head .
+          --pg-host localhost --pg-port 5432 --pg-user postgres --pg-password ci-throwaway
 
   presentation-migrations:
     # Proves presentation_store's own migrations apply forward against an

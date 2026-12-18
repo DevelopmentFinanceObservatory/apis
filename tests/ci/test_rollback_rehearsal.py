@@ -1,0 +1,205 @@
+"""The rollback rehearsal's legs, run over a fake server and fake trees."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+import pytest
+
+from scripts import rollback_rehearsal as rehearsal
+from scripts.rollback_rehearsal import DATASETS, PRESENTATION, Ran, Tree
+
+SMOKE_COUNTS = {
+    "requests": 9,
+    "operations_finished": 2,
+    "operations_of_other_trees": 1,
+    "operations_polled": 2,
+    "shares_written": 1,
+    "shares_read": 2,
+    "shares_of_other_trees": 1,
+}
+STATE = {
+    DATASETS: {"v2_jobs_present": "SELECT 1", "v2_versions_present": "SELECT 2"},
+    PRESENTATION: {"v2_components_present": "SELECT 3"},
+}
+"""The state table the fake head reports."""
+FILES = {"previous": {DATASETS: 64, PRESENTATION: 21}, "head": {DATASETS: 86, PRESENTATION: 26}}
+
+
+class FakeTrees:
+    """Two trees over one fake server: `migrate up` records each tree's files, the check
+    refuses with the state codes once the v2 seed has run, and adds `precondition_rows` on
+    Datasets once a v2 job is queued, and the smoke reports `SMOKE_COUNTS`."""
+
+    def __init__(self) -> None:
+        self.applied = {DATASETS: 0, PRESENTATION: 0}
+        self.seeded = False
+        self.queued = False
+        self.resets = 0
+        self.imports = 0
+        self.tasks_listed = "{sweep,settle,age-operations,rewrite-warnings}"
+        self.extra_refusal: str | None = None
+        self.calls: list[tuple[str, tuple[str, ...]]] = []
+
+    def reset(self) -> None:
+        self.resets += 1
+
+    def count(self, store: str, sql: str) -> int:
+        if sql.endswith(rehearsal.BOOKKEEPING[store]):
+            return self.applied[store]
+        return int(self.seeded)
+
+    def run(self, tree: Tree, args: Sequence[str], env: Mapping[str, str]) -> Ran:
+        self.calls.append((tree.name, tuple(args)))
+        if args[0] == "-c":
+            return Ran(self.imports, "", "ModuleNotFoundError: dfo_apis" if self.imports else "")
+        if args[-1] == "up":
+            store = DATASETS if "stores.database" in args[1] else PRESENTATION
+            self.applied[store] = FILES[tree.name][store]
+            return Ran(0, "", "")
+        if "verify-compatible" in args:
+            return self._check(DATASETS if "stores.database" in args[1] else PRESENTATION)
+        if args[-1] == "--help":
+            return Ran(0, f"usage: datasets-maintenance [-h] {self.tasks_listed} ...", "")
+        if args[0] == "-m":
+            return Ran(0, '{"event": "done"}', "")
+        if args[1] == "v2-state":
+            table = {rehearsal.BOOKKEEPING[store]: rows for store, rows in STATE.items()}
+            return Ran(0, json.dumps(table), "")
+        if args[1] == "queue-v2-job":
+            self.queued = True
+            return Ran(0, '{"queued": 1}', "")
+        if args[1] == "seed-v2":
+            assert env["DFO_V2_IDENTITY"] == "true"
+            self.seeded = True
+            return Ran(0, '{"seeded": 7}', "")
+        assert not any(name.startswith("DFO_V2") for name in env)
+        report = {"tree": tree.name, "counts": SMOKE_COUNTS, "failures": []}
+        return Ran(0, json.dumps(report), "")
+
+    def _check(self, store: str) -> Ran:
+        if not self.seeded:
+            lacked = ["1000_x.sql"] * (FILES["head"][store] - FILES["previous"][store])
+            return Ran(0, json.dumps({"compatible": True, "store": store, "lacked": lacked}), "")
+        codes = sorted(STATE[store]) + [self.extra_refusal] * bool(self.extra_refusal)
+        if self.queued and store == DATASETS:
+            codes.append("precondition_rows")
+        lines = [
+            json.dumps({"refused": code, "store": store, "subject": "f", "count": 1})
+            for code in codes
+        ]
+        return Ran(3, "\n".join(lines), "")
+
+
+@pytest.fixture
+def trees() -> FakeTrees:
+    return FakeTrees()
+
+
+def rehearse(trees: FakeTrees, tmp_path: Path) -> tuple[int, list[str]]:
+    said: list[str] = []
+    run = rehearsal.Rehearsal(
+        previous=Tree("previous", tmp_path, tmp_path / "python"),
+        head=Tree("head", tmp_path, tmp_path / "python"),
+        server=trees,
+        run=trees.run,
+        store_env={},
+        work=tmp_path,
+        manifests={DATASETS: tmp_path / "d.json", PRESENTATION: tmp_path / "p.json"},
+        say=said.append,
+    )
+    return rehearsal.rehearse(run), said
+
+
+def test_every_leg_passes_over_compatible_trees(trees: FakeTrees, tmp_path: Path) -> None:
+    code, said = rehearse(trees, tmp_path)
+
+    assert code == 0, said
+    assert [line for line in said if line.endswith("PASS")] == [
+        f"leg {n} {name}: PASS" for n, (name, _) in enumerate(rehearsal.LEGS, start=1)
+    ]
+    maintenance = [
+        args[2] for tree, args in trees.calls if args[:2] == ("-m", "dfo_apis.maintenance.cli")
+    ]
+    assert maintenance == ["--help", "settle", "age-operations", "rewrite-warnings"]
+
+
+def test_an_unimportable_previous_tree_fails_the_control_before_any_migration(
+    trees: FakeTrees, tmp_path: Path
+) -> None:
+    trees.imports = 1
+
+    code, said = rehearse(trees, tmp_path)
+
+    assert code == 1
+    assert said[-1] == "rehearsal failed at leg 1 (control)"
+    assert trees.resets == 0
+
+
+@pytest.mark.parametrize(
+    ("tasks_listed", "smoke_shares_of_other_trees"),
+    [("{sweep,backfill-frame1}", 1), ("{settle}", 0)],
+    ids=["no-maintenance-task", "no-share-of-the-head"],
+)
+def test_a_leg_that_covers_no_item_fails(
+    trees: FakeTrees, tmp_path: Path, tasks_listed: str, smoke_shares_of_other_trees: int
+) -> None:
+    trees.tasks_listed = tasks_listed
+    smoke = {**SMOKE_COUNTS, "shares_of_other_trees": smoke_shares_of_other_trees}
+    original = trees.run
+
+    def run(tree: Tree, args: Sequence[str], env: Mapping[str, str]) -> Ran:
+        ran = original(tree, args, env)
+        if list(args[1:2]) == ["smoke"] and tree.name == "previous":
+            return Ran(0, json.dumps({"counts": smoke, "failures": []}), "")
+        return ran
+
+    trees.run = run  # type: ignore[method-assign]
+
+    code, said = rehearse(trees, tmp_path)
+
+    assert code == 1
+    assert said[-1] == "rehearsal failed at leg 5 (previous on head schema)"
+    assert "covered no items" in said[-2]
+
+
+def test_a_refusal_beyond_the_state_codes_fails_the_v2_leg(
+    trees: FakeTrees, tmp_path: Path
+) -> None:
+    trees.extra_refusal = "precondition_rows"
+
+    code, said = rehearse(trees, tmp_path)
+
+    assert code == 1
+    assert said[-1] == "rehearsal failed at leg 7 (v2 refusal)"
+
+
+def test_a_fake_that_differs_between_the_trees_is_named(tmp_path: Path) -> None:
+    for tree, body in (("previous", "a"), ("head", "b")):
+        fake = tmp_path / tree / rehearsal.SHARED_FAKES[0]
+        fake.parent.mkdir(parents=True)
+        fake.write_text(body)
+
+    assert rehearsal.differing_fakes(tmp_path / "previous", tmp_path / "head") == list(
+        rehearsal.SHARED_FAKES
+    )
+
+
+def test_a_queued_job_that_trips_no_precondition_fails_its_leg(
+    trees: FakeTrees, tmp_path: Path
+) -> None:
+    original = trees.run
+
+    def run(tree: Tree, args: Sequence[str], env: Mapping[str, str]) -> Ran:
+        ran = original(tree, args, env)
+        trees.queued = False
+        return ran
+
+    trees.run = run  # type: ignore[method-assign]
+
+    code, said = rehearse(trees, tmp_path)
+
+    assert code == 1
+    assert said[-1] == "rehearsal failed at leg 8 (v2 refusal with a queued job)"
