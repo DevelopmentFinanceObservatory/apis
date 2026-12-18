@@ -154,7 +154,13 @@ def test_each_reader_keys_its_reading_apart_on_both_layers() -> None:
     part = ParsedPart(variable_text="ODA")
     request = interpret_parts([part], pointer_prefixes=["/input/parts/0"], reader=reader_of("ODA"))
     layer2: dict[str | None, str] = {
-        reader: interpreted_key(request=request, scope=_scope(), reader=reader, sources_alone=False)
+        reader: interpreted_key(
+            request=request,
+            scope=_scope(),
+            reader=reader,
+            sources_alone=False,
+            read_warnings=(),
+        )
         for reader in (_PARSER, _FALLBACK)
     }
     layer2[None] = parsed_key(parsed=ParsedInput(parts=[part]), scope=_scope())

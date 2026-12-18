@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.search.runtime.clients.parser_contract import Target, door_request
 from search.engine.entry import parsed as parsed_entry
+from search.engine.entry.parser_read import clamped
 from search.engine.response_cache_keys import interpreted_key
 from tests.apis.search.support._reading import entity, target
 from tests.apis.search.test_reader_closure import _read
@@ -15,7 +17,15 @@ from tests.apis.search.test_reader_closure import _read
 def _key(query: str, reading: dict) -> str:
     request = _read("parser", query, reading)
     assert request is not None
-    return interpreted_key(request=request, scope={}, reader="parser", sources_alone=False)
+    # The warnings of what the reading's clamp left out (`ReadRecord.warnings`).
+    _, read_warnings = clamped(door_request(Target.model_validate(reading), query=query))
+    return interpreted_key(
+        request=request,
+        scope={},
+        reader="parser",
+        sources_alone=False,
+        read_warnings=read_warnings,
+    )
 
 
 def test_wordings_that_read_as_one_request_share_a_key() -> None:
@@ -64,3 +74,15 @@ def test_wordings_that_read_apart_key_apart(
         lambda query, **_: ("CRS",) if "CRS" in query else (),
     )
     assert _key(first, reading) != _key(second, reading)
+
+
+def test_a_clamped_reading_keys_apart_from_the_reading_it_was_clamped_to() -> None:
+    """A reading of seven measures, clamped to its first six with a `variables_clamped`
+    warning, reads as the same request as a reading of those six, so the read's warnings
+    key it apart: neither answer serves the other a warning it did not earn."""
+    measures = ["aid", "loans", "grants", "debt", "remittances", "investment", "exports"]
+    query = " and ".join(measures) + " for Kenya"
+    clamped_parts = _read("parser", query, target(measures=measures, entities=["Kenya"]))
+    six = target(measures=measures[:6], entities=["Kenya"])
+    assert clamped_parts == _read("parser", query, six)
+    assert _key(query, target(measures=measures, entities=["Kenya"])) != _key(query, six)

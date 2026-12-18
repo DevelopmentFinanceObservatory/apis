@@ -1185,6 +1185,7 @@ async def _answer(
             request,
             reader=reader.reader,
             sources_alone=alone is not None,
+            read_warnings=_read_warnings(params),
             query=inp.raw_query or "",
             llm_usage=_read_usage(params),
         )

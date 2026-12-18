@@ -27,6 +27,7 @@ from dfo_apis.search.models.doors.request import (
 from dfo_apis.search.models.doors.response import (
     ResolveResponse,
 )
+from dfo_apis.search.models.parts.envelope import Warning
 from dfo_apis.search.reading.matches.stated_scope import intake_key_document, without_scope_phrases
 from dfo_apis.search.reading.words.role_text import (
     parsed_role_query,
@@ -375,11 +376,13 @@ class CacheScope:
         *,
         reader: str,
         sources_alone: bool,
+        read_warnings: Sequence[Warning],
         query: str,
         llm_usage: dict | None = None,
     ) -> ResolveResponse | None:
         """Look up layer 2 for a request the `reader` read from the raw_text `query`, by
-        what its fan-out reads (`interpreted_key`). A hit keeps the stored answer and
+        what its fan-out reads and the `read_warnings` its answer states
+        (`interpreted_key`). A hit keeps the stored answer and
         echoes this request's own `query`, the one place the answer quotes it whole; it
         reports `llm_usage`, the tokens the read spent. The texts the key holds are each
         part's measure and role query and the request's query text and unclaimed
@@ -398,7 +401,11 @@ class CacheScope:
         )
         value, self._layer2_lease = await self._acquire(
             interpreted_key(
-                request=request, scope=self._scope, reader=reader, sources_alone=sources_alone
+                request=request,
+                scope=self._scope,
+                reader=reader,
+                sources_alone=sources_alone,
+                read_warnings=read_warnings,
             )
         )
         if value is None:
