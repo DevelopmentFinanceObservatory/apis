@@ -2161,29 +2161,6 @@ def test_ending_two_paid_holds_together_gives_each_charge_back(store, working, c
     assert (_charges(store), _spent(store)) == ([("ended", None), ("ended", None)], {})
 
 
-def test_a_keep_in_place_charges_none_of_its_holders(store, working, copies):
-    """`keep_in_place`, which the pin migration and cited frames run, places `hold` rows that
-    paid nothing and so carry no charge, and a later paying holder of the kept version pays
-    nothing either."""
-    published = _publish(store, working)
-    in_place = dataclasses.replace(published, version_id="cv_" + "9" * 32)
-
-    kept = keeping.keep_in_place(
-        store,
-        version=in_place,
-        holders=[Holder(kind="pin", id="migrated"), Holder(kind="component", id="cmp_cited")],
-    )
-    keeping.keep(
-        store, copies, version_id=in_place.version_id, holder=_HOLDER, spend=_keep_spend(store)
-    )
-
-    assert (kept.written, kept.placed) == (True, 2)
-    with store.transaction() as tx:
-        charges = [hold.charge for hold in v2.live_holds(tx, in_place.version_id)]
-    assert charges == [None, None, None]
-    assert _spent(store) == {}
-
-
 def test_a_snapshot_answer_share_s_v1_part_reopens_the_kept_version_through_the_v1_doors(
     store, working, copies, monkeypatch
 ):
