@@ -1023,6 +1023,10 @@ paths:
           in: query
           description: For indicators. The place whose observed years the coverage read returns.
           schema: { $ref: "#/components/schemas/NodeId" }
+        - name: view
+          in: query
+          description: The model view includes neighbours for any held node, including a value. Use it without place.
+          schema: { type: string, const: model }
         - $ref: "#/components/parameters/IfNoneMatch"
       x-problem-codes: [request_invalid, not_found, internal_error, upstream_error, service_unavailable, deadline_exceeded]
       responses:
@@ -5145,6 +5149,7 @@ components:
         kind: { $ref: "#/components/schemas/NodeKind" }
         label: { type: string }
         origin: { $ref: "#/components/schemas/NodeOrigin" }
+        description: { type: string, description: The prose held on the node. Omitted when absent. }
 
     NodeDetail:
       type: object
@@ -5155,6 +5160,7 @@ components:
         kind: { $ref: "#/components/schemas/NodeKind" }
         label: { type: string }
         origin: { $ref: "#/components/schemas/NodeOrigin" }
+        description: { type: string, description: The prose held on the node. Omitted when absent. }
         documentation:
           description: The catalogue entry for a publisher or the documentation for a Dataset or Provenance.
           oneOf:
@@ -5276,6 +5282,15 @@ components:
               label: { type: string }
               origin: { $ref: "#/components/schemas/NodeOrigin" }
               count: { type: integer, minimum: 0, description: The number of entries under a browse root. }
+              catalogue:
+                type: object
+                description: The source catalogue entry for a source root, including its dataset cards.
+                required: [source, data_commons, datasets, exclusions]
+                properties:
+                  source: { type: object }
+                  data_commons: { type: object }
+                  datasets: { type: array, items: { type: object } }
+                  exclusions: { type: array, items: { type: object } }
         next_page_token: { type: string }
 
     # ---------- component ----------

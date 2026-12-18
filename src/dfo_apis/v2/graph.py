@@ -69,6 +69,7 @@ from dfo_apis.graph.nodes.node_models import (
 from dfo_apis.graph.nodes.resolve_models import (
     DEFAULT_RESOLVE_KINDS,
     RESOLVE_TEXT_MAX_LENGTH,
+    EntityRef,
     GraphResolveRequest,
 )
 from dfo_apis.graph.nodes.source_models import SourceCatalogue, SourceCatalogueEntry
@@ -275,7 +276,10 @@ def _summarize_node(node: NodeResponse) -> dict[str, Any]:
         origin = node.dataset.data_commons.id
     elif isinstance(node, ProvenanceNode) and node.provenance.data_commons is not None:
         origin = node.provenance.data_commons.id
-    return _summary(node.ref, _kind(node.kind, node.types), node.label, origin=origin)
+    summary = _summary(node.ref, _kind(node.kind, node.types), node.label, origin=origin)
+    if node.description:
+        summary["description"] = node.description
+    return summary
 
 
 def _walk_build() -> str:
@@ -376,27 +380,50 @@ async def _batch(runtime: GraphRuntime, ids: list[str]) -> tuple[dict[str, Any],
 
 
 async def _lookup(runtime: GraphRuntime, names: list[str]) -> dict[str, Any]:
+    def summary(entity: EntityRef) -> dict[str, Any]:
+        node = _summary(entity.ref, _kind(entity.kind), entity.label)
+        if description := descriptions.get(entity.ref):
+            node["description"] = description
+        return node
+
     body = GraphResolveRequest(texts=names, kinds=[*DEFAULT_RESOLVE_KINDS, "code"])
     resolved = await run_resolve(runtime.deps, body, policy=runtime.membership, near_matches=False)
+    refs = list(
+        dict.fromkeys(
+            entity.ref
+            for result in resolved.results
+            for entity in (result.entity, *(result.candidates or ()))
+            if entity is not None
+        )
+    )
+    index = get_index()
+    descriptions = {
+        ref: code.definition for ref in refs if (code := index.code_by_dcid(ref)) is not None
+    }
+    remaining = [ref for ref in refs if ref not in descriptions]
+    if remaining:
+        arcs = await run_dcp_read(
+            runtime.deps.dcp_executor,
+            runtime.deps.graph.node_arcs_many,
+            remaining,
+            properties=("description",),
+            deadline=time.monotonic() + GRAPH_RESOLVE_TIMEOUT_SECONDS,
+        )
+        descriptions.update(
+            (ref, values[0])
+            for ref, node in arcs.items()
+            if node is not None and (values := node.get("description"))
+        )
     items = []
     for name, result in zip(names, resolved.results, strict=True):
         if result.status == "resolved" and result.entity is not None:
-            entity = result.entity
-            items.append(
-                {
-                    "name": name,
-                    "status": "found",
-                    "node": _summary(entity.ref, _kind(entity.kind), entity.label),
-                }
-            )
+            items.append({"name": name, "status": "found", "node": summary(result.entity)})
         elif result.status == "ambiguous":
             items.append(
                 {
                     "name": name,
                     "status": "ambiguous",
-                    "choices": [
-                        _summary(e.ref, _kind(e.kind), e.label) for e in result.candidates or []
-                    ],
+                    "choices": [summary(e) for e in result.candidates or []],
                 }
             )
         else:
@@ -442,7 +469,7 @@ async def _browse(
         case "source":
             items = [
                 _summary(e.source.ref, kind, e.source.label, origin=e.data_commons.id)
-                | {"count": len(e.datasets)}
+                | {"count": len(e.datasets), "catalogue": e.model_dump(mode="json")}
                 for e in _source_entries(current_catalogue().build_id).values()
             ]
         case "code" | "group" | "place":
@@ -593,6 +620,7 @@ def _classify_browse(exc: BaseException) -> ProblemSpec | None:
         or classify_members_exception(exc)
         or classify_schema_exception(exc)
         or classify_variables_exception(exc)
+        or classify_node_exception(exc)
     )
 
 
@@ -664,10 +692,17 @@ def graph_router(
                 return _json(request, {"kind": kind, **page}, cut=cut)
 
     @router.get(f"{_PATH}/detail")
-    async def get_detail(request: Request, id: str, place: str | None = None) -> Response:
+    async def get_detail(
+        request: Request,
+        id: str,
+        place: str | None = None,
+        view: Literal["model"] | None = None,
+    ) -> Response:
         _node_id(id, "id")
         if place is not None:
             _node_id(place, "place")
+            if view is not None:
+                raise _invalid("place", "place applies to indicator coverage and takes no view.")
         with _read(cell, classifier=_classify_detail) as runtime:
             async with asyncio.timeout(GRAPH_NODE_TIMEOUT_SECONDS):
                 model = None
@@ -676,7 +711,7 @@ def graph_router(
                         runtime, id, None, with_availability=place is None
                     )
                 except NodeNotHeld:
-                    if not current_catalogue().un_system_enabled:
+                    if view != "model" and not current_catalogue().un_system_enabled:
                         raise
                     model = await _node_model(runtime, id)
                     if model is None:
@@ -685,6 +720,12 @@ def graph_router(
                 body = _summarize_node(node)
                 if place is not None and not isinstance(node, StatVarNode):
                     raise _invalid("place", "place applies to indicator coverage.")
+                if view == "model" or body["kind"] in {"class", "property"}:
+                    model = model or await _node_model(runtime, id)
+                    if model is not None:
+                        body["neighbours"] = model.model_dump(mode="json")
+                        cut |= bool(model.capped)
+                _model_origin(body, model)
                 if isinstance(node, StatVarNode):
                     body["coverage"], coverage_cut = await _indicator_coverage(runtime, node, place)
                     cut |= coverage_cut
@@ -700,12 +741,6 @@ def graph_router(
                     else:
                         body["documentation"] = doc.model_dump(mode="json")
                         cut |= doc_cut
-                elif body["kind"] in {"class", "property"}:
-                    model = model or await _node_model(runtime, id)
-                    if model is not None:
-                        body["neighbours"] = model.model_dump(mode="json")
-                        cut |= bool(model.capped)
-                _model_origin(body, model)
                 return _json(request, body, cut=cut)
 
     @router.get(f"{_PATH}/members")

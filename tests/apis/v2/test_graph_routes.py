@@ -53,6 +53,7 @@ _KENYA = {
     "kind": "place",
     "label": "Kenya",
     "origin": "base",
+    "description": "A country in East Africa.",
 }
 
 
@@ -68,7 +69,7 @@ class _Graph(FakeGraphNodeReader):
 class _ModelGraph(FakeGraph):
     def _target(self, subject, prop, value):
         target = super()._target(subject, prop, value)
-        if subject == "crsPurpose":
+        if subject in {"crsPurpose", "country/KEN"}:
             return replace(target, provenances=(CRS,))
         if subject == _UN_PROPERTY:
             return replace(target, provenances=("undata/p/WHO",))
@@ -130,6 +131,7 @@ def graph_client(
             "country/KEN": {
                 "typeOf": ("Country",),
                 "name": ("Kenya",),
+                "description": (_KENYA["description"],),
             },
             GDP: {"typeOf": ("StatisticalVariable",), "name": ("GDP",)},
             CRS_VARIABLE: {"typeOf": ("StatisticalVariable",), "name": ("Official aid",)},
@@ -192,6 +194,7 @@ def graph_client(
                     (
                         *ARCS,
                         ("crsPurpose", "typeOf", "Property"),
+                        ("country/KEN", "typeOf", "Country"),
                     )
                 ),
                 un_view_graph=_ModelGraph(((_UN_PROPERTY, "typeOf", "Property"),)),
@@ -313,12 +316,25 @@ def test_graph_details_use_the_place_read_and_refuse_missing_nodes(graph_client)
     source = next(item for item in roots.json()["items"] if item["label"] == "World Bank")
     root = client.get(f"{_PATH}/detail", params={"id": source["id"]})
     assert root.status_code == 200, root.text
-    assert len(root.json()["documentation"]["datasets"]) == source["count"]
+    assert source["catalogue"] == root.json()["documentation"]
+    assert len(source["catalogue"]["datasets"]) == source["count"]
 
     model = client.get(f"{_PATH}/detail", params={"id": "Person"})
     assert model.status_code == 200, model.text
     assert model.json()["kind"] == "class"
     assert model.json()["neighbours"]["centre"]["ref"] == "Person"
+    batch = client.get(_PATH, params={"id": "Person"}).json()["items"][0]
+    assert batch["description"] == model.json()["description"] == "A person."
+
+    value = client.get(f"{_PATH}/detail", params={"id": "Male", "view": "model"})
+    assert value.status_code == 200, value.text
+    legacy = client.get("/api/graph/schema/node/Male")
+    assert legacy.status_code == 200, legacy.text
+    assert value.json()["neighbours"] == legacy.json()
+
+    bad = client.get(f"{_PATH}/detail", params={"id": GDP, "view": "model", "place": "country/KEN"})
+    assert bad.status_code == 400
+    assert bad.json()["pointer"] == "/place"
 
 
 @pytest.mark.parametrize(
@@ -424,9 +440,18 @@ def test_graph_term_origin_matches_across_batch_and_detail_views(graph_client) -
     for item, origin in zip(response.json()["items"], ("dfo", "un_system"), strict=True):
         assert item["kind"] == "property"
         assert item["origin"] == origin
-        result = client.get(f"{_PATH}/detail", params={"id": item["id"]})
-        assert result.status_code == 200, result.text
-        assert result.json()["origin"] == origin
+        for view in ({}, {"view": "model"}):
+            result = client.get(f"{_PATH}/detail", params={"id": item["id"], **view})
+            assert result.status_code == 200, result.text
+            assert result.json()["origin"] == origin
+    result = client.get(f"{_PATH}/detail", params={"id": "country/KEN", "view": "model"})
+    assert result.status_code == 200, result.text
+    assert result.json()["origin"] == "base"
+    assert result.json()["neighbours"]["centre"]["declared_by"] == "dfo"
+
+    without_neighbours = client.get(f"{_PATH}/detail", params={"id": WDI, "view": "model"})
+    assert without_neighbours.status_code == 200, without_neighbours.text
+    assert without_neighbours.json()["documentation"]["details"]
 
 
 def test_graph_keeps_a_held_dataset_without_admitted_documentation(graph_client) -> None:
