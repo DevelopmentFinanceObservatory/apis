@@ -833,6 +833,24 @@ def _close_batch(
     return [_close_intent(presentation, datasets, intent) for intent in intents]
 
 
+def _page_references(presentation: DatasetStore, intent: _Intent) -> bool:
+    edit = intent.edit
+    if not edit.versions or any((edit.source_dataset, edit.source_version, edit.drawn_on)):
+        return False
+    if edit.operation != "move":
+        return edit.editing_state.get("kind") == "page"
+    # Guest moves preserve the revision and older intents did not store its kind.
+    with presentation.transaction() as tx:
+        return (
+            tx.fetch_one(
+                "SELECT 1 FROM presentation.v2_component_revision "
+                "WHERE component_id = %s AND revision = %s AND editing_state->>'kind' = 'page'",
+                (intent.component_id, intent.revision),
+            )
+            is not None
+        )
+
+
 def _close_intent(
     presentation: DatasetStore, datasets: DatasetStore, intent: _Intent
 ) -> component_retention.Settlement:
@@ -848,6 +866,7 @@ def _close_intent(
         intent_key=intent.intent_key,
         component_id=intent.component_id,
         outcome="committed" if committed else "lost",
+        page_references=committed and _page_references(presentation, intent),
     )
     if result.withdrawal is not None:
         withdraw_component(

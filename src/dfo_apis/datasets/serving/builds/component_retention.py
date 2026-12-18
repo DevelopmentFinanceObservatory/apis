@@ -134,11 +134,13 @@ def settle(
     intent_key: str,
     component_id: str,
     outcome: Literal["committed", "lost"],
+    page_references: bool = False,
 ) -> Settlement:
     """Record the Presentation outcome once and release superseded or provisional holds.
 
     A lost outcome creates a tombstone even if reserve has never run. A committed
     outcome checks for takedowns before updating the newest drawn state or citing.
+    A page keeps its surviving frame references when one of the items is taken down.
     """
     total = None
     with store.transaction() as tx:
@@ -171,7 +173,9 @@ def settle(
             withdrawal = v2_versions.get_withdrawal(tx, withdrawal_id) if withdrawal_id else None
             result = Settlement(cast(SettlementState, row["state"]), withdrawal)
         else:
-            result, total = _finish_reservation(tx, component, row, outcome=outcome)
+            result, total = _finish_reservation(
+                tx, component, row, outcome=outcome, page_references=page_references
+            )
             tx.execute(
                 "UPDATE datasets.component_settlement SET state = %s, withdrawn_version = %s "
                 "WHERE intent_key = %s",
@@ -360,6 +364,7 @@ def _finish_reservation(
     row: Mapping[str, object],
     *,
     outcome: Literal["committed", "lost"],
+    page_references: bool,
 ) -> tuple[Settlement, int | None]:
     if outcome == "lost":
         recorded = cast(dict[str, dict[str, int]], row["counts"])
@@ -372,17 +377,23 @@ def _finish_reservation(
         return Settlement("refunded"), None
 
     versions = cast(list[str], row["versions"])
-    if withdrawals := v2_versions.withdrawals_of(tx, versions):
+    withdrawals = v2_versions.withdrawals_of(tx, versions)
+    cited = cast(list[str], row["cited_versions"])
+    if withdrawals and (not page_references or cited or row.get("live_dataset_id")):
         return Settlement("withdrawn", withdrawals[0]), None
 
-    cited = cast(list[str], row["cited_versions"])
     total = permanent_bytes.add(tx, v2_versions.cite(tx, cited)) if cited else None
     component_id = cast(str, row["component_id"])
     seq = cast(int, row["state_seq"])
     if row["withdraw"]:
         _mark_withdrawn(tx, component_id, state_seq=seq)
     elif component["withdrawn_at"] is None and seq > cast(int, component["drawn_seq"]):
-        kept = cast(list[str], row["kept_versions"])
+        withdrawn_versions = {withdrawal.version_id for withdrawal in withdrawals}
+        kept = [
+            version
+            for version in cast(list[str], row["kept_versions"])
+            if version not in withdrawn_versions
+        ]
         for version in kept:
             v2_versions.insert_hold(
                 tx, version_id=version, holder_kind="component", holder_id=component_id

@@ -8,14 +8,23 @@ import pytest
 
 from dfo_apis.datasets.serving.builds import keeping
 from dfo_apis.datasets.serving.builds.takedown import take_down
-from dfo_apis.presentation.components import write
+from dfo_apis.presentation.components import mapping, write
 from dfo_apis.presentation.components.withdraw import withdraw_drawn_on
 from dfo_apis.presentation.components.write import Edit, PageItem, recover_component_writes
-from dfo_apis.presentation.store.v2_components import Owner
+from dfo_apis.presentation.store.shares import LiveShareStore
+from dfo_apis.presentation.store.v2_components import Owner, fence_subject
 from dfo_apis.stores.artifacts.store import Tier
 from tests.apis.datasets import test_component_retention_live as dataset_fixtures
-from tests.apis.datasets.test_component_retention_live import _DATASET, _DERIVED, _INPUT, _counts
+from tests.apis.datasets.test_component_retention_live import (
+    _DATASET,
+    _DERIVED,
+    _INPUT,
+    _OTHER,
+    _counts,
+    _holders,
+)
 from tests.apis.presentation.components import test_component_write_crash_live as writer_fixtures
+from tests.apis.presentation.store import test_v2_component_map as map_fixtures
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
     live_database,  # noqa: F401 (fixture)
@@ -160,6 +169,117 @@ def test_writers_racing_takedown_cannot_acknowledge_a_citation(
     assert len(rows) == (0 if stage == "before_reserve" else 1)
     assert all(row["withdrawn_at"] is not None for row in rows)
     assert _counts(store).get(("account", "cite"), 0) == (0 if stage == "before_reserve" else 1)
+
+
+@pytest.mark.parametrize("transition", ["mapped-edit", "guest-move"])
+@pytest.mark.parametrize("crash", [False, True])
+def test_page_settles_surviving_holds_when_an_item_is_withdrawn_after_commit(
+    presentation, store, copies, monkeypatch, transition, crash
+):
+    owner = Owner(kind="user", subject="account")
+    survivor = _write(
+        presentation,
+        store,
+        copies,
+        _SOURCE.model_copy(update={"source_version": _OTHER, "cite": None, "counts": ()}),
+    )
+    survivor_ref = PageItem(
+        id=survivor.component_id,
+        revision=survivor.revision,
+        frame_spec_id=_DATASET,
+        frame_content_version=_OTHER,
+    )
+    old_id = "oldOneAb"
+    if transition == "mapped-edit":
+        map_fixtures._card_revision(presentation, 1, _DERIVED)
+        map_fixtures._share(presentation, old_id)
+        assert map_fixtures._map(presentation, store, copies).deferred == 0
+        page_id = mapping.mapped_component_id(presentation, old_id)
+        assert page_id is not None
+        edit = Edit(
+            actor_key="user:account",
+            dedup_key="mapped-replacement",
+            component_id=page_id,
+            base_seq=1,
+            owner=owner,
+            expected_owner=owner,
+            editing_state={"kind": "page", "items": [survivor.component_id]},
+            items=(survivor_ref,),
+            versions=(_DERIVED, _OTHER),
+        )
+    else:
+        guest = Owner(kind="guest", subject="visitor")
+        archived = _write(presentation, store, copies, _SOURCE)
+        archived_ref = PageItem(
+            id=archived.component_id,
+            revision=archived.revision,
+            frame_spec_id=_DATASET,
+            frame_content_version=_DERIVED,
+        )
+        page = _write(
+            presentation,
+            store,
+            copies,
+            Edit(
+                actor_key="guest:visitor",
+                dedup_key="guest-snapshot",
+                owner=guest,
+                editing_state={
+                    "kind": "page",
+                    "items": [archived.component_id, survivor.component_id],
+                },
+                items=(archived_ref, survivor_ref),
+                versions=(_DERIVED, _OTHER),
+            ),
+        )
+        page_id = page.component_id
+        with presentation.transaction() as tx:
+            fence_subject(tx, guest, moved_to=owner)
+        edit = Edit(
+            actor_key="system:guest-move",
+            dedup_key="page-move",
+            component_id=page_id,
+            base_seq=page.state_seq,
+            operation="move",
+            owner=owner,
+            expected_owner=guest,
+            versions=(_DERIVED, _OTHER),
+        )
+
+    commit = write._commit_batch
+
+    def withdraw_after_commit(*args):
+        committed = commit(*args)
+        impact = _takedown(store, copies, presentation)
+        assert page_id in impact.pages and page_id not in impact.components
+        if crash:
+            raise writer_fixtures.WriterStopped
+        return committed
+
+    with monkeypatch.context() as patch:
+        patch.setattr(write, "_commit_batch", withdraw_after_commit)
+        if crash:
+            with pytest.raises(writer_fixtures.WriterStopped):
+                _write(presentation, store, copies, edit)
+        else:
+            assert _write(presentation, store, copies, edit).component_id == page_id
+    if crash:
+        repaired = recover_component_writes(presentation=presentation, datasets=store)
+        assert repaired.settled == 1 and repaired.failed == 0
+    assert _write(presentation, store, copies, edit).replayed
+    assert recover_component_writes(presentation=presentation, datasets=store).settled == 0
+    page_row = writer_fixtures._component(presentation, page_id)
+    assert page_row["withdrawn_at"] is None and page_row["owner"] == owner.subject
+    if transition == "mapped-edit":
+        assert mapping.mapped_component_id(presentation, old_id) == page_id
+        assert LiveShareStore(store=presentation).read_share(share_id=old_id).id == old_id
+    assert _holders(store, _INPUT) == _holders(store, _DERIVED) == set()
+    assert _holders(store, _OTHER) == {("component", page_id), ("component", survivor.component_id)}
+    with store.transaction() as tx:
+        retained = tx.fetch_one(
+            "SELECT drawn FROM datasets.component_hold WHERE component_id = %s", (page_id,)
+        )
+    assert retained == {"drawn": [_OTHER]}
 
 
 def test_command_repeats_the_same_dataset_tag_purge_on_a_takedown_rerun(
