@@ -99,7 +99,7 @@ VARIABLES_CLAMPED = "variables_clamped"
 # fallback's, booked as extract and as parser_read or fallback_read
 # (`entry.parsed._read_timing`).
 # A parsed one runs pin confirmation, part interpretation and, with several parts, the batched
-# entity resolve (`entry.parsed.ConfirmedParts`, fanout.py's base_timing). Each
+# entity resolve (`entry.parsed.confirm_and_interpret`, `InterpretedRequest.timing`). Each
 # is reported once, on the envelope's timing_ms.by_step.
 _SHARED_TIMING_STEPS = frozenset(
     {

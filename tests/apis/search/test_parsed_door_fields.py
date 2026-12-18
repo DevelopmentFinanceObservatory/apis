@@ -236,12 +236,12 @@ def test_a_breakdown_reads_as_a_by_phrase(breakdowns, dropped, opens_axis) -> No
     plain, split = (
         interpret_parts(
             [ParsedPart(variable_text="ODA", breakdowns=b)], pointer_prefixes=["/p"], query="ODA"
-        )
+        ).parts[0]
         for b in ([], breakdowns)
     )
-    assert split.dropped_phrases == [dropped]
+    assert list(split.bind_phrases) == dropped
     assert (split.open_axes != plain.open_axes) is opens_axis
-    restated = split.restatements[0]
+    restated = split.restatement
     assert restated is not None and restated.breakdowns == breakdowns
 
 
@@ -429,20 +429,20 @@ def test_a_ranked_party_qualifier_ranks_over_its_side(qualifier, entity, side) -
     """A rank cue beside a side's party nouns, in English or another language the parser
     serves, reads as the raw-text door's extraction reads it, a rank over that side, which opens the side and leaves the bind's unread phrases.
     Any other qualifier stays a phrase the bind reads."""
-    read = interpret_parts(
+    (read,) = interpret_parts(
         [ParsedPart(variable_text="ODA", entities=[entity], qualifiers=[qualifier])],
         pointer_prefixes=["/p"],
         query=f"{qualifier} ODA",
-    )
-    opened = asked_open_axes(read.open_axes[0], read.operations[0])
+    ).parts
+    opened = asked_open_axes(read.open_axes, read.operations)
     if side is None:
-        assert read.operations == [()]
+        assert read.operations == ()
         assert opened == frozenset()
-        assert read.dropped_phrases == [[qualifier]]
+        assert read.bind_phrases == (qualifier,)
     else:
-        assert read.operations == [(Operation(verb="rank", phrase=qualifier, over=side),)]
+        assert read.operations == (Operation(verb="rank", phrase=qualifier, over=side),)
         assert opened == {side}
-        assert read.dropped_phrases == [[]]
+        assert read.bind_phrases == ()
 
 
 def test_a_catalogue_reads_its_place_from_its_topics() -> None:
@@ -513,7 +513,7 @@ def test_an_excluded_place_is_left_out_of_the_answer_and_reported() -> None:
 def test_posted_dates_read_as_the_same_time_text() -> None:
     """A part posting `dates` asks the fan-out for the window its time text asks for."""
     by_text, by_dates = (
-        interpret_parts([part], pointer_prefixes=["/p"])
+        interpret_parts([part], pointer_prefixes=["/p"]).parts[0]
         for part in (
             ParsedPart(variable_text="fertility rate", time_text="2010 to 2020"),
             ParsedPart(
@@ -522,5 +522,5 @@ def test_posted_dates_read_as_the_same_time_text() -> None:
             ),
         )
     )
-    assert by_dates.date_requests == by_text.date_requests
-    assert by_dates.warnings == by_text.warnings == [[]]
+    assert by_dates.date_request == by_text.date_request
+    assert by_dates.warnings == by_text.warnings == ()

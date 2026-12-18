@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.search.models.doors.schema as schema_module
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
-from dfo_apis.search.models.doors.request import ParsedEntity, ParsedPart
+from dfo_apis.search.models.doors.request import ParsedPart
 from dfo_apis.search.reading.matches.entity_checks import check_entity_count
 from dfo_apis.search.retrieval.units.base_year import TABLE_PROVENANCES
 from dfo_apis.search.runtime.config import (
@@ -32,8 +32,11 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from search.engine.entry import parsed as parsed_entry
+from search.engine.entry.interpreted import InterpretedRequest
+from search.engine.fanout import _pre_resolved
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
 from tests.apis.search.support._harness import PINNED_DATE, materialise_double_from_obs
+from tests.apis.search.support._interpreted import interpreted_part
 from tests.apis.search.support._refusal_detail import assert_names_plainly
 from tests.apis.search.support._search_app import search_app
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
@@ -458,22 +461,20 @@ class TestQueryEchoShape:
 
     def test_a_posted_request_reaches_the_fan_out_as_the_parsed_door(self, monkeypatch):
         """A client's post keeps door "parsed" and no query, whatever its `raw_query`."""
-        seen: list[dict] = []
-        original = parsed_entry._run_variables_streaming
+        seen: list[InterpretedRequest] = []
+        original = parsed_entry.run_parts
 
-        def spy(*args, **kwargs):
-            seen.append(kwargs)
-            return original(*args, **kwargs)
+        def spy(request, **kwargs):
+            seen.append(request)
+            return original(request, **kwargs)
 
-        monkeypatch.setattr(parsed_entry, "_run_variables_streaming", spy)
+        monkeypatch.setattr(parsed_entry, "run_parts", spy)
         resp = make_client().post(
             "/api/search/resolve",
             json=_fertility_kenya_payload(raw_query="fertility rate in Kenya"),
         )
         assert resp.status_code == 200
-        assert [(k["door"], k["query"], k.get("query_text")) for k in seen] == [
-            ("parsed", "", None)
-        ]
+        assert [(r.door, r.query_text) for r in seen] == [("parsed", None)]
 
 
 class TestRefusalStatusParityWithRawText:
@@ -676,7 +677,7 @@ def _past_the_entity_cap() -> list[dict]:
 
 class TestEntityCap:
     """A request names at most `max_entities` distinct entities across its parts: the dcids
-    `confirm_part_pins` reads and the names `per_part_pre_resolved` resolves."""
+    `confirm_part_pins` reads and the names the fan-out resolves (`fanout._pre_resolved`)."""
 
     @pytest.mark.parametrize(
         ("parts", "refused"),
@@ -785,14 +786,12 @@ class TestEntityCap:
         assert (resp.json()["code"], resp.json()["pointer"]) == ("request_invalid", pointer)
         assert reads == []
 
-    def test_per_part_pre_resolved_runs_at_most_the_leg_limit_of_batches_at_once(self):
+    def test_pre_resolution_runs_at_most_the_leg_limit_of_batches_at_once(self):
         """Each surface an identity is posted under is its own resolver batch, and no more
         than `max_variable_concurrency` of them run at once."""
         parts = [
-            ParsedPart(
-                variable_text="debt service",
-                source_code=f"DT.CODE.{i}",
-                entities=[ParsedEntity(text=f"Kenya {i}", name="Kenya")],
+            interpreted_part(
+                "debt service", entities=("Kenya",), entity_surfaces={"Kenya": f"Kenya {i}"}
             )
             for i in range(SEARCH_MAX_CODE_PARTS)
         ]
@@ -808,27 +807,17 @@ class TestEntityCap:
                 running -= 1
                 return [NotFound() for _ in names]
 
-        asyncio.run(
-            parsed_entry.per_part_pre_resolved(
-                parts,
-                [{} for _ in parts],
-                surfaces=[{"Kenya": f"Kenya {i}"} for i in range(len(parts))],
-                resolver=_Resolver(),
-                deadline=time.monotonic() + 30,
-            )
-        )
+        asyncio.run(_pre_resolved(parts, resolver=_Resolver(), deadline=time.monotonic() + 30))
 
         assert calls == len(parts)
         assert peak == settings().max_variable_concurrency
 
-    def test_per_part_pre_resolved_stops_every_batch_once_one_fails(self):
+    def test_pre_resolution_stops_every_batch_once_one_fails(self):
         """A failing resolver batch cancels the batches in flight, and no queued batch
         starts after the failure reaches the caller."""
         parts = [
-            ParsedPart(
-                variable_text="debt service",
-                source_code=f"DT.CODE.{i}",
-                entities=[ParsedEntity(text=f"Kenya {i}", name="Kenya")],
+            interpreted_part(
+                "debt service", entities=("Kenya",), entity_surfaces={"Kenya": f"Kenya {i}"}
             )
             for i in range(SEARCH_MAX_CODE_PARTS)
         ]
@@ -851,13 +840,7 @@ class TestEntityCap:
 
         async def run() -> tuple[int, int]:
             with pytest.raises(RuntimeError, match="resolver down"):
-                await parsed_entry.per_part_pre_resolved(
-                    parts,
-                    [{} for _ in parts],
-                    surfaces=[{"Kenya": f"Kenya {i}"} for i in range(len(parts))],
-                    resolver=_Resolver(),
-                    deadline=time.monotonic() + 30,
-                )
+                await _pre_resolved(parts, resolver=_Resolver(), deadline=time.monotonic() + 30)
             starts_at_failure = starts
             for _ in range(20):
                 await asyncio.sleep(0)

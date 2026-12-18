@@ -125,7 +125,7 @@ def resolver_names(
 ) -> list[tuple[str, str | None]]:
     """The distinct names the request's one resolver call reads, in first-seen order: each
     entity identity a part leaves out of its `pinned` identities, with the part's surface
-    for it from `surfaces`, or `None` (`entry.parsed.per_part_pre_resolved`)."""
+    for it from `surfaces`, or `None` (`entity_count`)."""
     return list(
         dict.fromkeys(
             (entity.identity, part_surfaces.get(entity.identity))

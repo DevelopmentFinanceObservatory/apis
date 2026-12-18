@@ -61,7 +61,7 @@ _AXIS_TO_ROLE_TEXT: dict[RoleAxis, str] = {"origin": "from", "destination": "to"
 
 assert all(role_axis_for_text(word) == axis for axis, word in _AXIS_TO_ROLE_TEXT.items()), (
     "every _AXIS_TO_ROLE_TEXT synonym must resolve back to its own axis through "
-    "ROLE_TEXT_TO_AXIS; see _leg_restatement, whose whole echo round-trip "
+    "ROLE_TEXT_TO_AXIS; see role_text_for_axis, whose restated direction "
     "depends on it"
 )
 
@@ -69,15 +69,6 @@ assert all(role_axis_for_text(word) == axis for axis, word in _AXIS_TO_ROLE_TEXT
 def role_text_for_axis(axis: RoleAxis) -> str:
     """Return the canonical role text for a bound axis."""
     return _AXIS_TO_ROLE_TEXT[axis]
-
-
-def role_text_for(axis: RoleAxis, *, party: Party | None) -> str:
-    """The role text that restates a role on `axis`: a debt `party` as its word, which
-    the lexicon reads back to the same axis and party and so draws no contradiction
-    (`contradicts`), and any other role as the axis's canonical text."""
-    if party is not None and party in _DEBT_PARTIES:
-        return party
-    return role_text_for_axis(axis)
 
 
 def _tokenize(text: str) -> list[str]:

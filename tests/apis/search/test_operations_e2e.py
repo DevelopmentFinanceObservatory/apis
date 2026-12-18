@@ -616,11 +616,11 @@ def test_a_reposted_reader_forecast_keeps_its_target_year(door):
         entities=[ParsedEntity(text="Kenya")],
         dates=[ParsedDate(kind="point", start=2050)],
     )
-    interpreted = interpret_parts(
+    (interpreted,) = interpret_parts(
         [posted], pointer_prefixes=["/input/parts/0"], parser_query=_READER_QUERY
-    )
+    ).parts
     forecast = Operation(verb="forecast", phrase="2050", target_year=2050)
-    (restatement,) = interpreted.restatements
+    restatement = interpreted.restatement
     assert restatement is not None
     assert (restatement.operations, restatement.dates) == ([forecast], None)
 

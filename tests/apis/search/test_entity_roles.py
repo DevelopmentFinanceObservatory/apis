@@ -129,8 +129,8 @@ class TestDatasetEntriesDoorCarriesEveryOccurrence:
                 ParsedEntity(text="Kenya", role_text="recipient"),
             ],
         )
-        interpretation = interpret_parts([part], pointer_prefixes=["/input/entries/0/part"])
-        (roles,) = interpretation.entity_roles
+        (interpreted,) = interpret_parts([part], pointer_prefixes=["/input/entries/0/part"]).parts
+        roles = interpreted.entity_roles
         assert roles == {
             "Kenya": [
                 DoorRole(axis="origin", span="Kenya"),

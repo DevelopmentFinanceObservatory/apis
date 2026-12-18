@@ -1274,7 +1274,7 @@ class TestPinnedDcidC2:
         assert exc_info.value.status == 422
 
     def test_pinned_dcid_resolves_definite_across_multiple_parts(self):
-        """The N>=2 fan-out path (per_part_pre_resolved) excludes a text
+        """The N>=2 fan-out path (`fanout._pre_resolved`) excludes a text
         pinned in every one of its occurrences from its own shared
         resolver.resolve() batch and overlays the pin back in per part --
         exercised here alongside an ordinarily-resolved second part."""
@@ -1360,8 +1360,11 @@ class TestPinnedDcidC2:
             ),
         ]
         assert [part for _, part in _dedupe_parts_with_indices(parts)] == parts
-        interpretation = interpret_parts(parts, pointer_prefixes=["/p/0", "/p/1"])
-        assert interpretation.member_entities == [frozenset(), frozenset({"Africa"})]
+        request = interpret_parts(parts, pointer_prefixes=["/p/0", "/p/1"])
+        assert [part.member_entities for part in request.parts] == [
+            frozenset(),
+            frozenset({"Africa"}),
+        ]
 
     def test_unpinned_text_shared_across_parts_resolves_once(self):
         """Overlapping unpinned texts share one pre-resolution call before the legs run.

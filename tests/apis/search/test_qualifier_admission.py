@@ -34,7 +34,7 @@ from dfo_apis.search.families.values.measure_election import (
 from dfo_apis.search.families.values.slot_drafts import (
     SlotBindingDraft,
 )
-from dfo_apis.search.models.doors.request import SourceMention
+from dfo_apis.search.models.doors.request import ParsedPart, SourceMention
 from dfo_apis.search.models.parts.warning_codes import QUERY_QUALIFIER_DROPPED
 from dfo_apis.search.reading.matches.qualifier_lookup import (
     bindable_codes,
@@ -69,7 +69,8 @@ from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Resolved
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.fanout import _FanOutResult, _run_variables_streaming
+from search.engine.entry.parsed import interpret_parts
+from search.engine.fanout import FanOutDeps, RunPolicy, _FanOutResult, run_parts
 from search.engine.region.party_aliases import bound_party_spans
 from search.engine.region.phase_election import _phase_settle
 from search.engine.region.phase_rank_bind import (
@@ -1618,7 +1619,8 @@ def test_query_text_ownership_set_credits_a_query_text_only_match():
 
 
 def test_n2_fanout_broadcasts_query_text_none_to_every_leg():
-    """Multi-variable fan-out passes the default `None` to each leg."""
+    """A reader's request of two parts carries no query text, so every leg's bind reads
+    its own part alone."""
     seen_query_text: list[object] = []
 
     async def _stub_resolve_variable(variable: str, **kwargs: object) -> RegionResult:
@@ -1640,25 +1642,27 @@ def test_n2_fanout_broadcasts_query_text_none_to_every_leg():
     async def _scenario() -> None:
         out = _FanOutResult()
         with patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable):
-            async for _ev in _run_variables_streaming(
-                ["v0", "v1"],
-                entities=[],
-                date_request=None,
-                query="a raw query naming two variables",
-                pac=False,
-                graph=graph,
-                resolver=resolver,
-                admission=admission,
-                llm=FakeLLM(responses={}),
-                binder=GeminiBinder(),
-                sdmx=sdmx,
-                base_timing={},
-                pre_resolved=None,
-                deadline=time.monotonic() + 3600,
-                degrade_on_error=True,
-                use_semaphore=False,
+            async for _ev in run_parts(
+                interpret_parts(
+                    [ParsedPart(variable_text="v0"), ParsedPart(variable_text="v1")],
+                    pointer_prefixes=["/input/parts/0", "/input/parts/1"],
+                    parser_query="a raw query naming two variables",
+                ),
+                deps=FanOutDeps(
+                    graph=graph,
+                    resolver=resolver,
+                    admission=admission,
+                    llm=FakeLLM(responses={}),
+                    binder=GeminiBinder(),
+                    sdmx=sdmx,
+                    coverage=empty_coverage_snapshot(),
+                ),
+                policy=RunPolicy(
+                    deadline=time.monotonic() + 3600,
+                    degrade_on_error=True,
+                    use_semaphore=False,
+                ),
                 out=out,
-                coverage=empty_coverage_snapshot(),
             ):
                 pass
 

@@ -20,6 +20,7 @@ from dfo_apis.search.models.doors.request import (
 )
 from search.engine.core import resolve_async
 from search.engine.entry import parsed as parsed_entry
+from search.engine.entry.interpreted import InterpretedRequest
 from search.engine.entry.parsed import interpret_parts
 from search.engine.entry.parsed_fields import unit_text
 from tests.apis.search.support._fake_sdmx import FakeSdmxClient
@@ -168,18 +169,17 @@ def _fan_out_inputs(
     body: dict,
     *,
     reader: Literal["parser", "fallback"] | None = None,
-) -> dict:
-    """The keyword inputs the parsed door hands the fan-out for `body`, with the measures
-    as `variables`: posted by a client, or read from a raw_text query on the parser
-    contract by `reader`, the parser service or the Gemini fallback. The fan-out does not
-    run."""
-    seen: list[dict] = []
+) -> InterpretedRequest:
+    """The request the parsed door hands the fan-out for `body`: posted by a client, or
+    read from a raw_text query on the parser contract by `reader`, the parser service or
+    the Gemini fallback. The fan-out does not run."""
+    seen: list[InterpretedRequest] = []
 
-    def spy(variables, *args, **kwargs):
-        seen.append({"variables": list(variables), **kwargs})
+    def spy(request, **kwargs):
+        seen.append(request)
         raise _Captured
 
-    monkeypatch.setattr(parsed_entry, "_run_variables_streaming", spy)
+    monkeypatch.setattr(parsed_entry, "run_parts", spy)
     llm = FakeLLM()
     if reader == "parser":
         _serve(monkeypatch, _ok(_target_of(body)))
@@ -202,13 +202,13 @@ def test_ppp_reaches_the_measure_words(monkeypatch, body) -> None:
     capita PPP"), with no unit request and no dropped-qualifier warning; the restatement
     keeps the posted measure and unit."""
     inputs = _fan_out_inputs(monkeypatch, body)
-    assert inputs["variables"] == ["GDP per capita PPP"]
-    assert inputs["per_variable_unit_texts"] == [None]
+    assert [part.variable_text for part in inputs.parts] == ["GDP per capita PPP"]
+    assert [part.unit_text for part in inputs.parts] == [None]
 
     (part,) = ParsedInput.model_validate(body).parts
-    reading = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
-    assert not any(w.code == "query_qualifier_dropped" for w in reading.warnings[0])
-    restated = reading.restatements[0]
+    (reading,) = interpret_parts([part], pointer_prefixes=["/input/parts/0"]).parts
+    assert not any(w.code == "query_qualifier_dropped" for w in reading.warnings)
+    restated = reading.restatement
     assert restated is not None
     assert (restated.variable_text, restated.unit) == ("GDP per capita", part.unit)
 
@@ -230,10 +230,10 @@ def test_a_unit_member_the_grammar_cannot_state_joins_the_measure_or_warns(
     the part drops it and warns that it was not applied."""
     assert unit_text(unit).text == read
     part = ParsedPart(variable_text="GDP", unit=unit)
-    reading = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
-    assert reading.variable_texts == [measure]
-    assert reading.unit_texts == [read]
-    warned = [w.message for w in reading.warnings[0] if w.code == "query_qualifier_dropped"]
+    (reading,) = interpret_parts([part], pointer_prefixes=["/input/parts/0"]).parts
+    assert reading.variable_text == measure
+    assert reading.unit_text == read
+    warned = [w.message for w in reading.warnings if w.code == "query_qualifier_dropped"]
     assert warned == [f'The requested qualifier "{member}" was not applied.' for member in dropped]
 
 
@@ -265,8 +265,8 @@ def test_a_read_currency_the_query_writes_as_a_qualifier_reaches_the_bind(
         },
     )
     inputs = _fan_out_inputs(monkeypatch, body, reader="parser")
-    assert inputs["per_variable_unit_texts"] == unit_texts
-    assert inputs["per_variable_dropped_qualifier_phrases"] == dropped
+    assert [part.unit_text for part in inputs.parts] == unit_texts
+    assert [list(part.bind_phrases) for part in inputs.parts] == dropped
 
 
 @pytest.mark.parametrize("reader", ["parser", "fallback"])
@@ -277,15 +277,16 @@ def test_a_future_year_reads_as_a_forecast_over_the_years_with_data(
     """Read on the parser contract, by the parser service or its Gemini fallback, a future
     year leaves the window and becomes a forecast to it, which the part echoes. Posted by a
     client, the same year is the window the part fetches."""
-    read = _fan_out_inputs(monkeypatch, body, reader=reader)
-    assert read["date_request"] is None
-    forecasts = [op for op in read["per_variable_operations"][0] if op.verb == "forecast"]
+    (read,) = _fan_out_inputs(monkeypatch, body, reader=reader).parts
+    assert read.date_request is None
+    forecasts = [op for op in read.operations if op.verb == "forecast"]
     assert [(op.target_year, op.over) for op in forecasts] == [(target, None)]
 
-    posted = _fan_out_inputs(monkeypatch, body)
-    window = posted["date_request"].window
+    (posted,) = _fan_out_inputs(monkeypatch, body).parts
+    assert posted.date_request is not None
+    window = posted.date_request.window
     assert (window.start_year, window.end_year) == (target, target)
-    assert not any(op.verb == "forecast" for op in posted["per_variable_operations"][0])
+    assert not any(op.verb == "forecast" for op in posted.operations)
 
 
 @pytest.mark.parametrize(
@@ -318,13 +319,13 @@ def test_only_a_wholly_future_date_asks_for_a_forecast(part, window, operations)
     """A date reaching back to the current year keeps the window, and a posted forecast is
     taken as given with its dates."""
     posted = ParsedPart.model_validate({"variable_text": "aid", **part})
-    reading = interpret_parts(
+    (reading,) = interpret_parts(
         [posted], pointer_prefixes=["/input/parts/0"], parser_query=_READER_QUERY
-    )
-    request = reading.date_requests[0]
+    ).parts
+    request = reading.date_request
     got = None if request is None or request.window is None else request.window
     assert (None if got is None else (got.start_year, got.end_year)) == window
-    assert list(reading.operations[0]) == operations
+    assert list(reading.operations) == operations
 
 
 @pytest.mark.parametrize(
@@ -333,12 +334,12 @@ def test_only_a_wholly_future_date_asks_for_a_forecast(part, window, operations)
 def test_only_a_clients_dateless_part_warns_its_window_defaulted(parser_query, warned) -> None:
     """A client's part posting no time warns that its window defaulted. A part a reader
     read from a query asking for no years does not, as the raw-text door does not."""
-    reading = interpret_parts(
+    (reading,) = interpret_parts(
         [ParsedPart(variable_text="aid")],
         pointer_prefixes=["/input/parts/0"],
         parser_query=parser_query,
-    )
-    codes = {warning.code for warning in reading.warnings[0]}
+    ).parts
+    codes = {warning.code for warning in reading.warnings}
     assert ("time_window_defaulted" in codes) is warned
 
 
@@ -360,10 +361,10 @@ def test_constant_prices_alone_are_a_readers_price_basis(parser_query, measure, 
         variable_text="real GDP" if parser_query == "real GDP" else "GDP",
         unit=ParsedUnit(prices="constant"),
     )
-    reading = interpret_parts(
+    (reading,) = interpret_parts(
         [posted], pointer_prefixes=["/input/parts/0"], parser_query=parser_query
-    )
-    assert (reading.variable_texts, reading.unit_texts) == ([measure], [unit])
-    (restatement,) = reading.restatements
+    ).parts
+    assert (reading.variable_text, reading.unit_text) == (measure, unit)
+    restatement = reading.restatement
     assert restatement is not None
     assert (restatement.variable_text, restatement.unit is None) == (measure, unit is None)

@@ -189,7 +189,7 @@ class RegionResult:
     # Contains one Spec and differs from `nearest_real`.
     flagged_match: tuple[Spec, ...] | None = None
     # The dataset a no-data outcome's run settled on (`ResolveState.settled_dataset`),
-    # which the restatement of a part that names no source names (`fanout.answered_provenance`).
+    # which the restatement of a part that names no source names (`interpreted.answered_provenance`).
     # `None` when the run settled on none, and on every other outcome.
     settled_dataset: str | None = None
     # Failed quality-gate code, independent of which near-match field is populated.

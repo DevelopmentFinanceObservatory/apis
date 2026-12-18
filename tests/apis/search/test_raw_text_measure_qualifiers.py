@@ -15,6 +15,7 @@ from dfo_apis.search.retrieval.units.departures import (
     warning_key,
 )
 from search.engine.entry.dropped_phrases import binds_value_named, narrowing_words
+from search.engine.entry.interpreted import finished_region
 from search.engine.entry.parsed import interpret_parts
 from search.engine.region.result import RegionResult
 
@@ -114,7 +115,7 @@ def _answered(variable_text: str, qualifiers: list[str], spec: SimpleNamespace) 
     """The parsed door's part for `variable_text` with `qualifiers`, as interpreted onto a
     definite answer with `spec`, a stand-in carrying the fields the judgments read."""
     part = ParsedPart(variable_text=variable_text, qualifiers=qualifiers)
-    reading = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
+    request = interpret_parts([part], pointer_prefixes=["/input/parts/0"])
     region = RegionResult(
         variable_text=variable_text,
         status="definite",
@@ -124,7 +125,7 @@ def _answered(variable_text: str, qualifiers: list[str], spec: SimpleNamespace) 
         timing_by_step={},
         earliest_index=0,
     )
-    return reading.interpreted(region, 0)
+    return finished_region(region, request.parts[0], request=request)
 
 
 def _dropped(region: RegionResult) -> list[str]:
