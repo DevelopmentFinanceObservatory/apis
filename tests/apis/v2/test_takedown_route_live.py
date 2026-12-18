@@ -10,12 +10,15 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
+from dfo_apis.datasets.serving.builds.expiry import delete_unused_definitions
 from dfo_apis.datasets.serving.builds.takedown import take_down
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.pool import ConnectionPool
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.v2 import datasets as datasets_routes
+from dfo_apis.v2.mount import RouteGroup, build_v2_app
 from tests.apis.datasets.serving.builds._support import DirectoryObjects
 from tests.apis.stores.database.live_database import (
     SERVER_DSN,
@@ -23,7 +26,7 @@ from tests.apis.stores.database.live_database import (
     connect_live_as,
     live_database,  # noqa: F401 (fixture)
 )
-from tests.apis.v2.test_versions_live import _built, _rig, _sql
+from tests.apis.v2.test_versions_live import _built, _enable_v2_identity, _promotable, _rig, _sql
 
 pytestmark = [
     pytest.mark.live,
@@ -152,3 +155,61 @@ def test_a_served_version_withdrawn_before_it_answers_gets_the_410(
 
     assert response.status_code == 410, response.text
     assert response.json()["code"] == "version_withdrawn"
+
+
+@pytest.mark.parametrize("withdrawn", [True, False], ids=["withdrawn", "expired"])
+def test_a_rebuild_distinguishes_withdrawal_from_expiry(
+    store, tmp_path, monkeypatch, request, withdrawn
+):
+    rig = _rig(store, tmp_path)
+    _enable_v2_identity(monkeypatch, request)
+    rig.dataset, definition = _promotable()
+    app = build_v2_app([RouteGroup.DATASETS], datasets=rig.runtime)
+    with TestClient(app, follow_redirects=False) as client:
+        saved = client.post("/v2/datasets", json={"definition": definition})
+        assert saved.status_code == 201, saved.text
+        cv = _built(rig)["id"]
+        if not withdrawn:
+            _sql(
+                "UPDATE datasets.v2_version SET expires_at = now() - interval '1 day' WHERE id = %s",
+                cv,
+            )
+            rebuilt = rig.post(f"?rebuild={cv}")
+            assert rebuilt.status_code == 201, rebuilt.text
+            assert rebuilt.json()["id"] == cv
+            return
+
+        working = DirectoryObjects(tmp_path / "bucket")
+        take_down(
+            store,
+            {
+                Tier.working: working,
+                Tier.pinned: DirectoryObjects(tmp_path / "pinned", tier="pinned"),
+            },
+            version_id=cv,
+            reason="licence withdrawn",
+            withdrawn_by="ops",
+        )
+        # Simulate the end of the definition, operation and memo retention periods.
+        _sql("DELETE FROM datasets.operation WHERE dataset = %s", rig.dataset)
+        _sql("DELETE FROM datasets.memo WHERE key_hash = %s", rig.dataset)
+        _sql(
+            "UPDATE datasets.v2_dataset SET last_used_at = now() - interval '14 months' WHERE dataset_id = %s",
+            rig.dataset,
+        )
+        delete_unused_definitions(store)
+        assert _sql("SELECT id FROM datasets.v2_version WHERE id = %s", cv) == []
+        assert (
+            _sql("SELECT dataset_id FROM datasets.v2_dataset WHERE dataset_id = %s", rig.dataset)
+            == []
+        )
+        restored = client.post(
+            "/v2/datasets", json={"id": rig.dataset, "definition": saved.json()["definition"]}
+        )
+        assert restored.status_code == 201, restored.text
+
+    for query in (f"?rebuild={cv}", ""):
+        refused = rig.post(query)
+        assert refused.status_code == 410, refused.text
+        assert refused.json()["code"] == "version_withdrawn"
+        assert working.live_names() == []
