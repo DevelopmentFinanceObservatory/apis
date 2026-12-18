@@ -32,7 +32,8 @@
     "next": [
      {
       "method": "POST",
-      "href": "/v2/datasets/spec_e7a19154874e179c6a55adc241d91a86/versions"
+      "href": "/v2/datasets/spec_e7a19154874e179c6a55adc241d91a86/versions",
+      "body": {}
      }
     ],
     "as_of": "2026-12-12"

@@ -778,6 +778,7 @@ def post_answers(ctx: Ctx) -> Response:
             {
                 "method": "POST",
                 "href": f"/v2/datasets/{parts[0]['dataset']['id']}/versions",
+                "body": {},
             }
         ]
     return answer_response(ctx, body, route=False)
@@ -1406,6 +1407,7 @@ def version_gone(ctx: Ctx, sid: str, vid: str, entry: dict) -> Response:
                 {
                     "method": "POST",
                     "href": f"/v2/datasets/{sid}/versions?rebuild={vid}",
+                    "body": {},
                 }
             ],
         )
@@ -1823,7 +1825,7 @@ def draw(ctx: Ctx, req: dict) -> tuple[dict | None, Response | None]:
         return None, ctx.problem(
             "not_found",
             f"Dataset {sid} has no stored version to draw on. Get its data first.",
-            next=[{"method": "POST", "href": f"/v2/datasets/{sid}/versions"}],
+            next=[{"method": "POST", "href": f"/v2/datasets/{sid}/versions", "body": {}}],
         )
     entry, bad = version_or_problem(ctx, sid, vid)
     if bad:

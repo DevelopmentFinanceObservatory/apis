@@ -113,7 +113,8 @@
     "next": [
      {
       "method": "POST",
-      "href": "/v2/datasets/spec_9a11cd993996dcacfc4ef05d28dbd3f2/versions"
+      "href": "/v2/datasets/spec_9a11cd993996dcacfc4ef05d28dbd3f2/versions",
+      "body": {}
      }
     ],
     "as_of": "2026-12-12"
@@ -164,7 +165,8 @@
     "next": [
      {
       "method": "POST",
-      "href": "/v2/datasets/spec_5b0eb34175d95a52039ced27f24de73c/versions"
+      "href": "/v2/datasets/spec_5b0eb34175d95a52039ced27f24de73c/versions",
+      "body": {}
      }
     ],
     "as_of": "2026-12-12"
