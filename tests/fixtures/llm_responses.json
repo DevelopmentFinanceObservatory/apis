@@ -26597,5 +26597,36 @@
     "entities": [],
     "dates": [],
     "analysis": "none"
+  },
+  "Target@cfa546e7984d:f756234a498f7b679f182788fa639db6680e5c61": {
+    "kind": "resolution",
+    "parts": [
+      {
+        "measure": "real GDP",
+        "code": null,
+        "unit": {
+          "currency": null,
+          "prices": "constant",
+          "base_year": null
+        },
+        "quantity": null,
+        "sources": [],
+        "qualifiers": [],
+        "purpose": [],
+        "members": [],
+        "breakdowns": [],
+        "entities": [],
+        "dates": []
+      }
+    ],
+    "entities": [
+      {
+        "text": "Zambia",
+        "role": null,
+        "excluded": false
+      }
+    ],
+    "dates": [],
+    "analysis": "none"
   }
 }

@@ -357,17 +357,18 @@ def test_two_variable_query_broadcasts_dropped_qualifiers_to_every_leg():
     [
         # Dropped, and held by the second variable alone: that leg's bind reads it and its
         # part warns, though the part has no answer.
-        (("multilateral",), True, True, [[], ["multilateral"]]),
+        (("multilateral",), True, ["multilateral"], [[], ["multilateral"]]),
         # Held by the variable only: the bind reads it in the variable already, and a part
         # with no answer leaves it unjudged, since its refusal states why nothing is shown.
-        ((), False, False, [[], []]),
-        # Beside a request-wide phrase the first part meets: the request-wide warning goes,
-        # "multilateral" still warns once on the second part, and the second part departs
-        # for both, the request-wide one by its own region's admission.
+        ((), False, [], [[], []]),
+        # Beside a request-wide phrase the reader posts on both parts: each part answers for
+        # what it was posted, so the first part, which applies it, does not warn, and the
+        # second, which does not apply it, warns for it beside "multilateral" and departs for
+        # both.
         (
             ("multilateral", _BREADTH_PHRASE),
             True,
-            True,
+            ["multilateral", _BREADTH_PHRASE],
             [[], ["multilateral", _BREADTH_PHRASE]],
         ),
     ],
@@ -389,10 +390,9 @@ def test_a_narrowing_word_is_judged_on_the_part_whose_variable_holds_it(
     assert "multilateral" not in llm.prompts_by_variable[_QUERY]
     assert ("DROPPED QUALIFIERS" in llm.prompts_by_variable[_QUERY]) is (_BREADTH_PHRASE in dropped)
     assert ("DROPPED QUALIFIERS" in llm.prompts_by_variable[second]) is in_bind
-    dropped_warning = 'The requested qualifier "multilateral" was not applied.'
-    assert [w.message for w in response.parts[1].warnings if w.code == QUERY_QUALIFIER_DROPPED] == (
-        [dropped_warning] if warned else []
-    )
+    assert [w.message for w in response.parts[1].warnings if w.code == QUERY_QUALIFIER_DROPPED] == [
+        f'The requested qualifier "{phrase}" was not applied.' for phrase in warned
+    ]
     assert not [w for w in response.parts[0].warnings if w.code == QUERY_QUALIFIER_DROPPED]
     assert not [w for w in response.diagnostics.warnings if w.code == QUERY_QUALIFIER_DROPPED]
     assert [
