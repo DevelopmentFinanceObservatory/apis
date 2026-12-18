@@ -18,7 +18,7 @@ import threading
 import time
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
-from datetime import date
+from datetime import UTC, date, datetime, tzinfo
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
@@ -303,14 +303,31 @@ async def _drained() -> None:
     await asyncio.gather(*pending, return_exceptions=True)
 
 
+class _PinnedClock(datetime):
+    """The route's clock stopped at noon UTC on `PINNED_DATE`."""
+
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> datetime:
+        return datetime(
+            PINNED_DATE.year, PINNED_DATE.month, PINNED_DATE.day, 12, tzinfo=UTC
+        ).astimezone(tz)
+
+
 def _both(app, body: object, **kwargs: Any) -> tuple[Reply, Reply]:
+    """The buffered reply, then the streamed one, both read on one UTC day.
+
+    `as_of` is the UTC day each request reads, so two requests either side of midnight
+    differ there by design; the stopped clock keeps the pair on one day.
+    """
+
     async def run() -> tuple[Reply, Reply]:
         buffered = await call(app, body, **kwargs)
         streamed = await call(app, body, sse=True, **kwargs)
         await _drained()
         return buffered, streamed
 
-    return asyncio.run(run())
+    with patch.object(route, "datetime", _PinnedClock):
+        return asyncio.run(run())
 
 
 def _assert_contract(streamed: Reply) -> None:
